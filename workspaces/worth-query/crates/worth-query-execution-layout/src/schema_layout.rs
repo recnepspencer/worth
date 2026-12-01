@@ -31,6 +31,8 @@ mod field_optionality;
 pub use field_coordinate::InstalledFieldCoordinate;
 mod installation_primitives;
 mod kind_lookup;
+mod kind_owner;
+pub use kind_owner::PrimaryGraphKindOwner;
 mod live_control_roles;
 mod managed_source;
 mod member_domain;

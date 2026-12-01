@@ -111,7 +111,7 @@ fn a_removal_of_what_the_other_side_changed_conflicts() {
             let ConflictSubject::EntityLifecycle { entity } = conflict.subject() else {
                 panic!("the item itself conflicts: {conflict:?}");
             };
-            assert_eq!(entity.kind(), "Item");
+            assert_eq!(entity.kind(), Some("Item"));
         }
     });
 }
@@ -205,7 +205,7 @@ fn a_record_whose_keys_are_those_of_two_others_is_neither() {
             let ConflictSubject::EntityLifecycle { entity } = conflict.subject() else {
                 panic!("the item itself conflicts: {conflict:?}");
             };
-            assert_eq!(entity.kind(), "Item");
+            assert_eq!(entity.kind(), Some("Item"));
         }
     });
 }

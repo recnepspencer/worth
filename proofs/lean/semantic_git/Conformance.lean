@@ -31,6 +31,9 @@ functions' results.
 * `parent_edges`: the `parent_edges` court of worth-court-runtime-world, in the same
   directory. Each line is one commit's parent count, the parent named and the edge
   selected. Every answer must appear.
+* `workflows`: the `workflow_trace` court of worth-court-merge-algebra, in the same
+  directory. Each line is how one instance stands with its verdict, or one piece of
+  evidence with whether it is stale. Every instance, and every verdict, must appear.
 
 A checker, not a model: it carries no `proof-mirror:` pin.
 -/
@@ -492,9 +495,52 @@ def checkEdges (path : String) : IO (Except String Nat) := do
   if names.all answers.contains then return .ok answers.length
   return .error "parent edge trace omits an answer"
 
+open SemanticGit.WorkflowMerge in
+def verdictName : SemanticGit.WorkflowMerge.Verdict → String
+  | .keep => "keep"
+  | .carry => "carry"
+  | .diverged => "diverged"
+  | .evidenceStale => "evidence_stale"
+
+open SemanticGit.WorkflowMerge in
+def checkWorkflow (line : String) : Except String String := do
+  let j ← Json.parse line
+  if let .ok verdict := (j.getObjVal? "verdict").bind Json.getStr? then
+    let [target, source, converged, displaced, stale] ←
+      (← (← j.getObjVal? "sides").getArr?).toList.mapM Json.getBool? | throw "five sides"
+    let sides : Sides := ⟨target, source, converged, displaced, stale⟩
+    let model := verdictName (decideWorkflow sides)
+    if verdict ≠ model then throw s!"{line}: model {model}"
+    return s!"{verdict} {repr sides}"
+  let [holderStands, otherStands, otherChanged, holderRewrites, otherRewrites, joined, carried,
+      approved] ← (← (← j.getObjVal? "evidence").getArr?).toList.mapM Json.getBool?
+    | throw "eight standings"
+  let evidence : Evidence := ⟨holderStands, otherStands, otherChanged, holderRewrites,
+    otherRewrites, joined, carried, approved⟩
+  let stale ← (← j.getObjVal? "stale").getBool?
+  let model := evidenceStale evidence
+  if stale ≠ model then throw s!"{line}: model {model}"
+  return s!"stale {repr evidence}"
+
+def checkWorkflows (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  let mut answers : List String := []
+  for line in lines do
+    match checkWorkflow line with
+    | .ok answer => answers := answer :: answers
+    | .error why => return .error why
+  let distinct := answers.eraseDups
+  let instances := distinct.filter (!·.startsWith "stale ")
+  if instances.length ≠ 32 || distinct.length ≠ 32 + 256 then
+    return .error "workflow trace omits an instance or a standing of evidence"
+  match ["keep", "carry", "diverged", "evidence_stale"].find? fun verdict =>
+      !instances.any (·.startsWith verdict) with
+  | none => return .ok answers.length
+  | some missing => return .error s!"workflow trace omits {missing}"
+
 def main (args : List String) : IO UInt32 := do
-  let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath] := args
-    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson>"
+  let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath, workflowPath] := args
+    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson>"
       return 2
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
   let mut calls : List (String × List Nat) := []
@@ -507,10 +553,11 @@ def main (args : List String) : IO UInt32 := do
     && calls.contains ("from_world_parents", [1, 2])
   if !covered then
     IO.eprintln "REFUTED: trace omits a door"; return 1
-  match ← checkPatches patchPath, ← checkEdges edgePath with
-  | .error why, _ | _, .error why => IO.eprintln s!"REFUTED: {why}"; return 1
-  | .ok patches, .ok edges =>
-    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges"
+  match ← checkPatches patchPath, ← checkEdges edgePath, ← checkWorkflows workflowPath with
+  | .error why, _, _ | _, .error why, _ | _, _, .error why =>
+    IO.eprintln s!"REFUTED: {why}"; return 1
+  | .ok patches, .ok edges, .ok workflows =>
+    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges, {workflows} workflow verdicts"
   match ← checkAsOf asOfPath, ← checkForks forkPath, ← checkHistories basePath,
     ← checkMerges mergePath with
   | .error why, _, _, _ | _, .error why, _, _ | _, _, .error why, _ | _, _, _, .error why =>

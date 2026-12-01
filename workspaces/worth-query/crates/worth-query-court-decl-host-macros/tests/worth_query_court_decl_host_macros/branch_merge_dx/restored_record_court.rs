@@ -26,6 +26,7 @@ fn identity(room: &Stockroom, made: &Made, change: RecordChange) -> String {
         SemanticChange::Entity {
             entity,
             change: found,
+            ..
         } if *found == change => entity.identity(),
         _ => None,
     });

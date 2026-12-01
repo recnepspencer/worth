@@ -220,6 +220,10 @@ pub(crate) trait RuntimeWorldBranchService:
     super::availability::RuntimeWorldAvailability + RuntimeWorldAncestryService
 {
     fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation>;
+    fn installed_product_branch(
+        &self,
+        name: &str,
+    ) -> Option<crate::branch::InstalledProductBranchMetadata>;
     fn check_out_branch(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

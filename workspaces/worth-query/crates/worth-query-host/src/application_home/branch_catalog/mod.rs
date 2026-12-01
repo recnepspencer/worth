@@ -46,22 +46,28 @@ pub use patch::{CherryPickOptions, PatchOutcome};
 pub use reference::{RefSpec, ResolvedRef};
 pub use tags::FrontierTagging;
 pub use worth_query_execution::facade::branch_merge::{
-    ComparatorVerdict, ConcurrentRule, CustomPolicyLaws,
-    WorthQueryBranchMergeDenial as MergeDenial, WorthQueryComparedValues as ComparedValues,
-    WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
+    AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview, Sign,
+    SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,
+    WorkflowHistoryChange as WorkflowChange, WorkflowMergeSide as MergeSide,
+    WorthQueryAppliedPolicy as AppliedPolicy, WorthQueryBranchMergeDenial as MergeDenial,
+    WorthQueryComparedValues as ComparedValues, WorthQueryConflictKind as ConflictKind,
+    WorthQueryConflictSubject as ConflictSubject, WorthQueryConflictValues as ConflictValues,
+    WorthQueryCounterTerm as CounterTerm, WorthQueryCounterTerms as CounterTerms,
     WorthQueryCustomPolicyIdentity as CustomPolicyIdentity, WorthQueryDiffCursor as DiffCursor,
     WorthQueryDiffPage as DiffPage, WorthQueryDisclosureScope as DisclosureScope,
+    WorthQueryEvidenceConflict as EvidenceConflict, WorthQueryMemberDecision as MemberDecision,
     WorthQueryMergeComparator as MergeComparator, WorthQueryMergeConflict as MergeConflict,
-    WorthQueryMergePolicies as MergePolicies, WorthQueryMergePreview as MergePreview,
+    WorthQueryMergeDecision as MergeDecision, WorthQueryMergePolicies as MergePolicies,
+    WorthQueryMergePreview as MergePreview, WorthQueryMergeReview as MergeReview,
     WorthQueryMergedColumn as MergedColumn, WorthQueryMergedEntity as MergedEntity,
     WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
-    WorthQueryRecordChange as RecordChange, WorthQuerySemanticChange as SemanticChange,
-    WorthQuerySemanticDiff as SemanticDiff, WorthQuerySetDiscipline as SetDiscipline,
-    WorthQueryViolatedRule as ViolatedRule,
+    WorthQueryRecordChange as RecordChange, WorthQueryRecordValues as RecordValues,
+    WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
+    WorthQuerySetDiscipline as SetDiscipline, WorthQueryViolatedRule as ViolatedRule,
 };
 pub use worth_runtime_world::facade::{
-    BranchProtection, BranchProtectionDenial, BranchProtectionState, FrontierTag, HomeFrontierId,
-    TagName,
+    BranchProtection, BranchProtectionDenial, BranchProtectionState,
+    CompositeCommitIdentity as CommitId, FrontierTag, HomeFrontierId, TagName,
 };
 
 pub(crate) use tags::tagged_branch;

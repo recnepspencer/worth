@@ -53,7 +53,7 @@ fn a_field_both_sides_changed_conflicts_unless_they_agree() {
         let ConflictSubject::Field { entity, column } = conflict.subject() else {
             panic!("a field conflicts: {conflict:?}");
         };
-        assert_eq!((entity.kind(), column.field()), ("Item", "Title"));
+        assert_eq!((entity.kind(), column.field()), (Some("Item"), "Title"));
         assert_eq!(room.item(main, "bolt").unwrap().title, "long bolt");
 
         room.edit(side, "bolt", title("long bolt"));

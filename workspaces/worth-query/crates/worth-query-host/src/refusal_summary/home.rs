@@ -26,7 +26,10 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
 {
     fn user_summary(&self) -> Summary {
         match self {
-            Self::SchemaDeclaration(_) | Self::ProgramValidation(_) | Self::Limits(_) => INTERNAL,
+            Self::SchemaDeclaration(_)
+            | Self::ProgramValidation(_)
+            | Self::MergePolicies(_)
+            | Self::Limits(_) => INTERNAL,
             Self::Advancement(cause) => cause.user_summary(),
             Self::Home(refused) => refused.user_summary(),
         }

@@ -55,7 +55,8 @@ macro_rules! names_ability {
 }
 
 impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
-    /// Listing and resolving references needs the question's ability.
+    /// Listing, resolving and comparing references needs the question's ability. It
+    /// shows the whole product, as any two commits of it differ.
     pub fn reading<Context, Ability, Field>(
         question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
     ) -> Self
@@ -93,7 +94,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
     );
     names_ability!(
         /// Fast-forwarding the serving branch, merging, picking and reverting need
-        /// this ability.
+        /// this ability, beside the one to read branches.
         merging,
         merge
     );
@@ -105,7 +106,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
 
     /// Showing what `scope` names of a diff or preview needs the question's
     /// ability. A principal may be shown every scope whose ability it holds, and
-    /// one that may read and merge the whole product is shown all of it.
+    /// one that may read branches is shown the whole product.
     pub fn disclosing<Context, Ability, Field>(
         mut self,
         scope: WorthQueryDisclosureScope<Schema>,

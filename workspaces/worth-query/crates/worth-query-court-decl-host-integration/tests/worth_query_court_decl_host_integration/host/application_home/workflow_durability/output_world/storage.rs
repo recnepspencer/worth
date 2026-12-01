@@ -34,7 +34,8 @@ impl WorthQueryApplicationContribution<Schema> for Contribution {
         _: (),
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        setup.operation_body::<Binding>()
+        setup.operation_body::<Binding>()?;
+        setup.handler::<NoticeBinding, _>(NoticeHandler)
     }
 }
 pub struct Declaration;
@@ -51,7 +52,7 @@ impl fragment::Registration<Schema> for Declaration {
             .unwrap()
             .finish()
             .unwrap();
-        Ok(schema
+        Ok(declare_notice(schema)
             .principal_binding(authentication())
             .operation(
                 OutputOperation::reference()
@@ -62,6 +63,7 @@ impl fragment::Registration<Schema> for Declaration {
                     .with_body(body)
                     .unwrap(),
             )
+            .operation_requires_ability(OutputOperation::reference(), GovernBranches::reference())
             .operation_projection_work_budget(OutputOperation::reference(), 8)
             .operation_read_field(
                 OutputOperation::reference(),
@@ -180,6 +182,8 @@ impl ApplicationProgramDefinition<Schema> for Program {
             .native_action::<ControlBinding<AdvanceCapability>>()
             .finish_action()
             .native_action::<Binding>()
+            .finish_action()
+            .native_action::<NoticeBinding>()
             .finish_action()
             .finish()]
     }

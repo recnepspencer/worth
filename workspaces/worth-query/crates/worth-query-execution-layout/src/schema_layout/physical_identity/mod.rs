@@ -96,6 +96,20 @@ impl PhysicalIdentityBindings {
             }
         }
     }
+    /// Whether commit finalization, not a caller, writes this entity kind.
+    pub(super) fn recomputes_entity_kind(&self, kind: KindId) -> bool {
+        self.aggregate_storage
+            .is_some_and(|storage| storage.aggregate_kind == kind)
+    }
+    /// Whether commit finalization, not a caller, writes this relation kind.
+    pub(super) fn recomputes_relation_kind(&self, kind: KindId) -> bool {
+        self.aggregate_storage
+            .is_some_and(|storage| storage.lineage_kind == kind)
+            || self
+                .memberships
+                .values()
+                .any(|membership| *membership == kind)
+    }
     fn platform_identity(&self, identity: AspectIdentity) -> bool {
         self.platform_aspects.contains(&identity)
             || identity == self.bootstrap.1

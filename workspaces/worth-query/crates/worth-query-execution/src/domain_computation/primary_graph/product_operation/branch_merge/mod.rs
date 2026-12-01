@@ -10,6 +10,7 @@ mod commit_patch;
 mod conflict;
 mod correspondence;
 mod counters;
+mod declared_policies;
 mod denial;
 mod describe;
 mod diff;
@@ -17,18 +18,22 @@ mod disclosure;
 mod draft;
 mod entities;
 mod entity_draft;
+mod explained;
 mod intents;
 mod opened_sides;
 mod outcome;
 mod patch_edge;
 mod patched_members;
 mod policies;
+mod readable;
 mod records;
 mod regions;
 mod relation_draft;
 mod relations;
 mod removals;
+mod review;
 mod settlement;
+mod workflows;
 
 pub use change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use commit_patch::{
@@ -45,12 +50,19 @@ pub use disclosure::{
     admit_disclosure, WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
     WorthQueryDisclosureScope,
 };
+pub use explained::{
+    WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryCounterTerm,
+    WorthQueryCounterTerms, WorthQueryEvidenceConflict, WorthQueryMemberDecision,
+    WorthQueryMergeDecision, WorthQueryRecordValues,
+};
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
+pub use review::{InvalidMergeReview, WorthQueryMergeReview, WorthQueryMergeReviewMismatch};
 pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, CustomPolicyLaws};
+pub use worth_merge_algebra::{Sign, SignedDelta};
 
 use worth_execution::ExecutionRequest;
 use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
@@ -246,6 +258,14 @@ fn decide<Schema: ApplicationSchema>(
     if merges && bases.any(|base| base == source.selected_commit()) {
         return Ok(Decided::AlreadyCurrent);
     }
+    let review = match merges && shown.is_whole() {
+        true => Some(WorthQueryMergeReview::of(
+            application,
+            execution,
+            (target, source),
+        )?),
+        false => None,
+    };
     graph.with_runtime(execution, |runtime| {
         DraftBasis {
             graph,
@@ -254,6 +274,7 @@ fn decide<Schema: ApplicationSchema>(
             layout: &layout,
             policies: &policies,
             shown,
+            review,
             regions: &regions,
             target,
             source,
@@ -279,6 +300,7 @@ impl DraftBasis<'_> {
         let bases = self.regions.bases();
         let read = self.shown.is_whole().then(|| MergeWork {
             bases: bases.map(|base| *base.identity()).collect(),
+            review: self.review,
             records: draft.touched,
             commits: self.regions.walked(),
         });

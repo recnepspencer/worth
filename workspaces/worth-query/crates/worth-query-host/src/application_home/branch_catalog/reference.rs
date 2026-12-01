@@ -3,11 +3,14 @@
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::{
     application_home_integration::{
-        disclose_head, disclose_tagged, home_product_branch, resolve_history_reference,
+        disclose_head, disclose_tagged, home_product_branch, observe_ancestor,
+        observe_branch_commit, resolve_history_reference, WorthQueryBranchCatalogDenial,
     },
     product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::{FrontierTag, ProductBranchObservation, TagName};
+use worth_runtime_world::facade::{
+    CompositeCommitIdentity as CommitId, FrontierTag, ProductBranchObservation, TagName,
+};
 
 use super::decision::{operate, BranchOperation};
 use super::{tagged_branch, BranchAbility, BranchDenial, BranchName, ProductRevision};
@@ -17,10 +20,15 @@ use crate::program::InstallableProgram;
 /// What to resolve.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RefSpec {
+    /// A branch's head, by the branch itself. The serving branch has no name.
+    Head(WorthQueryProductBranch),
     Branch(BranchName),
     Tag(TagName),
     /// A commit disclosed from the session's branch.
     History(HistoryRefValue),
+    /// A commit of the session's branch, or one that branch has merged. Beside
+    /// another reference, as a merge's base is, it may be that one's instead.
+    Commit(CommitId),
 }
 
 /// One exact product revision. It grants no read of it.
@@ -64,6 +72,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<ProductBranchObservation, BranchDenial> {
         let (graph, execution) = (self.graph, self.execution);
         match spec {
+            RefSpec::Head(branch) => {
+                self.refuse_fork_branch(*branch)?;
+                self.observe(*branch)
+            }
             RefSpec::Branch(name) => {
                 let occurrence = self
                     .installed(name.as_str())?
@@ -77,6 +89,51 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                     graph, execution, branch, *reference,
                 )?)
             }
+            RefSpec::Commit(commit) => {
+                let head = self.observe(self.session.branch())?;
+                Ok(observe_ancestor(graph, execution, &head, commit)?)
+            }
+        }
+    }
+
+    /// The commits two references name now. A commit's identity is looked for in
+    /// the history of the other reference, and then in the session's branch's.
+    pub(super) fn observe_refs(
+        &self,
+        one: &RefSpec,
+        other: &RefSpec,
+    ) -> Result<(ProductBranchObservation, ProductBranchObservation), BranchDenial> {
+        match (one, other) {
+            (
+                RefSpec::Commit(commit),
+                RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
+            ) => {
+                let other = self.observe_ref(other)?;
+                Ok((self.observe_beside(&other, commit)?, other))
+            }
+            (
+                RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) | RefSpec::History(_),
+                RefSpec::Commit(commit),
+            ) => {
+                let one = self.observe_ref(one)?;
+                let other = self.observe_beside(&one, commit)?;
+                Ok((one, other))
+            }
+            _ => Ok((self.observe_ref(one)?, self.observe_ref(other)?)),
+        }
+    }
+
+    fn observe_beside(
+        &self,
+        head: &ProductBranchObservation,
+        commit: &CommitId,
+    ) -> Result<ProductBranchObservation, BranchDenial> {
+        match observe_ancestor(self.graph, self.execution, head, commit) {
+            Ok(observed) => Ok(observed),
+            Err(WorthQueryBranchCatalogDenial::NotAnAncestor) => {
+                self.observe_ref(&RefSpec::Commit(*commit))
+            }
+            Err(cause) => Err(cause.into()),
         }
     }
 }
@@ -89,12 +146,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         spec: &RefSpec,
     ) -> Result<ProductBranchObservation, BranchDenial> {
         match spec {
-            RefSpec::Branch(_) | RefSpec::Tag(_) => {
+            RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::Tag(_) => {
                 let observed = self.observe_ref(spec)?;
                 self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
                 Ok(observed)
             }
-            RefSpec::History(_) => Err(BranchDenial::HistoryNotDisclosed),
+            RefSpec::History(_) | RefSpec::Commit(_) => Err(BranchDenial::HistoryNotDisclosed),
         }
     }
 
@@ -106,7 +163,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let observed = self.observe_ref(spec)?;
         self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
         match spec {
-            RefSpec::Branch(_) | RefSpec::History(_) => Ok(observed),
+            RefSpec::Head(_) | RefSpec::Branch(_) | RefSpec::History(_) | RefSpec::Commit(_) => {
+                Ok(observed)
+            }
             RefSpec::Tag(_) => {
                 let (graph, execution) = (self.graph, self.execution);
                 let tag = home_product_branch(observed.lifecycle_incarnation());
@@ -122,7 +181,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         operate(self.session, |operation| {
             operation.require(BranchAbility::ReadBranches)?;
             let (graph, execution) = (operation.graph, operation.execution);
-            let observed = operation.observe_ref(spec)?;
+            let observed = match spec {
+                // A commit merged into a branch was never a revision of it.
+                RefSpec::Commit(commit) => {
+                    let branch = operation.session.branch();
+                    observe_branch_commit(graph, execution, branch, commit)?
+                }
+                spec => operation.observe_ref(spec)?,
+            };
             let tag = operation
                 .branch_port()
                 .frontier_tag(observed.lifecycle_incarnation())?;

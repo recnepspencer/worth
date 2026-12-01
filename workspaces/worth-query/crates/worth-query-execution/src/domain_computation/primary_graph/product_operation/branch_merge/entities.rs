@@ -14,6 +14,7 @@ use worth_runtime_world::facade::RetainedCommitRange;
 
 use super::conflict::WorthQueryConflictKind as Kind;
 use super::counters::{count, ledger, ranked, CounterLedger};
+use super::explained::WorthQueryCounterTerms;
 use super::intents::Birth;
 use super::patch_edge::PatchEdge;
 use super::policies::{ColumnPolicy, FieldRef, InstalledMergePolicies, WorthQueryComparedValues};
@@ -143,6 +144,26 @@ impl EntityMerge<'_> {
     ) -> Result<CounterLedger, Denial> {
         let named = BTreeSet::from([sides.target_id, sides.source_id]);
         ledger(self.history, range, self.touches, &named, field)
+    }
+
+    /// What each side added to a counter since the first base, or what the edge of
+    /// a patch did.
+    pub(super) fn counter_terms(
+        &self,
+        sides: &EntitySides,
+        field: &FieldRef,
+    ) -> Result<WorthQueryCounterTerms, Denial> {
+        let (target, source) = match self.patch {
+            Some(edge) => (
+                CounterLedger::new(),
+                self.events(sides, edge.range(), field)?,
+            ),
+            None => (
+                self.events(sides, &self.regions.target_ranges()[0], field)?,
+                self.events(sides, &self.regions.source_ranges()[0], field)?,
+            ),
+        };
+        Ok(WorthQueryCounterTerms::of(&target, &source))
     }
 
     /// Give a counter the events each side added, and refuse where they do not

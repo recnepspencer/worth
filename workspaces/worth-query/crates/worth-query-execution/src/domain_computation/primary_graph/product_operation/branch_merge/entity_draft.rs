@@ -13,19 +13,24 @@ use super::conflict::{
 use super::counters::count;
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
-use super::entities::{AgreedOutcome, EntityOutcome, EntitySides};
+use super::entities::{AgreedOutcome, EntityMerge, EntityOutcome, EntitySides};
+use super::explained::{
+    base_values, values, WorthQueryAppliedPolicy, WorthQueryConflictValues,
+    WorthQueryMergeDecision, WorthQueryRecordValues,
+};
 use super::intents::Birth;
-use super::policies::FieldRef;
+use super::policies::{ColumnPolicy, FieldRef};
 use super::records::{referenced, EntityState};
 use super::WorthQueryBranchMergeDenial as Denial;
 
-pub(super) struct EntityDraft<'a, 'basis> {
+pub(super) struct EntityDraft<'a, 'basis, 'merge> {
     pub(super) basis: &'a DraftBasis<'basis>,
     pub(super) draft: &'a mut MergeDraft,
     pub(super) fates: &'a mut BTreeMap<EntityId, Fate>,
+    pub(super) merge: &'a EntityMerge<'merge>,
 }
 
-impl EntityDraft<'_, '_> {
+impl EntityDraft<'_, '_, '_> {
     pub(super) fn apply(
         &mut self,
         sides: EntitySides,
@@ -44,7 +49,7 @@ impl EntityDraft<'_, '_> {
         let (outcome, parted) = match outcome {
             AgreedOutcome::Agreed(outcome, parted) => (outcome, parted),
             AgreedOutcome::Disagreed => {
-                self.conflict(named, Kind::BothModified, true);
+                self.conflict(named, &sides, Kind::BothModified, true);
                 return Ok(());
             }
         };
@@ -57,9 +62,10 @@ impl EntityDraft<'_, '_> {
             EntityOutcome::Delete => {
                 self.draft.intents.delete_entity(sides.target_id);
                 self.fates.insert(sides.target_id, Fate::Deleted);
-                self.lifecycle(named, WorthQueryRecordChange::Removed);
+                let held = sides.target.expect("only a target record is deleted");
+                self.lifecycle(named, WorthQueryRecordChange::Removed, values(&held));
             }
-            EntityOutcome::Conflict(kind) => self.conflict(named, kind, false),
+            EntityOutcome::Conflict(kind) => self.conflict(named, &sides, kind, false),
             EntityOutcome::Fields(fields) => {
                 return self.fields(&named, &sides, fields, &parted);
             }
@@ -74,7 +80,7 @@ impl EntityDraft<'_, '_> {
         };
         let named = describe::entity(self.basis.layout, self.basis.shown, born);
         self.fates.insert(sides.target_id, Fate::Created);
-        self.conflict(named, Kind::CreateCreateIdentity, false);
+        self.conflict(named, sides, Kind::CreateCreateIdentity, false);
     }
 
     fn create(
@@ -100,21 +106,66 @@ impl EntityDraft<'_, '_> {
             Birth::Fresh => Fate::Restored,
         };
         self.fates.insert(id, fate);
-        self.lifecycle(named, WorthQueryRecordChange::Added);
+        self.lifecycle(named, WorthQueryRecordChange::Added, values(born));
     }
 
-    fn lifecycle(&mut self, entity: WorthQueryMergedEntity, change: WorthQueryRecordChange) {
-        self.draft
-            .changes
-            .push(WorthQuerySemanticChange::Entity { entity, change });
-    }
-
-    fn conflict(&mut self, entity: WorthQueryMergedEntity, kind: Kind, bases_disagree: bool) {
-        self.draft.conflicts.push(WorthQueryMergeConflict {
-            subject: Subject::EntityLifecycle { entity },
-            kind,
-            bases_disagree,
+    fn lifecycle(
+        &mut self,
+        entity: WorthQueryMergedEntity,
+        change: WorthQueryRecordChange,
+        values: WorthQueryRecordValues,
+    ) {
+        self.draft.changes.push(WorthQuerySemanticChange::Entity {
+            entity,
+            change,
+            values,
         });
+    }
+
+    fn conflict(
+        &mut self,
+        entity: WorthQueryMergedEntity,
+        sides: &EntitySides,
+        kind: Kind,
+        bases_disagree: bool,
+    ) {
+        let subject = Subject::EntityLifecycle { entity };
+        let conflict = WorthQueryMergeConflict::new(subject, kind)
+            .parting_bases(bases_disagree)
+            .between(WorthQueryConflictValues::Record {
+                bases: base_values(self.basis.shown, &sides.bases),
+                target: sides.target.as_ref().map(values),
+                source: sides.source.as_ref().map(values),
+            });
+        self.draft.conflicts.push(conflict);
+    }
+
+    /// How the merge decided one field, and between what.
+    fn decision(
+        &self,
+        sides: &EntitySides,
+        field: &FieldRef,
+        policy: ColumnPolicy,
+    ) -> Result<WorthQueryMergeDecision, Denial> {
+        let held = |state: &Option<EntityState>| {
+            let state = state.as_ref()?;
+            state.fields.get(field).cloned()
+        };
+        let policy = WorthQueryAppliedPolicy::of_column(policy);
+        let counter = match policy {
+            WorthQueryAppliedPolicy::MonotonicCounter if self.basis.shown.is_whole() => {
+                Some(self.merge.counter_terms(sides, field)?)
+            }
+            _ => None,
+        };
+        let decision = WorthQueryMergeDecision {
+            policy,
+            bases: sides.bases.iter().map(held).collect(),
+            target: held(&sides.target),
+            source: held(&sides.source),
+            counter,
+        };
+        Ok(decision.show(self.basis.shown))
     }
 
     fn fields(
@@ -148,14 +199,17 @@ impl EntityDraft<'_, '_> {
                 Ok(MergedField::Unchanged) => continue,
                 Ok(MergedField::Set(after)) => after,
                 Err((kind, bases_disagree)) => {
-                    self.draft.conflicts.push(WorthQueryMergeConflict {
-                        subject,
-                        kind,
-                        bases_disagree,
-                    });
+                    let policy = self.basis.policies.column(target.kind, &field);
+                    let decision = self.decision(sides, &field, policy)?;
+                    let conflict = WorthQueryMergeConflict::new(subject, kind)
+                        .parting_bases(bases_disagree)
+                        .between(WorthQueryConflictValues::Field(decision));
+                    self.draft.conflicts.push(conflict);
                     continue;
                 }
             };
+            let policy = self.basis.policies.column(target.kind, &field);
+            let decision = self.decision(sides, &field, policy)?;
             if let Some(id) = after.as_ref().and_then(referenced) {
                 self.draft.references.push((subject, id));
             }
@@ -164,6 +218,7 @@ impl EntityDraft<'_, '_> {
                 column,
                 before: target.fields.get(&field).cloned(),
                 after: after.clone(),
+                decision: Some(decision),
             });
             changed.insert(field, after);
         }

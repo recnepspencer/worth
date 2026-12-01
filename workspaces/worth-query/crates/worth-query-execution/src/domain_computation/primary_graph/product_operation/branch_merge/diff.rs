@@ -4,9 +4,11 @@ use std::collections::BTreeSet;
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 use super::describe;
 use super::disclosure::Projection;
+use super::explained::values;
 use super::policies::FieldRef;
 use super::records::{CommitRecords, EntityState, RelationState};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
+use super::workflows::{workflow_name, workflow_touches};
 use super::WorthQueryBranchMergeDenial as Denial;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::identity::EntityId;
@@ -14,6 +16,9 @@ use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
+use crate::domain_computation::primary_graph::workflow::merge::{
+    complete_scopes, group_touches, scope_changes, WorkflowInstances, WorkflowView,
+};
 
 /// The net changes between two commits, in record order.
 #[derive(Debug)]
@@ -119,6 +124,7 @@ impl DiffBasis<'_> {
                 observed.basis().relational_basis(),
             )
         };
+        let ends = (from, to);
         let (from, to) = (open(from)?, open(to)?);
         let mut changes = Vec::new();
         for id in &touched.entities {
@@ -128,6 +134,7 @@ impl DiffBasis<'_> {
             let sides = (from.relation(*id)?, to.relation(*id)?);
             self.relation(&mut changes, &from, &to, sides)?;
         }
+        self.workflows(&mut changes, &touched, (&from, &to), ends)?;
         if !self.shown.is_whole() {
             super::canonical_order::sort(&mut changes, &mut []);
         }
@@ -140,6 +147,58 @@ impl DiffBasis<'_> {
         })
     }
 
+    /// Every workflow the commits touched that is not the same in both.
+    fn workflows(
+        &self,
+        changes: &mut Vec<WorthQuerySemanticChange>,
+        touched: &TouchedRecords,
+        (from, to): (&CommitRecords<'_>, &CommitRecords<'_>),
+        ends: (&ProductBranchObservation, &ProductBranchObservation),
+    ) -> Result<(), Denial> {
+        if !touched.touches_workflows() {
+            return Ok(());
+        }
+        let layout = self.layout.workflow();
+        let open = |end: &ProductBranchObservation| {
+            let basis = end.basis().relational_basis();
+            WorkflowView::open(self.runtime, self.execution, basis)
+        };
+        let views = (open(ends.0)?, open(ends.1)?);
+        let scopes = group_touches(layout, &workflow_touches(touched, &[to, from])?);
+        for scope in complete_scopes(layout, &[&views.1, &views.0], scopes)? {
+            for (of, change) in scope_changes(layout, &scope, (&views.0, &views.1))? {
+                let named = WorkflowInstances {
+                    layout,
+                    view: &views.1,
+                };
+                let names = match named.names(of)? {
+                    None => {
+                        let named = WorkflowInstances {
+                            layout,
+                            view: &views.0,
+                        };
+                        named.names(of)?
+                    }
+                    names => names,
+                };
+                let subject = match names.as_ref().and_then(|names| names.subject) {
+                    None => None,
+                    Some(id) => match to.entity(id)? {
+                        None => from.entity(id)?,
+                        held => held,
+                    },
+                };
+                let subject = subject.map(|held| describe::entity(self.layout, self.shown, &held));
+                changes.push(WorthQuerySemanticChange::Workflow {
+                    workflow: workflow_name(names),
+                    subject,
+                    change,
+                });
+            }
+        }
+        Ok(())
+    }
+
     fn entity(
         &self,
         changes: &mut Vec<WorthQuerySemanticChange>,
@@ -149,6 +208,7 @@ impl DiffBasis<'_> {
         let lifecycle = |state: &EntityState, change| WorthQuerySemanticChange::Entity {
             entity: describe::entity(self.layout, self.shown, state),
             change,
+            values: values(state),
         };
         match (before, after) {
             (None, None) => {}
@@ -169,6 +229,7 @@ impl DiffBasis<'_> {
                             column: describe::column(field),
                             before: before.fields.get(field).cloned(),
                             after: after.fields.get(field).cloned(),
+                            decision: None,
                         }),
                 );
             }
@@ -202,6 +263,7 @@ impl DiffBasis<'_> {
             from: named.from,
             to: named.to,
             change,
+            decision: None,
         });
         Ok(())
     }

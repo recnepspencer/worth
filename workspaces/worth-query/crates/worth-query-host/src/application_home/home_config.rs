@@ -63,6 +63,7 @@ where
             dyn worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
         >,
     >,
+    pub(super) merge_policies: Option<crate::program::MergePolicyCheck>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
 }
 
@@ -104,8 +105,19 @@ where
             roster: WorthQueryApplicationProgramRoster::new(),
             authorization_time_source: None,
             capability_calendar: None,
+            merge_policies: None,
             initial_state: Box::new(|_, _, _| Ok(())),
         }
+    }
+
+    /// Refuses the program's merge policies before anything of a Home is created,
+    /// where its schema cannot hold them. A [`crate::Home`] always does.
+    pub fn checking_merge_policies(mut self) -> Self
+    where
+        Program: crate::InstallableProgram<Schema = Schema>,
+    {
+        self.merge_policies = Some(crate::program::check_merge_policies::<Program>);
+        self
     }
 
     /// Replaces the admission clock used by default bounded limits.

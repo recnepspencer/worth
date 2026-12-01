@@ -1,5 +1,6 @@
 //! Typed outcomes and refusals for declarative Directory Home transitions.
 
+use crate::application_home::branch_catalog::MergeDenial;
 use crate::application_home::{
     WorthQueryApplicationHome, WorthQueryHomePredecessorRefusal,
     WorthQueryHomeProgramTransitionOpenRefused,
@@ -80,6 +81,8 @@ pub enum WorthQueryProgramTransitionOpenDenial<
     Declaration(WorthQueryProgramTransitionDeclarationDenial),
     /// Open configuration failed boundedness validation before touching disk.
     InvalidConfiguration(WorthQueryProgramTransitionConfigDenial),
+    /// The program declares a merge policy its schema cannot hold.
+    MergePolicies(MergeDenial),
     /// The Directory Home on disk does not match the transition's declared source program.
     PredecessorMismatch {
         kind: WorthQueryHomePredecessorRefusal,
@@ -127,7 +130,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         &self,
     ) -> Option<&WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>> {
         match self {
-            Self::Declaration(_) | Self::InvalidConfiguration(_) => None,
+            Self::Declaration(_) | Self::InvalidConfiguration(_) | Self::MergePolicies(_) => None,
             Self::PredecessorMismatch { refused, .. }
             | Self::EntityScanLimitExceeded { refused, .. }
             | Self::BudgetOrCancellationStopped { refused }
@@ -140,7 +143,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
         self,
     ) -> Option<WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>> {
         match self {
-            Self::Declaration(_) | Self::InvalidConfiguration(_) => None,
+            Self::Declaration(_) | Self::InvalidConfiguration(_) | Self::MergePolicies(_) => None,
             Self::PredecessorMismatch { refused, .. }
             | Self::EntityScanLimitExceeded { refused, .. }
             | Self::BudgetOrCancellationStopped { refused }
@@ -155,6 +158,7 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP> s
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Declaration(cause) => f.debug_tuple("Declaration").field(cause).finish(),
+            Self::MergePolicies(cause) => f.debug_tuple("MergePolicies").field(cause).finish(),
             Self::InvalidConfiguration(cause) => {
                 f.debug_tuple("InvalidConfiguration").field(cause).finish()
             }
@@ -186,6 +190,7 @@ worth_query_admission::query_denial_report!(
     "query.host.transition.admit", "The program transition could not be admitted.",
     match {
         Self::InvalidConfiguration(cause) => (from cause),
+        Self::MergePolicies(cause) => (from cause),
         Self::PredecessorMismatch { kind, .. } => (from kind),
         Self::BudgetOrCancellationStopped { refused } | Self::Host(refused) => (from refused),
         Self::EntityScanLimitExceeded { .. } => (Exhausted),

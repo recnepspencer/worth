@@ -367,6 +367,86 @@
     {
       "name": "SemanticGit.DiffNonInterference.tips_before_refusals_leak",
       "type": "SemanticGit.DiffNonInterference.tipsBeforeRefusals SemanticGit.DiffNonInterference.StaticRefusal.namingMergeNotYetAdmitted SemanticGit.DiffNonInterference.still ≠ SemanticGit.DiffNonInterference.tipsBeforeRefusals SemanticGit.DiffNonInterference.StaticRefusal.namingMergeNotYetAdmitted SemanticGit.DiffNonInterference.moved"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.workflow_merge_preserves_evidence_soundness",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} {after : SemanticGit.WorkflowMerge.Fact}, r.bases ≠ [] → SemanticGit.WorkflowMerge.Sound v r → SemanticGit.WorkflowMerge.Merged v r after → (SemanticGit.WorkflowMerge.Read.stale v Bool.true r = Bool.false → after.revision = r.stamp → r.source.revision = r.stamp) ∧ (SemanticGit.WorkflowMerge.Read.stale v Bool.false r = Bool.false → after.revision = r.stamp → r.target.revision = r.stamp) ∧ (r.presence = Bool.false → r.approved = Bool.true → SemanticGit.WorkflowMerge.Read.stale v Bool.true r = Bool.false → v.view after.written = v.content r.stamp) ∧ (r.presence = Bool.false → SemanticGit.WorkflowMerge.Read.stale v Bool.false r = Bool.false → r.target.revision = r.stamp → after.revision = r.stamp)"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.carried_evidence_never_rises",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} {after : SemanticGit.WorkflowMerge.Fact}, r.bases ≠ [] → SemanticGit.WorkflowMerge.Sound v r → SemanticGit.WorkflowMerge.Read.stale v Bool.true r = Bool.false → SemanticGit.WorkflowMerge.Merged v r after → after.revision = r.stamp → r.source.revision = r.stamp"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.kept_evidence_never_rises",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} {after : SemanticGit.WorkflowMerge.Fact}, r.bases ≠ [] → SemanticGit.WorkflowMerge.Read.stale v Bool.false r = Bool.false → SemanticGit.WorkflowMerge.Merged v r after → after.revision = r.stamp → r.target.revision = r.stamp"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.carried_approval_reads_what_is_merged",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} {after : SemanticGit.WorkflowMerge.Fact}, r.bases ≠ [] → SemanticGit.WorkflowMerge.Sound v r → r.presence = Bool.false → r.approved = Bool.true → SemanticGit.WorkflowMerge.Read.stale v Bool.true r = Bool.false → SemanticGit.WorkflowMerge.Merged v r after → v.view after.written = v.content r.stamp"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.kept_approval_stands",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} {after : SemanticGit.WorkflowMerge.Fact}, r.bases ≠ [] → SemanticGit.WorkflowMerge.Sound v r → r.presence = Bool.false → SemanticGit.WorkflowMerge.Read.stale v Bool.false r = Bool.false → r.target.revision = r.stamp → SemanticGit.WorkflowMerge.Merged v r after → after.revision = r.stamp"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.unchanged_side_is_not_stale",
+      "type": "∀ {v : SemanticGit.WorkflowMerge.Views} {r : SemanticGit.WorkflowMerge.Read} (carried : Bool), (if carried = Bool.true then r.source else r.target).revision = r.stamp → (∀ (base : SemanticGit.WorkflowMerge.Fact), base ∈ r.bases → (if carried = Bool.true then r.target else r.source).written = base.written) → SemanticGit.WorkflowMerge.Read.stale v carried r = Bool.false"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.carry_iff",
+      "type": "∀ (s : SemanticGit.WorkflowMerge.Sides), SemanticGit.WorkflowMerge.decideWorkflow s = SemanticGit.WorkflowMerge.Verdict.carry ↔ s.sourceChanged = Bool.true ∧ s.targetChanged = Bool.false ∧ s.converged = Bool.false ∧ s.displaced = Bool.false ∧ s.stale = Bool.false"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.divergent_histories_conflict",
+      "type": "∀ (s : SemanticGit.WorkflowMerge.Sides), s.sourceChanged = Bool.true → s.targetChanged = Bool.true → s.converged = Bool.false → SemanticGit.WorkflowMerge.decideWorkflow s = SemanticGit.WorkflowMerge.Verdict.diverged"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.stale_evidence_conflicts",
+      "type": "∀ (s : SemanticGit.WorkflowMerge.Sides), s.stale = Bool.true → s.converged = Bool.false → s.sourceChanged = Bool.true ∨ s.targetChanged = Bool.true → SemanticGit.WorkflowMerge.decideWorkflow s = SemanticGit.WorkflowMerge.Verdict.diverged ∨ SemanticGit.WorkflowMerge.decideWorkflow s = SemanticGit.WorkflowMerge.Verdict.evidenceStale"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.merge_takes_one_history",
+      "type": "∀ {History : Type} {s : SemanticGit.WorkflowMerge.Sides} {target source merged : History}, SemanticGit.WorkflowMerge.mergedHistory (SemanticGit.WorkflowMerge.decideWorkflow s) target source = Option.some merged → (merged = target ∨ merged = source) ∧ (s.targetChanged = Bool.true → merged = target)"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.carry_keeps_places_single",
+      "type": "∀ {live ended : List SemanticGit.WorkflowMerge.Live} {carried : SemanticGit.WorkflowMerge.Live} {s : SemanticGit.WorkflowMerge.Sides}, SemanticGit.WorkflowMerge.PlacesSingle live → s.displaced = SemanticGit.WorkflowMerge.placeTaken live ended carried → SemanticGit.WorkflowMerge.decideWorkflow s = SemanticGit.WorkflowMerge.Verdict.carry → SemanticGit.WorkflowMerge.PlacesSingle (SemanticGit.WorkflowMerge.carry live ended carried)"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.carried_approval_is_performed",
+      "type": "∀ {live runs unsettled unperformed : Bool}, SemanticGit.WorkflowMerge.refusal live runs unsettled unperformed = Option.none → live = Bool.true → runs = Bool.true → unperformed = Bool.false ∧ unsettled = Bool.false"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.unchecked_evidence_is_unsound",
+      "type": "SemanticGit.WorkflowMerge.Read.stale SemanticGit.WorkflowMerge.whole Bool.true SemanticGit.WorkflowMerge.overtaken = Bool.true ∧ ∃ (after : SemanticGit.WorkflowMerge.Fact), SemanticGit.WorkflowMerge.Merged SemanticGit.WorkflowMerge.whole SemanticGit.WorkflowMerge.overtaken after ∧ SemanticGit.WorkflowMerge.whole.view after.written ≠ 2"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.unchecked_place_is_shared",
+      "type": "SemanticGit.WorkflowMerge.placeTaken [{ instance_ := 1, place := (0, 0) }] [] { instance_ := 2, place := (0, 0) } = Bool.true ∧ ¬SemanticGit.WorkflowMerge.PlacesSingle (SemanticGit.WorkflowMerge.carry [{ instance_ := 1, place := (0, 0) }] [] { instance_ := 2, place := (0, 0) }) ∧ SemanticGit.WorkflowMerge.placeTaken [{ instance_ := 1, place := (0, 0) }] [{ instance_ := 1, place := (0, 0) }] { instance_ := 2, place := (0, 0) } = Bool.false"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.restamped_evidence_rises",
+      "type": "SemanticGit.WorkflowMerge.Read.stale SemanticGit.WorkflowMerge.written Bool.true SemanticGit.WorkflowMerge.fallen = Bool.false ∧ SemanticGit.WorkflowMerge.fallen.source.revision ≠ SemanticGit.WorkflowMerge.fallen.stamp ∧ ∃ (after : SemanticGit.WorkflowMerge.Fact), SemanticGit.WorkflowMerge.Merged SemanticGit.WorkflowMerge.written SemanticGit.WorkflowMerge.fallen after ∧ after.revision ≠ SemanticGit.WorkflowMerge.fallen.stamp ∧ after.revision = SemanticGit.WorkflowMerge.restamped.stamp"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.unchecked_presence_rises",
+      "type": "SemanticGit.WorkflowMerge.Read.stale SemanticGit.WorkflowMerge.present Bool.false SemanticGit.WorkflowMerge.cleared = Bool.true ∧ SemanticGit.WorkflowMerge.cleared.target.revision ≠ SemanticGit.WorkflowMerge.cleared.stamp ∧ SemanticGit.WorkflowMerge.Merged SemanticGit.WorkflowMerge.present SemanticGit.WorkflowMerge.cleared { revision := 1, written := 7 }"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.revisions_compared_are_stale",
+      "type": "SemanticGit.WorkflowMerge.Read.stale { view := id, content := fun (x : Nat) => 5 } Bool.true SemanticGit.WorkflowMerge.writtenAgain = Bool.false ∧ SemanticGit.WorkflowMerge.writtenAgain.target.revision ≠ (List.map SemanticGit.WorkflowMerge.Fact.revision SemanticGit.WorkflowMerge.writtenAgain.bases).head!"
+    },
+    {
+      "name": "SemanticGit.WorkflowMerge.every_verdict_is_reached",
+      "type": "SemanticGit.WorkflowMerge.decideWorkflow { targetChanged := Bool.false, sourceChanged := Bool.true, converged := Bool.false, displaced := Bool.false, stale := Bool.false } = SemanticGit.WorkflowMerge.Verdict.carry ∧ SemanticGit.WorkflowMerge.decideWorkflow { targetChanged := Bool.true, sourceChanged := Bool.false, converged := Bool.false, displaced := Bool.false, stale := Bool.false } = SemanticGit.WorkflowMerge.Verdict.keep ∧ SemanticGit.WorkflowMerge.decideWorkflow { targetChanged := Bool.true, sourceChanged := Bool.true, converged := Bool.false, displaced := Bool.false, stale := Bool.false } = SemanticGit.WorkflowMerge.Verdict.diverged ∧ SemanticGit.WorkflowMerge.decideWorkflow { targetChanged := Bool.false, sourceChanged := Bool.true, converged := Bool.false, displaced := Bool.false, stale := Bool.true } = SemanticGit.WorkflowMerge.Verdict.evidenceStale"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.scoped_terms_alike",
+      "type": "∀ (a b : List (List Nat)), SemanticGit.DiffNonInterference.counterTerms Bool.false a = SemanticGit.DiffNonInterference.counterTerms Bool.false b"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.raw_terms_leak",
+      "type": "SemanticGit.DiffNonInterference.counterTerms Bool.true [[3], [5]] ≠ SemanticGit.DiffNonInterference.counterTerms Bool.true [[5], [3]]"
     }
   ]
 }

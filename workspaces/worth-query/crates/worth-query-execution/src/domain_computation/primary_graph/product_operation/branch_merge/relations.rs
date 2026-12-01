@@ -9,6 +9,7 @@ use worth_merge_algebra::SignedDelta;
 use worth_relational::facade::identity::{EntityId, KindId};
 
 use super::conflict::WorthQueryConflictKind as Kind;
+use super::explained::{WorthQueryAppliedPolicy, WorthQueryMemberDecision};
 use super::intents::Birth;
 use super::policies::WorthQuerySetDiscipline;
 use super::records::{Fields, RelationState};
@@ -35,6 +36,16 @@ impl RelationSides {
             .as_ref()
             .or(self.source.as_ref())
             .or_else(|| self.bases.iter().flatten().next())
+    }
+
+    /// How the relation's merged presence is decided.
+    pub(super) fn decision(&self, policy: WorthQueryAppliedPolicy) -> WorthQueryMemberDecision {
+        WorthQueryMemberDecision {
+            policy,
+            base: self.bases.iter().any(Option::is_some),
+            target: self.target.is_some(),
+            source: self.source.is_some(),
+        }
     }
 
     fn born_on_target(&self) -> Option<&RelationState> {

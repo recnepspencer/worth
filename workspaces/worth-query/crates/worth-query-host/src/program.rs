@@ -10,7 +10,7 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_query_declaration::facade::{
     application_program::{ApplicationProgramDefinition, ApplicationProgramOutputsShape},
-    application_schema::ApplicationSchemaComposition,
+    application_schema::{ApplicationSchema as _, ApplicationSchemaComposition},
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryApplicationContributionTuple,
@@ -18,6 +18,7 @@ use worth_query_execution::facade::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationInboundOccurrences;
 
+use crate::application_home::branch_catalog::MergeDenial;
 use crate::application_home::{
     HomeBranches, HomeStreams, WorthQueryApplicationHome, WorthQueryDirectoryOpenDenial,
     WorthQueryHomeConfig, WorthQueryHomeOpenDisposition, WorthQueryHomeRetirement,
@@ -50,7 +51,7 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     }
 
     /// How each column and relation merges. Those a program does not name fail
-    /// on conflict.
+    /// on conflict. A Home is not opened with a policy its schema cannot hold.
     fn merge_policies() -> crate::application_home::branch_catalog::MergePolicies<Self::Schema> {
         crate::application_home::branch_catalog::MergePolicies::new()
     }
@@ -74,13 +75,26 @@ where
         path: impl Into<PathBuf>,
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        let config = config.checking_merge_policies();
         WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
     }
 
     pub fn open_memory(
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        let config = config.checking_merge_policies();
         WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
+    }
+}
+
+/// Refuses merge policies a program's schema cannot hold.
+pub(crate) type MergePolicyCheck = fn() -> Result<(), MergeDenial>;
+
+pub(crate) fn check_merge_policies<P: InstallableProgram>() -> Result<(), MergeDenial> {
+    match P::Schema::declaration() {
+        Ok(schema) => P::merge_policies().check(&schema),
+        // Opening refuses the schema itself.
+        Err(_) => Ok(()),
     }
 }
 

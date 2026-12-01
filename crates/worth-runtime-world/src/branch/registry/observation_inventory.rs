@@ -50,20 +50,33 @@ impl ProductBranchRegistry {
             .map_err(|_| Denial::AllocationRefused)?;
         for cell in cells {
             execution.consult().map_err(Denial::Request)?;
-            let Some((snapshot, archived)) = cell.inventory_head() else {
-                continue;
-            };
-            branches.push(InstalledProductBranchMetadata {
-                branch: snapshot.branch_identity().clone(),
-                incarnation: snapshot.lifecycle_incarnation(),
-                head_commit: snapshot.selected_commit().clone(),
-                served_as_root: self.served_as_root(snapshot.lifecycle_incarnation()),
-                archived,
-            });
+            branches.extend(self.metadata(&cell));
         }
         Ok(InstalledProductBranches {
             branches,
             _memory: memory,
+        })
+    }
+
+    /// One installed branch, by its name alone.
+    pub(crate) fn installed_metadata(
+        &self,
+        branch: &ProductBranchIdentity,
+    ) -> Option<InstalledProductBranchMetadata> {
+        self.metadata(&self.branch_cell(branch)?)
+    }
+
+    fn metadata(
+        &self,
+        cell: &ProductBranchReferenceCell,
+    ) -> Option<InstalledProductBranchMetadata> {
+        let (snapshot, archived) = cell.inventory_head()?;
+        Some(InstalledProductBranchMetadata {
+            branch: snapshot.branch_identity().clone(),
+            incarnation: snapshot.lifecycle_incarnation(),
+            head_commit: snapshot.selected_commit().clone(),
+            served_as_root: self.served_as_root(snapshot.lifecycle_incarnation()),
+            archived,
         })
     }
 

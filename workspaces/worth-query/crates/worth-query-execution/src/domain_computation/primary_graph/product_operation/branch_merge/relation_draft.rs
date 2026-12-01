@@ -9,6 +9,9 @@ use super::conflict::{
 };
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
+use super::explained::{
+    WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryMemberDecision,
+};
 use super::intents::Birth;
 use super::opened_sides::OpenedSides;
 use super::records::RelationState;
@@ -60,6 +63,7 @@ struct RelationDraft<'a, 'basis> {
 
 impl RelationDraft<'_, '_> {
     fn single(&mut self, relation: &RelationSides, twin: Option<EdgeTwin>) -> Result<(), Denial> {
+        let decision = relation.decision(WorthQueryAppliedPolicy::FailOnConflict);
         match reconcile_relation(relation) {
             RelationOutcome::Keep => {
                 if let Some(held) = &relation.target {
@@ -70,15 +74,16 @@ impl RelationDraft<'_, '_> {
             RelationOutcome::Create => {
                 let born = relation.source.as_ref().expect("the source's relation");
                 match twin {
-                    None => self.create(born, relation.birth),
+                    None => self.create(born, relation.birth, decision),
                     Some(EdgeTwin::Same) => Ok(()),
                     Some(EdgeTwin::Different) => {
-                        self.report(born, Kind::CreateCreateIdentity, false)
+                        self.report(born, Kind::CreateCreateIdentity, false, Some(decision))
                     }
                 }
             }
             RelationOutcome::Delete => {
-                self.delete(relation.target.as_ref().expect("the target's relation"))
+                let held = relation.target.as_ref().expect("the target's relation");
+                self.delete(held, decision)
             }
             RelationOutcome::Retarget => {
                 let moved = relation.source.as_ref().expect("the source's relation");
@@ -86,10 +91,12 @@ impl RelationDraft<'_, '_> {
                     return Ok(());
                 }
                 self.draft.intents.retarget_relation(moved);
-                self.changed(moved, WorthQueryRecordChange::Moved)
+                self.changed(moved, WorthQueryRecordChange::Moved, decision)
             }
-            RelationOutcome::Conflict(kind) => self.conflict(relation, kind, false),
-            RelationOutcome::Disagreed => self.conflict(relation, Kind::BothModified, true),
+            RelationOutcome::Conflict(kind) => self.conflict(relation, kind, false, decision),
+            RelationOutcome::Disagreed => {
+                self.conflict(relation, Kind::BothModified, true, decision)
+            }
         }
     }
 
@@ -103,6 +110,19 @@ impl RelationDraft<'_, '_> {
                 .set(kind)
                 .expect("a member's relation is a set");
             let name = describe::relation_name(self.basis.layout, kind);
+            // One member may be several adds, of which each side holds its own.
+            let mut decision = WorthQueryMemberDecision {
+                policy: WorthQueryAppliedPolicy::of_relation(Some(discipline)),
+                base: false,
+                target: false,
+                source: false,
+            };
+            for add in &member.adds {
+                let add = add.decision(decision.policy);
+                decision.base |= add.base;
+                decision.target |= add.target;
+                decision.source |= add.source;
+            }
             let change = match &self.sides.patch {
                 Some(edge) => member.patched(edge, discipline, &name)?,
                 None => member.reconcile(discipline, bases, &name)?,
@@ -118,15 +138,16 @@ impl RelationDraft<'_, '_> {
                     }
                     for (add, birth) in create {
                         let born = member.adds[add].source.as_ref();
-                        self.create(born.expect("an add the source holds"), birth)?;
+                        self.create(born.expect("an add the source holds"), birth, decision)?;
                     }
                     for add in delete {
                         let held = member.adds[add].target.as_ref();
-                        self.delete(held.expect("an add the target holds"))?;
+                        self.delete(held.expect("an add the target holds"), decision)?;
                     }
                 }
                 MemberChange::Conflict { bases_disagree } => {
-                    self.conflict(&member.adds[0], Kind::ConcurrentAddRemove, bases_disagree)?;
+                    let kind = Kind::ConcurrentAddRemove;
+                    self.conflict(&member.adds[0], kind, bases_disagree, decision)?;
                 }
             }
         }
@@ -137,28 +158,37 @@ impl RelationDraft<'_, '_> {
     fn keep(&mut self, held: &RelationState) -> Result<(), Denial> {
         let retired = |id: &EntityId| self.fates.get(id) == Some(&Fate::Deleted);
         if retired(&held.from) || retired(&held.to) {
-            self.report(held, Kind::EndpointRetired, false)?;
+            self.report(held, Kind::EndpointRetired, false, None)?;
         }
         Ok(())
     }
 
-    fn create(&mut self, born: &RelationState, birth: Birth) -> Result<(), Denial> {
+    fn create(
+        &mut self,
+        born: &RelationState,
+        birth: Birth,
+        decision: WorthQueryMemberDecision,
+    ) -> Result<(), Denial> {
         if self.endpoint_retired(born)? {
             return Ok(());
         }
         self.draft.intents.create_relation(born, birth);
-        self.changed(born, WorthQueryRecordChange::Added)
+        self.changed(born, WorthQueryRecordChange::Added, decision)
     }
 
-    fn delete(&mut self, held: &RelationState) -> Result<(), Denial> {
+    fn delete(
+        &mut self,
+        held: &RelationState,
+        decision: WorthQueryMemberDecision,
+    ) -> Result<(), Denial> {
         self.draft.intents.delete_relation(held);
-        self.changed(held, WorthQueryRecordChange::Removed)
+        self.changed(held, WorthQueryRecordChange::Removed, decision)
     }
 
     fn endpoint_retired(&mut self, state: &RelationState) -> Result<bool, Denial> {
         for end in [state.from, state.to] {
             if !self.sides.survives(self.fates, end)? {
-                self.report(state, Kind::EndpointRetired, false)?;
+                self.report(state, Kind::EndpointRetired, false, None)?;
                 return Ok(true);
             }
         }
@@ -170,9 +200,10 @@ impl RelationDraft<'_, '_> {
         relation: &RelationSides,
         kind: Kind,
         bases_disagree: bool,
+        decision: WorthQueryMemberDecision,
     ) -> Result<(), Denial> {
         match relation.known() {
-            Some(state) => self.report(&state.clone(), kind, bases_disagree),
+            Some(state) => self.report(&state.clone(), kind, bases_disagree, Some(decision)),
             None => Ok(()),
         }
     }
@@ -182,21 +213,24 @@ impl RelationDraft<'_, '_> {
         state: &RelationState,
         kind: Kind,
         bases_disagree: bool,
+        decision: Option<WorthQueryMemberDecision>,
     ) -> Result<(), Denial> {
         let ends = (
             self.sides.any_entity(state.from)?,
             self.sides.any_entity(state.to)?,
         );
         let named = describe::relation(self.basis.layout, self.basis.shown, state, ends);
-        self.draft.conflicts.push(WorthQueryMergeConflict {
-            subject: Subject::Relation {
-                relation: named.identity,
-                kind: named.relation,
-                from: named.from,
-                to: named.to,
-            },
-            kind,
-            bases_disagree,
+        let subject = Subject::Relation {
+            relation: named.identity,
+            kind: named.relation,
+            from: named.from,
+            to: named.to,
+        };
+        let conflict = WorthQueryMergeConflict::new(subject, kind).parting_bases(bases_disagree);
+        let values = decision.map(WorthQueryConflictValues::Member);
+        self.draft.conflicts.push(match values {
+            Some(values) => conflict.between(values),
+            None => conflict,
         });
         Ok(())
     }
@@ -205,6 +239,7 @@ impl RelationDraft<'_, '_> {
         &mut self,
         state: &RelationState,
         change: WorthQueryRecordChange,
+        decision: WorthQueryMemberDecision,
     ) -> Result<(), Denial> {
         let ends = (
             self.sides.any_entity(state.from)?,
@@ -216,6 +251,7 @@ impl RelationDraft<'_, '_> {
             from: named.from,
             to: named.to,
             change,
+            decision: Some(decision),
         });
         Ok(())
     }

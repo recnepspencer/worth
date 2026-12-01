@@ -1822,6 +1822,11 @@ The instance on its own branch is untouched. `target` may be the copied
 definition itself, named by `PublishedWorkflowDefinitionRef::held_on(fork)`,
 while the fork holds it current.
 
+**Merge.** A merge carries an instance whole. One the target does not hold runs on
+the target from then on. One the target holds keeps running where it runs. A stage
+run on each side, and an edit of what an approval read, are conflicts. See
+[Workflows in a merge](branches-and-previews.md#workflows-in-a-merge).
+
 See [branches-and-previews.md](branches-and-previews.md) for forks and
 [programs-and-adoption.md](programs-and-adoption.md) for what happens to
 instances when a branch adopts a new program.

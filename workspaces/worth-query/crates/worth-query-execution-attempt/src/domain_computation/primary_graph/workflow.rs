@@ -12,6 +12,7 @@ pub mod correction;
 pub mod definition;
 pub mod evidence_dependency;
 pub mod instance;
+pub mod merge;
 pub mod operation_output;
 pub mod proposal;
 pub mod readmission;

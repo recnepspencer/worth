@@ -12,17 +12,20 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/disclosure.rs:178-233 sha256:40a7036c1d7bd6f6c8ddd30d8f0dde905d3706b1c02336d73f7a73f2f68282a6
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:114-127 sha256:881000ee736d87b259ad88a971f3734730cd7a0f08709273a0338b95f3f0dffd
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:129-144 sha256:bf1f52e1ec4fb7ad8c7b6b911701aa074203b7622b13e7913dc092fd7f459ca4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:176-205 sha256:f50e0d298c125cc7874fdf17143b8cc98fa2c76ca99e4a5d4ef1001d0dbd6e05
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:94-141 sha256:afbf4ac3e8f4285db2d730393d7f334dd78e6098dd4b1b399ef8bf8d0ccda841
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:58-69 sha256:655efa89ffc2582f3dcc356481cdd3ac832e9f98ef4058ef8fb46923f7e7e897
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:211-264 sha256:6f8270b17ea4e496ddb856d50d5b365a3f2efd34cf28da8ba7c19901bfac792b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:268-305 sha256:c688738caf8fbd5d7a24b309811c7bf9e23e4af57f1718981467b48499cffaf2
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:124-143 sha256:1646677b691e626f5ff09bd4a00f5a24b7968aebf55c7b99d99dd48c3dee9385
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:229-265 sha256:8ffa6c4ff5925e56f335bc702efd6736f84e64516975eb493a5077fefbb4feda
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:99-148 sha256:2413b465b5a9854305d8c0da78462e6ccadb0866050a06ff6f09bcf0037dfa83
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:63-74 sha256:655efa89ffc2582f3dcc356481cdd3ac832e9f98ef4058ef8fb46923f7e7e897
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:223-285 sha256:6efdb939a82a6fbe927bf8cf39ff459ecff782cfe608d232c4bdd904c7d8e7ca
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:289-327 sha256:205b56d7ea8ed5fc733eedd44c79f3357ad49754e8d36f912323a1524c7a87e8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:136-155 sha256:1646677b691e626f5ff09bd4a00f5a24b7968aebf55c7b99d99dd48c3dee9385
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:144-169 sha256:8571b32020e0705f1e6d68743e7531aeae35abcb37da16c5d285b132409a4b57
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/explained.rs:122-130 sha256:980ffc059b515734b1b13919dfdf94c66477c6cc6b7f73cd70de3d82d9df3b30
 
 Models the predeclared scope gate and the visible classification
 (`crates/worth-merge-algebra/src/disclosure.rs`), over records read through a
 projection and commits whose touches are read through the same one
-(`records.rs`, `regions.rs` and `disclosure.rs` of `branch_merge`). Both heads are
+(`records.rs`, `regions.rs` and `disclosure.rs` of `branch_merge`). A workflow's
+records are of no declared scope, so a scope is shown none of them. Both heads are
 reconciled by the proved `reconcileField`, whatever each subject's policy.
 
 * `diff_non_interference`, `preview_non_interference`: two worlds alike in every
@@ -33,6 +36,8 @@ reconciled by the proved `reconcileField`, whatever each subject's policy.
 * `gate_reads_no_world`: the refusal is a function of the two scopes.
 * `static_refusal_reads_no_world`: what the schema, the programs and the declared
   policies refuse, they refuse of every world alike.
+* `scoped_terms_alike`, `raw_terms_leak`: what a counter adds up from is read since the
+  first of its bases, whose order is of every commit. A scope is shown none of it.
 * `withheld_rows_leak`, `footprint_gate_leaks`, `raw_tips_leak`,
   `tips_before_refusals_leak`: M6a, M6b, raw tip comparison and a tip comparison
   made before the static refusals each tell apart two worlds that are alike in every
@@ -306,7 +311,19 @@ theorem static_refusal_reads_no_world {cause : StaticRefusal} {policy : Nat → 
       previewTranscript (some cause) policy declared granted b = .refusedStatically cause := by
   simp [previewTranscript, admitted]
 
+/-- Rust `EntityDraft::decision`: what a counter adds up from, where the whole product
+is shown. `ordered` is what each base adds up from, in the order of the bases. -/
+def counterTerms (whole : Bool) (ordered : List (List Nat)) : Option (List Nat) :=
+  if whole then ordered.head? else none
+
+/-- Two worlds that order their bases apart show one preview of a counter. -/
+theorem scoped_terms_alike (a b : List (List Nat)) :
+    counterTerms false a = counterTerms false b := rfl
+
 /-! ## What each shortcut would tell -/
+
+theorem raw_terms_leak :
+    counterTerms true [[3], [5]] ≠ counterTerms true [[5], [3]] := by decide
 
 /-- A field both heads hold alike, or the source alone changed. -/
 def field (target source : Nat) : Sides :=

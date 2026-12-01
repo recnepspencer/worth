@@ -271,20 +271,15 @@ fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
     let head = branches.observe(main).expect("the head is observed");
     let side = branches
         .create_branch(main, &BranchName::new("side").unwrap(), head.revision())
-        .expect("a branch at the head")
-        .branch();
-    for refused in [
-        branches.preview_merge(main, side).map(drop),
-        branches.merge(main, head.revision(), side).map(drop),
-    ] {
-        assert!(
-            matches!(
-                refused,
-                Err(BranchDenial::Merge(MergeDenial::NamingMergeNotYetAdmitted))
-            ),
-            "{refused:?}"
-        );
-    }
+        .expect("a branch at the head");
+    let refused = branches.preview_merge(main, side.branch());
+    assert!(
+        matches!(
+            refused,
+            Err(BranchDenial::Merge(MergeDenial::NamingMergeNotYetAdmitted))
+        ),
+        "nothing is reviewed, so nothing can be merged: {refused:?}"
+    );
     let after = branches.observe(main).expect("the head is observed");
     assert_eq!(after.revision(), head.revision());
 }

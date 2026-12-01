@@ -14,16 +14,21 @@ use worth_query_host::facade::{
 
 worth_query_decl::facade::worth_query_authentication_method!(CertificationMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(DocumentRetentionHostAudience);
-type Home = WorthQueryApplicationHome<Schema, Program>;
-fn input() -> SetRetentionInput {
+pub(super) type Home = WorthQueryApplicationHome<Schema, Program>;
+pub(super) fn input() -> SetRetentionInput {
     SetRetentionInput {
         identity: document::retention_entry::DOCUMENT_IDENTITY.into(),
         retention_days: 7,
     }
 }
-fn open(path: &std::path::Path) -> Home {
+pub(super) fn open(path: &std::path::Path) -> Home {
+    open_at(WorthQueryApplicationHomeLocation::Directory(
+        path.to_owned(),
+    ))
+}
+pub(super) fn open_at(location: WorthQueryApplicationHomeLocation) -> Home {
     let request = WorthQueryApplicationHomeRequest::new(
-        WorthQueryApplicationHomeLocation::Directory(path.to_owned()),
+        location,
         ApplicationProgramAuthoring::<Schema, Program>::begin()
             .with_schema(&Schema::declaration().unwrap())
             .validated_program()
@@ -54,6 +59,8 @@ fn open(path: &std::path::Path) -> Home {
     .unwrap()
     .operation::<Binding>()
     .unwrap()
+    .operation::<NoticeBinding>()
+    .unwrap()
     .authoring_capability::<ControlCapability, ControlOperation, SetRetentionInput>()
     .unwrap()
     .instance_start_capability::<StartCapability, ControlOperation, SetRetentionInput>()
@@ -69,7 +76,7 @@ fn open(path: &std::path::Path) -> Home {
     home.retain_workflow_spec(spec, authentication.signing_owner())
         .unwrap()
 }
-fn authenticate(
+pub(super) fn authenticate(
     home: &Home,
     scope: &WorthQueryRequestScope,
 ) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {
@@ -85,13 +92,13 @@ fn authenticate(
     .unwrap();
     document::operator_identity::block_on(adapter.authenticate((), scope)).unwrap()
 }
-fn close(home: Home) {
+pub(super) fn close(home: Home) {
     let lease = super::super::super::checkpoint_capture::lease(256 << 20);
     home.close(&worth_execution::ExecutionRequest::leased(&lease))
         .unwrap()
         .reclaim();
 }
-fn advance(
+pub(super) fn advance(
     home: &Home,
     instance: PublishedWorkflowInstanceRef,
     key: u64,
@@ -100,6 +107,7 @@ fn advance(
     let principal = authenticate(home, &scope);
     home.runtime()
         .request(&principal, &scope)
+        .on_branch(instance.branch())
         .mutate(Advance(input()))
         .without_source()
         .idempotency(&key)
@@ -107,7 +115,7 @@ fn advance(
         .unwrap()
         .execute()
 }
-fn read(
+pub(super) fn read(
     home: &Home,
     original: &WorthQueryWorkflowInstanceDiscoveryIntent<Schema>,
 ) -> WorthQueryWorkflowInstanceRead {

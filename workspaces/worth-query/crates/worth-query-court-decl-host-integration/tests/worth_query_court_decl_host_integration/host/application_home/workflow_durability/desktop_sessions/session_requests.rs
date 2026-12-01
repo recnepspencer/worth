@@ -19,7 +19,9 @@ pub(super) fn publish(
 pub(super) fn publish_definition(
     home: &Home,
     session: &Session<'_>,
-    definition: worth_query_decl::facade::application_program::ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
+    definition: worth_query_decl::facade::application_program::ValidatedWorkflowDefinition<
+        GovernedDocumentWorkflow,
+    >,
     key: u64,
 ) -> PublishedWorkflowDefinitionRef {
     let installed = home
@@ -153,6 +155,26 @@ pub(super) fn approve(
     proposal: &PublishedWorkflowProposalRef,
     key: u64,
 ) -> WorkflowProgressOutcome {
+    let decision = WorkflowApprovalDecision::Approve;
+    decide(
+        home,
+        (reviewer, authentication),
+        instance,
+        (required, proposal),
+        decision,
+        key,
+    )
+}
+
+/// Signs and records what the reviewer session decided.
+pub(super) fn decide(
+    home: &Home,
+    (reviewer, authentication): (&Session<'_>, &CertificationAuthenticationOwner),
+    instance: PublishedWorkflowInstanceRef,
+    (required, proposal): (&RequiredWorkflowApproval, &PublishedWorkflowProposalRef),
+    decision: WorkflowApprovalDecision,
+    key: u64,
+) -> WorkflowProgressOutcome {
     let scope = reviewer.fresh_scope();
     let signing = reviewer
         .request(&scope)
@@ -170,7 +192,7 @@ pub(super) fn approve(
             instance,
             required,
             proposal,
-            WorkflowApprovalDecision::Approve,
+            decision,
         )
         .unwrap();
     let challenge = signing

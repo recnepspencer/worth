@@ -36,6 +36,12 @@ macro_rules! query_denial_report {
     (@describe $code:literal, $summary:literal, (from $cause:expr)) => {
         $crate::query_denial_description!($code, from $cause, $summary)
     };
+    (@describe $code:literal, $summary:literal, (code $own:literal, $class:ident)) => {
+        $crate::query_denial_description!($own, $class, $summary)
+    };
+    (@describe $code:literal, $summary:literal, (code $own:literal, $class:ident, $disposition:expr)) => {
+        $crate::query_denial_description!($own, $class, $summary).with_disposition($disposition)
+    };
     (@describe $code:literal, $summary:literal, ($class:ident, $disposition:expr)) => {
         $crate::query_denial_description!($code, $class, $summary).with_disposition($disposition)
     };

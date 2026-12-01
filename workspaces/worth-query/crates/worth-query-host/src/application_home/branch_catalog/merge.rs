@@ -3,18 +3,18 @@
 use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
-    WorthQueryPreviewOutcome, WorthQuerySemanticDiff,
+    WorthQueryMergeReview, WorthQueryPreviewOutcome, WorthQuerySemanticDiff,
 };
 use worth_query_execution::facade::{
     application_home_integration::{
-        diff_commits, merge_branch, preview_branch_merge, WorthQueryAdmittedDisclosure,
+        diff_commits, merge_bases, merge_branch, preview_branch_merge, WorthQueryAdmittedDisclosure,
     },
     product::WorthQueryProductBranch,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::decision::{operate, BranchOperation};
-use super::{BranchDenial, ProductRevision, RefSpec};
+use super::{BranchAbility, BranchDenial, CommitId, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
 
@@ -31,8 +31,8 @@ pub enum MergeOutcome {
     },
 }
 
-/// A diff and a merge of the whole product need the abilities that grant it. What
-/// a scope names needs only that scope's.
+/// A diff and a preview of the whole product need the ability to read branches, and
+/// a merge the ability to merge as well. What a scope names needs only that scope's.
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// The net changes from `from` to `to`. Reads the records the commits
     /// between them touched, and no others.
@@ -42,8 +42,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         to: &RefSpec,
     ) -> Result<WorthQuerySemanticDiff, BranchDenial> {
         operate(self.session, |operation| {
-            let disclosed = operation.admit_whole()?;
-            let heads = (operation.observe_ref(from)?, operation.observe_ref(to)?);
+            let disclosed = operation.admit_reading()?;
+            let heads = operation.observe_refs(from, to)?;
             operation.diff(&disclosed, &heads)
         })
     }
@@ -70,8 +70,27 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            let disclosed = operation.admit_whole()?;
+            let disclosed = operation.admit_reading()?;
             operation.preview(&disclosed, &operation.heads(into, from)?)
+        })
+    }
+
+    /// Every maximal common ancestor of two references. More than one is a
+    /// criss-cross. Reads the history since them, and no record.
+    pub fn merge_bases(
+        &self,
+        one: &RefSpec,
+        other: &RefSpec,
+    ) -> Result<Vec<CommitId>, BranchDenial> {
+        operate(self.session, |operation| {
+            operation.require(BranchAbility::ReadBranches)?;
+            let (one, other) = operation.observe_refs(one, other)?;
+            Ok(merge_bases(
+                operation.graph,
+                operation.execution,
+                &one,
+                &other,
+            )?)
         })
     }
 
@@ -94,24 +113,28 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Merge `from` into `into`, while `into` is at `expected`. The merge is
-    /// one commit, whose first parent is the target's head and whose second is
-    /// the source's, and it is published only if it has no conflict.
+    /// Merge `from` into `into` as a preview of it was reviewed: those two branches,
+    /// that way around, while each is at the head the preview was of. The merge is
+    /// one commit, whose first parent is the target's head and whose second is the
+    /// source's, and it is published only if it has no conflict.
     pub fn merge(
         &self,
         into: WorthQueryProductBranch,
-        expected: ProductRevision,
         from: WorthQueryProductBranch,
+        review: &WorthQueryMergeReview,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
             operation.admit_whole()?;
+            review.check_branches(into, from)?;
             let (target, source) = operation.heads(into, from)?;
             // Deciding the move asks the merge ability of the authority the
             // decision is bound to.
             let draft = source.selected_commit().ordinal().to_le_bytes();
             let admitted = operation.decide(&target, ReferenceMoveKind::Merge, &draft)?;
-            if target.reference_generation().get() != expected.get() {
-                return Err(BranchDenial::Moved);
+            let heads = (&target, &source);
+            let mismatch = review.check_heads(operation.graph, operation.execution, heads);
+            if let Some(moved) = mismatch.map_err(BranchDenial::Merge)? {
+                return Err(moved.into());
             }
             let merged = merge_branch(
                 operation.graph,

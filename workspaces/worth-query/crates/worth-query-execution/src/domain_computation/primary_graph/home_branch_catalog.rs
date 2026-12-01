@@ -24,7 +24,7 @@ use worth_query_execution_runtime::facade::ports::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
-    CompositeCommitIdentity, ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchIncarnation,
+    CompositeCommitIdentity, CompositeMergeBaseDenial, ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchIncarnation,
     ProductBranchObservation, RelationalBranchCreationPlan, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCancellationSource, RuntimeWorldReferenceDenial, RuntimeWorldServiceDenial,
     SignalBranchCreationPlan,
@@ -32,6 +32,8 @@ use worth_runtime_world::facade::{
 
 /// Ancestry one lookup may read before it refuses.
 const LOOKUP_COMMITS: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+/// Ancestry one walk to a named commit may read before it refuses.
+const ANCESTOR_COMMITS: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 const LOOKUP_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 #[derive(Debug)]
@@ -41,9 +43,12 @@ pub enum WorthQueryBranchCatalogDenial {
     Observation(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
     /// The branch does not retain the revision or commit asked for.
     HistoryUnavailable,
+    /// The commit is in no history it was looked for in.
+    NotAnAncestor,
     /// The reference could not be blinded for comparison.
     Disclosure,
     Reference(RuntimeWorldReferenceDenial),
+    Ancestry(RuntimeWorldServiceDenial<CompositeMergeBaseDenial>),
 }
 
 worth_query_admission::query_denial_report!(
@@ -53,9 +58,10 @@ worth_query_admission::query_denial_report!(
         Self::Creation(cause) => (from cause),
         Self::RetainedFork(cause) => (from cause),
         Self::Observation(cause) => (from cause),
-        Self::HistoryUnavailable => (NotFound),
+        Self::HistoryUnavailable | Self::NotAnAncestor => (NotFound),
         Self::Disclosure => (Unavailable),
         Self::Reference(cause) => (from cause),
+        Self::Ancestry(cause) => (from cause),
     }
 );
 
@@ -160,6 +166,50 @@ pub fn resolve_history_reference<S: ApplicationSchema>(
     find_in_ancestry(application, execution, branch, |observed| {
         Ok(disclose_head(application, execution, observed)? == reference)
     })
+}
+
+/// The head `branch` had when this commit was its head.
+pub fn observe_branch_commit<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    branch: WorthQueryProductBranch,
+    commit: &CompositeCommitIdentity,
+) -> Result<ProductBranchObservation, Denial> {
+    find_in_ancestry(application, execution, branch, |observed| {
+        Ok(observed.selected_commit() == commit)
+    })
+}
+
+/// A commit `head` descends from, by whichever parents.
+pub fn observe_ancestor<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    head: &ProductBranchObservation,
+    commit: &CompositeCommitIdentity,
+) -> Result<ProductBranchObservation, Denial> {
+    home_world_ports(application)
+        .branch_port()
+        .observe_ancestor(execution, head, commit, ANCESTOR_COMMITS)
+        .map_err(|cause| match cause {
+            RuntimeWorldServiceDenial::Denied(CompositeMergeBaseDenial::EmptyIntersection) => {
+                Denial::NotAnAncestor
+            }
+            cause => Denial::Ancestry(cause),
+        })
+}
+
+/// Every maximal common ancestor of two commits.
+pub fn merge_bases<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    one: &ProductBranchObservation,
+    other: &ProductBranchObservation,
+) -> Result<Vec<CompositeCommitIdentity>, Denial> {
+    let bases = home_world_ports(application)
+        .branch_port()
+        .merge_bases(execution, one, other, ANCESTOR_COMMITS)
+        .map_err(Denial::Ancestry)?;
+    Ok(bases.commits().map(|base| *base.identity()).collect())
 }
 
 /// The value an observed head's commit is disclosed as.

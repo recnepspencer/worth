@@ -3,18 +3,21 @@ use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::transactions::CustomInvariantSemanticIdentity;
 
+use super::explained::WorthQueryConflictValues;
+
 /// One record of the product, named by its kind and its unique key, if it has
 /// one. Every branch that holds the record names it alike.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryMergedEntity {
-    pub(super) kind: String,
+    pub(super) kind: Option<String>,
     pub(super) key: Option<AspectValue>,
     pub(super) identity: Option<EntityId>,
 }
 
 impl WorthQueryMergedEntity {
-    pub fn kind(&self) -> &str {
-        &self.kind
+    /// Absent where no side holds the record any more.
+    pub fn kind(&self) -> Option<&str> {
+        self.kind.as_deref()
     }
 
     pub const fn key(&self) -> Option<&AspectValue> {
@@ -70,6 +73,21 @@ pub enum WorthQueryConflictSubject {
     Invariant {
         rule: WorthQueryViolatedRule,
     },
+    /// A workflow instance, or a workflow's definitions.
+    Workflow {
+        /// What the workflow's definitions are published under.
+        workflow: String,
+        /// What the instance is about. Absent where the conflict is of definitions.
+        subject: Option<WorthQueryMergedEntity>,
+    },
+    /// What a workflow's evidence read.
+    WorkflowEvidence {
+        workflow: String,
+        subject: Option<WorthQueryMergedEntity>,
+        read: WorthQueryMergedEntity,
+        /// Absent where the evidence rests on the record or its relations.
+        column: Option<WorthQueryMergedColumn>,
+    },
     /// Persistent names merge in a later phase. A schema that declares them is
     /// refused until then, so no merge reports this subject.
     Naming {
@@ -106,6 +124,13 @@ pub enum WorthQueryConflictKind {
     PostMergeInvariant,
     NamingConflict,
     CapabilityRequired,
+    /// An approval, or evidence one rests on, would not stand on the target: the
+    /// other side changed what it read, or it had already fallen where it was made.
+    WorkflowEvidenceStale,
+    /// Each side has a history of its own of one instance, or the merged records
+    /// could not hold it: its subject is gone, or another live instance of the
+    /// workflow is about the same subject.
+    WorkflowDiverged,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -113,6 +138,7 @@ pub struct WorthQueryMergeConflict {
     pub(super) subject: WorthQueryConflictSubject,
     pub(super) kind: WorthQueryConflictKind,
     pub(super) bases_disagree: bool,
+    pub(super) values: Option<Box<WorthQueryConflictValues>>,
 }
 
 impl WorthQueryMergeConflict {
@@ -124,7 +150,18 @@ impl WorthQueryMergeConflict {
             subject,
             kind,
             bases_disagree: false,
+            values: None,
         }
+    }
+
+    pub(super) fn between(mut self, values: WorthQueryConflictValues) -> Self {
+        self.values = Some(Box::new(values));
+        self
+    }
+
+    pub(super) const fn parting_bases(mut self, bases_disagree: bool) -> Self {
+        self.bases_disagree = bases_disagree;
+        self
     }
 
     pub const fn subject(&self) -> &WorthQueryConflictSubject {
@@ -133,6 +170,11 @@ impl WorthQueryMergeConflict {
 
     pub const fn kind(&self) -> WorthQueryConflictKind {
         self.kind
+    }
+
+    /// What the conflict is between, and of a workflow's why.
+    pub fn values(&self) -> Option<&WorthQueryConflictValues> {
+        self.values.as_deref()
     }
 
     /// Each merge base of a criss-cross gave its own answer, so none is taken.

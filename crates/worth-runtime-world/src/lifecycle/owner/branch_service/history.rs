@@ -1,10 +1,14 @@
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use crate::branch::{
     ProductBranchHistoryTraversal, ProductBranchObservation, ProductBranchReferenceSnapshot,
     RuntimeWorldBranchAdmissionDenial,
 };
-use crate::identity::ProductBranchIncarnation;
+use crate::history::CompositeRuntimeWorldCommit;
+use crate::identity::{
+    ProductBranchIdentity, ProductBranchIncarnation, ProductBranchReferenceGeneration,
+};
 
 use super::super::RuntimeWorldOwnerRoot;
 
@@ -166,6 +170,22 @@ where
     let (commit, generation) = history
         .selection(index)
         .ok_or(RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable)?;
+    let branch = (history.branch(), history.occurrence());
+    observe_retained(owner, branch, generation, commit)
+}
+
+/// Observe a commit history still retains, on one branch at one of its revisions.
+pub(super) fn observe_retained<D, I, E, Ctx, T>(
+    owner: &RuntimeWorldOwnerRoot<D, I, E, Ctx, T>,
+    (branch, occurrence): (&ProductBranchIdentity, ProductBranchIncarnation),
+    generation: ProductBranchReferenceGeneration,
+    commit: Arc<CompositeRuntimeWorldCommit>,
+) -> Result<ProductBranchObservation, RuntimeWorldBranchAdmissionDenial>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
     let capacity = owner
         .state
         .retention
@@ -183,8 +203,8 @@ where
         .map_err(|_| RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable)?;
     let snapshot = ProductBranchReferenceSnapshot::owner_issued(
         owner.owner_identity(),
-        history.branch().clone(),
-        history.occurrence(),
+        branch.clone(),
+        occurrence,
         generation,
         commit,
     )

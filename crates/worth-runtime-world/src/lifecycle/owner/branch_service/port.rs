@@ -1,6 +1,7 @@
 //! Weak service dispatch and same-original creation resumption, live or recovered.
 use super::*;
-use crate::branch::RuntimeWorldReferenceDenial;
+use crate::branch::{ProductBranchName, RuntimeWorldReferenceDenial};
+use crate::identity::ProductBranchIdentity;
 impl<D, I, E, Ctx, T> crate::lifecycle::ports::RuntimeWorldBranchService
     for RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
@@ -10,6 +11,14 @@ where
 {
     fn root_product_occurrence(&self) -> Option<ProductBranchIncarnation> {
         self.state.branches.root_occurrence()
+    }
+    fn installed_product_branch(
+        &self,
+        name: &str,
+    ) -> Option<crate::branch::InstalledProductBranchMetadata> {
+        let name = ProductBranchName::try_new(name).ok()?;
+        let branch = ProductBranchIdentity::issued(self.owner_identity(), name);
+        self.state.branches.installed_metadata(&branch)
     }
     fn check_out_branch(
         &self,

@@ -86,7 +86,9 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
 {
     fn user_summary(&self) -> Summary {
         match self {
-            Self::Declaration(_) | Self::InvalidConfiguration(_) => INTERNAL,
+            Self::Declaration(_) | Self::InvalidConfiguration(_) | Self::MergePolicies(_) => {
+                INTERNAL
+            }
             Self::PredecessorMismatch { .. } => DIFFERENT_VERSION,
             Self::EntityScanLimitExceeded { .. } | Self::BudgetOrCancellationStopped { .. } => {
                 CAPACITY

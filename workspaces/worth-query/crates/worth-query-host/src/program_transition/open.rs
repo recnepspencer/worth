@@ -125,6 +125,9 @@ where
     config
         .validate()
         .map_err(WorthQueryProgramTransitionOpenDenial::InvalidConfiguration)?;
+    config
+        .check_merge_policies()
+        .map_err(WorthQueryProgramTransitionOpenDenial::MergePolicies)?;
 
     let (predecessor, successor) = requests;
     let (resources, max_entities_per_kind, dispositions) = config.into_parts();

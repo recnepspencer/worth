@@ -34,10 +34,12 @@ fn a_merge_is_made_only_at_the_head_it_was_decided_for() {
         room.edit(side, "bolt", title("long bolt"));
         let session = room.session();
         let branches = session.branches();
-        let stale = branches.observe(main).unwrap().revision();
+        let Ok(PreviewOutcome::Preview(preview)) = room.preview(main, side) else {
+            panic!("the preview decides");
+        };
         room.edit(main, "nut", title("wing nut"));
         assert!(matches!(
-            branches.merge(main, stale, side),
+            branches.merge(main, side, preview.review().unwrap()),
             Err(BranchDenial::Moved)
         ));
         assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");

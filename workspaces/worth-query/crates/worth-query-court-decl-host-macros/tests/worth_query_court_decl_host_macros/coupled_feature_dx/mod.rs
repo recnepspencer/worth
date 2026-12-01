@@ -1,5 +1,6 @@
 //! A coupled producer pair, its feature and its derived relations are declared
 //! through their derives alone and run end to end.
+mod branch_court;
 mod courts;
 mod cut;
 mod panel;

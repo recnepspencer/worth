@@ -1,15 +1,15 @@
 //! The public door to branch protection, tags and commit ancestry.
 use super::branch::RuntimeWorldBranchPort;
 use crate::branch::{
-    BranchProtection, BranchProtectionState, FrontierTag, ProductBranchObservation,
-    RuntimeWorldReferenceDenial as Denial,
+    BranchProtection, BranchProtectionState, FrontierTag, InstalledProductBranchMetadata,
+    ProductBranchObservation, RuntimeWorldReferenceDenial as Denial,
 };
 use crate::history::{
     CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, DirectedPatchDenial,
     PatchStandingReport, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
     RetainedMergeBases,
 };
-use crate::identity::ProductBranchIncarnation;
+use crate::identity::{CompositeCommitIdentity, ProductBranchIncarnation};
 use crate::lifecycle::RuntimeWorldServiceDenial;
 use crate::retention::frontier_pin::{HomeRootManifest, PinId};
 use std::num::NonZeroUsize;
@@ -101,6 +101,32 @@ impl RuntimeWorldBranchPort {
         self.service()
             .map_err(|_| Denial::OwnerUnavailable)?
             .tag_reference(request, sealed, tagged, pin, manifest)
+    }
+
+    /// The installed branch of this name, without reading any other.
+    pub fn installed_product_branch(
+        &self,
+        name: &str,
+    ) -> Result<
+        Option<InstalledProductBranchMetadata>,
+        crate::lifecycle::RuntimeWorldOwnerUnavailable,
+    > {
+        Ok(self.service()?.installed_product_branch(name))
+    }
+
+    /// An ancestor of `head`, by whichever parents. It is observed on the head's
+    /// branch, at the head's revision: a commit merged into a branch was never a
+    /// revision of it.
+    pub fn observe_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .observe_ancestor(request, head, commit, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
     /// Every maximal common ancestor of two heads. Reads only history newer

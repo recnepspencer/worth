@@ -19,6 +19,7 @@ use worth_query_execution::facade::{
         WorthQueryApplicationContributionTuple,
     },
     application_installation::WorthQueryApplicationProgramRoots,
+    branch_merge::WorthQueryBranchMergeDenial,
     primary_graph::WorthQueryRuntimeClock,
 };
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
@@ -57,6 +58,8 @@ pub const DEFAULT_HOST_EXECUTION_POLICY: ExecutionRequestPolicy = ExecutionReque
 pub enum WorthQueryDirectoryOpenDenial<Schema: ApplicationSchemaComposition, Program> {
     SchemaDeclaration(ApplicationSchemaDeclarationDenial),
     ProgramValidation(ApplicationProgramValidationDenial),
+    /// The program declares a merge policy its schema cannot hold.
+    MergePolicies(WorthQueryBranchMergeDenial),
     Limits(RuntimeWorldBudgetDenial),
     Advancement(WorthQueryAdvancementDenial),
     Home(WorthQueryApplicationHomeOpenRefused<Schema, Program>),
@@ -95,6 +98,7 @@ impl<Schema: ApplicationSchemaComposition, Program> fmt::Debug
             Self::ProgramValidation(cause) => {
                 f.debug_tuple("ProgramValidation").field(cause).finish()
             }
+            Self::MergePolicies(cause) => f.debug_tuple("MergePolicies").field(cause).finish(),
             Self::Limits(cause) => f.debug_tuple("Limits").field(cause).finish(),
             Self::Advancement(cause) => f.debug_tuple("Advancement").field(cause).finish(),
             Self::Home(cause) => f.debug_tuple("Home").field(cause).finish(),
@@ -135,6 +139,9 @@ where
         mut config: WorthQueryHomeConfig<'authoring, Schema, Program>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<Schema, Program>> {
         use WorthQueryDirectoryOpenDenial as Denial;
+        if let Some(check) = config.merge_policies {
+            check().map_err(Denial::MergePolicies)?;
+        }
         let declaration = Schema::declaration().map_err(Denial::SchemaDeclaration)?;
         let program = ApplicationProgramAuthoring::<Schema, Program>::begin()
             .with_schema(&declaration)
@@ -173,6 +180,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryDirectoryOpenDenial<Schema, Program>, "query.host.directory.open", "The directory Home could not open.",
     match {
         Self::SchemaDeclaration(_) | Self::ProgramValidation(_) => (InvalidInput),
+        Self::MergePolicies(cause) => (from cause),
         Self::Limits(cause) => (from cause),
         Self::Advancement(cause) => (from cause),
         Self::Home(cause) => (from cause),
