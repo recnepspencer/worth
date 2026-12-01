@@ -208,6 +208,18 @@ pub(super) fn classify_minted_births(
         }
     }
 
+    // An adopted split can choose the incoming holder of a successor name
+    // already in use by the split it displaces.
+    for (target, (source_lineage, name)) in regenerated_creates {
+        restored_created_targets.insert(target);
+        final_postures.push(ValidatedPosture::Regenerate {
+            subject: target.subject(),
+            source_lineage,
+            target,
+            name,
+        });
+    }
+
     // Any remaining birth-classified restores come from Split children or
     // Merge(MintNew) targets redoing previously retired identities.
     for (target, (source_lineage, name)) in birth_restores {

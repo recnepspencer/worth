@@ -1,5 +1,6 @@
 //! One change between two commits, or one a merge makes.
 use worth_foundational::facade::AspectValue;
+use worth_relational::facade::lineage::PersistentNameKey;
 
 use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
 use super::explained::{WorthQueryMemberDecision, WorthQueryMergeDecision, WorthQueryRecordValues};
@@ -11,6 +12,17 @@ pub enum WorthQueryRecordChange {
     Removed,
     /// A relation now joins other records.
     Moved,
+}
+
+/// An admitted change to a persistent lineage.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum WorthQueryNamingChange {
+    Bound,
+    Ended,
+    Rebound,
+    SplitInto { successors: Vec<PersistentNameKey> },
+    MergedInto { successor: PersistentNameKey },
+    GroupRepartitioned,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -36,6 +48,11 @@ pub enum WorthQuerySemanticChange {
         change: WorthQueryRecordChange,
         /// How a merge decided it. Absent from a diff, which decides nothing.
         decision: Option<WorthQueryMemberDecision>,
+    },
+    /// Visible only with full-product disclosure.
+    Naming {
+        name: PersistentNameKey,
+        change: WorthQueryNamingChange,
     },
     /// A workflow instance, or a workflow's definitions, changed. An instance is
     /// carried with everything it recorded.

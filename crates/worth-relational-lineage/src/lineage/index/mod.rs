@@ -20,6 +20,7 @@ pub mod historical_fork;
 pub mod ingest_group;
 pub mod ingest_lineage;
 pub mod journal;
+mod lineage_target;
 pub mod member_groups;
 pub mod preflight;
 pub mod recorded_name;

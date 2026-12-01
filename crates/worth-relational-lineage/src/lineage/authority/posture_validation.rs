@@ -184,21 +184,30 @@ pub(super) fn validate_commit_postures(
                 parent_target,
                 parent_name,
                 children,
+            }
+            | LineagePostureClaim::AdoptSplit {
+                parent_target,
+                parent_name,
+                children,
             } => {
+                let adopted = matches!(claim, LineagePostureClaim::AdoptSplit { .. });
                 let validated_split = validate_split_claim(
                     staged,
                     version_id,
                     scheme_registry,
                     basis,
                     &created_targets,
-                    *parent_target,
-                    *parent_name,
+                    (*parent_target, *parent_name),
+                    adopted,
                     children,
                     &mut claimed_created_targets,
                     &mut claimed_basis_targets,
                     &mut retired_names_in_commit,
                     &mut births_to_mint,
                 )?;
+                if adopted {
+                    create_claimed_targets.extend(children.iter().map(|child| child.target));
+                }
                 validated.push(validated_split);
             }
             LineagePostureClaim::Merge {

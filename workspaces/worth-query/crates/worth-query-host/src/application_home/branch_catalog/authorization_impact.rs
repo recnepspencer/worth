@@ -110,7 +110,8 @@ impl Impacts<'_> {
                     rules.extend(traversed.map(rule_name));
                 }
             }
-            WorthQuerySemanticChange::Workflow { .. } => {}
+            WorthQuerySemanticChange::Workflow { .. } | WorthQuerySemanticChange::Naming { .. } => {
+            }
         }
         rules.sort_unstable();
         rules.dedup();

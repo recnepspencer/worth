@@ -17,9 +17,10 @@ use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::lineage::data::events::{
     LineageEventKind, LineageEventRecord, LineageSubject,
 };
-use crate::contracts::lineage::data::name_resolution::{PersistentNameKey, PersistentNameTarget};
+use crate::contracts::lineage::data::name_resolution::PersistentNameKey;
 
 use super::journal::IngestionJournal;
+use super::lineage_target::{live_lineage, target_for};
 use super::{
     Carriers, HolderEpochs, LineageHolder, LiveName, NameEntry, NameOrigin, NameState,
     PersistentNameBranchIndex, PersistentNameCommittedBatch, PersistentNameIndexDenial,
@@ -296,8 +297,10 @@ impl PersistentNameBranchIndex {
                 "a successor differs from its event subject",
             ));
         }
+        let adopted = event.kind() == LineageEventKind::Split && event.kept_name().is_some();
         for source in event.sources() {
-            if !event.targets().contains(source)
+            if !adopted
+                && !event.targets().contains(source)
                 && let Some(&holder) = self.lineage_holders.get(source)?.as_deref()
             {
                 if let Some(epochs) = self.holder_for_write(holder, journal)?
@@ -323,6 +326,28 @@ impl PersistentNameBranchIndex {
                         if since < commit && live_lineage(&live.target) == Some(*source)
                 )
             });
+            if adopted {
+                let recorded_parent = event
+                    .kept_name()
+                    .map(|name| subject_key(event.subject(), name));
+                let ended = self.names.get(&key)?.is_some_and(|entry| {
+                    let (at, state) = entry.last_state();
+                    matches!(state, NameState::Ended)
+                        && at < commit
+                        && entry.lineage_ended_at(at) == Some(*source)
+                });
+                if recorded_parent != Some(key) || !ended || event.sources().len() != 1 {
+                    return Err(invalid(
+                        key,
+                        "an adopted split requires its recorded retired parent",
+                    ));
+                }
+                let entry = self.entry_mut(key, commit, journal)?;
+                for successor in &successors {
+                    entry.add_edge(commit, *successor);
+                }
+                continue;
+            }
             if !held_by_source {
                 return Err(invalid(
                     key,
@@ -353,41 +378,5 @@ impl PersistentNameBranchIndex {
             .lineage_names
             .bind(lineage, key, &mut self.lineage_names);
         Ok(())
-    }
-}
-
-fn target_for(
-    key: PersistentNameKey,
-    name: PersistentNameIdentity,
-    holder: LineageHolder,
-    lineage: LineageId,
-) -> Result<PersistentNameTarget, PersistentNameIndexDenial> {
-    match (key, holder) {
-        (PersistentNameKey::Entity(_), LineageHolder::Entity(entity)) => {
-            Ok(PersistentNameTarget::Entity {
-                name,
-                entity,
-                lineage,
-            })
-        }
-        (PersistentNameKey::Relation(_), LineageHolder::Relation(relation)) => {
-            Ok(PersistentNameTarget::Relation {
-                name,
-                relation,
-                lineage,
-            })
-        }
-        _ => Err(invalid(
-            key,
-            "a name's record differs from its subject class",
-        )),
-    }
-}
-
-const fn live_lineage(target: &PersistentNameTarget) -> Option<LineageId> {
-    match target {
-        PersistentNameTarget::Entity { lineage, .. }
-        | PersistentNameTarget::Relation { lineage, .. } => Some(*lineage),
-        PersistentNameTarget::Group { .. } => None,
     }
 }

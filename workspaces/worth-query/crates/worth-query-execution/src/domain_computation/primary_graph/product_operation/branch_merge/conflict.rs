@@ -1,6 +1,7 @@
 //! What a merge cannot decide, by subject and by kind.
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_relational::facade::identity::{EntityId, RelationId};
+use worth_relational::facade::lineage::PersistentNameKey;
 use worth_relational::facade::transactions::CustomInvariantSemanticIdentity;
 
 use super::explained::WorthQueryConflictValues;
@@ -88,10 +89,9 @@ pub enum WorthQueryConflictSubject {
         /// Absent where the evidence rests on the record or its relations.
         column: Option<WorthQueryMergedColumn>,
     },
-    /// Persistent names merge in a later phase. A schema that declares them is
-    /// refused until then, so no merge reports this subject.
+    /// A persistent occurrence whose two lineages disagree.
     Naming {
-        name: String,
+        name: PersistentNameKey,
     },
     /// A merge is of the whole product, and needs its ability up front. A scope
     /// narrower than the product shows no other ability's conflict.

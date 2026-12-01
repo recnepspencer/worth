@@ -622,11 +622,56 @@ def checkGates (path : String) : IO (Except String Nat) := do
   | none => return .ok answers.length
   | some missing => return .error s!"gate trace omits {missing}"
 
+open SemanticGit.NamingMerge in
+def checkNamingLine (line : String) : Except String Nat := do
+  let j ← Json.parse line
+  let mask ← (← j.getObjVal? "mask").getNat?
+  if mask ≥ 32 then throw "every naming input takes five bits"
+  let bit := fun n => mask.testBit n
+  let model := match decideNaming (bit 0) (bit 1) (bit 2) (bit 3) (bit 4) with
+    | .keep => "keep"
+    | .carry => "carry"
+    | .reconcileFields => "reconcile_fields"
+    | .conflict => "conflict"
+  let actual ← (← j.getObjVal? "verdict").getStr?
+  if actual ≠ model then throw s!"{line}: naming model returned {model}"
+  return mask
+
+def checkNaming (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  return do
+    let masks ← lines.mapM checkNamingLine
+    if masks.eraseDups.length ≠ 32 then throw "missing naming decision inputs"
+    return masks.length
+
+open SemanticGit.NamingMerge in
+def checkNamingReplay (line : String) : Except String Unit := do
+  let j ← Json.parse line
+  let name ← (← j.getObjVal? "name").getNat?
+  let rows ← (← (← j.getObjVal? "events").getArr?).toList.mapM fun row => do
+    let pair ← (← row.getArr?).toList.mapM Json.getNat?
+    let [commit, holder] := pair | throw "an edge carries its commit and holder"
+    return (commit, holder)
+  let samples ← (← j.getObjVal? "observed").getArr?
+  if samples.size ≠ 3 then throw "replay trace omits a live or rebuilt observation"
+  for sample in samples do
+    let pair ← (← sample.getArr?).toList.mapM Json.getNat?
+    let [basis, actual] := pair | throw "an observation carries its basis and holder"
+    let events := (rows.filter (fun row => row.1 ≤ basis)).map (fun row => Event.bind name row.2)
+    if fold (fun _ => none) events name ≠ some actual then
+      throw s!"reopened lineage disagrees with the ordered fold at {basis}"
+
 def main (args : List String) : IO UInt32 := do
   let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath, workflowPath,
-      gatePath] := args
-    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson> <gates.ndjson>"
+      gatePath, namingPath, namingReplayPath] := args
+    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson> <gates.ndjson> <naming.ndjson> <naming_replay.ndjson>"
       return 2
+  match checkNamingReplay (← IO.FS.readFile namingReplayPath) with
+  | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+  | .ok _ => IO.println "conformance OK: 3 retained and reconstructed naming bindings"
+  match ← checkNaming namingPath with
+  | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+  | .ok count => IO.println s!"conformance OK: {count} naming verdicts"
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
   let mut calls : List (String × List Nat) := []
   for line in lines do

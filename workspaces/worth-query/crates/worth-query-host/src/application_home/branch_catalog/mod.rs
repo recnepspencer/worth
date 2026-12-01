@@ -55,14 +55,14 @@ pub use promotion::{PromotionFate, PromotionKey, PromotionSettlement};
 pub use reference::{RefSpec, ResolvedRef};
 pub use review::{
     BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused, FieldResolution,
-    MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, Open, ProposeOutcome,
-    Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, NamingResolution, Open,
+    ProposeOutcome, Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
 pub use worth_query_execution::facade::branch_merge::{
-    AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview, Sign,
-    SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,
+    AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview,
+    PersistentNameKey as NamingKey, Sign, SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,
     WorkflowHistoryChange as WorkflowChange, WorkflowMergeSide as MergeSide,
     WorthQueryAppliedPolicy as AppliedPolicy, WorthQueryAuthorityChange as AuthorityChange,
     WorthQueryAuthorizationImpact as AuthorizationImpact,
@@ -76,13 +76,14 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryMergeConflict as MergeConflict, WorthQueryMergeDecision as MergeDecision,
     WorthQueryMergePolicies as MergePolicies, WorthQueryMergePreview as MergePreview,
     WorthQueryMergeReview as MergeReview, WorthQueryMergedColumn as MergedColumn,
-    WorthQueryMergedEntity as MergedEntity, WorthQueryPatchParent as CherryPickParent,
-    WorthQueryPreviewOutcome as PreviewOutcome, WorthQueryRecordChange as RecordChange,
-    WorthQueryRecordValues as RecordValues, WorthQueryResolvedSide as ResolvedSide,
-    WorthQueryReviewDigest as ReviewDigest, WorthQueryReviewHeads as ReviewHeads,
-    WorthQueryReviewPacket as ReviewPacket, WorthQuerySemanticChange as SemanticChange,
-    WorthQuerySemanticDiff as SemanticDiff, WorthQuerySetDiscipline as SetDiscipline,
-    WorthQueryViolatedRule as ViolatedRule,
+    WorthQueryMergedEntity as MergedEntity, WorthQueryNamingChange as NamingChange,
+    WorthQueryNamingResolutionPosture as NamingResolutionPosture,
+    WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
+    WorthQueryRecordChange as RecordChange, WorthQueryRecordValues as RecordValues,
+    WorthQueryResolvedSide as ResolvedSide, WorthQueryReviewDigest as ReviewDigest,
+    WorthQueryReviewHeads as ReviewHeads, WorthQueryReviewPacket as ReviewPacket,
+    WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
+    WorthQuerySetDiscipline as SetDiscipline, WorthQueryViolatedRule as ViolatedRule,
     WORTH_QUERY_REVIEW_PACKET_VERSION as REVIEW_PACKET_VERSION,
 };
 pub use worth_runtime_world::facade::{

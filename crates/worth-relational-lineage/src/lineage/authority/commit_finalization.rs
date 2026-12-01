@@ -55,6 +55,7 @@ pub fn resolve_commit_naming_plan(
     let mut postures = Vec::with_capacity(
         plan.pending_births.len()
             + plan.pending_splits.len()
+            + plan.pending_adopted_splits.len()
             + plan.pending_merges.len()
             + plan.postures.len(),
     );
@@ -81,7 +82,12 @@ pub fn resolve_commit_naming_plan(
             },
         });
     }
-    for split in &plan.pending_splits {
+    let authored = plan.pending_splits.iter().map(|split| (split, false));
+    let adopted = plan
+        .pending_adopted_splits
+        .iter()
+        .map(|split| (split, true));
+    for (split, adopted) in authored.chain(adopted) {
         let mut children = Vec::with_capacity(split.children.len());
         for (ordinal, child) in split.children.iter().enumerate() {
             let target = resolve_pending_target(
@@ -106,10 +112,20 @@ pub fn resolve_commit_naming_plan(
                 },
             });
         }
-        postures.push(LineagePostureClaim::Split {
-            parent_target: split.parent_target,
-            parent_name: split.parent_name,
-            children,
+        let parent_target = split.parent_target;
+        let parent_name = split.parent_name;
+        postures.push(if adopted {
+            LineagePostureClaim::AdoptSplit {
+                parent_target,
+                parent_name,
+                children,
+            }
+        } else {
+            LineagePostureClaim::Split {
+                parent_target,
+                parent_name,
+                children,
+            }
         });
     }
     for (ordinal, merge) in plan.pending_merges.iter().enumerate() {

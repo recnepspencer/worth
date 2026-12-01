@@ -171,6 +171,20 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
         for range in target_ranges.iter().chain(regions.source_ranges()) {
             touched.extend(&read.read(reader, range)?);
         }
+        let group_writes = if matches!(sides, WorthQueryTouchingSides::Source)
+            && shown.0.is_whole()
+            && layout.declares_persistent_names()
+        {
+            super::naming::expand_source_reach(
+                runtime,
+                execution,
+                (target, source),
+                &regions,
+                &mut touched,
+            )?
+        } else {
+            false
+        };
         let mut heads = vec![
             target.basis().relational_basis(),
             source.basis().relational_basis(),
@@ -182,11 +196,13 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
                 CommitRecords::open(runtime, execution, &Projection::Whole, &elevation, basis)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Covered {
+        let mut coverage = Covered {
             keys: &keys,
             views: &views,
         }
-        .subjects(&touched)
+        .subjects(&touched)?;
+        coverage.uncovered += usize::from(group_writes);
+        Ok(coverage)
     })
 }
 

@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 
 use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::lineage::LineageRecordTarget;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 use super::conflict::{
@@ -13,6 +14,7 @@ use super::explained::{
     WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryMemberDecision,
 };
 use super::intents::Birth;
+use super::naming::{NamingDraft, RecordChoice};
 use super::opened_sides::OpenedSides;
 use super::records::RelationState;
 use super::regions::TouchedRecords;
@@ -21,6 +23,7 @@ use super::relations::{
     RelationSides,
 };
 use super::WorthQueryBranchMergeDenial as Denial;
+use crate::domain_computation::primary_graph::schema_layout::PrimaryGraphKindOwner;
 
 /// Draft every touched relation.
 pub(super) fn draft_relations<'a, 'basis>(
@@ -28,7 +31,7 @@ pub(super) fn draft_relations<'a, 'basis>(
     draft: &'a mut MergeDraft,
     sides: &'a OpenedSides<'a, 'basis>,
     fates: &'a BTreeMap<EntityId, Fate>,
-    touched: &TouchedRecords,
+    (touched, naming): (&TouchedRecords, &NamingDraft),
 ) -> Result<(), Denial> {
     let mut drafting = RelationDraft {
         basis,
@@ -38,10 +41,25 @@ pub(super) fn draft_relations<'a, 'basis>(
     };
     let (mut single, mut sets) = (Vec::new(), Vec::new());
     for id in &touched.relations {
-        let relation = sides.relation_sides(*id)?;
+        let choice = naming.choice(LineageRecordTarget::Relation(*id));
+        if choice == Some(RecordChoice::Target) {
+            continue;
+        }
+        let mut relation = sides.relation_sides(*id)?;
         let Some(kind) = relation.known().map(|state| state.kind) else {
             continue;
         };
+        if choice == Some(RecordChoice::Source) {
+            if naming.restores(LineageRecordTarget::Relation(*id)) {
+                relation.birth = Birth::Fresh;
+            }
+            drafting.keep_source_lineage(&relation)?;
+            continue;
+        }
+        if basis.layout.relation_kind_owner(kind) == Some(PrimaryGraphKindOwner::Naming) {
+            drafting.single(&relation, None)?;
+            continue;
+        }
         match basis.policies.set(kind) {
             Some(_) => sets.push(relation),
             None => single.push(relation),
@@ -62,6 +80,23 @@ struct RelationDraft<'a, 'basis> {
 }
 
 impl RelationDraft<'_, '_> {
+    fn keep_source_lineage(&mut self, relation: &RelationSides) -> Result<(), Denial> {
+        let decision = relation.decision(WorthQueryAppliedPolicy::FailOnConflict);
+        match (&relation.target, &relation.source) {
+            (None, None) => Ok(()),
+            (None, Some(source)) => self.create(source, relation.birth, decision),
+            (Some(target), None) => self.delete(target, decision),
+            (Some(target), Some(source)) if target == source => self.keep(target),
+            (Some(_), Some(source)) => {
+                if self.endpoint_retired(source)? {
+                    return Ok(());
+                }
+                self.draft.intents.retarget_relation(source);
+                self.changed(source, WorthQueryRecordChange::Moved, decision)
+            }
+        }
+    }
+
     fn single(&mut self, relation: &RelationSides, twin: Option<EdgeTwin>) -> Result<(), Denial> {
         let decision = relation.decision(WorthQueryAppliedPolicy::FailOnConflict);
         match reconcile_relation(relation) {

@@ -174,7 +174,10 @@ impl KeyLookup<'_> {
         own: &KeyedHead<'_, '_>,
     ) -> Result<Vec<EntityId>, Denial> {
         let mut found = Vec::new();
-        if other.removed(held.id)?.is_some() {
+        if matches!(
+            self.layout.entity_kind_owner(held.kind),
+            Some(crate::domain_computation::primary_graph::schema_layout::PrimaryGraphKindOwner::Naming)
+        ) || other.removed(held.id)?.is_some() {
             return Ok(found);
         }
         for (locator, index) in self.layout.unique_columns(held.kind) {

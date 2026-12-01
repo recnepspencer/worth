@@ -13,8 +13,8 @@ use worth_runtime_world::facade::{
 
 #[derive(Debug)]
 pub enum WorthQueryBranchMergeDenial {
-    /// The schema declares persistent names, whose lineage does not merge yet.
-    NamingMergeNotYetAdmitted,
+    /// The required canonical naming history could not be read.
+    NamingHistoryUnavailable,
     /// A commit of either side derived records of the application. Derived output
     /// is recomputed, never merged.
     DerivedOutputMergeNotYetAdmitted,
@@ -215,7 +215,7 @@ impl From<NoEffectCause> for WorthQueryBranchMergeDenial {
 worth_query_admission::query_denial_report!(
     WorthQueryBranchMergeDenial, "query.execution.branch_merge", "The merge was refused.",
     match {
-        Self::NamingMergeNotYetAdmitted => (code "query.execution.branch_merge.naming_merge_not_yet_admitted", InvalidInput),
+        Self::NamingHistoryUnavailable => (code "query.execution.branch_merge.naming_history_unavailable", InvalidInput),
         Self::DerivedOutputMergeNotYetAdmitted => (code "query.execution.branch_merge.derived_output_merge_not_yet_admitted", InvalidInput),
         Self::RecordKindUnowned { .. } => (code "query.execution.branch_merge.record_kind_unowned", Defect),
         Self::WorkflowOperationUnsettled { .. } => (code "query.execution.branch_merge.workflow_operation_unsettled", Conflict),

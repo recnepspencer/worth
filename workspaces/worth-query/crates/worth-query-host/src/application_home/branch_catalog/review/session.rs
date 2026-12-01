@@ -4,7 +4,8 @@ use std::marker::PhantomData;
 
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryResolvedSide,
+    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryNamingResolutionPosture,
+    WorthQueryResolvedSide,
 };
 use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
@@ -124,6 +125,26 @@ impl<Schema> UnresolvedConflict<Schema> {
         self.keep(WorthQueryResolvedSide::Target)
     }
 
+    /// Choose which lineage an occurrence keeps.
+    pub fn naming(
+        self,
+        posture: WorthQueryNamingResolutionPosture,
+    ) -> Result<NamingResolution<Schema>, BranchDenial> {
+        if !matches!(
+            self.conflict.subject(),
+            WorthQueryConflictSubject::Naming { .. }
+        ) {
+            return Err(BranchDenial::ConflictNotResolvable);
+        }
+        Ok(NamingResolution {
+            review: self.review,
+            revision: self.revision,
+            index: self.index,
+            posture,
+            schema: PhantomData,
+        })
+    }
+
     fn keep(self, side: WorthQueryResolvedSide) -> Result<FieldResolution<Schema>, BranchDenial> {
         let WorthQueryConflictSubject::Field { entity, .. } = self.conflict.subject() else {
             return Err(BranchDenial::ConflictNotResolvable);
@@ -148,6 +169,16 @@ pub struct FieldResolution<Schema> {
     revision: u64,
     index: u32,
     side: WorthQueryResolvedSide,
+    schema: PhantomData<fn() -> Schema>,
+}
+
+/// An occurrence's selected lineage, bound to its unresolved draft revision.
+#[derive(Clone, Copy, Debug)]
+pub struct NamingResolution<Schema> {
+    review: HomeReviewId,
+    revision: u64,
+    index: u32,
+    posture: WorthQueryNamingResolutionPosture,
     schema: PhantomData<fn() -> Schema>,
 }
 
@@ -181,10 +212,39 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         agent: &Session<'_, P>,
         resolution: FieldResolution<Schema>,
     ) -> Result<(), BranchDenial> {
-        if resolution.review != self.id {
+        self.resolve_at(
+            agent,
+            (resolution.review, resolution.revision),
+            resolution.index,
+            resolution.side,
+        )
+    }
+
+    /// Record a typed lineage choice under the session revision that exposed it.
+    pub fn resolve_naming<P: InstallableProgram<Schema = Schema>>(
+        &mut self,
+        agent: &Session<'_, P>,
+        resolution: NamingResolution<Schema>,
+    ) -> Result<(), BranchDenial> {
+        self.resolve_at(
+            agent,
+            (resolution.review, resolution.revision),
+            resolution.index,
+            resolution.posture.side(),
+        )
+    }
+
+    fn resolve_at<P: InstallableProgram<Schema = Schema>>(
+        &mut self,
+        agent: &Session<'_, P>,
+        (review, revision): (HomeReviewId, u64),
+        index: u32,
+        side: WorthQueryResolvedSide,
+    ) -> Result<(), BranchDenial> {
+        if review != self.id {
             return Err(BranchDenial::ReviewNotFound);
         }
-        if resolution.revision != self.revision {
+        if revision != self.revision {
             return Err(BranchDenial::ReviewRevisionMoved {
                 current: self.revision,
             });
@@ -192,7 +252,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         self.revision = operate(agent, |operation| {
             operation.mutate_review(Operation::ResolveConflict, self.id, || {
                 let at = (self.id, self.revision);
-                let (index, side) = (resolution.index, resolution.side.code());
+                let side = side.code();
                 Ok(operation
                     .custody()
                     .resolve(operation.execution, at, index, side)?)

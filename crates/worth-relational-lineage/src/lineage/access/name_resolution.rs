@@ -104,7 +104,7 @@ pub(super) fn committed_state<T>(
         NameState::Ended => PathState::Ended {
             since,
             lineage: entry.lineage_ended_at(since),
-            edges: entry.edges_at(since),
+            edges: entry.selected_edges(since, basis),
         },
     })
 }

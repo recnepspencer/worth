@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::lineage::PersistentNameKey;
 
 use super::conflict::{WorthQueryConflictSubject as Subject, WorthQueryMergeConflict};
 
@@ -31,6 +32,29 @@ impl WorthQueryResolvedSide {
     }
 }
 
+/// Selects which canonical lineage is retained for a contested occurrence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WorthQueryNamingResolutionPosture {
+    KeepTargetLineage,
+    KeepSourceLineage,
+}
+
+impl WorthQueryNamingResolutionPosture {
+    pub const fn side(self) -> WorthQueryResolvedSide {
+        match self {
+            Self::KeepTargetLineage => WorthQueryResolvedSide::Target,
+            Self::KeepSourceLineage => WorthQueryResolvedSide::Source,
+        }
+    }
+
+    pub const fn from_side(side: WorthQueryResolvedSide) -> Self {
+        match side {
+            WorthQueryResolvedSide::Target => Self::KeepTargetLineage,
+            WorthQueryResolvedSide::Source => Self::KeepSourceLineage,
+        }
+    }
+}
+
 /// A conflict no side choice settles: anything but one field of one record
 /// the whole product names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,11 +65,13 @@ pub struct WorthQueryUnresolvableConflict;
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorthQueryMergeResolutions {
     fields: BTreeMap<(EntityId, AspectFieldLocator), WorthQueryResolvedSide>,
+    names: BTreeMap<PersistentNameKey, WorthQueryNamingResolutionPosture>,
 }
 
 impl WorthQueryMergeResolutions {
     pub(super) const NONE: Self = Self {
         fields: BTreeMap::new(),
+        names: BTreeMap::new(),
     };
 
     /// Keep `side` of the field `conflict` is about.
@@ -63,8 +89,27 @@ impl WorthQueryMergeResolutions {
         Ok(())
     }
 
+    pub fn resolve_naming(
+        &mut self,
+        conflict: &WorthQueryMergeConflict,
+        posture: WorthQueryNamingResolutionPosture,
+    ) -> Result<(), WorthQueryUnresolvableConflict> {
+        let Subject::Naming { name } = conflict.subject() else {
+            return Err(WorthQueryUnresolvableConflict);
+        };
+        self.names.insert(*name, posture);
+        Ok(())
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty()
+        self.fields.is_empty() && self.names.is_empty()
+    }
+
+    pub(super) fn naming(
+        &self,
+        name: PersistentNameKey,
+    ) -> Option<WorthQueryNamingResolutionPosture> {
+        self.names.get(&name).copied()
     }
 
     pub(super) fn field(
