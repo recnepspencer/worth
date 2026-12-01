@@ -9,6 +9,12 @@ use worth_runtime_world::facade::PinId;
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct HomeForkId(pub(super) u64);
 
+impl HomeForkId {
+    pub const fn ordinal(self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HomeForkPhase {
     /// Declared; its root may be pinned and its branch may exist.

@@ -12,8 +12,8 @@ use super::disclosure::Projection;
 use super::patch_edge::PatchEdge;
 use super::regions::WALKED_COMMITS;
 use super::WorthQueryBranchMergeDenial as Denial;
-use super::WorthQueryMergePreview;
 use super::{decide, publish_decided, Decided, Drafting, WorthQueryMergePolicies};
+use super::{WorthQueryMergePreview, WorthQueryMergeResolutions};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
@@ -94,6 +94,7 @@ pub fn patch_branch<Schema: ApplicationSchema>(
             held: standing.held(),
         }),
         shown: &Projection::Whole,
+        resolutions: &WorthQueryMergeResolutions::NONE,
     };
     let (preview, proposal) = match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent if usage == WorthQueryPatchUse::Revert => {

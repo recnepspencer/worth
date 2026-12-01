@@ -8,10 +8,12 @@ use worth_query_execution::facade::branch_merge::{
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
-use super::decision::operate;
+use super::audit_trail::{BranchAuditOperation, BranchLabel};
+use super::decision::{operate, BranchOperation};
 use super::{BranchDenial, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
+use worth_store_application::HomeCommitProvenanceKind;
 
 /// How a pick is made.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -67,7 +69,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         let usage = WorthQueryPatchUse::Pick {
             redundant: options.redundant,
         };
-        self.patch(target, expected, commit, (parent, usage))
+        operate(self.session, |operation| {
+            let label = BranchLabel::Branch(target);
+            operation.audited(BranchAuditOperation::CherryPick, label, || {
+                operation.patch(target, expected, commit, (parent, usage))
+            })
+        })
     }
 
     /// Undo on `target` what `commit` changed against one parent, while `target`
@@ -80,14 +87,17 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         commit: &RefSpec,
         parent: WorthQueryPatchParent,
     ) -> Result<PatchOutcome, BranchDenial> {
-        self.patch(
-            target,
-            expected,
-            commit,
-            (parent, WorthQueryPatchUse::Revert),
-        )
+        operate(self.session, |operation| {
+            let label = BranchLabel::Branch(target);
+            operation.audited(BranchAuditOperation::RevertCommit, label, || {
+                let usage = WorthQueryPatchUse::Revert;
+                operation.patch(target, expected, commit, (parent, usage))
+            })
+        })
     }
+}
 
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     fn patch(
         &self,
         target: WorthQueryProductBranch,
@@ -95,46 +105,50 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         commit: &RefSpec,
         (parent, usage): (WorthQueryPatchParent, WorthQueryPatchUse),
     ) -> Result<PatchOutcome, BranchDenial> {
-        operate(self.session, |operation| {
-            operation.admit_whole()?;
-            operation.refuse_fork_branch(target)?;
-            let target = operation.observe(target)?;
-            let commit = operation.observe_commit(commit)?;
-            // Bound to the commit, the parent and the use, so a decision about one
-            // change admits no other.
-            let draft = [
-                commit.selected_commit().ordinal().to_le_bytes(),
-                draft_of(parent, usage),
-            ];
-            // Deciding the move asks the merge ability of the authority the
-            // decision is bound to.
-            let admitted =
-                operation.decide(&target, ReferenceMoveKind::Merge, draft.as_flattened())?;
-            if target.reference_generation().get() != expected.get() {
-                return Err(BranchDenial::Moved);
+        self.admit_whole()?;
+        self.refuse_fork_branch(target)?;
+        let target = self.observe(target)?;
+        let commit = self.observe_commit(commit)?;
+        // Bound to the commit, the parent and the use, so a decision about one
+        // change admits no other.
+        let draft = [
+            commit.selected_commit().ordinal().to_le_bytes(),
+            draft_of(parent, usage),
+        ];
+        // Deciding the move asks the merge ability of the authority the
+        // decision is bound to.
+        let admitted = self.decide(&target, ReferenceMoveKind::Merge, draft.as_flattened())?;
+        if target.reference_generation().get() != expected.get() {
+            return Err(BranchDenial::Moved);
+        }
+        let patched = WorthQueryPatchedCommit {
+            commit: &commit,
+            parent,
+        };
+        let outcome = patch_branch(
+            self.graph,
+            self.phase,
+            self.scope(),
+            &P::merge_policies(),
+            &target,
+            (patched, usage),
+            &admitted,
+        )
+        .map_err(BranchDenial::Merge)?;
+        Ok(match outcome {
+            WorthQueryPatchOutcome::AlreadyApplied => PatchOutcome::AlreadyApplied,
+            WorthQueryPatchOutcome::Conflicted(preview) => PatchOutcome::Conflicted(preview),
+            WorthQueryPatchOutcome::Applied { revision, patched } => {
+                let revision = ProductRevision(revision);
+                let kind = match usage {
+                    WorthQueryPatchUse::Pick { .. } => HomeCommitProvenanceKind::CherryPick,
+                    WorthQueryPatchUse::Revert => HomeCommitProvenanceKind::Revert,
+                };
+                let branch = target.lifecycle_incarnation().ordinal();
+                let origin = commit.selected_commit().ordinal();
+                self.record_provenance(branch, revision, kind, origin)?;
+                PatchOutcome::Applied { revision, patched }
             }
-            let patched = WorthQueryPatchedCommit {
-                commit: &commit,
-                parent,
-            };
-            let outcome = patch_branch(
-                operation.graph,
-                operation.phase,
-                operation.scope(),
-                &P::merge_policies(),
-                &target,
-                (patched, usage),
-                &admitted,
-            )
-            .map_err(BranchDenial::Merge)?;
-            Ok(match outcome {
-                WorthQueryPatchOutcome::AlreadyApplied => PatchOutcome::AlreadyApplied,
-                WorthQueryPatchOutcome::Conflicted(preview) => PatchOutcome::Conflicted(preview),
-                WorthQueryPatchOutcome::Applied { revision, patched } => PatchOutcome::Applied {
-                    revision: ProductRevision(revision),
-                    patched,
-                },
-            })
         })
     }
 }

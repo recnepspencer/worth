@@ -121,6 +121,12 @@ impl WorthQueryRefusalSummary {
         self.operator_report.as_ref()
     }
 
+    /// The owner's structured code for the refusal, when this projection kept
+    /// its report. Branch on it, never on the sentence.
+    pub fn code(&self) -> Option<&'static str> {
+        Some(self.operator_report()?.report_code().as_str())
+    }
+
     /// The owner's condition for retrying, when it reported one.
     pub fn retry_hint(&self) -> Option<RetryHint> {
         match self.operator_report()?.disposition() {

@@ -119,6 +119,27 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         kind: ReferenceMoveKind,
         draft: &[u8],
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
+        // No review packet is bound to this draft.
+        self.decide_bound(target, kind, draft, false)
+    }
+
+    /// Decide the merge of a draft whose review digest an approver presented,
+    /// and that the operation checked is the draft's own.
+    pub(super) fn decide_reviewed(
+        &self,
+        target: &ProductBranchObservation,
+        digest: &[u8; 32],
+    ) -> Result<AdmittedReferenceMove, BranchDenial> {
+        self.decide_bound(target, ReferenceMoveKind::Merge, digest, true)
+    }
+
+    fn decide_bound(
+        &self,
+        target: &ProductBranchObservation,
+        kind: ReferenceMoveKind,
+        draft: &[u8],
+        bound_review: bool,
+    ) -> Result<AdmittedReferenceMove, BranchDenial> {
         let authority = self.observe(self.graph.current_world())?;
         let scope = reference_move_scope(self.graph, target, &authority, kind)?;
         let authority = home_product_branch(authority.lifecycle_incarnation());
@@ -138,8 +159,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let abilities = ReferenceMoveAbilities {
             merge: self.holds(authority, BranchAbility::Merge)?,
-            // No review packet exists yet to bind a draft to.
-            bound_review: false,
+            bound_review,
             administer: self.holds(authority, BranchAbility::AdministerBranchProtection)?,
         };
         Ok(decide_reference_move(

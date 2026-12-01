@@ -15,6 +15,7 @@ mod frontier_tag_court;
 mod merge_authority_court;
 mod paging_court;
 mod patch_authority_court;
+mod promotion_court;
 pub(super) mod program;
 mod registry_court;
 pub(super) mod roles;

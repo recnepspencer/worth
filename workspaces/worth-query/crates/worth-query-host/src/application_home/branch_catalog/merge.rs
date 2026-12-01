@@ -3,7 +3,8 @@
 use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
-    WorthQueryMergeReview, WorthQueryPreviewOutcome, WorthQuerySemanticDiff,
+    WorthQueryMergeResolutions, WorthQueryMergeReview, WorthQueryPreviewOutcome,
+    WorthQuerySemanticDiff,
 };
 use worth_query_execution::facade::{
     application_home_integration::{
@@ -12,8 +13,11 @@ use worth_query_execution::facade::{
     product::WorthQueryProductBranch,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
+use worth_store_application::HomeCommitProvenanceKind;
 
+use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
+use super::review::MergeOptions;
 use super::{BranchAbility, BranchDenial, CommitId, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -71,7 +75,11 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         operate(self.session, |operation| {
             let disclosed = operation.admit_reading()?;
-            operation.preview(&disclosed, &operation.heads(into, from)?)
+            let heads = operation.heads(into, from)?;
+            // A reverted merge leaves the source in the target's history: the
+            // preview would call it current and hide the undo.
+            operation.refuse_undone_merge(&heads.0, &heads.1)?;
+            operation.preview(&disclosed, &heads)
         })
     }
 
@@ -124,40 +132,88 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         review: &WorthQueryMergeReview,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            operation.admit_whole()?;
-            review.check_branches(into, from)?;
-            let (target, source) = operation.heads(into, from)?;
-            // Deciding the move asks the merge ability of the authority the
-            // decision is bound to.
-            let draft = source.selected_commit().ordinal().to_le_bytes();
-            let admitted = operation.decide(&target, ReferenceMoveKind::Merge, &draft)?;
-            let heads = (&target, &source);
-            let mismatch = review.check_heads(operation.graph, operation.execution, heads);
-            if let Some(moved) = mismatch.map_err(BranchDenial::Merge)? {
-                return Err(moved.into());
-            }
-            let merged = merge_branch(
-                operation.graph,
-                operation.phase,
-                operation.scope(),
-                &P::merge_policies(),
-                (&target, &source),
-                &admitted,
-            )
-            .map_err(BranchDenial::Merge)?;
-            Ok(match merged {
-                WorthQueryMergeOutcome::AlreadyCurrent => MergeOutcome::AlreadyCurrent,
-                WorthQueryMergeOutcome::Conflicted(preview) => MergeOutcome::Conflicted(preview),
-                WorthQueryMergeOutcome::Merged { revision, merged } => MergeOutcome::Merged {
-                    revision: ProductRevision(revision),
-                    merged,
-                },
+            let label = BranchLabel::Branch(into);
+            operation.audited(BranchAuditOperation::Merge, label, || {
+                operation.merge_reviewed(into, from, review)
+            })
+        })
+    }
+
+    /// Apply again the merge of `from` into `into` that a revert undid, while
+    /// `into` is at `expected`. `options` names the undo being reapplied: a
+    /// source whose merge stands undone merges in no other way, since its
+    /// commits are already in the target's history.
+    pub fn reapply_undone_merge(
+        &self,
+        into: WorthQueryProductBranch,
+        from: WorthQueryProductBranch,
+        expected: ProductRevision,
+        options: MergeOptions,
+    ) -> Result<MergeOutcome, BranchDenial> {
+        operate(self.session, |operation| {
+            let label = BranchLabel::Branch(into);
+            operation.audited(BranchAuditOperation::Merge, label, || {
+                operation.admit_whole()?;
+                let (target, source) = operation.heads(into, from)?;
+                if target.reference_generation().get() != expected.get() {
+                    return Err(BranchDenial::Moved);
+                }
+                match (operation.undone_merge(&target, &source)?, options.reapplied()) {
+                    (Some(reverting), Some(chosen)) if reverting == chosen => {
+                        operation.reapply_undone(&target, reverting)
+                    }
+                    (Some(undo_commit), _) => Err(BranchDenial::PreviouslyUndoneMerge { undo_commit }),
+                    (None, _) => Err(BranchDenial::NothingUndone),
+                }
             })
         })
     }
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    fn merge_reviewed(
+        &self,
+        into: WorthQueryProductBranch,
+        from: WorthQueryProductBranch,
+        review: &WorthQueryMergeReview,
+    ) -> Result<MergeOutcome, BranchDenial> {
+        self.admit_whole()?;
+        review.check_branches(into, from)?;
+        let (target, source) = self.heads(into, from)?;
+        // Before the target is taken to hold the source already: a reverted
+        // merge leaves the source in its history.
+        self.refuse_undone_merge(&target, &source)?;
+        // Deciding the move asks the merge ability of the authority the
+        // decision is bound to.
+        let draft = source.selected_commit().ordinal().to_le_bytes();
+        let admitted = self.decide(&target, ReferenceMoveKind::Merge, &draft)?;
+        let mismatch = review.check_heads(self.graph, self.execution, (&target, &source));
+        if let Some(moved) = mismatch.map_err(BranchDenial::Merge)? {
+            return Err(moved.into());
+        }
+        let resolutions = WorthQueryMergeResolutions::default();
+        let merged = merge_branch(
+            self.graph,
+            self.phase,
+            self.scope(),
+            &P::merge_policies(),
+            (&target, &source, &resolutions),
+            &admitted,
+        )
+        .map_err(BranchDenial::Merge)?;
+        Ok(match merged {
+            WorthQueryMergeOutcome::AlreadyCurrent => MergeOutcome::AlreadyCurrent,
+            WorthQueryMergeOutcome::Conflicted(preview) => MergeOutcome::Conflicted(preview),
+            WorthQueryMergeOutcome::Merged { revision, merged } => {
+                let revision = ProductRevision(revision);
+                let branch = target.lifecycle_incarnation().ordinal();
+                let origin = source.selected_commit().ordinal();
+                self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin)?;
+                MergeOutcome::Merged { revision, merged }
+            }
+        })
+    }
+
     /// The two heads of a merge.
     fn heads(
         &self,

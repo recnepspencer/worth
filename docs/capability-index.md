@@ -35,7 +35,7 @@ retains the owner and offers `retry(policy)`. See [Use an Application Home](appl
 | Handle | Tasks and entry points | Guide |
 | --- | --- | --- |
 | `session.batch()` | Apply a typed `edit_envelope(..)` or use `runtime_stages(..)` when several declared mutations need one advancement, or `ordered_runtime_stages(..)` when they must run in the authored order. Resolve an original retry with `resolve_idempotency(..)`. | [Execute through the program](build-an-application.md#53-execute-through-the-program), [required outputs](build-an-application.md#54-mutations-with-required-outputs) |
-| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. Cut a named branch with `create_branch(..)`, find one with `branch(..)`, page them with `list_branches(..)`, and end one with `delete_branch(..)`. Bind a Home frontier to an immutable name with `tag_frontier(..)`, and read a branch, tag or disclosed commit with `resolve_ref(..)`. Protect a branch with `set_protection(..)` and advance the serving one with `fast_forward(..)`. Read what changed between two references with `diff(..)`, see what a merge would do with `preview_merge(..)`, and merge one branch into another, with its workflows and as it was reviewed, by `merge(..)`. What two references came from is `merge_bases(..)`. Take one commit's change onto a branch with `cherry_pick(..)`, and undo one with `revert_commit(..)`. Show a principal part of the product with `diff_within(..)` and `preview_merge_within(..)`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md), [named branches and tags](../workspaces/worth-query/docs/foundations/branches-and-previews.md#named-branches-tags-and-protection), [diff and merge](../workspaces/worth-query/docs/foundations/branches-and-previews.md#diff-and-merge), [workflows in a merge](../workspaces/worth-query/docs/foundations/branches-and-previews.md#workflows-in-a-merge), [picks and reverts](../workspaces/worth-query/docs/foundations/branches-and-previews.md#pick-and-revert-one-commit), [scoped disclosure](../workspaces/worth-query/docs/foundations/branches-and-previews.md#show-part-of-a-diff-or-preview) |
+| `session.branches()` | Fork the whole Home with `fork_environment(ForkSpec::sandbox(..))` or `ForkSpec::live(..)`, reopen a fork with `open_fork(..)` or `open_dry_run(..)`, and end leases with `maintain_forks()`. A sandbox has `captured_outbound(..)`, its own `clock()` and `into_dry_run(..)`. Cut a named branch with `create_branch(..)`, find one with `branch(..)`, page them with `list_branches(..)`, and end one with `delete_branch(..)`. Bind a Home frontier to an immutable name with `tag_frontier(..)`, and read a branch, tag or disclosed commit with `resolve_ref(..)`. Protect a branch with `set_protection(..)` and advance the serving one with `fast_forward(..)`. Read what changed between two references with `diff(..)`, see what a merge would do with `preview_merge(..)`, and merge one branch into another, with its workflows and as it was reviewed, by `merge(..)`. What two references came from is `merge_bases(..)`. Take one commit's change onto a branch with `cherry_pick(..)`, and undo one with `revert_commit(..)`. Show a principal part of the product with `diff_within(..)` and `preview_merge_within(..)`. Propose a merge for someone else to approve with `propose_merge(..)`: its conflicts are resolved in a durable `MergeSession` (`next_unresolved`, `resolve_field`, `seal`, `submit_proposal`), resumed by id with `resume_review(..)`, shown as a content-addressed `review_packet(..)`, and settled once by `approve_merge(..)` with that packet's digest. Promote a fork's changes with `allocate_promotion_key(..)` then `promote_from_fork(..)`, and learn a lost promotion's fate without the fork from `recover_promotion(..)`. Read what made a commit with `commit_provenance(..)`, where a merge stands with `merge_occurrence(..)`, and reapply an undone merge with `reapply_undone_merge(..)`. Read the principal-attributed branch `audit_log(..)` and watch catalog changes with `watch_catalog()`. Every `BranchDenial` and `MergeDenial` has a `user_summary()` with its own `code()`. | [Environment forks](../workspaces/worth-query/docs/foundations/environment-forks.md), [named branches and tags](../workspaces/worth-query/docs/foundations/branches-and-previews.md#named-branches-tags-and-protection), [diff and merge](../workspaces/worth-query/docs/foundations/branches-and-previews.md#diff-and-merge), [workflows in a merge](../workspaces/worth-query/docs/foundations/branches-and-previews.md#workflows-in-a-merge), [picks and reverts](../workspaces/worth-query/docs/foundations/branches-and-previews.md#pick-and-revert-one-commit), [scoped disclosure](../workspaces/worth-query/docs/foundations/branches-and-previews.md#show-part-of-a-diff-or-preview) |
 | `session.workspace()` | Use `begin_gesture(..)` to edit on an isolated branch and `unsettled_gestures()` to list unsettled forks. Use `gesture.run_refreshing::<Family, _>(edited, edit)` to refresh downstream features before adoption. Cancel a borrowed gesture or pass its completed preview to `home.branches().adopt_preview(..)`. Use `owned.begin_gesture(..)` for a gesture that can outlive the call. Owned adoption requires a current parent head and attempts to close the superseded branch. Use `owned_gesture.subscribe_preview(query)` for a live view of the fork. It detaches when the gesture adopts, cancels or drops, and then refuses with `PreviewClosed`. | [History gestures](history-gesture-groups.md), [retained preview custody](build-an-application.md#56-retain-preview-custody-across-refusal), [downstream refresh](build-an-application.md#refresh-the-features-downstream-of-an-edit) |
 | `session.into_owned()` | Keep a desktop session alongside its Home and lend the full Session API with `with_session(..)` for workspace, preview, subscription and governed preview comparison calls. | [Application Home](application-home.md) |
 | `session.graph()` | Follow a disclosed self-relation with `walk(..)`, `closure(..)` or `reaches(..)`. Use the admitted walk's bound and disclosure contract. | [Invariant walks](../workspaces/worth-query/docs/foundations/invariant-walks.md) |
@@ -131,20 +131,29 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A resource created inside a fork has no grant in the live Home, so the fork
   ceiling refuses ability checks scoped to it.
 - A Memory Home's forks last as long as the Home does.
-- Promoting a fork into a Home is a later phase. A fork is discarded or kept.
+- A promotion is one merge commit of the target whose records are the target's
+  own, so discarding the fork afterwards takes nothing the target reads. A key
+  promotes only the fork head it was allocated at; recovering an unused key
+  records it as never committed.
 
 ### Branch merge limits
 
-- A merge is refused while it conflicts. Resolving a conflict, and proposing a
-  merge for someone else to approve, are later phases.
+- A direct `merge(..)` is refused while it conflicts. A proposal resolves field
+  conflicts by keeping one side; a conflict of a record's life, a relation, a
+  workflow or a broken rule takes no side, and its session is cancelled and the
+  branch changed instead.
+- A review is drafted from the heads it pinned. Once either branch moves, its
+  packet and approval refuse with `ReviewedTargetMoved` or `SourceMoved`, and the
+  merge is proposed and reviewed again.
 - A merge, a pick and a revert cover the whole product, so each needs the read and
   merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
   judged over the whole.
 - `cherry_pick(..)` and `revert_commit(..)` take the change between a commit and one
   retained parent. Where retirement folded either into another commit they answer
   `HistoryUnavailable`. A branch or tag at each end of the change keeps it.
-- A merge of a branch whose earlier merge was reverted leaves the reverted values as
-  they are. Reapplying them is a pick, or a revert of the revert.
+- A preview, merge or proposal of a source whose merge into the target stands
+  reverted is refused with `PreviouslyUndoneMerge`; `reapply_undone_merge(..)`
+  applies it again under new identities. A scoped preview does not consult it.
 - A restored record has an identity of its own. Edges cut with it are restored onto
   it, and a column that named it by value conflicts.
 - A schema that declares persistent names is refused with
@@ -155,8 +164,10 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   instance is cancelled, and the branch is merged after.
 - `merge(..)` always records a merge commit. `fast_forward(..)` is the operation
   that moves the serving branch without one.
-- Nothing issues a review packet yet, so a branch that requires one through
-  `require_bound_review_packet()` takes no merge.
+- A branch that requires a review packet through `require_bound_review_packet()`
+  takes only `approve_merge(..)` of a sealed draft; a direct merge is refused.
+- The catalog watch delivers branch operations' settled changes in-process. A
+  write to a branch's records is delivered by the existing commit watch.
 - A tag and a protected branch's rules are recorded with the Home. On a Memory
   Home they last as long as the Home does.
 

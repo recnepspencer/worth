@@ -1,0 +1,252 @@
+//! The canonical frame of one custody record.
+use super::vocabulary::{
+    HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
+    HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
+};
+use sha2::{Digest, Sha256};
+use worth_foundational::facade::HomeIdentity;
+
+pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
+pub(super) const VERSION: u16 = 1;
+const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
+pub(super) const CHECKSUM_BYTES: usize = 32;
+
+/// No frame holds more than an audit's five bounded texts.
+pub(super) const MAXIMUM_FRAME_BYTES: u64 =
+    (HEADER_BYTES + CHECKSUM_BYTES + 5 * (4 + MAXIMUM_TEXT_BYTES) + 256) as u64;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) enum CustodyRecord {
+    ReviewOpened(HomeReviewOpening),
+    ReviewResolved {
+        review: HomeReviewId,
+        revision: u64,
+        conflict: u32,
+        choice: u8,
+    },
+    ReviewSealed {
+        review: HomeReviewId,
+        revision: u64,
+        digest: [u8; 32],
+    },
+    ReviewSubmitted {
+        review: HomeReviewId,
+        revision: u64,
+    },
+    ReviewCancelled {
+        review: HomeReviewId,
+        revision: u64,
+    },
+    SettlementBegun {
+        review: HomeReviewId,
+        revision: u64,
+        key: [u8; 32],
+        expected_revision: u64,
+        approver: HomeCustodyPrincipal,
+    },
+    SettlementLanded {
+        review: HomeReviewId,
+        revision: u64,
+        commit: u64,
+    },
+    SettlementVoided {
+        review: HomeReviewId,
+    },
+    PromotionAllocated(HomePromotionIntent),
+    PromotionBegun {
+        promotion: u64,
+    },
+    PromotionLanded {
+        promotion: u64,
+        revision: u64,
+        commit: u64,
+    },
+    PromotionVoided {
+        promotion: u64,
+    },
+    Provenance(HomeCommitProvenance),
+    Audit(HomeBranchAudit),
+}
+
+pub(super) fn digest(frame: &[u8]) -> [u8; 32] {
+    Sha256::digest(frame).into()
+}
+
+pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) -> Vec<u8> {
+    let mut out = Frame(Vec::new());
+    out.bytes(MAGIC);
+    out.bytes(&VERSION.to_le_bytes());
+    out.bytes(&home.bytes());
+    out.u64(position);
+    match record {
+        CustodyRecord::ReviewOpened(opening) => {
+            out.tag(0);
+            encode_opening(opening, &mut out);
+        }
+        CustodyRecord::ReviewResolved {
+            review,
+            revision,
+            conflict,
+            choice,
+        } => {
+            out.review(1, *review, *revision);
+            out.bytes(&conflict.to_le_bytes());
+            out.tag(*choice);
+        }
+        CustodyRecord::ReviewSealed {
+            review,
+            revision,
+            digest,
+        } => {
+            out.review(2, *review, *revision);
+            out.bytes(digest);
+        }
+        CustodyRecord::ReviewSubmitted { review, revision } => out.review(3, *review, *revision),
+        CustodyRecord::ReviewCancelled { review, revision } => out.review(4, *review, *revision),
+        CustodyRecord::SettlementBegun {
+            review,
+            revision,
+            key,
+            expected_revision,
+            approver,
+        } => {
+            out.review(5, *review, *revision);
+            out.bytes(key);
+            out.u64(*expected_revision);
+            out.principal(approver);
+        }
+        CustodyRecord::SettlementLanded {
+            review,
+            revision,
+            commit,
+        } => {
+            out.review(6, *review, *revision);
+            out.u64(*commit);
+        }
+        CustodyRecord::SettlementVoided { review } => out.review(7, *review, 0),
+        CustodyRecord::PromotionAllocated(intent) => {
+            out.tag(8);
+            encode_intent(intent, &mut out);
+        }
+        CustodyRecord::PromotionBegun { promotion } => out.promotion(9, *promotion),
+        CustodyRecord::PromotionLanded {
+            promotion,
+            revision,
+            commit,
+        } => {
+            out.promotion(10, *promotion);
+            out.u64(*revision);
+            out.u64(*commit);
+        }
+        CustodyRecord::PromotionVoided { promotion } => out.promotion(11, *promotion),
+        CustodyRecord::Provenance(provenance) => {
+            out.tag(12);
+            for value in [
+                provenance.branch,
+                provenance.revision,
+                provenance.commit,
+                provenance.origin,
+            ] {
+                out.u64(value);
+            }
+            out.tag(kind_tag(provenance.kind));
+        }
+        CustodyRecord::Audit(audit) => {
+            out.tag(13);
+            out.principal(&audit.principal);
+            out.text(&audit.operation);
+            out.text(&audit.branch);
+            out.optional_u64(audit.revision);
+            out.tag(u8::from(audit.refusal.is_some()));
+            out.text(audit.refusal.as_deref().unwrap_or(""));
+        }
+    }
+    let checksum = Sha256::digest(&out.0);
+    out.bytes(&checksum);
+    out.0
+}
+
+fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {
+    for value in [
+        opening.target_branch,
+        opening.target_revision,
+        opening.target_commit,
+        opening.source_branch,
+        opening.source_revision,
+        opening.source_commit,
+    ] {
+        out.u64(value);
+    }
+    out.bytes(&opening.conflicts.to_le_bytes());
+    out.principal(&opening.proposer);
+    out.bytes(&opening.request_key);
+    out.tag(u8::from(opening.sealed.is_some()));
+    out.bytes(&opening.sealed.unwrap_or([0; 32]));
+}
+
+fn encode_intent(intent: &HomePromotionIntent, out: &mut Frame) {
+    for value in [
+        intent.fork,
+        intent.fork_branch,
+        intent.fork_revision,
+        intent.fork_commit,
+        intent.target_branch,
+        intent.expected_revision,
+    ] {
+        out.u64(value);
+    }
+    out.bytes(&intent.options);
+    out.principal(&intent.principal);
+}
+
+pub(super) const fn kind_tag(kind: HomeCommitProvenanceKind) -> u8 {
+    match kind {
+        HomeCommitProvenanceKind::Merge => 0,
+        HomeCommitProvenanceKind::CherryPick => 1,
+        HomeCommitProvenanceKind::Revert => 2,
+        HomeCommitProvenanceKind::Promote => 3,
+        HomeCommitProvenanceKind::Reapply => 4,
+    }
+}
+
+struct Frame(Vec<u8>);
+
+impl Frame {
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.0.extend_from_slice(bytes);
+    }
+
+    fn tag(&mut self, tag: u8) {
+        self.0.push(tag);
+    }
+
+    fn u64(&mut self, value: u64) {
+        self.bytes(&value.to_le_bytes());
+    }
+
+    fn optional_u64(&mut self, value: Option<u64>) {
+        self.tag(u8::from(value.is_some()));
+        self.u64(value.unwrap_or(0));
+    }
+
+    fn text(&mut self, text: &str) {
+        self.bytes(&(text.len() as u32).to_le_bytes());
+        self.bytes(text.as_bytes());
+    }
+
+    fn principal(&mut self, principal: &HomeCustodyPrincipal) {
+        self.text(principal.issuer());
+        self.text(principal.subject());
+    }
+
+    fn review(&mut self, tag: u8, review: HomeReviewId, revision: u64) {
+        self.tag(tag);
+        self.u64(review.0);
+        self.u64(revision);
+    }
+
+    fn promotion(&mut self, tag: u8, promotion: u64) {
+        self.tag(tag);
+        self.u64(promotion);
+    }
+}

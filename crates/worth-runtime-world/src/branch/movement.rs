@@ -1,6 +1,7 @@
 //! What a publication does to the reference it moves, beyond its own change.
 use super::ProductBranchObservation;
 use crate::history::{CommitParentEdge, PatchDirection};
+use crate::identity::CompositeCommitIdentity;
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
 /// Bound to the expected head it moves, so the two cannot be mixed.
@@ -46,6 +47,11 @@ impl ProductBranchObservation {
             return Err(ProductBranchMergeDenial::SameCommit);
         }
         Ok(self.drawing_on(source, MovementRole::Merged))
+    }
+
+    /// The selected commit's second parent: the head a merge recorded it from.
+    pub fn merged_source(&self) -> Option<&CompositeCommitIdentity> {
+        self.snapshot().commit().parent().merged_source()
     }
 
     /// Make a publication on this head use the patch of `commit` against one of

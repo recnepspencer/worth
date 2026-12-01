@@ -12,6 +12,7 @@ use worth_runtime_world::facade::{
 };
 use worth_store_application::HomeForkRetention;
 
+use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
 use super::{BranchAbility, BranchDenial, ProductRevision};
 use crate::application_home::environment_fork::SessionBranches;
@@ -47,27 +48,33 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// now. The tag keeps both for good, and tagging the name again refuses.
     pub fn tag_frontier(&self, name: &TagName) -> Result<FrontierTagging, BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::TagFrontier)?;
-            let environments = self.session.home.environments();
-            // A tag half made by one caller looks interrupted to another.
-            let _turn = environments.lifecycle();
-            let retention = environments.catalog().retention()?;
-            operation.settle_interrupted(name, &retention)?;
-            let branch = self.session.branch();
-            let tagged = operation.observe(branch)?;
-            // Pinned before the reference exists: the branch still has this head
-            // when the reference is cut from it, so it had it at the frontier.
-            let pin = retention.pin(TAG_PIN_SCOPE, None)?;
-            let tag = settle_tag_pin(
-                operation.seal(name, branch, &tagged, pin, &retention),
+            operation.audited(
+                BranchAuditOperation::TagFrontier,
+                BranchLabel::Named(name.as_str()),
                 || {
-                    let _ = retention.expire(pin);
+                    operation.require(BranchAbility::TagFrontier)?;
+                    let environments = self.session.home.environments();
+                    // A tag half made by one caller looks interrupted to another.
+                    let _turn = environments.lifecycle();
+                    let retention = environments.catalog().retention()?;
+                    operation.settle_interrupted(name, &retention)?;
+                    let branch = self.session.branch();
+                    let tagged = operation.observe(branch)?;
+                    // Pinned before the reference exists: the branch still has this head
+                    // when the reference is cut from it, so it had it at the frontier.
+                    let pin = retention.pin(TAG_PIN_SCOPE, None)?;
+                    let tag = settle_tag_pin(
+                        operation.seal(name, branch, &tagged, pin, &retention),
+                        || {
+                            let _ = retention.expire(pin);
+                        },
+                    )?;
+                    Ok(FrontierTagging {
+                        name: name.clone(),
+                        tag,
+                    })
                 },
-            )?;
-            Ok(FrontierTagging {
-                name: name.clone(),
-                tag,
-            })
+            )
         })
     }
 }

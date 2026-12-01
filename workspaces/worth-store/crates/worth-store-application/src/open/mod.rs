@@ -214,8 +214,13 @@ pub fn admit_home(
             descriptor.incarnation,
             *descriptor.binding.selected().revision().bytes(),
         ));
+        let branch_custody = Arc::new(crate::home_branch_custody::HomeBranchCustody::directory(
+            &recovered.serving,
+            descriptor.identity,
+        ));
         let mut context = HomeContext {
             forks,
+            branch_custody,
             query_corrections,
             query_obligations,
             query_dispatch,

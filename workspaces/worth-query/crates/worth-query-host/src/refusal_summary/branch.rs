@@ -1,0 +1,176 @@
+//! Branch and merge refusals, as an end user is told them.
+//!
+//! Each summary keeps its owner's structured code in its operator report, so
+//! an application branches on `summary.code()` and never on the sentence.
+use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
+
+use super::summary::{
+    WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
+    WorthQueryUserFacingRefusal,
+};
+use crate::application_home::branch_catalog::BranchDenial;
+
+const fn say(category: Category, message: &'static str) -> Summary {
+    Summary::with_message(category, message)
+}
+
+impl WorthQueryUserFacingRefusal for BranchDenial {
+    fn user_summary(&self) -> Summary {
+        use Category::*;
+        match self {
+            Self::Merge(cause) => return cause.user_summary(),
+            Self::InvalidName | Self::ReservedName | Self::Name(_) => {
+                say(Validation, "That branch name can't be used. Choose another name.")
+            }
+            Self::AbilityNotDeclared(_) | Self::AbilityDenied(_) | Self::Ability(_) => {
+                say(PermissionDenied, "You don't have permission to change branches here.")
+            }
+            Self::ForkConfined => say(PermissionDenied, "This can't be done from inside a sandbox copy."),
+            Self::DisclosureInsufficient | Self::HistoryNotDisclosed => {
+                say(PermissionDenied, "You don't have permission to see all of what this would change.")
+            }
+            Self::AuthenticationExpired => Summary::of(SessionExpired),
+            Self::NotFound => say(NotFound, "That branch no longer exists."),
+            Self::NotAnAncestor => say(NotFound, "That version isn't part of this branch's history."),
+            Self::BranchAlreadyExists => say(Conflict, "A branch with that name already exists."),
+            Self::TagAlreadyExists => say(Conflict, "A tag with that name already exists. Tags never change."),
+            Self::ServingBranch => say(Conflict, "The branch in use can't be deleted."),
+            Self::Moved => say(Conflict, "The branch changed while this ran. Refresh and try again."),
+            Self::SourceMoved => {
+                say(Conflict, "The branch being merged has changed since it was reviewed. Review it again.")
+            }
+            Self::ReviewExchanged => say(Validation, "The branches are the other way around from the review."),
+            Self::ReviewedOtherBranch(_) => {
+                say(Conflict, "A branch was replaced since the review. Review the merge again.")
+            }
+            Self::Reference(_) | Self::Catalog(_) | Self::FastForward(_) | Self::Close(_) => {
+                say(Conflict, "The branch changed while this ran. Refresh and try again.")
+            }
+            Self::Inventory(_) | Self::Retention(_) | Self::Advancement(_) | Self::Custody(_) => {
+                Summary::from_denial(self)
+            }
+            Self::InvalidRequestKey => say(Validation, "The request key must be 1 to 128 characters."),
+            Self::RequestKeyReused => say(Conflict, "That request key was already used for something else."),
+            Self::ReviewNotFound => say(NotFound, "That merge review no longer exists."),
+            Self::ReviewRevisionMoved { .. } => {
+                say(Conflict, "Someone else changed this merge review. Reopen it to see the latest.")
+            }
+            Self::ReviewOpen => say(Conflict, "This merge still has conflicts to resolve."),
+            Self::ReviewNotSubmitted => say(Conflict, "This merge hasn't been submitted for approval yet."),
+            Self::ReviewProposed => say(Conflict, "This merge was already submitted for approval."),
+            Self::ReviewSettling => say(Unavailable, "This merge is being approved right now. Try again."),
+            Self::ReviewSettled => say(Conflict, "This merge was already approved."),
+            Self::ReviewCancelled => say(Conflict, "This merge review was cancelled."),
+            Self::ConflictNotResolvable => {
+                say(Validation, "This conflict can't be settled by picking a side. Change the branch instead.")
+            }
+            Self::ConflictsRemain => say(Conflict, "Resolve every conflict before finishing this merge."),
+            Self::StaleReview => say(Conflict, "What was reviewed is out of date. Review the merge again."),
+            Self::ReviewedTargetMoved { .. } => {
+                say(Conflict, "The branch changed after the review. Propose and review the merge again.")
+            }
+            Self::ReviewUnreadable => say(NotFound, "The history this merge review needs is no longer available."),
+            Self::BranchIncarnationMismatch => {
+                say(Conflict, "That branch was deleted or recreated since. Start again from the current one.")
+            }
+            Self::PreviouslyUndoneMerge { .. } => say(
+                Conflict,
+                "This branch was merged before and then undone. Choose to reapply that merge to bring it back.",
+            ),
+            Self::NothingUndone => say(Conflict, "No undone merge of that branch is there to reapply."),
+            Self::PromotionNotFound => say(NotFound, "That promotion is unknown here."),
+            Self::PromotionSettled => say(Conflict, "That promotion is already finished. Start a new one."),
+            Self::PromotionKeyMismatch => say(Validation, "That promotion key was made for a different promotion."),
+            Self::PromotedForkMoved => {
+                say(Conflict, "The sandbox changed after the promotion was prepared. Prepare it again.")
+            }
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for MergeDenial {
+    fn user_summary(&self) -> Summary {
+        use Category::*;
+        match self {
+            Self::NamingMergeNotYetAdmitted
+            | Self::DerivedOutputMergeNotYetAdmitted
+            | Self::RecordKindUnowned { .. } => {
+                say(Unsupported, "This kind of data can't be merged yet.")
+            }
+            Self::WorkflowOperationUnsettled { .. } => say(
+                Conflict,
+                "A workflow step on this branch is still running. Merge once it finishes.",
+            ),
+            Self::WorkflowApprovalUnperformed { .. } => say(
+                Conflict,
+                "A workflow approval on this branch hasn't taken effect yet. Merge once it has.",
+            ),
+            Self::WorkflowHistoryCannotRewind { .. } => say(
+                Validation,
+                "Undoing this would rewind a workflow's history, which can't be undone.",
+            ),
+            Self::ProgramMismatch => say(
+                Unsupported,
+                "These branches run different versions of the app.",
+            ),
+            Self::PolicyColumnNotInstalled { .. }
+            | Self::PolicyRelationNotInstalled { .. }
+            | Self::CounterColumnNotInteger { .. }
+            | Self::PolicyDeclaredTwice { .. }
+            | Self::AsymmetricComparator { .. } => Summary::of(Internal),
+            Self::SetRemovalForbidden { .. } => say(
+                Validation,
+                "Items can only be added to this list, never removed.",
+            ),
+            Self::RevertDisallowedByPolicy { .. } => {
+                say(Validation, "This change can't be undone by its rules.")
+            }
+            Self::PatchNotApplied => say(NotFound, "That change isn't on this branch."),
+            Self::AlreadyCompensated => say(Conflict, "That change was already undone."),
+            Self::PartlyCompensated => say(Conflict, "Part of that change was already undone."),
+            Self::EmptyPatch => say(Validation, "That version changed nothing to undo."),
+            Self::RootCommit | Self::ParentNotNamed | Self::NoSuchParent { .. } => say(
+                Validation,
+                "Choose which earlier version this change is measured against.",
+            ),
+            Self::DisclosureInsufficient => say(
+                PermissionDenied,
+                "You don't have permission to see all of what this would change.",
+            ),
+            Self::ScopeNotInstalled { .. } => Summary::of(Internal),
+            Self::CounterOverflow { .. } => {
+                say(Validation, "Merging would push a count past its limit.")
+            }
+            Self::HistoryUnavailable | Self::EmptyIntersection => say(
+                NotFound,
+                "The shared history these branches need is no longer available.",
+            ),
+            Self::WalkBudgetExhausted => say(
+                Capacity,
+                "These branches are too far apart to compare at once.",
+            ),
+            Self::Moved | Self::NoEffect(_) => say(
+                Conflict,
+                "The branch changed while this ran. Refresh and try again.",
+            ),
+            Self::Protected(_) => say(
+                PermissionDenied,
+                "This branch is protected against that change.",
+            ),
+            Self::Read(_) | Self::RecordUnreadable => Summary::of(Unavailable),
+            Self::NotAdmissible => say(
+                Validation,
+                "The merged data would break one of the app's rules.",
+            ),
+            Self::Unsettled => say(
+                Unavailable,
+                "It isn't known yet whether this finished. Check again shortly.",
+            ),
+            Self::Ancestry(_) | Self::Merge(_) | Self::Catalog(_) | Self::Advancement(_) => {
+                Summary::from_denial(self)
+            }
+        }
+        .with_report(self)
+    }
+}
