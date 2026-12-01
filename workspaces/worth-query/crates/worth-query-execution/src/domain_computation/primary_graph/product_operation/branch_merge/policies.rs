@@ -55,18 +55,18 @@ pub type WorthQueryMergeComparator = fn(WorthQueryComparedValues<'_>) -> Compara
 type InstalledComparator = (WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator);
 
 #[derive(Clone, Copy)]
-struct DeclaredColumn {
-    column: ColumnIdentity,
-    family: ScalarAspectType,
-    policy: MergePolicy,
+pub(super) struct DeclaredColumn {
+    pub(super) column: ColumnIdentity,
+    pub(super) family: ScalarAspectType,
+    pub(super) policy: MergePolicy,
     comparator: Option<InstalledComparator>,
 }
 
 /// The policies a program declares. A column it does not name fails on
 /// conflict, and so does a relation.
 pub struct WorthQueryMergePolicies<Schema> {
-    columns: Vec<DeclaredColumn>,
-    sets: Vec<(&'static str, WorthQuerySetDiscipline)>,
+    pub(super) columns: Vec<DeclaredColumn>,
+    pub(super) sets: Vec<(&'static str, WorthQuerySetDiscipline)>,
     schema: PhantomData<fn() -> Schema>,
 }
 
@@ -220,7 +220,7 @@ pub(super) enum CounterType {
 }
 
 impl CounterType {
-    fn of(family: ScalarAspectType) -> Option<Self> {
+    pub(super) fn of(family: ScalarAspectType) -> Option<Self> {
         Some(match family {
             ScalarAspectType::Int8 => Self::Int8,
             ScalarAspectType::Int16 => Self::Int16,

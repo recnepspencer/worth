@@ -10,7 +10,7 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_query_declaration::facade::{
     application_program::{ApplicationProgramDefinition, ApplicationProgramOutputsShape},
-    application_schema::ApplicationSchemaComposition,
+    application_schema::{ApplicationSchema as _, ApplicationSchemaComposition},
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryApplicationContributionTuple,
@@ -50,7 +50,7 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     }
 
     /// How each column and relation merges. Those a program does not name fail
-    /// on conflict.
+    /// on conflict. A Home is not opened with a policy its schema cannot hold.
     fn merge_policies() -> crate::application_home::branch_catalog::MergePolicies<Self::Schema> {
         crate::application_home::branch_catalog::MergePolicies::new()
     }
@@ -74,13 +74,24 @@ where
         path: impl Into<PathBuf>,
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        Self::check_merge_policies()?;
         WorthQueryApplicationHome::open_directory(path, config).map(|home| Self { home })
     }
 
     pub fn open_memory(
         config: WorthQueryHomeConfig<'_, P::Schema, P>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        Self::check_merge_policies()?;
         WorthQueryApplicationHome::open_memory(config).map(|home| Self { home })
+    }
+
+    /// Refuse policies the schema cannot hold before anything of a Home exists.
+    fn check_merge_policies() -> Result<(), WorthQueryDirectoryOpenDenial<P::Schema, P>> {
+        use WorthQueryDirectoryOpenDenial as Denial;
+        let schema = P::Schema::declaration().map_err(Denial::SchemaDeclaration)?;
+        P::merge_policies()
+            .check(&schema)
+            .map_err(Denial::MergePolicies)
     }
 }
 

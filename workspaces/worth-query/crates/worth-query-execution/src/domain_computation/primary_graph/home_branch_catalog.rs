@@ -32,6 +32,8 @@ use worth_runtime_world::facade::{
 
 /// Ancestry one lookup may read before it refuses.
 const LOOKUP_COMMITS: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
+/// Ancestry one walk to a named commit may read before it refuses.
+const ANCESTOR_COMMITS: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 const LOOKUP_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 #[derive(Debug)]
@@ -160,6 +162,31 @@ pub fn resolve_history_reference<S: ApplicationSchema>(
     find_in_ancestry(application, execution, branch, |observed| {
         Ok(disclose_head(application, execution, observed)? == reference)
     })
+}
+
+/// The head `branch` had when this commit was its head.
+pub fn observe_branch_commit<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    branch: WorthQueryProductBranch,
+    commit: &CompositeCommitIdentity,
+) -> Result<ProductBranchObservation, Denial> {
+    find_in_ancestry(application, execution, branch, |observed| {
+        Ok(observed.selected_commit() == commit)
+    })
+}
+
+/// A commit `head` descends from, by whichever parents.
+pub fn observe_ancestor<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    head: &ProductBranchObservation,
+    commit: &CompositeCommitIdentity,
+) -> Result<ProductBranchObservation, Denial> {
+    home_world_ports(application)
+        .branch_port()
+        .observe_ancestor(execution, head, commit, ANCESTOR_COMMITS)
+        .map_err(|_| Denial::HistoryUnavailable)
 }
 
 /// The value an observed head's commit is disclosed as.

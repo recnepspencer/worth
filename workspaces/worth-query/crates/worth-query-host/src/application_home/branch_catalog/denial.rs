@@ -40,6 +40,9 @@ pub enum BranchDenial {
     ServingBranch,
     /// The branch moved while the operation ran.
     Moved,
+    /// The branch to merge is past the revision that was reviewed, or never reached
+    /// it.
+    SourceMoved,
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
     FastForward(WorthQueryRootFastForwardDenial),
@@ -103,7 +106,7 @@ worth_query_admission::query_denial_report!(
         Self::Ability(cause) => (from cause),
         Self::NotFound => (NotFound),
         Self::BranchAlreadyExists | Self::TagAlreadyExists | Self::ServingBranch => (Conflict),
-        Self::Moved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Moved | Self::SourceMoved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Reference(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause),

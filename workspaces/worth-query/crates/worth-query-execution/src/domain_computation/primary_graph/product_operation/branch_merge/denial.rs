@@ -1,6 +1,7 @@
 //! Why a merge was refused before it decided anything.
 use super::policies::WorthQueryCustomPolicyIdentity;
 use crate::domain_computation::primary_graph::home_branch_catalog::WorthQueryBranchCatalogDenial;
+use crate::domain_computation::primary_graph::workflow::merge::WorkflowMergeDenial;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use worth_execution::report::{Disposition, RetryHint};
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
@@ -13,9 +14,19 @@ use worth_runtime_world::facade::{
 pub enum WorthQueryBranchMergeDenial {
     /// The schema declares persistent names, whose lineage does not merge yet.
     NamingMergeNotYetAdmitted,
-    /// A commit of either side published output a producer derived. Derived
-    /// output is recomputed, never merged.
+    /// A commit of either side derived records of the application. Derived output
+    /// is recomputed, never merged.
     DerivedOutputMergeNotYetAdmitted,
+    /// A commit of either side touched a kind of record no part of the platform
+    /// says it owns, so nothing decides how it merges.
+    RecordKindUnowned {
+        kind: u32,
+    },
+    /// The source holds a workflow instance whose operation is still with its
+    /// owner. It settles on the source, and the instance can be merged after.
+    WorkflowOperationUnsettled,
+    /// The change would take back what a workflow recorded, which is immutable.
+    WorkflowHistoryCannotRewind,
     /// The two branches run different programs.
     ProgramMismatch,
     /// A policy names a column the installed schema does not have.
@@ -131,6 +142,17 @@ impl From<RuntimeWorldServiceDenial<DirectedPatchDenial>> for WorthQueryBranchMe
     }
 }
 
+impl From<WorkflowMergeDenial> for WorthQueryBranchMergeDenial {
+    fn from(cause: WorkflowMergeDenial) -> Self {
+        match cause {
+            WorkflowMergeDenial::HistoryUnavailable => Self::HistoryUnavailable,
+            WorkflowMergeDenial::RecordUnreadable => Self::RecordUnreadable,
+            WorkflowMergeDenial::OperationUnsettled { .. } => Self::WorkflowOperationUnsettled,
+            WorkflowMergeDenial::HistoryCannotRewind => Self::WorkflowHistoryCannotRewind,
+        }
+    }
+}
+
 impl From<RelationalExecutionDenialCause> for WorthQueryBranchMergeDenial {
     fn from(cause: RelationalExecutionDenialCause) -> Self {
         Self::Read(cause)
@@ -170,6 +192,8 @@ worth_query_admission::query_denial_report!(
         Self::NamingMergeNotYetAdmitted
         | Self::DerivedOutputMergeNotYetAdmitted
         | Self::ProgramMismatch
+        | Self::RecordKindUnowned { .. }
+        | Self::WorkflowHistoryCannotRewind
         | Self::SetRemovalForbidden { .. }
         | Self::RevertDisallowedByPolicy { .. }
         | Self::EmptyPatch
@@ -192,6 +216,7 @@ worth_query_admission::query_denial_report!(
         Self::PatchNotApplied => (NotFound),
         Self::AlreadyCompensated | Self::PartlyCompensated => (Conflict),
         Self::DisclosureInsufficient => (Authorization),
+        Self::WorkflowOperationUnsettled => (Conflict),
         Self::Moved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
         Self::Read(_) | Self::RecordUnreadable => (Unavailable),

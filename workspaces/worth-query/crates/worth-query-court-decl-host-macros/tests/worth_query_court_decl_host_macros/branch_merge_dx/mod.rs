@@ -4,6 +4,7 @@ mod cherry_pick_court;
 mod created_apart_court;
 mod diff_court;
 mod disclosure_court;
+mod explained_court;
 mod field_policy_court;
 mod handler;
 mod invariant;
@@ -12,8 +13,10 @@ mod naming_guard_court;
 mod patch_standing_court;
 mod patched_set_court;
 mod patching;
+mod policy_declaration_court;
 mod program;
 mod record_lifecycle_court;
+mod reference_court;
 mod restored_record_court;
 mod revert_court;
 mod schema;
@@ -187,8 +190,13 @@ impl Stockroom {
     fn merge(&self, into: Branch, from: Branch) -> Result<MergeOutcome, BranchDenial> {
         let session = self.session();
         let branches = session.branches();
-        let head = branches.observe(into).expect("the head is observed");
-        branches.merge(into, head.revision(), from)
+        let revision = |of| {
+            branches
+                .observe(of)
+                .expect("the head is observed")
+                .revision()
+        };
+        branches.merge(into, revision(into), from, revision(from))
     }
 
     /// Merge what must have no conflict.

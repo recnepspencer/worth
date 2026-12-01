@@ -75,6 +75,10 @@ impl MergeIntents {
             })));
     }
 
+    pub(super) fn creates(&self, id: EntityId) -> bool {
+        self.created.contains_key(&id)
+    }
+
     /// Set or clear fields of a record the target holds as `held`.
     pub(super) fn update_entity(
         &mut self,

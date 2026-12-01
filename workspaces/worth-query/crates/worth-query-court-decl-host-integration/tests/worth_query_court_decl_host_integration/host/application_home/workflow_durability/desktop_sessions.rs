@@ -3,11 +3,11 @@
 //! off-thread workflow reads completed through a waker, commit notification,
 //! pinned snapshots, and a Directory reopen under advanced trusted time.
 
-use worth_query_host::facade::runtime::time::ControlledTime;
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::*;
 use document::programs::WorkflowOwnerProgram;
 use document::schema::DocumentRetentionSchema;
+use worth_query_host::facade::runtime::time::ControlledTime;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_installation::WorthQueryWorkflowRuntimeBindingDenial,
@@ -16,6 +16,7 @@ use worth_query_host::facade::{
     WorthQueryOwnedSessionDenial,
 };
 mod audit;
+mod branch_merge;
 mod deadline;
 mod deadline_dst;
 mod opening;

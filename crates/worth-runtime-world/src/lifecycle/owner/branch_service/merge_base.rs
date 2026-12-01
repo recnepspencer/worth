@@ -5,6 +5,7 @@ use crate::history::{
     PatchStandingReport, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
     RetainedMergeBases,
 };
+use crate::identity::CompositeCommitIdentity;
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIncarnationDomain;
@@ -17,6 +18,28 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    fn observe_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        use CompositeMergeBaseDenial as Denial;
+        let history = &self.state.history;
+        let bases =
+            history.maximal_common_ancestors(request, head.selected_commit(), commit, budget)?;
+        // A commit is the only base of itself and what descends from it.
+        let ancestor = bases.named(commit).ok_or(Denial::EmptyIntersection)?;
+        let observed = history::observe_retained(
+            self,
+            (head.branch_identity(), head.lifecycle_incarnation()),
+            head.reference_generation(),
+            ancestor,
+        );
+        observed.map_err(|_| Denial::HistoryUnavailable)
+    }
+
     fn merge_bases(
         &self,
         request: &ExecutionRequest<'_, '_>,

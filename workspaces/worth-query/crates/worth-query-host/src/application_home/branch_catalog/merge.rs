@@ -31,8 +31,8 @@ pub enum MergeOutcome {
     },
 }
 
-/// A diff and a merge of the whole product need the abilities that grant it. What
-/// a scope names needs only that scope's.
+/// A diff and a preview of the whole product need the ability to read branches, and
+/// a merge the ability to merge as well. What a scope names needs only that scope's.
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// The net changes from `from` to `to`. Reads the records the commits
     /// between them touched, and no others.
@@ -42,8 +42,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         to: &RefSpec,
     ) -> Result<WorthQuerySemanticDiff, BranchDenial> {
         operate(self.session, |operation| {
-            let disclosed = operation.admit_whole()?;
-            let heads = (operation.observe_ref(from)?, operation.observe_ref(to)?);
+            let disclosed = operation.admit_reading()?;
+            let heads = operation.observe_refs(from, to)?;
             operation.diff(&disclosed, &heads)
         })
     }
@@ -70,7 +70,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            let disclosed = operation.admit_whole()?;
+            let disclosed = operation.admit_reading()?;
             operation.preview(&disclosed, &operation.heads(into, from)?)
         })
     }
@@ -94,14 +94,16 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Merge `from` into `into`, while `into` is at `expected`. The merge is
-    /// one commit, whose first parent is the target's head and whose second is
-    /// the source's, and it is published only if it has no conflict.
+    /// Merge `from` into `into`, while `into` is at `expected` and `from` at
+    /// `reviewed`, so a merge brings no commit its caller has not seen. The merge is
+    /// one commit, whose first parent is the target's head and whose second is the
+    /// source's, and it is published only if it has no conflict.
     pub fn merge(
         &self,
         into: WorthQueryProductBranch,
         expected: ProductRevision,
         from: WorthQueryProductBranch,
+        reviewed: ProductRevision,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
             operation.admit_whole()?;
@@ -112,6 +114,9 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             let admitted = operation.decide(&target, ReferenceMoveKind::Merge, &draft)?;
             if target.reference_generation().get() != expected.get() {
                 return Err(BranchDenial::Moved);
+            }
+            if source.reference_generation().get() != reviewed.get() {
+                return Err(BranchDenial::SourceMoved);
             }
             let merged = merge_branch(
                 operation.graph,

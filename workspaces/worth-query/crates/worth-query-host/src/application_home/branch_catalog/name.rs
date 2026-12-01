@@ -1,6 +1,6 @@
 //! The names and revisions callers author.
 
-use super::BranchDenial;
+use super::{BranchDenial, MergePreview};
 
 const MAXIMUM_BYTES: usize = 128;
 /// Names the Home gives its own references.
@@ -41,5 +41,12 @@ pub struct ProductRevision(pub(super) u64);
 impl ProductRevision {
     pub const fn get(self) -> u64 {
         self.0
+    }
+
+    /// The revisions a whole preview is of: the target's, and the source's. A merge
+    /// made at them brings what the preview showed.
+    pub fn previewed(preview: &MergePreview) -> Option<(Self, Self)> {
+        let (target, source) = preview.heads()?;
+        Some((Self(target), Self(source)))
     }
 }

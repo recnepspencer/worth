@@ -21,4 +21,6 @@ pub mod disclosure;
 pub mod reconciler;
 mod signed_delta;
 
+pub mod workflow;
+
 pub use signed_delta::{Sign, SignedDelta};

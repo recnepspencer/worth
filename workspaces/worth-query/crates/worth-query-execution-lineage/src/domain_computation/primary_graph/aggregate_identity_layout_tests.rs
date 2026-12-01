@@ -1,6 +1,7 @@
 use super::schema_layout::WorthQueryPrimaryGraphLayout;
 use worth_relational::facade::schema::RelationalSchemaRegistry;
 pub mod components;
+mod kind_owners;
 use crate::domain_computation::execution_runtime::WorthQueryExecutionRuntimeInstaller;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_installation::facade::{

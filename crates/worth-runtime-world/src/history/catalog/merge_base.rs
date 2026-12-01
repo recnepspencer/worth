@@ -33,6 +33,15 @@ impl RetainedMergeBases {
         self.commits.iter().map(Arc::as_ref)
     }
 
+    /// The base of this identity.
+    pub(crate) fn named(
+        &self,
+        commit: &CompositeCommitIdentity,
+    ) -> Option<Arc<CompositeRuntimeWorldCommit>> {
+        let named = |base: &&Arc<CompositeRuntimeWorldCommit>| base.identity() == commit;
+        self.commits.iter().find(named).cloned()
+    }
+
     /// Commits the walk read. History older than the bases is not read.
     pub const fn visited(&self) -> usize {
         self.visited

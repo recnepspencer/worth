@@ -4,12 +4,20 @@ use crate::history::{
     PatchStandingReport, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
     RetainedMergeBases,
 };
+use crate::identity::CompositeCommitIdentity;
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
 
 /// Shared internal seam for questions about retained commit history. None of
 /// them changes it.
 pub(crate) trait RuntimeWorldAncestryService {
+    fn observe_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
     fn merge_bases(
         &self,
         request: &ExecutionRequest<'_, '_>,

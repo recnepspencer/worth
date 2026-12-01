@@ -14,10 +14,10 @@ use super::Workshop;
 type Session<'home> = WorthQueryHostSession<'home, PanelSchema, PanelProgram>;
 type Ready<Producer> = WorthQueryProducerReadiness<SheetFeature, Producer>;
 
-const PANEL: u64 = PANEL_IDS[0];
+pub(super) const PANEL: u64 = PANEL_IDS[0];
 
 /// Settles the panel's sheet and reports how many producer runs that took.
-fn cut(workshop: &Workshop) -> usize {
+pub(super) fn cut(workshop: &Workshop) -> usize {
     cut_in(workshop, &workshop.session())
 }
 

@@ -12,11 +12,16 @@ use super::{BranchAbility, BranchDenial};
 use crate::program::InstallableProgram;
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    /// Admit the whole product. A merge, a pick and a revert read and write all of
-    /// it, and so need the abilities that grant all of it.
+    /// Admit the whole product to a merge, a pick or a revert, which write it.
     pub(super) fn admit_whole(&self) -> Result<WorthQueryAdmittedDisclosure, BranchDenial> {
-        self.require(BranchAbility::ReadBranches)?;
+        let disclosed = self.admit_reading()?;
         self.require(BranchAbility::Merge)?;
+        Ok(disclosed)
+    }
+
+    /// Admit the whole product to a diff or a preview, which only show it.
+    pub(super) fn admit_reading(&self) -> Result<WorthQueryAdmittedDisclosure, BranchDenial> {
+        self.require(BranchAbility::ReadBranches)?;
         let grant = WorthQueryDisclosureGrant {
             whole: true,
             scopes: Vec::new(),
@@ -30,9 +35,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         declared: &WorthQueryDisclosureScope<P::Schema>,
     ) -> Result<WorthQueryAdmittedDisclosure, BranchDenial> {
-        let reads = self.granted(BranchAbility::ReadBranches)?;
         let grant = WorthQueryDisclosureGrant {
-            whole: reads && self.granted(BranchAbility::Merge)?,
+            whole: self.granted(BranchAbility::ReadBranches)?,
             scopes: self.granted_scopes()?,
         };
         self.admit(Some(declared), &grant)

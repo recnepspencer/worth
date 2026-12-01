@@ -291,10 +291,16 @@ fn seed(
     ))
 }
 
-fn config(
+type Contributions = <StockProgram as ApplicationProgramDefinition<StockSchema>>::Contributions;
+
+/// A Home of any program of the stockroom's features.
+pub fn config<P>(
     clock: &WorthQueryAdmissionClock,
     unrelated: usize,
-) -> WorthQueryHomeConfig<'static, StockSchema, StockProgram> {
+) -> WorthQueryHomeConfig<'static, StockSchema, P>
+where
+    P: ApplicationProgramDefinition<StockSchema, Contributions = Contributions>,
+{
     let build = ApplicationBuildIdentity::parse("4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4a").unwrap();
     WorthQueryHomeConfig::new(build, (StockRuntime::new(StockEditor),))
         .with_clock(clock.clone())
@@ -303,7 +309,7 @@ fn config(
 
 /// Open the Home at `path`, or in memory, with `unrelated` further items.
 pub fn open(path: Option<&Path>, clock: &WorthQueryAdmissionClock, unrelated: usize) -> StockHome {
-    let config = config(clock, unrelated);
+    let config = config::<StockProgram>(clock, unrelated);
     match path {
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),

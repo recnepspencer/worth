@@ -11,7 +11,8 @@ use worth_query_execution::facade::application_home_integration::{
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{
-    InstalledProductBranchMetadata, ProductBranchIncarnation, ProductBranchObservation, TagName,
+    InstalledProductBranchMetadata, ProductBranchIncarnation, ProductBranchObservation,
+    RuntimeWorldServiceDenial, TagName,
 };
 
 use super::decision::{operate, BranchOperation};
@@ -161,6 +162,24 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
+    /// The live branch of this name, without listing any other. A tag and a branch
+    /// of a fork are none.
+    pub fn branch(&self, name: &BranchName) -> Result<Option<BranchEntry>, BranchDenial> {
+        operate(self.session, |operation| {
+            operation.require(BranchAbility::ReadBranches)?;
+            let live = operation.metadata(name.as_str())?;
+            let Some(live) = live.filter(|found| !found.is_archived()) else {
+                return Ok(None);
+            };
+            let environments = self.session.home.environments();
+            if environments.environment(name.as_str()).is_some() {
+                return Ok(None);
+            }
+            let branch = home_product_branch(live.lifecycle_incarnation());
+            Ok(Some(operation.entry(&operation.observe(branch)?)))
+        })
+    }
+
     /// Delete a branch. Its protection is judged where it ends, so no other
     /// path around it exists.
     pub fn delete_branch(&self, name: &BranchName) -> Result<(), BranchDenial> {
@@ -236,11 +255,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         name: &str,
     ) -> Result<Option<ProductBranchIncarnation>, BranchDenial> {
-        Ok(self
-            .installed_branches()?
-            .iter()
-            .find(|branch| branch.branch_identity().name().as_str() == name)
-            .map(InstalledProductBranchMetadata::lifecycle_incarnation))
+        let found = self.metadata(name)?;
+        Ok(found.map(|branch| branch.lifecycle_incarnation()))
+    }
+
+    fn metadata(&self, name: &str) -> Result<Option<InstalledProductBranchMetadata>, BranchDenial> {
+        let found = self.branch_port().installed_product_branch(name);
+        found.map_err(|unavailable| {
+            BranchDenial::Inventory(RuntimeWorldServiceDenial::OwnerUnavailable(unavailable))
+        })
     }
 
     pub(super) fn refuse_fork_branch(

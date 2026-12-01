@@ -15,7 +15,9 @@ use worth_runtime_world::facade::{
 
 use super::disclosure::Projection;
 use super::WorthQueryBranchMergeDenial as Denial;
-use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
+use crate::domain_computation::primary_graph::schema_layout::{
+    PrimaryGraphKindOwner as Owner, WorthQueryPrimaryGraphLayout,
+};
 
 /// Commits one ancestry walk may read before it refuses.
 pub(super) const WALKED_COMMITS: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
@@ -75,58 +77,110 @@ impl MergeRegions {
     }
 }
 
-/// The application records some commits touched.
+/// The records some commits touched, by who decides how they merge.
 #[derive(Clone, Debug, Default)]
 pub(super) struct TouchedRecords {
     pub(super) entities: BTreeSet<EntityId>,
     pub(super) relations: BTreeSet<RelationId>,
+    pub(super) workflow_entities: BTreeSet<EntityId>,
+    pub(super) workflow_relations: BTreeSet<RelationId>,
 }
 
-impl TouchedRecords {
-    fn note(&mut self, layout: &WorthQueryPrimaryGraphLayout, shown: &Projection, touch: &Touch) {
-        if !shown.shows_touch(touch) {
-            return;
-        }
-        let entity = |kind: KindId| layout.is_application_entity_kind(kind);
-        let relation = |kind: KindId| layout.is_application_relation_kind(kind);
+/// One record a touch is of.
+#[derive(Clone, Copy)]
+enum TouchedRecord {
+    Entity(EntityId, KindId),
+    Relation(RelationId, KindId),
+}
+
+impl TouchedRecord {
+    /// `None` is a touch of what a commit recomputes, and of no record: a
+    /// record's aspect, adjacency and index entries move with its own touches.
+    fn of(touch: &Touch) -> Option<Self> {
         match touch {
-            Touch::EntityLifecycle { entity: id, kind } if entity(*kind) => {
-                self.entities.insert(*id);
+            Touch::EntityLifecycle { entity, kind } => Some(Self::Entity(*entity, *kind)),
+            Touch::RelationLifecycle { relation, kind }
+            | Touch::RelationMembership { relation, kind, .. } => {
+                Some(Self::Relation(*relation, *kind))
             }
-            Touch::RelationLifecycle { relation: id, kind } if relation(*kind) => {
-                self.relations.insert(*id);
-            }
-            Touch::RelationMembership {
-                relation: id, kind, ..
-            } if relation(*kind) => {
-                self.relations.insert(*id);
-            }
-            Touch::FieldRevision { record, kind, .. } => match record {
-                RecordRef::Entity(id) if entity(*kind) => {
-                    self.entities.insert(*id);
-                }
-                RecordRef::Relation(id) if relation(*kind) => {
-                    self.relations.insert(*id);
-                }
-                RecordRef::Entity(_) | RecordRef::Relation(_) => {}
-            },
-            Touch::EntityLifecycle { .. }
-            | Touch::RelationLifecycle { .. }
-            | Touch::RelationMembership { .. }
-            | Touch::AspectRevision { .. }
+            Touch::FieldRevision { record, kind, .. } => Some(match record {
+                RecordRef::Entity(entity) => Self::Entity(*entity, *kind),
+                RecordRef::Relation(relation) => Self::Relation(*relation, *kind),
+            }),
+            Touch::AspectRevision { .. }
             | Touch::AdjacencyRevision { .. }
             | Touch::IndexMembership { .. }
-            | Touch::IndexDefinition { .. } => {}
+            | Touch::IndexDefinition { .. } => None,
         }
     }
 
+    /// Who decides how the record merges. No kind goes undecided.
+    fn owner(self, layout: &WorthQueryPrimaryGraphLayout) -> Result<Owner, Denial> {
+        let (owner, kind) = match self {
+            Self::Entity(_, kind) => (layout.entity_kind_owner(kind), kind),
+            Self::Relation(_, kind) => (layout.relation_kind_owner(kind), kind),
+        };
+        owner.ok_or(Denial::RecordKindUnowned { kind: kind.0 })
+    }
+}
+
+impl TouchedRecords {
+    fn note(
+        &mut self,
+        layout: &WorthQueryPrimaryGraphLayout,
+        shown: &Projection,
+        touch: &Touch,
+    ) -> Result<(), Denial> {
+        if !shown.shows_touch(touch) {
+            return Ok(());
+        }
+        let Some(record) = TouchedRecord::of(touch) else {
+            return Ok(());
+        };
+        match (record.owner(layout)?, record) {
+            // A schema that names records is refused before it is merged, and its
+            // diff is of the records as any other's.
+            (Owner::Application | Owner::Naming, TouchedRecord::Entity(id, _)) => {
+                self.entities.insert(id);
+            }
+            (Owner::Application | Owner::Naming, TouchedRecord::Relation(id, _)) => {
+                self.relations.insert(id);
+            }
+            (Owner::Workflow, TouchedRecord::Entity(id, _)) => {
+                self.workflow_entities.insert(id);
+            }
+            (Owner::Workflow, TouchedRecord::Relation(id, _)) => {
+                self.workflow_relations.insert(id);
+            }
+            (Owner::DerivedOutput, _) => return Err(Denial::DerivedOutputMergeNotYetAdmitted),
+            // The merge's own commit recomputes the one. The other is the branch's
+            // that holds it, and no other's.
+            (Owner::RecomputedIndex | Owner::BranchCustody, _) => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn len(&self) -> usize {
-        self.entities.len() + self.relations.len()
+        self.entities.len()
+            + self.relations.len()
+            + self.workflow_entities.len()
+            + self.workflow_relations.len()
+    }
+
+    /// Whether any record of the application is touched.
+    fn touches_application(&self) -> bool {
+        !self.entities.is_empty() || !self.relations.is_empty()
+    }
+
+    pub(super) fn touches_workflows(&self) -> bool {
+        !self.workflow_entities.is_empty() || !self.workflow_relations.is_empty()
     }
 
     pub(super) fn extend(&mut self, other: &Self) {
         self.entities.extend(&other.entities);
         self.relations.extend(&other.relations);
+        self.workflow_entities.extend(&other.workflow_entities);
+        self.workflow_relations.extend(&other.workflow_relations);
     }
 }
 
@@ -186,21 +240,28 @@ impl TouchReader<'_> {
             through,
             maximum_commits: WALKED_COMMITS.get(),
         };
-        let mut touched = TouchedRecords::default();
-        let mut derived = false;
+        let (mut touched, mut derived) = (TouchedRecords::default(), TouchedRecords::default());
+        let mut refused = None;
         let feed = self.runtime.publication().commit_touches();
         let read = feed.read_span(self.execution, range, &mut |read| {
-            derived |= read.publishes_derived_output;
             for touch in read.touches {
-                touched.note(self.layout, self.shown, touch);
+                let mut noted = touched.note(self.layout, self.shown, touch);
+                if read.publishes_derived_output {
+                    noted = noted.and(derived.note(self.layout, self.shown, touch));
+                }
+                refused = refused.take().or(noted.err());
             }
         })?;
-        match read {
+        match (read, refused) {
             // Whether a commit derived anything depends on all it changed, so
-            // only a caller shown the whole product is told.
-            _ if derived && self.shown.is_whole() => Err(Denial::DerivedOutputMergeNotYetAdmitted),
-            CommitTouchRangeOutcome::Whole => Ok(touched),
-            CommitTouchRangeOutcome::Unretained => Err(Denial::HistoryUnavailable),
+            // only a caller shown the whole product is told. One that derived no
+            // record of the application left nothing to merge.
+            _ if derived.touches_application() && self.shown.is_whole() => {
+                Err(Denial::DerivedOutputMergeNotYetAdmitted)
+            }
+            (_, Some(refused)) => Err(refused),
+            (CommitTouchRangeOutcome::Whole, None) => Ok(touched),
+            (CommitTouchRangeOutcome::Unretained, None) => Err(Denial::HistoryUnavailable),
         }
     }
 }

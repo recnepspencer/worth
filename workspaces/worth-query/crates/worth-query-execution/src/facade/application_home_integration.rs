@@ -55,8 +55,9 @@ pub use crate::domain_computation::execution_runtime::product_world::{
 };
 pub use crate::domain_computation::primary_graph::home_branch_catalog::{
     admit_reference_move, create_named_branch, create_retained_branch, decide_reference_move,
-    disclose_head, disclose_tagged, observe_branch_revision, reference_move_scope,
-    resolve_history_reference, WorthQueryBranchCatalogDenial,
+    disclose_head, disclose_tagged, observe_ancestor, observe_branch_commit,
+    observe_branch_revision, reference_move_scope, resolve_history_reference,
+    WorthQueryBranchCatalogDenial,
 };
 pub use crate::domain_computation::primary_graph::home_environments::{
     create_environment_branch, home_branch_observation, home_branch_outbound_effects,

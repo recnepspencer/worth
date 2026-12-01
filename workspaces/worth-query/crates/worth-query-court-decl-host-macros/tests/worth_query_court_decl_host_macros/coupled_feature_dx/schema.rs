@@ -84,7 +84,7 @@ pub struct PanelSheet;
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
-    #[worth_query(equality, read_only)]
+    #[worth_query(equality, unique, read_only)]
     pub id: u64,
 }
 

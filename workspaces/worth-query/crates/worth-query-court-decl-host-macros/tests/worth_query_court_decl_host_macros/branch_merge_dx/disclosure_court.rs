@@ -305,7 +305,7 @@ fn settling_needs_the_whole_product() {
         let (commit, parent) = (reference("source"), CherryPickParent::Single);
         let options = CherryPickOptions::default();
         for refused in [
-            branches.merge(target, at, from).map(drop),
+            branches.merge(target, at, from, at).map(drop),
             branches
                 .cherry_pick(target, at, &commit, parent, options)
                 .map(drop),

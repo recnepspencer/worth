@@ -271,11 +271,13 @@ fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
     let head = branches.observe(main).expect("the head is observed");
     let side = branches
         .create_branch(main, &BranchName::new("side").unwrap(), head.revision())
-        .expect("a branch at the head")
-        .branch();
+        .expect("a branch at the head");
+    let (side, at_side) = (side.branch(), side.revision());
     for refused in [
         branches.preview_merge(main, side).map(drop),
-        branches.merge(main, head.revision(), side).map(drop),
+        branches
+            .merge(main, head.revision(), side, at_side)
+            .map(drop),
     ] {
         assert!(
             matches!(

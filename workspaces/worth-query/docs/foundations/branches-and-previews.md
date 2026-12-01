@@ -213,8 +213,9 @@ session and an impersonated principal are refused.
 
 - `create_branch` cuts a branch at the source's head, or at an earlier revision
   that is still retained. A resolved tag supplies its branch and bound revision
-  to `create_branch`. `list_branches` pages branches by name. Tags and the
-  branches of forks are not among them. `delete_branch` ends one.
+  to `create_branch`. `list_branches` pages branches by name, and `branch` finds
+  one by its name without paging. Tags and the branches of forks are not among
+  them. `delete_branch` ends one.
 - `tag_frontier` binds a name to the Home's current frontier and the Session's
   branch. The tag keeps both. Nothing moves, protects or deletes a tag, and
   tagging its name again returns `TagAlreadyExists`.
@@ -250,11 +251,12 @@ let branches = approver.branches();
 let changes = branches.diff(&RefSpec::Branch(base), &RefSpec::Branch(draft_name))?;
 match branches.preview_merge(main, draft)? {
     PreviewOutcome::AlreadyCurrent => {}
-    PreviewOutcome::Preview(preview) if preview.conflicts().is_empty() => {
-        let head = branches.observe(main)?;
-        branches.merge(main, head.revision(), draft)?;
-    }
-    PreviewOutcome::Preview(preview) => show(preview.conflicts()),
+    PreviewOutcome::Preview(preview) => match ProductRevision::previewed(&preview) {
+        Some((at_main, at_draft)) if preview.conflicts().is_empty() => {
+            branches.merge(main, at_main, draft, at_draft)?;
+        }
+        _ => show(preview.conflicts()),
+    },
 }
 ```
 
@@ -264,8 +266,21 @@ merge and publishes nothing. `merge` publishes it as one commit of the target
 with two parents, and only where the preview has no conflict. All three read the
 records the commits between the two heads touched, and no others.
 
-Both ends of a merge are disclosed, so each of the three needs the abilities to
-read branches and to merge.
+Both ends of a merge are disclosed, so each of the three needs the ability to read
+branches. A merge needs the ability to merge as well.
+
+A merge names the revision of each head. It answers `Moved` where the target moved
+past it, and `SourceMoved` where the source did, so it brings no commit its caller
+has not reviewed.
+
+`RefSpec::Commit` names a commit by its identity. Diff one of a preview's `bases()`
+with either head to see what that side did. The commit has to be in the history of
+the other reference or of the Session's branch.
+
+A preview says why it decides what it does. Each changed field and relation carries
+the policy that decided it, what the bases and both sides hold, and of a counter the
+terms it adds up from. `conflict.values()` says the same of a conflict, and a created
+record carries every value it is created with. A diff has no policy to name.
 
 A record is the same record on both branches where it has the same identity, or
 where each branch created it, since their common history, under one
@@ -277,7 +292,10 @@ under the identity it already has.
 
 A program names how a column or relation merges in
 `InstallableProgram::merge_policies`. The policy is chosen before any two values
-are compared.
+are compared. A Home whose schema cannot hold its policies is not opened: a counter
+of a column that is no integer, a column declared twice or one the schema does not
+install is refused with `WorthQueryDirectoryOpenDenial::MergePolicies`, and nothing
+of the Home is created.
 
 | Policy | Both sides changed it |
 | --- | --- |
@@ -301,6 +319,34 @@ are compared.
 - An edge whose record the other side removed is an `EndpointRetired` conflict,
   in a set as anywhere else.
 - `HistoryUnavailable` also answers a merge whose common history was retired.
+- Every kind of record has one owner, which decides how it merges. A kind without one
+  is refused with `RecordKindUnowned`.
+
+#### Workflows in a merge
+
+The workflow engine decides how its records merge. Each instance is decided whole,
+with its history, evidence, approvals and receipts.
+
+| The sides | The merge |
+| --- | --- |
+| one enrolled a record or ran stages, or published a definition | carries all of it. An instance new to the target runs on the target |
+| one ran stages on evidence, and the other changed what that evidence read | `WorkflowEvidenceStale`, whichever side is the target. So does a change of an outstanding approval's approver or grant |
+| each ran stages of one instance, or enrolled one record in one lineage | `WorkflowDiverged` |
+| each published a definition in one lineage | `BothModified` |
+
+- Evidence nothing rests on any more conflicts with nothing: a later run of its
+  stage replaced it, or every operation approved on it has run.
+- Evidence that fell on its own branch brings no approval with it.
+- A merge stamps nothing again, so an approval carried before its operation ran is
+  history on the target and opens nothing there. Run the operation where the
+  approval was given and merge again, or cancel the instance.
+- A carried instance with an unsettled owner operation is refused with
+  `WorkflowOperationUnsettled`. Settle it and merge again.
+- A pick takes a stage only with the stages before it. What a workflow recorded is
+  immutable, so a revert of it is refused with `WorkflowHistoryCannotRewind`.
+- A scope shows no workflow records, so a scoped diff or preview never tells of one.
+- Requests, dispatches, inbound completions and program activations stay with the
+  branch that recorded them.
 
 ### Pick and revert one commit
 
@@ -409,6 +455,7 @@ instance on its own branch is untouched. The instance-start capability
 authorizes it. It is refused while an owner operation is unsettled and after
 the instance's deadline. See
 [Migration and fork continuation](workflows.md#migration-and-fork-continuation).
+[A merge](#workflows-in-a-merge) brings an instance back with its history.
 
 For the request lanes that run against a selected branch, see
 [Branch-resolved mutation lanes](ordinary-application-front-door.md#branch-resolved-mutation-lanes).

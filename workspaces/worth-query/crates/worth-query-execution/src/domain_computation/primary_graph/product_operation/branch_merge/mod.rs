@@ -10,6 +10,7 @@ mod commit_patch;
 mod conflict;
 mod correspondence;
 mod counters;
+mod declared_policies;
 mod denial;
 mod describe;
 mod diff;
@@ -17,6 +18,7 @@ mod disclosure;
 mod draft;
 mod entities;
 mod entity_draft;
+mod explained;
 mod intents;
 mod opened_sides;
 mod outcome;
@@ -29,6 +31,7 @@ mod relation_draft;
 mod relations;
 mod removals;
 mod settlement;
+mod workflows;
 
 pub use change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use commit_patch::{
@@ -45,12 +48,18 @@ pub use disclosure::{
     admit_disclosure, WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
     WorthQueryDisclosureScope,
 };
+pub use explained::{
+    WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryCounterTerm,
+    WorthQueryCounterTerms, WorthQueryMemberDecision, WorthQueryMergeDecision,
+    WorthQueryRecordValues,
+};
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
 pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, CustomPolicyLaws};
+pub use worth_merge_algebra::{Sign, SignedDelta};
 
 use worth_execution::ExecutionRequest;
 use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
@@ -279,6 +288,10 @@ impl DraftBasis<'_> {
         let bases = self.regions.bases();
         let read = self.shown.is_whole().then(|| MergeWork {
             bases: bases.map(|base| *base.identity()).collect(),
+            heads: (
+                self.target.reference_generation().get(),
+                self.source.reference_generation().get(),
+            ),
             records: draft.touched,
             commits: self.regions.walked(),
         });

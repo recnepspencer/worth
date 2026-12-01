@@ -145,6 +145,7 @@ impl ApplicationSchemaContribution<PanelSchema> for PanelContribution {
         Neighbours,
         PanelFaces,
         Contracts,
+        super::branch_court::Governance,
     );
 }
 impl WorthQueryApplicationContribution<PanelSchema> for PanelContribution {

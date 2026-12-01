@@ -12,6 +12,7 @@ mod fact_custody;
 mod home_readmission;
 mod indexes;
 mod instance;
+mod kinds;
 pub mod layout;
 mod migration;
 mod operation_output;

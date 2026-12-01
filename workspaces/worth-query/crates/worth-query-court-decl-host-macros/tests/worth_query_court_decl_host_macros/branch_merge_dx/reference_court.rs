@@ -1,0 +1,133 @@
+//! Naming a commit by its identity, a branch by its name, and a merge's source by
+//! the revision that was reviewed.
+use worth_query_host::facade::branches::{CommitId, ProductRevision, SemanticDiff};
+
+use super::*;
+
+fn title(title: &str) -> Edit {
+    Edit::Retitle(title.to_owned())
+}
+
+fn reference(name: &str) -> RefSpec {
+    RefSpec::Branch(named(name))
+}
+
+/// The preview of a merge, and the one base it is of.
+fn previewed(room: &Stockroom, into: Branch, from: Branch) -> (MergePreview, CommitId) {
+    let Ok(PreviewOutcome::Preview(preview)) = room.preview(into, from) else {
+        panic!("the preview decides");
+    };
+    let [base] = *preview.bases() else {
+        panic!("one base: {:?}", preview.bases());
+    };
+    (preview, base)
+}
+
+/// What each side did since the base a preview names.
+fn since_base(room: &Stockroom, into: &str, from: &str) -> [SemanticDiff; 2] {
+    let (_, base) = previewed(room, room.branch(into), room.branch(from));
+    let session = room.session();
+    let branches = session.branches();
+    [into, from].map(|side| {
+        branches
+            .diff(&RefSpec::Commit(base), &reference(side))
+            .expect("the base is compared with either side")
+    })
+}
+
+#[test]
+fn a_merge_base_is_compared_with_each_side_and_after_a_merge_with_the_next_base() {
+    on_each_medium("base-diff", |room| {
+        room.cut(room.main(), "one");
+        room.cut(room.main(), "other");
+        room.edit(room.branch("one"), "bolt", title("long bolt"));
+        room.edit(room.branch("other"), "nut", title("wing nut"));
+        for diff in since_base(&room, "one", "other") {
+            assert_eq!(diff.changes().len(), 1, "{:?}", diff.changes());
+        }
+        room.merged(room.branch("one"), room.branch("other"));
+
+        // Now the base is a commit `one` holds as a merged parent alone.
+        room.edit(room.branch("one"), "bolt", Edit::Reshelve("B2".to_owned()));
+        room.edit(room.branch("other"), "nut", Edit::Reshelve("C3".to_owned()));
+        let room = room.reopened();
+        let [one, other] = since_base(&room, "one", "other");
+        assert_eq!(one.changes().len(), 2, "{:?}", one.changes());
+        assert_eq!(other.changes().len(), 1, "{:?}", other.changes());
+    });
+}
+
+#[test]
+fn a_commit_of_neither_compared_history_is_not_found() {
+    in_memory(|room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        room.cut(main, "other");
+        room.edit(side, "bolt", title("long bolt"));
+        room.cut(side, "further");
+        room.edit(room.branch("further"), "bolt", title("hex bolt"));
+        // Where `further` was cut, which neither `main` nor `other` holds.
+        let (_, edited) = previewed(&room, side, room.branch("further"));
+        let session = room.session();
+        let branches = session.branches();
+        let commit = RefSpec::Commit(edited);
+        let found = branches.diff(&reference("other"), &commit);
+        assert!(matches!(found, Err(BranchDenial::Catalog(_))), "{found:?}");
+        let found = branches.diff_within(&program::reviewable(), &commit, &reference("side"));
+        assert!(
+            matches!(found, Err(BranchDenial::HistoryNotDisclosed)),
+            "{found:?}"
+        );
+        let found = branches.diff(&commit, &reference("side"));
+        assert!(found.is_ok_and(|diff| diff.changes().is_empty()));
+    });
+}
+
+#[test]
+fn a_branch_is_found_by_its_name() {
+    on_each_medium("by-name", |room| {
+        let side = room.cut(room.main(), "eco/rev-b");
+        room.edit(side, "bolt", title("long bolt"));
+        let room = room.reopened();
+        let session = room.session();
+        let branches = session.branches();
+        let found = branches.branch(&named("eco/rev-b")).unwrap();
+        let found = found.expect("the branch is live");
+        assert_eq!(found.name(), "eco/rev-b");
+        assert_eq!(found.branch(), room.branch("eco/rev-b"));
+        assert_eq!(
+            found.revision(),
+            branches.observe(found.branch()).unwrap().revision()
+        );
+        assert!(branches.branch(&named("eco/rev-c")).unwrap().is_none());
+        branches.delete_branch(&named("eco/rev-b")).unwrap();
+        assert!(branches.branch(&named("eco/rev-b")).unwrap().is_none());
+    });
+}
+
+#[test]
+fn a_merge_brings_no_commit_made_since_its_source_was_reviewed() {
+    on_each_medium("source-pin", |room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        room.edit(side, "bolt", title("long bolt"));
+        let (preview, _) = previewed(&room, main, side);
+        let (at, reviewed) = ProductRevision::previewed(&preview).expect("a whole preview");
+        room.edit(side, "bolt", title("unreviewed bolt"));
+        let session = room.session();
+        let branches = session.branches();
+        let refused = branches.merge(main, at, side, reviewed);
+        assert!(
+            matches!(refused, Err(BranchDenial::SourceMoved)),
+            "{refused:?}"
+        );
+        assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");
+
+        let (preview, _) = previewed(&room, main, side);
+        let (at, reviewed) = ProductRevision::previewed(&preview).expect("a whole preview");
+        let merged = branches.merge(main, at, side, reviewed);
+        assert!(
+            matches!(merged, Ok(MergeOutcome::Merged { .. })),
+            "{merged:?}"
+        );
+        assert_eq!(room.item(main, "bolt").unwrap().title, "unreviewed bolt");
+    });
+}
