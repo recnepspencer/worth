@@ -8,7 +8,7 @@ use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIncarnationDomain;
 
 use super::commit_range::RetainedCommitRange;
-use super::event_origins::EventOrigins;
+use super::event_origins::{EventOrigins, OriginStanding};
 use super::support::{effective_parent, is_retained};
 use super::traversal::protect_installed;
 use super::{
@@ -186,17 +186,22 @@ impl CompositeHistoryCatalog {
             direction: PatchDirection::Forward,
         };
         let origins = events.of_patch(&edge)?;
-        let (mut held, mut undone) = (BTreeSet::new(), 0_usize);
+        let (mut held, mut undone, mut partly) = (BTreeSet::new(), 0_usize, false);
         for origin in &origins {
             if events.holds(head, *origin)? {
                 let identity = state.by_ordinal.get(origin);
                 held.insert(*identity.ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?);
-                undone += usize::from(!events.stands(head, *origin)?);
+                match events.standing(head, *origin)? {
+                    OriginStanding::Active => {}
+                    OriginStanding::Compensated => undone += 1,
+                    OriginStanding::Mixed => partly = true,
+                }
             }
         }
         let whole = held.len() == origins.len();
         let standing = match undone {
             _ if origins.is_empty() => PatchStanding::Empty,
+            _ if partly => PatchStanding::Mixed,
             0 if whole => PatchStanding::Active,
             0 => PatchStanding::Absent,
             undone if undone == origins.len() => PatchStanding::Compensated,

@@ -127,3 +127,79 @@ fn a_revert_undone_beside_a_reapplication_is_bounded_too() {
         reverted_to(&room, &again, 5);
     });
 }
+
+fn balances(room: &Stockroom) -> (i64, i64) {
+    (room.balance("main", "bolt"), room.balance("main", "nut"))
+}
+
+/// Two commits reapplied as one change, and one of them undone, are neither there
+/// nor not: the one still there is not applied a second time, nor the other undone.
+#[test]
+fn a_reapplied_merge_half_undone_is_neither_picked_nor_reverted() {
+    on_each_medium("standing-half-undone", |room| {
+        let mainline = CherryPickParent::Mainline(0);
+        room.cut(room.main(), "side");
+        let bolt = room.commit("side", "bolt", Edit::Adjust(5));
+        let nut = room.commit("side", "nut", Edit::Adjust(7));
+        room.merged(room.main(), room.branch("side"));
+        let merge = room.kept_head("main");
+        let revert = room.revert("main", &merge, mainline);
+        room.applied("main", revert);
+        assert_eq!(balances(&room), (0, 0));
+        let again = room.pick("main", &merge, mainline, CherryPickOptions::default());
+        let again = room.applied("main", again);
+        assert_eq!(balances(&room), (5, 7));
+        room.reverted("main", &bolt);
+        assert_eq!(balances(&room), (0, 7));
+
+        let room = room.reopened();
+        for (made, parent) in [(&again, SINGLE), (&merge, mainline)] {
+            let picked = room.refused("main", |room| {
+                room.pick("main", made, parent, CherryPickOptions::default())
+            });
+            let reverted = room.refused("main", |room| room.revert("main", made, parent));
+            for denial in [picked, reverted] {
+                assert!(
+                    matches!(denial, MergeDenial::PartlyCompensated),
+                    "{denial:?}"
+                );
+            }
+        }
+        assert_eq!(balances(&room), (0, 7));
+
+        // With the other undone too, the whole change is, and can be applied again.
+        room.reverted("main", &nut);
+        assert_eq!(balances(&room), (0, 0));
+        let denial = room.refused("main", |room| room.revert("main", &again, SINGLE));
+        assert!(
+            matches!(denial, MergeDenial::AlreadyCompensated),
+            "{denial:?}"
+        );
+        room.picked("main", &again);
+        assert_eq!(balances(&room), (5, 7));
+    });
+}
+
+/// A merge whose target brought only a pick of what its source made changed nothing
+/// beside that source.
+#[test]
+fn a_merge_that_brought_its_source_nothing_has_nothing_to_undo() {
+    on_each_medium("standing-empty", |room| {
+        let beside = CherryPickParent::Mainline(1);
+        picked(&room);
+        room.commit("side", "nut", Edit::Adjust(7));
+        room.merged(room.main(), room.branch("side"));
+        let merge = room.kept_head("main");
+        assert_eq!(balances(&room), (5, 7));
+
+        let room = room.reopened();
+        let denial = room.refused("main", |room| room.revert("main", &merge, beside));
+        assert!(matches!(denial, MergeDenial::EmptyPatch), "{denial:?}");
+        let again = room.pick("main", &merge, beside, CherryPickOptions::default());
+        assert!(
+            matches!(again, Ok(PatchOutcome::AlreadyApplied)),
+            "{again:?}"
+        );
+        assert_eq!(balances(&room), (5, 7));
+    });
+}

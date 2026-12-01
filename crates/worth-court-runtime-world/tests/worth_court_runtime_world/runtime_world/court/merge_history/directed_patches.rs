@@ -87,8 +87,8 @@ fn a_pick_carries_the_events_of_its_commit_and_a_revert_authors_its_own() {
     );
     assert_eq!(
         origins(&court, &request, &side, &picked),
-        [*forked.selected_commit(), *side.selected_commit()],
-        "the event has one identity on both branches"
+        [*side.selected_commit()],
+        "the event has one identity on both branches, and the fork has none"
     );
     assert!(
         !origins(&court, &request, &again, &picked).contains(side.selected_commit()),

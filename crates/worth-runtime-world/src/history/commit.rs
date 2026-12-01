@@ -320,11 +320,13 @@ impl CompositeRuntimeWorldCommit {
     }
 
     /// Whether this commit's change is events of its own. A merge and a pick
-    /// carry other commits' events.
+    /// carry other commits' events, and creating a branch changes nothing.
     pub(crate) fn authors_events(&self) -> bool {
         match self.patch() {
             Some(patch) => patch.direction.authors(),
-            None => self.parent().merged_source().is_none(),
+            None => {
+                self.parent().merged_source().is_none() && !self.component_evidence.creates_branch()
+            }
         }
     }
 

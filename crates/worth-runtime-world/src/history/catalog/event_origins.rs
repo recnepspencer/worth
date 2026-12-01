@@ -1,9 +1,9 @@
 //! Which commits' events a commit holds, and what became of them there.
 //!
-//! An event belongs to the commit that authored it. A merge and a pick author
-//! none: a merge's events are its ancestors', and a pick's are the ones its patch
-//! names. A commit therefore holds the events of every ancestor that authors, and
-//! of every pick among its ancestors, each once.
+//! An event belongs to the commit that authored it. A merge, a pick and the
+//! creation of a branch author none: a merge's events are its ancestors', and a
+//! pick's are the ones its patch names. A commit therefore holds the events of
+//! every ancestor that authors, and of every pick among its ancestors, each once.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
@@ -13,6 +13,17 @@ use super::{CompositeHistoryCatalogState, CompositeMergeBaseDenial, CompositeRun
 use crate::history::{dag, DirectedPatch, PatchDirection};
 
 type Denial = CompositeMergeBaseDenial;
+
+/// What became of one origin's events at a head that holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OriginStanding {
+    /// Applied more often than undone.
+    Active,
+    /// Undone as often as applied.
+    Compensated,
+    /// An application again of several origins, of which some are undone.
+    Mixed,
+}
 
 /// Commits are named by their owner ordinals, which only grow. Nothing can carry
 /// a commit's events before that commit exists.
@@ -98,25 +109,31 @@ impl<'state> EventOrigins<'state> {
         Ok(false)
     }
 
-    /// Whether `head` holds `origin` applied, more often than undone.
+    /// What became of `origin` at a `head` that holds it.
     ///
-    /// A commit that applied a change again stands only while what it applied
-    /// does: undoing the change by its first name undid that application too.
-    pub(super) fn stands(&self, head: u64, origin: u64) -> Result<bool, Denial> {
+    /// A commit that applied a change again stands as what it applied does:
+    /// undoing the change by its first name undid that application too, and
+    /// undoing part of the change undid part of it.
+    pub(super) fn standing(&self, head: u64, origin: u64) -> Result<OriginStanding, Denial> {
         if self.applied(head, origin)? <= 0 {
-            return Ok(false);
+            return Ok(OriginStanding::Compensated);
         }
+        let mut standing = None;
         match self.commit(origin)?.patch() {
             Some(patch) if patch.direction == PatchDirection::Reapply => {
                 for reapplied in self.of_patch(patch)? {
-                    if !self.stands(head, reapplied)? {
-                        return Ok(false);
-                    }
+                    let next = self.standing(head, reapplied)?;
+                    let beside = standing.unwrap_or(next);
+                    standing = Some(if beside == next {
+                        next
+                    } else {
+                        OriginStanding::Mixed
+                    });
                 }
-                Ok(true)
             }
-            _ => Ok(true),
+            _ => {}
         }
+        Ok(standing.unwrap_or(OriginStanding::Active))
     }
 
     /// How often `head` applies the change `origin` authored: once where it holds

@@ -126,6 +126,16 @@ impl CompositeComponentEvidence {
         }
     }
 
+    /// Whether this is the commit that created its branch. Only a creation forks
+    /// a component, and it always forks one.
+    pub(crate) fn creates_branch(&self) -> bool {
+        matches!(self.relational, RelationalComponentEvidence::Forked { .. })
+            || matches!(
+                self.signal,
+                SignalComponentEvidence::Published(CompositeSignalPublicationIdentity::Forked(_))
+            )
+    }
+
     pub(crate) fn signal_publication_identity(
         &self,
     ) -> Option<&CompositeSignalPublicationIdentity> {
