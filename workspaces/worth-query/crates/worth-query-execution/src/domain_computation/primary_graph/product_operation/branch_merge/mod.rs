@@ -31,7 +31,9 @@ mod regions;
 mod relation_draft;
 mod relations;
 mod removals;
+mod resolution;
 mod review;
+mod review_packet;
 mod settlement;
 mod workflows;
 
@@ -60,7 +62,14 @@ pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
+pub use resolution::{
+    WorthQueryMergeResolutions, WorthQueryResolvedSide, WorthQueryUnresolvableConflict,
+};
 pub use review::{InvalidMergeReview, WorthQueryMergeReview, WorthQueryMergeReviewMismatch};
+pub use review_packet::{
+    WorthQueryReviewDigest, WorthQueryReviewHeads, WorthQueryReviewPacket,
+    WORTH_QUERY_REVIEW_PACKET_VERSION,
+};
 pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, CustomPolicyLaws};
 pub use worth_merge_algebra::{Sign, SignedDelta};
 
@@ -107,6 +116,7 @@ struct Drafting<'a> {
     source: &'a ProductBranchObservation,
     patch: Option<PatchEdge<'a>>,
     shown: &'a Projection,
+    resolutions: &'a WorthQueryMergeResolutions,
 }
 
 /// The net changes from one commit to another.
@@ -145,6 +155,31 @@ pub fn preview_branch_merge<Schema: ApplicationSchema>(
         source,
         patch: None,
         shown: &disclosed.0,
+        resolutions: &WorthQueryMergeResolutions::NONE,
+    };
+    Ok(match decide(application, phase, policies, drafting)? {
+        Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
+        Decided::Conflicted(preview) | Decided::Shown(preview) | Decided::Clean(preview, _) => {
+            WorthQueryPreviewOutcome::Preview(preview)
+        }
+    })
+}
+
+/// What merging `source` into `target` makes of the whole product once the
+/// conflicts `resolutions` names are settled by the sides it chose. Nothing moves.
+pub fn preview_resolved_merge<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    policies: &WorthQueryMergePolicies<Schema>,
+    (target, source): (&ProductBranchObservation, &ProductBranchObservation),
+    resolutions: &WorthQueryMergeResolutions,
+) -> Result<WorthQueryPreviewOutcome, Denial> {
+    let drafting = Drafting {
+        target,
+        source,
+        patch: None,
+        shown: &Projection::Whole,
+        resolutions,
     };
     Ok(match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
@@ -172,7 +207,11 @@ pub fn merge_branch<Schema: ApplicationSchema>(
     phase: &WorthQueryAdvancementPhase<'_>,
     scope: &WorthQueryRequestScope,
     policies: &WorthQueryMergePolicies<Schema>,
-    (target, source): (&ProductBranchObservation, &ProductBranchObservation),
+    (target, source, resolutions): (
+        &ProductBranchObservation,
+        &ProductBranchObservation,
+        &WorthQueryMergeResolutions,
+    ),
     admitted: &AdmittedReferenceMove,
 ) -> Result<WorthQueryMergeOutcome, Denial> {
     let drafting = Drafting {
@@ -180,6 +219,7 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         source,
         patch: None,
         shown: &Projection::Whole,
+        resolutions,
     };
     let (merged, proposal) = match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => return Ok(WorthQueryMergeOutcome::AlreadyCurrent),
@@ -231,6 +271,7 @@ fn decide<Schema: ApplicationSchema>(
         source,
         patch,
         shown,
+        resolutions,
     } = drafting;
     let execution =
         &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
@@ -279,6 +320,7 @@ fn decide<Schema: ApplicationSchema>(
             target,
             source,
             patch,
+            resolutions,
         }
         .decide()
     })

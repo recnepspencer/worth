@@ -1,0 +1,215 @@
+//! Approving a reviewed merge: exactly the draft whose digest was reviewed,
+//! onto exactly the target head it was drafted against, at most once.
+
+use worth_execution::report::{DenialClass, Reportable as _};
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution::facade::application_home_integration::{
+    home_product_branch, merge_branch,
+};
+use worth_query_execution::facade::branch_merge::{WorthQueryMergeOutcome, WorthQueryReviewDigest};
+use worth_query_execution::facade::product::WorthQueryProductBranch;
+use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
+
+use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
+use super::super::decision::{operate, BranchOperation};
+use super::super::{BranchDenial, ProductRevision};
+use super::options::BranchRequestKey;
+use super::pinned::{PinnedHeads, ReviewDraft};
+use super::proposal::MergeProposal;
+use super::session::{MergeSession, Resolved};
+use crate::application_home::environment_fork::SessionBranches;
+use crate::program::{InstallableProgram, Session};
+
+/// Why completing a session refused, and what it left in the caller's hands.
+pub enum CompleteRefused<Schema> {
+    /// Nothing was submitted.
+    NotSubmitted(MergeSession<Schema, Resolved>, BranchDenial),
+    /// The draft is proposed, and its approval refused.
+    NotSettled(MergeProposal<Schema>, BranchDenial),
+}
+
+impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
+    /// Settle `proposal` onto `into` as the draft whose digest is `reviewed`,
+    /// while `into` is at `expected`. Settling needs the merge ability, asked
+    /// before anything of the proposal is read. Approving again under the same
+    /// key and digest returns where the first approval landed. The caller keeps
+    /// the proposal whatever the answer.
+    pub fn approve_merge(
+        &self,
+        into: WorthQueryProductBranch,
+        proposal: &MergeProposal<P::Schema>,
+        reviewed: WorthQueryReviewDigest,
+        expected: ProductRevision,
+        key: BranchRequestKey,
+    ) -> Result<ProductRevision, BranchDenial> {
+        operate(self.session, |operation| {
+            let label = BranchLabel::Branch(into);
+            operation.audited(BranchAuditOperation::ApproveMerge, label, || {
+                operation.admit_whole()?;
+                let key = operation.request_digest(b"approve", &key);
+                operation.settle_review(into, proposal.id, (reviewed, expected), key)
+            })
+        })
+    }
+}
+
+impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
+    /// Submit the sealed draft and approve it as the same principal, onto a
+    /// target at `expected`. It settles under the caller's own merge ability:
+    /// keeping who proposes apart from who approves is the program's protection
+    /// to require, through a bound review and abilities held by other
+    /// principals.
+    pub fn complete<P: InstallableProgram<Schema = Schema>>(
+        self,
+        agent: &Session<'_, P>,
+        expected: ProductRevision,
+        key: BranchRequestKey,
+    ) -> Result<ProductRevision, CompleteRefused<Schema>> {
+        let id = self.id;
+        let proposal = self
+            .submit_proposal(agent)
+            .map_err(|(session, denial)| CompleteRefused::NotSubmitted(session, denial))?;
+        let sealed = operate(agent, |operation| {
+            operation.admit_whole()?;
+            let entry = operation.custody().review(id)?;
+            let into = home_product_branch(operation.occurrence_of(entry.opening.target_branch)?);
+            let digest = entry.digest.ok_or(BranchDenial::ReviewUnreadable)?;
+            Ok((into, WorthQueryReviewDigest::from_bytes(digest)))
+        });
+        let settled = sealed.and_then(|(into, reviewed)| {
+            agent
+                .branches()
+                .approve_merge(into, &proposal, reviewed, expected, key)
+        });
+        settled.map_err(|denial| CompleteRefused::NotSettled(proposal, denial))
+    }
+}
+
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    fn settle_review(
+        &self,
+        into: WorthQueryProductBranch,
+        review: HomeReviewId,
+        (reviewed, expected): (WorthQueryReviewDigest, ProductRevision),
+        key: [u8; 32],
+    ) -> Result<ProductRevision, BranchDenial> {
+        let target_branch = self.custody().review(review)?.opening.target_branch;
+        if into.occurrence_ordinal() != target_branch {
+            return Err(BranchDenial::BranchIncarnationMismatch);
+        }
+        // One movement of a target at a time: whatever began to settle on it
+        // before is settled first, this review included.
+        let _turn = self.session.home.environments().lifecycle();
+        self.recover_pending_on(target_branch)?;
+        let entry = self.custody().review(review)?;
+        match entry.phase {
+            HomeReviewPhase::Proposed => {}
+            HomeReviewPhase::Settled => return settled_under(&entry, &key, reviewed),
+            phase => return Err(BranchDenial::from_review_phase(phase)),
+        }
+        let reviewed_draft = self.reviewed_draft(&entry, reviewed, expected)?;
+        self.settle_draft(&entry, reviewed_draft, (key, expected))
+    }
+
+    /// The draft `entry` sealed, made again, while its digest is `reviewed`
+    /// and the target is still at `expected` and the reviewed head.
+    fn reviewed_draft(
+        &self,
+        entry: &HomeReviewEntry,
+        reviewed: WorthQueryReviewDigest,
+        expected: ProductRevision,
+    ) -> Result<(PinnedHeads, ReviewDraft, WorthQueryReviewDigest), BranchDenial> {
+        if entry.digest != Some(reviewed.bytes()) {
+            return Err(BranchDenial::StaleReview);
+        }
+        if expected.get() != entry.opening.target_revision {
+            let target = home_product_branch(self.occurrence_of(entry.opening.target_branch)?);
+            let current = ProductRevision(self.observe(target)?.reference_generation().get());
+            return Err(BranchDenial::ReviewedTargetMoved { current });
+        }
+        let heads = self.pinned_heads(entry)?;
+        let draft = self.review_draft(entry, &heads)?;
+        let packet = draft
+            .packet(entry, &heads)
+            .ok_or(BranchDenial::StaleReview)?;
+        match packet.digest() == reviewed {
+            true => Ok((heads, draft, reviewed)),
+            false => Err(BranchDenial::StaleReview),
+        }
+    }
+
+    /// Record that the approval began, merge the draft bound to its digest, and
+    /// record where it landed or that it did not.
+    fn settle_draft(
+        &self,
+        entry: &HomeReviewEntry,
+        (heads, draft, reviewed): (PinnedHeads, ReviewDraft, WorthQueryReviewDigest),
+        (key, expected): ([u8; 32], ProductRevision),
+    ) -> Result<ProductRevision, BranchDenial> {
+        let admitted = self.decide_reviewed(&heads.target, &reviewed.bytes())?;
+        let approver = self.custody_principal();
+        let at = (entry.id, entry.revision);
+        (self.custody()).begin_settlement(self.execution, at, (key, expected.get()), approver)?;
+        let merged = merge_branch(
+            self.graph,
+            self.phase,
+            self.scope(),
+            &P::merge_policies(),
+            (&heads.target, &heads.source, &draft.resolutions),
+            &admitted,
+        );
+        match merged {
+            Ok(WorthQueryMergeOutcome::Merged { revision, .. }) => {
+                let landed = ProductRevision(revision);
+                self.land_review(entry, landed)?;
+                Ok(landed)
+            }
+            Ok(WorthQueryMergeOutcome::AlreadyCurrent | WorthQueryMergeOutcome::Conflicted(_)) => {
+                self.custody().void_settlement(self.execution, entry.id)?;
+                Err(BranchDenial::StaleReview)
+            }
+            // Whether it published is the target's to tell: recovery reads it.
+            Err(denial) if denial.denial_class() == DenialClass::Indeterminate => {
+                Err(BranchDenial::Merge(denial))
+            }
+            Err(denial) => {
+                self.custody().void_settlement(self.execution, entry.id)?;
+                Err(BranchDenial::Merge(denial))
+            }
+        }
+    }
+
+    /// Record where an approval landed. The record names the merge commit, so
+    /// what made it is recorded with it, in one record.
+    pub(super) fn land_review(
+        &self,
+        entry: &HomeReviewEntry,
+        landed: ProductRevision,
+    ) -> Result<(), BranchDenial> {
+        let commit = self.commit_at(entry.opening.target_branch, landed)?;
+        let landing = (landed.get(), commit.ordinal());
+        Ok(self
+            .custody()
+            .land_settlement(self.execution, entry.id, landing)?)
+    }
+}
+
+/// Where an approval under `key` of the `reviewed` draft landed. Another key or
+/// another digest settled nothing.
+fn settled_under(
+    entry: &HomeReviewEntry,
+    key: &[u8; 32],
+    reviewed: WorthQueryReviewDigest,
+) -> Result<ProductRevision, BranchDenial> {
+    let settlement = entry
+        .settlement
+        .as_ref()
+        .ok_or(BranchDenial::ReviewUnreadable)?;
+    if entry.digest != Some(reviewed.bytes()) {
+        return Err(BranchDenial::StaleReview);
+    }
+    match (&settlement.key == key, settlement.landed) {
+        (true, Some((revision, _))) => Ok(ProductRevision(revision)),
+        _ => Err(BranchDenial::ReviewSettled),
+    }
+}

@@ -56,7 +56,7 @@ pub use crate::domain_computation::execution_runtime::product_world::{
 pub use crate::domain_computation::primary_graph::home_branch_catalog::{
     admit_reference_move, create_named_branch, create_retained_branch, decide_reference_move,
     disclose_head, disclose_tagged, merge_bases, observe_ancestor, observe_branch_commit,
-    observe_branch_revision, reference_move_scope, resolve_history_reference,
+    observe_branch_revision, reference_move_scope, resolve_history_reference, walk_branch_history,
     WorthQueryBranchCatalogDenial,
 };
 pub use crate::domain_computation::primary_graph::home_environments::{
@@ -69,7 +69,7 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
 };
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
     admit_disclosure, diff_commits, merge_branch, patch_branch, preview_branch_merge,
-    WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
+    preview_resolved_merge, WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
     fast_forward_product_root, WorthQueryRootFastForwardDenial,

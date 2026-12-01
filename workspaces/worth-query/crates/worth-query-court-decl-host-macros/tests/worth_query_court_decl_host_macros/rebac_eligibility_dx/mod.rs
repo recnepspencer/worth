@@ -16,7 +16,9 @@ mod merge_authority_court;
 mod paging_court;
 mod patch_authority_court;
 pub(super) mod program;
+mod promotion_court;
 mod registry_court;
+mod review_authority_court;
 pub(super) mod roles;
 mod schema;
 

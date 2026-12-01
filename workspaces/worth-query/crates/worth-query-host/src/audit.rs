@@ -2,6 +2,7 @@
 //! a record and who advanced it, which operation produced a value, and what
 //! depends on an entity. Every read goes through the governed request owners;
 //! nothing here grants or widens disclosure.
+mod branch_audit;
 mod causal_timeline;
 pub(crate) mod entity_lineage;
 pub use entity_lineage::{
@@ -18,13 +19,15 @@ pub use crate::session::branch_divergence::{
     DisclosedEntityBranchChange, WorthQueryPreviewBranchDivergence,
     WorthQueryPreviewBranchDivergenceDenial,
 };
+pub use branch_audit::{BranchAuditOperation, WorthQueryBranchAuditEntry};
 pub use causal_timeline::{WorthQueryCausalTimeline, WorthQueryCausalTimelineDenial};
 pub use impact::{
     WorthQueryEntityImpact, WorthQueryImpactDependency, WorthQueryImpactRole,
     WorthQueryIncomingRelation, WorthQueryRelationEdge,
 };
 pub use record_history::{
-    WorthQueryHistoryContinuationRegistry, WorthQueryHistoryPaginationDenial, WorthQueryRecordChange, WorthQueryRecordHistory, WorthQueryRecordHistoryRequest,
+    WorthQueryHistoryContinuationRegistry, WorthQueryHistoryPaginationDenial,
+    WorthQueryRecordChange, WorthQueryRecordHistory, WorthQueryRecordHistoryRequest,
     WorthQueryRecordHistorySource, WorthQueryRecordHistoryStep,
 };
 pub use referenced_by::{WorthQueryReferencedBy, WorthQueryReferencedByDenial};

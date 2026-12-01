@@ -23,6 +23,7 @@ use super::records::{CommitRecords, HistoricalRecords};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::relation_draft::draft_relations;
 use super::removals::SideHistory;
+use super::resolution::WorthQueryMergeResolutions;
 use super::review::WorthQueryMergeReview;
 use super::workflows::draft_workflows;
 use super::WorthQueryBranchMergeDenial as Denial;
@@ -67,6 +68,8 @@ pub(super) struct DraftBasis<'a> {
     /// The merged head, or the commit the patch is of.
     pub(super) source: &'a ProductBranchObservation,
     pub(super) patch: Option<PatchEdge<'a>>,
+    /// The sides chosen for fields the merge cannot decide.
+    pub(super) resolutions: &'a WorthQueryMergeResolutions,
 }
 
 /// What each part of a draft's history touched.

@@ -8,7 +8,7 @@ use worth_query_execution::facade::{
     application_home_integration::install_home_environments,
     application_installation::WorthQueryProgramApplicationRuntime,
 };
-use worth_store_application::{HomeForkCatalog, VolatileHomeRetention};
+use worth_store_application::{HomeBranchCustody, HomeForkCatalog, VolatileHomeRetention};
 
 use super::EnvironmentForks;
 
@@ -20,7 +20,10 @@ impl EnvironmentForks {
     ) -> Arc<Self> {
         let graph = query.runtime();
         let home = HomeIdentity::from_observed_bytes([0x4D; 16]).expect("a nonzero identity");
-        let forks = Self::new(Arc::new(HomeForkCatalog::memory(home, retention)));
+        let forks = Self::new(
+            Arc::new(HomeForkCatalog::memory(home, retention)),
+            Arc::new(HomeBranchCustody::memory(home)),
+        );
         assert!(install_home_environments(graph, Arc::clone(&forks) as _));
         forks
     }

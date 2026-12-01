@@ -39,6 +39,12 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
         .readmit(&request)
         .map_err(HomeCustodyReadmissionDenial::Forks)
         .and_then(|()| {
+            environments
+                .branch_custody()
+                .readmit(&request)
+                .map_err(HomeCustodyReadmissionDenial::BranchCustody)
+        })
+        .and_then(|()| {
             query
                 .install_environments(std::sync::Arc::clone(environments) as _)
                 .then_some(())

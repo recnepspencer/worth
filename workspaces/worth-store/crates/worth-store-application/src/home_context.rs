@@ -71,6 +71,7 @@ pub(crate) struct HomeContext {
     pub(crate) query_obligations: Arc<crate::query_obligations::ApplicationQueryObligations>,
     pub(crate) query_dispatch: Arc<crate::query_dispatch::ApplicationHomeDispatchJournal>,
     pub(crate) forks: Arc<crate::home_forks::HomeForkCatalog>,
+    pub(crate) branch_custody: Arc<crate::home_branch_custody::HomeBranchCustody>,
     pub(crate) signal_close_probe: Mutex<Option<std::sync::Weak<crate::StoreSignalMedium>>>,
     pub(crate) world_preparation:
         Option<crate::world_section::native_selection::HomeWorldPreparation>,
@@ -162,6 +163,11 @@ impl ReadmittedApplicationHome {
     /// The one catalog of this Home's environment forks.
     pub fn forks(&self) -> Arc<crate::home_forks::HomeForkCatalog> {
         Arc::clone(&self.context.forks)
+    }
+
+    /// The one durable custody of this Home's branch governance.
+    pub fn branch_custody(&self) -> Arc<crate::home_branch_custody::HomeBranchCustody> {
+        Arc::clone(&self.context.branch_custody)
     }
 
     /// Returns a handle to this Home's ONE shared durable retained-basis

@@ -241,6 +241,11 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         }
     }
 
+    /// The fork's own branch and its record's identity, for a promotion of it.
+    pub(in crate::application_home) fn promoted_branch(&self) -> (WorthQueryProductBranch, u64) {
+        (self.custody.branch, self.custody.id().ordinal())
+    }
+
     pub(super) fn graph(&self) -> &WorthQueryPrimaryGraphApplicationRuntime<P::Schema> {
         self.runtime.runtime()
     }

@@ -1,0 +1,34 @@
+//! The Home's durable custody of branch governance.
+//!
+//! A reviewed merge outlives the process that opened it, a promotion outlives
+//! the fork it came from, and who did what to a branch outlives both. Each is
+//! a record here before its caller learns of it. The catalog folds facts; the
+//! Query host decides what they mean.
+//!
+//! Every transition of a review names the review revision it was decided
+//! against, and the catalog refuses it once another transition has recorded
+//! first. Two resumers of one review therefore never both win.
+
+mod catalog;
+mod denial;
+mod ledger;
+mod occurrences;
+mod record;
+mod record_decode;
+mod vocabulary;
+
+pub use catalog::HomeBranchCustody;
+pub use denial::HomeBranchCustodyDenial;
+pub use occurrences::HomeMergeOccurrence;
+pub use vocabulary::{
+    HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
+    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewEntry,
+    HomeReviewId, HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement,
+};
+
+pub(crate) const HOME_BRANCH_CUSTODY_JOURNAL: &str = "home.branch-custody";
+
+#[cfg(test)]
+mod ledger_tests;
+#[cfg(test)]
+mod occurrence_tests;

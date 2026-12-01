@@ -204,40 +204,43 @@ impl From<NoEffectCause> for WorthQueryBranchMergeDenial {
 worth_query_admission::query_denial_report!(
     WorthQueryBranchMergeDenial, "query.execution.branch_merge", "The merge was refused.",
     match {
-        Self::NamingMergeNotYetAdmitted
-        | Self::DerivedOutputMergeNotYetAdmitted
-        | Self::ProgramMismatch
-        | Self::WorkflowHistoryCannotRewind { .. }
-        | Self::SetRemovalForbidden { .. }
-        | Self::RevertDisallowedByPolicy { .. }
-        | Self::EmptyPatch
-        | Self::RootCommit
-        | Self::ParentNotNamed
-        | Self::NoSuchParent { .. }
-        | Self::ScopeNotInstalled { .. }
-        | Self::CounterOverflow { .. }
-        | Self::NotAdmissible => (InvalidInput),
-        Self::PolicyColumnNotInstalled { .. }
-        | Self::PolicyRelationNotInstalled { .. }
-        | Self::CounterColumnNotInteger { .. }
-        | Self::PolicyDeclaredTwice { .. }
-        | Self::AsymmetricComparator { .. } => (InvalidInput),
-        Self::HistoryUnavailable | Self::EmptyIntersection => (NotFound),
-        Self::WalkBudgetExhausted => (Exhausted),
+        Self::NamingMergeNotYetAdmitted => (code "query.execution.branch_merge.naming_merge_not_yet_admitted", InvalidInput),
+        Self::DerivedOutputMergeNotYetAdmitted => (code "query.execution.branch_merge.derived_output_merge_not_yet_admitted", InvalidInput),
+        Self::RecordKindUnowned { .. } => (code "query.execution.branch_merge.record_kind_unowned", Defect),
+        Self::WorkflowOperationUnsettled { .. } => (code "query.execution.branch_merge.workflow_operation_unsettled", Conflict),
+        Self::WorkflowApprovalUnperformed { .. } => (code "query.execution.branch_merge.workflow_approval_unperformed", Conflict),
+        Self::WorkflowHistoryCannotRewind { .. } => (code "query.execution.branch_merge.workflow_history_cannot_rewind", InvalidInput),
+        Self::ProgramMismatch => (code "query.execution.branch_merge.program_mismatch", InvalidInput),
+        Self::PolicyColumnNotInstalled { .. } => (code "query.execution.branch_merge.policy_column_not_installed", InvalidInput),
+        Self::PolicyRelationNotInstalled { .. } => (code "query.execution.branch_merge.policy_relation_not_installed", InvalidInput),
+        Self::CounterColumnNotInteger { .. } => (code "query.execution.branch_merge.counter_column_not_integer", InvalidInput),
+        Self::PolicyDeclaredTwice { .. } => (code "query.execution.branch_merge.policy_declared_twice", InvalidInput),
+        Self::AsymmetricComparator { .. } => (code "query.execution.branch_merge.asymmetric_comparator", InvalidInput),
+        Self::SetRemovalForbidden { .. } => (code "query.execution.branch_merge.set_removal_forbidden", InvalidInput),
+        Self::RevertDisallowedByPolicy { .. } => (code "query.execution.branch_merge.revert_disallowed_by_policy", InvalidInput),
+        Self::PatchNotApplied => (code "query.execution.branch_merge.patch_not_applied", NotFound),
+        Self::AlreadyCompensated => (code "query.execution.branch_merge.already_compensated", Conflict),
+        Self::PartlyCompensated => (code "query.execution.branch_merge.partly_compensated", Conflict),
+        Self::EmptyPatch => (code "query.execution.branch_merge.empty_patch", InvalidInput),
+        Self::RootCommit => (code "query.execution.branch_merge.root_commit", InvalidInput),
+        Self::ParentNotNamed => (code "query.execution.branch_merge.parent_not_named", InvalidInput),
+        Self::NoSuchParent { .. } => (code "query.execution.branch_merge.no_such_parent", InvalidInput),
+        Self::DisclosureInsufficient => (code "query.execution.branch_merge.disclosure_insufficient", Authorization),
+        Self::ScopeNotInstalled { .. } => (code "query.execution.branch_merge.scope_not_installed", InvalidInput),
+        Self::CounterOverflow { .. } => (code "query.execution.branch_merge.counter_overflow", InvalidInput),
+        Self::HistoryUnavailable => (code "query.execution.branch_merge.history_unavailable", NotFound),
+        Self::WalkBudgetExhausted => (code "query.execution.branch_merge.walk_budget_exhausted", Exhausted),
+        Self::EmptyIntersection => (code "query.execution.branch_merge.empty_intersection", NotFound),
         Self::Ancestry(cause) => (from cause),
         Self::Merge(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
-        Self::PatchNotApplied => (NotFound),
-        Self::AlreadyCompensated | Self::PartlyCompensated => (Conflict),
-        Self::DisclosureInsufficient => (Authorization),
-        Self::WorkflowOperationUnsettled { .. } | Self::WorkflowApprovalUnperformed { .. } => (Conflict),
-        // The layout lowers every kind it is asked of, so this is the platform's fault.
-        Self::RecordKindUnowned { .. } => (Defect),
-        Self::Moved => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Moved => (code "query.execution.branch_merge.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
-        Self::Read(_) | Self::RecordUnreadable => (Unavailable),
-        Self::NoEffect(_) => (Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
-        Self::Unsettled => (Indeterminate, Disposition::Escalate),
+        Self::Read(_) => (code "query.execution.branch_merge.read_unavailable", Unavailable),
+        Self::RecordUnreadable => (code "query.execution.branch_merge.record_unreadable", Unavailable),
+        Self::NotAdmissible => (code "query.execution.branch_merge.not_admissible", InvalidInput),
+        Self::NoEffect(_) => (code "query.execution.branch_merge.no_effect", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::Unsettled => (code "query.execution.branch_merge.unsettled", Indeterminate, Disposition::Escalate),
         Self::Advancement(cause) => (from cause),
     }
 );

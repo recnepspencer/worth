@@ -14,7 +14,7 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_world::facade::ProductBranchIncarnation;
 use worth_store_application::{
-    HomeForkCatalog, HomeForkDenial, HomeForkEntry, HomeForkId, HomeForkPhase,
+    HomeBranchCustody, HomeForkCatalog, HomeForkDenial, HomeForkEntry, HomeForkId, HomeForkPhase,
 };
 
 /// One branch a fork owns.
@@ -34,6 +34,9 @@ struct GovernedBranch {
 #[derive(Debug)]
 pub(crate) struct EnvironmentForks {
     catalog: Arc<HomeForkCatalog>,
+    /// Reviews, promotions and branch audit: a promotion is of a fork, so the
+    /// custody that recovers it lives with the forks it outlives.
+    branch_custody: Arc<HomeBranchCustody>,
     branches: RwLock<HashMap<String, GovernedBranch>>,
     /// Creating, settling and releasing forks take turns: a fork half created
     /// by one caller looks interrupted to another.
@@ -48,9 +51,13 @@ pub(super) fn origin_branch(branch: &str) -> String {
 }
 
 impl EnvironmentForks {
-    pub(crate) fn new(catalog: Arc<HomeForkCatalog>) -> Arc<Self> {
+    pub(crate) fn new(
+        catalog: Arc<HomeForkCatalog>,
+        branch_custody: Arc<HomeBranchCustody>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             catalog,
+            branch_custody,
             branches: RwLock::default(),
             lifecycle: Mutex::default(),
             unbound: Mutex::default(),
@@ -59,6 +66,10 @@ impl EnvironmentForks {
 
     pub(in crate::application_home) const fn catalog(&self) -> &Arc<HomeForkCatalog> {
         &self.catalog
+    }
+
+    pub(in crate::application_home) const fn branch_custody(&self) -> &Arc<HomeBranchCustody> {
+        &self.branch_custody
     }
 
     /// Read the recorded catalog and govern every branch it names.

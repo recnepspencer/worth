@@ -1,0 +1,81 @@
+//! Reviewed merges: proposed, resolved, sealed and approved through the Home's
+//! durable branch custody.
+//!
+//! A proposal never moves its target. Its conflicts are resolved in a durable
+//! session whose every transition names the session revision it saw, so two
+//! resumers never both win. Sealing fixes the draft and its review digest; an
+//! approval settles exactly that draft onto exactly the head it was drafted
+//! against, once.
+//!
+//! ```
+//! use worth_query_host::facade::branches::*;
+//! use worth_query_host::facade::product::WorthQueryProductBranch;
+//! use worth_query_host::{InstallableProgram, Session};
+//!
+//! fn review<P: InstallableProgram>(
+//!     agent: &Session<'_, P>,
+//!     approver: &Session<'_, P>,
+//!     redline: WorthQueryProductBranch,
+//! ) -> Result<ProductRevision, BranchDenial> {
+//!     let main = agent.branch();
+//!     let head = agent.branches().observe(main)?;
+//!     let proposal = match agent.branches().propose_merge(
+//!         main,
+//!         head.revision(),
+//!         redline,
+//!         BranchRequestKey::new("redline-1")?,
+//!     )? {
+//!         ProposeOutcome::AlreadyCurrent { revision } => return Ok(revision),
+//!         ProposeOutcome::Unresolvable(_) | ProposeOutcome::Resumed(_) => {
+//!             return Err(BranchDenial::ConflictNotResolvable)
+//!         }
+//!         ProposeOutcome::Proposed(proposal) => proposal,
+//!         ProposeOutcome::Conflicted(mut session) => {
+//!             while let Some(conflict) = session.next_unresolved(agent)? {
+//!                 session.resolve_field(agent, conflict.take_source()?)?;
+//!             }
+//!             let sealed = session.seal(agent).map_err(|(_, denial)| denial)?;
+//!             sealed.submit_proposal(agent).map_err(|(_, denial)| denial)?
+//!         }
+//!     };
+//!     let packet = approver.branches().review_packet(proposal.id())?;
+//!     approver
+//!         .branches()
+//!         .approve_merge(main, &proposal, packet.digest(), head.revision(), BranchRequestKey::new("settle-1")?)
+//! }
+//! ```
+
+mod approval;
+mod occurrence;
+mod options;
+mod pinned;
+mod proposal;
+mod provenance;
+mod reconcile;
+mod recovery;
+mod session;
+
+pub use approval::CompleteRefused;
+pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
+pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
+pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};
+pub use session::{FieldResolution, MergeSession, Open, Resolved, UnresolvedConflict};
+
+use worth_store_application::HomeReviewId;
+
+/// One reviewed merge's identity in its Home: its session and its proposal.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct MergeReviewId(pub(super) HomeReviewId);
+
+impl MergeReviewId {
+    /// The number a caller keeps to resume the review.
+    pub const fn ordinal(self) -> u64 {
+        self.0.ordinal()
+    }
+
+    /// The review a caller kept the number of. An unknown one refuses where it
+    /// is resumed.
+    pub const fn from_ordinal(ordinal: u64) -> Self {
+        Self(HomeReviewId::from_ordinal(ordinal))
+    }
+}

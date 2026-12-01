@@ -119,3 +119,54 @@ fn a_long_lived_sibling_keeps_its_fork_point_while_main_history_stays_steady() {
     drop(traversal);
     drop(head_protection);
 }
+
+/// A walk that meets a retirement still in flight has not reached the end of
+/// the ancestry; one that meets a base retirement already removed has.
+#[test]
+fn a_walk_tells_a_retirement_in_flight_from_a_retired_base() {
+    let (fixture, commits) = linear_history(5);
+    let owner = commits[0].identity().owner_identity();
+    let catalog = CompositeHistoryCatalog::new(owner, history_contract(5, u64::MAX));
+    for commit in &commits {
+        catalog
+            .append(commit.clone(), fixture.history_pins(commit))
+            .expect("linear install");
+    }
+    let held = catalog
+        .protect_explicit_commit(&commits[2])
+        .expect("installed commit protection");
+    let head = commits[4].identity();
+    let mut pending = catalog
+        .begin_durable_retire_unprotected_history(head)
+        .expect("reserve");
+    let fenced = catalog
+        .trace_ancestry(head.clone(), NonZeroUsize::new(5).unwrap())
+        .expect("trace");
+    assert_eq!(fenced.visited_count(), 1, "the walk stops at the fence");
+    assert!(fenced.stopped_at_retiring());
+    assert!(!fenced.stopped_at_retired_base());
+    drop(fenced);
+
+    let reserved = pending.remaining().len();
+    drop(pending.commit_next(reserved));
+    pending.finish_all();
+    let retired = catalog
+        .trace_ancestry(head.clone(), NonZeroUsize::new(5).unwrap())
+        .expect("trace");
+    assert_eq!(retired.next_parent(), Some(commits[1].identity()));
+    assert!(
+        retired.stopped_at_retired_base(),
+        "the base is gone for every reader"
+    );
+    assert!(!retired.stopped_at_retiring());
+    drop(retired);
+    // A page that fills exactly at the retired base says so as well.
+    let exact = catalog
+        .trace_ancestry(head.clone(), NonZeroUsize::new(2).unwrap())
+        .expect("trace");
+    assert_eq!(exact.visited_count(), 2);
+    assert!(exact.stopped_at_retired_base());
+    assert!(!exact.stopped_at_retiring());
+    drop(exact);
+    drop(held);
+}

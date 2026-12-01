@@ -6,4 +6,9 @@ impl WorldReadmittedApplicationHome<(), (), (), (), ()> {
     pub fn forks(&self) -> Arc<crate::HomeForkCatalog> {
         self.home.forks()
     }
+
+    /// Branch custody governs reviews and promotions, so it is read with them.
+    pub fn branch_custody(&self) -> Arc<crate::HomeBranchCustody> {
+        self.home.branch_custody()
+    }
 }

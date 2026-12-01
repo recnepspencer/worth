@@ -415,6 +415,87 @@ in, and `Mainline(1)` what it was brought into. Any other parent is refused.
   branch once held and removed it.
 - A commit that picks or reverts keeps both ends of the change it names.
 
+### Propose, review and approve a merge
+
+A proposal never moves its target. A merge with conflicts opens a durable
+session; every transition names the session revision it saw, so of two resumers
+only the first moves it.
+
+```rust,ignore
+let head = agent.branches().observe(main)?;
+let proposal = match agent.branches().propose_merge(main, head.revision(), redline, BranchRequestKey::new("redline-1")?)? {
+    ProposeOutcome::AlreadyCurrent { .. } => return Ok(()),
+    // A record's life, a relation or a workflow conflicts: nothing was recorded.
+    ProposeOutcome::Unresolvable(preview) => return show(preview),
+    // The key's review moved on since: sealed, settled or cancelled.
+    ProposeOutcome::Resumed(resumed) => return resume(resumed),
+    ProposeOutcome::Proposed(proposal) => proposal,
+    ProposeOutcome::Conflicted(mut session) => {
+        while let Some(conflict) = session.next_unresolved(&agent)? {
+            session.resolve_field(&agent, conflict.take_source()?)?;
+        }
+        session.seal(&agent).map_err(|(_, d)| d)?.submit_proposal(&agent).map_err(|(_, d)| d)?
+    }
+};
+let packet = approver.branches().review_packet(proposal.id())?;
+let revision = approver
+    .branches()
+    .approve_merge(main, &proposal, packet.digest(), head.revision(), BranchRequestKey::new("settle-1")?)?;
+```
+
+- The Home records the pinned heads and the side chosen for each conflict, and
+  nothing else of the draft. The draft, its packet and its settlement are made
+  from them each time, so the reviewed digest and the settled merge are one.
+- `ReviewDigest` is SHA-256 over a versioned binary encoding of the heads, the
+  merge bases, every change and every chosen side, in canonical order. Any other
+  digest is a `StaleReview`.
+- Reading a review needs the read ability. Resolving, sealing, submitting,
+  cancelling and approving one need the merge ability, asked before anything of
+  the review is read or changed, and each is audited.
+- An approval records that it began before it moves the target, and where it
+  landed, with what made the commit, in one record after. Approving again under
+  its key and digest returns that revision; another key answers `ReviewSettled`.
+  The caller keeps the proposal whatever the answer.
+- Every movement of a target that merges settles first whatever began on it
+  and did not learn its fate, so a recovered approval is never credited with
+  another's commit.
+- Once either branch moves, the review answers `ReviewedTargetMoved` or
+  `SourceMoved`, and the merge is proposed and reviewed again.
+- Each settled merge, pick, revert, promotion and reapplication records what made
+  it: `commit_provenance(..)`. Reverting a merge leaves it `Undone`; a preview,
+  merge, proposal or promotion of its source then answers
+  `PreviouslyUndoneMerge { undo_commit }`, and `reapply_undone_merge(into,
+  expected, &undo_commit)` applies it again under new identities. Reverting the
+  reapplication, or the revert of an undo, undoes the merge again. What made each
+  commit is read back from the branch's history before its merges are
+  classified, so a record lost to a crash never hides an undone merge.
+- Every branch operation, settled or refused, leaves a principal-attributed
+  `audit_log(..)` entry, and `watch_catalog()` delivers each settled change.
+
+### Promote a fork
+
+```rust,ignore
+let key = approver.branches().allocate_promotion_key(&fork, main, at)?;
+match approver.branches().promote_from_fork(&fork, main, at, key) {
+    Ok(settled) => fork.discard(&auth).map_err(|(_, d)| d)?,
+    Err(_lost) => match approver.branches().recover_promotion(key)? {
+        PromotionFate::Settled(revision) => {}
+        PromotionFate::Pending => {} // nothing committed; the key may still settle
+        PromotionFate::NotCommitted => {} // withdrawn with `cancel_promotion(key)`
+    },
+}
+```
+
+- The key is the destination's, bound to the fork, its head, the target and the
+  revision. It promotes only that head.
+- The promotion is one merge commit whose records are the target's own. Its fate
+  is recorded with the destination, so `recover_promotion(..)` needs no fork and
+  holds after the fork is discarded and the Home reopened. Asking changes no
+  fate; only `cancel_promotion(..)`, with the merge ability, withdraws a key.
+- Promoting needs the merge ability, as a direct merge does. Admitting each of
+  the fork's changes again against the promoter's record-level grants is a later
+  phase. A promotion that conflicts, or is refused before it lands, keeps its key.
+
 ### Show part of a diff or preview
 
 A program grants a scope with `BranchAuthorization::disclosing`. A scope names kinds

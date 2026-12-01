@@ -1,0 +1,77 @@
+//! Which side a merge keeps of a field it could not decide.
+use std::collections::BTreeMap;
+
+use worth_foundational::facade::AspectFieldLocator;
+use worth_relational::facade::identity::EntityId;
+
+use super::conflict::{WorthQueryConflictSubject as Subject, WorthQueryMergeConflict};
+
+/// The side a resolution keeps.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum WorthQueryResolvedSide {
+    Target,
+    Source,
+}
+
+impl WorthQueryResolvedSide {
+    /// The recorded form of the choice.
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Target => 0,
+            Self::Source => 1,
+        }
+    }
+
+    pub const fn of_code(code: u8) -> Option<Self> {
+        match code {
+            0 => Some(Self::Target),
+            1 => Some(Self::Source),
+            _ => None,
+        }
+    }
+}
+
+/// A conflict no side choice settles: anything but one field of one record
+/// the whole product names.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryUnresolvableConflict;
+
+/// The sides chosen for a merge's field conflicts. A field nobody chose a side
+/// of stays a conflict.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct WorthQueryMergeResolutions {
+    fields: BTreeMap<(EntityId, AspectFieldLocator), WorthQueryResolvedSide>,
+}
+
+impl WorthQueryMergeResolutions {
+    pub(super) const NONE: Self = Self {
+        fields: BTreeMap::new(),
+    };
+
+    /// Keep `side` of the field `conflict` is about.
+    pub fn resolve(
+        &mut self,
+        conflict: &WorthQueryMergeConflict,
+        side: WorthQueryResolvedSide,
+    ) -> Result<(), WorthQueryUnresolvableConflict> {
+        let Subject::Field { entity, column } = conflict.subject() else {
+            return Err(WorthQueryUnresolvableConflict);
+        };
+        let identity = entity.identity().ok_or(WorthQueryUnresolvableConflict)?;
+        self.fields
+            .insert((identity, column.locator().clone()), side);
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    pub(super) fn field(
+        &self,
+        entity: EntityId,
+        locator: &AspectFieldLocator,
+    ) -> Option<WorthQueryResolvedSide> {
+        self.fields.get(&(entity, locator.clone())).copied()
+    }
+}

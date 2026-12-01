@@ -25,26 +25,39 @@
 //! }
 //! ```
 
+mod audit_trail;
 mod authorization;
 mod catalog;
+mod custody;
 mod decision;
 mod denial;
 mod disclosure;
 mod merge;
 mod name;
 mod patch;
+mod promotion;
 mod protection;
 mod reference;
+mod review;
 mod tags;
+mod watch;
 
+pub use audit_trail::BranchAuditOperation;
 pub use authorization::{BranchAbility, BranchAuthorization};
 pub use catalog::{BranchEntry, BranchPage};
 pub use denial::BranchDenial;
 pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
 pub use patch::{CherryPickOptions, PatchOutcome};
+pub use promotion::{PromotionFate, PromotionKey, PromotionSettlement};
 pub use reference::{RefSpec, ResolvedRef};
+pub use review::{
+    BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused, FieldResolution,
+    MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, Open, ProposeOutcome,
+    Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+};
 pub use tags::FrontierTagging;
+pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
 pub use worth_query_execution::facade::branch_merge::{
     AspectValue, ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, InvalidMergeReview, Sign,
     SignedDelta, WorkflowDivergence, WorkflowEvidenceCause,
@@ -62,8 +75,11 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryMergedColumn as MergedColumn, WorthQueryMergedEntity as MergedEntity,
     WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
     WorthQueryRecordChange as RecordChange, WorthQueryRecordValues as RecordValues,
+    WorthQueryResolvedSide as ResolvedSide, WorthQueryReviewDigest as ReviewDigest,
+    WorthQueryReviewHeads as ReviewHeads, WorthQueryReviewPacket as ReviewPacket,
     WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
     WorthQuerySetDiscipline as SetDiscipline, WorthQueryViolatedRule as ViolatedRule,
+    WORTH_QUERY_REVIEW_PACKET_VERSION as REVIEW_PACKET_VERSION,
 };
 pub use worth_runtime_world::facade::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState,

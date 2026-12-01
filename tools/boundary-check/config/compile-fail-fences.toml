@@ -460,13 +460,13 @@ law = "Neither a Home nor a live fork has captured outbound or a fork clock, a d
 [[fences]]
 id = "semantic_git.merge_session_seals_before_submit"
 milestone = "semantic-git"
-phase = "Phase 1"
+phase = "Phase 5A"
 runner = "rustdoc"
-workspace_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
-crate_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
-fixture = "docs/dx-reference/semantic_git_contract/src/typestate_fences.rs"
-expected_codes = ["E0599"]
-law = "An open merge session cannot submit a proposal."
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/review/session.rs"
+expected_codes = ["E0382", "E0599"]
+law = "An open merge session can neither submit a proposal nor complete before it is sealed, and a moved session cannot be used again."
 
 [[fences]]
 id = "semantic_git.dry_run_fork_cannot_be_promoted"

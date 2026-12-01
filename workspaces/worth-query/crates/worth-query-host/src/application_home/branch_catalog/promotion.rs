@@ -1,0 +1,163 @@
+//! Promoting a fork's changes into a branch of its Home, and learning a lost
+//! promotion's fate from the destination alone.
+//!
+//! The key is the destination's, allocated before anything moves and bound to
+//! the fork, its head, the target and the revision. The promotion is one merge
+//! commit of the target whose records are the target's own: discarding the
+//! fork afterwards takes nothing the target reads. Its fate is recorded in the
+//! destination's custody, so recovering it needs no fork.
+
+use worth_query_execution::facade::application_home_integration::home_product_branch;
+use worth_query_execution::facade::product::WorthQueryProductBranch;
+use worth_store_application::{HomePromotionFate, HomePromotionIntent, HomePromotionKey};
+
+use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
+use super::decision::operate;
+use super::{BranchAbility, BranchDenial, ProductRevision};
+use crate::application_home::environment_fork::{Fork, Promotable, SessionBranches};
+use crate::program::InstallableProgram;
+
+mod import;
+
+/// The destination's identity for one promotion.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct PromotionKey(HomePromotionKey);
+
+impl PromotionKey {
+    pub const fn bytes(&self) -> [u8; 32] {
+        self.0 .0
+    }
+
+    /// A key a caller kept. One its destination never allocated refuses.
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(HomePromotionKey(bytes))
+    }
+}
+
+/// A promotion the destination settled.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PromotionSettlement {
+    revision: ProductRevision,
+}
+
+impl PromotionSettlement {
+    pub const fn settled_revision(&self) -> ProductRevision {
+        self.revision
+    }
+}
+
+impl AuditedOutcome for PromotionSettlement {
+    fn audited_revision(&self) -> Option<ProductRevision> {
+        Some(self.revision)
+    }
+}
+
+/// What the destination recorded for a key.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PromotionFate {
+    Settled(ProductRevision),
+    /// Nothing of it is committed yet; the key may still settle it.
+    Pending,
+    /// The promotion was withdrawn. Nothing of it was committed, and nothing of
+    /// it ever will be.
+    NotCommitted,
+}
+
+impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
+    /// Allocate the key a promotion of `fork`'s head into `into` at `expected`
+    /// settles under, before anything moves.
+    pub fn allocate_promotion_key<Posture>(
+        &self,
+        fork: &Fork<P, Posture, Promotable>,
+        into: WorthQueryProductBranch,
+        expected: ProductRevision,
+    ) -> Result<PromotionKey, BranchDenial> {
+        let (fork_branch, fork_id) = fork.promoted_branch();
+        operate(self.session, |operation| {
+            operation.require(BranchAbility::ReadBranches)?;
+            operation.refuse_fork_branch(into)?;
+            let head = operation.observe(fork_branch)?;
+            let intent = HomePromotionIntent {
+                fork: fork_id,
+                fork_branch: fork_branch.occurrence_ordinal(),
+                fork_revision: head.reference_generation().get(),
+                fork_commit: head.selected_commit().ordinal(),
+                target_branch: into.occurrence_ordinal(),
+                expected_revision: expected.get(),
+                options: [0; 32],
+                principal: operation.custody_principal(),
+            };
+            let custody = operation.custody();
+            Ok(PromotionKey(
+                custody.allocate_promotion(operation.execution, intent)?,
+            ))
+        })
+    }
+
+    /// Merge `fork`'s head into `into` at `expected` under `key`. Promoting needs
+    /// the merge ability, as a direct merge does; admitting each of the fork's
+    /// changes again against the promoting principal's record-level grants is a
+    /// later phase. Promoting again under the key returns where the first
+    /// promotion landed. A promotion that conflicts, or is otherwise refused
+    /// before it lands, keeps its key allocated to settle later.
+    pub fn promote_from_fork<Posture>(
+        &self,
+        fork: &Fork<P, Posture, Promotable>,
+        into: WorthQueryProductBranch,
+        expected: ProductRevision,
+        key: PromotionKey,
+    ) -> Result<PromotionSettlement, BranchDenial> {
+        let (fork_branch, _) = fork.promoted_branch();
+        operate(self.session, |operation| {
+            let label = BranchLabel::Branch(into);
+            operation.audited(BranchAuditOperation::PromoteFromFork, label, || {
+                operation.promote(fork_branch, into, expected, key.0)
+            })
+        })
+    }
+
+    /// The fate the destination recorded for `key`. Needs no fork: it holds
+    /// after the fork is discarded and the Home reopened. An import whose fate
+    /// was not learned is read from the target's history; nothing else changes.
+    pub fn recover_promotion(&self, key: PromotionKey) -> Result<PromotionFate, BranchDenial> {
+        operate(self.session, |operation| {
+            operation.require(BranchAbility::ReadBranches)?;
+            let _turn = operation.session.home.environments().lifecycle();
+            let entry = operation.custody().promotion(key.0)?;
+            let fate = match entry.fate {
+                HomePromotionFate::Settling => operation.recover_promoted(&entry)?,
+                fate => fate,
+            };
+            Ok(match fate {
+                HomePromotionFate::Settled { revision, .. } => {
+                    PromotionFate::Settled(ProductRevision(revision))
+                }
+                HomePromotionFate::Allocated | HomePromotionFate::Settling => {
+                    PromotionFate::Pending
+                }
+                HomePromotionFate::NotCommitted => PromotionFate::NotCommitted,
+            })
+        })
+    }
+
+    /// Withdraw a promotion nothing of which is committed. Needs the merge
+    /// ability; its key settles nothing afterwards.
+    pub fn cancel_promotion(&self, key: PromotionKey) -> Result<(), BranchDenial> {
+        operate(self.session, |operation| {
+            operation.admit_whole()?;
+            let entry = operation.custody().promotion(key.0)?;
+            let target = operation.occurrence_of(entry.intent.target_branch)?;
+            let label = BranchLabel::Branch(home_product_branch(target));
+            operation.audited(BranchAuditOperation::CancelPromotion, label, || {
+                let _turn = operation.session.home.environments().lifecycle();
+                operation.recover_pending_on(entry.intent.target_branch)?;
+                match operation.custody().promotion(key.0)?.fate {
+                    HomePromotionFate::Allocated => Ok(operation
+                        .custody()
+                        .void_promotion(operation.execution, key.0)?),
+                    _ => Err(BranchDenial::PromotionSettled),
+                }
+            })
+        })
+    }
+}

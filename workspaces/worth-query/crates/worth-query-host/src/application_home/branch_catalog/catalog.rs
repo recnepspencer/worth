@@ -15,6 +15,7 @@ use worth_runtime_world::facade::{
     RuntimeWorldServiceDenial, TagName,
 };
 
+use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
 use super::{BranchAbility, BranchDenial, BranchName, ProductRevision};
 use crate::application_home::environment_fork::SessionBranches;
@@ -82,42 +83,51 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         at_revision: ProductRevision,
     ) -> Result<BranchEntry, BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::CreateBranch)?;
-            operation.refuse_fork_branch(from)?;
-            if operation.installed(name.as_str())?.is_some() {
-                return Err(BranchDenial::BranchAlreadyExists);
-            }
-            let head = operation.observe(from)?;
-            let at_head = match operation
-                .branch_port()
-                .frontier_tag(head.lifecycle_incarnation())?
-            {
-                Some(tag) if tag.product_revision() == at_revision.get() => true,
-                Some(_) => return Err(WorthQueryBranchCatalogDenial::HistoryUnavailable.into()),
-                None => head.reference_generation().get() == at_revision.get(),
-            };
-            let (graph, phase, execution) = (operation.graph, operation.phase, operation.execution);
-            let source = if at_head {
-                head
-            } else {
-                observe_branch_revision(graph, execution, from, at_revision.get())?
-            };
-            let created = if at_head {
-                create_named_branch(graph, phase, execution, from, name.as_str())?
-            } else {
-                create_retained_branch(graph, phase, execution, &source, name.as_str())?
-            };
-            let branch = home_product_branch(created);
-            let observed = operation.observe(branch)?;
-            let parent = observed.parent_commit();
-            if parent != Some(source.selected_commit()) {
-                // The source moved before the branch was cut from it. A held
-                // observation would keep the history the close releases.
-                drop(observed);
-                operation.close_unwanted(branch)?;
-                return Err(BranchDenial::Moved);
-            }
-            Ok(operation.entry(&observed))
+            operation.audited(
+                BranchAuditOperation::CreateBranch,
+                BranchLabel::Named(name.as_str()),
+                || {
+                    operation.require(BranchAbility::CreateBranch)?;
+                    operation.refuse_fork_branch(from)?;
+                    if operation.installed(name.as_str())?.is_some() {
+                        return Err(BranchDenial::BranchAlreadyExists);
+                    }
+                    let head = operation.observe(from)?;
+                    let at_head = match operation
+                        .branch_port()
+                        .frontier_tag(head.lifecycle_incarnation())?
+                    {
+                        Some(tag) if tag.product_revision() == at_revision.get() => true,
+                        Some(_) => {
+                            return Err(WorthQueryBranchCatalogDenial::HistoryUnavailable.into())
+                        }
+                        None => head.reference_generation().get() == at_revision.get(),
+                    };
+                    let (graph, phase, execution) =
+                        (operation.graph, operation.phase, operation.execution);
+                    let source = if at_head {
+                        head
+                    } else {
+                        observe_branch_revision(graph, execution, from, at_revision.get())?
+                    };
+                    let created = if at_head {
+                        create_named_branch(graph, phase, execution, from, name.as_str())?
+                    } else {
+                        create_retained_branch(graph, phase, execution, &source, name.as_str())?
+                    };
+                    let branch = home_product_branch(created);
+                    let observed = operation.observe(branch)?;
+                    let parent = observed.parent_commit();
+                    if parent != Some(source.selected_commit()) {
+                        // The source moved before the branch was cut from it. A held
+                        // observation would keep the history the close releases.
+                        drop(observed);
+                        operation.close_unwanted(branch)?;
+                        return Err(BranchDenial::Moved);
+                    }
+                    Ok(operation.entry(&observed))
+                },
+            )
         })
     }
 
@@ -184,26 +194,35 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// path around it exists.
     pub fn delete_branch(&self, name: &BranchName) -> Result<(), BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::DeleteBranch)?;
-            let occurrence = operation
-                .installed(name.as_str())?
-                .ok_or(BranchDenial::NotFound)?;
-            let branch = home_product_branch(occurrence);
-            operation.refuse_fork_branch(branch)?;
-            if operation.graph.current_world() == branch {
-                return Err(BranchDenial::ServingBranch);
-            }
-            let head = operation.observe(branch)?;
-            let decided =
-                operation.decide(&head, ReferenceMoveKind::Retire, name.as_str().as_bytes())?;
-            // A held observation would keep the history the close releases.
-            drop(head);
-            operation
-                .graph
-                .on_branch(branch)
-                .close_admitted(operation.phase, &decided)
-                .map(drop)
-                .map_err(BranchDenial::Close)
+            operation.audited(
+                BranchAuditOperation::DeleteBranch,
+                BranchLabel::Named(name.as_str()),
+                || {
+                    operation.require(BranchAbility::DeleteBranch)?;
+                    let occurrence = operation
+                        .installed(name.as_str())?
+                        .ok_or(BranchDenial::NotFound)?;
+                    let branch = home_product_branch(occurrence);
+                    operation.refuse_fork_branch(branch)?;
+                    if operation.graph.current_world() == branch {
+                        return Err(BranchDenial::ServingBranch);
+                    }
+                    let head = operation.observe(branch)?;
+                    let decided = operation.decide(
+                        &head,
+                        ReferenceMoveKind::Retire,
+                        name.as_str().as_bytes(),
+                    )?;
+                    // A held observation would keep the history the close releases.
+                    drop(head);
+                    operation
+                        .graph
+                        .on_branch(branch)
+                        .close_admitted(operation.phase, &decided)
+                        .map(drop)
+                        .map_err(BranchDenial::Close)
+                },
+            )
         })
     }
 

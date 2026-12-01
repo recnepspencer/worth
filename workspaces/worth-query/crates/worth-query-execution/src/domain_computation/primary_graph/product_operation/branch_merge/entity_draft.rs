@@ -21,6 +21,7 @@ use super::explained::{
 use super::intents::Birth;
 use super::policies::{ColumnPolicy, FieldRef};
 use super::records::{referenced, EntityState};
+use super::resolution::WorthQueryResolvedSide;
 use super::WorthQueryBranchMergeDenial as Denial;
 
 pub(super) struct EntityDraft<'a, 'basis, 'merge> {
@@ -194,6 +195,17 @@ impl EntityDraft<'_, '_, '_> {
             let subject = Subject::Field {
                 entity: named.clone(),
                 column: column.clone(),
+            };
+            let chosen = self.basis.resolutions.field(target.id, column.locator());
+            let merged = match (merged, chosen) {
+                (Err(_), Some(WorthQueryResolvedSide::Target)) => Ok(MergedField::Unchanged),
+                (Err(_), Some(WorthQueryResolvedSide::Source)) => {
+                    match source.fields.get(&field) == target.fields.get(&field) {
+                        true => Ok(MergedField::Unchanged),
+                        false => Ok(MergedField::Set(source.fields.get(&field).cloned())),
+                    }
+                }
+                (merged, _) => merged,
             };
             let after = match merged {
                 Ok(MergedField::Unchanged) => continue,
