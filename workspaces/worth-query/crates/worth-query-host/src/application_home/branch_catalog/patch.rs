@@ -137,8 +137,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map_err(BranchDenial::Merge)?;
         Ok(match outcome {
             WorthQueryPatchOutcome::AlreadyApplied => PatchOutcome::AlreadyApplied,
-            WorthQueryPatchOutcome::Conflicted(preview) => PatchOutcome::Conflicted(preview),
+            WorthQueryPatchOutcome::Conflicted(preview) => {
+                PatchOutcome::Conflicted(self.impacted(preview))
+            }
             WorthQueryPatchOutcome::Applied { revision, patched } => {
+                let patched = self.impacted(patched);
                 let revision = ProductRevision(revision);
                 let kind = match usage {
                     WorthQueryPatchUse::Pick { .. } => HomeCommitProvenanceKind::CherryPick,

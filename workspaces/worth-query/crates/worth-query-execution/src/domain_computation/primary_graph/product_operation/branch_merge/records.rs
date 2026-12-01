@@ -115,7 +115,9 @@ impl<'a> CommitRecords<'a> {
         self.view
             .read_exact_entity_state(self.execution, id, |metadata, state| {
                 let kind = metadata.kind_id;
-                let shown = metadata.entity_id == id && self.shown.shows_entity(kind);
+                let shown = metadata.entity_id == id
+                    && self.shown.shows_entity(kind)
+                    && self.shown.shows_record(kind, id);
                 shown.then(|| EntityState {
                     id,
                     kind,
@@ -127,7 +129,8 @@ impl<'a> CommitRecords<'a> {
     }
 
     pub(super) fn relation(&self, id: RelationId) -> Result<Option<RelationState>, Denial> {
-        self.view
+        let held = self
+            .view
             .read_exact_relation_state(self.execution, id, |metadata, state| {
                 let kind = metadata.kind_id;
                 let shown = metadata.relation_id == id && self.shown.shows_relation(kind);
@@ -140,6 +143,24 @@ impl<'a> CommitRecords<'a> {
                 })
             })
             .map(Option::flatten)
+            .map_err(|_| Denial::RecordUnreadable)?;
+        match held {
+            Some(held) if self.shows_end(held.from)? && self.shows_end(held.to)? => Ok(Some(held)),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether a record a relation joins is shown. Where a reach allows records,
+    /// one this commit does not hold as such is not.
+    fn shows_end(&self, end: EntityId) -> Result<bool, Denial> {
+        if !self.shown.filters_records() {
+            return Ok(true);
+        }
+        self.view
+            .read_exact_entity_state(self.execution, end, |metadata, _| {
+                metadata.entity_id == end && self.shown.shows_record(metadata.kind_id, end)
+            })
+            .map(|shown| shown == Some(true))
             .map_err(|_| Denial::RecordUnreadable)
     }
 }

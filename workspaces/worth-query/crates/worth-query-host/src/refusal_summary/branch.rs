@@ -84,6 +84,10 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::PromotedForkMoved => {
                 say(Conflict, "The sandbox changed after the promotion was prepared. Prepare it again.")
             }
+            Self::RebacReachInsufficient => say(
+                PermissionDenied,
+                "This changes records you don't have access to, so you can't merge it.",
+            ),
         }
         .with_report(self)
     }
@@ -110,9 +114,17 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 Validation,
                 "Undoing this would rewind a workflow's history, which can't be undone.",
             ),
-            Self::ProgramMismatch => say(
+            Self::ProgramVersionMismatch => say(
                 Unsupported,
-                "These branches run different versions of the app.",
+                "These branches run different versions of the app. Upgrade the branch first.",
+            ),
+            Self::ExternalDispatchUnsettled => say(
+                Conflict,
+                "Something this branch sent out hasn't been answered yet. Merge once it has.",
+            ),
+            Self::ExternalEffectCannotRewind => say(
+                Validation,
+                "This change sent something outside the app, which can't be undone. Follow it up instead.",
             ),
             Self::PolicyColumnNotInstalled { .. }
             | Self::PolicyRelationNotInstalled { .. }

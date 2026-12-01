@@ -124,7 +124,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .packet(&entry, &heads)
                 .ok_or(BranchDenial::StaleReview)?;
             match packet.digest().bytes() == sealed {
-                true => Ok(packet),
+                true => Ok(operation.impacted_packet(packet)),
                 false => Err(BranchDenial::StaleReview),
             }
         })
@@ -213,7 +213,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // A session takes a side of one field at a time; one that could resolve
         // nothing would stay open until it is cancelled.
         if !preview.conflicts().iter().all(takes_a_side) {
-            return Ok(ProposeOutcome::Unresolvable(preview));
+            return Ok(ProposeOutcome::Unresolvable(self.impacted(preview)));
         }
         let conflicts = preview.conflicts().len();
         let mut opening = HomeReviewOpening {

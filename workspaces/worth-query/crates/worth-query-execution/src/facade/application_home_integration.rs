@@ -69,7 +69,9 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
 };
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
     admit_disclosure, diff_commits, merge_branch, patch_branch, preview_branch_merge,
-    preview_resolved_merge, WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
+    preview_resolved_merge, touched_subjects, WorthQueryAdmittedDisclosure,
+    WorthQueryDisclosureGrant, WorthQueryReachKey, WorthQueryTouchedSubject,
+    WorthQueryTouchedSubjects, WorthQueryTouchingSides,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
     fast_forward_product_root, WorthQueryRootFastForwardDenial,

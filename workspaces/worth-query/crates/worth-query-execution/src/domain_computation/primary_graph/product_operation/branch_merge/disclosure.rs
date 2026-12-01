@@ -14,7 +14,7 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::history::RelationalDescriptiveTouch as Touch;
-use worth_relational::facade::identity::KindId;
+use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::transactions::RecordRef;
 
 use super::policies::FieldRef;
@@ -163,7 +163,10 @@ pub fn admit_disclosure<Schema: ApplicationSchema>(
         false => check_predeclared(&ranked(&declared), &ranked(&granted)),
     };
     match admitted {
-        Disclosure::Admitted => Ok(WorthQueryAdmittedDisclosure(Projection::Within(declared))),
+        Disclosure::Admitted => Ok(WorthQueryAdmittedDisclosure(Projection::Within {
+            declared,
+            reach: None,
+        })),
         Disclosure::Insufficient => Err(Denial::DisclosureInsufficient),
     }
 }
@@ -172,7 +175,20 @@ pub fn admit_disclosure<Schema: ApplicationSchema>(
 #[derive(Clone, Debug)]
 pub(super) enum Projection {
     Whole,
-    Within(BTreeSet<Subject>),
+    /// What the declared subjects name, of every record a principal's reach
+    /// allows, where it has one.
+    Within {
+        declared: BTreeSet<Subject>,
+        reach: Option<ReachAllowed>,
+    },
+}
+
+/// The records of the kinds a reach covers that a principal is shown: those it
+/// reaches, and no other record of those kinds, touched or not.
+#[derive(Clone, Debug)]
+pub(super) struct ReachAllowed {
+    covered: BTreeSet<KindId>,
+    allowed: BTreeSet<EntityId>,
 }
 
 impl Projection {
@@ -180,10 +196,42 @@ impl Projection {
         matches!(self, Self::Whole)
     }
 
+    /// The same projection, showing of the `covered` kinds only `allowed` records.
+    /// The whole product is shown whole.
+    pub(super) fn within_reach(
+        self,
+        covered: BTreeSet<KindId>,
+        allowed: BTreeSet<EntityId>,
+    ) -> Self {
+        match self {
+            Self::Whole => Self::Whole,
+            Self::Within { declared, .. } => Self::Within {
+                declared,
+                reach: Some(ReachAllowed { covered, allowed }),
+            },
+        }
+    }
+
+    /// Whether some records are shown only where a reach allows them.
+    pub(super) const fn filters_records(&self) -> bool {
+        matches!(self, Self::Within { reach: Some(_), .. })
+    }
+
+    /// Whether a record of `kind` is shown at all. One a reach does not allow is
+    /// no record: nothing of it, nor any relation joining it, is read.
+    pub(super) fn shows_record(&self, kind: KindId, record: EntityId) -> bool {
+        match self {
+            Self::Within {
+                reach: Some(reach), ..
+            } => !reach.covered.contains(&kind) || reach.allowed.contains(&record),
+            _ => true,
+        }
+    }
+
     fn shows(&self, subject: impl FnOnce() -> Subject) -> bool {
         match self {
             Self::Whole => true,
-            Self::Within(declared) => declared.contains(&subject()),
+            Self::Within { declared, .. } => declared.contains(&subject()),
         }
     }
 

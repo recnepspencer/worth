@@ -78,11 +78,10 @@ fn a_revoked_merge_ability_still_reviews_and_merges_nothing_into_an_unprotected_
         ));
         revoke(&world.session("admin"), "hugo-merges-site");
         let [merged, previewed, compared] = answers(&world, "hugo", "draft");
+        // Without the merge ability a merge stands on the program's reach, and
+        // hugo reads no site's documents.
         assert!(
-            matches!(
-                merged,
-                Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
-            ),
+            matches!(merged, Err(BranchDenial::RebacReachInsufficient)),
             "hugo may not merge: {merged:?}"
         );
         assert!(

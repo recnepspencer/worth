@@ -17,6 +17,7 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_world::facade::{ProductBranchObservation, RuntimeWorldBranchPort};
 
+use super::reach::MergeAuthority;
 use super::{BranchAbility, BranchAuthorization, BranchDenial};
 use crate::program::InstallableProgram;
 use crate::session::WorthQueryHostSession;
@@ -91,6 +92,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.authorization.require(ability, &request, self.phase)
     }
 
+    pub(super) const fn authorization(&self) -> &BranchAuthorization<P::Schema> {
+        &self.authorization
+    }
+
     pub(super) const fn scope(
         &self,
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
@@ -120,7 +125,17 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         draft: &[u8],
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         // No review packet is bound to this draft.
-        self.decide_bound(target, kind, draft, false)
+        self.decide_bound(target, kind, draft, (false, &MergeAuthority::Ability))
+    }
+
+    /// Decide the merge of a draft its merger is authorized to land by `merged`.
+    pub(super) fn decide_merge(
+        &self,
+        target: &ProductBranchObservation,
+        draft: &[u8],
+        merged: &MergeAuthority,
+    ) -> Result<AdmittedReferenceMove, BranchDenial> {
+        self.decide_bound(target, ReferenceMoveKind::Merge, draft, (false, merged))
     }
 
     /// Decide the merge of a draft whose review digest an approver presented,
@@ -129,8 +144,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         target: &ProductBranchObservation,
         digest: &[u8; 32],
+        merged: &MergeAuthority,
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
-        self.decide_bound(target, ReferenceMoveKind::Merge, digest, true)
+        self.decide_bound(target, ReferenceMoveKind::Merge, digest, (true, merged))
     }
 
     fn decide_bound(
@@ -138,27 +154,31 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         target: &ProductBranchObservation,
         kind: ReferenceMoveKind,
         draft: &[u8],
-        bound_review: bool,
+        (bound_review, merged): (bool, &MergeAuthority),
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         let authority = self.observe(self.graph.current_world())?;
         let scope = reference_move_scope(self.graph, target, &authority, kind)?;
         let authority = home_product_branch(authority.lifecycle_incarnation());
         // Asked again of the observation the decision is bound to, so a grant
         // revoked since the operation began authorizes nothing.
-        match kind {
-            ReferenceMoveKind::FastForward | ReferenceMoveKind::Merge => {
+        match (kind, merged) {
+            (ReferenceMoveKind::Merge, MergeAuthority::Reach(touched)) => {
+                self.require_reach(touched, authority)?;
+            }
+            (ReferenceMoveKind::FastForward | ReferenceMoveKind::Merge, _) => {
                 self.require_on(authority, BranchAbility::Merge)?;
             }
-            ReferenceMoveKind::Retire => {
+            (ReferenceMoveKind::Retire, _) => {
                 self.require_on(authority, BranchAbility::DeleteBranch)?;
             }
-            ReferenceMoveKind::Administer => {
+            (ReferenceMoveKind::Administer, _) => {
                 self.require_on(authority, BranchAbility::AdministerBranchProtection)?;
             }
-            ReferenceMoveKind::Write => {}
+            (ReferenceMoveKind::Write, _) => {}
         }
+        let reaches = matches!(merged, MergeAuthority::Reach(_));
         let abilities = ReferenceMoveAbilities {
-            merge: self.holds(authority, BranchAbility::Merge)?,
+            merge: reaches || self.holds(authority, BranchAbility::Merge)?,
             bound_review,
             administer: self.holds(authority, BranchAbility::AdministerBranchProtection)?,
         };

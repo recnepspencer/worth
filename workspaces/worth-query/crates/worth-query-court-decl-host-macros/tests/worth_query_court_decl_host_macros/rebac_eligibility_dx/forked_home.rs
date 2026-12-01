@@ -36,6 +36,24 @@ pub fn on_each_medium(label: &str, court: impl Fn(ForkedHome)) {
     }
 }
 
+/// Run `court` on two Homes of one medium, once in Memory and once on Directory:
+/// paired worlds the court makes differ.
+pub fn pair_on_each_medium(label: &str, court: impl Fn([ForkedHome; 2])) {
+    for directory in [false, true] {
+        let clock = WorthQueryAdmissionClock::system();
+        let time = Arc::new(ControlledTime::at_unix_secs(1_800_000_000));
+        court(["alike", "other"].map(|world| {
+            let path = directory.then(|| temp_home_path(&format!("{label}-{world}")));
+            ForkedHome {
+                home: open_at(path.as_deref(), &clock, &time),
+                clock: clock.clone(),
+                time: Arc::clone(&time),
+                path,
+            }
+        }));
+    }
+}
+
 impl ForkedHome {
     pub fn principal(&self, subject: &str) -> Principal {
         program::principal(&self.home, &self.clock, subject)

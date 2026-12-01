@@ -117,6 +117,9 @@ pub enum BranchDenial {
     /// The fork moved past the head its promotion key was allocated at.
     PromotedForkMoved,
     Custody(HomeBranchCustodyDenial),
+    /// The principal may not merge, and the source touched a record outside its
+    /// reach, or of a kind no reach covers. Nothing moved.
+    RebacReachInsufficient,
 }
 
 impl BranchDenial {
@@ -247,5 +250,6 @@ worth_query_admission::query_denial_report!(
         Self::PromotionKeyMismatch => (code "query.host.branch.promotion_key_mismatch", InvalidInput),
         Self::PromotedForkMoved => (code "query.host.branch.promoted_fork_moved", Conflict),
         Self::Custody(cause) => (from cause),
+        Self::RebacReachInsufficient => (code "query.host.branch.rebac_reach_insufficient", Authorization),
     }
 );

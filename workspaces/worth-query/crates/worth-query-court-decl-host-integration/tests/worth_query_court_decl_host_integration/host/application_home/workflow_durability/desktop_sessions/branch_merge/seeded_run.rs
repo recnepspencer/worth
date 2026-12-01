@@ -174,7 +174,9 @@ impl Run {
                         .kind()
                     {
                         ConflictKind::WorkflowDiverged => Conflict::Diverged,
-                        ConflictKind::WorkflowEvidenceStale => Conflict::Stale,
+                        ConflictKind::WorkflowEvidenceStale | ConflictKind::RebacGrantStale => {
+                            Conflict::Stale
+                        }
                         ConflictKind::BothModified => Conflict::Field,
                         other => panic!("a conflict no model names: {other:?}"),
                     };

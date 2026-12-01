@@ -127,6 +127,10 @@ pub enum WorthQueryConflictKind {
     /// An approval, or evidence one rests on, would not stand on the target: the
     /// other side changed what it read, or it had already fallen where it was made.
     WorkflowEvidenceStale,
+    /// One side revoked or changed the grant an approval on the other side was
+    /// authorized by: the decision would land under authority that no longer
+    /// stands there.
+    RebacGrantStale,
     /// Each side has a history of its own of one instance, or the merged records
     /// could not hold it: its subject is gone, or another live instance of the
     /// workflow is about the same subject.

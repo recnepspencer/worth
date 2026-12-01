@@ -5,6 +5,7 @@
 //! users with a structurally unique identity; ability-gated pages re-admit
 //! the reader on every page.
 mod access;
+mod authorization_impact_court;
 mod branch_catalog_court;
 mod branch_protection_court;
 mod eligibility_court;
@@ -17,6 +18,7 @@ mod paging_court;
 mod patch_authority_court;
 pub(super) mod program;
 mod promotion_court;
+mod reach_court;
 mod registry_court;
 mod review_authority_court;
 pub(super) mod roles;

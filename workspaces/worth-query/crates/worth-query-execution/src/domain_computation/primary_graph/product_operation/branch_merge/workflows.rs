@@ -21,9 +21,9 @@ use super::records::{CommitRecords, EntityState};
 use super::regions::TouchedRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::workflow::merge::{
-    complete_scopes, group_touches, WorkflowDecision, WorkflowInstanceNames, WorkflowMergeDenial,
-    WorkflowMergeParticipant, WorkflowMergedRecords, WorkflowPatchUse, WorkflowRefusal,
-    WorkflowScope, WorkflowStaleEvidence, WorkflowTouch, WorkflowView,
+    complete_scopes, group_touches, WorkflowDecision, WorkflowEvidenceCause, WorkflowInstanceNames,
+    WorkflowMergeDenial, WorkflowMergeParticipant, WorkflowMergedRecords, WorkflowPatchUse,
+    WorkflowRefusal, WorkflowScope, WorkflowStaleEvidence, WorkflowTouch, WorkflowView,
 };
 
 /// Every touched workflow record, as the first of `views` that holds it does.
@@ -211,8 +211,12 @@ impl WorkflowDraft<'_, '_, '_, '_> {
             read: self.record(stale.read)?,
             column: column.as_ref().map(describe::column),
         };
+        let kind = match stale.cause {
+            WorkflowEvidenceCause::GrantChanged => Kind::RebacGrantStale,
+            _ => Kind::WorkflowEvidenceStale,
+        };
         let conflict = WorthQueryConflictValues::WorkflowEvidence(conflict);
-        self.report(subject, Kind::WorkflowEvidenceStale, Some(conflict));
+        self.report(subject, kind, Some(conflict));
         Ok(())
     }
 

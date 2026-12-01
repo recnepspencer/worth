@@ -521,6 +521,76 @@ let preview = counsel.branches().preview_merge_within(&scope, &into, &from)?;
 - A disclosed commit is not a reference such a call accepts. Branch and tag names
   are.
 
+### Reach: records a principal may be shown and may merge
+
+A program names, with `BranchAuthorization::reaching`, which kind of record a
+principal reaches and how: its ReBAC ability asked of each record by a unique key.
+
+```rust,ignore
+BranchAuthorization::reading(asks(AuditBranches::reference()))
+    .merging(asks(MergeBranches::reference()))
+    .disclosing(documents(), asks(ReadDocuments::reference()))
+    .reaching(DocumentFacts::document_id(), |document| {
+        WorthQueryEligibilityQuestion::new(
+            Qms,
+            ReviewDocuments::reference(),
+            DocumentFacts::document_id(),
+            document,
+        )
+    })
+```
+
+- Reach is asked of the serving branch, as every branch ability is. A record the
+  serving branch does not hold is reached by nobody.
+- A principal that may not read branches is shown, of `diff_within` and
+  `preview_merge_within`, only the records of a covered kind it reaches, as every
+  side holds them, and the relations between them. A record of a covered kind is
+  shown only where it is reached, touched or not, so two products that differ only
+  in records it does not reach give the same answer byte for byte, counts and
+  `AlreadyCurrent` included. Records of a kind no reach covers are shown as the
+  declared scope grants them.
+- A principal that may read branches but not merge lands `merge`, `approve_merge`
+  and `promote_from_fork` where it reaches every record the source touched, as every
+  side holds it, asked again where the move is decided. Reading branches is still
+  required. A touched record outside its reach, a record of a kind no reach covers,
+  or a relation joining one refuses with `RebacReachInsufficient` and nothing moves:
+  for merging, unlike for showing, an uncovered kind is reached by nobody. Such a
+  principal is answered only after the merge's touched records are read; one with
+  neither the merge ability nor any declared reach is refused before.
+- `cherry_pick`, `revert_commit`, `reapply_undone_merge` and every change of a merge
+  session (resolving, sealing, submitting, `complete`) still need the merge ability.
+  A principal that stands on reach approves another's proposal with `approve_merge`.
+
+### Who may do what after a merge
+
+`preview.authorization_impact()`, on a preview, the outcome of a merge, a pick, a
+revert or a reapplied merge, an unresolvable proposal and a `review_packet`, lists each change that moves an installed authority rule, with the
+rules it moves, by the Home's authorization-impact analysis (`audit::impact`). A
+membership or link a policy path traverses moves it, as does a grant record, the
+principal, or a record a path passes through; a record a path only ends at is the
+scope asked about and moves nothing. Where no change moves a rule it is `None`.
+
+An approval whose authorizing grant the other side revoked or changed since a base
+conflicts as `RebacGrantStale`: the decision would land under authority that no
+longer stands where it lands.
+
+### What a branch's own custody keeps from a merge
+
+- A merge, a pick and a revert need both branches on one program at one revision. A
+  branch on another is refused with `ProgramVersionMismatch` until it adopts the
+  target's program.
+- A merge of a source with an inbound-capable dispatch awaiting its completion
+  (pending publication, or published and awaiting its terminal callback) is refused
+  with `ExternalDispatchUnsettled`, as a running workflow step is. A plain
+  outbound-only dispatch has no per-branch settlement record yet and is not
+  consulted. Its records
+  would otherwise reach the target while what they sent is unsettled where it was
+  sent from. Only a caller shown the whole product is told.
+- `revert_commit` of a commit that sent an external effect is refused with
+  `ExternalEffectCannotRewind`: what was sent is answered by a forward compensating
+  action, never by a commit that pretends it did not happen. A pick of it sends
+  nothing and is admitted.
+
 ### Branch-local application programs
 
 Each product occurrence carries one owner-admitted application-program

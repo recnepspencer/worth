@@ -1,7 +1,6 @@
 //! Importing a fork's head into its target as one merge commit, once.
 
 use worth_execution::report::{DenialClass, Reportable as _};
-use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::application_home_integration::merge_branch;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryMergeOutcome, WorthQueryMergeResolutions,
@@ -11,6 +10,7 @@ use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomePromotionKey};
 
 use super::super::decision::BranchOperation;
+use super::super::reach::MergeAuthority;
 use super::super::{BranchDenial, ProductRevision};
 use super::PromotionSettlement;
 use crate::program::InstallableProgram;
@@ -23,7 +23,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         expected: ProductRevision,
         key: HomePromotionKey,
     ) -> Result<PromotionSettlement, BranchDenial> {
-        self.admit_whole()?;
+        self.admit_merge_authority()?;
         let target_branch = self.custody().promotion(key)?.intent.target_branch;
         // One movement of a target at a time: whatever began to settle on it
         // before is settled first, this promotion included.
@@ -44,7 +44,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // A promotion reverted on the target leaves the fork's head in its
         // history: promoting it again would look current and keep it out.
         self.refuse_undone_merge(&target, &source)?;
-        self.import(&entry, &target, &source)
+        // Every change of the fork is admitted again under the promoter's live
+        // authority before anything is recorded: the merge ability, or reach
+        // over each record the fork touched.
+        let authority = self.merge_authority(&target, &source)?;
+        self.import(&entry, (&target, &source), &authority)
     }
 
     /// The target and fork heads, while they are the ones the key was allocated for.
@@ -88,12 +92,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     fn import(
         &self,
         entry: &HomePromotionEntry,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
+        (target, source): (&ProductBranchObservation, &ProductBranchObservation),
+        authority: &MergeAuthority,
     ) -> Result<PromotionSettlement, BranchDenial> {
         let key = entry.key;
         let draft = [entry.intent.fork_commit.to_le_bytes(), *b"promote\0"];
-        let admitted = self.decide(target, ReferenceMoveKind::Merge, draft.as_flattened())?;
+        let admitted = self.decide_merge(target, draft.as_flattened(), authority)?;
         let promoter = self.custody_principal();
         self.custody()
             .begin_promotion(self.execution, key, promoter)?;

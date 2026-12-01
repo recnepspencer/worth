@@ -1,6 +1,5 @@
 //! Diffing two references, and merging one branch into another.
 
-use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
     WorthQueryMergeResolutions, WorthQueryMergeReview, WorthQueryPreviewOutcome,
@@ -35,7 +34,9 @@ pub enum MergeOutcome {
 }
 
 /// A diff and a preview of the whole product need the ability to read branches, and
-/// a merge the ability to merge as well. What a scope names needs only that scope's.
+/// a merge the ability to merge as well, or, where the program declares a reach,
+/// reach over every record the source touched. What a scope names needs only that
+/// scope's, less the records a principal that may not read branches does not reach.
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// The net changes from `from` to `to`. Reads the records the commits
     /// between them touched, and no others.
@@ -62,6 +63,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         operate(self.session, |operation| {
             let disclosed = operation.admit_scope(scope)?;
             let heads = (operation.observe_named(from)?, operation.observe_named(to)?);
+            let disclosed = operation.within_reach(disclosed, (&heads.0, &heads.1))?;
             operation.diff(&disclosed, &heads)
         })
     }
@@ -116,6 +118,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.observe_named(into)?,
                 operation.observe_named(from)?,
             );
+            let disclosed = operation.within_reach(disclosed, (&heads.0, &heads.1))?;
             operation.preview(&disclosed, &heads)
         })
     }
@@ -172,7 +175,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         from: WorthQueryProductBranch,
         review: &WorthQueryMergeReview,
     ) -> Result<MergeOutcome, BranchDenial> {
-        self.admit_whole()?;
+        self.admit_merge_authority()?;
         review.check_branches(into, from)?;
         // One movement of a target at a time: an approval or promotion that
         // began on it and did not learn its fate is settled first.
@@ -182,10 +185,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // Before the target is taken to hold the source already: a reverted
         // merge leaves the source in its history.
         self.refuse_undone_merge(&target, &source)?;
-        // Deciding the move asks the merge ability of the authority the
-        // decision is bound to.
+        let authority = self.merge_authority(&target, &source)?;
+        // Deciding the move asks the merge ability, or the reach, of the
+        // authority the decision is bound to.
         let draft = source.selected_commit().ordinal().to_le_bytes();
-        let admitted = self.decide(&target, ReferenceMoveKind::Merge, &draft)?;
+        let admitted = self.decide_merge(&target, &draft, &authority)?;
         let mismatch = review.check_heads(self.graph, self.execution, (&target, &source));
         if let Some(moved) = mismatch.map_err(BranchDenial::Merge)? {
             return Err(moved.into());
@@ -202,8 +206,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map_err(BranchDenial::Merge)?;
         Ok(match merged {
             WorthQueryMergeOutcome::AlreadyCurrent => MergeOutcome::AlreadyCurrent,
-            WorthQueryMergeOutcome::Conflicted(preview) => MergeOutcome::Conflicted(preview),
+            WorthQueryMergeOutcome::Conflicted(preview) => {
+                MergeOutcome::Conflicted(self.impacted(preview))
+            }
             WorthQueryMergeOutcome::Merged { revision, merged } => {
+                let merged = self.impacted(merged);
                 let revision = ProductRevision(revision);
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = source.selected_commit().ordinal();
@@ -237,13 +244,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         disclosed: &WorthQueryAdmittedDisclosure,
         (target, source): &(ProductBranchObservation, ProductBranchObservation),
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
-        preview_branch_merge(
+        let outcome = preview_branch_merge(
             self.graph,
             self.phase,
             &P::merge_policies(),
             disclosed,
             (target, source),
         )
-        .map_err(BranchDenial::Merge)
+        .map_err(BranchDenial::Merge)?;
+        Ok(self.impacted_outcome(outcome))
     }
 }

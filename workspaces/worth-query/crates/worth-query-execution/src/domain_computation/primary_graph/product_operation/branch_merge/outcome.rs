@@ -12,6 +12,8 @@ pub struct WorthQueryMergePreview {
     pub(super) conflicts: Vec<WorthQueryMergeConflict>,
     /// What the merge read, which is of the whole product.
     pub(super) read: Option<MergeWork>,
+    /// What of it moves who may do what, as its host attached it.
+    pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
 }
 
 #[derive(Debug)]

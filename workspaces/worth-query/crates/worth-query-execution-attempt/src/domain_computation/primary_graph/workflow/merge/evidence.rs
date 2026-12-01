@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 
 use worth_foundational::facade::AspectFieldLocator;
+use worth_merge_algebra::rebac_merge_gate::{detect_grant_mutation, GrantStanding};
 use worth_merge_algebra::workflow::{evidence_stale, EvidenceSides};
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalAdjacencyDirection as Direction;
@@ -226,15 +227,22 @@ impl EvidenceMerge<'_, '_> {
                     return Ok(Some((record, None, Cause::ReadRemapped)));
                 }
                 let now = self.other.entity(record)?;
+                let mut kept = Vec::with_capacity(self.bases.len());
                 for base in self.bases {
                     let before = base.entity(record)?;
-                    let moved = match cause {
-                        Cause::ApprovedRecordRemoved => before.is_some() && now.is_none(),
-                        _ => before != now,
-                    };
-                    if moved {
-                        return Ok(Some((record, None, cause)));
-                    }
+                    kept.push(match cause {
+                        Cause::ApprovedRecordRemoved => before.is_none() || now.is_some(),
+                        _ => before == now,
+                    });
+                }
+                let moved = match cause {
+                    // The grant the approval was authorized by, revoked or
+                    // changed by the other side since a base.
+                    Cause::GrantChanged => detect_grant_mutation(&kept) == GrantStanding::Stale,
+                    _ => kept.contains(&false),
+                };
+                if moved {
+                    return Ok(Some((record, None, cause)));
                 }
             }
         }

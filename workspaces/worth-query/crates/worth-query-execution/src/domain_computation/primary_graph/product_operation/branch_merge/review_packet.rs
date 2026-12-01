@@ -50,6 +50,7 @@ pub struct WorthQueryReviewPacket {
     changes: Vec<WorthQuerySemanticChange>,
     resolved: Vec<(u32, WorthQueryResolvedSide)>,
     digest: WorthQueryReviewDigest,
+    pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
 }
 
 impl WorthQueryReviewPacket {
@@ -75,6 +76,7 @@ impl WorthQueryReviewPacket {
             changes,
             resolved,
             digest,
+            authorization: None,
         })
     }
 

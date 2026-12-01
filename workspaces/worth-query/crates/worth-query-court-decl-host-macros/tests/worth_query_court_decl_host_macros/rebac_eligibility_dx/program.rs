@@ -6,11 +6,15 @@ use std::time::Duration;
 
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
-    admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
-    branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
-    eligibility::WorthQueryEligibilityQuestion, forks::ForkAuthorization, primary_graph::*,
-    runtime::time::ControlledTime, worth_query_application_program, WorthQueryApplicationHome,
-    WorthQueryHomeConfig,
+    admission::authenticated_principal::*,
+    application_installation::ApplicationBuildIdentity,
+    branches::{BranchAuthorization, DisclosureScope},
+    domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion,
+    forks::ForkAuthorization,
+    primary_graph::*,
+    runtime::time::ControlledTime,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 use worth_query_host::InstallableProgram;
 
@@ -64,7 +68,7 @@ pub const OTHER_SITE: &str = "S2";
 pub const DOCUMENTS: [&str; 5] = ["D1", "D2", "D3", "D4", "D5"];
 
 /// Seeded operators: (subject, operator id, enabled, site).
-const OPERATORS: [(&str, u64, bool, &str); 9] = [
+const OPERATORS: [(&str, u64, bool, &str); 10] = [
     ("admin", 1, true, SITE),
     ("alice", 2, true, SITE),
     ("bob", 3, true, SITE),
@@ -74,6 +78,7 @@ const OPERATORS: [(&str, u64, bool, &str); 9] = [
     ("admin2", 7, true, OTHER_SITE),
     ("hugo", 81, true, SITE),
     ("ines", 82, true, SITE),
+    ("jade", 83, true, SITE),
 ];
 
 /// Seeded document roles: (key, holder, role, document).
@@ -85,7 +90,7 @@ const DOCUMENT_ROLES: [(&str, &str, &str, &str); 4] = [
 ];
 
 /// Seeded site roles: (key, holder, role, site).
-const SITE_ROLES: [(&str, &str, &str, &str); 7] = [
+const SITE_ROLES: [(&str, &str, &str, &str); 9] = [
     ("admin-site", "admin", "admin", SITE),
     ("admin-reads-site", "admin", "reader", SITE),
     ("carol-reads-site", "carol", "reader", SITE),
@@ -93,6 +98,8 @@ const SITE_ROLES: [(&str, &str, &str, &str); 7] = [
     ("hugo-audits-site", "hugo", "branch-auditor", SITE),
     ("hugo-merges-site", "hugo", "branch-merger", SITE),
     ("ines-merges-site", "ines", "branch-merger", SITE),
+    ("jade-reads-site", "jade", "reader", SITE),
+    ("jade-audits-site", "jade", "branch-auditor", SITE),
 ];
 
 pub fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
@@ -229,7 +236,9 @@ fn config(
 }
 
 /// The site's administrators fork it, may impersonate inside their forks, and
-/// govern its branches. Nobody may send a fork's effects.
+/// govern its branches. Nobody may send a fork's effects. A site reader is shown
+/// the documents of a scoped diff it reaches, and reaches each document its site
+/// publishes.
 impl InstallableProgram for QmsProgram {
     type Schema = QmsSchema;
 
@@ -244,9 +253,26 @@ impl InstallableProgram for QmsProgram {
                 .deleting(manages())
                 .tagging(manages())
                 .merging(asks(MergeBranches::reference()))
-                .administering(manages()),
+                .administering(manages())
+                .disclosing(documents(), asks(ReadDocuments::reference()))
+                .reaching(DocumentFacts::document_id(), |document| {
+                    WorthQueryEligibilityQuestion::new(
+                        Qms,
+                        ReviewDocuments::reference(),
+                        DocumentFacts::document_id(),
+                        document,
+                    )
+                }),
         )
     }
+}
+
+/// Which documents exist, and whether each is approved.
+pub fn documents() -> DisclosureScope<QmsSchema> {
+    DisclosureScope::new()
+        .entity(Document::reference())
+        .column(DocumentFacts::document_id())
+        .column(DocumentFacts::approved())
 }
 
 fn manages() -> WorthQueryEligibilityQuestion<QmsSchema, Qms, ManageOperators, SiteId> {

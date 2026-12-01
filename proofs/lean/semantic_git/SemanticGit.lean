@@ -9,5 +9,7 @@ import SemanticGit.MergeAlgebra.SetMember
 import SemanticGit.MergeBaseExact
 import SemanticGit.ParentEdge
 import SemanticGit.ParentOrderCanonical
+import SemanticGit.PlatformCustodySoundness
+import SemanticGit.RebacMergeSoundness
 import SemanticGit.ReceiptParents
 import SemanticGit.WorkflowMerge

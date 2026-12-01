@@ -20,6 +20,7 @@ impl WorthQueryConflictKind {
             Self::NamingConflict => "naming_conflict",
             Self::CapabilityRequired => "capability_required",
             Self::WorkflowEvidenceStale => "workflow_evidence_stale",
+            Self::RebacGrantStale => "rebac_grant_stale",
             Self::WorkflowDiverged => "workflow_diverged",
         }
     }
@@ -38,6 +39,7 @@ impl fmt::Display for WorthQueryConflictKind {
             Self::NamingConflict => "both sides named it",
             Self::CapabilityRequired => "the merge needs an ability",
             Self::WorkflowEvidenceStale => "evidence of a workflow would not stand",
+            Self::RebacGrantStale => "the grant an approval rests on changed on the other side",
             Self::WorkflowDiverged => "each side has a workflow of its own",
         })
     }

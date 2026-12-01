@@ -30,10 +30,13 @@ pub enum CompleteRefused<Schema> {
 
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// Settle `proposal` onto `into` as the draft whose digest is `reviewed`,
-    /// while `into` is at `expected`. Settling needs the merge ability, asked
-    /// before anything of the proposal is read. Approving again under the same
-    /// key and digest returns where the first approval landed. The caller keeps
-    /// the proposal whatever the answer.
+    /// while `into` is at `expected`. Settling needs the ability to read branches
+    /// and the merge ability, asked before anything of the proposal is read; or,
+    /// where the program declares a reach, the ability to read branches and reach
+    /// over every record the source touched, asked once the draft is read and
+    /// again where the move is decided (`RebacReachInsufficient` otherwise).
+    /// Approving again under the same key and digest returns where the first
+    /// approval landed. The caller keeps the proposal whatever the answer.
     pub fn approve_merge(
         &self,
         into: WorthQueryProductBranch,
@@ -45,7 +48,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::ApproveMerge, label, || {
-                operation.admit_whole()?;
+                operation.admit_merge_authority()?;
                 let key = operation.request_digest(b"approve", &key);
                 operation.settle_review(into, proposal.id, (reviewed, expected), key)
             })
@@ -55,10 +58,11 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
 
 impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
     /// Submit the sealed draft and approve it as the same principal, onto a
-    /// target at `expected`. It settles under the caller's own merge ability:
-    /// keeping who proposes apart from who approves is the program's protection
-    /// to require, through a bound review and abilities held by other
-    /// principals.
+    /// target at `expected`. It settles under the caller's own merge ability, as
+    /// every change of a session does; reach admits no session: a principal that
+    /// stands on reach approves another's proposal with `approve_merge`. Keeping
+    /// who proposes apart from who approves is the program's protection to
+    /// require, through a bound review and abilities held by other principals.
     pub fn complete<P: InstallableProgram<Schema = Schema>>(
         self,
         agent: &Session<'_, P>,
@@ -146,7 +150,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         (heads, draft, reviewed): (PinnedHeads, ReviewDraft, WorthQueryReviewDigest),
         (key, expected): ([u8; 32], ProductRevision),
     ) -> Result<ProductRevision, BranchDenial> {
-        let admitted = self.decide_reviewed(&heads.target, &reviewed.bytes())?;
+        // Every record the source touched is admitted again under the approver's
+        // own authority: the merge ability, or reach over each of them.
+        let authority = self.merge_authority(&heads.target, &heads.source)?;
+        let admitted = self.decide_reviewed(&heads.target, &reviewed.bytes(), &authority)?;
         let approver = self.custody_principal();
         let at = (entry.id, entry.revision);
         (self.custody()).begin_settlement(self.execution, at, (key, expected.get()), approver)?;
