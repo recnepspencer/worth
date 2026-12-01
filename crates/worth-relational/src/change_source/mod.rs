@@ -13,6 +13,7 @@ mod lineage_at_observation;
 pub(crate) use worth_relational_contracts::internal_port::change_source::memory_close_observation;
 mod names_at_observation;
 mod names_at_snapshot;
+mod naming_commit;
 mod observation_read;
 mod partition_projection;
 mod pinned_commit;

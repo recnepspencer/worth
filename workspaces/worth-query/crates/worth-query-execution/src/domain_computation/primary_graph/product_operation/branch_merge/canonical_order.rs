@@ -75,6 +75,7 @@ fn change(change: &Change) -> Place {
             decision.as_ref().map(member).unwrap_or_default(),
         ]
         .concat(),
+        Change::Naming { name, .. } => vec![vec![4], name.digest().to_vec()],
         Change::Workflow {
             workflow,
             subject,
@@ -116,7 +117,7 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
             field.as_ref().map(column).unwrap_or_default(),
         ]
         .concat(),
-        Subject::Naming { name } => vec![vec![4], text(name)],
+        Subject::Naming { name } => vec![vec![4], name.digest().to_vec()],
         Subject::Capability { ability } => vec![vec![5], text(ability)],
     };
     let kind = vec![vec![

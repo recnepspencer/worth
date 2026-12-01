@@ -76,6 +76,7 @@ impl CommitTouchFeed<'_> {
             context,
             (span.after, span.through),
             span.maximum_commits,
+            false,
             &mut |read| match read.touches.iter().any(span.intersects) {
                 true => ControlFlow::Break(()),
                 false => ControlFlow::Continue(()),
@@ -97,6 +98,7 @@ impl CommitTouchFeed<'_> {
         context: &mut MapKernelContext<'_, '_>,
         (after, through): (CommitId, CommitId),
         maximum_commits: usize,
+        cross_merge_mainlines: bool,
         visit: &mut dyn FnMut(CommitSpanRead<'_>) -> ControlFlow<()>,
     ) -> Result<SpanStep, Denial> {
         let mut current = through;
@@ -122,8 +124,11 @@ impl CommitTouchFeed<'_> {
             if visit(read).is_break() {
                 return Ok(SpanStep::Stopped);
             }
-            let [parent] = envelope.commit.parents.as_slice() else {
-                return Ok(SpanStep::Unretained);
+            let parents = envelope.commit.parents.as_slice();
+            let parent = match parents {
+                [parent] => parent,
+                [mainline, _] if cross_merge_mainlines => mainline,
+                _ => return Ok(SpanStep::Unretained),
             };
             if *parent == after {
                 return Ok(SpanStep::Exhausted);

@@ -197,13 +197,34 @@ impl PendingCommitNames {
         for posture in postures {
             let (sources, mut successors): (&[LineageId], Vec<_>) = match posture {
                 ValidatedPosture::Split {
+                    subject,
                     parent_lineage,
+                    adopted_parent,
                     children,
-                    ..
-                } => (
-                    std::slice::from_ref(parent_lineage),
-                    children.iter().filter_map(|child| key_of(*child)).collect(),
-                ),
+                } => {
+                    if let Some(name) = adopted_parent {
+                        let key = match subject {
+                            crate::contracts::lineage::data::LineageSubject::Entity => {
+                                PersistentNameKey::Entity(*name)
+                            }
+                            crate::contracts::lineage::data::LineageSubject::Relation => {
+                                PersistentNameKey::Relation(*name)
+                            }
+                        };
+                        old_keys.insert(*parent_lineage, key);
+                        self.ended.insert(
+                            key,
+                            PendingNameEnding {
+                                lineage: *parent_lineage,
+                                successors: Vec::new(),
+                            },
+                        );
+                    }
+                    (
+                        std::slice::from_ref(parent_lineage),
+                        children.iter().filter_map(|child| key_of(*child)).collect(),
+                    )
+                }
                 ValidatedPosture::Merge {
                     subject,
                     source_lineages,
@@ -279,6 +300,7 @@ pub fn preview_commit_names(
         match claim {
             LineagePostureClaim::Retire { target, .. } => names.end(*target),
             LineagePostureClaim::Split { parent_target, .. } => names.end(*parent_target),
+            LineagePostureClaim::AdoptSplit { .. } => {}
             LineagePostureClaim::Restore { target, name } => names.name(*target, *name),
             LineagePostureClaim::Merge {
                 parents,

@@ -213,6 +213,16 @@ impl Canonical {
         self.bytes(column.field().as_bytes());
     }
 
+    fn name_key(&mut self, name: worth_relational::facade::lineage::PersistentNameKey) {
+        use worth_relational::facade::lineage::PersistentNameKey as Key;
+        self.tag(match name {
+            Key::Entity(_) => 0,
+            Key::Relation(_) => 1,
+            Key::Group(_) => 2,
+        });
+        self.bytes(name.digest());
+    }
+
     fn change(&mut self, change: &WorthQuerySemanticChange) {
         match change {
             WorthQuerySemanticChange::Entity {
@@ -261,6 +271,27 @@ impl Canonical {
                 self.entity(from);
                 self.entity(to);
                 self.tag(record_change(*change));
+            }
+            WorthQuerySemanticChange::Naming { name, change } => {
+                use super::change::WorthQueryNamingChange as Naming;
+                self.tag(4);
+                self.name_key(*name);
+                self.tag(match change {
+                    Naming::Bound => 0,
+                    Naming::Ended => 1,
+                    Naming::Rebound => 2,
+                    Naming::SplitInto { .. } => 3,
+                    Naming::MergedInto { .. } => 4,
+                    Naming::GroupRepartitioned => 5,
+                });
+                match change {
+                    Naming::SplitInto { successors } => {
+                        self.count(successors.len());
+                        successors.iter().for_each(|name| self.name_key(*name));
+                    }
+                    Naming::MergedInto { successor } => self.name_key(*successor),
+                    _ => {}
+                }
             }
             WorthQuerySemanticChange::Workflow {
                 workflow,

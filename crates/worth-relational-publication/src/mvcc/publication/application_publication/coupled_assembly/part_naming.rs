@@ -90,6 +90,11 @@ pub fn visit_all_record_refs(
             | Claim::Preserve { target: record, .. }
             | Claim::Retire { target: record, .. }
             | Claim::Restore { target: record, .. } => target(record),
+            Claim::AdoptSplit { children, .. } => {
+                for child in children {
+                    target(&child.target);
+                }
+            }
             Claim::Split {
                 parent_target,
                 children,
@@ -126,6 +131,7 @@ pub fn visit_all_record_refs(
         .chain(
             plan.pending_splits
                 .iter()
+                .chain(&plan.pending_adopted_splits)
                 .flat_map(|split| split.children.iter().map(|child| &child.target)),
         )
         .chain(merges);

@@ -547,6 +547,30 @@
     {
       "name": "SemanticGit.PlatformCustodySoundness.scoped_obligation_noninterference",
       "type": "∀ (target source otherTarget otherSource : Bool), SemanticGit.PlatformCustodySoundness.previewAdmitted false target source = SemanticGit.PlatformCustodySoundness.previewAdmitted false otherTarget otherSource"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.split_precedes_amend",
+      "type": "SemanticGit.NamingMerge.decideNaming false true false true false = SemanticGit.NamingMerge.Verdict.conflict ∧ SemanticGit.NamingMerge.decideNaming true false false false true = SemanticGit.NamingMerge.Verdict.conflict"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.same_origin_has_no_duplicate_birth",
+      "type": "∀ (target source left right : Bool), SemanticGit.NamingMerge.decideNaming target source true left right = SemanticGit.NamingMerge.Verdict.reconcileFields"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.one_sided_lineage_is_carried",
+      "type": "SemanticGit.NamingMerge.decideNaming false true false false false = SemanticGit.NamingMerge.Verdict.carry"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.without_lineage_reconcile_fields",
+      "type": "∀ (same targetAmend sourceAmend : Bool), SemanticGit.NamingMerge.decideNaming false false same targetAmend sourceAmend = SemanticGit.NamingMerge.Verdict.reconcileFields"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.lineage_replay_exact",
+      "type": "∀ (before tail : List SemanticGit.NamingMerge.Event) (name : Nat), SemanticGit.NamingMerge.fold (SemanticGit.NamingMerge.fold (fun _ => none) before) tail name = SemanticGit.NamingMerge.fold (fun _ => none) (before ++ tail) name"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.skipped_transfer_changes_binding",
+      "type": "SemanticGit.NamingMerge.fold (fun _ => none) [SemanticGit.NamingMerge.Event.bind 1 2] 1 = some 2 ∧ SemanticGit.NamingMerge.fold (fun _ => none) [SemanticGit.NamingMerge.Event.bind 1 2, SemanticGit.NamingMerge.Event.bind 1 3] 1 = some 3"
     }
   ]
 }

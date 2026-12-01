@@ -57,10 +57,17 @@ pub(crate) fn compact_entry(entry: &NameEntry, floor: CommitId) -> Option<NameEn
                 |(_, state)| matches!(state, NameState::Live(live) if !live.carriers.is_empty()),
             )
     });
-    let dropped_edges = entry
-        .forward_edges
-        .range(..floor)
-        .any(|(commit, _)| *commit < keep || !entry.timeline.contains_key(commit));
+    let selected_at_floor = effective
+        .filter(|since| matches!(entry.timeline.get(since), Some(NameState::Ended)))
+        .and_then(|since| {
+            ordmap_prev(&entry.forward_edges, &floor)
+                .map(|(at, _)| *at)
+                .filter(|at| *at >= since)
+        });
+    let dropped_edges = entry.forward_edges.range(..floor).any(|(commit, _)| {
+        Some(*commit) != selected_at_floor
+            && (*commit < keep || !entry.timeline.contains_key(commit))
+    });
     if !dropped_timeline && !needs_strip && !dropped_edges {
         return None;
     }
@@ -91,7 +98,11 @@ pub(crate) fn compact_entry(entry: &NameEntry, floor: CommitId) -> Option<NameEn
         entry
             .forward_edges
             .iter()
-            .filter(|(commit, _)| **commit >= floor || timeline.contains_key(commit))
+            .filter(|(commit, _)| {
+                **commit >= floor
+                    || Some(**commit) == selected_at_floor
+                    || timeline.contains_key(commit)
+            })
             .map(|(commit, edges)| (*commit, edges.clone()))
             .collect()
     } else {

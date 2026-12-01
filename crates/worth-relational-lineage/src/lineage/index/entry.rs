@@ -243,9 +243,19 @@ impl NameEntry {
             .is_some_and(|first| *first <= basis)
     }
 
+    /// The successor set selected at this basis during the current ending.
+    /// A later reviewed split can replace the selected edges without
+    /// changing the historical basis at which the carrier retired.
+    pub(crate) fn selected_edges(&self, since: CommitId, basis: CommitId) -> &[PersistentNameKey] {
+        ordmap_prev(&self.forward_edges, &basis)
+            .filter(|(at, _)| **at >= since)
+            .map_or(&[], |(_, edges)| edges.as_slice())
+    }
+
     /// Forward lineage edges recorded at exactly `commit`.
     ///
     /// Complexity: single `O(log e)` B-tree lookup.
+    #[cfg(test)]
     pub(crate) fn edges_at(&self, commit: CommitId) -> &[PersistentNameKey] {
         self.forward_edges
             .get(&commit)
@@ -320,72 +330,4 @@ impl NameEntry {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::lineage::index::member_groups::{MemberTenure, MemberTenures};
-    use crate::lineage::index::retention::{compact_entry, compact_tenures, first_retained_commit};
-    use worth_foundational::facade::AggregateIdentity;
-
-    #[test]
-    fn predecessor_lookups_survive_btree_splits_at_promoted_separator_gaps() {
-        let g = |n: u8| AggregateIdentity::from_bytes([n; 32]);
-        let live = |n: u8| {
-            NameState::Live(LiveName {
-                target: PersistentNameTarget::Group { group: g(n) },
-                carriers: Carriers::new(),
-            })
-        };
-        let mut entry = NameEntry::born(
-            CommitId(2),
-            NameOrigin::Group {
-                scheme_id: Some("s".into()),
-            },
-            LiveName {
-                target: PersistentNameTarget::Group { group: g(1) },
-                carriers: Carriers::new(),
-            },
-        );
-        let mut epochs = HolderEpochs::default();
-        let mut tenure = MemberTenure::new();
-        for i in 1u64..=130 {
-            let c = CommitId(i * 2);
-            if i > 1 {
-                entry.set_state(c, live(i as u8));
-            }
-            epochs.insert_epoch(c, LineageId(i));
-            tenure.insert(c, Some(g(i as u8)));
-        }
-        assert!(entry.state_at(CommitId(1)).is_none());
-        assert!(epochs.lineage_at(CommitId(1)).is_none());
-        assert!(ordmap_prev(&tenure, &CommitId(1)).is_none());
-        // Verify every exact commit AND every odd gap (including 67 after promoted key 66).
-        for probe in 2u64..=261 {
-            let expected_i = (probe / 2).min(130);
-            let expected_c = CommitId(expected_i * 2);
-            let (got_c, _) = entry
-                .state_at(CommitId(probe))
-                .expect("predecessor must never vanish across B-tree split");
-            assert_eq!(got_c, expected_c, "NameEntry::state_at({probe})");
-            assert_eq!(
-                epochs.lineage_at(CommitId(probe)),
-                Some(LineageId(expected_i)),
-                "HolderEpochs::lineage_at({probe})"
-            );
-            assert_eq!(
-                ordmap_prev(&tenure, &CommitId(probe)).map(|(c, _)| *c),
-                Some(expected_c),
-                "MemberTenure prev({probe})"
-            );
-            assert_eq!(
-                first_retained_commit(&entry.timeline, CommitId(probe)),
-                Some(expected_c),
-                "first_retained_commit({probe})"
-            );
-        }
-        // Unchanged floor before earliest commit returns None without rebuilding.
-        assert!(compact_entry(&entry, CommitId(1)).is_none());
-        let mut tenures = MemberTenures::new();
-        tenures.insert("s".into(), tenure);
-        assert!(compact_tenures(&tenures, CommitId(1)).is_none());
-    }
-}
+mod tests;

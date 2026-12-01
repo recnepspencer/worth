@@ -109,8 +109,8 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
     fn user_summary(&self) -> Summary {
         use Category::*;
         match self {
-            Self::NamingMergeNotYetAdmitted
-            | Self::DerivedOutputMergeNotYetAdmitted
+            Self::NamingHistoryUnavailable => say(Unsupported, "The persistent naming history for this change is unavailable."),
+            Self::DerivedOutputMergeNotYetAdmitted
             | Self::RecordKindUnowned { .. } => {
                 say(Unsupported, "This kind of data can't be merged yet.")
             }

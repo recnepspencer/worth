@@ -45,6 +45,7 @@ pub(super) fn judge(
     execution: &ExecutionRequest<'_, '_>,
     target: &AdmittedRelationalBranchBasis,
     batch: Option<WorkerIntentBatch>,
+    naming: Option<worth_relational::facade::lineage::CommitNamingPlan>,
 ) -> Result<JudgedMerge, Denial> {
     let mut transaction = runtime
         .begin_branch_transaction(target, RelationalTransactionIntent::carrying_identities())
@@ -53,6 +54,9 @@ pub(super) fn judge(
         transaction
             .push_batch(batch, execution.allocation_policy())
             .map_err(|_| Denial::NotAdmissible)?;
+    }
+    if let Some(naming) = naming {
+        transaction.attach_naming_plan(naming);
     }
     match runtime.validate_branch_transaction(execution, transaction) {
         Ok(proposal) => Ok(JudgedMerge::Admitted(proposal)),

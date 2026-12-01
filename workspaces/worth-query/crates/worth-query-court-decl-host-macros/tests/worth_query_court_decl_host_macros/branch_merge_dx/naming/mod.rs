@@ -1,6 +1,17 @@
-//! A schema that names its records persistently does not merge yet.
+//! A Home whose parts carry stable names and whose owner governs its branches.
+mod actions;
+mod groups;
+mod patch_lineage;
+mod promotion;
+mod reach;
+mod reconciliation;
+mod relations;
+mod replay;
+use std::path::Path;
 use std::time::Duration;
 
+use actions::{EditPartBinding, PartEdited, PartEditor, Piece};
+use groups::Assembly;
 use worth_query_decl::facade::application_naming::ApplicationNameSchemeBuilder;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
@@ -12,9 +23,9 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQueryRelation,
     WorthQueryRow, WorthQuerySchema,
 };
-use worth_query_host::facade::branches::{
-    BranchAuthorization, BranchDenial, BranchName, DisclosureScope, MergeDenial, RefSpec,
-};
+use worth_query_host::facade::application_naming::WorthQueryName;
+use worth_query_host::facade::branches::{BranchAuthorization, DisclosureScope};
+use worth_query_host::facade::forks::ForkAuthorization;
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
     eligibility::WorthQueryEligibilityQuestion, primary_graph::*, worth_query_application_program,
@@ -56,8 +67,22 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OwnerFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OwnerFacts),
+    relations(BranchReader),
+    reference(PartSchema, Records)
+)]
 pub struct Owner;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Owner,
+    from = Owner,
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+    reference(PartSchema, Records)
+)]
+pub struct BranchReader;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
@@ -69,8 +94,22 @@ pub struct Owner;
 pub struct Mapping;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(PartFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(PartFacts),
+    relations(PartLink),
+    reference(PartSchema, Records)
+)]
 pub struct Part;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Part,
+    from = Part,
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+    reference(PartSchema, Records)
+)]
+pub struct PartLink;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(PartSchema, Records))]
@@ -97,6 +136,7 @@ pub struct MappingRow {
 pub struct PartRow {
     #[worth_query(equality, unique, read_only)]
     pub part_number: String,
+    pub value: u64,
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {
@@ -121,6 +161,12 @@ worth_query_principal_binding! {
 pub struct PartView {
     #[worth_query(field = PartNumber)]
     pub part_number: String,
+    #[worth_query(field = Value)]
+    pub value: u64,
+    #[worth_query(name)]
+    pub name: WorthQueryName<Part>,
+    #[worth_query(group_name)]
+    pub assembly: Option<WorthQueryName<Assembly>>,
 }
 
 #[derive(Clone, Debug, WorthQuery)]
@@ -135,6 +181,8 @@ pub struct ReadPart {
 
 worth_query_ability!(pub GovernBranches scoped_to Owner, in PartSchema);
 worth_query_policy!(pub GovernancePolicy in PartSchema);
+worth_query_ability!(pub ReadBranches scoped_to Owner, in PartSchema);
+worth_query_policy!(pub ReaderPolicy in PartSchema);
 
 /// The owner governs the branches, and every part has a persistent name.
 pub struct NamedParts;
@@ -145,19 +193,35 @@ impl Registration<PartSchema> for NamedParts {
     {
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let scheme = ApplicationNameSchemeBuilder::<PartSchema, Part>::new("parts.v1")
-            .role_order(&["authored"])
+            .role_order(&["authored", "piece"])
+            .split_discriminator::<Piece>()
             .require_authored_occurrence()
             .build()
             .expect("one authored role is a scheme");
         builder
             .policy(GovernancePolicy::reference())
             .ability(GovernBranches::reference())
+            .policy(ReaderPolicy::reference())
+            .ability(ReadBranches::reference())
+            .ability_policy(
+                ReadBranches::reference(),
+                ReaderPolicy::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .allow(Owner::reference()),
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .forward(BranchReader::reference())
+                        .allow(Owner::reference()),
+                ],
+            )
             .ability_policy(
                 GovernBranches::reference(),
                 GovernancePolicy::reference(),
                 [path.allow(Owner::reference())],
             )
-            .application_name_scheme::<Part>(scheme)
+            .application_name_scheme::<Part>(scheme)?
+            .application_group_name_scheme::<Assembly>(groups::scheme())?
+            .application_name_scheme::<PartLink>(relations::scheme())
     }
 }
 
@@ -170,6 +234,7 @@ impl ApplicationFeature<PartSchema> for PartFeature {
 worth_query_application_program! {
     pub feature PartQueries<PartSchema> for PartFeature => PartRuntime {
         query(ReadPartBinding) { definition: ReadPartQuery::definition(); };
+        action edit(EditPartBinding, PartEdited, PartEditor) as EditPartAction {};
     }
 }
 
@@ -188,6 +253,17 @@ worth_query_application_program! {
 impl worth_query_host::InstallableProgram for PartProgram {
     type Schema = PartSchema;
 
+    fn fork_authorization() -> Option<ForkAuthorization<PartSchema>> {
+        Some(ForkAuthorization::forking(
+            WorthQueryEligibilityQuestion::new(
+                Desktop,
+                GovernBranches::reference(),
+                OwnerFacts::owner_id(),
+                1,
+            ),
+        ))
+    }
+
     fn branch_authorization() -> Option<BranchAuthorization<PartSchema>> {
         let governs = || {
             WorthQueryEligibilityQuestion::new(
@@ -198,10 +274,28 @@ impl worth_query_host::InstallableProgram for PartProgram {
             )
         };
         Some(
-            BranchAuthorization::reading(governs())
-                .creating(governs())
-                .merging(governs())
-                .disclosing(numbered(), governs()),
+            BranchAuthorization::reading(WorthQueryEligibilityQuestion::new(
+                Desktop,
+                ReadBranches::reference(),
+                OwnerFacts::owner_id(),
+                1,
+            ))
+            .creating(governs())
+            .merging(governs())
+            .disclosing(numbered(), governs())
+            .reaching(PartFacts::part_number(), |number: String| {
+                let owner = if matches!(number.as_str(), "parent-1" | "chain-0-3") {
+                    1
+                } else {
+                    2
+                };
+                WorthQueryEligibilityQuestion::new(
+                    Desktop,
+                    GovernBranches::reference(),
+                    OwnerFacts::owner_id(),
+                    owner,
+                )
+            }),
         )
     }
 }
@@ -213,35 +307,56 @@ fn numbered() -> DisclosureScope<PartSchema> {
         .column(PartFacts::part_number())
 }
 
-fn identity() -> WorthQueryExternalPrincipalIdentity {
-    WorthQueryExternalPrincipalIdentity::new(PartIssuer, "owner").unwrap()
+fn identity(name: &str) -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(PartIssuer, name).unwrap()
 }
 
-fn open(clock: &WorthQueryAdmissionClock) -> WorthQueryApplicationHome<PartSchema, PartProgram> {
+fn open(
+    path: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryApplicationHome<PartSchema, PartProgram> {
     let build = ApplicationBuildIdentity::parse("4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4b").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(),))
+    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(PartEditor),))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| {
             let binding = installed
                 .principal_binding(OwnerBinding::reference())
                 .unwrap();
-            graph
-                .bind_principal(
+            for (name, id) in [("owner", 1), ("reviewer", 2)] {
+                graph.bind_principal(
                     &binding,
-                    WorthQueryApplicationPrincipalKey::new("owner").unwrap(),
-                    1,
-                    identity(),
+                    WorthQueryApplicationPrincipalKey::new(name).unwrap(),
+                    id,
+                    identity(name),
                     WorthQueryPrincipalMappingStatus::Enabled,
-                )
-                .map(drop)
+                )?;
+            }
+            let key = |name| WorthQueryApplicationEntityKey::new(name).unwrap();
+            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                BranchReader::reference(),
+                "reviewer-reads",
+                key("reviewer"),
+                key("owner"),
+            ))
         });
-    WorthQueryApplicationHome::open_memory(config)
-        .unwrap_or_else(|denial| panic!("the named Home opens: {denial}"))
+    match path {
+        None => WorthQueryApplicationHome::open_memory(config),
+        Some(path) => WorthQueryApplicationHome::open_directory(path, config),
+    }
+    .unwrap_or_else(|denial| panic!("the named Home opens: {denial}"))
 }
 
 fn authenticated(
     home: &WorthQueryApplicationHome<PartSchema, PartProgram>,
     clock: &WorthQueryAdmissionClock,
+) -> WorthQueryAuthenticatedExternalPrincipal<PartSchema> {
+    authenticated_as(home, clock, "owner")
+}
+
+fn authenticated_as(
+    home: &WorthQueryApplicationHome<PartSchema, PartProgram>,
+    clock: &WorthQueryAdmissionClock,
+    name: &str,
 ) -> WorthQueryAuthenticatedExternalPrincipal<PartSchema> {
     let scope = WorthQueryRequestScope::new(
         None,
@@ -249,7 +364,7 @@ fn authenticated(
         clock.clone(),
     );
     WorthQueryLocalProcessPrincipal::new(
-        identity(),
+        identity(name),
         PartAudience,
         PartMethod,
         Duration::from_secs(600),
@@ -259,56 +374,4 @@ fn authenticated(
     .expect("local principal admits")
     .authenticate_local(&scope)
     .expect("local principal authenticates")
-}
-
-#[test]
-fn a_schema_that_names_its_records_is_refused_and_not_half_merged() {
-    let clock = WorthQueryAdmissionClock::system();
-    let home = open(&clock);
-    let session = home.session(authenticated(&home, &clock));
-    let branches = session.branches();
-    let main = session.branch();
-    let head = branches.observe(main).expect("the head is observed");
-    let side = branches
-        .create_branch(main, &BranchName::new("side").unwrap(), head.revision())
-        .expect("a branch at the head");
-    let refused = branches.preview_merge(main, side.branch());
-    assert!(
-        matches!(
-            refused,
-            Err(BranchDenial::Merge(MergeDenial::NamingMergeNotYetAdmitted))
-        ),
-        "nothing is reviewed, so nothing can be merged: {refused:?}"
-    );
-    let after = branches.observe(main).expect("the head is observed");
-    assert_eq!(after.revision(), head.revision());
-}
-
-/// What the schema refuses, it refuses whether the two heads are one commit or a
-/// commit apart. An edit a caller is not shown is what puts them a commit apart.
-#[test]
-fn one_commit_and_a_commit_apart_are_refused_alike() {
-    let clock = WorthQueryAdmissionClock::system();
-    let home = open(&clock);
-    let session = home.session(authenticated(&home, &clock));
-    let branches = session.branches();
-    let main = session.branch();
-    for name in ["target", "source"] {
-        let at = branches.observe(main).expect("the head is observed");
-        branches
-            .create_branch(main, &BranchName::new(name).unwrap(), at.revision())
-            .expect("a branch at the head");
-    }
-    let named = |name| RefSpec::Branch(BranchName::new(name).unwrap());
-    let [target, source] = ["target", "source"].map(named);
-    let one_commit = branches.preview_merge_within(&numbered(), &target, &target);
-    let apart = branches.preview_merge_within(&numbered(), &target, &source);
-    assert!(
-        matches!(
-            one_commit,
-            Err(BranchDenial::Merge(MergeDenial::NamingMergeNotYetAdmitted))
-        ),
-        "{one_commit:?}"
-    );
-    assert_eq!(format!("{one_commit:?}"), format!("{apart:?}"));
 }

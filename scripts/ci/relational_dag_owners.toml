@@ -77,7 +77,9 @@ layer = 3
 # +300 for public #480 post-reopen composed delta carry (`naming_capture_carry.rs`),
 # linear O(V+E) fork-forest / retired-chain validation, and per-branch event commit bounds.
 # +150 for public #480 representative-leaf peer carry over shared retired C1 intermediates.
-cap = 28200
+# +236 for Semantic Git Naming 7B retired split admission, historical successor
+# selection, and the crate-private replay conformance test.
+cap = 28436
 floor = 7100
 depends = ["contracts", "storage", "branch"]
 

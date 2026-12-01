@@ -26,13 +26,13 @@ pub(super) struct PatchEdge<'a> {
     pub(super) held: &'a BTreeSet<CompositeCommitIdentity>,
 }
 
-impl PatchEdge<'_> {
+impl<'patch> PatchEdge<'patch> {
     pub(super) const fn range(&self) -> &RetainedCommitRange {
         self.patch.range()
     }
 
     /// What the target's values are changed from.
-    pub(super) fn before(&self) -> &CompositeRuntimeWorldCommit {
+    pub(super) fn before(&self) -> &'patch CompositeRuntimeWorldCommit {
         match self.direction {
             PatchDirection::Compensate => self.patch.commit(),
             PatchDirection::Forward | PatchDirection::Reapply => self.patch.parent(),
@@ -40,7 +40,7 @@ impl PatchEdge<'_> {
     }
 
     /// What the target's values are changed to.
-    pub(super) fn after(&self) -> &CompositeRuntimeWorldCommit {
+    pub(super) fn after(&self) -> &'patch CompositeRuntimeWorldCommit {
         match self.direction {
             PatchDirection::Compensate => self.patch.parent(),
             PatchDirection::Forward | PatchDirection::Reapply => self.patch.commit(),

@@ -59,7 +59,9 @@ pub use approval::CompleteRefused;
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};
-pub use session::{FieldResolution, MergeSession, Open, Resolved, UnresolvedConflict};
+pub use session::{
+    FieldResolution, MergeSession, NamingResolution, Open, Resolved, UnresolvedConflict,
+};
 
 use worth_store_application::HomeReviewId;
 

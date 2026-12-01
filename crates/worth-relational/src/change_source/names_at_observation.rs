@@ -31,10 +31,14 @@ pub enum RelationalPersistentNameReadDenial {
     /// A commit at or before the basis is published while its settlement,
     /// which installs its lineage into the name index, is still in flight.
     /// The refusal is transient: retry once settlement completes.
-    SettlementInFlight { basis: CommitId },
+    SettlementInFlight {
+        basis: CommitId,
+    },
     /// The branch's derived name index refused canonical history and stays
     /// unavailable until it is rebuilt from canonical events.
     IndexUnavailable(PersistentNameIndexDenial),
+    GroupStateUnavailable,
+    NamingHistoryUnavailable,
 }
 
 impl RelationalRuntime {
@@ -60,6 +64,42 @@ impl RelationalRuntime {
         observation: &RelationalBranchObservation,
         read: impl FnOnce(PersistentNameObservationView<'_>) -> T,
     ) -> Result<T, RelationalPersistentNameReadDenial> {
+        let basis = self.admit_naming_observation(execution, observation)?;
+        let branch_id = observation.identity().branch_id();
+        self.lineage
+            .read_name_index(branch_id, |index, scope| {
+                read(PersistentNameObservationView::new(index, scope, basis))
+            })
+            .map_err(RelationalPersistentNameReadDenial::IndexUnavailable)
+    }
+    /// Read a branch's exact group state through the same admitted naming basis.
+    pub fn with_persistent_groups_at_observation<T>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        observation: &RelationalBranchObservation,
+        read: impl FnOnce(
+            worth_relational_lineage::internal_port::lineage::groups::GroupStateRead<'_>,
+        ) -> T,
+    ) -> Result<T, RelationalPersistentNameReadDenial> {
+        let basis = self.admit_naming_observation(execution, observation)?;
+        let branch = observation.identity().branch_id();
+        let binding = self.lineage.naming_basis_binding();
+        let guard = binding.read_guard(branch.clone());
+        let state = guard
+            .group_state_at(branch, basis)
+            .map_err(|_| RelationalPersistentNameReadDenial::GroupStateUnavailable)?;
+        let answer = read(state.read(guard.scope()));
+        guard
+            .settle()
+            .map_err(|_| RelationalPersistentNameReadDenial::GroupStateUnavailable)?;
+        Ok(answer)
+    }
+
+    fn admit_naming_observation(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        observation: &RelationalBranchObservation,
+    ) -> Result<CommitId, RelationalPersistentNameReadDenial> {
         self.admit_observation_read(observation)
             .map_err(|denial| RelationalPersistentNameReadDenial::Observation(denial.into()))?;
         crate::execution::check_request(execution).map_err(|cause| {
@@ -76,11 +116,6 @@ impl RelationalRuntime {
         {
             return Err(RelationalPersistentNameReadDenial::SettlementInFlight { basis });
         }
-        let branch_id = observation.identity().branch_id();
-        self.lineage
-            .read_name_index(branch_id, |index, scope| {
-                read(PersistentNameObservationView::new(index, scope, basis))
-            })
-            .map_err(RelationalPersistentNameReadDenial::IndexUnavailable)
+        Ok(basis)
     }
 }

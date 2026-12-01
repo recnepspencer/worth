@@ -11,8 +11,7 @@ pub enum PrimaryGraphKindOwner {
     /// Workflow definitions, instances and their history. The workflow engine
     /// decides how they merge.
     Workflow,
-    /// The schema's records whose births the schema names. Their lineage does not
-    /// merge yet.
+    /// The schema's records whose continuity is governed by persistent naming.
     Naming,
     /// What a commit recomputes from the records it settles, on every branch alike.
     RecomputedIndex,

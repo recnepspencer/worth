@@ -30,13 +30,13 @@ pub struct CommitSpanRead<'a> {
 pub enum CommitTouchRangeOutcome {
     /// Every commit of the span was read, newest first.
     Whole,
-    /// Part of the span is missing, inexact, merged or beyond the bound. What
+    /// Part of the mainline span is missing, inexact or beyond the bound. What
     /// was read is not the whole of what the span touched.
     Unretained,
 }
 
 impl CommitTouchFeed<'_> {
-    /// Read the touches of each commit in one branch span, newest first.
+    /// Read each commit's touches against its first parent, newest first.
     ///
     /// Complexity: O(touches in the span), at most `maximum_commits` commits.
     pub fn read_span(
@@ -55,6 +55,7 @@ impl CommitTouchFeed<'_> {
                 context,
                 (range.after, range.through),
                 range.maximum_commits,
+                true,
                 &mut |step| {
                     read(step);
                     ControlFlow::Continue(())

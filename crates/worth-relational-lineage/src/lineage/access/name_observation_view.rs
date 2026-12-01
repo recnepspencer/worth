@@ -4,7 +4,7 @@
 use crate::contracts::history::data::coordinates::CommitId;
 use crate::contracts::lineage::data::name_resolution::{
     PersistentNameKey, PersistentNameOfRecord, PersistentNameResolutionDenial,
-    PersistentNameResolutionOutcome, PersistentNameSelection,
+    PersistentNameResolutionOutcome, PersistentNameSelection, PersistentNameTarget,
 };
 use crate::contracts::lineage::data::naming::{
     PersistentNameBirthParts, PersistentNameIdentity, PersistentNameSubjectKind,
@@ -69,6 +69,50 @@ impl<'index> PersistentNameObservationView<'index> {
             .map_or(PersistentNameOfRecord::Unnamed, |index| {
                 index.name_of_record_in(record, self.basis, self.scope)
             })
+    }
+
+    /// The live binding of this exact name without following successor edges.
+    pub fn live_binding(&self, key: PersistentNameKey) -> Option<PersistentNameTarget> {
+        use crate::lineage::index::NameState;
+        let entry = self.retained_index()?.entry_in(&key, self.scope)?;
+        match entry.state_at(self.basis)?.1 {
+            NameState::Live(live) => Some(live.target),
+            NameState::Ended => None,
+        }
+    }
+
+    /// The successor set selected for an ended name at this basis.
+    pub fn successors(&self, key: PersistentNameKey) -> Option<&'index [PersistentNameKey]> {
+        use crate::lineage::index::NameState;
+        let entry = self.retained_index()?.entry_in(&key, self.scope)?;
+        let (since, state) = entry.state_at(self.basis)?;
+        matches!(state, NameState::Ended).then(|| entry.selected_edges(since, self.basis))
+    }
+
+    /// Looks up the named holder of a canonical lineage event at this basis.
+    /// The binding remains visible after the record has retired.
+    pub fn named_holder_of_lineage(
+        &self,
+        lineage: crate::contracts::identity::data::primitives::LineageId,
+    ) -> Option<(LineageRecordTarget, PersistentNameKey)> {
+        use crate::contracts::lineage::data::naming::PersistentNameHolder;
+        let index = self.retained_index()?;
+        let (holder, name) = index.holder_and_name_in(lineage, self.scope)?;
+        let (record, key) = match holder {
+            PersistentNameHolder::Entity(id) => (
+                LineageRecordTarget::Entity(id),
+                PersistentNameKey::Entity(name),
+            ),
+            PersistentNameHolder::Relation(id) => (
+                LineageRecordTarget::Relation(id),
+                PersistentNameKey::Relation(name),
+            ),
+            _ => return None,
+        };
+        index
+            .entry_in(&key, self.scope)?
+            .binds_lineage_by(lineage, self.basis)
+            .then_some((record, key))
     }
 
     /// One automatic group's incident events and retirement at this exact basis.

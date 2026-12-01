@@ -264,6 +264,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
 fn takes_a_side(conflict: &WorthQueryMergeConflict) -> bool {
     match conflict.subject() {
         WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
+        WorthQueryConflictSubject::Naming { .. } => true,
         _ => false,
     }
 }

@@ -279,6 +279,7 @@ fn assign_posture_drafts(
             PostureEventDraft::Split {
                 subject,
                 parent_lineage,
+                adopted_parent,
                 children,
             } => {
                 let mut target_lineages = Vec::with_capacity(children.len());
@@ -299,7 +300,7 @@ fn assign_posture_drafts(
                     entity_node: None,
                     relation_lineage: None,
                     name_birth: None,
-                    kept_name: None,
+                    kept_name: adopted_parent,
                 }
             }
             PostureEventDraft::Merge {

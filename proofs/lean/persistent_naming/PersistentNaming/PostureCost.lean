@@ -1,5 +1,5 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/posture_validation.rs:34-287 sha256:e2ead63a5134a298529f834ebf9ebf216d4164fb3722dda428455a07e594f993
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/posture_validation.rs:34-296 sha256:293b0738f2550cf641d678b63faa5eb6354d07b72e21a4fb164b2012d1809205
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/name_minting.rs:87-208 sha256:5f0ae7fa2b88a0ed69d68f5607320990af15e2ea9ceb551487f56711f015ddf4
 
 /-!
