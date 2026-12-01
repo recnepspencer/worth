@@ -69,17 +69,12 @@ impl NamingDraft {
             || basis.source.basis().relational_basis(),
             |edge| edge.after().basis().relational_basis(),
         );
-        let ((mut target_transitions, mut groups), (mut source_transitions, source_groups)) =
-            match &basis.patch {
-                Some(edge) => (
-                    Default::default(),
-                    history.deltas(std::slice::from_ref(edge.range()))?,
-                ),
-                None => (
-                    history.deltas(basis.regions.target_ranges())?,
-                    history.deltas(basis.regions.source_ranges())?,
-                ),
-            };
+        let (mut target_transitions, mut groups) = history.deltas(basis.regions.target_ranges())?;
+        let source_ranges = basis.patch.as_ref().map_or_else(
+            || basis.regions.source_ranges(),
+            |edge| std::slice::from_ref(edge.range()),
+        );
+        let (mut source_transitions, source_groups) = history.deltas(source_ranges)?;
         if basis
             .patch
             .is_some_and(|edge| edge.direction == PatchDirection::Compensate)
@@ -135,7 +130,7 @@ impl NamingDraft {
             &mut draft.conflicts,
         )?;
         let mut disagreements = BTreeMap::new();
-        draft.birth_conflicts(&bases, &mut disagreements);
+        draft.binding_conflicts(&bases, &mut disagreements);
         let mut unavailable = BTreeSet::new();
         for (&record, &(name, live)) in &draft.source.held {
             if !live && !draft.target.births.contains_key(&name) {
@@ -192,20 +187,34 @@ impl NamingDraft {
         }
     }
 
-    fn birth_conflicts(&self, bases: &[Names], conflicts: &mut BTreeMap<Key, BTreeSet<Record>>) {
-        for (name, &incoming) in &self.source.live {
-            let Some(&held) = self.target.live.get(name) else {
-                continue;
-            };
-            let same = incoming == held;
-            let target_changed = bases.iter().any(|base| base.live.get(name) != Some(&held));
-            let source_changed = bases
-                .iter()
-                .any(|base| base.live.get(name) != Some(&incoming));
-            if decide_naming(target_changed, source_changed, same, false, false)
-                == NamingVerdict::Conflict
+    fn binding_conflicts(&self, bases: &[Names], conflicts: &mut BTreeMap<Key, BTreeSet<Record>>) {
+        let keys: BTreeSet<_> = self
+            .target
+            .births
+            .keys()
+            .chain(self.source.births.keys())
+            .collect();
+        for &name in keys {
+            let target = self.target.binding(name);
+            let source = self.source.binding(name);
+            let target_changed = bases.iter().any(|base| base.binding(name) != target);
+            let source_changed = bases.iter().any(|base| base.binding(name) != source);
+            if decide_naming(
+                target_changed,
+                source_changed,
+                target == source,
+                false,
+                false,
+            ) == NamingVerdict::Conflict
             {
-                conflicts.entry(*name).or_default().extend([held, incoming]);
+                let affected = conflicts.entry(name).or_default();
+                affected.extend(self.target.live.get(&name).copied());
+                affected.extend(self.source.live.get(&name).copied());
+            }
+        }
+        for (&record, &(name, _)) in self.target.held.iter().chain(&self.source.held) {
+            if let Some(affected) = conflicts.get_mut(&name) {
+                affected.insert(record);
             }
         }
     }
@@ -228,23 +237,20 @@ impl NamingDraft {
                 false,
             ),
         ] {
-            let contested: BTreeMap<_, _> = other
-                .iter()
-                .flat_map(|transition| {
-                    transition
-                        .parents
-                        .iter()
-                        .map(move |binding| (binding.name, transition))
-                })
-                .collect();
+            let mut contested = BTreeMap::<Key, Vec<&Transition>>::new();
+            for transition in other {
+                for parent in &transition.parents {
+                    contested.entry(parent.name).or_default().push(transition);
+                }
+            }
             for transition in lineage {
                 for parent in &transition.parents {
-                    let opposing = contested.get(&parent.name).copied();
-                    let same = opposing == Some(transition);
+                    let opposing = contested.get(&parent.name).map_or(&[][..], Vec::as_slice);
+                    let same = opposing.contains(&transition);
                     let amend = touched.contains(&parent.record);
                     let verdict = decide_naming(
-                        is_target || opposing.is_some(),
-                        !is_target || opposing.is_some(),
+                        is_target || !opposing.is_empty(),
+                        !is_target || !opposing.is_empty(),
                         same,
                         !is_target && amend,
                         is_target && amend,
@@ -252,7 +258,8 @@ impl NamingDraft {
                     if verdict == NamingVerdict::Conflict {
                         let affected = conflicts.entry(parent.name).or_default();
                         affected.extend(transition.records());
-                        affected.extend(opposing.into_iter().flat_map(Transition::records));
+                        affected
+                            .extend(opposing.iter().flat_map(|transition| transition.records()));
                     }
                 }
             }
@@ -312,11 +319,13 @@ fn applied(side: &Names, transition: &Transition) -> bool {
         } else {
             side.successors.get(name) == Some(&successors)
         }
-    }) && transition.successors.iter().all(|binding| {
-        side.held
-            .get(&binding.record)
-            .is_some_and(|(name, _)| *name == binding.name)
-    })
+    }) && transition
+        .successors
+        .iter()
+        .all(|binding| match side.live.get(&binding.name) {
+            Some(&holder) => holder == binding.record,
+            None => side.held.get(&binding.record) == Some(&(binding.name, false)),
+        })
 }
 
 pub(super) fn naming_conflict(name: Key) -> WorthQueryMergeConflict {

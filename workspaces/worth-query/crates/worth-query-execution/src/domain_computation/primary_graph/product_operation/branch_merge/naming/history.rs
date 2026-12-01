@@ -10,10 +10,11 @@ use worth_relational::facade::lineage::{
     PersistentNameKey as Key, PersistentNameOfRecord, PersistentNameTarget,
     RelationalPersistentNameReadDenial,
 };
+use worth_relational::facade::publication::{CommitTouchRange, CommitTouchRangeOutcome};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::RetainedCommitRange;
 
-use super::super::regions::TouchedRecords;
+use super::super::regions::{TouchedRecords, WALKED_COMMITS};
 use super::super::WorthQueryBranchMergeDenial as Denial;
 use super::groups::GroupTouches;
 
@@ -31,10 +32,11 @@ pub(super) struct Transition {
 
 impl Transition {
     pub(super) fn records(&self) -> impl Iterator<Item = Record> + '_ {
-        self.parents
-            .iter()
-            .chain(&self.successors)
-            .map(|binding| binding.record)
+        self.bindings().map(|binding| binding.record)
+    }
+
+    pub(super) fn bindings(&self) -> impl Iterator<Item = &Binding> {
+        self.parents.iter().chain(&self.successors)
     }
 }
 
@@ -44,6 +46,26 @@ pub(super) struct Names {
     pub(super) held: BTreeMap<Record, (Key, bool)>,
     pub(super) births: BTreeMap<Key, PersistentNameBirthParts>,
     pub(super) successors: BTreeMap<Key, Vec<Key>>,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum NameBinding<'a> {
+    Live(Record),
+    Ended(&'a [Key]),
+}
+
+impl Names {
+    pub(super) fn binding(&self, name: Key) -> Option<NameBinding<'_>> {
+        self.live
+            .get(&name)
+            .copied()
+            .map(NameBinding::Live)
+            .or_else(|| {
+                self.successors
+                    .get(&name)
+                    .map(|keys| NameBinding::Ended(keys))
+            })
+    }
 }
 
 pub(super) fn records(touched: &TouchedRecords) -> impl Iterator<Item = Record> + '_ {
@@ -125,75 +147,91 @@ impl NamingHistory<'_> {
         let mut transitions = BTreeSet::new();
         let mut groups = GroupTouches::default();
         for entry in ranges.iter().flat_map(RetainedCommitRange::commits) {
-            let commit = entry.commit();
-            let basis = commit.basis().relational_basis();
-            let observation = basis.observation();
-            let Some(commit_id) = observation.commit_id() else {
-                continue;
+            let observed = entry.commit().basis().relational_basis().observation();
+            let before = entry.mainline().basis().relational_basis().observation();
+            let (Some(after), Some(through)) = (before.commit_id(), observed.commit_id()) else {
+                return Err(Denial::NamingHistoryUnavailable);
             };
-            if !seen.insert(commit_id) {
-                continue;
+            // World can splice out intermediate positions. Read the canonical
+            // Relational mainline those positions still contribute to the edge.
+            let mut commits = Vec::new();
+            let span = CommitTouchRange {
+                after,
+                through,
+                maximum_commits: WALKED_COMMITS.get(),
+            };
+            let outcome = self.runtime.publication().commit_touches().read_span(
+                self.execution,
+                span,
+                &mut |read| {
+                    if seen.insert(read.commit) {
+                        commits.push(read.commit);
+                    }
+                },
+            )?;
+            if outcome == CommitTouchRangeOutcome::Unretained {
+                return Err(Denial::NamingHistoryUnavailable);
             }
-            self.runtime
-                .with_commit_naming(
-                    self.execution,
-                    commit_id,
-                    |events, transitions_at_commit| {
-                        for group in transitions_at_commit {
-                            groups.note(group);
-                        }
-                        let mut events = events
-                            .iter()
-                            .filter(|event| {
-                                matches!(
-                                    event.kind(),
-                                    LineageEventKind::Split | LineageEventKind::Merge
-                                )
-                            })
-                            .peekable();
-                        if events.peek().is_none() {
-                            return Ok(());
-                        }
-                        self.runtime
-                            .with_persistent_names_at_observation(
-                                self.execution,
-                                &observation,
-                                |view| {
-                                    for event in events {
-                                        let bind = |ids: &[_]| -> Option<Vec<_>> {
-                                            let mut bindings: Vec<_> = ids
-                                                .iter()
-                                                .map(|&id| {
-                                                    view.named_holder_of_lineage(id).map(
-                                                        |(record, name)| Binding { record, name },
-                                                    )
-                                                })
-                                                .collect::<Option<_>>()?;
-                                            bindings.sort_unstable();
-                                            Some(bindings)
-                                        };
-                                        let (Some(parents), Some(successors)) =
-                                            (bind(event.sources()), bind(event.targets()))
-                                        else {
-                                            continue;
-                                        };
-                                        transitions.insert(Transition {
-                                            parents,
-                                            successors,
-                                        });
-                                    }
-                                },
-                            )
-                            .map_err(|_| Denial::NamingHistoryUnavailable)
-                    },
-                )
-                .map_err(|denial| match denial {
-                    RelationalPersistentNameReadDenial::Observation(
-                        RelationalObservationReadDenial::Execution(cause),
-                    ) => cause.into(),
-                    _ => Denial::NamingHistoryUnavailable,
-                })??;
+            for commit in commits {
+                self.record_delta(commit, &observed, &mut transitions, &mut groups)?;
+            }
         }
         Ok((transitions, groups))
+    }
+
+    fn record_delta(
+        self,
+        commit: worth_relational::facade::history::CommitId,
+        observation: &worth_relational::facade::mvcc::RelationalBranchObservation,
+        transitions: &mut BTreeSet<Transition>,
+        groups: &mut GroupTouches,
+    ) -> Result<(), Denial> {
+        self.runtime
+            .with_commit_naming(self.execution, commit, |events, transitions_at_commit| {
+                for group in transitions_at_commit {
+                    groups.note(group);
+                }
+                let mut events = events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            event.kind(),
+                            LineageEventKind::Split | LineageEventKind::Merge
+                        )
+                    })
+                    .peekable();
+                if events.peek().is_none() {
+                    return Ok(());
+                }
+                self.runtime
+                    .with_persistent_names_at_observation(self.execution, observation, |view| {
+                        let bind = |ids: &[_]| -> Result<Vec<_>, Denial> {
+                            let mut bindings = ids
+                                .iter()
+                                .map(|&id| {
+                                    view.named_holder_of_lineage(id)
+                                        .map(|(record, name)| Binding { record, name })
+                                        .ok_or(Denial::NamingHistoryUnavailable)
+                                })
+                                .collect::<Result<Vec<_>, _>>()?;
+                            bindings.sort_unstable();
+                            Ok(bindings)
+                        };
+                        for event in events {
+                            transitions.insert(Transition {
+                                parents: bind(event.sources())?,
+                                successors: bind(event.targets())?,
+                            });
+                        }
+                        Ok(())
+                    })
+                    .map_err(|_| Denial::NamingHistoryUnavailable)?
+            })
+            .map_err(|denial| match denial {
+                RelationalPersistentNameReadDenial::Observation(
+                    RelationalObservationReadDenial::Execution(cause),
+                ) => cause.into(),
+                _ => Denial::NamingHistoryUnavailable,
+            })?
     }
 }

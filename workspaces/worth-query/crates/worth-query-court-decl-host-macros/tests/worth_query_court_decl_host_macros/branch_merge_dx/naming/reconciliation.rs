@@ -12,7 +12,7 @@ use super::actions::{Change, EditPart};
 use super::*;
 
 type Home = WorthQueryApplicationHome<PartSchema, PartProgram>;
-type Session<'a> = WorthQueryHostSession<'a, PartSchema, PartProgram>;
+pub(super) type Session<'a> = WorthQueryHostSession<'a, PartSchema, PartProgram>;
 
 pub(super) fn at(agent: &Session<'_>, branch: Branch) -> ProductRevision {
     agent.branches().observe(branch).unwrap().revision()
@@ -75,7 +75,7 @@ pub(super) fn merge(agent: &Session<'_>, target: Branch, source: Branch) {
     ));
 }
 
-fn on_both(label: &str, court: impl Fn(&Home, &WorthQueryAdmissionClock)) {
+pub(super) fn on_both(label: &str, court: impl Fn(&Home, &WorthQueryAdmissionClock)) {
     let clock = WorthQueryAdmissionClock::system();
     court(&open(None, &clock), &clock);
     let path = super::super::home_path(label);
@@ -290,5 +290,40 @@ fn scoped_preview_and_diff_disclose_no_hidden_named_amendment() {
             assert!(diff.page(None, 1).next().is_none());
             assert_eq!(diff.commits_walked(), None);
         }
+    });
+}
+
+#[test]
+fn retirement_and_rebinding_of_the_same_name_conflict_in_both_directions() {
+    on_both("named-retire-rebind", |home, clock| {
+        let agent = home.session(authenticated(home, clock));
+        let main = agent.branch();
+        birth(&agent, main, "original", "occurrence");
+        let name = part(&agent, main, "original").unwrap()[0].name;
+        let side = cut(&agent, main, "rebinding");
+        for branch in [main, side] {
+            edit(&agent, branch, "original", Change::Delete);
+        }
+        birth(&agent, side, "replacement", "occurrence");
+        assert_eq!(part(&agent, side, "replacement").unwrap()[0].name, name);
+        for (target, source) in [(main, side), (side, main)] {
+            let PreviewOutcome::Preview(preview) =
+                agent.branches().preview_merge(target, source).unwrap()
+            else {
+                panic!("divergent branches require a preview");
+            };
+            let [conflict] = preview.conflicts() else {
+                panic!(
+                    "one conflict for the contested name: {:?}",
+                    preview.conflicts()
+                );
+            };
+            assert_eq!(conflict.kind(), ConflictKind::NamingConflict);
+            assert!(matches!(
+                conflict.subject(),
+                ConflictSubject::Naming { name: contested } if contested.digest() == name.as_bytes()
+            ));
+        }
+        assert!(part(&agent, main, "replacement").is_err());
     });
 }

@@ -13,7 +13,7 @@ use worth_runtime_world::facade::{
 
 #[derive(Debug)]
 pub enum WorthQueryBranchMergeDenial {
-    /// The schema declares persistent names, whose lineage does not merge yet.
+    /// The required canonical naming history could not be read.
     NamingHistoryUnavailable,
     /// A commit of either side derived records of the application. Derived output
     /// is recomputed, never merged.

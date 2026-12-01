@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::application_naming::ApplicationNameDiscriminator;
 use worth_query_decl::facade::{application_operation::*, WorthQueryAction};
-use worth_query_host::facade::application_naming::WorthQueryOutputBirth;
+use worth_query_host::facade::application_naming::{
+    WorthQueryGroupPartition, WorthQueryOutputBirth,
+};
 
 use super::*;
 
@@ -11,8 +13,11 @@ use super::*;
 pub enum Change {
     Birth { occurrence: String },
     Amend(u64),
+    Delete,
     Split(u64),
     Group,
+    GroupWith(String),
+    DissolveGroup,
     Link(String),
 }
 
@@ -49,6 +54,8 @@ pub type Decision = Option<ExistingPart>;
 pub struct ExistingPart {
     target: WorthQueryInvariantMutationTarget<PartSchema, Part>,
     name: Option<WorthQueryName<Part>>,
+    dissolved: Option<WorthQueryName<Assembly>>,
+    group_member: Option<WorthQueryName<Part>>,
     link_to: Option<WorthQueryInvariantMutationTarget<PartSchema, Part>>,
 }
 
@@ -66,7 +73,10 @@ impl OperationHandler<PartSchema, EditPartBinding> for PartEditor {
         let part = reader.resolve_entity(PartFacts::part_number(), input.number.clone())?;
         reader.entity(&part, Part::reference())?;
         reader.field(&part, PartFacts::value())?;
-        let name = if matches!(input.change, Change::Split(_) | Change::Group) {
+        let name = if matches!(
+            input.change,
+            Change::Split(_) | Change::Group | Change::GroupWith(_) | Change::DissolveGroup
+        ) {
             Some(
                 reader
                     .reader()
@@ -84,7 +94,29 @@ impl OperationHandler<PartSchema, EditPartBinding> for PartEditor {
             }
             _ => None,
         };
+        let group_member = match &input.change {
+            Change::GroupWith(number) => {
+                let other = reader.resolve_entity(PartFacts::part_number(), number.clone())?;
+                Some(
+                    reader
+                        .reader()
+                        .name_of(&other)
+                        .map_err(HandlerExecutionDenial::new)?,
+                )
+            }
+            _ => None,
+        };
+        let dissolved = if matches!(input.change, Change::DissolveGroup) {
+            reader
+                .reader()
+                .group_name_of::<Assembly, _>(name.as_ref().unwrap())
+                .map_err(HandlerExecutionDenial::new)?
+        } else {
+            None
+        };
         Ok(Some(ExistingPart {
+            dissolved,
+            group_member,
             target: reader.mutation_target(&part)?,
             name,
             link_to,
@@ -120,7 +152,24 @@ fn author(
             let part = writer.projected_entity(&decision.unwrap().target)?;
             writer.write_field(&part, PartFacts::value(), *value)?;
         }
-        Change::Group => groups::group(writer, decision.unwrap().name.unwrap())?,
+        Change::Delete => {
+            let part = writer.projected_entity(&decision.unwrap().target)?;
+            writer.delete_entity(Part::reference(), &part)?;
+        }
+        Change::Group | Change::GroupWith(_) => {
+            let decision = decision.unwrap();
+            groups::group(writer, decision.name.unwrap(), decision.group_member)?;
+        }
+
+        Change::DissolveGroup => {
+            let group = decision
+                .unwrap()
+                .dissolved
+                .expect("the part belongs to a group");
+            writer.declare_group_partition(
+                WorthQueryGroupPartition::<Assembly>::new().dissolve(&group),
+            )?;
+        }
         Change::Link(other) => {
             let decision = decision.unwrap();
             let from = writer.projected_entity(&decision.target)?;

@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_foundational::facade::AggregateIdentity as Group;
 use worth_merge_algebra::naming::{decide_naming, NamingVerdict};
 use worth_relational::facade::aggregate_identity::{
-    AggregateGroupScheme, AggregateMemberRole, CommittedGroupTransition,
+    AggregateGroupScheme, AggregateMemberRole, CanonicalGroupMemberIdentity,
+    CommittedGroupTransition,
 };
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::lineage::{
@@ -75,8 +76,8 @@ impl GroupTouches {
     ) -> Result<BTreeSet<Key>, Denial> {
         let mut changed = BTreeSet::new();
         for scope in self.0.into_values() {
-            let before = scope.read(history, from)?;
-            let after = scope.read(history, to)?;
+            let before = scope.read(history, from, &scope.groups, &BTreeSet::new())?;
+            let after = scope.read(history, to, &scope.groups, &BTreeSet::new())?;
             changed.extend(
                 scope
                     .groups
@@ -91,7 +92,7 @@ impl GroupTouches {
     pub(super) fn combine(
         self,
         basis: &DraftBasis<'_>,
-        (target, source, bases): (
+        (target, source_basis, bases): (
             &AdmittedRelationalBranchBasis,
             &AdmittedRelationalBranchBasis,
             &[&AdmittedRelationalBranchBasis],
@@ -105,14 +106,24 @@ impl GroupTouches {
         };
         let mut changed = BTreeSet::new();
         for scope in self.0.into_values() {
-            let read = |basis: &AdmittedRelationalBranchBasis| scope.read(history, basis);
-            let target = read(target)?;
-            let source = read(source)?;
+            let mut source = scope.read(history, source_basis, &scope.groups, &BTreeSet::new())?;
+            let incoming_members = source
+                .values()
+                .flatten()
+                .flatten()
+                .map(|&(name, _)| name)
+                .collect();
+            let target = scope.read(history, target, &scope.groups, &incoming_members)?;
+            let ids: BTreeSet<_> = scope.groups.iter().chain(target.keys()).copied().collect();
+            let added: BTreeSet<_> = ids.difference(&scope.groups).copied().collect();
+            if !added.is_empty() {
+                source.extend(scope.read(history, source_basis, &added, &BTreeSet::new())?);
+            }
             let bases = bases
                 .iter()
-                .map(|basis| read(basis))
+                .map(|basis| scope.read(history, basis, &ids, &BTreeSet::new()))
                 .collect::<Result<Vec<_>, _>>()?;
-            let scopes = components(&scope.groups, [&target, &source].into_iter().chain(&bases));
+            let scopes = components(&ids, [&target, &source].into_iter().chain(&bases));
             let mut dissolve = Vec::new();
             let mut groups = Vec::new();
             for component in scopes {
@@ -163,6 +174,8 @@ impl GroupScope {
         &self,
         history: NamingHistory<'_>,
         basis: &AdmittedRelationalBranchBasis,
+        groups: &BTreeSet<Group>,
+        incoming_members: &BTreeSet<Member>,
     ) -> Result<Partition, Denial> {
         use worth_relational::facade::lineage::RelationalPersistentNameReadDenial;
         let result = history.runtime.with_persistent_groups_at_observation(
@@ -173,8 +186,15 @@ impl GroupScope {
                     return Ok(Partition::new());
                 };
                 let mut partition = Partition::new();
-                for id in &self.groups {
-                    if let Some(group) = scheme.group(id) {
+                let ids: BTreeSet<_> = groups
+                    .iter()
+                    .copied()
+                    .chain(incoming_members.iter().filter_map(|&name| {
+                        scheme.owner_of(&CanonicalGroupMemberIdentity::Entity(name))
+                    }))
+                    .collect();
+                for id in ids {
+                    if let Some(group) = scheme.group(&id) {
                         let mut roster = group
                             .members
                             .iter()
@@ -186,9 +206,9 @@ impl GroupScope {
                             })
                             .collect::<Result<Roster, Denial>>()?;
                         roster.sort_unstable();
-                        partition.insert(*id, Some(roster));
-                    } else if scheme.is_retired(id) {
-                        partition.insert(*id, None);
+                        partition.insert(id, Some(roster));
+                    } else if scheme.is_retired(&id) {
+                        partition.insert(id, None);
                     }
                 }
                 Ok(partition)

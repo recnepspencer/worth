@@ -24,6 +24,7 @@ merge_fn! {
     ) -> (verdict: NamingVerdict);
     ensures {
         same_lineage ==> verdict == NamingVerdict::ReconcileFields,
+        !target_lineage && !source_lineage ==> verdict == NamingVerdict::ReconcileFields,
         !same_lineage && ((target_lineage && (source_lineage || source_amend))
             || (source_lineage && target_amend)) ==> verdict == NamingVerdict::Conflict,
         !same_lineage && source_lineage && !target_lineage && !target_amend

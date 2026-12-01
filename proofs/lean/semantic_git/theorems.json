@@ -561,6 +561,10 @@
       "type": "SemanticGit.NamingMerge.decideNaming false true false false false = SemanticGit.NamingMerge.Verdict.carry"
     },
     {
+      "name": "SemanticGit.NamingMerge.without_lineage_reconcile_fields",
+      "type": "∀ (same targetAmend sourceAmend : Bool), SemanticGit.NamingMerge.decideNaming false false same targetAmend sourceAmend = SemanticGit.NamingMerge.Verdict.reconcileFields"
+    },
+    {
       "name": "SemanticGit.NamingMerge.lineage_replay_exact",
       "type": "∀ (before tail : List SemanticGit.NamingMerge.Event) (name : Nat), SemanticGit.NamingMerge.fold (SemanticGit.NamingMerge.fold (fun _ => none) before) tail name = SemanticGit.NamingMerge.fold (fun _ => none) (before ++ tail) name"
     },

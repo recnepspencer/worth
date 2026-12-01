@@ -12,8 +12,17 @@ use super::*;
 
 #[test]
 fn a_reviewed_split_supersedes_the_other_split_and_replays_its_exact_successors() {
+    competing_splits("named-competing-splits", 2);
+}
+
+#[test]
+fn a_reviewed_split_with_identical_discriminators_replays_the_chosen_carriers() {
+    competing_splits("named-regenerated-split", 0);
+}
+
+fn competing_splits(label: &str, incoming: u64) {
     let clock = WorthQueryAdmissionClock::system();
-    let path = super::super::home_path("named-competing-splits");
+    let path = super::super::home_path(label);
     for directory in [None, Some(path.as_path())] {
         let home = open(directory, &clock);
         let agent = home.session(authenticated(&home, &clock));
@@ -23,9 +32,12 @@ fn a_reviewed_split_supersedes_the_other_split_and_replays_its_exact_successors(
         cut(&agent, main, "original");
         let source = cut(&agent, main, "incoming");
         edit(&agent, main, "parent", Change::Split(0));
-        edit(&agent, source, "parent", Change::Split(2));
+        edit(&agent, source, "parent", Change::Split(incoming));
+        let children = [incoming, incoming + 1].map(|side| format!("parent-{side}"));
+        edit(&agent, source, &children[0], Change::Amend(42));
 
-        let mut expected = ["parent-2", "parent-3"]
+        let mut expected = children
+            .each_ref()
             .map(|child| *part(&agent, source, child).unwrap()[0].name.as_bytes());
         expected.sort_unstable();
 
@@ -84,8 +96,14 @@ fn a_reviewed_split_supersedes_the_other_split_and_replays_its_exact_successors(
                 .collect();
             assert_eq!(observed.pop().as_deref(), Some(expected.as_slice()));
             assert!(observed.is_empty(), "one split is selected");
-            for child in ["parent-0", "parent-1"] {
-                assert!(part(&agent, agent.branch(), child).is_err());
+            assert_eq!(
+                part(&agent, agent.branch(), &children[0]).unwrap()[0].value,
+                42
+            );
+            if incoming != 0 {
+                for child in ["parent-0", "parent-1"] {
+                    assert!(part(&agent, agent.branch(), child).is_err());
+                }
             }
         };
         check(&home);

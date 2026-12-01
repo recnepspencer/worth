@@ -353,7 +353,7 @@ impl DraftBasis<'_> {
     fn decide(&self) -> Result<Decided, Denial> {
         let draft = self.draft()?;
         let unchanged = match self.patch {
-            Some(_) => draft.touched == 0,
+            Some(_) => draft.touched == 0 && draft.conflicts.is_empty(),
             None => draft.source_unchanged,
         };
         let reported = draft.changes.len() + draft.conflicts.len();

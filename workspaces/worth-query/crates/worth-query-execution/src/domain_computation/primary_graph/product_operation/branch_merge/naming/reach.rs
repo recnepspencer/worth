@@ -9,7 +9,8 @@ use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::super::regions::{MergeRegions, TouchedRecords};
 use super::super::WorthQueryBranchMergeDenial as Denial;
-use super::history::{records, NamingHistory, Transition};
+use super::components::RecordLinks;
+use super::history::{records, NamingHistory};
 
 /// Returns whether the source also changed a group partition. A record reach
 /// cannot authorize group-only membership changes by itself.
@@ -31,22 +32,24 @@ pub(in super::super) fn expand_source_reach(
     let target_names = history.names(target.basis().relational_basis(), &candidates, &keys)?;
     let (source_transitions, groups) = history.deltas(regions.source_ranges())?;
     let (target_transitions, _) = history.deltas(regions.target_ranges())?;
-    let named: BTreeSet<_> = source_transitions
-        .iter()
-        .flat_map(|transition| &transition.parents)
-        .map(|binding| binding.name)
-        .chain(keys)
-        .collect();
-    let displaced = target_transitions
-        .iter()
-        .filter(|transition| {
+    let mut seeds = candidates;
+    seeds.extend(target_names.live.into_values());
+    let mut named = keys;
+    for transition in &source_transitions {
+        seeds.extend(transition.records());
+        named.extend(transition.bindings().map(|binding| binding.name));
+    }
+    let mut links = RecordLinks::default();
+    for transition in &target_transitions {
+        seeds.extend(
             transition
-                .parents
-                .iter()
-                .any(|parent| candidates.contains(&parent.record) || named.contains(&parent.name))
-        })
-        .flat_map(Transition::records);
-    for record in target_names.live.into_values().chain(displaced) {
+                .bindings()
+                .filter(|binding| named.contains(&binding.name))
+                .map(|binding| binding.record),
+        );
+        links.link(transition.records().collect());
+    }
+    for record in links.take_connected(seeds) {
         match record {
             LineageRecordTarget::Entity(id) => {
                 touched.entities.insert(id);

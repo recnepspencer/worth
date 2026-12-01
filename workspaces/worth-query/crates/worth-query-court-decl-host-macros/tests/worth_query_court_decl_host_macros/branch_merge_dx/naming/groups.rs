@@ -19,6 +19,8 @@ impl ApplicationGroupKind for Assembly {
 enum Role {
     #[worth_query(name = "anchor")]
     Anchor,
+    #[worth_query(name = "member")]
+    Member,
 }
 
 pub(super) fn scheme() -> ApplicationGroupNameScheme<PartSchema, Assembly> {
@@ -33,10 +35,13 @@ pub(super) fn scheme() -> ApplicationGroupNameScheme<PartSchema, Assembly> {
 
 pub(super) fn group(
     writer: &mut CandidateWriter<'_, PartSchema, EditPartBinding>,
-    member: WorthQueryName<Part>,
+    anchor: WorthQueryName<Part>,
+    member: Option<WorthQueryName<Part>>,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    let declared = WorthQueryGroupPartition::<Assembly>::new()
-        .group([(Role::Anchor, GroupMemberName::from(member))]);
+    let roster = [(Role::Anchor, GroupMemberName::from(anchor))]
+        .into_iter()
+        .chain(member.map(|name| (Role::Member, GroupMemberName::from(name))));
+    let declared = WorthQueryGroupPartition::<Assembly>::new().group(roster);
     writer.declare_group_partition(declared)
 }
 

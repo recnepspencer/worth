@@ -1,7 +1,9 @@
 //! A Home whose parts carry stable names and whose owner governs its branches.
 mod actions;
 mod groups;
+mod patch_lineage;
 mod promotion;
+mod reach;
 mod reconciliation;
 mod relations;
 mod replay;
@@ -65,8 +67,22 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OwnerFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(OwnerFacts),
+    relations(BranchReader),
+    reference(PartSchema, Records)
+)]
 pub struct Owner;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Owner,
+    from = Owner,
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+    reference(PartSchema, Records)
+)]
+pub struct BranchReader;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
@@ -165,6 +181,8 @@ pub struct ReadPart {
 
 worth_query_ability!(pub GovernBranches scoped_to Owner, in PartSchema);
 worth_query_policy!(pub GovernancePolicy in PartSchema);
+worth_query_ability!(pub ReadBranches scoped_to Owner, in PartSchema);
+worth_query_policy!(pub ReaderPolicy in PartSchema);
 
 /// The owner governs the branches, and every part has a persistent name.
 pub struct NamedParts;
@@ -183,6 +201,19 @@ impl Registration<PartSchema> for NamedParts {
         builder
             .policy(GovernancePolicy::reference())
             .ability(GovernBranches::reference())
+            .policy(ReaderPolicy::reference())
+            .ability(ReadBranches::reference())
+            .ability_policy(
+                ReadBranches::reference(),
+                ReaderPolicy::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .allow(Owner::reference()),
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .forward(BranchReader::reference())
+                        .allow(Owner::reference()),
+                ],
+            )
             .ability_policy(
                 GovernBranches::reference(),
                 GovernancePolicy::reference(),
@@ -243,10 +274,28 @@ impl worth_query_host::InstallableProgram for PartProgram {
             )
         };
         Some(
-            BranchAuthorization::reading(governs())
-                .creating(governs())
-                .merging(governs())
-                .disclosing(numbered(), governs()),
+            BranchAuthorization::reading(WorthQueryEligibilityQuestion::new(
+                Desktop,
+                ReadBranches::reference(),
+                OwnerFacts::owner_id(),
+                1,
+            ))
+            .creating(governs())
+            .merging(governs())
+            .disclosing(numbered(), governs())
+            .reaching(PartFacts::part_number(), |number: String| {
+                let owner = if matches!(number.as_str(), "parent-1" | "chain-0-3") {
+                    1
+                } else {
+                    2
+                };
+                WorthQueryEligibilityQuestion::new(
+                    Desktop,
+                    GovernBranches::reference(),
+                    OwnerFacts::owner_id(),
+                    owner,
+                )
+            }),
         )
     }
 }
@@ -258,8 +307,8 @@ fn numbered() -> DisclosureScope<PartSchema> {
         .column(PartFacts::part_number())
 }
 
-fn identity() -> WorthQueryExternalPrincipalIdentity {
-    WorthQueryExternalPrincipalIdentity::new(PartIssuer, "owner").unwrap()
+fn identity(name: &str) -> WorthQueryExternalPrincipalIdentity {
+    WorthQueryExternalPrincipalIdentity::new(PartIssuer, name).unwrap()
 }
 
 fn open(
@@ -273,15 +322,22 @@ fn open(
             let binding = installed
                 .principal_binding(OwnerBinding::reference())
                 .unwrap();
-            graph
-                .bind_principal(
+            for (name, id) in [("owner", 1), ("reviewer", 2)] {
+                graph.bind_principal(
                     &binding,
-                    WorthQueryApplicationPrincipalKey::new("owner").unwrap(),
-                    1,
-                    identity(),
+                    WorthQueryApplicationPrincipalKey::new(name).unwrap(),
+                    id,
+                    identity(name),
                     WorthQueryPrincipalMappingStatus::Enabled,
-                )
-                .map(drop)
+                )?;
+            }
+            let key = |name| WorthQueryApplicationEntityKey::new(name).unwrap();
+            graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                BranchReader::reference(),
+                "reviewer-reads",
+                key("reviewer"),
+                key("owner"),
+            ))
         });
     match path {
         None => WorthQueryApplicationHome::open_memory(config),
@@ -294,13 +350,21 @@ fn authenticated(
     home: &WorthQueryApplicationHome<PartSchema, PartProgram>,
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryAuthenticatedExternalPrincipal<PartSchema> {
+    authenticated_as(home, clock, "owner")
+}
+
+fn authenticated_as(
+    home: &WorthQueryApplicationHome<PartSchema, PartProgram>,
+    clock: &WorthQueryAdmissionClock,
+    name: &str,
+) -> WorthQueryAuthenticatedExternalPrincipal<PartSchema> {
     let scope = WorthQueryRequestScope::new(
         None,
         WorthQueryCancellationSource::new().token(),
         clock.clone(),
     );
     WorthQueryLocalProcessPrincipal::new(
-        identity(),
+        identity(name),
         PartAudience,
         PartMethod,
         Duration::from_secs(600),

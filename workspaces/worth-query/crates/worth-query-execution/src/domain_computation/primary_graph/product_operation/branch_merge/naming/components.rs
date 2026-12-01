@@ -12,40 +12,57 @@ pub(super) fn connected_conflicts<'a>(
     competing: BTreeMap<Key, BTreeSet<Record>>,
     transitions: impl Iterator<Item = &'a Transition>,
 ) -> Vec<(Key, BTreeSet<Record>)> {
-    let mut links = BTreeMap::<Record, Vec<usize>>::new();
-    let mut edges = Vec::<Vec<Record>>::new();
+    let mut links = RecordLinks::default();
     let mut parents = BTreeSet::new();
-    let mut link = |records: Vec<Record>| {
-        for record in &records {
-            links.entry(*record).or_default().push(edges.len());
-        }
-        edges.push(records);
-    };
     for transition in transitions {
         parents.extend(transition.parents.iter().map(|binding| binding.name));
-        link(transition.records().collect());
+        links.link(transition.records().collect());
     }
     for records in competing.values() {
-        link(records.iter().copied().collect());
+        links.link(records.iter().copied().collect());
     }
-    let mut visited = BTreeSet::new();
     let mut components = Vec::new();
     let mut roots: Vec<_> = competing.into_iter().collect();
     roots.sort_by_key(|(key, _)| (!parents.contains(key), *key));
     for (key, records) in roots {
-        let mut remaining: Vec<_> = records.into_iter().collect();
-        let mut component = BTreeSet::new();
-        while let Some(record) = remaining.pop() {
-            if visited.insert(record) {
-                component.insert(record);
-                for edge in links.remove(&record).into_iter().flatten() {
-                    remaining.extend(std::mem::take(&mut edges[edge]));
-                }
-            }
-        }
+        let component = links.take_connected(records);
         if !component.is_empty() {
             components.push((key, component));
         }
     }
     components
+}
+
+/// Walk each retained transition at most once, even when it has many carriers.
+#[derive(Default)]
+pub(super) struct RecordLinks {
+    links: BTreeMap<Record, Vec<usize>>,
+    edges: Vec<Vec<Record>>,
+    visited: BTreeSet<Record>,
+}
+
+impl RecordLinks {
+    pub(super) fn link(&mut self, records: Vec<Record>) {
+        for record in &records {
+            self.links
+                .entry(*record)
+                .or_default()
+                .push(self.edges.len());
+        }
+        self.edges.push(records);
+    }
+
+    pub(super) fn take_connected(&mut self, records: BTreeSet<Record>) -> BTreeSet<Record> {
+        let mut remaining: Vec<_> = records.into_iter().collect();
+        let mut component = BTreeSet::new();
+        while let Some(record) = remaining.pop() {
+            if self.visited.insert(record) {
+                component.insert(record);
+                for edge in self.links.remove(&record).into_iter().flatten() {
+                    remaining.extend(std::mem::take(&mut self.edges[edge]));
+                }
+            }
+        }
+        component
+    }
 }
