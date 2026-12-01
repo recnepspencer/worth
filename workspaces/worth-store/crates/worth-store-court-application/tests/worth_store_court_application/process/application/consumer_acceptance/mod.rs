@@ -76,7 +76,17 @@ pub(super) fn create_record(
     };
     spec.partition_id = PartitionId(partition);
     if payload_bytes > 0 {
-        let value = format!("rec-p{partition}-{step}-{}", "x".repeat(payload_bytes));
+        let mut state = ((u64::from(partition) << 32) ^ (step as u64 + 1))
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            | 1;
+        let mut value = format!("rec-p{partition}-{step}-");
+        let target = value.len() + payload_bytes;
+        while value.len() < target {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            value.push(char::from(b'a' + (state % 26) as u8));
+        }
         spec.fields = crate::batches::field_patch("name", &value);
     }
     batch

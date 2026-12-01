@@ -92,13 +92,14 @@ impl ServingPhysicalRuntime {
     ) -> Result<(), Stop> {
         let director = &self.parts.publication;
         let submission = self.record_submission();
+        let ceiling = director.current_tail_generation();
         loop {
             if pass.repacked_generations >= max_generations {
                 pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
                 return Ok(());
             }
             admit()?;
-            let target = match director.next_sealed_page_repack() {
+            let target = match director.next_sealed_page_repack(ceiling) {
                 Ok(Some(target)) => target,
                 Ok(None) => {
                     pass.end = PhysicalSealedPageRepackPassEnd::Idle;

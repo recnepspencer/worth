@@ -167,15 +167,28 @@ impl RecordPublicationDirector {
         Ok(Some(scan))
     }
 
+    /// The current root's inline tail generation, used as a pass ceiling so a
+    /// repack pass never chases fresh generations it created itself.
+    pub(in crate::physical_runtime) fn current_tail_generation(&self) -> Option<SealedGeneration> {
+        let (root, _) = self.root_owner.snapshot();
+        root.last_inline_segment().map(|tail| SealedGeneration {
+            segment: tail.segment_id().get(),
+            generation: tail.generation().get(),
+        })
+    }
+
     /// The next sealed generation worth repacking under the current root,
     /// resuming after the last one considered and wrapping around once. At
     /// most `SCAN_LIMIT` generations are examined, each segment found by one
-    /// membership path from the cursor. A generation a durable pin has held
-    /// since its birth is skipped (repacking it would only duplicate it while
-    /// the pin keeps the original), as is one with nothing live when the root
-    /// has no inline tail to carry its repack.
+    /// membership path from the cursor. Any generation newer than `ceiling`
+    /// (created by this repack pass itself) is skipped so the cursor wraps
+    /// around to older generations instead of chasing its own output. A
+    /// generation a durable pin has held since its birth is skipped (repacking
+    /// it would only duplicate it while the pin keeps the original), as is one
+    /// with nothing live when the root has no inline tail to carry its repack.
     pub(in crate::physical_runtime) fn next_sealed_page_repack(
         &self,
+        ceiling: Option<SealedGeneration>,
     ) -> Result<Option<SealedGeneration>, RecordAppendError> {
         let (root, _) = self.root_owner.snapshot();
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
@@ -224,6 +237,9 @@ impl RecordPublicationDirector {
                     segment: segment.get(),
                     generation,
                 };
+                if ceiling.is_some_and(|limit| candidate > limit) {
+                    continue;
+                }
                 match order.admit(candidate) {
                     Admission::Skip => continue,
                     Admission::Done => return Ok(None),
@@ -308,7 +324,10 @@ mod resume_order_tests {
 
     /// Replays one pass over `candidates` (ascending, as membership yields
     /// them), wrapping at the end once.
-    fn pass(after: Option<SealedGeneration>, candidates: &[SealedGeneration]) -> Vec<SealedGeneration> {
+    fn pass(
+        after: Option<SealedGeneration>,
+        candidates: &[SealedGeneration],
+    ) -> Vec<SealedGeneration> {
         let mut order = ResumeOrder::after(after);
         let mut visited = Vec::new();
         loop {

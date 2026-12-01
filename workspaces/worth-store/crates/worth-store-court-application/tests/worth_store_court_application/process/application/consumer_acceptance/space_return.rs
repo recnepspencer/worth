@@ -158,9 +158,9 @@ fn retired_branch_space_returns_while_siblings_pins_leases_and_audit_basis_survi
         );
         let scratch = BranchId("scratch".into());
         fork(runtime, &execution, &main, &scratch);
-        // Scratch rows fill segment pages of their own, so their retirement
-        // has whole pages to return.
-        for step in 0..8 {
+        // Scratch rows fill multiple inline segment pages of their own, so
+        // their retirement has whole pages to return after collapse and dedup.
+        for step in 0..16 {
             commit(
                 runtime,
                 &execution,
