@@ -127,11 +127,9 @@ impl PhysicalRecoveryConstructionPort {
                 pause_before_final_reread,
             ) {
                 Ok(media) => media,
-                Err(_) => {
+                Err(denial) => {
                     let _ = coordination.shutdown_is_quiescent();
-                    return Err(
-                        RecoveredPhysicalRuntimeConstructionDenial::SelectedCustodyMismatch,
-                    );
+                    return Err(rejoin_denial::construction_denial(denial));
                 }
             };
         Self::finish_selected_no_release(

@@ -42,6 +42,7 @@ pub(in crate::physical_runtime) struct PendingPhysicalMutationBindingCompaction 
     authority: PhysicalMutationBindingCompaction,
     prior_generation: PhysicalNamespaceDurableCheckpointGeneration,
     captured_admissions: usize,
+    retired_wal_frontier_lsn_exclusive: u64,
     retained_drop_materials: Vec<[u8; 32]>,
     _selected_pin_custody: SelectedBlobManifestPins,
 }
@@ -74,10 +75,17 @@ impl PhysicalMutationIdempotencyRegistry {
         let mut binding_bytes = 0_u64;
         let mut digest = Sha256::new();
         let retained_drop_materials = manifest_pin::drop_materials(&pins)?;
+        let retired_wal_frontier = self
+            .recovered_wal_frontier_lsn_exclusive
+            .min(wal_cutoff_lsn_exclusive);
 
         for state in self.bindings.values() {
-            let Some(encoded) = encode_retained_record(state, generation, &retained_drop_materials)
-            else {
+            let Some(encoded) = encode_retained_record(
+                state,
+                generation,
+                retired_wal_frontier,
+                &retained_drop_materials,
+            ) else {
                 continue;
             };
             match state {
@@ -124,6 +132,7 @@ impl PhysicalMutationIdempotencyRegistry {
             },
             prior_generation: self.generation,
             captured_admissions: self.admitted_since_checkpoint,
+            retired_wal_frontier_lsn_exclusive: retired_wal_frontier,
             retained_drop_materials,
             _selected_pin_custody: pins,
         })
@@ -156,6 +165,7 @@ impl PendingPhysicalMutationBindingCompaction {
             if let Some(encoded) = encode_retained_record(
                 state,
                 self.authority.generation,
+                self.retired_wal_frontier_lsn_exclusive,
                 &self.retained_drop_materials,
             ) {
                 consume(&encoded)?;
@@ -186,7 +196,12 @@ impl PendingPhysicalMutationBindingCompaction {
         if registry.generation != self.prior_generation {
             return Err(PhysicalMutationBindingCompactionDenial::RegistryChanged);
         }
+        let generation = self.authority.generation;
+        let frontier = self.retired_wal_frontier_lsn_exclusive;
         registry.bindings.retain(|_, state| {
+            if retires_recovered_wal_binding(state, generation, frontier) {
+                return false;
+            }
             let PhysicalMutationIdempotencyBindingState::Terminal {
                 basis,
                 fate,
@@ -215,11 +230,49 @@ impl PendingPhysicalMutationBindingCompaction {
     }
 }
 
+impl PhysicalMutationIdempotencyRegistry {
+    pub(super) fn mark_recovered_wal_frontier(&mut self) {
+        self.recovered_wal_frontier_lsn_exclusive = self
+            .bindings
+            .values()
+            .filter_map(|state| match state {
+                PhysicalMutationIdempotencyBindingState::WalBound { persisted, .. } => {
+                    Some(persisted.member().lsn_range().end_exclusive().get())
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or(0);
+    }
+}
+
+/// A WAL-bound binding rebuilt at reopen has no live owner to terminalize it.
+/// Once the checkpoint covers its member and its lease has expired, a retry
+/// is refused as expired with or without it, so it retires exactly like an
+/// expired terminal binding instead of riding every later compaction.
+fn retires_recovered_wal_binding(
+    state: &PhysicalMutationIdempotencyBindingState,
+    generation: PhysicalNamespaceDurableCheckpointGeneration,
+    retired_wal_frontier_lsn_exclusive: u64,
+) -> bool {
+    matches!(
+        state,
+        PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted }
+            if persisted.member().lsn_range().end_exclusive().get()
+                <= retired_wal_frontier_lsn_exclusive
+                && basis.key().lease().is_expired_at(generation)
+    )
+}
+
 fn encode_retained_record(
     state: &PhysicalMutationIdempotencyBindingState,
     generation: PhysicalNamespaceDurableCheckpointGeneration,
+    retired_wal_frontier_lsn_exclusive: u64,
     retained_drop_materials: &[[u8; 32]],
 ) -> Option<Vec<u8>> {
+    if retires_recovered_wal_binding(state, generation, retired_wal_frontier_lsn_exclusive) {
+        return None;
+    }
     match state {
         PhysicalMutationIdempotencyBindingState::Unsealed(basis) => Some(encode_unsealed(basis)),
         PhysicalMutationIdempotencyBindingState::GroupSealed { basis, group } => {

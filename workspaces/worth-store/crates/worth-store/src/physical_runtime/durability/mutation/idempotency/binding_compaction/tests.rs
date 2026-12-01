@@ -56,6 +56,7 @@ fn compaction_record_decoder_rejects_unknown_state_trailing_bytes_and_foreign_po
     let encoded = encode_retained_record(
         fixture.registry.bindings.values().next().unwrap(),
         PhysicalNamespaceDurableCheckpointGeneration::from_namespace_durable_checkpoint(1),
+        0,
         &[],
     )
     .unwrap();
@@ -120,6 +121,7 @@ fn persisted_terminal_fate_round_trips_through_its_closed_decoder_seam() {
     let encoded = encode_retained_record(
         fixture.registry.bindings.values().next().unwrap(),
         PhysicalNamespaceDurableCheckpointGeneration::from_namespace_durable_checkpoint(1),
+        0,
         &[],
     )
     .unwrap();
@@ -214,6 +216,7 @@ fn live_pre_seal_detail_survives_diagnostic_projection_but_not_persisted_fate() 
     let encoded = encode_retained_record(
         fixture.registry.bindings.values().next().unwrap(),
         PhysicalNamespaceDurableCheckpointGeneration::from_namespace_durable_checkpoint(1),
+        0,
         &[],
     )
     .unwrap();

@@ -39,6 +39,9 @@ pub(in crate::physical_runtime::durability) struct PhysicalMutationIdempotencyRe
     pub(super) generation: PhysicalNamespaceDurableCheckpointGeneration,
     pub(super) admitted_since_checkpoint: usize,
     pub(super) recovered_complete: bool,
+    /// End of the newest WAL member a binding rebuilt at reopen names. Live
+    /// attempts append past it, so no live owner terminalizes a binding below.
+    pub(super) recovered_wal_frontier_lsn_exclusive: u64,
     pub(super) bindings:
         BTreeMap<PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdempotencyBindingState>,
 }
@@ -147,6 +150,7 @@ impl PhysicalMutationIdempotencyRegistry {
             generation: PhysicalNamespaceDurableCheckpointGeneration::INITIAL,
             admitted_since_checkpoint: 0,
             recovered_complete: false,
+            recovered_wal_frontier_lsn_exclusive: 0,
             bindings: BTreeMap::new(),
         }
     }

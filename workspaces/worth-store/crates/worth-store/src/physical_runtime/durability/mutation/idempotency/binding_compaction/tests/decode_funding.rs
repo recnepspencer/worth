@@ -56,6 +56,7 @@ fn native_checkpoint_binding_decode_denies_pressure_and_releases_successful_work
     let no_effect_payload = encode_retained_record(
         fixture.registry.bindings.values().next().unwrap(),
         PhysicalNamespaceDurableCheckpointGeneration::from_namespace_durable_checkpoint(1),
+        0,
         &[],
     )
     .unwrap();

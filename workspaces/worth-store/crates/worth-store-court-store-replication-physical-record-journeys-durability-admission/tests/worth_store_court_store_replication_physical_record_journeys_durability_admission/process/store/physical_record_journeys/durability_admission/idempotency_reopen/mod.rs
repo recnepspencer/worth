@@ -366,3 +366,5 @@ pub(crate) mod selective_integrity;
 
 #[path = "live_binding_limit.rs"]
 mod live_binding_limit;
+#[path = "recovered_wal_binding_retirement.rs"]
+mod recovered_wal_binding_retirement;

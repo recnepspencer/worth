@@ -315,6 +315,7 @@ impl PhysicalIdempotencyRegistryRebuilder {
         _checkpoint_admission: checkpoint_compaction::CheckpointAggregateAdmission,
     ) -> PhysicalMutationIdempotencyRegistry {
         self.registry.recovered_complete = true;
+        self.registry.mark_recovered_wal_frontier();
         self.registry
     }
 }
