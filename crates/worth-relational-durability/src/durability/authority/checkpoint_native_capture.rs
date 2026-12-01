@@ -57,7 +57,8 @@ impl CapturedCheckpointBasis {
         let _lineage_event_leases = std::mem::take(&mut self.lineage_event_leases);
         let lineage_naming = self.lineage_naming.take();
         let carried_record_identity = self.carried_record_identity.take();
-        let carried_index_image = self.carried_index_image;
+        let carried_index_image =
+            super::checkpoint_member_carry::resolve_carried_index_image(&mut self, execution)?;
         let roots = std::mem::take(&mut self.branch_roots);
         let recorded_components = self.recorded_components.clone();
         let empty_component_schemas = self.empty_component_schemas.clone();

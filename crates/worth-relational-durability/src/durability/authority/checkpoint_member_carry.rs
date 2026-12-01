@@ -92,3 +92,49 @@ pub(super) fn unavailable(
     }
     .into()
 }
+
+/// A cold prior `derived_indexes` member may only be carried verbatim when
+/// every branch issued by its original checkpoint is still issued at the same
+/// target. Otherwise readmit the cold image and filter it through
+/// `issued_index_checkpoint` so deleted or retargeted branches cannot leave
+/// unissued scoped generations or orphaned bases in the new checkpoint.
+pub(super) fn resolve_carried_index_image(
+    basis: &mut CapturedCheckpointBasis,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<Option<RelationalDurableMemberLocator>, RelationalNativeCheckpointCaptureDenial> {
+    let Some(locator) = basis.carried_index_image.take() else {
+        return Ok(None);
+    };
+    let Some(original) = basis.index_original.take() else {
+        return Ok(Some(locator));
+    };
+    let all_prior_branches_preserved = original
+        .directory()
+        .manifest
+        .branch_data
+        .branch_cells
+        .iter()
+        .all(|prior| {
+            basis.branch_cells.iter().any(|current| {
+                current.branch_id == prior.branch_id
+                    && current.observation.target() == prior.observation.target()
+            })
+        });
+    if all_prior_branches_preserved {
+        return Ok(Some(locator));
+    }
+    original
+        .readmit_into_snapshot(execution, &mut basis.index_state)
+        .map_err(|failure| {
+            contracts::durability::data::native_checkpoint_capture_denial::capture_stop(
+                failure.into(),
+            )
+        })?;
+    basis.index_definitions = basis.index_state.definition_snapshot();
+    basis.derived_index_checkpoint = super::checkpoint_capture::capture_index_checkpoint(
+        &basis.index_state,
+        &basis.retained_indexes,
+        &basis.branch_cells,
+    )?;
+    Ok(None)
+}
