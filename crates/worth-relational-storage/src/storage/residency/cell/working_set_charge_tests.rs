@@ -34,6 +34,10 @@ static DUMMY_READMISSION: ColdRegionReadmission = ColdRegionReadmission::new(
     |_, _, _, _, _, _| unreachable!(),
     |_, _, _, _, _, _| unreachable!(),
     |_, _, _| unreachable!(),
+    crate::storage::residency::cold_readmission::SparseRegionCodec {
+        read: |_, _, _, _, _, _| unreachable!(),
+        publish: |_, _, _, _, _| unreachable!(),
+    },
 );
 
 fn dummy_region(partition_id: PartitionId) -> Arc<ResidentRegion> {
@@ -112,6 +116,7 @@ fn bound_cold_cell(
         damage: OnceLock::new(),
         symbol_inheritance: OnceLock::new(),
         symbol_aliases: OnceLock::new(),
+        layered_symbols: OnceLock::new(),
         leases: std::sync::atomic::AtomicUsize::new(0),
         working_set: OnceLock::new(),
         _control_memory: None,

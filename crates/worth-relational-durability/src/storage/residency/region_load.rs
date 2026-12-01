@@ -1,4 +1,5 @@
 pub mod head_validation;
+pub mod layered;
 pub mod owned_partition;
 mod paged_head;
 mod slot_read;
@@ -31,6 +32,7 @@ pub static CHECKPOINT_REGION_READMISSION: worth_relational_storage::internal_por
         slot_read::load_slot,
         super::region_capture::capture_region_members,
         owned_partition::with_codec,
+        layered::SPARSE_REGION_CODEC,
     );
 
 fn load_head(

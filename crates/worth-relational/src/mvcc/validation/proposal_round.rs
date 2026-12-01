@@ -152,7 +152,10 @@ impl RelationalPreparationRuntime {
                                 .structural_summary
                                 .touched_partitions()
                                 .iter()
-                                .copied(),
+                                .copied()
+                                // A sparse-prepared region publishes layered;
+                                // its mirror entry is replaced, never warmed.
+                                .filter(|id| !selected.holds_sparse_custody(*id)),
                         )
                         .map_err(|failure| {
                             crate::authority::commit::preparation::storage_denial::storage_read_denial(

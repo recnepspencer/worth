@@ -103,10 +103,9 @@ impl super::BranchBoundRelationalTransaction {
                         )
                     ) =>
                 {
-                    if let Some(lease) = root.demand_region_head(execution, id.partition_id)? {
-                        relations.extend(lease.head_view().outgoing(id).iter().copied());
-                        relations.extend(lease.head_view().incoming(id).iter().copied());
-                    }
+                    let (outgoing, incoming) = root.demand_entity_adjacency(execution, id)?;
+                    relations.extend(outgoing);
+                    relations.extend(incoming);
                 }
                 _ => {}
             }
@@ -132,13 +131,23 @@ impl super::BranchBoundRelationalTransaction {
             )?;
             root.demand_regions_full(execution, symbols, partitions)
         } else {
+            // A cold region too large for its Head pool is prepared under
+            // sparse custody and publishes layered: its mirror entry is
+            // replaced, never warmed.
+            self.basis
+                .demand_input_regions(execution, symbols, partitions.iter().copied())?;
+            let selected =
+                crate::branch::root_selection::SelectedRelationalBranchState::from_admitted_basis(
+                    &self.basis,
+                );
             mirror.demand_head(
                 execution,
                 symbols,
                 self.basis.identity().branch_id(),
-                partitions.iter().copied(),
-            )?;
-            root.demand_regions_head(execution, symbols, partitions)
+                partitions
+                    .into_iter()
+                    .filter(|id| !selected.holds_sparse_custody(*id)),
+            )
         }
     }
 }

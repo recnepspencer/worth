@@ -15,6 +15,11 @@ pub(super) enum PlannedPartitionPublication {
         entity_slots: usize,
     },
     Existing(PlannedExistingPartitionPublication),
+    /// The root's layered region replaces the entry: nothing is merged.
+    Layered(
+        crate::identity::data::PartitionId,
+        crate::storage::residency::RelationalRegionRetention,
+    ),
 }
 
 pub(super) struct PlannedExistingPartitionPublication {
@@ -51,6 +56,16 @@ impl PreparedMirrorPublication {
             entity_layout: entity_only.then(|| select_entity_layout(journal.entity_slots.len())),
             entity_slots: journal.entity_slots.len(),
         });
+    }
+
+    /// The mirror serves the prepared root's layered region itself.
+    pub fn prepare_layered(
+        &mut self,
+        id: crate::identity::data::PartitionId,
+        region: crate::storage::residency::RelationalRegionRetention,
+    ) {
+        self.partitions
+            .push(PlannedPartitionPublication::Layered(id, region));
     }
 
     pub fn prepare_existing(

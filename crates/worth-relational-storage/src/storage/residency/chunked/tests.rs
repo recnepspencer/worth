@@ -7,4 +7,3 @@ mod member_store;
 mod consolidation_invariance;
 mod lean_conformance_trace;
 mod placement_hardening;
-mod region_placement;

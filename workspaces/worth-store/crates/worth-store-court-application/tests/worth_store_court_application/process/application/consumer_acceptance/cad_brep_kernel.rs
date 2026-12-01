@@ -12,6 +12,8 @@ use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId, RelationId};
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
+mod local_edit_commitment_parity;
+mod local_edit_lifecycle;
 mod single_group_point_reads;
 
 const VERTEX_PARTITION: u32 = 3;
@@ -30,13 +32,13 @@ fn import_budget() -> ResidencyBudget {
     }
 }
 
-/// A local edit still makes its whole placement group resident (Store M4.8b
-/// slice 2 remains), so the editing kernel keeps an import-sized allowance.
+/// The editing kernel runs under a tight head working set: a local edit
+/// reads and reseals only the head pages it touches (Store M4.8b).
 fn kernel_budget() -> ResidencyBudget {
     ResidencyBudget {
-        head_working_set_bytes: 32 * 1024 * 1024,
-        historical_working_set_bytes: 32 * 1024 * 1024,
-        max_in_flight_fill_bytes: 32 * 1024 * 1024,
+        head_working_set_bytes: 128 * 1024,
+        historical_working_set_bytes: 128 * 1024,
+        max_in_flight_fill_bytes: 128 * 1024,
         streaming_window_bytes: 32 * 1024,
     }
 }

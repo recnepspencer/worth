@@ -255,6 +255,14 @@ impl<E> DomainPass<'_, E> {
     }
 }
 
+/// An entity slot's current chunk head, as `seal_region_chunks` seals it.
+pub fn entity_head_version(
+    arena: &RecordArena<crate::storage::substrate::EntityRecordKind>,
+    slot: u64,
+) -> Result<Option<SlotVersion>, Cause> {
+    head_version(arena, slot)
+}
+
 /// The slot's current record version, or `None` for a row without a kind.
 fn head_version<K: WireKind>(
     arena: &RecordArena<K>,

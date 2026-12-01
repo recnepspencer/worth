@@ -77,6 +77,27 @@ impl AdmittedRelationalBranchBasis {
             .demand_regions_head(execution, symbols, partitions, &self.residency)
     }
 
+    /// A transaction's declared inputs: each region's whole Head, or sparse
+    /// custody for a cold region whose whole Head cannot be admitted (its
+    /// probe rounds then demand exactly the pages they read).
+    pub fn demand_input_regions(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        symbols: &RuntimeSymbolTable,
+        partitions: impl IntoIterator<Item = PartitionId>,
+    ) -> Result<(), Failure> {
+        for partition in partitions {
+            self.regions().demand_region_sparse_with_symbols(
+                execution,
+                partition,
+                &[],
+                symbols,
+                &self.residency,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn demand_all_full(
         &self,
         execution: &ExecutionRequest<'_, '_>,

@@ -25,6 +25,16 @@ pub trait CurrentPartitionAccess: Sync {
         crate::execution::request_custody::check_request(execution)
             .map_err(crate::storage::residency::RelationalResidencyDemandFailure::Request)
     }
+    /// Resolves what a sparse view lacked: more rows, or the whole Head. A
+    /// source without sparse custody demands its whole Head.
+    fn demand_sparse_partition(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        _needs: &[crate::storage::residency::SparseNeed],
+    ) -> Result<(), crate::storage::residency::RelationalResidencyDemandFailure> {
+        self.demand_head_partition(execution, id)
+    }
     fn has_read_misses(&self) -> bool {
         false
     }

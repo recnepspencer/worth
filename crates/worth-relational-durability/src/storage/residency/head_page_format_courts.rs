@@ -1,16 +1,17 @@
-//! Paged head images: the page split is an exact inverse, a page admits only
+//! `REG10` paged head images (a public-surface court of the page format the
+//! region codec reads): the page split is an exact inverse, a page admits only
 //! its own range, and a point read extracts exactly one slot.
 use std::collections::BTreeMap;
 
-use super::rows::{bitset_words, empty_image, sparse_bitset};
-use super::split::{merge_head_pages, slot_image, split_head_image};
-use super::{RegionHeadPageRef, RegionHeadPageRoster};
-use crate::durability::medium::RelationalDurableMemberLocator;
-use crate::identity::data::{EntityId, KindId, PartitionId, RelationId, VersionId};
-use crate::storage::data::partition_checkpoint_image::*;
-use crate::storage::data::RecordLifecycleState;
-use crate::storage::data::RelationalStorageUnavailableCause as Cause;
-use crate::storage::residency::chunked::slot_range::SlotDomain;
+use worth_relational_storage::internal_port::storage::data::region_head_pages::rows::{bitset_words, empty_image, sparse_bitset};
+use worth_relational_storage::internal_port::storage::data::region_head_pages::split::{merge_head_pages, slot_image, split_head_image};
+use worth_relational_storage::internal_port::storage::data::region_head_pages::{RegionHeadPageRef, RegionHeadPageRoster};
+use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator;
+use worth_relational_contracts::internal_port::identity::data::{EntityId, KindId, PartitionId, RelationId, VersionId};
+use worth_relational_storage::internal_port::storage::data::partition_checkpoint_image::*;
+use worth_relational_storage::internal_port::storage::data::RecordLifecycleState;
+use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::SlotDomain;
 
 /// Entity rows stored in a physical order unrelated to their logical slots,
 /// spanning three pages, with bits, adjacency and one relation row.
@@ -157,7 +158,7 @@ fn a_missing_or_duplicated_page_refuses_the_merge() {
 fn a_page_admits_only_rows_and_bits_inside_its_range() {
     let mut summary = captured_image();
     let pages = split_head_image(&mut summary).unwrap();
-    let reference = |page: &super::RegionHeadPage| RegionHeadPageRef {
+    let reference = |page: &worth_relational_storage::internal_port::storage::data::region_head_pages::RegionHeadPage| RegionHeadPageRef {
         domain: page.domain,
         first_slot: page.first_slot,
         locator: RelationalDurableMemberLocator {
@@ -249,7 +250,7 @@ fn the_roster_locates_aligned_ascending_pages_only() {
     assert!(descending.validate().is_err());
     // A page summary must name a subtree inside its own page, and only an
     // entity page carries adjacency subtrees.
-    let subtree = |key| super::AlignedSubtree {
+    let subtree = |key| worth_relational_storage::internal_port::storage::substrate::digest_index::aligned::AlignedSubtree {
         key,
         bit: 128,
         digest: [7; 32],

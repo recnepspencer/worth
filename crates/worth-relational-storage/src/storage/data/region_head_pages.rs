@@ -21,8 +21,6 @@ use crate::storage::substrate::digest_index::aligned::AlignedSubtree;
 pub mod rows;
 pub mod slot_facts;
 pub mod split;
-#[cfg(test)]
-mod tests;
 
 /// Slots per head page; a power of two so one page is half a bitset word.
 pub const HEAD_PAGE_SLOTS: u64 = 32;

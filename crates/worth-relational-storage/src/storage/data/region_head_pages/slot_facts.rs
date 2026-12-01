@@ -36,7 +36,9 @@ pub fn split_facts(head: &mut RegionHeadImage, pages: &mut [RegionHeadPage]) -> 
         (SlotDomain::Relation, relations),
     ] {
         for (slot, frontier) in frontiers {
-            facts_of(pages, domain, slot)?.frontiers.push((slot, frontier));
+            facts_of(pages, domain, slot)?
+                .frontiers
+                .push((slot, frontier));
         }
     }
     for entry in std::mem::take(&mut head.adjacency_kinds) {
@@ -57,14 +59,14 @@ pub fn split_facts(head: &mut RegionHeadImage, pages: &mut [RegionHeadPage]) -> 
             let mut fragments = BTreeMap::<u64, RegionRelationProjection>::new();
             for (incoming, slots) in [(false, &projection.outgoing), (true, &projection.incoming)] {
                 for &slot in slots {
-                    let fragment = fragments
-                        .entry(page_start(slot as u64))
-                        .or_insert_with(|| RegionRelationProjection {
+                    let fragment = fragments.entry(page_start(slot as u64)).or_insert_with(|| {
+                        RegionRelationProjection {
                             relation: projection.relation,
                             kind: projection.kind,
                             outgoing: Default::default(),
                             incoming: Default::default(),
-                        });
+                        }
+                    });
                     if incoming {
                         fragment.incoming.insert(slot);
                     } else {
@@ -85,9 +87,47 @@ pub fn split_facts(head: &mut RegionHeadImage, pages: &mut [RegionHeadPage]) -> 
     Ok(())
 }
 
+/// The facts of `facts` that name `slot`: one decoded row's share of a page.
+pub fn facts_of_slot(facts: &HeadPageSlotFacts, slot: u64) -> HeadPageSlotFacts {
+    let kinds = |entries: &[RegionAdjacencyKinds]| {
+        entries
+            .iter()
+            .filter(|entry| entry.slot == slot)
+            .cloned()
+            .collect()
+    };
+    let fragments = |projections: &[RegionRelationProjection]| {
+        let mut kept = Vec::new();
+        for projection in projections {
+            let mut fragment = projection.clone();
+            fragment.outgoing.retain(|other| *other as u64 == slot);
+            fragment.incoming.retain(|other| *other as u64 == slot);
+            if !(fragment.outgoing.is_empty() && fragment.incoming.is_empty()) {
+                kept.push(fragment);
+            }
+        }
+        kept
+    };
+    HeadPageSlotFacts {
+        frontiers: facts
+            .frontiers
+            .iter()
+            .filter(|(row, _)| *row == slot)
+            .cloned()
+            .collect(),
+        adjacency_kinds: kinds(&facts.adjacency_kinds),
+        reverse_adjacency_kinds: kinds(&facts.reverse_adjacency_kinds),
+        kind_projection: fragments(&facts.kind_projection),
+        history_kind_projection: fragments(&facts.history_kind_projection),
+    }
+}
+
 /// Restores every per-slot fact of `summary` from its pages; the summary must
 /// carry none of its own.
-pub fn merge_facts(summary: &mut RegionHeadImage, pages: &mut [RegionHeadPage]) -> Result<(), Cause> {
+pub fn merge_facts(
+    summary: &mut RegionHeadImage,
+    pages: &mut [RegionHeadPage],
+) -> Result<(), Cause> {
     let (entities, relations) = summary.history_frontiers.take_arenas();
     if !(entities.is_empty()
         && relations.is_empty()

@@ -32,6 +32,22 @@ impl SelectedRelationalBranchState {
         )
     }
 
+    /// Whether this selection prepared `id` under sparse custody only: its
+    /// whole Head was never admitted, so no mirror image may be warmed for it.
+    pub fn holds_sparse_custody(&self, id: crate::identity::data::PartitionId) -> bool {
+        let state = self.state();
+        state
+            .root
+            .regions_for_projection()
+            .get(id)
+            .is_some_and(|region| {
+                region
+                    .partition
+                    .prepared_sparse_lease(&*state.residency)
+                    .is_some()
+            })
+    }
+
     pub fn from_owner_basis(
         runtime_instance_id: u64,
         basis: &crate::branch::basis::AdmittedRelationalBranchBasis,

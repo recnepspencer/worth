@@ -3,11 +3,14 @@ pub mod mutation_clone;
 use super::ResidentRegion;
 use crate::identity::data::{EntityId, RelationId};
 use crate::storage::overlay::PartitionState;
+use crate::storage::residency::chunked::slot_range::SlotDomain as Domain;
 use crate::storage::substrate::{EntityRecordKind, RelationRecordKind, SlotView};
 
 #[derive(Clone, Copy)]
 pub struct RelationalRegionHeadView<'lease> {
     partition: &'lease PartitionState,
+    /// Set for a sparse lease's view: questions it cannot answer record a miss.
+    sparse: Option<super::sparse_lease::SparseProbe<'lease>>,
 }
 pub struct RelationalRegionFullView<'lease> {
     region: &'lease ResidentRegion,
@@ -18,7 +21,7 @@ impl<'lease> RelationalRegionHeadView<'lease> {
         self,
         direction: crate::storage::partition::AdjacencyDirection,
     ) -> super::RelationalHeadAdjacencyTable<'lease> {
-        super::RelationalHeadAdjacencyTable::new(direction.table(self.partition))
+        super::RelationalHeadAdjacencyTable::new(direction.table(self.partition), self.sparse)
     }
 
     pub fn partition_id(&self) -> crate::identity::data::PartitionId {
@@ -27,7 +30,14 @@ impl<'lease> RelationalRegionHeadView<'lease> {
     pub fn arena<K: crate::storage::substrate::RecordKind>(
         &self,
     ) -> super::RelationalRecordHeadArenaView<'lease, K> {
-        super::RelationalRecordHeadArenaView::new(K::arena(self.partition))
+        let arena = K::arena(self.partition);
+        let entity = std::ptr::addr_eq(arena, &self.partition.entity_arena);
+        let domain = if entity {
+            Domain::Entity
+        } else {
+            Domain::Relation
+        };
+        super::RelationalRecordHeadArenaView::new(arena, self.sparse.map(|probe| (probe, domain)))
     }
     pub fn relation_overlay_is_sparse(&self) -> bool {
         self.partition.relation_overlay_is_sparse
@@ -37,6 +47,9 @@ impl<'lease> RelationalRegionHeadView<'lease> {
         schema: &crate::schema::data::RelationalSchemaRegistry,
         id: EntityId,
     ) -> Option<crate::storage::data::EntityReadRecord> {
+        if !self.admits(Domain::Entity, id.slot_index()) {
+            return None;
+        }
         crate::storage::partition::current_records::materialize_current_authoritative_entity_record(
             schema,
             self.partition,
@@ -50,20 +63,43 @@ impl<'lease> RelationalRegionHeadView<'lease> {
         schema: &crate::schema::data::RelationalSchemaRegistry,
         id: RelationId,
     ) -> Option<crate::storage::data::RelationReadRecord> {
+        if !self.admits(Domain::Relation, id.slot_index()) {
+            return None;
+        }
         crate::storage::partition::current_records::materialize_current_authoritative_relation_record(
             schema, self.partition, id.partition_id, id.slot_index(),
         ).filter(|record| id.generation.is_zero() || record.relation_id.generation == id.generation)
     }
     pub fn new(region: &'lease ResidentRegion) -> Self {
-        Self {
-            partition: &region.partition,
-        }
+        Self::from_owned_partition(&region.partition)
     }
     pub fn from_owned_partition(partition: &'lease PartitionState) -> Self {
-        Self { partition }
+        Self {
+            partition,
+            sparse: None,
+        }
+    }
+    pub(super) fn sparse(
+        partition: &'lease PartitionState,
+        probe: super::sparse_lease::SparseProbe<'lease>,
+    ) -> Self {
+        Self {
+            partition,
+            sparse: Some(probe),
+        }
+    }
+    /// Whether this view answers about `slot`; a sparse view records a miss.
+    fn admits(&self, domain: Domain, slot: usize) -> bool {
+        self.sparse.is_none_or(|probe| probe.admits(domain, slot))
+    }
+    /// Whether this view answers a whole-region question. A sparse view
+    /// records a miss instead, so its provisional round is discarded.
+    pub(super) fn whole_region(&self) -> bool {
+        self.sparse.inspect(|probe| probe.whole()).is_none()
     }
     /// The stored partition, for an owner restoring rows from this image.
     pub(crate) fn partition_state(&self) -> &'lease PartitionState {
+        self.whole_region();
         self.partition
     }
     /// Live entity IDs of `kind` from this already-accepted head in canonical
@@ -74,10 +110,12 @@ impl<'lease> RelationalRegionHeadView<'lease> {
     ) -> impl Iterator<Item = EntityId> + 'lease + use<'lease> {
         let partition = self.partition;
         let partition_id = partition.partition_id;
+        let limit = if self.whole_region() { usize::MAX } else { 0 };
         partition
             .entity_arena
             .live_bitset
             .set_slots()
+            .take(limit)
             .filter_map(move |slot| {
                 let record = partition.entity_arena.get_slot(slot)?;
                 (record.kind_id() == Some(kind))
@@ -92,10 +130,12 @@ impl<'lease> RelationalRegionHeadView<'lease> {
     ) -> impl Iterator<Item = RelationId> + 'lease + use<'lease> {
         let partition = self.partition;
         let partition_id = partition.partition_id;
+        let limit = if self.whole_region() { usize::MAX } else { 0 };
         partition
             .relation_arena
             .live_bitset
             .set_slots()
+            .take(limit)
             .filter_map(move |slot| {
                 let record = partition.relation_arena.get_slot(slot)?;
                 (record.kind_id() == Some(kind))
@@ -107,18 +147,18 @@ impl<'lease> RelationalRegionHeadView<'lease> {
     }
 
     pub fn entity_arena(&self) -> super::RelationalRecordHeadArenaView<'lease, EntityRecordKind> {
-        super::RelationalRecordHeadArenaView::new(&self.partition.entity_arena)
+        self.arena::<EntityRecordKind>()
     }
     pub fn relation_arena(
         &self,
     ) -> super::RelationalRecordHeadArenaView<'lease, RelationRecordKind> {
-        super::RelationalRecordHeadArenaView::new(&self.partition.relation_arena)
+        self.arena::<RelationRecordKind>()
     }
     pub fn entity(&self, id: EntityId) -> Option<SlotView<'lease, EntityRecordKind>> {
-        self.partition.entity_arena.get(&id)
+        self.entity_arena().get(&id)
     }
     pub fn relation(&self, id: RelationId) -> Option<SlotView<'lease, RelationRecordKind>> {
-        self.partition.relation_arena.get(&id)
+        self.relation_arena().get(&id)
     }
     pub fn outgoing(&self, id: EntityId) -> crate::storage::partition::AdjacencyIds<'lease> {
         if self.entity(id).is_none() {
@@ -130,6 +170,9 @@ impl<'lease> RelationalRegionHeadView<'lease> {
         &self,
         id: EntityId,
     ) -> crate::storage::partition::AdjacencyIds<'lease> {
+        if !self.admits(Domain::Entity, id.slot_index()) {
+            return Default::default();
+        }
         self.partition
             .adjacency
             .get(id.slot_index())
@@ -146,6 +189,9 @@ impl<'lease> RelationalRegionHeadView<'lease> {
         &self,
         id: EntityId,
     ) -> crate::storage::partition::AdjacencyIds<'lease> {
+        if !self.admits(Domain::Entity, id.slot_index()) {
+            return Default::default();
+        }
         self.partition
             .reverse_adjacency
             .get(id.slot_index())

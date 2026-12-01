@@ -131,6 +131,10 @@ fn cold_region_union_refuses_without_demanding_any_payload() {
             |_, _, _, _, _, _| panic!("allocation inspection must not read a slot"),
             |_, _, _, _, _, _| panic!("allocation inspection must not write region members"),
             |_, _, _| panic!("allocation inspection must not reconstruct owned Head"),
+            crate::storage::residency::cold_readmission::SparseRegionCodec {
+                read: |_, _, _, _, _, _| panic!("allocation inspection must not read sparse pages"),
+                publish: |_, _, _, _, _| panic!("allocation inspection must not publish"),
+            },
         );
         let cell = RelationalRegionResidency::cold(RelationalColdRegion {
             readmission: &READMISSION,

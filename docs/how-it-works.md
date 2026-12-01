@@ -448,9 +448,29 @@ producer's exact image and refuses a summary whose roster differs from the
 leaf's. A point read of a cold region whose whole Head exceeds its fill ledger
 or its pool ceiling reads only the page holding the slot and decodes and
 charges only that row (`RegionRecordLease::Slot`); a slot no page covers is
-absent without a read. Editing a record still warms its whole region: the
-sparse edit pipeline (preparation over slot custody, publication of a layered
-region, page-scoped checkpoint resealing) remains (Store M4.8b slice 2).
+absent without a read.
+
+A local edit of such a region never warms it (Store M4.8b slice 2b). The
+transaction's probe rounds start sparse custody
+(`RelationalRegionSparseLease`, held beside, never in, the cell's Head lease):
+the summary, then the verified bytes of each page holding a row the round
+reads and that row alone. Its view answers point questions about decoded rows
+and authenticated absences and records a miss for anything else; a row miss
+adds the row, and an enumeration, a whole clone or a raw partition request is
+a whole-region miss that demands the whole Head and refuses typed
+`MemoryExhausted` when it cannot fit. Publication reseals only the touched
+pages (rows merged from the overlay, record histories advanced from the
+page's frontiers, the content summary recomputed from the stored page at the
+producer's physical rows), re-rosters the summary, extends the history
+member, reseals the touched chunk and, when live membership changes, the
+record directory. The result is a layered cold region: its leaf is complete
+(the roster composes to its content digest) and its source serves the new
+members from memory over the durable base, the history member and unspilled
+chunks as recipes rebuilt from durable members, with the overlay's bytes
+charged to the Head pool. Root and mirror both serve that region, so reads,
+further edits, eviction and WAL replay go through the same cold paths.
+Checkpoint capture, ordinary and Complete, carries every recorded member and
+writes only the overlay's members new.
 
 Transaction reads carry the effective record forward over appended staged mutations.
 Their immutable staged-history handle provides `iter()`, `len()` and `is_empty()`;

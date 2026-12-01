@@ -26,6 +26,29 @@ type ReadSlot =
     )
         -> Result<Option<super::slot_lease::ResidentRegionSlot>, RelationalResidencyDemandFailure>;
 
+/// Sparse custody: `base`'s rows plus `rows`, each page they lie in verified.
+type ReadSparse = fn(
+    &RelationalColdRegion,
+    &Source,
+    Option<&super::SparseRegionImage>,
+    &[(super::chunked::slot_range::SlotDomain, u64)],
+    &ExecutionRequest<'_, '_>,
+    u64,
+) -> Result<super::SparseRegionImage, RelationalResidencyDemandFailure>;
+/// Publishes a local edit as a layered region over this cold base; the pool
+/// funds the transient chunk reads of its reseal.
+type PublishLayered =
+    fn(
+        &RelationalColdRegion,
+        &Source,
+        super::layered_region::LayeredEdit<'_>,
+        (
+            &Arc<super::working_set::WorkingSetAccountant>,
+            super::working_set::ResidencyPoolKind,
+        ),
+        &ExecutionRequest<'_, '_>,
+    ) -> Result<super::layered_region::LayeredRegion, super::RegionContentFailure>;
+
 pub trait PreparedOwnedPartitionCodec {
     fn encode(
         &self,
@@ -54,6 +77,15 @@ pub struct ColdRegionReadmission {
     slot: ReadSlot,
     pub capture_members: super::region_capture_data::RegionMemberCapture,
     pub(super) with_owned_partition_codec: WithOwnedPartitionCodec,
+    sparse: ReadSparse,
+    pub(super) layered: PublishLayered,
+}
+
+/// The sparse-edit half of a region codec.
+#[derive(Debug, Clone, Copy)]
+pub struct SparseRegionCodec {
+    pub read: ReadSparse,
+    pub publish: PublishLayered,
 }
 
 impl ColdRegionReadmission {
@@ -63,6 +95,7 @@ impl ColdRegionReadmission {
         slot: ReadSlot,
         capture_members: super::region_capture_data::RegionMemberCapture,
         with_owned_partition_codec: WithOwnedPartitionCodec,
+        sparse: SparseRegionCodec,
     ) -> Self {
         Self {
             head,
@@ -70,6 +103,8 @@ impl ColdRegionReadmission {
             slot,
             capture_members,
             with_owned_partition_codec,
+            sparse: sparse.read,
+            layered: sparse.publish,
         }
     }
 }
@@ -95,6 +130,19 @@ impl RelationalColdRegion {
     ) -> Result<Option<super::slot_lease::ResidentRegionSlot>, RelationalResidencyDemandFailure>
     {
         (self.readmission.slot)(self, source, page, slot, execution, limit)
+    }
+
+    /// Decodes `rows` beside `base`'s, reading the summary and the pages
+    /// `base` does not already hold.
+    pub fn read_sparse(
+        &self,
+        source: &Source,
+        base: Option<&super::SparseRegionImage>,
+        rows: &[(super::chunked::slot_range::SlotDomain, u64)],
+        execution: &ExecutionRequest<'_, '_>,
+        limit: u64,
+    ) -> Result<super::SparseRegionImage, RelationalResidencyDemandFailure> {
+        (self.readmission.sparse)(self, source, base, rows, execution, limit)
     }
 
     /// Encoded bytes of the whole Head: the summary and every head page.

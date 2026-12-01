@@ -95,6 +95,74 @@ impl RelationalRegionResidency {
         }
     }
 
+    /// Sparse edit custody: `base`'s rows plus `rows`, with the summary and
+    /// every page they lie in read under the fill ledger and verified, then
+    /// charged at their resident bytes. `None` when the cell is resident or
+    /// unbound, so its ordinary Head serves instead.
+    pub fn demand_sparse(
+        self: &Arc<Self>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        base: Option<&crate::storage::residency::RelationalRegionSparseLease>,
+        rows: &[(
+            crate::storage::residency::chunked::slot_range::SlotDomain,
+            u64,
+        )],
+        limit: u64,
+    ) -> Result<Option<crate::storage::residency::RelationalRegionSparseLease>, Failure> {
+        crate::execution::check_request(execution).map_err(Failure::Request)?;
+        self.check_damage()?;
+        let (Some(source), Some(binding), Some(cold)) = (
+            self.cold_slot_source(),
+            self.working_set.get(),
+            self.backing.as_ref(),
+        ) else {
+            return Ok(None);
+        };
+        let exhausted = || Failure::StorageUnavailable(self.failure(Cause::MemoryExhausted));
+        let held = |key: &(_, u64)| base.is_some_and(|lease| lease.image().pages.contains_key(key));
+        let fill = rows
+            .iter()
+            .filter_map(|(domain, slot)| cold.head_pages.page_for(*domain, *slot))
+            .map(|page| ((page.domain, page.first_slot), page.locator.length))
+            .filter(|(key, _)| !held(key))
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_values()
+            .fold(base.map_or(cold.head.length, |_| 0), u64::saturating_add);
+        let fill = binding
+            .accountant
+            .reserve_fill(fill)
+            .map_err(|_| exhausted())?;
+        let image = cold.read_sparse(
+            &source,
+            base.map(|lease| lease.image()),
+            rows,
+            execution,
+            limit,
+        )?;
+        drop(fill);
+        let held_bytes = image
+            .pages
+            .values()
+            .map(|page| page.len() as u64)
+            .sum::<u64>();
+        let bytes = partition_resident_bytes(&image.partition, image.required_symbols.capacity())
+            .and_then(|bytes| bytes.checked_add(image.summary.len() as u64))
+            .and_then(|bytes| bytes.checked_add(held_bytes))
+            .ok_or_else(exhausted)?;
+        let charge = binding
+            .accountant
+            .reserve(binding.pool, bytes, Arc::as_ptr(self))
+            .map_err(|_| exhausted())?;
+        self.mark_referenced();
+        Ok(Some(
+            crate::storage::residency::RelationalRegionSparseLease::charged(
+                image,
+                cold.head_pages.clone(),
+                (cold.entity_slots, cold.relation_slots),
+                Some(charge),
+            ),
+        ))
+    }
     /// The source of a still-cold, bound cell; `None` once any level is resident.
     fn cold_slot_source(&self) -> Option<Arc<dyn RelationalDurableColdSource>> {
         let state = self
@@ -150,16 +218,20 @@ impl RelationalRegionResidency {
 
 /// The measured resident bytes of one decoded slot, as a region is measured.
 fn slot_resident_bytes(slot: &ResidentRegionSlot) -> Option<u64> {
-    let inventory = slot.partition.allocation_inventory().ok()?;
+    partition_resident_bytes(&slot.partition, slot.required_symbols.capacity())?
+        .checked_add(std::mem::size_of::<ResidentRegionSlot>() as u64)
+}
+
+/// The measured bytes of a partial partition and the symbols it names.
+fn partition_resident_bytes(partition: &PartitionState, symbols: usize) -> Option<u64> {
+    let inventory = partition.allocation_inventory().ok()?;
     [
         inventory.authoritative_bytes,
         inventory.diagnostic_bytes,
         inventory.retention_metadata_bytes,
         inventory.allocator_bookkeeping_bytes,
         inventory.optional_cache_bytes,
-        (slot.required_symbols.capacity() * std::mem::size_of::<crate::symbols::data::Symbol>())
-            as u64,
-        std::mem::size_of::<ResidentRegionSlot>() as u64,
+        (symbols * std::mem::size_of::<crate::symbols::data::Symbol>()) as u64,
     ]
     .into_iter()
     .try_fold(0_u64, u64::checked_add)

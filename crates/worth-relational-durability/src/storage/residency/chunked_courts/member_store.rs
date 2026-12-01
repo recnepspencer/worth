@@ -37,6 +37,10 @@ impl MemberStore {
         self.replace(locator, bytes);
         locator
     }
+
+    pub(super) fn bytes(&self, locator: RelationalDurableMemberLocator) -> Arc<Vec<u8>> {
+        Arc::clone(&self.members.lock().unwrap()[&locator])
+    }
 }
 
 impl ChunkMemberSink for &MemberStore {

@@ -6,6 +6,8 @@ mod member_store;
 mod chunk_partition;
 #[path = "chunked_courts/paged_directory_reopen.rs"]
 mod paged_directory_reopen;
+#[path = "chunked_courts/region_placement.rs"]
+mod region_placement;
 #[path = "chunked_courts/sealing_refusals.rs"]
 mod sealing_refusals;
 #[path = "chunked_courts/single_slot_fanout.rs"]

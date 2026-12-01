@@ -66,10 +66,38 @@ impl RelationalPersistentRegionSet {
     ) -> PartitionHeadProbe<'s> {
         match self.get(id) {
             None => PartitionHeadProbe::Absent,
-            Some(region) => region
-                .partition
-                .admitted_head_view(residency)
-                .map_or(PartitionHeadProbe::Cold, PartitionHeadProbe::Resident),
+            Some(region) => match region.partition.admitted_head_view(residency) {
+                Some(view) => PartitionHeadProbe::Resident(view),
+                None => region
+                    .partition
+                    .admitted_sparse_lease(residency)
+                    .map_or(PartitionHeadProbe::Cold, PartitionHeadProbe::Sparse),
+            },
+        }
+    }
+
+    /// Resolves a probe's miss through the region's sparse custody (see
+    /// `RelationalRegionRetention::demand_sparse`), admitting the symbols of
+    /// whatever custody results: a sparse lease's own rows, or the Head's.
+    pub fn demand_region_sparse_with_symbols(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        needs: &[crate::storage::residency::SparseNeed],
+        symbols: &RuntimeSymbolTable,
+        residency: &OperationResidency,
+    ) -> Result<(), Failure> {
+        let Some(region) = self.get(id) else {
+            return Ok(());
+        };
+        region
+            .partition
+            .demand_sparse(residency, execution, needs, 1 << 30)?;
+        match region.partition.admitted_sparse_lease(residency) {
+            Some(lease) => {
+                symbols.demand_symbol_ids(execution, lease.image().required_symbols.iter().copied())
+            }
+            None => self.demand_region_head_with_symbols(execution, id, symbols, residency),
         }
     }
 

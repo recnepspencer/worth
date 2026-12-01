@@ -1,79 +1,43 @@
-//! Live region placement courts (Store M4.3c: `S2`, `M3`): a captured
+//! Live region placement courts, on the public chunk surface (Store M4.3c: `S2`, `M3`): a captured
 //! partition is sealed into bounded `REG8` chunks, admitted, scanned cold
 //! under a tight working set with summary pruning, consolidated without
 //! moving its semantic root, and every placement defect is refused.
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use super::super::canonical_read::ChunkResidency;
-use super::super::chunk_directory::ChunkCoverageRefusal;
-use super::super::chunk_images::{ChunkHeadImage, ChunkHistoryImage};
-use super::super::consolidation::{
+use worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkResidency;
+use worth_relational_storage::internal_port::storage::residency::chunked::chunk_directory::ChunkCoverageRefusal;
+use worth_relational_storage::internal_port::storage::residency::chunked::chunk_images::{ChunkHeadImage, ChunkHistoryImage};
+use worth_relational_storage::internal_port::storage::residency::chunked::consolidation::{
     consolidate_history_chunk, verify_bound_chunk, ChunkVerificationRefusal,
 };
-use super::super::member_io::ChunkMemberSource;
-use super::super::page_cache::ResidentPage;
-use super::super::region_placement::{
+use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
+use worth_relational_storage::internal_port::storage::residency::chunked::page_cache::ResidentPage;
+use worth_relational_storage::internal_port::storage::residency::chunked::region_placement::{
     ChunkPlacementRefusal, RegionChunkPlacement, REGION_CHUNK_LAYOUT,
 };
-use super::super::region_projection::{seal_region_chunks, SealedRegionChunks};
-use super::super::semantic_entry::{root_semantic_merkle, ChunkSemanticEntry};
-use super::super::slot_range::SlotDomain;
-use super::super::summary_scan::{scan_chunks, ChunkScan, ScanHit, ScanPruning};
+use worth_relational_storage::internal_port::storage::residency::chunked::region_projection::{seal_region_chunks, SealedRegionChunks};
+use worth_relational_storage::internal_port::storage::residency::chunked::semantic_entry::{root_semantic_merkle, ChunkSemanticEntry};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::SlotDomain;
+use worth_relational_storage::internal_port::storage::residency::chunked::summary_scan::{scan_chunks, ChunkScan, ScanHit, ScanPruning};
 use super::member_store::{accountant, MemberStore};
-use crate::config::data::{AdjacencyBackend, AdjacencyPolicy};
-use crate::durability::medium::RelationalDurableMemberLocator as Locator;
-use crate::identity::data::{KindId, PartitionId, RelationId, VersionId};
-use crate::storage::data::RelationalStorageUnavailableCause as Cause;
-use crate::storage::overlay::PartitionState;
-use crate::storage::partition::adjacency::AdjacencySetFixturePort as _;
-use crate::storage::residency::working_set::ResidencyPoolKind;
-use crate::storage::substrate::record_arena::arena::slot_lifecycle::metadata::RecordArenaFixturePort as _;
-use crate::storage::substrate::{EntityArena, EntityExtra, RelationArena, SlotInit};
+use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator as Locator;
+use worth_relational_contracts::internal_port::identity::data::{KindId, PartitionId, RelationId, VersionId};
+use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use worth_relational_storage::internal_port::storage::overlay::PartitionState;
+use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;
 
 const COMMON: u32 = 1;
 const RARE: u32 = 7;
 const LINK: u32 = 40;
 const RARE_SLOTS: std::ops::Range<u64> = 8192..8200;
 
+/// `entities` rows (kind `RARE` on `RARE_SLOTS`, else `COMMON`) and a hub
+/// slot with `hub_edges` `LINK` edges, authored by the region fixture.
 fn partition(entities: u64, hub_edges: u64) -> PartitionState {
-    let id = PartitionId(1);
-    let policy = AdjacencyPolicy {
-        backend: AdjacencyBackend::CompressedFanoutAdjacency,
-        small_degree_inline_capacity: 4,
-    };
-    let mut partition = PartitionState {
-        partition_id: id,
-        adjacency_policy: policy.clone(),
-        relation_overlay_is_sparse: false,
-        entity_arena: EntityArena::with_capacity(entities as usize),
-        relation_arena: RelationArena::with_capacity(0),
-        adjacency: Default::default(),
-        reverse_adjacency: Default::default(),
-    };
-    for slot in 0..entities {
-        let kind = if RARE_SLOTS.contains(&slot) {
-            RARE
-        } else {
-            COMMON
-        };
-        let init = SlotInit {
-            partition_id: id,
-            kind_id: KindId::new(kind),
-            version_id: VersionId(1 + slot),
-            extra: EntityExtra::default(),
-        };
-        partition
-            .entity_arena
-            .write_reserved_slot_for_test(init, slot as usize, 1)
-            .unwrap();
-    }
-    let hub = partition.adjacency.ensure(0, &policy);
-    for relation in 0..hub_edges {
-        let id = RelationId::new(id, relation, 1);
-        hub.insert_adjacent_id_at_for_test(KindId::new(LINK), id, VersionId(1));
-    }
-    partition
+    crate::durability::native_region_fixture::hub_partition(
+        entities, hub_edges, (COMMON, RARE, LINK), RARE_SLOTS,
+    )
 }
 
 fn sealed(partition: &PartitionState) -> (SealedRegionChunks, MemberStore) {
@@ -207,7 +171,7 @@ fn a_hub_vertex_spills_adjacency_into_continuation_pages_and_streams_bounded() {
     assert!(placement.members.len() as u64 > continuation.entry_count + 2);
     let pool = 128 * 1024;
     let decoded_edges =
-        edges * std::mem::size_of::<super::super::slot_projection::AdjacencyEdge>() as u64;
+        edges * std::mem::size_of::<worth_relational_storage::internal_port::storage::residency::chunked::slot_projection::AdjacencyEdge>() as u64;
     assert!(pool < decoded_edges, "the hub's adjacency exceeds the pool");
     let accountant = accountant(pool, 64 * 1024, 4096);
     let residency = ChunkResidency::new(&accountant, ResidencyPoolKind::Head);

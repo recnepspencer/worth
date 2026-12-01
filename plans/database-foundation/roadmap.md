@@ -719,20 +719,67 @@ space regression:
   19 KB of checkpoint-value growth in arenas, identical before slice 1)
   against the court's 32 KiB per-checkpoint slack, so the windowed peaks pass
   or fail with repack phase. `REG10` adds no live bytes there (its end-state
-  footprint is within 1.5 KB of `REG9`'s). This stays open with slice 2.
+  footprint is within 1.5 KB of `REG9`'s). Slice 2b closes it (below).
 
-One gap keeps part of the completion requirements below open (M4.8b slice 2):
+M4.8b slice 2b closes Gap 2, and with it Milestone 4 and the Database
+Foundation roadmap:
 
-- Editing one record still makes its whole region resident: a face edit in the
-  768-face group reads the summary and all 24 head pages and is refused with
-  `MemoryExhausted` under a 128 KiB head budget. Closing it needs slot-scoped
-  preparation and validation through a sparse lease kind (a page-local image
-  must never stand in for the cell's Head lease, whose symbol admission is
-  keyed per cell), publication of a layered region (the touched pages, summary
-  and history member re-encoded in memory over the cold base, served by an
-  overlay source), and checkpoint capture that emits only those members new
-  and carries every untouched page. The page content summaries above supply
-  the sparse commitment.
+- Sparse edit custody. A transaction's probe rounds start sparse custody for
+  a cold region whose whole Head cannot be admitted
+  (`RelationalRegionSparseLease`, held beside, never in, the cell's Head
+  lease, whose symbol admission is keyed per cell): the summary, then the
+  verified bytes of each page holding a row a round reads, and that row
+  alone (a decoded 32-row page measures about 126 KB, so whole pages never
+  stay resident). The view answers decoded rows and authenticated absences
+  and records a miss for anything else; a row miss adds the row in one new
+  custody generation per round, and an enumeration, a whole or graph clone
+  without a selection, or a raw partition request is a whole-region miss
+  that demands the whole Head, which refuses typed `MemoryExhausted`
+  (`DenialClass::Exhausted`, `Retry(AfterBackoff)`) with every borrow
+  released. Declared inputs, commit-change before-images and recovery
+  replay's declared regions use the same custody, and the mirror never warms
+  a sparse-prepared region.
+- Layered publication. Root capture publishes a sparse-prepared region as a
+  layered cold region: only the touched pages are resealed (rows merged from
+  the overlay, record histories advanced from the page frontiers, the content
+  summary recomputed from the stored page at the producer's physical rows
+  with `PartitionContentCommitment::page_content_of`), the summary is
+  re-rostered, the history member is extended, the touched chunk is resealed
+  and, when live membership changes, the record directory is resealed. The
+  leaf is complete (its roster composes to its content digest); its source
+  serves the new members from memory over the durable base, keeping the
+  history member and unspilled chunks as recipes rebuilt from durable members
+  it retains, with the overlay charged to the Head pool. Root and mirror both
+  serve the layered region; an edit that changes a relation or adjacency
+  membership, and a delete (whose commit clones its whole partition to admit
+  cascades), still need the whole region.
+- Incremental capture. Ordinary capture carries a layered region's recorded
+  members and writes only its overlay new; Complete capture now carries any
+  cold-backed region's recorded leaf (writing only overlay members) instead of
+  demanding Full for every region of a new commit root, so a checkpoint after
+  an edit never warms an untouched region.
+- `consumer_acceptance::cad_brep_kernel` runs the editing kernel under a
+  128 KiB head budget: a face edit in the 768-face group reads 7 cold members
+  (the feature edit's bound holds), stays within 18 KB of head residency, and
+  checkpoints, reopens (0 bytes resident) and replays a crashed second edit
+  in another page from the WAL inside the budget; every face then reads as in
+  a warm reference Home and the whole model readmits from its layered leaves
+  (each content commitment recomputed from all rows equals its composed
+  roster digest). `local_edit_commitment_parity` covers an update and a
+  create (new page, grown chunk domain, resealed directory) and a delete that
+  refuses typed under the budget and then commits warm over the layered
+  region.
+- `consumer_acceptance::sealed_branch_space` passes with its per-checkpoint
+  slack set from measurement: each checkpoint value grows about 7.5 KB per
+  round (a windowed peak holds two) and the segments grow with each round's
+  5.6 KB canonical commit record at up to twice its live bytes under the
+  half-live repack rule, in 16 KiB pages; measured peaks rise about 36 KB and
+  troughs about 20 KB per checkpoint against 40 KiB of slack. The strict
+  shrink across retirement is unchanged. A retired branch's commits stay in
+  the canonical commit journal (retained history), as M4.8a recorded.
+
+Milestone 4 is complete, and with it the Database Foundation roadmap. Work it
+does not cover is recorded in [deferred work](../deferred-work.md#worth-store).
 
 Semantic Git Phase 2A leaves four naming costs for follow-on work. The
 `naming_fork_scaling` court measured allocation calls and requested bytes

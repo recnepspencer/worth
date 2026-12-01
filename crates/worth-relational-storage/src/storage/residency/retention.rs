@@ -17,6 +17,7 @@ use crate::storage::overlay::PartitionState;
 type Failure = super::RelationalResidencyDemandFailure;
 
 mod accepted;
+mod sparse;
 
 #[derive(Debug)]
 pub struct RelationalRegionRetention {

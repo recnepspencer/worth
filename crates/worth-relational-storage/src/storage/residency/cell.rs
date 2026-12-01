@@ -3,6 +3,8 @@ pub mod cold_directory;
 pub mod demand;
 #[path = "cell/eviction.rs"]
 pub mod eviction;
+#[path = "cell/layered_publication.rs"]
+mod layered_publication;
 #[path = "cell/reconstruction_head.rs"]
 pub mod reconstruction_head;
 #[path = "cell/working_set_charge.rs"]
@@ -23,8 +25,8 @@ pub mod resident_head;
 #[path = "cell/resident_leases.rs"]
 pub mod resident_leases;
 pub mod selected_readmission;
-pub mod slot_demand;
 mod shared_region;
+pub mod slot_demand;
 pub(super) use shared_region::SharedResidentRegion;
 pub mod weak;
 pub(super) use weak::RegionCellWeak;
@@ -124,6 +126,9 @@ pub struct RelationalRegionResidency {
         OnceLock<super::symbol_admission_identity::SymbolAdmissionAliases>,
     pub(in crate::internal_port::storage::residency) symbol_inheritance:
         OnceLock<Arc<super::symbol_inheritance::SymbolAdmissionInheritance>>,
+    /// A layered region's symbol delta over its base, for publication.
+    pub(in crate::internal_port::storage::residency) layered_symbols:
+        OnceLock<Arc<super::RegionSymbolChanges>>,
     state: Mutex<RegionState>,
     damage: OnceLock<RelationalStorageUnavailable>,
     backing: Option<RelationalColdRegion>,
@@ -179,6 +184,7 @@ impl RelationalRegionResidency {
             damage: OnceLock::new(),
             symbol_inheritance: OnceLock::new(),
             symbol_aliases: OnceLock::new(),
+            layered_symbols: OnceLock::new(),
             leases: AtomicUsize::new(0),
             working_set: OnceLock::new(),
             _control_memory: None,
@@ -236,6 +242,7 @@ impl RelationalRegionResidency {
             damage: OnceLock::new(),
             symbol_inheritance: OnceLock::new(),
             symbol_aliases: OnceLock::new(),
+            layered_symbols: OnceLock::new(),
             leases: AtomicUsize::new(1),
             working_set: OnceLock::new(),
             _control_memory: None,

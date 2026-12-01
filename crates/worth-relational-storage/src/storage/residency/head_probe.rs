@@ -8,26 +8,38 @@ pub enum PartitionHeadProbe<'view> {
     Absent,
     Cold,
     Resident(RelationalRegionHeadView<'view>),
+    /// Only a sparse lease is admitted: its view answers loaded pages.
+    Sparse(&'view super::RelationalRegionSparseLease),
 }
 
 type HeadReadRound<'source, 'round> =
     ReadRound<'source, 'round, dyn CurrentPartitionAccess + 'source>;
 
 impl<'source> HeadReadRound<'source, '_> {
-    fn read_partition(
-        &self,
+    fn read_partition<'r>(
+        &'r self,
         source: &'source dyn CurrentPartitionAccess,
         id: PartitionId,
         base: bool,
-    ) -> Option<RelationalRegionHeadView<'source>> {
+    ) -> Option<RelationalRegionHeadView<'r>>
+    where
+        'source: 'r,
+    {
         match source.probe_head_partition(id) {
             PartitionHeadProbe::Resident(partition) => Some(partition),
+            PartitionHeadProbe::Sparse(lease) => Some(lease.view(self, base)),
             PartitionHeadProbe::Absent => None,
             PartitionHeadProbe::Cold => {
-                self.record_miss(id, base);
+                self.record_miss(id, base, None);
                 None
             }
         }
+    }
+}
+
+impl super::SparseMissSink for HeadReadRound<'_, '_> {
+    fn sparse_miss(&self, partition: PartitionId, base: bool, need: super::SparseNeed) {
+        self.record_miss(partition, base, Some(need));
     }
 }
 
@@ -119,7 +131,17 @@ pub fn probe_head_sources<const N: usize, T>(
             )
         },
         |source| source.base_current_source(),
-        |source, id| source.demand_head_partition(execution, id),
+        |source, id, needs| {
+            // A cold miss starts custody; a sparse round's needs extend it.
+            let sparse = needs.iter().flatten().copied().collect::<Vec<_>>();
+            if needs.iter().any(Option::is_none) || sparse.is_empty() {
+                source.demand_head_partition(execution, id)?;
+            }
+            if sparse.is_empty() {
+                return Ok(());
+            }
+            source.demand_sparse_partition(execution, id, &sparse)
+        },
     )
 }
 

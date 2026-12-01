@@ -2,6 +2,10 @@
 # Cold restore and lazy readmission of untrusted region/history bytes.
 crates/worth-relational-durability/src/storage/residency/region_load.rs
 crates/worth-relational-durability/src/storage/residency/region_load/slot_read.rs
+# Sparse custody reads and layered publication of verified head pages.
+crates/worth-relational-durability/src/storage/residency/region_load/layered/history_member.rs
+crates/worth-relational-durability/src/storage/residency/region_load/layered/publication.rs
+crates/worth-relational-durability/src/storage/residency/region_load/layered/sparse_read.rs
 crates/worth-relational-storage/src/storage/residency/resident_history.rs
 crates/worth-relational-storage/src/storage/residency/history_fold.rs
 # Checkpoint export verification and checkpoint image import.

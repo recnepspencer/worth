@@ -94,15 +94,15 @@ impl RelationalRegionResidency {
             .get(&schema_digest)
             .filter(|recorded| {
                 current_members.is_none_or(|members| {
-                    recorded
-                        .leaf
-                        .leaf_members()
-                        .all(|member| members.contains(&member))
+                    let held = |member: &_| {
+                        members.contains(member) || self.overlay_member(*member).is_some()
+                    };
+                    recorded.leaf.leaf_members().all(|member| held(&member))
                         && recorded
                             .history_members
                             .members(recorded.leaf.history)
                             .iter()
-                            .all(|member| members.contains(member))
+                            .all(held)
                 })
             })
             .cloned();
@@ -125,9 +125,24 @@ impl RelationalRegionResidency {
         let (recorded, members) = if let Some(recorded) = binding {
             let mut required = recorded.history_members.members(recorded.leaf.history);
             required.extend(recorded.leaf.leaf_members());
+            // A layered region's in-memory members are new; the rest carry.
             let members = required
                 .into_iter()
-                .map(|locator| RelationalCheckpointMember::Carried { locator })
+                .map(|locator| {
+                    match current_members
+                        .is_none_or(|members| !members.contains(&locator))
+                        .then(|| self.overlay_member(locator))
+                        .flatten()
+                    {
+                        Some(bytes) => RelationalCheckpointMember::New {
+                            locator,
+                            bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(
+                                bytes,
+                            ),
+                        },
+                        None => RelationalCheckpointMember::Carried { locator },
+                    }
+                })
                 .collect();
             (recorded, members)
         } else {

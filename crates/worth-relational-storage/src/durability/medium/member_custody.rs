@@ -155,7 +155,7 @@ impl RelationalDurableMemberCustodyOwnerPort for RelationalDurableMemberCustody 
             .owner
             .source
             .as_ref()
-            .is_none_or(|issuer| !std::sync::Weak::ptr_eq(issuer, &Arc::downgrade(source)))
+            .is_none_or(|issuer| !issued_for(issuer, source))
         {
             return Err(super::RelationalDurableOwnedReadRefusal::ForeignSource);
         }
@@ -176,7 +176,7 @@ impl RelationalDurableMemberCustodyOwnerPort for RelationalDurableMemberCustody 
             .source
             .as_ref()
             .ok_or(Refusal::ForeignProtection)?;
-        if !std::sync::Weak::ptr_eq(issuer, &Arc::downgrade(source)) {
+        if !issued_for(issuer, source) {
             return Err(Refusal::ForeignSource);
         }
         if member.length > limit {
@@ -192,4 +192,16 @@ impl RelationalDurableMemberCustodyOwnerPort for RelationalDurableMemberCustody 
             .map_err(|cause| Refusal::Request(cause.into()))?;
         source.read_member_owned(request, self.owner.owner.as_ref(), member, limit)
     }
+}
+
+/// Whether `issuer` issued custody `source` may use: `source` itself, or the
+/// durable base a layered source overlays, which issues its durable tokens.
+fn issued_for(
+    issuer: &std::sync::Weak<dyn RelationalDurableColdSource>,
+    source: &Arc<dyn RelationalDurableColdSource>,
+) -> bool {
+    std::sync::Weak::ptr_eq(issuer, &Arc::downgrade(source))
+        || source
+            .durable_base()
+            .is_some_and(|base| std::sync::Weak::ptr_eq(issuer, &Arc::downgrade(&base)))
 }

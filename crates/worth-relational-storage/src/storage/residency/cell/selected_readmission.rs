@@ -52,6 +52,7 @@ impl RelationalRegionResidency {
             state: Mutex::new(RegionState::new(ResidencyState::Cold, Some(physical))),
             damage: OnceLock::new(),
             symbol_aliases: OnceLock::new(),
+            layered_symbols: OnceLock::new(),
             symbol_inheritance: OnceLock::new(),
             leases: AtomicUsize::new(0),
             working_set: OnceLock::new(),

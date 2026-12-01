@@ -79,6 +79,22 @@ pub(super) fn capture(
                         }
                         Cached { leaf: leaf.clone(), publication: None }
                     }
+                    // A cold-backed region (one a layered edit published, or
+                    // any region of a reopened root) carries its recorded
+                    // leaf without demanding Full; only its overlay is new.
+                    None if let Some((leaf, carried)) = region.cell.carried_complete_leaf(
+                        *group.carrier.bytes(),
+                        &|member| covered.is_durable(member),
+                    ) => {
+                        for member in carried {
+                            let locator = member.locator();
+                            if members.get(&locator).is_none() {
+                                members.insert_cloned_native_for_request(&locator, &member, *request)
+                                    .map_err(map_stop)?;
+                            }
+                        }
+                        Cached { leaf, publication: None }
+                    }
                     None => {
                         let captured = region.cell.capture_complete_for_request(
                             request, group.schema.as_ref(), *group.carrier.bytes(), dictionary,

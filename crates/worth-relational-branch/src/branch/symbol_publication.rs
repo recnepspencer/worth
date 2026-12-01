@@ -25,6 +25,15 @@ impl SymbolPublicationAdmission {
         // The prepared root's fresh regions are unbacked resident images.
         let read = root.read();
         for (id, _) in change.partitions() {
+            // A layered region carries its edited rows' symbol delta itself.
+            if let Some(region) = root.layered_region(id) {
+                let region = region
+                    .cell()
+                    .layered_symbol_publication(&key)
+                    .ok_or_else(|| missing(id))?;
+                regions.insert(id, region);
+                continue;
+            }
             let _ = read.probe_head_region(id);
             let lease = read
                 .accepted_head_region_witness(id)

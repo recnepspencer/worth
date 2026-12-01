@@ -11,6 +11,15 @@ struct RegionMemberExport {
     sources: BTreeMap<RelationalDurableMemberLocator, Arc<dyn RelationalDurableColdSource>>,
 }
 impl RelationalRegionResidency {
+    /// A layered cold region's member its source still holds in memory.
+    pub fn overlay_member(
+        &self,
+        member: RelationalDurableMemberLocator,
+    ) -> Option<crate::durability::medium::cold_source::OverlayBytes> {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        state.physical.as_ref()?.source()?.overlay_member(member)
+    }
+
     pub fn checkpoint_export_sources(
         self: &Arc<Self>,
         members: &[RelationalCheckpointMember],
