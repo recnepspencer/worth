@@ -348,8 +348,9 @@ pub mod query_obligations;
 /// birth-plan assembly, commit wiring, and admitted name elevation.
 pub mod application_naming {
     pub use crate::domain_computation::primary_graph::{
-        NameOwnerOf, PersistentNameReadVeto, WorthQueryDecisionGroupResolution,
-        WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution,
+        BeforeNameResolution, NameOwnerOf, PersistentNameReadVeto,
+        WorthQueryDecisionGroupResolution, WorthQueryDecisionNameDenial,
+        WorthQueryDecisionNameResolution,
     };
     pub use worth_query_execution_naming::facade::{
         admit_output_birth, admit_same_commit_names, candidate_entity_birth_of,

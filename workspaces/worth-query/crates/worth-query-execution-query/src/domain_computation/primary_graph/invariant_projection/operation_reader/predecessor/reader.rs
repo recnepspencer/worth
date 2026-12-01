@@ -7,7 +7,9 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_execution_lineage::facade::ports::FragmentInspectionInternalPort as _;
 
 mod identity;
+mod naming;
 pub use identity::{BeforeEntity, BeforeRelation};
+pub use naming::BeforeNameResolution;
 
 pub struct BeforeDecisionReader<'borrow, 'reader, 'runtime, S, O> {
     pub(crate) reader: &'borrow mut WorthQueryApplicationOperationInvariantProjectionReader<

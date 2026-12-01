@@ -10,7 +10,8 @@ macro_rules! readiness {
         #[derive(Clone, Copy, Debug, Eq, PartialEq)]
         pub struct ReadyFamily;
         worth_query_host::facade::worth_query_conditional_node!(pub ReadyNode in ReadyDomain, ReadyOperation, ReadyFamily => operation $identity);
-        pub struct Readiness;
+        /// The readiness of producer `P`, the one installed for this phase.
+        pub struct Readiness<P = Producer>(std::marker::PhantomData<P>);
         type Contract = WorthQueryOutputReadinessContract<ReadyDomain, ReadyOperation, ReadyFamily>;
         fn value() -> MemberValue {
             worth_query_decl::facade::application_schema::fragment::select_field(Storage, Member, MemberFacts, "MemberValue")
@@ -50,7 +51,10 @@ macro_rules! readiness {
                 contract.definition().reference(),
             )
         }
-        impl WorthQueryApplicationConditionalBinding<Schema> for Readiness {
+        impl<P> WorthQueryApplicationConditionalBinding<Schema> for Readiness<P>
+        where
+            P: WorthQueryApplicationProducerBinding<Schema>,
+        {
             type Configuration = ();
             type Installed = ();
             type Operation = Operation;
@@ -86,7 +90,7 @@ macro_rules! readiness {
                 let ordinal = contract
                     .delivery_ordinal(installation.installed_schema(), node.declaration(), value())
                     .unwrap();
-                installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)
+                installation.bind_output_readiness::<P, _, _, _, _, _, _>(node, ordinal)
             }
         }
     };

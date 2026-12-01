@@ -768,6 +768,24 @@ replay:
   birth is immutable and rests on no fact, while an answer that found no
   birth vetoes sealing and, on an applied candidate, refuses
   `CandidateNameHistory`, since the unpublished candidate may bear it.
+- A projection reads a held name with
+  `WorthQueryApplicationInvariantProjectionReader::resolve(&held, &selection)`
+  inside `WorthQueryApplicationInvariantProjectionAuthority::project`, at that
+  reader's own snapshot and charged to its work budget. It answers
+  `WorthQueryDecisionNameResolution`, whose records are the reader's local
+  identities. A projection belongs to no operation, so no declared read bounds
+  it; a later commit neither invalidates nor moves its answer.
+- An operation's predecessor or original observation reads a held name with
+  `BeforeDecisionReader::resolve(&held, &selection)`: what the name designated
+  at that basis, whatever it designates now. The entity kind must be a declared
+  read of the observed operation. It answers `BeforeNameResolution`, whose
+  records and owners are `BeforeEntity` handles no current read and no write
+  accepts. Resolution past the observed operation's work budget refuses
+  `WorkBudgetExceeded`. A predecessor captured inside an edit envelope refuses
+  `CandidateNameHistory` for a name that envelope's earlier members bore,
+  ended or may restore. A refused admission or name read refuses the whole
+  observation, even when the handler swallows it. See
+  [declared predecessor reads](#declared-predecessor-reads).
 - Inside an installed invariant, the read view exposes
   `WorthQueryApplicationInvariantReadView::name_of(&entity)` and
   `birth_of(&held)` (`host::application_invariants`, refusal
@@ -6152,8 +6170,19 @@ predecessor view reads them: passing one to a current view, or to
 `View<Writing>` or `view.target(..)`, does not compile. The view checks the read
 operation's declared access, and a read it does not declare refuses.
 
+To find the record a held persistent name designated at the predecessor,
+resolve it on the same reader:
+
+```rust,ignore
+let named = old.resolve(&held, &NameSelection::Exact)
+    .map_err(HandlerExecutionDenial::new)?;
+if let Ok(ResolvedName::Exact(face)) = named {
+    old.field(&face, FaceRow::COL.key).map_err(HandlerExecutionDenial::new)?;
+}
+```
+
 The outer result describes observation admission; the closure's result describes
-its read. The restricted reader exposes tracked entity, field and relation
+its read. The restricted reader exposes tracked entity, field, relation and name
 reads. Its `BeforeEntity` and `BeforeRelation` handles are distinct from
 current projection identities and cannot mint mutation targets. There is no raw
 reader, nested query, computation or publication access. Reads use the existing
@@ -10468,7 +10497,7 @@ Original producer DATA can be read through `DecisionReader::original_observation
 under separately declared `ORIGINAL_READS` and fresh READ authorization at the
 admitted original C. `PREDECESSOR_READS` and `predecessor_observation` still read
 exact prior publication consumed inputs. Both use the readonly `BeforeDecisionReader`
-fields/content/relations and descriptive basis version; neither lends mutation
+fields/content/relations/names and descriptive basis version; neither lends mutation
 targets or promotes old data to Current. Original C values do not become D-current
 expectations. Actual Initial/no-prior output may omit an old own image; Preserve
 requires genuine old data. The producer's WRITE permission does not grant READ.

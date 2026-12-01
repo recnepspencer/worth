@@ -1,7 +1,57 @@
 //! One producer phase's installed binding: its input (the source model's
 //! row), mutation binding, producer binding and provider. Each phase adds its
 //! own operation, output roles, decision and handler. Publications are
-//! independent unless the phase names another ownership.
+//! independent unless the phase names another ownership. A phase may bind its
+//! operation to a second producer (`producer!`), which reads what earlier
+//! bases held through the operations it lists.
+macro_rules! before_reads {
+    () => {
+        None
+    };
+    ($($read:ty),+) => {
+        Some(WorthQueryProducerObservationReadContract::new(&[
+            $(WorthQueryProducerObservationReadOperation::new(<$read>::reference()),)+
+        ]))
+    };
+}
+macro_rules! producer {
+    ($producer:ident, $identity:literal, $posture:ident, $role:ident, $ownership:ident $(, before $read:ty)*) => {
+        pub struct $producer;
+        impl WorthQueryApplicationProducerBinding<Schema> for $producer {
+            type Operation = Binding;
+            type OutputFamily = super::Family;
+            type Provider = Provider;
+            type OutputRole = $role;
+            const IDENTITY: &'static str = $identity;
+            const APPLICABILITY: &'static [WorthQueryProducerApplicability] =
+                &[WorthQueryProducerApplicability::new(
+                    super::PROFILE,
+                    WorthQueryProducerLifecyclePosture::$posture,
+                )];
+            const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
+            const OWNERSHIP: ProducerPublicationOwnership =
+                ProducerPublicationOwnership::$ownership;
+            const PREDECESSOR_READS: Option<WorthQueryProducerObservationReadContract<Schema>> =
+                before_reads!($($read),*);
+            const ORIGINAL_READS: Option<WorthQueryProducerObservationReadContract<Schema>> =
+                before_reads!($($read),*);
+            const REUSE_POLICY: &'static str = "exact-source";
+        }
+        impl WorthQueryApplicationProducerProvider<Schema, $producer> for Provider {
+            type DenialValue = WorthQueryUndeclaredProducerDenial;
+            const SEMANTIC_IDENTITY: &'static str = $identity;
+            fn operation_input(&self, row: &query::Row) -> Input {
+                Input {
+                    key: row.key.clone(),
+                    value: row.value,
+                }
+            }
+            fn idempotency_key(&self, _: &query::Row, identity: &[u8; 32]) -> u64 {
+                u64::from_le_bytes(identity[..8].try_into().unwrap())
+            }
+        }
+    };
+}
 macro_rules! producer_binding {
     ($identity:literal, $posture:ident, $role:ident) => {
         producer_binding!($identity, $posture, $role, Independent);
@@ -63,37 +113,8 @@ macro_rules! producer_binding {
                 Scope::new(model_key(), self.key.clone())
             }
         }
-        pub struct Producer;
         pub struct Provider;
-        impl WorthQueryApplicationProducerBinding<Schema> for Producer {
-            type Operation = Binding;
-            type OutputFamily = super::Family;
-            type Provider = Provider;
-            type OutputRole = $role;
-            const IDENTITY: &'static str = $identity;
-            const APPLICABILITY: &'static [WorthQueryProducerApplicability] =
-                &[WorthQueryProducerApplicability::new(
-                    super::PROFILE,
-                    WorthQueryProducerLifecyclePosture::$posture,
-                )];
-            const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
-            const OWNERSHIP: ProducerPublicationOwnership =
-                ProducerPublicationOwnership::$ownership;
-            const REUSE_POLICY: &'static str = "exact-source";
-        }
-        impl WorthQueryApplicationProducerProvider<Schema, Producer> for Provider {
-            type DenialValue = WorthQueryUndeclaredProducerDenial;
-            const SEMANTIC_IDENTITY: &'static str = $identity;
-            fn operation_input(&self, row: &query::Row) -> Input {
-                Input {
-                    key: row.key.clone(),
-                    value: row.value,
-                }
-            }
-            fn idempotency_key(&self, _: &query::Row, identity: &[u8; 32]) -> u64 {
-                u64::from_le_bytes(identity[..8].try_into().unwrap())
-            }
-        }
+        producer!(Producer, $identity, $posture, $role, $ownership);
         pub fn declare(
             schema: ApplicationSchemaDeclarationBuilder<Schema>,
         ) -> ApplicationSchemaDeclarationBuilder<Schema> {

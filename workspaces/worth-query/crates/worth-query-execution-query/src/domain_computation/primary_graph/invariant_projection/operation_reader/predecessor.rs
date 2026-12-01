@@ -19,7 +19,7 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationSchema, WorthQueryInstalledPackageIndex,
 };
 mod reader;
-pub use reader::{BeforeDecisionReader, BeforeEntity, BeforeRelation};
+pub use reader::{BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation};
 
 pub trait OperationReaderPredecessorExt<S: ApplicationSchema + 'static> {
     fn observe_predecessor<R, I, T>(

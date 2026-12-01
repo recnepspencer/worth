@@ -143,6 +143,11 @@ impl World {
         Self::over(world::Runtime::Memory(world::install()))
     }
 
+    /// The seeded world on a Home that keeps it in memory.
+    pub fn open_memory() -> Self {
+        Self::over(world::Runtime::memory_home())
+    }
+
     /// The seeded world on a new Directory Home at `location`.
     pub fn open_directory(location: std::path::PathBuf) -> Self {
         Self::over(world::Runtime::directory(location))

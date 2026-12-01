@@ -20,6 +20,9 @@ pub enum NativeProjectionRead<'a> {
     Applied {
         before: &'a RelationalPinnedRead,
         candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        /// The committed runtime the caller already holds on loan, if any.
+        /// Only the candidate's committed basis is ever read from it.
+        basis_runtime: Option<&'a RelationalRuntime>,
     },
 }
 
@@ -237,7 +240,9 @@ impl<'r> NativeProjectionRead<'r> {
                     work,
                 )
             }
-            Self::Applied { before, candidate } => {
+            Self::Applied {
+                before, candidate, ..
+            } => {
                 let (result, work) = installed.resolve_applied_with_work(
                     execution, before, candidate, entity, aspect, field, &expected,
                 );

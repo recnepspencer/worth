@@ -126,6 +126,65 @@
 //! }
 //! ```
 //!
+//! An operation's predecessor and original observations resolve a held name
+//! with `BeforeDecisionReader::resolve`, whose records are
+//! `BeforeEntity` handles: the observation reads them, and a current read or a
+//! write target takes none. A name whose kind the observed operation does not
+//! declare as a read cannot be resolved there:
+//!
+//! ```compile_fail,E0277
+//! use worth_query_declaration::facade::application_schema::fragment;
+//! use worth_query_host::facade::application_naming::{NameSelection, WorthQueryName, WorthQueryNamedKind};
+//! use worth_query_host::facade::primary_graph::BeforeDecisionReader;
+//! use worth_query_installation::facade::ApplicationSchema;
+//!
+//! fn misuse<S, O, Face>(old: &mut BeforeDecisionReader<'_, '_, '_, S, O>, held: &WorthQueryName<Face>)
+//! where
+//!     S: ApplicationSchema,
+//!     Face: fragment::Entity + WorthQueryNamedKind,
+//! {
+//!     let _ = old.resolve(held, &NameSelection::Exact);
+//! }
+//! ```
+//!
+//! ```compile_fail,E0308
+//! use worth_query_host::facade::primary_graph::{
+//!     BeforeEntity, WorthQueryApplicationOperationInvariantProjectionReader as Reader,
+//! };
+//! use worth_query_installation::facade::ApplicationSchema;
+//!
+//! fn misuse<S: ApplicationSchema, O, Face>(now: &Reader<'_, '_, S, O>, resolved: &BeforeEntity<S, Face>) {
+//!     let _ = now.mutation_target(resolved);
+//! }
+//! ```
+//!
+//! The declared counterpart, and a current identity's target, compile:
+//!
+//! ```
+//! use worth_query_declaration::facade::application_schema::fragment;
+//! use worth_query_host::facade::application_naming::{
+//!     BeforeNameResolution, NameSelection, WorthQueryName, WorthQueryNamedKind,
+//! };
+//! use worth_query_host::facade::primary_graph::{
+//!     BeforeDecisionReader, WorthQueryApplicationOperationInvariantProjectionReader as Reader,
+//!     WorthQueryInvariantEntityIdentity,
+//! };
+//! use worth_query_installation::facade::{ApplicationSchema, OperationReads};
+//!
+//! fn resolve<S, O, Face>(
+//!     old: &mut BeforeDecisionReader<'_, '_, '_, S, O>,
+//!     held: &WorthQueryName<Face>,
+//!     now: &Reader<'_, '_, S, O>,
+//!     current: &WorthQueryInvariantEntityIdentity<S, Face>,
+//! ) where
+//!     S: ApplicationSchema,
+//!     Face: fragment::Entity + OperationReads<O> + WorthQueryNamedKind,
+//! {
+//!     let _: Option<BeforeNameResolution<S, Face>> = old.resolve(held, &NameSelection::Exact).ok();
+//!     let _ = now.mutation_target(current);
+//! }
+//! ```
+//!
 //! A later-role output may tell itself apart by an output the same candidate
 //! named earlier in the same occurrence: `same_commit_entity_name` /
 //! `same_commit_relation_name` on the candidate writer return a
@@ -244,9 +303,9 @@ pub use worth_query_declaration::facade::application_naming::{
 /// carries, beside the denial that carries it.
 pub use worth_query_execution::facade::application_invariants::CustomInvariantNameReadDenial;
 pub use worth_query_execution::facade::application_naming::{
-    AggregateGroupNamingDenial, DiscriminatorBasisDenialReason, ExecutionNameReadDenial,
-    ExecutionNameReader, ExecutionNameResolveDenial, ExecutionNamingDenial, LineageNameDenial,
-    LineagePostureKind, LineageRecordTarget, NameOwnerOf, NameReadCurrentness,
+    AggregateGroupNamingDenial, BeforeNameResolution, DiscriminatorBasisDenialReason,
+    ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial, ExecutionNamingDenial,
+    LineageNameDenial, LineagePostureKind, LineageRecordTarget, NameOwnerOf, NameReadCurrentness,
     NameReadDependencies, NameReadStaleness, NameResolutionCandidates, ObservedEntityNames,
     PersistentNameHolder, PersistentNameReadVeto, WorthQueryDecisionGroupResolution,
     WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution, WorthQueryLeastMergeKeeper,

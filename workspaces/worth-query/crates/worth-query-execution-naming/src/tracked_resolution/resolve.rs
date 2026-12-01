@@ -25,8 +25,8 @@ use crate::admission::{
 type Resolved<H, K> = Result<ResolvedName<H>, ExecutionNameResolveDenial<K>>;
 type Candidates<K, H> = Result<NameResolutionCandidates<K, H>, ExecutionNameReadDenial>;
 
-/// A resolution over an owner read that cannot fail.
-fn infallible<T>(resolved: Result<T, std::convert::Infallible>) -> T {
+/// A resolution whose owner read or walk admission cannot fail.
+pub(super) fn infallible<T>(resolved: Result<T, std::convert::Infallible>) -> T {
     resolved.unwrap_or_else(|never| match never {})
 }
 
@@ -95,6 +95,27 @@ impl ExecutionNameReader<'_> {
     where
         Entity: ApplicationEntityMarkerIdentity<Schema>,
     {
+        infallible(self.entity_candidates_admitted::<Schema, Entity, _>(
+            held,
+            selection,
+            dependencies,
+            &mut |_| Ok(()),
+        ))
+    }
+
+    /// [`Self::entity_candidates`] with the lineage walk funded by the
+    /// caller: `admit` is asked for each step's work units before it is
+    /// walked, and its refusal ends the read with no answer.
+    pub fn entity_candidates_admitted<Schema, Entity, Stop>(
+        &self,
+        held: &WorthQueryName<Entity>,
+        selection: &NameSelection,
+        dependencies: &mut NameReadDependencies,
+        admit: &mut dyn FnMut(u64) -> Result<(), Stop>,
+    ) -> Result<Candidates<Entity, EntityId>, Stop>
+    where
+        Entity: ApplicationEntityMarkerIdentity<Schema>,
+    {
         let requested = RequestedSubject {
             kind: PersistentNameSubjectKind::Entity,
             name: Entity::IDENTIFIER,
@@ -104,6 +125,7 @@ impl ExecutionNameReader<'_> {
             requested,
             selection,
             dependencies,
+            admit,
             |target| match target {
                 PersistentNameTarget::Entity { entity, .. } => Some(*entity),
                 _ => None,
@@ -127,48 +149,52 @@ impl ExecutionNameReader<'_> {
             kind: PersistentNameSubjectKind::Relation,
             name: Relation::NAME,
         };
-        let candidates = self.held_candidates(
+        let candidates = infallible(self.held_candidates(
             held,
             requested,
             selection,
             dependencies,
+            &mut |_| Ok(()),
             |target| match target {
                 PersistentNameTarget::Relation { relation, .. } => Some(*relation),
                 _ => None,
             },
-        )?;
+        ))?;
         Ok(infallible(candidates.resolve(|_| Ok(Vec::new())))?)
     }
 
-    pub(super) fn held_candidates<K, H>(
+    pub(super) fn held_candidates<K, H, Stop>(
         &self,
         held: &WorthQueryName<K>,
         requested: RequestedSubject<'_>,
         selection: &NameSelection,
         dependencies: &mut NameReadDependencies,
+        admit: &mut dyn FnMut(u64) -> Result<(), Stop>,
         handle: impl Fn(&PersistentNameTarget) -> Option<H>,
-    ) -> Candidates<K, H> {
+    ) -> Result<Candidates<K, H>, Stop> {
         let branch = self.branch().clone();
         let lift = LiftAt {
             runtime: self.runtime,
             requested,
         };
         let selects_all = matches!(selection, NameSelection::AllDescendants);
-        self.with_view(|view| {
+        let candidates = self.with_view(|view| {
             let Some(key) = view.recorded_name(requested.kind, held.as_bytes()) else {
                 dependencies.record_awaited_birth(&branch, *held.as_bytes());
-                return Ok(NameResolutionCandidates::refused(
+                return Ok(Ok(NameResolutionCandidates::refused(
                     NameResolutionDenial::UnknownName,
-                ));
+                )));
             };
-            verify_resolved_subject(
+            if let Err(denial) = verify_resolved_subject(
                 &AtObservation {
                     runtime: self.runtime,
                     view: &view,
                 },
                 key,
                 requested,
-            )?;
+            ) {
+                return Ok(Err(denial));
+            }
             let (lowered, unrecorded_carrier) =
                 match lower_selection(selection, |kind, digest| view.recorded_name(kind, digest)) {
                     LoweredSelection::Relational(lowered) => (lowered, false),
@@ -180,9 +206,9 @@ impl ExecutionNameReader<'_> {
                     }
                 };
             dependencies.record_resolution(&branch, key, &lowered);
-            let outcome = view.resolve(key, &lowered);
+            let outcome = view.resolve_admitted(key, &lowered, &mut |units, _| admit(units))?;
             dependencies.record_footprint(&branch, &outcome.footprint);
-            match (outcome.result, unrecorded_carrier) {
+            Ok(match (outcome.result, unrecorded_carrier) {
                 (Ok(PersistentNameResolution::Retired { at_commit }), _) => {
                     Ok(NameResolutionCandidates::retired(at_commit.0))
                 }
@@ -220,8 +246,12 @@ impl ExecutionNameReader<'_> {
                     }
                     lift.denial(&view, denial)
                 }
-            }
-        })?
+            })
+        });
+        match candidates {
+            Ok(walked) => walked,
+            Err(read) => Ok(Err(read)),
+        }
     }
 }
 

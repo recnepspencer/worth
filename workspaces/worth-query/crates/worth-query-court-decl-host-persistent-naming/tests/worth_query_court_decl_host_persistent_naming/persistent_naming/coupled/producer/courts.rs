@@ -22,6 +22,18 @@ impl World {
         collide: bool,
         idempotency: &str,
     ) -> outputs::Outcome {
+        self.try_shape(key, value, collide, idempotency)
+            .unwrap_or_else(|cause| panic!("{idempotency}: {cause}"))
+    }
+
+    /// The same edit; `Err` carries a refusal raised while it was authored.
+    pub fn try_shape(
+        &self,
+        key: &str,
+        value: u64,
+        collide: bool,
+        idempotency: &str,
+    ) -> Result<outputs::Outcome, String> {
         self.request()
             .advanced()
             .mutate(shape::Intent {
@@ -32,7 +44,7 @@ impl World {
             .without_source()
             .idempotency(&idempotency.to_owned())
             .execute_in_program(&self.host, ExecutionAllocationPolicy::SystemAllocation)
-            .unwrap_or_else(|cause| panic!("{idempotency}: {cause:?}"))
+            .map_err(|cause| format!("{cause:?}"))
     }
 
     pub(crate) fn member_value(&self, key: &str) -> u64 {

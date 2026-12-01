@@ -104,6 +104,18 @@ pub enum ExecutionNameResolveDenial<K, O = NoNameOwner> {
     Read(ExecutionNameReadDenial),
 }
 
+impl<K, O> ExecutionNameResolveDenial<K, O> {
+    /// The same refusal with each candidate's owners mapped through `map`.
+    pub fn map_owners<P>(self, map: impl FnMut(O) -> P) -> ExecutionNameResolveDenial<K, P> {
+        match self {
+            Self::Resolution(denial) => {
+                ExecutionNameResolveDenial::Resolution(denial.map_owners(map))
+            }
+            Self::Read(denial) => ExecutionNameResolveDenial::Read(denial),
+        }
+    }
+}
+
 impl<K, O: Clone> Clone for ExecutionNameResolveDenial<K, O> {
     fn clone(&self) -> Self {
         match self {

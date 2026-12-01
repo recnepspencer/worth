@@ -34,7 +34,9 @@ impl<'r> DecisionReadBasis<'r> {
         native.untracked();
         let basis = match *native {
             NativeProjectionRead::Committed(runtime, _) => Self::Committed(runtime),
-            NativeProjectionRead::Applied { before, candidate } => {
+            NativeProjectionRead::Applied {
+                before, candidate, ..
+            } => {
                 // The candidate must be built on exactly the borrowed basis.
                 if candidate
                     .candidate_identity()

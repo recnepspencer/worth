@@ -45,7 +45,7 @@ mod facade;
 include!("facade_exports.rs");
 pub(crate) mod invariant_projection {
     pub use worth_query_execution_query::facade::domain_computation::primary_graph::invariant_projection::{
-        AppliedOperationProjection, BeforeDecisionReader, BeforeEntity, BeforeRelation, BorrowedOperationProjection,
+        AppliedOperationProjection, BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation, BorrowedOperationProjection,
         CallSequenceDenial, CallShape, CallShapeTransition, CallVisit, ComputationCallCharge, ComputationCallSequence,
         ConsumedOutputEvidence, ConsumedOutputVerification, ConsumedOutputVerificationStop, DecisionReads, EvidenceView,
         ExpectedFactKeys, NameOwnerOf, ObservedComputationInputs, ObservedOutputCandidate, ObservedOutputPosture,

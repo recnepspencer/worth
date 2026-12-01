@@ -42,6 +42,16 @@ pub struct Decision {
     secondary: WorthQueryInvariantMutationTarget<Schema, Member>,
 }
 producer_binding!("persistent-naming.pieces.preserve", Preserve, Primary);
+producer!(
+    Observing,
+    "persistent-naming.pieces.preserve",
+    Preserve,
+    Primary,
+    SourceScopeCascade,
+    before super::before_reads::ReadNames,
+    before super::before_reads::ReadNamesBriefly,
+    before super::before_reads::ReadMemberNames
+);
 
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -53,6 +63,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = (|| {
             let source = reader.resolve_entity(model_key(), input.key.clone())?;
             reader.field(&source, ModelFactsRow::select_modelvalue())?;
+            super::before_reads::decide(reader, input.value)?;
             let primary = reader.prior_output_preserved_or_created::<
                 Binding,
                 Primary,

@@ -13,6 +13,7 @@ use worth_query_declaration::facade::application_naming::{
 };
 use worth_relational::facade::lineage::{PersistentNameKey, PersistentNameSubjectKind};
 
+use super::resolve::infallible;
 use super::{
     ExecutionNameReadDenial, ExecutionNameReader, ExecutionNameResolveDenial, NameReadDependencies,
     NameResolutionCandidates,
@@ -83,8 +84,7 @@ impl ExecutionNameReader<'_> {
         dependencies: &mut NameReadDependencies,
     ) -> Resolved<G> {
         let candidates = self.group_candidates(held, selection, dependencies)?;
-        let resolved = candidates.resolve(|_| Ok::<_, std::convert::Infallible>(Vec::new()));
-        Ok(resolved.unwrap_or_else(|never| match never {})?)
+        Ok(infallible(candidates.resolve(|_| Ok(Vec::new())))?)
     }
 
     /// The live groups `held` matches under `selection`.
@@ -98,13 +98,14 @@ impl ExecutionNameReader<'_> {
     ) -> Result<NameResolutionCandidates<G, WorthQueryName<G>>, ExecutionNameReadDenial> {
         self.group_scheme::<G>()?;
         let branch = self.branch().clone();
-        let candidates = self.held_candidates(
+        let candidates = infallible(self.held_candidates(
             held,
             group_subject::<G>(),
             selection,
             dependencies,
+            &mut |_| Ok(()),
             resolved_group_handle::<G>,
-        )?;
+        ))?;
         let mut rested_on = vec![*held.as_bytes()];
         rested_on.extend(candidates.handles().map(|group| *group.as_bytes()));
         dependencies.record_groups(&branch, rested_on);

@@ -58,7 +58,7 @@ where
         self.require_named_decision_entity(identity, entity.name())
     }
 
-    fn require_named_decision_entity<Entity>(
+    pub(super) fn require_named_decision_entity<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
         entity: &str,
