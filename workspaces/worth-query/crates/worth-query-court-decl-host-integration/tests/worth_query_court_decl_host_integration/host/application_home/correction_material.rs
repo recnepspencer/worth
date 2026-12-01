@@ -72,8 +72,11 @@ fn count(home: &Home, execution: &worth_execution::ExecutionRequest<'_, '_>) -> 
         other => panic!("current program retirement observes actual custody: {other:?}"),
     }
 }
+/// `EditLabel` declares `.no_aftermath()`: its originals install no correction
+/// disclosure, so committing one retains no program interpretation and a
+/// graceful reopen readmits none. Only a declared correction pins the program.
 #[test]
-fn acknowledged_home_original_transfers_its_single_interpretation_across_graceful_reopen() {
+fn undeclared_original_retains_no_program_interpretation_across_graceful_reopen() {
     let location = fixture::location();
     let lease = checkpoint_capture::lease(256 * 1024 * 1024);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
@@ -81,8 +84,8 @@ fn acknowledged_home_original_transfers_its_single_interpretation_across_gracefu
     drop(edit(&home));
     assert_eq!(
         count(&home, &execution),
-        1,
-        "the actual producer replaces its local count with one durable membership"
+        0,
+        "an undeclared original never pins its program interpretation"
     );
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("original close: {refused:?}"))
@@ -90,8 +93,8 @@ fn acknowledged_home_original_transfers_its_single_interpretation_across_gracefu
     let home = open(location, execution);
     assert_eq!(
         count(&home, &execution),
-        1,
-        "readmission never resets or doubles the membership"
+        0,
+        "readmission never invents an interpretation for an undeclared original"
     );
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("original reopened close: {refused:?}"))
