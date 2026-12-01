@@ -129,12 +129,30 @@ pub enum WorthQueryBranchMergeDenial {
     RecordUnreadable,
     /// The installed schema cannot hold the merged records.
     NotAdmissible,
+    /// Live managed publication custody could not be reserved.
+    ManagedPublicationUnavailable(&'static str),
     /// The publication had no effect.
     NoEffect(NoEffectCause),
     /// The publication began and its end is not known. Reopen the Home to
     /// settle it.
     Unsettled,
     Advancement(WorthQueryAdvancementDenial),
+}
+
+impl From<crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial>
+    for WorthQueryBranchMergeDenial
+{
+    fn from(
+        cause: crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial,
+    ) -> Self {
+        use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
+        match cause {
+            WorthQueryLiveAdmissionDenial::Execution(cause) => Self::Read(cause),
+            WorthQueryLiveAdmissionDenial::Unavailable(detail) => {
+                Self::ManagedPublicationUnavailable(detail)
+            }
+        }
+    }
 }
 
 impl From<RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> for WorthQueryBranchMergeDenial {
@@ -253,6 +271,7 @@ worth_query_admission::query_denial_report!(
         Self::Protected(cause) => (from cause),
         Self::Read(_) => (code "query.execution.branch_merge.read_unavailable", Unavailable),
         Self::RecordUnreadable => (code "query.execution.branch_merge.record_unreadable", Unavailable),
+        Self::ManagedPublicationUnavailable(_) => (code "query.execution.branch_merge.managed_publication_unavailable", Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::NotAdmissible => (code "query.execution.branch_merge.not_admissible", InvalidInput),
         Self::NoEffect(_) => (code "query.execution.branch_merge.no_effect", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Unsettled => (code "query.execution.branch_merge.unsettled", Indeterminate, Disposition::Escalate),

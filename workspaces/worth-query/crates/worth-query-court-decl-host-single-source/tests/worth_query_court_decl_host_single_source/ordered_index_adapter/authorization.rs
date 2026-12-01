@@ -19,6 +19,11 @@ pub struct EditWorkspace;
 impl OperationRequiresAbility<CreateTaskOp> for EditWorkspace {}
 impl OperationRequiresAbility<DeleteTaskOp> for EditWorkspace {}
 
+pub(super) fn workspace_editor_ability(
+) -> ApplicationAbilityRef<DaymarkSchema, EditWorkspace, Workspace> {
+    ApplicationAbilityRef::from_schema_identifiers("EditFixtureWorkspace", "Workspace")
+}
+
 pub struct EditTask;
 impl OperationRequiresAbility<RenameTaskOp> for EditTask {}
 impl OperationRequiresAbility<RescheduleTaskOp> for EditTask {}
@@ -32,8 +37,7 @@ impl Registration<DaymarkSchema> for EditorAuthorization {
         ApplicationSchemaDeclarationBuilder<DaymarkSchema>,
         ApplicationSchemaDeclarationDenial,
     > {
-        let workspace = ApplicationAbilityRef::<DaymarkSchema, EditWorkspace, Workspace>
-            ::from_schema_identifiers("EditFixtureWorkspace", "Workspace");
+        let workspace = workspace_editor_ability();
         let task =
             ApplicationAbilityRef::<DaymarkSchema, EditTask, TaskItem>::from_schema_identifiers(
                 "EditFixtureTask",

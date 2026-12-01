@@ -15,11 +15,11 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:240-304 sha256:7a295dc0cace2c4fad3730a997df4cb2c6ff60654540b7a68968b562e1b69fd4
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:102-157 sha256:eb65ba0db4fecee7eef64c78b906194ba713b8ccb43164bdb3decabca0c1826f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:65-76 sha256:655efa89ffc2582f3dcc356481cdd3ac832e9f98ef4058ef8fb46923f7e7e897
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:278-349 sha256:b228501947e6410c1ec03faff5cf76cd6cbb666c31b7681cd441b1c6ea22a235
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:353-392 sha256:5ea872db7cae71eaf5740256c6e7c89517c3163360da8bf1e55cdfc973b1019e
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:160-180 sha256:3f243a5f5b0a80319e143f93b62aaec6c9cfa2744bd12e45ca6ca115ad566ea1
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:164-189 sha256:8571b32020e0705f1e6d68743e7531aeae35abcb37da16c5d285b132409a4b57
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:191-258 sha256:0586b5fe363a0b7d1724fd5e34683ec8adf0d8aa8d09183d0ef014b0e625de5d
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:17-125 sha256:80274fedf2129bdadd7875afe99a64852a677656076d87c0344391ff8ddec156
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:128-165 sha256:288273538b445a298249548cde4a3de4bdc63aad67542624ad34d7e514c38a93
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:159-181 sha256:ec872a3a0091c4bbab4b8a66ea8c800d4c422985a7a3ea8653d731ff26131595
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:165-190 sha256:8571b32020e0705f1e6d68743e7531aeae35abcb37da16c5d285b132409a4b57
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:192-257 sha256:2de1e92dcfed0f60a3a05fa0cb055884ea88467794a0d98aae1136ca46017928
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/resolution.rs:71-122 sha256:15f8139fd57a6e27d23c81a851c2da247fb915710012ff5893eed76edfe0fc75
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/explained.rs:122-130 sha256:980ffc059b515734b1b13919dfdf94c66477c6cc6b7f73cd70de3d82d9df3b30
 
@@ -375,59 +375,5 @@ def counterTerms (whole : Bool) (ordered : List (List Nat)) : Option (List Nat) 
 /-- Two worlds that order their bases apart show one preview of a counter. -/
 theorem scoped_terms_alike (a b : List (List Nat)) :
     counterTerms false a = counterTerms false b := rfl
-
-/-! ## What each shortcut would tell -/
-
-theorem raw_terms_leak :
-    counterTerms true [[3], [5]] ≠ counterTerms true [[5], [3]] := by decide
-
-/-- A field both heads hold alike, or the source alone changed. -/
-def field (target source : Nat) : Sides :=
-  ⟨some [0], some [target], some [source], 0, [], [], 0, 0, [], .conflict, .conflict⟩
-
-/-- The source changed the shown subject 0. Subject 1 is hidden. -/
-def alike : World := ⟨fun s => if s = 0 then field 0 5 else field 0 0, [], [0], false⟩
-/-- And in this world a hidden subject too. -/
-def hidden : World := ⟨fun s => if s = 0 then field 0 5 else field 0 7, [], [1, 0], false⟩
-/-- One commit on both heads. -/
-def still : World := ⟨fun _ => field 0 0, [], [], true⟩
-/-- Only a hidden edit on the source. -/
-def moved : World := ⟨fun s => if s = 1 then field 0 7 else field 0 0, [], [1], false⟩
-
-theorem alike_paired : Paired [0] alike hidden ∧ Paired [0] still moved := by
-  constructor <;> constructor <;> simp [alike, hidden, still, moved]
-
-/-- M6a: one row per changed hidden subject. -/
-def withheldRows (declared : List Nat) (w : World) : List Change × Nat :=
-  (diff declared w, (w.sourceTouched.filter fun s => !discloses declared s).length)
-
-theorem withheld_rows_leak : withheldRows [0] alike ≠ withheldRows [0] hidden := by
-  decide
-
-/-- M6b: a gate on what the commits touched instead of on what was declared. -/
-def footprintGate (granted : List Nat) (w : World) : Disclosure :=
-  checkPredeclared w.sourceTouched granted
-
-theorem footprint_gate_leaks : footprintGate [0] alike ≠ footprintGate [0] hidden := by
-  decide
-
-/-- Nothing to do only where the two heads are one commit. -/
-def rawTips (policy : Nat → Policy) (declared : List Nat) (w : World) : PreviewTranscript :=
-  if w.oneTip then .alreadyCurrent else .preview (reported policy declared w)
-
-theorem raw_tips_leak :
-    rawTips (fun _ => .failOnConflict) [0] still ≠ rawTips (fun _ => .failOnConflict) [0] moved ∧
-      previewTranscript none (fun _ => .failOnConflict) [0] [0] still =
-        previewTranscript none (fun _ => .failOnConflict) [0] [0] moved := by
-  decide
-
-/-- The tips compared first: a world whose tips are one commit is never refused. -/
-def tipsBeforeRefusals (cause : StaticRefusal) (w : World) : PreviewTranscript :=
-  if w.oneTip then .alreadyCurrent else .refusedStatically cause
-
-theorem tips_before_refusals_leak :
-    tipsBeforeRefusals .namingMergeNotYetAdmitted still ≠
-      tipsBeforeRefusals .namingMergeNotYetAdmitted moved := by
-  decide
 
 end SemanticGit.DiffNonInterference

@@ -6,6 +6,7 @@ pub mod authored_restoration;
 pub mod candidate_admission;
 pub mod material;
 pub mod owned_members;
+mod predicate_preparation;
 pub mod receipt_closure;
 use candidate_admission::CandidateInvariantJudgment;
 pub use receipt_closure::ClosedCoupledInvariantReceipts;
@@ -38,10 +39,8 @@ impl WorthQueryPrimaryGraphProvider {
             return Err(owner_failure());
         }
         self.validate_owned_member_rosters(execution, session)?;
-        let material = self.invariant_candidate_material(
-            session,
-            Some((execution, allocation_policy)),
-        )?;
+        let material =
+            self.invariant_candidate_material(session, Some((execution, allocation_policy)))?;
         self.validate_and_retain_candidate(execution, session, material, None, allocation_policy)
     }
 

@@ -5,8 +5,8 @@ use super::engine::BridgeLiveSubscriptionEngine;
 
 use super::window::DeliveryWindow;
 use super::{
-    BridgeLiveResumeBasis, BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions,
-    BridgeLiveSubscriptionWake, DeliveryCoalescing,
+    BridgeLivePublicationWakes, BridgeLiveResumeBasis, BridgeLiveSubscriptionConsumer,
+    BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 
 type EventSelection<Event> = Box<dyn Fn(&Event) -> bool + Send + Sync>;
@@ -59,14 +59,22 @@ impl<Event> BridgeLivePublicationWindow<Event> {
     }
 
     pub fn publish(&self, event: Arc<Event>, basis: Option<BridgeLiveResumeBasis>) {
+        self.enqueue(event, basis).wake();
+    }
+
+    fn enqueue(
+        &self,
+        event: Arc<Event>,
+        basis: Option<BridgeLiveResumeBasis>,
+    ) -> BridgeLivePublicationWakes {
         match self
             .selection
             .as_ref()
             .map(|select| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| select(&event))))
         {
-            None | Some(Ok(true)) => self.window.publish(event, basis),
-            Some(Ok(false)) => self.window.notify_consumers(),
-            Some(Err(_)) => self.window.close(),
+            None | Some(Ok(true)) => self.window.enqueue(event, basis),
+            Some(Ok(false)) => self.window.consumer_wakes(),
+            Some(Err(_)) => self.window.close_deferred(),
         }
     }
 

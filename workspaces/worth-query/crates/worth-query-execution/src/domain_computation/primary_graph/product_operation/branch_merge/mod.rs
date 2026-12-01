@@ -12,6 +12,7 @@ mod conflict;
 mod correspondence;
 mod counters;
 mod custody;
+mod decision;
 mod declared_policies;
 mod denial;
 mod describe;
@@ -87,7 +88,6 @@ pub use worth_merge_algebra::reconciler::{ComparatorVerdict, ConcurrentRule, Cus
 pub use worth_merge_algebra::{Sign, SignedDelta};
 
 use worth_execution::ExecutionRequest;
-use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -97,16 +97,15 @@ use worth_query_execution_runtime::facade::ports::{
     ProductPublicationBindingInternalPort as _, ProductRuntimeInternalPort as _,
 };
 use worth_query_installation::facade::ApplicationSchema;
-use worth_relational::facade::mvcc::ValidatedRelationalProposal;
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::{CompositeRuntimeWorldCommit, ProductBranchObservation};
 
+use self::decision::decide;
 use self::disclosure::Projection;
-use self::draft::DraftBasis;
 use self::emergency_elevation::ElevationKinds;
-use self::outcome::MergeWork;
 use self::patch_edge::PatchEdge;
 use self::regions::MergeRegions;
-use self::settlement::JudgedMerge;
+use self::settlement::PreparedMerge;
 use self::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
@@ -120,7 +119,7 @@ enum Decided {
     Conflicted(WorthQueryMergePreview),
     /// Only part of the product was read, so nothing can be published from it.
     Shown(WorthQueryMergePreview),
-    Clean(WorthQueryMergePreview, ValidatedRelationalProposal),
+    Clean(WorthQueryMergePreview, PreparedMerge),
 }
 
 /// What one decision compares, and how much of it may be read.
@@ -130,6 +129,7 @@ struct Drafting<'a> {
     patch: Option<PatchEdge<'a>>,
     shown: &'a Projection,
     resolutions: &'a WorthQueryMergeResolutions,
+    settling: bool,
 }
 
 /// The net changes from one commit to another.
@@ -170,6 +170,7 @@ pub fn preview_branch_merge<Schema: ApplicationSchema>(
         patch: None,
         shown: &disclosed.0,
         resolutions: &WorthQueryMergeResolutions::NONE,
+        settling: false,
     };
     Ok(match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
@@ -194,6 +195,7 @@ pub fn preview_resolved_merge<Schema: ApplicationSchema>(
         patch: None,
         shown: &Projection::Whole,
         resolutions,
+        settling: false,
     };
     Ok(match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
@@ -227,25 +229,31 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         &WorthQueryMergeResolutions,
     ),
     admitted: &AdmittedReferenceMove,
-) -> Result<WorthQueryMergeOutcome, Denial> {
+) -> Result<(WorthQueryMergeOutcome, BridgeLivePublicationWakes), Denial> {
     let drafting = Drafting {
         target,
         source,
         patch: None,
         shown: &Projection::Whole,
         resolutions,
+        settling: true,
     };
     let (merged, proposal) = match decide(application, phase, policies, drafting)? {
-        Decided::AlreadyCurrent => return Ok(WorthQueryMergeOutcome::AlreadyCurrent),
+        Decided::AlreadyCurrent => {
+            return Ok((WorthQueryMergeOutcome::AlreadyCurrent, Default::default()))
+        }
         Decided::Conflicted(preview) | Decided::Shown(preview) => {
-            return Ok(WorthQueryMergeOutcome::Conflicted(preview))
+            return Ok((
+                WorthQueryMergeOutcome::Conflicted(preview),
+                Default::default(),
+            ))
         }
         Decided::Clean(merged, proposal) => (merged, proposal),
     };
     let head = merging_head(target, source)?;
     let _custody = obligation_custody::lock_admitted(application, target, source)?;
-    let revision = publish_decided(application, phase, scope, head, admitted, proposal)?;
-    Ok(WorthQueryMergeOutcome::Merged { revision, merged })
+    let (revision, wakes) = publish_decided(application, phase, scope, head, admitted, proposal)?;
+    Ok((WorthQueryMergeOutcome::Merged { revision, merged }, wakes))
 }
 
 /// Publish a decided change as one commit of the head it was decided for. World
@@ -256,8 +264,8 @@ fn publish_decided<Schema: ApplicationSchema>(
     scope: &WorthQueryRequestScope,
     head: ProductBranchObservation,
     admitted: &AdmittedReferenceMove,
-    proposal: ValidatedRelationalProposal,
-) -> Result<u64, Denial> {
+    proposal: PreparedMerge,
+) -> Result<(u64, BridgeLivePublicationWakes), Denial> {
     let program = custody::selected_program(application, phase, &head)?;
     let decided = admit_reference_move(application, head, admitted)?;
     let mut binding = application
@@ -273,121 +281,4 @@ fn publish_decided<Schema: ApplicationSchema>(
     let execution =
         phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
     settlement::publish(application, &binding, proposal, scope, execution)
-}
-
-fn decide<Schema: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &WorthQueryAdvancementPhase<'_>,
-    policies: &WorthQueryMergePolicies<Schema>,
-    drafting: Drafting<'_>,
-) -> Result<Decided, Denial> {
-    let Drafting {
-        target,
-        source,
-        patch,
-        shown,
-        resolutions,
-    } = drafting;
-    let execution =
-        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
-    let provider = application.inner.runtime.primary_provider_ref();
-    let graph = provider.graph_ref();
-    let layout = graph.layout_ref();
-    let merges = patch.is_none();
-    let program = |observed| custody::selected_program(application, phase, observed);
-    custody::admit_programs(&program(target)?, &program(source)?)?;
-    // Whether the source has an effect in flight depends on all it ran, so only a
-    // caller shown the whole product is told.
-    if merges && shown.is_whole() {
-        let source_occurrence = source.lifecycle_incarnation();
-        custody::admit_settled_dispatches(
-            provider.has_outstanding_dispatch_for_branch(source_occurrence),
-        )?;
-    }
-    if patch.is_none() && shown.is_whole() {
-        let _settled = obligation_custody::lock_admitted(application, target, source)?;
-    }
-    let policies = policies.install(&layout)?;
-    // What the schema and programs refuse is refused before the heads are compared:
-    // to a caller shown part of the product, whether they are one commit is not
-    // theirs to learn.
-    if merges && target.selected_commit() == source.selected_commit() {
-        return Ok(Decided::AlreadyCurrent);
-    }
-    let port = home_world_ports(application).branch_port();
-    let regions = MergeRegions::find(&port, execution, target, source)?;
-    let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);
-    if merges && bases.any(|base| base == source.selected_commit()) {
-        return Ok(Decided::AlreadyCurrent);
-    }
-    let review = match merges && shown.is_whole() {
-        true => Some(WorthQueryMergeReview::of(
-            application,
-            execution,
-            (target, source),
-        )?),
-        false => None,
-    };
-    graph.with_runtime(execution, |runtime| {
-        DraftBasis {
-            graph,
-            runtime,
-            execution,
-            layout: &layout,
-            policies: &policies,
-            shown,
-            review,
-            regions: &regions,
-            target,
-            source,
-            patch,
-            resolutions,
-            elevation: &ElevationKinds::installed(application),
-        }
-        .decide()
-    })
-}
-
-impl DraftBasis<'_> {
-    /// Draft the merge, and judge it where nothing in it conflicts.
-    fn decide(&self) -> Result<Decided, Denial> {
-        let draft = self.draft()?;
-        let unchanged = match self.patch {
-            Some(_) => draft.touched == 0 && draft.conflicts.is_empty(),
-            None => draft.source_unchanged,
-        };
-        let reported = draft.changes.len() + draft.conflicts.len();
-        match classify_visible(self.shown.is_whole(), unchanged, reported) {
-            VisibleAnswer::AlreadyCurrent => return Ok(Decided::AlreadyCurrent),
-            VisibleAnswer::Decided => {}
-        }
-        let bases = self.regions.bases();
-        let read = self.shown.is_whole().then(|| MergeWork {
-            bases: bases.map(|base| *base.identity()).collect(),
-            review: self.review,
-            records: draft.touched,
-            commits: self.regions.walked(),
-        });
-        let mut preview = WorthQueryMergePreview {
-            changes: draft.changes,
-            conflicts: draft.conflicts,
-            read,
-            authorization: None,
-        };
-        if !self.shown.is_whole() {
-            return Ok(Decided::Shown(preview));
-        }
-        if !preview.conflicts.is_empty() {
-            return Ok(Decided::Conflicted(preview));
-        }
-        let basis = self.target.basis().relational_basis();
-        let batch = draft.intents.into_batch();
-        match settlement::judge(self.runtime, self.execution, basis, batch, draft.naming)? {
-            JudgedMerge::Admitted(proposal) => Ok(Decided::Clean(preview, proposal)),
-            JudgedMerge::Violates(conflict) => {
-                preview.conflicts.push(conflict);
-                Ok(Decided::Conflicted(preview))
-            }
-        }
-    }
 }

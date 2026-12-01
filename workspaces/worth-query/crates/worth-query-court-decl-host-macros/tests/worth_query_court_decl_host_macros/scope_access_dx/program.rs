@@ -3,11 +3,16 @@
 //! `worth_query_shared_access!` binds remote access.
 use std::time::Duration;
 
-use worth_query_decl::facade::authentication::*;
+use worth_query_decl::facade::{
+    application_query::ApplicationQueryInfluenceContract,
+    application_schema::ApplicationAbilityRef, authentication::*,
+};
 use worth_query_host::facade::{
     admission::authenticated_principal::*,
     application_installation::ApplicationBuildIdentity,
+    branches::BranchAuthorization,
     domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion,
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
         WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed,
@@ -45,7 +50,13 @@ worth_query_application_program! {
         feature: BoardFeature => BoardDefinition / BoardRuntime {
             identity: "scope.access.dx.feature.v1",
             query(ProjectIndexSourceBinding) { definition: ProjectIndexSourceQuery::definition(); };
-            query(FindSharedProjectBinding) { definition: FindSharedProjectQuery::definition(); };
+            query(FindSharedProjectBinding) {
+                definition: FindSharedProjectQuery::definition().use_field_by(
+                    ProjectFacts::listing(),
+                    project_access::scope_view(),
+                    ApplicationQueryInfluenceContract::permit_all(),
+                );
+            };
             query(SharedProjectReadBinding) { definition: SharedProjectReadQuery::definition(); };
             query(BoardProjectChangesBinding) { definition: BoardProjectChangesQuery::definition(); };
             action grant(
@@ -78,6 +89,28 @@ worth_query_shared_access! {
                 .authenticate_local(request_scope)
                 .map_err(|_| SharedAccessDenial::HostUnavailable)
         },
+    }
+}
+
+impl worth_query_host::InstallableProgram for BoardProgram {
+    type Schema = BoardSchema;
+
+    fn branch_authorization() -> Option<BranchAuthorization<BoardSchema>> {
+        let governs = || {
+            WorthQueryEligibilityQuestion::new(
+            Desktop,
+            ApplicationAbilityRef::<BoardSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
+                "RunFixtureOperations", "Owner",
+            ),
+            OwnerFacts::owner_id(),
+            1_u64,
+        )
+        };
+        Some(
+            BranchAuthorization::reading(governs())
+                .creating(governs())
+                .merging(governs()),
+        )
     }
 }
 
@@ -122,7 +155,8 @@ fn seed(
             WorthQueryApplicationEntityKey::new(PROJECT).unwrap(),
         )
         .field(ProjectFacts::project_id(), PROJECT.to_owned())
-        .field(ProjectFacts::name(), "Launch".to_owned()),
+        .field(ProjectFacts::name(), "Launch".to_owned())
+        .field(ProjectFacts::listing(), "draft".to_owned()),
     )?;
     let project = || WorthQueryApplicationEntityKey::new(PROJECT).unwrap();
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(

@@ -203,6 +203,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             (&target, &source, &resolutions),
             &admitted,
         )
+        .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match merged {
             WorthQueryMergeOutcome::AlreadyCurrent => MergeOutcome::AlreadyCurrent,

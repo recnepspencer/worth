@@ -30,6 +30,8 @@ const CASCADE_WORKER: &str = "relational-owned-cascade";
 
 /// The deletions that complete `staged` under its cascading owner relations,
 /// in canonical record order. `None` when no staged deletion owns children.
+/// A transfer with an explicit body refuses any incumbent edge that would
+/// otherwise add an effect outside that body.
 ///
 /// Work is the closure's live incidence, charged to the original request
 /// before each edge is read.
@@ -38,12 +40,13 @@ pub fn expand(
     schema: &RelationalSchemaRegistry,
     view: &StructuralStateView<'_>,
     staged: &[WorkerIntentBatch],
+    require_explicit: bool,
 ) -> Result<Option<WorkerIntentBatch>, TransactionCommitError> {
     let staged = StagedRemovals::of(staged);
     if staged.entities.is_empty() || !declares_cascade(schema) {
         return Ok(None);
     }
-    let closure = OwnedClosure::discover(execution, schema, view, &staged)?;
+    let closure = OwnedClosure::discover(execution, schema, view, &staged, require_explicit)?;
     if closure.children.is_empty() {
         return Ok(None);
     }
@@ -124,6 +127,7 @@ impl OwnedClosure {
         schema: &RelationalSchemaRegistry,
         view: &StructuralStateView<'_>,
         staged: &StagedRemovals,
+        require_explicit: bool,
     ) -> Result<Self, TransactionCommitError> {
         let mut closure = Self {
             members: staged.entities.clone(),
@@ -138,6 +142,11 @@ impl OwnedClosure {
                         .is_ok_and(cascades);
                 if !owns {
                     continue;
+                }
+                if require_explicit {
+                    // The draft must have settled this incumbent edge too.
+                    // Refuse before adding a record outside the reviewed delta.
+                    return Err(restricted(edge.source, edge.relation_id, edge.kind_id).into());
                 }
                 closure.children.insert(edge.source);
                 if closure.members.insert(edge.source) {

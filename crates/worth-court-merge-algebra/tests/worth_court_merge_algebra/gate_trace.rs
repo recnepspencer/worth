@@ -14,6 +14,34 @@ use worth_merge_algebra::custody_gate::{
 use worth_merge_algebra::rebac_merge_gate::{
     check_subject_reach, detect_grant_mutation, unreached_subjects, GrantStanding, SubjectReach,
 };
+use worth_merge_algebra::structural_merge::{
+    compute_merge_footprint_delta, preserve_parent_child_ownership,
+};
+
+fn structural_lines(trace: &mut String) {
+    for child in [false, true] {
+        for parent in [false, true] {
+            let kept = preserve_parent_child_ownership(child, parent);
+            writeln!(
+                trace,
+                "{{\"ownership\":[{child},{parent}],\"kept_edge\":{kept}}}"
+            )
+            .unwrap();
+        }
+    }
+    for before in [false, true] {
+        for after in [false, true] {
+            for equal in [false, true] {
+                let delta = compute_merge_footprint_delta(before, after, equal);
+                writeln!(
+                    trace,
+                    "{{\"footprint\":[{before},{after},{equal}],\"delta\":\"{delta:?}\"}}"
+                )
+                .unwrap();
+            }
+        }
+    }
+}
 
 /// Every list of verdicts of at most `longest` entries.
 fn every_list(longest: usize) -> Vec<Vec<bool>> {
@@ -114,6 +142,7 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
     let (mut trace, mut seen) = (String::new(), BTreeSet::new());
     rebac_lines(&mut trace, &mut seen);
     custody_lines(&mut trace, &mut seen);
+    structural_lines(&mut trace);
     let expected = [
         "admitted",
         "external_dispatch_unsettled",
@@ -128,7 +157,7 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
     assert_eq!(seen, BTreeSet::from(expected), "every answer is traced");
     // 31 verdict lists each for reach and grants, 36 epoch pairs, two dispatch
     // standings, four rewinds and four obligation pairs.
-    assert_eq!(trace.lines().count(), 31 + 31 + 36 + 2 + 4 + 4);
+    assert_eq!(trace.lines().count(), 31 + 31 + 36 + 2 + 4 + 4 + 4 + 8);
     if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
         let path = std::path::Path::new(&dir).join("gates.ndjson");
         std::fs::write(path, trace).unwrap();

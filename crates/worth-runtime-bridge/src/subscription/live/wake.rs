@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::future::{poll_fn, Future};
-use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::task::{Poll, Waker};
 use std::time::Duration;
 
@@ -58,6 +58,30 @@ impl BridgeLiveSubscriptionWake {
         };
         for (_, waiter) in waiters {
             waiter.wake();
+        }
+    }
+}
+
+/// Notifications for deliveries already enqueued by the publication owner.
+#[derive(Default)]
+#[must_use]
+pub struct BridgeLivePublicationWakes(Vec<Arc<BridgeLiveSubscriptionWake>>);
+
+impl BridgeLivePublicationWakes {
+    pub(super) fn collect(
+        wakes: impl IntoIterator<Item = Arc<BridgeLiveSubscriptionWake>>,
+    ) -> Self {
+        Self(wakes.into_iter().collect())
+    }
+
+    pub fn extend(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    /// Wakers can reenter the application. Release publication guards first.
+    pub fn wake(self) {
+        for wake in self.0 {
+            wake.notify();
         }
     }
 }

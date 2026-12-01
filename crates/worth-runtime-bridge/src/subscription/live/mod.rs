@@ -26,5 +26,5 @@ pub use touches::{
     BridgeScopedPublicationSubscription, BridgeScopedTouchObservation, BridgeScopedTouchRequest,
     BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
 };
-pub use wake::BridgeLiveSubscriptionWake;
+pub use wake::{BridgeLivePublicationWakes, BridgeLiveSubscriptionWake};
 pub use window::BridgeLiveSubscriptionConsumer;

@@ -1,14 +1,19 @@
-//! A merge creates a record under the identity another branch was issued, and
-//! nothing else may.
+//! Branch transfers preserve carried identities and stage their full deletion closure.
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
+    config::{CascadeDeletePolicy, CrossContextPolicy},
     history::BranchId,
     identity::{EntityId, KindId, PartitionId},
     mvcc::{
         BranchBoundRelationalTransaction, RelationalTransactionIntent,
         RelationalTransactionStagingDenial,
     },
-    runtime::RelationalRuntime,
+    runtime::{RelationalRuntime, RelationalRuntimeApi},
+    schema::{
+        EndpointDeletionIntegrityDeclaration, EndpointDeletionIntegrityMode,
+        KindAspectContractDeclarations, RelationIntegrityDeclarations, RelationKindRegistration,
+        SchemaId, SchemaVersionId,
+    },
     symbols::ClientKey,
     transactions::*,
 };
@@ -19,7 +24,7 @@ use worth_testkit_relational::{
 };
 
 use super::durable_publication::branch_history_publications::{
-    create_entity_outcome_on_branch, fork,
+    changed_relations, create_entity_outcome_on_branch, fork,
 };
 
 fn begin(
@@ -153,6 +158,111 @@ fn an_identity_retired_on_the_same_branch_is_not_carried_back() {
     assert!(is_allocation_denied(&error), "{error:?}");
     let next = create(execution, &runtime, "next", "main");
     assert_ne!(next, born);
+}
+
+fn owned_cascade_runtime(owned: KindId) -> RelationalRuntime {
+    let registry = worth_testkit_relational::durable_publication::schema()
+        .register_relation_kind(RelationKindRegistration {
+            kind_id: owned,
+            kind_name: "test.owned".into(),
+            schema_id: SchemaId("test".into()),
+            schema_version_id: SchemaVersionId(1),
+            cross_context_policy: CrossContextPolicy::AllowExplicit,
+            cascade_delete_policy: CascadeDeletePolicy::CascadeDeleteRelations,
+            aspect_contract_declarations: KindAspectContractDeclarations::default(),
+            relation_integrity: RelationIntegrityDeclarations::new(
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                vec![EndpointDeletionIntegrityDeclaration {
+                    contract_id: "owned_cascade".into(),
+                    mode: EndpointDeletionIntegrityMode::CascadeDeleteEntities,
+                }],
+            ),
+        })
+        .unwrap();
+    RelationalRuntimeApi::builder()
+        .schema_registry(registry)
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn carrying_identities_requires_an_explicit_owned_cascade() {
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let owned = KindId(3);
+    let runtime = owned_cascade_runtime(owned);
+    let owner = create(execution, &runtime, "owner", "main");
+    let child = create(execution, &runtime, "child", "main");
+    let mut setup = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
+    setup
+        .push_batch(
+            WorkerIntentBatch::new("own child").push(MutationIntent::Create(
+                CreateIntent::Relation(RelationSpec {
+                    partition_id: PartitionId::main(),
+                    kind_id: owned,
+                    client_key: "child-owner".into(),
+                    source: EntityReference::Existing(child),
+                    target: EntityReference::Existing(owner),
+                    fields: AspectFieldPatch::default(),
+                }),
+            )),
+            execution.allocation_policy(),
+        )
+        .unwrap();
+    let linked = setup.commit(execution, &runtime).unwrap();
+    let edge = changed_relations(&linked)[0];
+    release_test_commit_snapshot(&runtime, &linked);
+
+    let delete = |entity_id| {
+        MutationIntent::Entity(EntityMutationIntent::Delete(DeleteEntityIntent {
+            entity_id,
+        }))
+    };
+    let owner_only = || WorkerIntentBatch::new("remove owner").push(delete(owner));
+    let transfer = |batch| {
+        let mut transaction = begin(
+            &runtime,
+            "main",
+            RelationalTransactionIntent::carrying_identities(),
+        );
+        transaction
+            .push_batch(batch, execution.allocation_policy())
+            .unwrap();
+        transaction.commit(execution, &runtime)
+    };
+
+    let refused =
+        transfer(owner_only()).expect_err("the transfer must stage its entire owned cascade");
+    assert!(
+        matches!(&refused, TransactionCommitError::Conflict { error, .. }
+            if matches!(error.class, ConflictClass::DeletionRestricted { child: blocked_child, blocking_relation, relation_kind_id }
+                if blocked_child == child && blocking_relation == edge && relation_kind_id == owned)),
+        "{refused:?}"
+    );
+    let mut ordinary = begin(&runtime, "main", RelationalTransactionIntent::ordinary());
+    ordinary
+        .push_batch(owner_only(), execution.allocation_policy())
+        .unwrap();
+    ordinary
+        .validate(execution, &runtime)
+        .expect("an ordinary transaction may expand the same owner-only body");
+
+    let committed = transfer(
+        owner_only()
+            .push(delete(child))
+            .push(MutationIntent::Relation(RelationMutationIntent::Delete(
+                DeleteRelationIntent { relation_id: edge },
+            ))),
+    )
+    .unwrap();
+    let entities = changed_entities(&committed);
+    assert_eq!(entities.len(), 2);
+    assert!(entities.contains(&owner) && entities.contains(&child));
+    assert_eq!(changed_relations(&committed), [edge]);
+    release_test_commit_snapshot(&runtime, &committed);
 }
 
 fn is_allocation_denied(error: &TransactionCommitError) -> bool {

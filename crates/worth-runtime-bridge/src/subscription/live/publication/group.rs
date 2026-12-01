@@ -2,8 +2,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use super::{
-    BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSubscriptionConsumer,
-    BridgeLiveSubscriptionWake,
+    BridgeLivePublicationWakes, BridgeLivePublicationWindow, BridgeLiveResumeBasis,
+    BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionWake,
 };
 
 pub struct BridgeLivePublicationGroup<Key, Event> {
@@ -65,9 +65,21 @@ pub struct BridgeLivePublicationDispatch<Event>(Vec<Arc<BridgeLivePublicationWin
 
 impl<Event> BridgeLivePublicationDispatch<Event> {
     pub fn publish(self, event: Arc<Event>, basis: Option<BridgeLiveResumeBasis>) {
+        self.enqueue(event, basis).wake();
+    }
+
+    /// Queue the publication in source order. The owning operation decides
+    /// when it is safe to invoke the captured consumer wakers.
+    pub fn enqueue(
+        self,
+        event: Arc<Event>,
+        basis: Option<BridgeLiveResumeBasis>,
+    ) -> BridgeLivePublicationWakes {
+        let mut wakes = BridgeLivePublicationWakes::default();
         for window in self.0 {
-            window.publish(Arc::clone(&event), basis);
+            wakes.extend(window.enqueue(Arc::clone(&event), basis));
         }
+        wakes
     }
 
     pub fn close(self) {

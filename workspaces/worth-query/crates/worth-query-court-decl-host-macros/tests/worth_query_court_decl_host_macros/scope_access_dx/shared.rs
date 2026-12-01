@@ -80,6 +80,7 @@ pub struct RenameProject {
     #[worth_query(scope = ProjectId)]
     pub project: String,
     pub name: String,
+    pub listing: String,
 }
 
 /// The effect payload is derived from the rename's own input.
@@ -98,6 +99,7 @@ pub fn rename_project_operation(
     RenameProjectOp::reference()
         .typed_body()
         .assign_input(ProjectFacts::name(), RenameProject::name_input())
+        .assign_input(ProjectFacts::listing(), RenameProject::listing_input())
         .emit_effect(ProjectRenamedEffect::reference())
         .finish_pure_definition()
         .expect("rename body admits")

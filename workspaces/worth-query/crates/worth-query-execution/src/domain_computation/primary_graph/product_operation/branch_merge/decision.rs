@@ -1,0 +1,166 @@
+//! Classify and validate the draft before reserving World publication.
+use super::draft::DraftBasis;
+use super::outcome::MergeWork;
+use super::settlement::JudgedMerge;
+use super::*;
+use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
+use worth_relational::facade::{lineage::CommitNamingPlan, transactions::WorkerIntentBatch};
+enum Classification {
+    Decided(Decided),
+    Judge {
+        preview: WorthQueryMergePreview,
+        batch: Option<WorkerIntentBatch>,
+        naming: Option<CommitNamingPlan>,
+    },
+}
+
+pub(super) fn decide<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    policies: &WorthQueryMergePolicies<Schema>,
+    drafting: Drafting<'_>,
+) -> Result<Decided, Denial> {
+    let Drafting {
+        target,
+        source,
+        patch,
+        shown,
+        resolutions,
+        settling,
+    } = drafting;
+    let execution =
+        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let provider = application.inner.runtime.primary_provider_ref();
+    let graph = provider.graph_ref();
+    let layout = graph.layout_ref();
+    let merges = patch.is_none();
+    let program = |observed| custody::selected_program(application, phase, observed);
+    custody::admit_programs(&program(target)?, &program(source)?)?;
+    // Whether the source has an effect in flight depends on all it ran, so only a
+    // caller shown the whole product is told.
+    if merges && shown.is_whole() {
+        let source_occurrence = source.lifecycle_incarnation();
+        custody::admit_settled_dispatches(
+            provider.has_outstanding_dispatch_for_branch(source_occurrence),
+        )?;
+    }
+    if patch.is_none() && shown.is_whole() {
+        let _settled = obligation_custody::lock_admitted(application, target, source)?;
+    }
+    let policies = policies.install(&layout)?;
+    // What the schema and programs refuse is refused before the heads are compared:
+    // to a caller shown part of the product, whether they are one commit is not
+    // theirs to learn.
+    if merges && target.selected_commit() == source.selected_commit() {
+        return Ok(Decided::AlreadyCurrent);
+    }
+    let port = home_world_ports(application).branch_port();
+    let regions = MergeRegions::find(&port, execution, target, source)?;
+    let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);
+    if merges && bases.any(|base| base == source.selected_commit()) {
+        return Ok(Decided::AlreadyCurrent);
+    }
+    let review = match merges && shown.is_whole() {
+        true => Some(WorthQueryMergeReview::of(
+            application,
+            execution,
+            (target, source),
+        )?),
+        false => None,
+    };
+    let classification = graph.with_runtime(execution, |runtime| {
+        DraftBasis {
+            graph,
+            runtime,
+            execution,
+            layout: &layout,
+            policies: &policies,
+            shown,
+            review,
+            regions: &regions,
+            target,
+            source,
+            patch,
+            resolutions,
+            elevation: &ElevationKinds::installed(application),
+        }
+        .classify()
+    })?;
+    let (mut preview, batch, naming) = match classification {
+        Classification::Decided(decided) => return Ok(decided),
+        Classification::Judge {
+            preview,
+            batch,
+            naming,
+        } => (preview, batch, naming),
+    };
+    let factory = if settling {
+        provider.begin_predicate_preparation(execution, target)?
+    } else {
+        None
+    };
+    let judged = graph.with_runtime(execution, |runtime| {
+        settlement::judge(
+            runtime,
+            execution,
+            target.basis().relational_basis(),
+            batch,
+            naming,
+            factory.as_deref(),
+        )
+    })?;
+    match judged {
+        JudgedMerge::Admitted(proposal) => {
+            let mut prepared = PreparedMerge::new(proposal);
+            if let Some(factory) = factory {
+                prepared.retain_predicate(execution, factory)?;
+            }
+            Ok(Decided::Clean(preview, prepared))
+        }
+        JudgedMerge::Violates(conflict) => {
+            preview.conflicts.push(conflict);
+            Ok(Decided::Conflicted(preview))
+        }
+    }
+}
+
+impl DraftBasis<'_> {
+    fn classify(&self) -> Result<Classification, Denial> {
+        let draft = self.draft()?;
+        let unchanged = match self.patch {
+            Some(_) => draft.touched == 0 && draft.conflicts.is_empty(),
+            None => draft.source_unchanged,
+        };
+        let reported = draft.changes.len() + draft.conflicts.len();
+        match classify_visible(self.shown.is_whole(), unchanged, reported) {
+            VisibleAnswer::AlreadyCurrent => {
+                return Ok(Classification::Decided(Decided::AlreadyCurrent))
+            }
+            VisibleAnswer::Decided => {}
+        }
+        let bases = self.regions.bases();
+        let read = self.shown.is_whole().then(|| MergeWork {
+            bases: bases.map(|base| *base.identity()).collect(),
+            review: self.review,
+            records: draft.touched,
+            commits: self.regions.walked(),
+        });
+        let preview = WorthQueryMergePreview {
+            changes: draft.changes,
+            conflicts: draft.conflicts,
+            read,
+            authorization: None,
+        };
+        if !self.shown.is_whole() {
+            return Ok(Classification::Decided(Decided::Shown(preview)));
+        }
+        if !preview.conflicts.is_empty() {
+            return Ok(Classification::Decided(Decided::Conflicted(preview)));
+        }
+        Ok(Classification::Judge {
+            preview,
+            batch: draft.intents.into_batch(),
+            naming: draft.naming,
+        })
+    }
+}

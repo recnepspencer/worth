@@ -23,6 +23,7 @@ pub mod naming;
 pub mod rebac_merge_gate;
 pub mod reconciler;
 mod signed_delta;
+pub mod structural_merge;
 
 pub mod workflow;
 

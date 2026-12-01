@@ -6,7 +6,6 @@ use worth_relational::facade::{
     history::CommitId,
     identity::VersionId,
     mvcc::{PreparedRelationalChangeSummaryBudget, PreparedRelationalCommitCandidate},
-    snapshots::SnapshotHandle,
     transactions::CommitResult,
 };
 use worth_runtime_world::facade::CompositeCommitIdentity;
@@ -24,16 +23,15 @@ const MAXIMUM_ASPECT_SCOPES: usize = 100_000;
 const MAXIMUM_VIEW_CHANGES: usize = 500_000;
 const MAXIMUM_VIEW_WORK_UNITS: usize = 1_000_000;
 
-pub(super) struct PreparedViewPublication {
+pub struct PreparedViewPublication {
     plan: Box<dyn PreparedManagedViewPublicationPort>,
     expected_after: Option<(u64, VersionId, CommitId)>,
 }
 
-pub(super) fn prepare(
+pub fn prepare(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,
     product: &WorthQueryProductPublicationBinding,
-    before: &SnapshotHandle,
     candidate: &PreparedRelationalCommitCandidate,
 ) -> Option<PreparedViewPublication> {
     let registry = provider.managed_views_execution()?;
@@ -56,11 +54,13 @@ pub(super) fn prepare(
         )
     });
     let admissible = summary.ok().filter(|summary| {
-        summary.runtime_instance_id == before.runtime_instance_id()
-            && summary.runtime_instance_id == descriptor.runtime_instance_id()
-            && &summary.branch_id == before.branch_id()
+        summary.runtime_instance_id == descriptor.runtime_instance_id()
             && &summary.branch_id == descriptor.branch_id()
-            && summary.before_version == before.version_id()
+            && summary.before_commit_id
+                == relational
+                    .observation()
+                    .commit_receipt()
+                    .map(|receipt| receipt.commit_id)
             && summary.before_root_identity == descriptor.root_identity()
     });
     let (plan, has_changes) = registry.prepare_view_publication(
@@ -83,18 +83,20 @@ pub(super) fn prepare(
 }
 
 impl PreparedViewPublication {
-    pub(super) fn apply(
+    pub fn apply(
         self,
-        committed: &CommitResult,
+        committed: Option<&CommitResult>,
         next_basis: &AdmittedRelationalBranchBasis,
         product: &WorthQueryProductPublicationReceipt,
     ) {
         let after: &CompositeCommitIdentity = product.publication().commit().identity();
-        let exact = self.expected_after.is_some_and(|(root, version, commit)| {
-            next_basis.descriptor().root_identity() == root
-                && committed.snapshot.version_id() == version
-                && committed.commit.commit_id == commit
-        });
+        let exact = self.expected_after.zip(committed).is_some_and(
+            |((root, version, commit), committed)| {
+                next_basis.descriptor().root_identity() == root
+                    && committed.snapshot.version_id() == version
+                    && committed.commit.commit_id == commit
+            },
+        );
         if exact {
             self.plan.apply(after);
         } else {

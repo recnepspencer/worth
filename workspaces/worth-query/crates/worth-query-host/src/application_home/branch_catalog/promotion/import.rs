@@ -109,7 +109,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &P::merge_policies(),
             (target, source, &resolutions),
             &admitted,
-        );
+        )
+        .map(|settlement| self.after_settlement(settlement));
         match merged {
             Ok(WorthQueryMergeOutcome::Merged { revision, .. }) => {
                 let revision = ProductRevision(revision);

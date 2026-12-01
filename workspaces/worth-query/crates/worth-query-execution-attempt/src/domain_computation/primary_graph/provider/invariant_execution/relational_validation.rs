@@ -1,5 +1,6 @@
 //! The actual Relational validation, under the admitted request control.
 use super::*;
+use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial;
 use crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -50,29 +51,20 @@ impl WorthQueryPrimaryGraphProvider {
         let control =
             super::validation_control::ValidationRequestControl::new(request, admitted_at);
         let allocation_control = RequestAllocationControl::new(request, allocation_policy);
-        // The caller owns this before Native can snapshot any predicate posting.
-        // Native only borrows the factory and retains bundled weak receipts.
-        let factory = if let Some(views) = self.managed_views_execution()
-            && views.has_predicate_routing()
-        {
-            let fence = self.live_delivery.begin_predicate_preparation(execution, product.observation())
-                .map_err(|denial| match denial {
-                    crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Execution(cause) => context_execution_failure(cause),
-                    crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveAdmissionDenial::Unavailable(detail) => {
-                        WorthQueryInvariantExecutionFailure::new(WorthQueryInvariantExecutionDenialKind::ManagedPredicatePreparationUnavailable, detail)
-                    }
-                })?;
-            Some(
-                views
-                    .begin_predicate_preparation(execution, product.observation(), fence)
-                    .map_err(context_execution_failure)?,
-            )
-        } else {
-            None
-        };
+        let factory = self.begin_predicate_preparation(execution, product.observation()).map_err(
+            |denial| match denial {
+                WorthQueryLiveAdmissionDenial::Execution(cause) => context_execution_failure(cause),
+                WorthQueryLiveAdmissionDenial::Unavailable(detail) => WorthQueryInvariantExecutionFailure::new(
+                    WorthQueryInvariantExecutionDenialKind::ManagedPredicatePreparationUnavailable,
+                    detail,
+                ),
+            }
+        )?;
         let (saved_native, _savepoint_control) = match savepoint_transaction {
             Some(saved) => {
-                let crate::ports::SavepointTransaction { native, control, .. } = *saved;
+                let crate::ports::SavepointTransaction {
+                    native, control, ..
+                } = *saved;
                 if native.basis().descriptor() != basis.descriptor() {
                     return Err(WorthQueryInvariantExecutionFailure::new(
                         WorthQueryInvariantExecutionDenialKind::ProviderRejected,
@@ -99,12 +91,14 @@ impl WorthQueryPrimaryGraphProvider {
                 && appendix.is_none()
                 && transaction.matches_ordinary_authoring_body(&batch);
             if !restaging {
-                transaction.attach_content(execution, content).map_err(|cause| {
-                    WorthQueryInvariantExecutionFailure::content(
-                        cause,
-                        "Native candidate content attachment refused",
-                    )
-                })?;
+                transaction
+                    .attach_content(execution, content)
+                    .map_err(|cause| {
+                        WorthQueryInvariantExecutionFailure::content(
+                            cause,
+                            "Native candidate content attachment refused",
+                        )
+                    })?;
             }
             match appendix {
                 Some(appendix) => {
@@ -114,11 +108,20 @@ impl WorthQueryPrimaryGraphProvider {
                         basis,
                         batch,
                         content,
-                        &self.graph.application_publication_ref().ok_or_else(owner_failure)?.native,
+                        &self
+                            .graph
+                            .application_publication_ref()
+                            .ok_or_else(owner_failure)?
+                            .native,
                         self.graph.layout_ref(),
                     )?;
                     if restaging {
-                        transaction.restage_publication_body(execution, selected, content, allocation_control.policy())
+                        transaction.restage_publication_body(
+                            execution,
+                            selected,
+                            content,
+                            allocation_control.policy(),
+                        )
                     } else {
                         transaction.push_publication_body(selected, allocation_control.policy())
                     }
@@ -140,10 +143,13 @@ impl WorthQueryPrimaryGraphProvider {
             self.fault_port.candidate_staged_for_validation();
             Ok::<_, WorthQueryInvariantExecutionFailure>(transaction)
         };
-        let validate = |runtime: &worth_relational::facade::runtime::RelationalRuntime, transaction| {
+        let validate = |runtime: &worth_relational::facade::runtime::RelationalRuntime,
+                        transaction| {
             match &factory {
                 Some(factory) => runtime.validate_branch_transaction_with_source_context(
-                    execution, transaction, factory.as_context_factory(),
+                    execution,
+                    transaction,
+                    factory.as_context_factory(),
                 ),
                 None => runtime.validate_branch_transaction(execution, transaction),
             }
@@ -163,12 +169,18 @@ impl WorthQueryPrimaryGraphProvider {
                 Ok(validate(runtime, stage(runtime)?))
             }),
             Some(coupling) => {
-                let publisher = self.graph.application_publication_ref().ok_or_else(owner_failure)?;
+                let publisher = self
+                    .graph
+                    .application_publication_ref()
+                    .ok_or_else(owner_failure)?;
                 let retirement = if coupling.owners.retirement_authorities().next().is_some() {
                     Some(
-                        publisher.owner.admit_authored_output_retirements(
-                            coupling.owners.retirement_authorities(),
-                        ).ok_or_else(owner_failure)?,
+                        publisher
+                            .owner
+                            .admit_authored_output_retirements(
+                                coupling.owners.retirement_authorities(),
+                            )
+                            .ok_or_else(owner_failure)?,
                     )
                 } else {
                     None
@@ -194,11 +206,14 @@ impl WorthQueryPrimaryGraphProvider {
                             "declared producer refused coupled preparation",
                         )
                     })?;
-                Ok(self.graph.with_runtime(execution, |runtime| validate(runtime, transaction)))
+                Ok(self
+                    .graph
+                    .with_runtime(execution, |runtime| validate(runtime, transaction)))
             }
         };
         let candidate = candidate?.map_err(|failure| {
-            map_failed_candidate(failure, &control).with_declared_unique_key(self.graph.layout_ref())
+            map_failed_candidate(failure, &control)
+                .with_declared_unique_key(self.graph.layout_ref())
         })?;
         let candidate = match restoration {
             Some(publication) => candidate

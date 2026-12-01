@@ -1,12 +1,14 @@
 //! The sketch program, its seeded sketches and its one local principal.
 use std::time::Duration;
 
+use worth_query_decl::facade::application_schema::{fragment::Registration, *};
 use worth_query_decl::facade::authentication::*;
+use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
 use worth_query_host::facade::{
     admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
-    domain::WorthQueryInstalledApplicationSchema, primary_graph::*,
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
-    WorthQuerySessionRunDenial,
+    branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion, primary_graph::*, worth_query_application_program,
+    WorthQueryApplicationHome, WorthQueryHomeConfig, WorthQuerySessionRunDenial,
 };
 
 use super::handler::SketchEditor;
@@ -15,13 +17,38 @@ use super::schema::*;
 worth_query_decl::facade::worth_query_authentication_method!(SketchMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(SketchAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(SketchIssuer);
+worth_query_ability!(pub GovernSketchBranches scoped_to Owner, in SketchSchema);
+worth_query_policy!(pub SketchGovernancePolicy in SketchSchema);
+
+pub struct BranchGovernance;
+impl Registration<SketchSchema> for BranchGovernance {
+    fn register(
+        builder: ApplicationSchemaDeclarationBuilder<SketchSchema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<SketchSchema>, ApplicationSchemaDeclarationDenial>
+    {
+        let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+            .where_equal(
+                OwnerRow::COL.owner_id,
+                ApplicationEncodedScalarValue::try_new(1_u64).unwrap(),
+            )
+            .unwrap();
+        Ok(builder
+            .policy(SketchGovernancePolicy::reference())
+            .ability(GovernSketchBranches::reference())
+            .ability_policy(
+                GovernSketchBranches::reference(),
+                SketchGovernancePolicy::reference(),
+                [path.allow(Owner::reference())],
+            ))
+    }
+}
 
 worth_query_application_program! {
     pub program SketchProgram for SketchSchema {
         identity: "owned-children.dx.program.v1",
         contribution: SketchContribution {
             identity: "owned-children.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, BranchGovernance],
         },
         feature: SketchFeature => SketchDefinition / SketchRuntime {
             identity: "owned-children.dx.feature.v1",
@@ -30,10 +57,30 @@ worth_query_application_program! {
     }
 }
 
+impl worth_query_host::InstallableProgram for SketchProgram {
+    type Schema = SketchSchema;
+
+    fn branch_authorization() -> Option<BranchAuthorization<SketchSchema>> {
+        let governs = || {
+            WorthQueryEligibilityQuestion::new(
+                super::schema::Desk,
+                GovernSketchBranches::reference(),
+                OwnerRow::COL.owner_id,
+                1_u64,
+            )
+        };
+        Some(
+            BranchAuthorization::reading(governs())
+                .creating(governs())
+                .merging(governs()),
+        )
+    }
+}
+
 pub type SketchHome = WorthQueryApplicationHome<SketchSchema, SketchProgram>;
 pub type RunDenial = WorthQuerySessionRunDenial<WorthQueryOperationBodyDenial>;
 
-pub const SKETCHES: [u64; 2] = [1, 2];
+pub const SKETCHES: [u64; 3] = [1, 2, 3];
 
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<SketchSchema>,

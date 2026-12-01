@@ -74,6 +74,7 @@ fn rename(home: &BoardHome, name: &str) {
         .run(RenameProject {
             project: PROJECT.to_owned(),
             name: name.to_owned(),
+            listing: "draft".into(),
         })
         .unwrap_or_else(|denial| panic!("rename: {denial:?}"));
 }

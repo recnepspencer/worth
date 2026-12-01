@@ -79,17 +79,17 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     target: &ProductBranchObservation,
     (patched, usage): (WorthQueryPatchedCommit<'_>, WorthQueryPatchUse),
     admitted: &AdmittedReferenceMove,
-) -> Result<WorthQueryPatchOutcome, Denial> {
+) -> Result<(WorthQueryPatchOutcome, super::BridgeLivePublicationWakes), Denial> {
     drop(super::obligation_custody::lock_admitted(
         application,
         target,
         patched.commit,
     )?);
     let Some((patch, standing)) = edge(application, phase, target, patched, usage)? else {
-        return Ok(WorthQueryPatchOutcome::AlreadyApplied);
+        return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()));
     };
     let Some(direction) = direction(usage, standing.standing())? else {
-        return Ok(WorthQueryPatchOutcome::AlreadyApplied);
+        return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()));
     };
     let drafting = Drafting {
         target,
@@ -101,14 +101,20 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         }),
         shown: &Projection::Whole,
         resolutions: &WorthQueryMergeResolutions::NONE,
+        settling: true,
     };
     let (preview, proposal) = match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent if usage == WorthQueryPatchUse::Revert => {
             return Err(Denial::EmptyPatch)
         }
-        Decided::AlreadyCurrent => return Ok(WorthQueryPatchOutcome::AlreadyApplied),
+        Decided::AlreadyCurrent => {
+            return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()))
+        }
         Decided::Conflicted(preview) | Decided::Shown(preview) => {
-            return Ok(WorthQueryPatchOutcome::Conflicted(preview))
+            return Ok((
+                WorthQueryPatchOutcome::Conflicted(preview),
+                Default::default(),
+            ))
         }
         Decided::Clean(preview, proposal) => (preview, proposal),
     };
@@ -117,11 +123,14 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         .using_patch(patched.commit.clone(), patch.edge(), direction)
         .map_err(Denial::Merge)?;
     let _custody = super::obligation_custody::lock_admitted(application, target, patched.commit)?;
-    let revision = publish_decided(application, phase, scope, head, admitted, proposal)?;
-    Ok(WorthQueryPatchOutcome::Applied {
-        revision,
-        patched: preview,
-    })
+    let (revision, wakes) = publish_decided(application, phase, scope, head, admitted, proposal)?;
+    Ok((
+        WorthQueryPatchOutcome::Applied {
+            revision,
+            patched: preview,
+        },
+        wakes,
+    ))
 }
 
 /// The change, and how the target stands to it. A commit with no parent is what

@@ -21,6 +21,7 @@ impl BranchBoundRelationalTransaction {
             self.mutation_schema_authority().registry(),
             &view,
             self.batches(),
+            self.intent.carries_identities(),
         )?;
         let Some(batch) = expansion else {
             return Ok(());

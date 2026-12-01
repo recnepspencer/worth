@@ -134,6 +134,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             (patched, usage),
             &admitted,
         )
+        .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match outcome {
             WorthQueryPatchOutcome::AlreadyApplied => PatchOutcome::AlreadyApplied,
