@@ -17,7 +17,8 @@ use worth_relational::facade::durability::{
 use worth_store::physical_runtime::{
     AdmittedRecordPlacementPolicy, OrderedJournal, OrderedJournalDenial, OrderedJournalPublication,
     OrderedJournalPublicationFailure, OrderedJournalPublished, PhysicalMutationDeadline,
-    ServingPhysicalRuntime,
+    PhysicalMutationPreparationDeferred, PhysicalMutationPreparationDenial,
+    PhysicalMutationPreparationRefusal, RecordAppendDenial, ServingPhysicalRuntime,
 };
 
 /// How long one journal publication may take before Store refuses it.
@@ -254,9 +255,21 @@ fn publication_failure(
     // refusal itself names the exceeded record, byte or slot limit, and the
     // payload size is the observed side of a byte limit.
     let detail = match &failure {
-        OrderedJournalPublicationFailure::Preparation(refusal) => format!(
-            "Preparation({refusal:?}): a {payload_bytes}-byte journal entry; a Home              canonical commit admits at most {MAXIMUM_CANONICAL_COMMIT_BYTES} bytes"
+        OrderedJournalPublicationFailure::Preparation(
+            refusal @ (PhysicalMutationPreparationRefusal::Denied(
+                PhysicalMutationPreparationDenial::RecordAppend(
+                    RecordAppendDenial::BatchByteLimitExceeded,
+                ),
+            )
+            | PhysicalMutationPreparationRefusal::Deferred(
+                PhysicalMutationPreparationDeferred::PreparedPayloadBytes { .. },
+            )),
+        ) => format!(
+            "Preparation({refusal:?}): a {payload_bytes}-byte journal entry; a Home canonical commit admits at most {MAXIMUM_CANONICAL_COMMIT_BYTES} bytes"
         ),
+        OrderedJournalPublicationFailure::Preparation(refusal) => {
+            format!("Preparation({refusal:?})")
+        }
         other => format!("{other:?}"),
     };
     match failure {

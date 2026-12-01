@@ -59,12 +59,21 @@ pub(in crate::host) fn edit_label(
     label: String,
     key: &str,
 ) -> worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt {
-    let request = scope();
+    edit_label_with_deadline(home, label, key, Duration::from_secs(120))
+}
+
+pub(in crate::host) fn edit_label_with_deadline(
+    home: &Home,
+    label: String,
+    key: &str,
+    deadline: Duration,
+) -> worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt {
+    let request = scope_with_deadline(deadline);
     let runtime = home.runtime();
     let principal = label::authentication::authenticate_external(
         runtime.runtime().installed_schema(),
         "alice",
-        Duration::from_secs(120),
+        deadline,
         &request,
     );
     let outcome = runtime
@@ -85,6 +94,24 @@ pub(in crate::host) fn edit_label(
         Outcome::Committed { receipt, .. } => receipt,
         other => panic!("ordinary label edit commits: {other:?}"),
     }
+}
+
+pub(in crate::host) fn read_open_account_label(home: &Home) -> String {
+    let request = scope();
+    let runtime = home.runtime();
+    let principal = label::authentication::authenticate_external(
+        runtime.runtime().installed_schema(),
+        "alice",
+        Duration::from_secs(120),
+        &request,
+    );
+    let rows = runtime
+        .request(&principal, &request)
+        .query(label::AccountSummaryParameters)
+        .execute()
+        .unwrap();
+    assert_eq!(rows.rows().len(), 1, "one open account is owned by alice");
+    rows.rows()[0].label.clone()
 }
 
 /// Commits one label of `size` bytes and proves its original has no material.

@@ -12,10 +12,15 @@ use super::*;
 use worth_query_host::facade::application_entry::{WorthQueryApplicationMutationOutcome as Outcome};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture as label;
 use label::label_edit::*;
-fn scope() -> WorthQueryRequestScope {
-    WorthQueryRequestScope::new(Some(Instant::now() + Duration::from_secs(120)),
+fn scope_with_deadline(deadline: Duration) -> WorthQueryRequestScope {
+    WorthQueryRequestScope::new(
+        Some(Instant::now() + deadline),
         WorthQueryCancellationSource::new().token(),
-        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system())
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system(),
+    )
+}
+fn scope() -> WorthQueryRequestScope {
+    scope_with_deadline(Duration::from_secs(120))
 }
 fn open(
     location: std::path::PathBuf,
