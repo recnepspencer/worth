@@ -38,10 +38,13 @@ fn commits_wal_first(prepared: &PreparedPhysicalMutation) -> bool {
         && prepared.released_control_placement().is_none()
 }
 
-/// Pages a WAL-first commit holds resident beside its payload: the tail page
-/// copy and its successor root's frames (a path copy per manifest tree, the
-/// root and free-space manifests, both selectors and the catalog).
-const COMMITTED_ROOT_PAGES: u64 = 16;
+/// Pages a WAL-first commit holds resident beside its data frames: the
+/// successor root's frames (a path copy per manifest tree, the root and
+/// free-space manifests, both selectors and the catalog).
+const COMMITTED_ROOT_PAGES: u64 = 24;
+
+/// Extent chunk framing overhead per page (`48 + 64` bytes in `extent_placement`).
+const EXTENT_CHUNK_OVERHEAD: u64 = 112;
 
 impl RecordPublicationDirector {
     /// Whether `prepared` commits WAL-first. Anything else publishes the
@@ -68,17 +71,51 @@ impl RecordPublicationDirector {
         Ok(self.residency_holds_committed(prepared))
     }
 
+    /// Re-verifies WAL-first dirty-frame and resident-byte headroom against
+    /// the exact planned data frames after `plan_prepared_group_for_wal` and
+    /// before the WAL append. Publishes any committed backlog if needed; if
+    /// this commit alone still exceeds headroom, returns `Ok(false)` with the
+    /// backlog already published so the caller publishes per commit.
+    pub(super) fn wal_first_planned_admission(
+        &self,
+        planned: &PreparedPhysicalMutation,
+    ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
+        let Some((data_frames, data_bytes)) = planned.planned_frame_count_and_bytes() else {
+            return Ok(false);
+        };
+        let page = u64::from(self.format.declaration().page_size().bytes());
+        let frames = data_frames.saturating_add(COMMITTED_ROOT_PAGES);
+        let bytes = data_bytes.saturating_add(COMMITTED_ROOT_PAGES.saturating_mul(page));
+        if self.residency_holds_exact(frames, bytes) {
+            return Ok(true);
+        }
+        self.publish_committed_chain()
+            .map_err(|_| PhysicalMutationProvenNoEffectCause::RetentionPressure)?;
+        Ok(self.residency_holds_exact(frames, bytes))
+    }
+
+    /// Conservative pre-planning check for backlog flushing before planning.
     fn residency_holds_committed(&self, prepared: &PreparedPhysicalMutation) -> bool {
         let page = u64::from(self.format.declaration().page_size().bytes());
+        let chunk_payload = page.saturating_sub(EXTENT_CHUNK_OVERHEAD).max(1);
+        let records = u64::from(prepared.resources().record_count());
         let pages = prepared
             .resources()
             .payload_bytes()
-            .div_ceil(page)
+            .div_ceil(chunk_payload)
+            .saturating_add(records)
             .saturating_add(COMMITTED_ROOT_PAGES);
-        self.root_owner
-            .committed_chain_bytes()
-            .saturating_add(pages.saturating_mul(page))
-            <= self.residency.resident_byte_limit()
+        self.residency_holds_exact(pages, pages.saturating_mul(page))
+    }
+
+    fn residency_holds_exact(&self, frames: u64, bytes: u64) -> bool {
+        let (dirty_headroom, _) = self.residency.dirty_frame_headroom();
+        frames <= u64::from(dirty_headroom)
+            && self
+                .root_owner
+                .committed_chain_bytes()
+                .saturating_add(bytes)
+                <= self.residency.resident_byte_limit()
     }
 
     pub(super) fn commit_managed_in_memory(

@@ -19,6 +19,7 @@ pub(crate) struct CheckpointCadence {
 pub(crate) fn inspect(
     serving: &ServingPhysicalRuntime,
     covered: [u64; 5],
+    uncovered_wal_bytes: u64,
     limits: Limits,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<CheckpointCadence, Denial> {
@@ -56,8 +57,11 @@ pub(crate) fn inspect(
     let (live_bindings, admitted_since_checkpoint) = serving.idempotency_binding_counts();
     let remaining_bindings = live_limit.saturating_sub(live_bindings);
     let generation_budget = (remaining_bindings / retention.saturating_add(1)).max(1);
+    // Physical WAL bytes grow several times faster than journal payload, so
+    // the WAL written since the last completed checkpoint has its own bound.
     let mut count_due = admitted_since_checkpoint >= generation_budget
-        || serving.physical_retention_checkpoint_due();
+        || serving.physical_retention_checkpoint_due()
+        || uncovered_wal_bytes >= limits.wal_bytes().get();
     // Check ALL five counts before requesting any suffix header. One count
     // trigger therefore avoids byte inspection even in another journal.
     for (index, observation) in observations.iter_mut().enumerate() {

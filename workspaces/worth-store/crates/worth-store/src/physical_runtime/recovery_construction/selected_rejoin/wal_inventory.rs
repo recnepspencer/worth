@@ -21,7 +21,12 @@ use worth_store_physical_backend::{
 };
 use worth_store_physical_format::store_namespace::NamespaceEntryType;
 const MAX_WAL_SEGMENTS: std::num::NonZeroU64 = std::num::NonZeroU64::new(4_096).unwrap();
-pub(super) const MAX_WAL_BYTES: u64 = 128 << 20;
+/// Encoded WAL bytes one selected rejoin may read: the recovery WAL budget an
+/// application Home declares (512 MiB), which covers its 256 MiB retained WAL
+/// tail and the active segment. Every raw byte and admitted frame is still
+/// charged to the coordination's recovery allocation, so resident memory, not
+/// a narrower byte ceiling, bounds what a rejoin admits.
+pub(super) const MAX_WAL_BYTES: u64 = 512 << 20;
 const MAX_WAL_FRAMES: usize = 65_536;
 pub(super) struct AdmittedWalInventory {
     frames: WalRoster<IntegrityAdmittedRecoveryWalFrame>,
@@ -120,7 +125,7 @@ fn admit_complete(
 ) -> Result<AdmittedWalInventory, Denial> {
     let mut window = PhysicalRecoveryReadAllocation::for_coordination(coordination)
         .map_err(Denial::WalReadOwnership)?;
-    let raw = window
+    let mut raw = window
         .read_wal_payloads(discovery, MAX_WAL_SEGMENTS, budget.grant())
         .map_err(|stop| match stop {
             GrantedReadStop::PastGrant(overrun) => Denial::WalBytes {
@@ -136,18 +141,20 @@ fn admit_complete(
     if let Some(resident) = resident.as_deref_mut() {
         resident.retain(raw_charge).map_err(Denial::Resident)?;
     }
-    let inventory = admission::admit_artifacts(
+    let mut released = 0u64;
+    let admitted = admission::admit_artifacts(
         discovery,
         coordination,
-        raw.artifacts(),
+        &mut raw,
         resident.as_deref_mut(),
-    )?;
+        &mut released,
+    );
     drop(raw);
     drop(window);
     if let Some(resident) = resident {
-        resident.release(raw_charge);
+        resident.release(raw_charge.saturating_sub(released));
     }
-    Ok(inventory)
+    admitted
 }
 fn finish_inventory_identity(fingerprints: &mut [WalArtifactFingerprint]) -> Result<(), Denial> {
     fingerprints.sort_unstable_by_key(|entry| entry.identity);

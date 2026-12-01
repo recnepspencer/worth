@@ -43,4 +43,9 @@ impl ObservedWalArtifact {
     pub fn bytes(&self) -> Option<&[u8]> {
         self.bytes.as_deref()
     }
+    /// Drops the payload once its reader holds everything it derived from it;
+    /// identity, name and entry type remain. Returns the heap bytes released.
+    pub fn release_payload(&mut self) -> usize {
+        self.bytes.take().map_or(0, |bytes| bytes.capacity())
+    }
 }

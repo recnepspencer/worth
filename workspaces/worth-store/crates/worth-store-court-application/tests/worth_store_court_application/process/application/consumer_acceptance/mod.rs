@@ -5,6 +5,7 @@ mod bank_world_server;
 mod cad_brep_kernel;
 mod commit_and_close_flush_cost;
 mod daymark_desktop;
+mod large_home_reopen;
 mod retired_fork_scoped_index_reopen;
 mod sealed_branch_space;
 mod semantic_git_seam;

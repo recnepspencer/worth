@@ -34,6 +34,13 @@ pub(in crate::physical_runtime) enum WalBoundPhysicalDataPlan {
 }
 
 impl PreparedPhysicalDataPlan {
+    pub(in crate::physical_runtime) fn frame_count_and_bytes(&self) -> (u64, u64) {
+        match self {
+            Self::Frames(plan) => plan.frame_count_and_bytes(),
+            Self::SourceCopy(_) | Self::TerminalHeadRetirement => (0, 0),
+        }
+    }
+
     pub(in crate::physical_runtime) fn source_copy(&self) -> Option<&AdoptedExtentCopy> {
         match self {
             Self::SourceCopy(copy) => Some(copy),
