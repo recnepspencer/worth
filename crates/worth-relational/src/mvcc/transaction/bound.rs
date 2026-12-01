@@ -19,9 +19,14 @@ pub struct BranchBoundRelationalTransaction {
     pub(crate) authored_coupling: Option<std::sync::Arc<crate::mvcc::BoundAuthoredCoupling>>,
     pub(crate) content: crate::content::RelationalContentAttachments,
     pub(crate) symbols: crate::runtime::RuntimeSymbolTable,
+    /// Point-read custody per record: the region's Head lease, or one
+    /// charged slot of a region whose whole Head cannot fit its pool.
     pub(crate) read_leases: std::collections::BTreeMap<
-        crate::identity::data::PartitionId,
-        crate::storage::residency::RelationalResidencyLease<crate::storage::residency::Head>,
+        (
+            crate::identity::data::PartitionId,
+            crate::storage::residency::RegionRecordLocus,
+        ),
+        crate::storage::residency::RegionRecordLease,
     >,
     pub(crate) basis: crate::branch::AdmittedRelationalBranchBasis,
     pub(crate) mutation_authority: crate::branch::RelationalBranchMutationAuthority,

@@ -5,15 +5,15 @@ use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
 
-use super::super::canonical_read::{
+use worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::{
     read_chunk_canonical, ChunkReadError, ChunkResidency, SlotSelection,
 };
-use super::super::consolidation::derive_bound_entry;
-use super::super::slot_projection::{AdjacencyEdge, CanonicalChunkVisitor, SlotVersion};
-use super::super::slot_range::{SlotDomain, SlotRange};
+use worth_relational_storage::internal_port::storage::residency::chunked::consolidation::derive_bound_entry;
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_projection::{AdjacencyEdge, CanonicalChunkVisitor, SlotVersion};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::{SlotDomain, SlotRange};
 use super::member_store::{accountant, edge, seal, version, MemberStore, SlotFixture};
-use crate::storage::data::RelationalStorageUnavailableCause as Cause;
-use crate::storage::residency::working_set::{ResidencyPoolKind, WorkingSetAccountant};
+use worth_relational_storage::internal_port::storage::data::RelationalStorageUnavailableCause as Cause;
+use worth_relational_storage::internal_port::storage::residency::working_set::{ResidencyPoolKind, WorkingSetAccountant};
 
 const BUDGET: u64 = 24 * 1024;
 const HOT_VERSIONS: u64 = 6_000;

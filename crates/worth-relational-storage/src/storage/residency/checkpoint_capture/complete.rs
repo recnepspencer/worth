@@ -54,6 +54,45 @@ impl RelationalCheckpointRegionPublication {
     }
 }
 impl RelationalRegionResidency {
+    /// A cold-backed cell's recorded leaf, carried without reading any body:
+    /// members `durable` holds carry and a layered cell's overlay members are
+    /// new. `None` for an unbacked cell, a layered history (Complete emits
+    /// flat Full histories) or a member neither durable nor rebuilt from the overlay.
+    pub fn carried_complete_leaf(
+        &self,
+        schema_digest: [u8; 32],
+        durable: &dyn Fn(&crate::durability::medium::RelationalDurableMemberLocator) -> bool,
+    ) -> Option<(RelationalCheckpointRegion, Vec<RelationalCheckpointMember>)> {
+        self.expected_basis(super::super::working_set::ResidencyLevelKind::Head)?;
+        let recorded = self
+            .checkpoint_bindings
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&schema_digest)
+            .cloned()?;
+        if !recorded
+            .history_members
+            .bases(recorded.leaf.history)
+            .is_empty()
+        {
+            return None;
+        }
+        let mut members = Vec::new();
+        for locator in recorded.leaf.leaf_members() {
+            members.push(if durable(&locator) {
+                RelationalCheckpointMember::Carried { locator }
+            } else {
+                RelationalCheckpointMember::New {
+                    locator,
+                    bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(
+                        self.overlay_member(locator)?.ok()?,
+                    ),
+                }
+            });
+        }
+        Some((recorded.leaf, members))
+    }
+
     pub(super) fn capture_full_contents_for_request(
         self: &Arc<Self>,
         lane: &crate::storage::substrate::maintenance::ReconstructionLane<'_>,
@@ -115,7 +154,8 @@ impl RelationalRegionResidency {
             relation_slots: partition.relation_arena.slot_count(),
             unavailable_records: partition.entity_arena.lifecycle_counts().unavailable
                 + partition.relation_arena.lifecycle_counts().unavailable,
-            head: captured.head.0,
+            head: captured.head.summary.0,
+            head_pages: Arc::new(captured.head.roster),
             history: captured.history.0,
             chunks: Arc::new(captured.chunks.placement),
         };
@@ -127,8 +167,8 @@ impl RelationalRegionResidency {
             leaf,
             members: [
                 RelationalCheckpointMember::New {
-                    locator: captured.head.0,
-                    bytes: captured.head.1,
+                    locator: captured.head.summary.0,
+                    bytes: captured.head.summary.1,
                 },
                 RelationalCheckpointMember::New {
                     locator: captured.history.0,
@@ -136,6 +176,13 @@ impl RelationalRegionResidency {
                 },
             ]
             .into_iter()
+            .chain(
+                captured
+                    .head
+                    .pages
+                    .into_iter()
+                    .map(|(locator, bytes)| RelationalCheckpointMember::New { locator, bytes }),
+            )
             .chain(chunk_members(captured.chunks.members))
             .chain(chunk_members(captured.directory.members))
             .collect(),

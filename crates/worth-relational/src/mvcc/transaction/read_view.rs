@@ -92,21 +92,19 @@ impl super::BranchBoundRelationalTransaction {
             crate::authority::commit::pipeline::CommitStage::TransactionRead,
         )
         .map_err(|stop| super::RelationalTransactionReadDenial::Request(stop.into()))?;
+        let locus = crate::storage::residency::RegionRecordLocus::entity(entity_id);
         if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.read_leases.entry(entity_id.partition_id)
-            && let Some(lease) = root.demand_region_head(execution, entity_id.partition_id)?
+            self.read_leases.entry((entity_id.partition_id, locus))
+            && let Some(lease) =
+                root.demand_region_record(execution, entity_id.partition_id, locus)?
         {
             lease.admit_symbols(execution, &self.symbols)?;
             entry.insert(lease);
         }
         let base = self
             .read_leases
-            .get(&entity_id.partition_id)
-            .and_then(|lease| {
-                lease
-                    .head_view()
-                    .entity_record(root.schema_authority().registry(), entity_id)
-            });
+            .get(&(entity_id.partition_id, locus))
+            .and_then(|lease| lease.entity_record(root.schema_authority().registry(), entity_id));
         let staged = self.overlay.staged_entity_mutations(entity_id);
         let prior = self.overlay.effective_records.entities.get(&entity_id);
         let applied = prior.map_or(0, |p| p.staged.len());
@@ -156,20 +154,20 @@ impl super::BranchBoundRelationalTransaction {
             crate::authority::commit::pipeline::CommitStage::TransactionRead,
         )
         .map_err(|stop| super::RelationalTransactionReadDenial::Request(stop.into()))?;
+        let locus = crate::storage::residency::RegionRecordLocus::relation(relation_id);
         if let std::collections::btree_map::Entry::Vacant(entry) =
-            self.read_leases.entry(relation_id.partition_id)
-            && let Some(lease) = root.demand_region_head(execution, relation_id.partition_id)?
+            self.read_leases.entry((relation_id.partition_id, locus))
+            && let Some(lease) =
+                root.demand_region_record(execution, relation_id.partition_id, locus)?
         {
             lease.admit_symbols(execution, &self.symbols)?;
             entry.insert(lease);
         }
         let base = self
             .read_leases
-            .get(&relation_id.partition_id)
+            .get(&(relation_id.partition_id, locus))
             .and_then(|lease| {
-                lease
-                    .head_view()
-                    .relation_record(root.schema_authority().registry(), relation_id)
+                lease.relation_record(root.schema_authority().registry(), relation_id)
             });
         let staged = self.overlay.staged_relation_mutations(relation_id);
         let prior = self.overlay.effective_records.relations.get(&relation_id);

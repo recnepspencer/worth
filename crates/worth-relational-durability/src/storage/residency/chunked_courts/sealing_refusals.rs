@@ -1,16 +1,16 @@
 //! The single sealing owner derives summaries before hashing and refuses an
 //! omitted kind or edge (`M3` at the writer), out-of-chunk or overlapping
 //! slots, foreign ranges and oversize versions.
-use super::super::canonical_read::ChunkResidency;
-use super::super::chunk_summary::ClaimedChunkSummaries;
-use super::super::consolidation::verify_bound_chunk;
-use super::super::layout::ChunkLayout;
-use super::super::sealing::{seal_chunk_image, ChunkSealRefusal, ChunkSealRequest};
-use super::super::slot_projection::{AdjacencyEdge, SlotVersion};
-use super::super::slot_range::{SlotDomain, SlotRange};
+use worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkResidency;
+use worth_relational_storage::internal_port::storage::residency::chunked::chunk_summary::ClaimedChunkSummaries;
+use worth_relational_storage::internal_port::storage::residency::chunked::consolidation::verify_bound_chunk;
+use worth_relational_storage::internal_port::storage::residency::chunked::layout::ChunkLayout;
+use worth_relational_storage::internal_port::storage::residency::chunked::sealing::{seal_chunk_image, ChunkSealRefusal, ChunkSealRequest};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_projection::{AdjacencyEdge, SlotVersion};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::{SlotDomain, SlotRange};
 use super::member_store::{accountant, edge, seal, version, MemberStore, SlotFixture, LAYOUT};
-use crate::identity::data::{KindId, PartitionId, RelationId};
-use crate::storage::residency::working_set::ResidencyPoolKind;
+use worth_relational_storage::internal_port::identity::data::{KindId, PartitionId, RelationId};
+use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;
 
 fn slots() -> Vec<SlotFixture> {
     vec![
@@ -93,7 +93,7 @@ fn sealing_refuses_foreign_ranges_out_of_chunk_or_overlapping_slots_and_oversize
     };
     let at = |slot: u64, payload: usize| SlotFixture {
         slot,
-        head: Some(super::super::slot_projection::SlotVersion {
+        head: Some(worth_relational_storage::internal_port::storage::residency::chunked::slot_projection::SlotVersion {
             kind: KindId::new(1),
             payload: vec![7; payload],
         }),

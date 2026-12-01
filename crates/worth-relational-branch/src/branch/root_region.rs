@@ -34,7 +34,10 @@ impl RelationalRootRegion {
             creation_root_id,
             id,
             partition_id: prepared.partition_id,
-            allocation_inventory: Some(prepared.inventory),
+            // A layered region, like a checkpoint region, reports the
+            // inventory of whatever image its cell holds resident.
+            allocation_inventory: (!prepared.retention.cell().is_layered())
+                .then_some(prepared.inventory),
             content_digest: prepared.content_digest,
             kind_commitment: prepared.kind_commitment,
             directory: prepared.directory,

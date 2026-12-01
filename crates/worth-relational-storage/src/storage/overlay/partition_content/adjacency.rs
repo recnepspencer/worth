@@ -60,6 +60,9 @@ impl AdjacencyContentIndex {
     pub(super) fn digest(&self) -> [u8; 32] {
         self.slots.digest()
     }
+    pub(super) fn slots_index(&self) -> &DigestIndex {
+        &self.slots
+    }
     pub(super) fn allocation_bytes(&self) -> u64 {
         self.slots.allocation_bytes() + self.memberships.allocation_bytes() + self.membership_bytes
     }

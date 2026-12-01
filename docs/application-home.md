@@ -479,7 +479,17 @@ let limits = limits.with_residency_budget(ResidencyBudget {
 });
 ```
 
-Cold regions load on demand and are evicted again under pressure. Head and
+Cold regions load on demand and are evicted again under pressure. A placement
+group larger than the head budget still serves point reads: reading one record
+of it decodes and charges only that record's head page row, so a 128 KiB head
+budget reads any face of a 768-face CAD group. Editing a record in such a group
+reads and reseals only the head page holding it (Store M4.8b): a field update
+or a create in the 768-face group commits, checkpoints, reopens and recovers
+from the write-ahead log inside a 128 KiB head budget. An edit that genuinely
+needs the whole group (a delete, whose commit clones its partition to admit
+cascades, or a relation change) still refuses with retryable `MemoryExhausted`
+(`DenialClass::Exhausted`, `Retry(AfterBackoff)`) when the group does not fit,
+and releases every borrow. Head and
 history reads have separate budgets, so a long historical scan never starves
 current reads. Keeping a snapshot, observation or branch handle open costs only
 what a read is borrowing *right now*. Region images are borrowed for one

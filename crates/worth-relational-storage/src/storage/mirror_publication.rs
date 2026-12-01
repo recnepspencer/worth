@@ -39,6 +39,7 @@ fn execute_partition(
             }
             writer.install_target(target);
         }
+        PlannedPartitionPublication::Layered(id, region) => writer.install_cold(id, region),
         PlannedPartitionPublication::Existing(mut publication) => {
             let target = publication.target.clone();
             let mut entity_chunks = None;

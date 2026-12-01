@@ -158,7 +158,7 @@ impl RelationalRegionResidency {
                 region,
                 admission,
                 ResidencyLevelKind::Head,
-                cold.head.length,
+                cold.head_encoded_bytes(),
             )
         })
     }
@@ -190,7 +190,7 @@ impl RelationalRegionResidency {
                     execution,
                     limit,
                 )?;
-                let encoded = cold.head.length.saturating_add(cold.history.length);
+                let encoded = cold.head_encoded_bytes().saturating_add(cold.history.length);
                 self.charge_loaded(region, admission, ResidencyLevelKind::Full, encoded)
             }
             None => self

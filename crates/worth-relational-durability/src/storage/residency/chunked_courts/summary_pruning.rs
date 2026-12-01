@@ -1,13 +1,13 @@
 //! Summary-pruned kind scans and adjacency traversals over an admitted
 //! directory return exactly the canonical full scan while reading only the
 //! chunks whose producer-derived summary may contain the selection.
-use super::super::canonical_read::ChunkResidency;
-use super::super::chunk_directory::RegionChunkDirectory;
-use super::super::slot_range::{fixed_partition, SlotDomain};
-use super::super::summary_scan::{scan_chunks, ChunkScan, ScanPruning};
+use worth_relational_storage::internal_port::storage::residency::chunked::canonical_read::ChunkResidency;
+use worth_relational_storage::internal_port::storage::residency::chunked::chunk_directory::RegionChunkDirectory;
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::{fixed_partition, SlotDomain};
+use worth_relational_storage::internal_port::storage::residency::chunked::summary_scan::{scan_chunks, ChunkScan, ScanPruning};
 use super::member_store::{accountant, edge, seal, version, MemberStore, SlotFixture, LAYOUT};
-use crate::identity::data::KindId;
-use crate::storage::residency::working_set::ResidencyPoolKind;
+use worth_relational_storage::internal_port::identity::data::KindId;
+use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;
 
 const SLOTS: u64 = 640;
 

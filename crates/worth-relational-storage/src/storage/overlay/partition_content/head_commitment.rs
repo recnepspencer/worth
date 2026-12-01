@@ -18,6 +18,29 @@ impl PartitionHistoryFrontiers {
     ) {
         (self.entities, self.relations)
     }
+
+    /// Moves both slot-ordered frontier lists out, leaving them empty.
+    pub fn take_arenas(
+        &mut self,
+    ) -> (
+        Vec<(u64, HistoryAppendFrontier)>,
+        Vec<(u64, HistoryAppendFrontier)>,
+    ) {
+        (
+            std::mem::take(&mut self.entities),
+            std::mem::take(&mut self.relations),
+        )
+    }
+
+    pub fn from_arenas(
+        entities: Vec<(u64, HistoryAppendFrontier)>,
+        relations: Vec<(u64, HistoryAppendFrontier)>,
+    ) -> Self {
+        Self {
+            entities,
+            relations,
+        }
+    }
 }
 
 impl PartitionContentCommitment {
@@ -68,7 +91,7 @@ impl PartitionContentCommitment {
                 )?,
                 ..Self::default()
             };
-            Self::capture_seeded(lane, work, Some(execution), partition, symbols, seed)
+            Self::capture_seeded(lane, work, Some(execution), partition, symbols, seed, None)
                 .map(|(commitment, _)| commitment)
         })
     }

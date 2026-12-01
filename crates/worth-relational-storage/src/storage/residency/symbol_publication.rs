@@ -40,6 +40,19 @@ impl RelationalResidencyLease<Head> {
     }
 }
 
+impl super::RelationalRegionResidency {
+    /// A layered region's symbol update: the delta of its edited rows.
+    pub fn layered_symbol_publication(
+        &self,
+        publication: &SymbolPublicationKey,
+    ) -> Option<RegionSymbolPublication> {
+        Some(RegionSymbolPublication {
+            publication: publication.clone(),
+            changes: self.layered_symbols.get()?.clone(),
+        })
+    }
+}
+
 /// Retained cells carry only the accepted dictionary predicate, never a root
 /// or canonical envelope. That authority remains with the publication scope.
 #[derive(Debug, Clone)]

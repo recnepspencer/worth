@@ -20,6 +20,8 @@ pub(super) struct ScopedRegion {
     cell: OnceLock<Arc<RelationalRegionResidency>>,
     pub(super) full: OnceLock<RelationalResidencyLease<Full>>,
     pub(super) head: OnceLock<RelationalResidencyLease<Head>>,
+    /// Sparse edit custody, newest last; never stands in for `head`.
+    pub(super) sparse: [OnceLock<super::RelationalRegionSparseLease>; 4],
 }
 
 #[derive(Debug)]

@@ -61,13 +61,34 @@ impl CurrentPartitionAccess for SymbolAdmittedRootRead<'_> {
         self.regions
             .probe_head_region_with_symbols(id, self.symbols, self.residency)
     }
+    /// A probe's cold miss: the whole Head, or sparse custody for a cold
+    /// region whose whole Head cannot be admitted.
     fn demand_head_partition(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         id: PartitionId,
     ) -> Result<(), RelationalResidencyDemandFailure> {
-        self.regions
-            .demand_region_head_with_symbols(execution, id, self.symbols, self.residency)
+        self.regions.demand_region_sparse_with_symbols(
+            execution,
+            id,
+            &[],
+            self.symbols,
+            self.residency,
+        )
+    }
+    fn demand_sparse_partition(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        needs: &[crate::storage::residency::SparseNeed],
+    ) -> Result<(), RelationalResidencyDemandFailure> {
+        self.regions.demand_region_sparse_with_symbols(
+            execution,
+            id,
+            needs,
+            self.symbols,
+            self.residency,
+        )
     }
     fn partition_ids(&self) -> Vec<PartitionId> {
         self.regions.partition_ids_iter().collect()

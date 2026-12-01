@@ -34,7 +34,15 @@ pub use full_edit::ResidentFullRegionEdit;
 pub use kind_authority::RelationalRegionKindAuthority;
 pub mod head_adjacency;
 pub mod head_arena;
+pub mod head_page_members;
+pub mod slot_lease;
+pub use slot_lease::{RegionRecordLease, RegionRecordLocus, RelationalRegionSlotLease};
+pub mod layered_region;
+pub mod sparse_lease;
 pub use head_adjacency::{RelationalHeadAdjacencySet, RelationalHeadAdjacencyTable};
+pub use sparse_lease::{
+    RelationalRegionSparseLease, SparseMissSink, SparseNeed, SparseRegionImage,
+};
 pub mod history_capture;
 pub mod history_capture_bound;
 pub mod history_fold;

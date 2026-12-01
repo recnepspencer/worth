@@ -10,7 +10,8 @@ pub struct CapturedRegionMembers {
     >,
     pub directory: std::sync::Arc<super::RegionRecordDirectory>,
     pub kind_authority: super::RelationalRegionKindCommitment,
-    pub head: (RelationalDurableMemberLocator, Vec<u8>),
+    /// The `REG10` head summary, page roster and page members.
+    pub head: super::head_page_members::EncodedPagedHead<Vec<u8>>,
     pub history: (RelationalDurableMemberLocator, Vec<u8>),
     pub chunks: super::chunked::region_projection::SealedRegionChunks,
 }

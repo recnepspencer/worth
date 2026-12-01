@@ -193,14 +193,17 @@ impl RecordPublicationDirector {
             ));
         }
         drop(prepared_batch);
-        // The carrier leaves the tail page untouched: a fresh page of the tail
-        // segment (so recovery's allocation order holds), never a copy.
+        // Relocated records land on fresh pages of the tail segment (so
+        // recovery's allocation order holds), never on a copy of the tail
+        // page: appending them after the tail's own records would spill into a
+        // second page whose first stays at most half live once the next append
+        // supersedes the tail, so every repack would recreate a sparse file.
         let (data, mut root) = self.build_relocation(
             prepared,
             &current_root,
             &current_free_space,
             relocated,
-            !carried,
+            false,
         )?;
         for (generation, pages, file_bytes) in vacated {
             if pages

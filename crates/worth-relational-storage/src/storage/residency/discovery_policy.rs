@@ -10,11 +10,15 @@ pub(super) struct ReadMiss {
     pub(super) source_index: usize,
     pub(super) base: bool,
     pub(super) partition: PartitionId,
+    /// `None` for a cold region; what a sparse view lacked otherwise.
+    pub(super) need: Option<super::SparseNeed>,
 }
 
+type MissKey = (usize, bool, PartitionId, Option<super::SparseNeed>);
+
 impl ReadMiss {
-    fn key(self) -> (usize, bool, PartitionId) {
-        (self.source_index, self.base, self.partition)
+    fn key(self) -> MissKey {
+        (self.source_index, self.base, self.partition, self.need)
     }
 }
 
@@ -43,7 +47,10 @@ impl MissFootprint {
 pub(super) fn discover<T>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     mut read: impl FnMut(&Mutex<MissFootprint>) -> T,
-    mut load_miss: impl FnMut(ReadMiss) -> Result<(), RelationalResidencyDemandFailure>,
+    mut load_miss: impl FnMut(
+        ReadMiss,
+        &[Option<super::SparseNeed>],
+    ) -> Result<(), RelationalResidencyDemandFailure>,
 ) -> Result<T, RelationalResidencyDemandFailure> {
     let mut previous_first = None;
     loop {
@@ -72,8 +79,22 @@ pub(super) fn discover<T>(
         previous_first = Some(first_miss.key());
         let mut ids = misses.0;
         ids.sort_unstable_by_key(|miss| miss.map(ReadMiss::key));
+        // One region's needs resolve together, so a round's sparse misses
+        // admit one custody generation rather than one per row.
+        let mut group: Option<(ReadMiss, Vec<Option<super::SparseNeed>>)> = None;
         for miss in ids.into_iter().flatten() {
-            load_miss(miss)?;
+            let region = |miss: &ReadMiss| (miss.source_index, miss.base, miss.partition);
+            match &mut group {
+                Some((first, needs)) if region(first) == region(&miss) => needs.push(miss.need),
+                _ => {
+                    if let Some((first, needs)) = group.replace((miss, vec![miss.need])) {
+                        load_miss(first, &needs)?;
+                    }
+                }
+            }
+        }
+        if let Some((first, needs)) = group {
+            load_miss(first, &needs)?;
         }
     }
 }

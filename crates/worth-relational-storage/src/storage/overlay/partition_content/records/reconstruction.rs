@@ -13,6 +13,9 @@ impl RecordContentIndex {
             &dyn crate::symbols::data::SymbolTextLookup,
             &mut ReconstructionWork<'_, '_>,
         ) -> Result<[u8; 32], PartitionContentDigestError>,
+        // The producer's physical row of each arena row, when the arena holds
+        // only one head page; `None` hashes the arena's own physical rows.
+        producer_rows: Option<&[u64]>,
     ) -> Result<u64, PartitionContentDigestError>
     where
         K::Meta: serde::Serialize,
@@ -41,11 +44,17 @@ impl RecordContentIndex {
             work.prepare(arena.aspect_versions[physical].len() as u64, 0)?;
             let versions =
                 super::resolve_aspect_versions(&arena.aspect_versions[physical], symbols, request)?;
+            let hashed_physical = match producer_rows {
+                None => physical as u64,
+                Some(rows) => *rows
+                    .get(physical)
+                    .ok_or(PartitionContentDigestError::InvalidHistoryCoverage)?,
+            };
             let digest = super::super::admission::hash_controlled(
                 b"record",
                 &(
                     slot as u64,
-                    physical as u64,
+                    hashed_physical,
                     arena.partition_ids[physical],
                     arena.generations[physical],
                     arena.lifecycle[physical],

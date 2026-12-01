@@ -94,7 +94,7 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
     let prepared =
         prepare_home_section(&section.complete_checkpoint_preparation(), execution).unwrap();
     assert_eq!(prepared.covered().0, 1);
-    let native_magic = b"WORTH-REL-CHK25\n";
+    let native_magic = b"WORTH-REL-CHK27\n";
     assert!(prepared.bytes().windows(native_magic.len()).any(|bytes| bytes == native_magic));
     prepared.validate_publication().unwrap();
     let unknown = execution

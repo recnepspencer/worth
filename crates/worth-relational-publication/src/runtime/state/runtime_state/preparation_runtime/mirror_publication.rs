@@ -27,6 +27,10 @@ pub(crate) fn prepare_mirror_publication(
     }
     let edition = mirror.edition();
     for (id, (partition, journal)) in committed {
+        if let Some(region) = root.layered_region(id) {
+            prepared.prepare_layered(id, region);
+            continue;
+        }
         worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess::demand_head_partition(
             &edition.with_symbol_admission(symbols),
             execution,

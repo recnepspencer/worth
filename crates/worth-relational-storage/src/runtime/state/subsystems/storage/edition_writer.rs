@@ -220,6 +220,15 @@ impl<'subsystem> PartitionEditionWriter<'subsystem> {
             .insert(target.partition_id(), TargetEdit { target, edit });
     }
 
+    /// Replaces the entry with a cold (layered) region awaiting a target.
+    pub fn install_cold(&mut self, id: PartitionId, region: RelationalRegionRetention) {
+        self.edits.remove(&id);
+        self.mirror
+            .regions
+            .insert(id, MirrorRegion::AwaitingResidentTarget(region.clone()));
+        self.map_mut().insert(id, region);
+    }
+
     pub fn install_target(&mut self, target: ResidentMirrorTarget) {
         let retained = target.retention();
         let id = target.partition_id();

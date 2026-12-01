@@ -82,6 +82,21 @@ pub(super) fn validate(
     }
     validate_leaves(&manifest.mirror)?;
     validate_shared_leaves(manifest)?;
+    // Each roster's page summaries must compose to its leaf's commitment, so
+    // a forged summary cannot steer a later local edit's reseal.
+    for leaf in manifest
+        .roots
+        .iter()
+        .flat_map(|root| root.regions.iter())
+        .chain(manifest.mirror.iter())
+    {
+        let composed = worth_relational_storage::internal_port::storage::overlay::partition_content::page_content::roster_digest(leaf.partition_id, &leaf.head_pages);
+        if composed.ok() != Some(leaf.content_digest) {
+            return Err(corrupt(
+                "checkpoint region head page summaries do not compose to its content digest",
+            ));
+        }
+    }
     let mut prior_bucket = None;
     for bucket in &manifest.symbol_buckets {
         if prior_bucket.is_some_and(|prior| prior >= bucket.bucket)
@@ -167,6 +182,9 @@ fn validate_leaves(
         }
         leaf.validate_directory()
             .map_err(|detail| corrupt(format!("checkpoint region {detail}")))?;
+        leaf.head_pages
+            .validate()
+            .map_err(|detail| corrupt(format!("checkpoint {detail}")))?;
         leaf.chunks.admit().map_err(|refusal| {
             corrupt(format!(
                 "checkpoint region chunk placement is invalid: {refusal:?}"

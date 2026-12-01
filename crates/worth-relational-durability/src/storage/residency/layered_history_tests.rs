@@ -69,6 +69,7 @@ fn head_capture_acknowledges_and_carries_the_entire_layer_closure_without_loadin
             let next_source = counted(members, captured.leaf.history);
             cold = RelationalColdRegion {
                 head: captured.leaf.head,
+                head_pages: captured.leaf.head_pages.clone(),
                 history: captured.leaf.history,
                 history_members: Arc::new(directory),
                 source: Some(next_source.clone()),
@@ -232,7 +233,8 @@ pub(super) fn encode_layer(
                 members.insert(member, source.members[&member].clone());
             }
         }
-        members.insert(captured.head.0, captured.head.1);
+        members.insert(captured.head.summary.0, captured.head.summary.1);
+        members.extend(captured.head.pages);
         members.insert(captured.history.0, captured.history.1);
         members.extend(captured.chunks.members);
         let directory = captured.directory.seal(fixture_lane, execution).unwrap();
@@ -242,7 +244,8 @@ pub(super) fn encode_layer(
             RelationalColdRegion {
                 directory: directory.descriptor,
                 chunks: Arc::new(captured.chunks.placement),
-                head: captured.head.0,
+                head: captured.head.summary.0,
+                head_pages: Arc::new(captured.head.roster),
                 history: captured.history.0,
                 history_members: captured.history_members,
                 content_digest: commitment.digest(partition.partition_id),
@@ -279,4 +282,57 @@ pub(super) fn counted(
         history_reads: AtomicUsize::new(0),
         corrupt: AtomicBool::new(false),
     })
+}
+
+/// An overlay recipe whose rebuild fails, as over a damaged durable base.
+#[derive(Debug)]
+struct FailingRecipe;
+
+impl crate::storage::residency::region_load::layered::source::DerivedMember for FailingRecipe {
+    fn materialize(
+        &self,
+        _: &Arc<dyn RelationalDurableColdSource>,
+        _: RelationalDurableMemberLocator,
+    ) -> Result<Vec<u8>, Cause> {
+        Err(Cause::Damaged)
+    }
+    fn resident_bytes(&self) -> u64 {
+        0
+    }
+    fn bases(&self) -> Vec<RelationalDurableMemberLocator> {
+        Vec::new()
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
+#[test]
+fn capture_refuses_an_overlay_member_whose_rebuild_fails_instead_of_carrying_it() {
+    use crate::storage::residency::region_load::layered::source::{
+        LayeredColdSource, OverlayMember,
+    };
+    let request = worth_harness::facade::execution_fixture::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&request);
+    let fixture = region_with_history();
+    let mut cold = fixture.cold.clone();
+    let overlay = BTreeMap::from([(
+        cold.history,
+        OverlayMember::Derived(Arc::new(FailingRecipe)),
+    )]);
+    cold.source = Some(LayeredColdSource::new(fixture.source.clone(), overlay));
+    let cell = RelationalRegionResidency::cold(cold.clone()).unwrap();
+    let captured = cell.capture_checkpoint(
+        execution,
+        cold.schema.as_ref(),
+        cold.schema_carrier_digest,
+        &cold.symbols.interner_snapshot(),
+        cold.readmission.capture_members,
+        None,
+    );
+    assert!(matches!(
+        captured,
+        Err(RelationalResidencyDemandFailure::StorageUnavailable(failure))
+            if failure.cause == Cause::Damaged
+    ));
 }

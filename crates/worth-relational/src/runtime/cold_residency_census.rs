@@ -74,7 +74,10 @@ impl RelationalResidentSymbolDictionary {
 fn head_status(probe: PartitionHeadProbe<'_>) -> RelationalRegionProbeStatus {
     match probe {
         PartitionHeadProbe::Absent => RelationalRegionProbeStatus::Absent,
-        PartitionHeadProbe::Cold => RelationalRegionProbeStatus::Cold,
+        // Sparse custody leaves the whole Head cold.
+        PartitionHeadProbe::Cold | PartitionHeadProbe::Sparse(_) => {
+            RelationalRegionProbeStatus::Cold
+        }
         PartitionHeadProbe::Resident(_) => RelationalRegionProbeStatus::Resident,
     }
 }

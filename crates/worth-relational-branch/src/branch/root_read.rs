@@ -18,6 +18,9 @@ use crate::storage::residency::{
 };
 use worth_execution::ExecutionRequest;
 
+#[path = "root_read/sparse_custody.rs"]
+mod sparse_custody;
+
 #[derive(Debug)]
 pub struct RelationalRootRead<'root> {
     root: &'root RelationalBranchRoot,
@@ -195,6 +198,17 @@ impl<'root> RelationalRootRead<'root> {
             .demand_region_head(execution, id, self.residency())
     }
 
+    pub fn demand_region_record(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, Failure> {
+        self.root
+            .regions
+            .demand_region_record(execution, id, locus, self.residency())
+    }
+
     pub fn demand_region_head_cached(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -286,6 +300,18 @@ impl RelationalBranchRootState {
 }
 
 impl RelationalBranchRoot {
+    /// The region `id` when this root published it layered over a cold base;
+    /// the mirror serves that region itself rather than merging an image.
+    pub fn layered_region(
+        &self,
+        id: PartitionId,
+    ) -> Option<crate::storage::residency::RelationalRegionRetention> {
+        self.regions
+            .get(id)
+            .filter(|region| region.partition.cell().is_layered())
+            .map(|region| region.partition.clone())
+    }
+
     /// Lend a restricted projection whose admissions live in `residency`.
     pub fn project_snapshot_within<'s>(
         &'s self,

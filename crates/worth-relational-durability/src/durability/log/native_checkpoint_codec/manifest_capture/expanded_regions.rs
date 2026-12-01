@@ -92,7 +92,13 @@ pub(super) fn capture_partitions(
                 relation_slots: partition.relation_arena.slot_count(),
                 unavailable_records: partition.entity_arena.lifecycle_counts().unavailable
                     + partition.relation_arena.lifecycle_counts().unavailable,
-                head: add(members, captured.head),
+                head: add(members, captured.head.summary),
+                head_pages: {
+                    for member in captured.head.pages {
+                        add(members, member);
+                    }
+                    std::sync::Arc::new(captured.head.roster)
+                },
                 history: add(members, captured.history),
                 chunks: {
                     for member in captured.chunks.members {

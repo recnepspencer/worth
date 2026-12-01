@@ -35,17 +35,17 @@ use worth_testkit_relational::aspect_storage::{
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
 /// The native checkpoint prefix; it is emitted but not sized.
-const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK25\n";
+const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK27\n";
 /// Journal artifact header: magic 8, version 2, position 8, commit 8,
 /// digest 32, payload length 8.
 const ARTIFACT_HEADER_BYTES: usize = 66;
 /// The payload digest's root hashes its domain `worth.relational.canonical.v8\0`,
 /// the position, the commit and the three field digests.
 const DIGEST_ROOT_BYTES: usize = 30 + 8 + 8 + 3 * 32;
-/// A region image member: `WORTH-REL-REG8\n`, then version 2, partition 4,
+/// A region image member: `WORTH-REL-REG10\n`, then version 2, partition 4,
 /// schema digest 32 and kind 1 before its payload.
-const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG8\n";
-const REGION_IMAGE_FRAME_BYTES: usize = 15 + 2 + 4 + 32 + 1;
+const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG10\n";
+const REGION_IMAGE_FRAME_BYTES: usize = 16 + 2 + 4 + 32 + 1;
 /// The empty checkpoint's total charge: 2 x 2,581 - 16 + 175, the first court.
 const EMPTY_TOTAL: u64 = 5_321;
 
@@ -136,7 +136,7 @@ fn checkpoint_stage_charges_the_documented_rate_for_each_encoded_byte() {
         // With rows, the main root's region and the partition mirror's region
         // have no recorded checkpoint, and each capture reconstructs the same
         // two images: it copies each image's payload (the member less its
-        // 54-byte frame). The root's capture also checks each record against
+        // 55-byte frame). The root's capture also checks each record against
         // its selected root, one unit a record.
         assert_eq!(observed.omitted_phases, 0);
         let regions: Vec<u64> = observed

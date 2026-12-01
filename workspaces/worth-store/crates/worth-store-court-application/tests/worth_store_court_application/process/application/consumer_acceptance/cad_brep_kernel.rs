@@ -12,6 +12,10 @@ use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId, RelationId};
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
+mod local_edit_commitment_parity;
+mod local_edit_lifecycle;
+mod single_group_point_reads;
+
 const VERTEX_PARTITION: u32 = 3;
 const FACE_PARTITION: u32 = 4;
 const VERTEX_DEGREE: usize = 768;
@@ -28,11 +32,13 @@ fn import_budget() -> ResidencyBudget {
     }
 }
 
+/// The editing kernel runs under a tight head working set: a local edit
+/// reads and reseals only the head pages it touches (Store M4.8b).
 fn kernel_budget() -> ResidencyBudget {
     ResidencyBudget {
-        head_working_set_bytes: 32 * 1024 * 1024,
-        historical_working_set_bytes: 32 * 1024 * 1024,
-        max_in_flight_fill_bytes: 32 * 1024 * 1024,
+        head_working_set_bytes: 128 * 1024,
+        historical_working_set_bytes: 128 * 1024,
+        max_in_flight_fill_bytes: 128 * 1024,
         streaming_window_bytes: 32 * 1024,
     }
 }
@@ -170,7 +176,8 @@ fn cad_high_degree_vertex_pages_adjacency_and_feature_edit_faults_constant_cold_
 
     // Editing one face of the large group faults no more cold members than editing
     // a feature in a one-record group, and touches no other placement group.
-    // (Its resident warming is still group-granular; see the M4.7 closeout notes.)
+    // (Here the whole group fits and warms; under a tight head working set an
+    // edit reseals only its head page instead: Store M4.8b, `local_edit_lifecycle`.)
     let small_before = member_reads(&home);
     commit(
         runtime,

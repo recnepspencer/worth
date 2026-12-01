@@ -43,7 +43,7 @@ impl NativeSourceMemberState {
         source: &dyn RelationalDurableColdSource,
     ) -> Result<Option<RelationalDurableMemberCustody>, Denial> {
         if let Some(original) = &self.source
-            && !std::ptr::addr_eq(original.as_ref(), source)
+            && !issued_by(original, source)
         {
             return Err(Denial::Refused(
                 RelationalDurableMemberRetirementRefusal::ForeignSource,
@@ -74,7 +74,7 @@ impl NativeSourceMemberState {
             .source
             .as_ref()
             .expect("loaned member retains its original source");
-        if !std::ptr::addr_eq(original.as_ref(), source) {
+        if !issued_by(original, source) {
             return Err(Denial::Refused(
                 RelationalDurableMemberRetirementRefusal::ForeignSource,
             ));
@@ -91,4 +91,16 @@ impl NativeSourceMemberState {
         }
         Ok(observation)
     }
+}
+
+/// Whether `source` issued this slot's token: the slot's own source, or the
+/// durable base a layered region's source overlays (which issued its token).
+fn issued_by(
+    original: &Arc<dyn RelationalDurableColdSource>,
+    source: &dyn RelationalDurableColdSource,
+) -> bool {
+    std::ptr::addr_eq(original.as_ref(), source)
+        || original
+            .durable_base()
+            .is_some_and(|base| std::ptr::addr_eq(base.as_ref(), source))
 }

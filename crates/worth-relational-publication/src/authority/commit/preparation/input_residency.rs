@@ -25,6 +25,6 @@ pub fn demand_mutation_inputs<'intent>(
         intent.seed_touched_partitions(&mut partitions);
     }
     basis
-        .demand_regions_head(execution, symbols, partitions)
+        .demand_input_regions(execution, symbols, partitions)
         .map_err(|failure| worth_relational_branch::internal_port::authority::commit::preparation::storage_denial::storage_read_denial(basis, failure))
 }

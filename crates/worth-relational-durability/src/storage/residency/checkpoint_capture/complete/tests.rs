@@ -62,6 +62,57 @@ fn bytes(member: &RelationalCheckpointMember) -> &worth_execution::ExecutionImmu
         _ => panic!("Complete emits original Full bytes"),
     }
 }
+fn member(
+    emitted: &CapturedCompleteRegion,
+    locator: worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator,
+) -> &worth_execution::ExecutionImmutableBytes {
+    emitted
+        .members
+        .iter()
+        .find(|member| member.locator() == locator)
+        .map(bytes)
+        .expect("leaf member is emitted")
+}
+
+/// The logical head: the emitted summary with every emitted page merged back.
+fn merged_head(
+    lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
+    emitted: &CapturedCompleteRegion,
+    schema_digest: [u8; 32],
+) -> RegionHeadImage {
+    let leaf = &emitted.leaf;
+    let frame = RelationalRegionImage::decode(
+        lane,
+        &mut |_, _| Ok(()),
+        member(emitted, leaf.head),
+        leaf.head,
+        leaf.partition_id,
+        schema_digest,
+        RelationalRegionImageKind::Head,
+    )
+    .unwrap();
+    let mut head: RegionHeadImage = rmp_serde::from_slice(frame.payload).unwrap();
+    let pages = leaf.head_pages.pages.iter().map(|reference| {
+        worth_relational_storage::internal_port::storage::residency::head_page_members::decode_head_page(
+            lane,
+            &mut |_, _| Ok(()),
+            member(emitted, reference.locator),
+            reference,
+            leaf.partition_id,
+            schema_digest,
+        )
+        .unwrap()
+    });
+    let mut pages = pages.collect::<Vec<_>>();
+    worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::merge_facts(&mut head, &mut pages).unwrap();
+    worth_relational_storage::internal_port::storage::data::region_head_pages::split::merge_head_pages(
+        &mut head.partition,
+        pages,
+    )
+    .unwrap();
+    head
+}
+
 #[test]
 fn complete_full_current_wire_matches_prior_nontrivial_head_and_history_bytes() {
     worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
@@ -86,22 +137,16 @@ fn complete_full_current_wire_matches_prior_nontrivial_head_and_history_bytes() 
         )
         .unwrap();
         let emitted = captured(&fixture, &request);
-        assert_eq!(bytes(&emitted.members[0]).as_ref(), old.head.1);
+        assert_eq!(bytes(&emitted.members[0]).as_ref(), old.head.summary.1);
+        assert_eq!(*emitted.leaf.head_pages, old.head.roster);
+        for (locator, page) in &old.head.pages {
+            assert_eq!(member(&emitted, *locator).as_ref(), page.as_slice());
+        }
         assert_eq!(bytes(&emitted.members[1]).as_ref(), old.history.1);
-        assert_eq!(emitted.leaf.head, old.head.0);
+        assert_eq!(emitted.leaf.head, old.head.summary.0);
         assert_eq!(emitted.leaf.history, old.history.0);
         assert_eq!(emitted.leaf.kind_authority, old.kind_authority);
-        let frame = RelationalRegionImage::decode(
-            lane,
-            &mut |_, _| Ok(()),
-            bytes(&emitted.members[0]),
-            emitted.leaf.head,
-            emitted.leaf.partition_id,
-            fixture.schema_digest,
-            RelationalRegionImageKind::Head,
-        )
-        .unwrap();
-        let head: RegionHeadImage = rmp_serde::from_slice(frame.payload).unwrap();
+        let head = merged_head(lane, &emitted, fixture.schema_digest);
         assert!(head.partition.entity_arena.extra.iter().any(|extra|extra.authoritative_aspect_state.as_ref().is_some_and(|state|
         state.entries().iter().any(|entry|matches!(entry.value(),ContractValidationInput::Struct(value) if value.fields().count()>1)))));
         let (_, frontiers) = head.history_frontiers.into_arenas();

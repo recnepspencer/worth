@@ -62,6 +62,7 @@ impl RelationalRegionResidency {
             )),
             damage: OnceLock::new(),
             symbol_aliases: OnceLock::new(),
+            layered_symbols: OnceLock::new(),
             symbol_inheritance: OnceLock::new(),
             leases: AtomicUsize::new(1),
             working_set: OnceLock::new(),

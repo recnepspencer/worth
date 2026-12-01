@@ -23,7 +23,7 @@ use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 
 pub(in crate::internal_port::storage::residency) struct Captured {
     pub(in crate::internal_port::storage::residency) head:
-        (RelationalDurableMemberLocator, ExecutionImmutableBytes),
+        super::super::head_page_members::EncodedPagedHead<ExecutionImmutableBytes>,
     pub(in crate::internal_port::storage::residency) history:
         (RelationalDurableMemberLocator, ExecutionImmutableBytes),
     pub(in crate::internal_port::storage::residency) directory: super::super::SealedRecordDirectory,
@@ -139,7 +139,7 @@ pub(in crate::internal_port::storage::residency) fn capture(
     {
         return Err(Stop::Request(cause));
     }
-    let head = encoded?;
+    let head = paged(partition.partition_id, schema_digest, encoded?, commitment, request)?;
     let directory = lane
         .recover(request, |lane, work| {
             super::super::RegionRecordDirectory::capture(lane, partition, &mut |units, bytes| {
@@ -186,6 +186,30 @@ pub(in crate::internal_port::storage::residency) fn capture(
         history_members: RelationalHistoryMemberDirectory::empty_for_request(request)?,
     })
 }
+/// The streamed logical head, re-read and moved into `REG10` pages. Complete
+/// emission is a reconstruction lane; the whole partition is already resident.
+fn paged(
+    partition_id: crate::identity::data::PartitionId,
+    schema_digest: [u8; 32],
+    logical: (RelationalDurableMemberLocator, ExecutionImmutableBytes),
+    commitment: &PartitionContentCommitment,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<super::super::head_page_members::EncodedPagedHead<ExecutionImmutableBytes>, Stop> {
+    let bytes = logical.1.as_ref();
+    let payload = bytes
+        .get(super::super::region_image::MAGIC.len() + 39..)
+        .ok_or_else(|| invalid("streamed head frame is truncated"))?;
+    let head: super::super::region_image::RegionHeadImage = rmp_serde::from_slice(payload)
+        .map_err(|_| invalid("streamed head frame does not decode"))?;
+    super::super::head_page_members::encode_paged_head_for_request(
+        partition_id,
+        schema_digest,
+        head,
+        commitment,
+        request,
+    )
+}
+
 #[derive(Serialize)]
 struct Head<'a, P: Serialize, H: Serialize, F: Serialize> {
     kind_projection: P,

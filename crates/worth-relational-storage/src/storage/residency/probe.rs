@@ -21,7 +21,12 @@ pub(super) type FullReadRound<'source, 'round> =
     ReadRound<'source, 'round, dyn PartitionAccess + 'source>;
 
 impl<S: ?Sized> ReadRound<'_, '_, S> {
-    pub(super) fn record_miss(&self, partition: PartitionId, base: bool) {
+    pub(super) fn record_miss(
+        &self,
+        partition: PartitionId,
+        base: bool,
+        need: Option<super::SparseNeed>,
+    ) {
         self.misses
             .lock()
             .unwrap_or_else(|error| error.into_inner())
@@ -29,6 +34,7 @@ impl<S: ?Sized> ReadRound<'_, '_, S> {
                 source_index: self.source_index,
                 base,
                 partition,
+                need,
             });
     }
 
@@ -52,7 +58,7 @@ impl<'source> FullReadRound<'source, '_> {
             PartitionProbe::Resident(partition) => Some(partition),
             PartitionProbe::Absent => None,
             PartitionProbe::Cold => {
-                self.record_miss(id, base);
+                self.record_miss(id, base, None);
                 None
             }
         }
@@ -184,7 +190,7 @@ pub fn probe_full_sources<const N: usize, T>(
         sources,
         |views| read(views.each_ref().map(|view| view as &dyn PartitionAccess)),
         |source| source.base_source(),
-        |source, id| source.demand_full_partition(execution, id),
+        |source, id, _| source.demand_full_partition(execution, id),
     )
 }
 
@@ -195,7 +201,11 @@ pub(super) fn probe_sources<'source, const N: usize, S: ?Sized, T>(
     sources: [&'source S; N],
     mut read: impl FnMut([ReadRound<'source, '_, S>; N]) -> T,
     base_source: impl Fn(&'source S) -> Option<&'source S>,
-    demand: impl Fn(&S, PartitionId) -> Result<(), super::RelationalResidencyDemandFailure>,
+    demand: impl Fn(
+        &S,
+        PartitionId,
+        &[Option<super::SparseNeed>],
+    ) -> Result<(), super::RelationalResidencyDemandFailure>,
 ) -> Result<T, super::RelationalResidencyDemandFailure> {
     discover(
         execution,
@@ -206,7 +216,7 @@ pub(super) fn probe_sources<'source, const N: usize, S: ?Sized, T>(
                 misses,
             }))
         },
-        |miss| {
+        |miss, needs| {
             let source = sources[miss.source_index];
             let source = if miss.base {
                 base_source(source).ok_or(crate::storage::data::RelationalStorageUnavailable {
@@ -217,7 +227,7 @@ pub(super) fn probe_sources<'source, const N: usize, S: ?Sized, T>(
             } else {
                 source
             };
-            demand(source, miss.partition)
+            demand(source, miss.partition, needs)
         },
     )
 }

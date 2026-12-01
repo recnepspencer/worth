@@ -57,13 +57,20 @@ impl PreparedResidentRegion {
                 cause,
             })
         };
-        let previous = basis
+        // A region prepared under sparse custody skipped its mirror demand and
+        // publishes layered, even if another custody has since warmed it.
+        if let Some(sparse) = basis.retention.prepared_sparse_lease(basis.scope) {
+            return Self::layered(execution, &basis, sparse, overlay, journal, symbols);
+        }
+        let Some(previous) = basis
             .retention
             .capture_region(basis.scope)
             .map_err(RegionContentFailure::Storage)?
-            .ok_or_else(|| {
-                absent(RelationalStorageUnavailableCause::MissingResidentPublicationRegion)
-            })?;
+        else {
+            return Err(absent(
+                RelationalStorageUnavailableCause::MissingResidentPublicationRegion,
+            ));
+        };
         // Head custody can borrow a physically complete image already loaded
         // by another observer. Acquire its real Full witness before carrying
         // Full dictionary coverage; this branch never requests omitted history.

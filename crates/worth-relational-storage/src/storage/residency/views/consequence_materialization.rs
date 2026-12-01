@@ -15,6 +15,10 @@ impl super::RelationalRegionHeadView<'_> {
         mut admit: impl FnMut(u64, Option<u64>) -> Result<(), E>,
     ) -> Result<u64, E> {
         let mut copied = 0u64;
+        // Consequences copy partition shapes; a sparse lease cannot supply them.
+        if !self.whole_region() {
+            return Ok(copied);
+        }
         for id in [self.partition.partition_id] {
             admit(
                 1,

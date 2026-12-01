@@ -1,7 +1,7 @@
 //! Fixed slot partitions cover every slot once; directory admission refuses
 //! gaps, overlaps, missing tails and binding/entry mismatches.
-use super::super::chunk_directory::{ChunkCoverageRefusal, RegionChunkDirectory};
-use super::super::slot_range::{fixed_partition, SlotDomain, SlotRange, SlotRangeError};
+use worth_relational_storage::internal_port::storage::residency::chunked::chunk_directory::{ChunkCoverageRefusal, RegionChunkDirectory};
+use worth_relational_storage::internal_port::storage::residency::chunked::slot_range::{fixed_partition, SlotDomain, SlotRange, SlotRangeError};
 use super::member_store::{seal, version, MemberStore, SlotFixture, LAYOUT};
 
 #[test]
@@ -40,8 +40,8 @@ fn sealed_domain(
     domain: SlotDomain,
     total: u64,
 ) -> Vec<(
-    super::super::semantic_entry::ChunkSemanticEntry,
-    super::super::locator_binding::ChunkLocatorBinding,
+    worth_relational_storage::internal_port::storage::residency::chunked::semantic_entry::ChunkSemanticEntry,
+    worth_relational_storage::internal_port::storage::residency::chunked::locator_binding::ChunkLocatorBinding,
 )> {
     fixed_partition(total, LAYOUT.chunk_slots)
         .map(|range| {
@@ -106,7 +106,7 @@ fn directory_admits_exact_coverage_and_refuses_every_partition_defect() {
         })
     );
     assert_eq!(fixed_partition(10, 0).next(), None);
-    let zero_layout = super::super::layout::ChunkLayout {
+    let zero_layout = worth_relational_storage::internal_port::storage::residency::chunked::layout::ChunkLayout {
         chunk_slots: 0,
         ..LAYOUT
     };

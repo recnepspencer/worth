@@ -11,9 +11,27 @@ pub struct RelationalDurableMemberLocator {
     pub length: u64,
 }
 
+/// The shared bytes of one in-memory overlay member.
+pub type OverlayBytes = std::sync::Arc<Box<[u8]>>;
+pub type OverlayRead = Result<OverlayBytes, RelationalStorageUnavailableCause>;
+
 /// Read-only committed storage, injected before recovery readmission. A fork
 /// may share this port without acquiring any publication authority.
 pub trait RelationalDurableColdSource: Send + Sync + std::fmt::Debug {
+    /// A layered region's member held in memory over its durable base, which
+    /// checkpoint capture writes as new (or the cause rebuilding it failed);
+    /// durable sources hold none.
+    fn overlay_member(&self, _: RelationalDurableMemberLocator) -> Option<OverlayRead> {
+        None
+    }
+    /// The durable source a layered source overlays; `None` when durable.
+    fn durable_base(&self) -> Option<std::sync::Arc<dyn RelationalDurableColdSource>> {
+        None
+    }
+    /// A layered source itself, for its producer to carry overlay entries.
+    fn as_layered(&self) -> Option<&(dyn std::any::Any + Send + Sync)> {
+        None
+    }
     /// Passive observation at the actual selected canonical-body read seam.
     /// Prefix probes do not call this and no admission authority is produced.
     fn observe_canonical_member_read(&self, _member: RelationalDurableMemberLocator) {}

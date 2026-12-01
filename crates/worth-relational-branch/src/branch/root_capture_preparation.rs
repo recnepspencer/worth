@@ -65,6 +65,7 @@ pub(super) fn prepare(
             let change = crate::branch::commit_change::build_commit_change(
                 execution,
                 previous.map(Arc::as_ref),
+                previous_residency,
                 published_delta,
                 Arc::clone(&envelope),
                 previous.is_none_or(|root| {

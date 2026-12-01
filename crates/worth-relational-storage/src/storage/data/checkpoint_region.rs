@@ -16,7 +16,10 @@ pub struct RelationalCheckpointRegion {
     pub entity_slots: usize,
     pub relation_slots: usize,
     pub unavailable_records: usize,
+    /// The head summary member; current rows live in `head_pages`.
     pub head: RelationalDurableMemberLocator,
+    /// The leaf's `REG10` head page roster; its pages join checkpoint custody.
+    pub head_pages: std::sync::Arc<crate::storage::data::region_head_pages::RegionHeadPageRoster>,
     pub history: RelationalDurableMemberLocator,
     /// The leaf's `REG8` chunk placement; its roster joins checkpoint custody.
     pub chunks:
@@ -24,12 +27,13 @@ pub struct RelationalCheckpointRegion {
 }
 
 impl RelationalCheckpointRegion {
-    /// Every member this leaf references directly (head, history, chunk
-    /// roster and record directory pages); layered history bases are declared
-    /// separately.
+    /// Every member this leaf references directly (head summary, head pages,
+    /// history, chunk roster and record directory pages); layered history
+    /// bases are declared separately.
     pub fn leaf_members(&self) -> impl Iterator<Item = RelationalDurableMemberLocator> + '_ {
         [self.head, self.history]
             .into_iter()
+            .chain(self.head_pages.members())
             .chain(self.chunks.members.iter().copied())
             .chain(self.directory.pages.iter().copied())
     }

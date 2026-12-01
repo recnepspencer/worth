@@ -16,8 +16,8 @@ pub mod basis_counters;
 pub mod basis_currentness;
 #[path = "envelope/basis_descriptor.rs"]
 pub mod basis_descriptor;
-pub mod basis_descriptor_resolution;
 pub mod basis_descriptor_owner;
+pub mod basis_descriptor_resolution;
 pub mod basis_fixture;
 pub mod basis_identity_validation;
 pub mod basis_observation_inputs;
@@ -64,6 +64,7 @@ pub mod root_selection;
 pub mod root_snapshot_custody;
 pub mod selected_read;
 pub mod sharing_cost_cell;
+pub mod sparse_need_latch;
 pub mod structural_state;
 pub mod symbol_publication;
 pub mod symbol_read;

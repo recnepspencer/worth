@@ -373,10 +373,13 @@ Canonical commit payloads reference schema by digest and include projection mate
 on transitions. Self-contained checkpoint and artifact exports retain the vocabulary
 needed for cold readmission. Branch-root image version 5 and canonical artifact
 version 7 refuse prior encodings before admitting their different commitments.
-Native checkpoints are `CHK25` frames whose region members are `REG8` images;
+Native checkpoints are `CHK27` frames whose region members are `REG10` images;
 the paged and chunked manifest grammar described below arrived with the
-Milestone 4 `CHK24`/`REG8` cutover. An earlier frame such as `CHK24`, `CHK23`
-or `REG7` is refused before any body byte is read,
+Milestone 4 `CHK24`/`REG8` cutover, `CHK26`/`REG9` (M4.8b) paged each
+region's current rows, and `CHK27`/`REG10` moved every per-slot head fact into
+those pages and gave each page a content summary. An earlier frame such as
+`CHK26`, `CHK25`, `REG9` or `REG8` is
+refused before any body byte is read,
 with the typed `RecoveryFailureClass::UnsupportedCheckpointVersion` or
 `RelationalStorageUnavailableCause::UnsupportedRegionImageVersion`; there is no
 dual-format reader. The manifest keeps the record-identity allocator's four
@@ -422,7 +425,52 @@ checks exact coverage, the root and the roster. A cold region serves head-kind
 scans and outgoing-adjacency traversals from its chunks through the working
 set, skipping chunks whose summary proves the kind or edge absent. Chunks commit
 to current heads and adjacency; record history stays in the region's layered
-history members, and warm materialization still reads the region head image.
+history members.
+A region's current rows are paged (`REG10`). Rows, their adjacency entries,
+their live and reclaimable bits, their history frontiers, their adjacency kind
+memberships and their slices of the kind projections sit in head page members,
+one per aligned 32-slot range of a slot domain, so the head summary member
+carries only its own page roster and stays the size of that roster (the
+768-face WORTH CAD group's summary was 78 KB under `REG9`). The leaf records
+the roster (`RegionHeadPageRoster`) so custody pins every page. Each roster
+entry also carries the page's content summary (`RegionPageContent`): the roots
+of the page's subtrees in the region's canonical Patricia content commitment
+(records and, for an entity page, adjacency and reverse adjacency) and its
+halves of the live and reclaimable bitset words. Because the commitment's
+shape depends only on its keys, the summaries compose back to the leaf's
+content digest bit-for-bit without reading a page, and manifest admission
+refuses a leaf whose roster does not (as well as misaligned, unordered or
+out-of-page summaries). A page alone recomputes its own summary from its rows,
+hashed at the producer's physical rows, which is the reseal step a local edit
+needs. A whole Head readmission reads the summary and every page, preflights
+each before Serde allocates, merges rows and per-slot facts into the
+producer's exact image and refuses a summary whose roster differs from the
+leaf's. A point read of a cold region whose whole Head exceeds its fill ledger
+or its pool ceiling reads only the page holding the slot and decodes and
+charges only that row (`RegionRecordLease::Slot`); a slot no page covers is
+absent without a read.
+
+A local edit of such a region never warms it (Store M4.8b slice 2b). The
+transaction's probe rounds start sparse custody
+(`RelationalRegionSparseLease`, held beside, never in, the cell's Head lease):
+the summary, then the verified bytes of each page holding a row the round
+reads and that row alone. Its view answers point questions about decoded rows
+and authenticated absences and records a miss for anything else; a row miss
+adds the row, and an enumeration, a whole clone or a raw partition request is
+a whole-region miss that demands the whole Head and refuses typed
+`MemoryExhausted` when it cannot fit. Publication reseals only the touched
+pages (rows merged from the overlay, record histories advanced from the
+page's frontiers, the content summary recomputed from the stored page at the
+producer's physical rows), re-rosters the summary, extends the history
+member, reseals the touched chunk and, when live membership changes, the
+record directory. The result is a layered cold region: its leaf is complete
+(the roster composes to its content digest) and its source serves the new
+members from memory over the durable base, the history member and unspilled
+chunks as recipes rebuilt from durable members, with the overlay's bytes
+charged to the Head pool. Root and mirror both serve that region, so reads,
+further edits, eviction and WAL replay go through the same cold paths.
+Checkpoint capture, ordinary and Complete, carries every recorded member and
+writes only the overlay's members new.
 
 Transaction reads carry the effective record forward over appended staged mutations.
 Their immutable staged-history handle provides `iter()`, `len()` and `is_empty()`;

@@ -192,6 +192,20 @@ impl RelationalDurableColdSource for ForgedSource {
     }
 }
 
+/// Adds one resealed member to the forged archive and returns its locator.
+fn keep(
+    members: &mut BTreeMap<RelationalDurableMemberLocator, worth_execution::ExecutionImmutableBytes>,
+    (locator, bytes): (RelationalDurableMemberLocator, Vec<u8>),
+) -> RelationalDurableMemberLocator {
+    members.insert(
+        locator,
+        worth_execution::ExecutionImmutableBytes::from_external_bytes(Arc::new(
+            bytes.into_boxed_slice(),
+        )),
+    );
+    locator
+}
+
 #[test]
 fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
     crate::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
@@ -242,18 +256,40 @@ fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
         )
         .unwrap();
         let mut head: RegionHeadImage = rmp_serde::from_slice(frame.payload).unwrap();
-        assert_eq!(head.kind_projection.len(), 1);
-        assert_eq!(
-            head.kind_projection[0].relation.partition_id,
-            PartitionId(3)
-        );
-        head.kind_projection[0].kind = KindId(999);
-        for entry in &mut head.adjacency_kinds {
+        // The peer relation's kind facts ride in the head page of `a`'s slot:
+        // forge them there, then reseal the page, the roster and the summary.
+        let mut roster = (*leaf.head_pages).clone();
+        let reference = roster.pages[0];
+        let mut page = super::super::head_page_members::decode_head_page(
+            fixture_lane,
+            &mut |_, _| Ok(()),
+            members[&reference.locator].bytes(),
+            &reference,
+            a.partition_id,
+            schema_digest,
+        )
+        .unwrap();
+        let projection = &mut page.facts.kind_projection;
+        assert_eq!(projection.len(), 1);
+        assert_eq!(projection[0].relation.partition_id, PartitionId(3));
+        projection[0].kind = KindId(999);
+        for entry in &mut page.facts.adjacency_kinds {
             for (kind, _) in &mut entry.kinds {
                 *kind = KindId(999);
             }
         }
-        let (locator, bytes) = RelationalRegionImage::encode(
+        let page_member = RelationalRegionImage::encode(
+            fixture_lane,
+            &mut |_, _| Ok(()),
+            a.partition_id,
+            schema_digest,
+            RelationalRegionImageKind::HeadPage,
+            &page,
+        )
+        .unwrap();
+        roster.pages[0].locator = keep(&mut members, page_member);
+        head.head_pages = roster.clone();
+        let summary_member = RelationalRegionImage::encode(
             fixture_lane,
             &mut |_, _| Ok(()),
             a.partition_id,
@@ -262,15 +298,11 @@ fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
             &head,
         )
         .unwrap();
-        members.insert(
-            locator,
-            worth_execution::ExecutionImmutableBytes::from_external_bytes(Arc::new(
-                bytes.into_boxed_slice(),
-            )),
-        );
+        let locator = keep(&mut members, summary_member);
+        let roster = Arc::new(roster);
         let commitment = super::super::kind_commitment::digest_controlled(
             fixture_lane,
-            &head.kind_projection,
+            &page.facts.kind_projection,
             &mut |_, _| Ok(()),
         )
         .unwrap();
@@ -278,6 +310,7 @@ fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
         let forge = |forged: &mut RelationalCheckpointRegion| {
             if forged.head == leaf.head {
                 forged.head = locator;
+                forged.head_pages = roster.clone();
                 forged.kind_authority.head = commitment;
             }
         };

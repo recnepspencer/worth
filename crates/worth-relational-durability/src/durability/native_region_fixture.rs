@@ -224,3 +224,51 @@ fn named_extra(contract: &AspectContract, symbols: &mut StringInterner, name: &s
     };
     EntityExtra::from_unbudgeted_parts(None, None, Some(state.into_parts().into_parts().0))
 }
+
+/// A one-partition placement fixture: `entities` rows (kind `rare` on
+/// `rare_slots`, else `common`) and a hub slot 0 with `hub_edges` `link` edges.
+#[cfg(test)]
+pub(crate) fn hub_partition(
+    entities: u64,
+    hub_edges: u64,
+    (common, rare, link): (u32, u32, u32),
+    rare_slots: std::ops::Range<u64>,
+) -> PartitionState {
+    let id = PartitionId(1);
+    let policy = AdjacencyPolicy {
+        backend: AdjacencyBackend::CompressedFanoutAdjacency,
+        small_degree_inline_capacity: 4,
+    };
+    let mut partition = PartitionState {
+        partition_id: id,
+        adjacency_policy: policy.clone(),
+        relation_overlay_is_sparse: false,
+        entity_arena: EntityArena::with_capacity(entities as usize),
+        relation_arena: RelationArena::with_capacity(0),
+        adjacency: Default::default(),
+        reverse_adjacency: Default::default(),
+    };
+    for slot in 0..entities {
+        let kind = if rare_slots.contains(&slot) {
+            rare
+        } else {
+            common
+        };
+        let init = SlotInit {
+            partition_id: id,
+            kind_id: KindId::new(kind),
+            version_id: VersionId(1 + slot),
+            extra: EntityExtra::default(),
+        };
+        partition
+            .entity_arena
+            .write_reserved_slot_for_test(init, slot as usize, 1)
+            .unwrap();
+    }
+    let hub = partition.adjacency.ensure(0, &policy);
+    for relation in 0..hub_edges {
+        let id = RelationId::new(id, relation, 1);
+        hub.insert_adjacent_id_at_for_test(KindId::new(link), id, VersionId(1));
+    }
+    partition
+}

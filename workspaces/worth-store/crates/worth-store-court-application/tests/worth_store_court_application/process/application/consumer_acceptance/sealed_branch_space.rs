@@ -129,9 +129,13 @@ fn retired_branch_sealed_records_and_extents_leave_the_home_and_survive_a_crash(
         let trough = |window: &[Footprint]| window.iter().map(|round| round.total()).min().unwrap();
         // Each checkpoint writes a full checkpoint value (hundreds of KiB);
         // compaction peaks and settled troughs trend upward by at most what
-        // the rounds themselves keep live (their commits' history), here
-        // well under 32 KiB per checkpoint.
-        let slack = |checkpoints: u64| checkpoints * 32 * 1024;
+        // the rounds themselves keep live, their retained commit history:
+        // every checkpoint value grows about 7.5 KB per round (a peak holds
+        // two of them) and the segment files grow with each round's 5.6 KB
+        // canonical commit record, at up to twice its live bytes under the
+        // half-live repack rule and in 16 KiB pages. Measured: peaks rise
+        // about 36 KB and troughs about 20 KB per checkpoint.
+        let slack = |checkpoints: u64| checkpoints * 40 * 1024;
         assert!(
             peak(&rounds[8..]) <= peak(&rounds[4..8]) + slack(4)
                 && trough(&rounds[8..]) <= trough(&rounds[..4]) + slack(8),

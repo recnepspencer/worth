@@ -82,6 +82,7 @@ fn restart_cycles_keep_full_history_input_bounded_with_headroom() {
             cold = RelationalColdRegion {
                 source: Some(source),
                 head: captured.leaf.head,
+                head_pages: captured.leaf.head_pages.clone(),
                 history: captured.leaf.history,
                 history_members: directory,
                 kind_authority: captured.leaf.kind_authority,
@@ -234,6 +235,7 @@ fn reopened(
         RelationalColdRegion {
             source: Some(source),
             head: captured.leaf.head,
+            head_pages: captured.leaf.head_pages.clone(),
             history: captured.leaf.history,
             history_members: Arc::new(
                 RelationalHistoryMemberDirectory::readmit(
