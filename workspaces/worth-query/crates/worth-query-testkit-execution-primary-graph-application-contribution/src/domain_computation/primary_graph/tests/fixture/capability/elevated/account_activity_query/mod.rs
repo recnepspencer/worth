@@ -362,3 +362,5 @@ pub fn encoded_disclosure(
 ) -> ApplicationEncodedScalarValue<CapabilityDisclosureBinding> {
     ApplicationEncodedScalarValue::try_new(value).expect("fixture disclosure must encode")
 }
+
+pub mod session_binding;

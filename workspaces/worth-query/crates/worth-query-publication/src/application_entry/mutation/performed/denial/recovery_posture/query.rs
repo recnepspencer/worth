@@ -99,6 +99,7 @@ pub(super) fn authorization_posture(
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationNotApplicable)
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationProjectionRejected)
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationExpired)
+        | AuthorizationKind::Refused(AuthorizationRefusal::ElevationAuditUnavailable)
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationInactive)
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationSelfApproval)
         | AuthorizationKind::Refused(AuthorizationRefusal::ElevationApproverConflict)

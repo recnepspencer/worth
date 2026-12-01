@@ -44,6 +44,7 @@ pub enum CapabilityReviewStatus {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CapabilityReviewKind {
     Elevation,
+    Routine,
 }
 
 worth_query_capability_context_entity_slot!(pub CapabilityElevationSlot in IdentityExecutionSchema, CapabilityRequestContext => CapabilityElevation);

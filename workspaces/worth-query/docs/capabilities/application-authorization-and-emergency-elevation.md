@@ -267,6 +267,33 @@ The `publish_*_stop` functions above represent application-owned response
 handling. They must preserve the typed Query outcome; they must not infer a
 policy explanation from strings.
 
+### Use from a Home session
+
+Pass the approval by reference to `session.query_approved(..)` with the request
+for the exact capability, operation, and resource. Each admission checks
+the session principal, branch, supporting facts, and trusted-time window.
+Successful and refused admissions on a Home are recorded under the authenticated
+principal with the branch, `UseEmergencyElevation`, and any typed refusal code.
+A successful admission requires a recorded audit entry. Read these events with
+`session.branches().audit_log(..)` under the program's branch audit access.
+
+A reopened Home requires fresh authority. Retained request, approval, and review
+facts remain available for their audit and lifecycle obligations. The approval
+receipt is runtime-local, and expiry or revocation ends use on its issuing branch.
+
+Commits that change installed emergency elevation records, their reviews, or
+their links stay strictly branch-local, including on sandbox branches. Whole
+product merge previews and proposals refuse these transfers up front. Merge,
+promotion, cherry-pick, revert, and serving-root advance enforce the same rule.
+To recover unrelated work from a branch with elevation history, cherry-pick
+individual commits that contain no elevation changes onto a clean branch.
+Use the governed close operation to revoke elevation.
+
+Scoped diffs and previews withhold emergency elevation records and links.
+When multiple workflows share a review kind or relation, the installed review
+type identifies which reviews belong to emergency elevation. Ordinary reviews
+remain visible within their admitted scope and can transfer normally.
+
 ### Lifecycle retry observation
 
 A retry returns original immutable receipt data. It cannot mint a new Requested,

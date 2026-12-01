@@ -92,6 +92,8 @@ pub enum WorthQueryOperationAuthorizationRefusalKind {
     ElevationExpired,
     /// The elevation is not active.
     ElevationInactive,
+    /// The Home could not record the mandatory emergency-access audit entry.
+    ElevationAuditUnavailable,
     /// The requester tried to approve their own elevation.
     ElevationSelfApproval,
     /// The approver conflicts with the elevation request.
@@ -232,7 +234,7 @@ worth_query_admission::query_denial_report!(
         Self::CanonicalWorkDenied | Self::GrantSelectionLimitExceeded => (DenialClass::Exhausted, Disposition::Final),
         Self::ActiveSnapshotCapacityExhausted { .. } | Self::RetentionCapacityExhausted
         | Self::WorkflowActorEvidenceUnavailable | Self::TrustedTimeUnavailable
-        | Self::GraphWorkAdmissionUnavailable => (DenialClass::Unavailable, Retry(AfterBackoff)),
+        | Self::GraphWorkAdmissionUnavailable | Self::ElevationAuditUnavailable => (DenialClass::Unavailable, Retry(AfterBackoff)),
         Self::SnapshotIdentityExhausted | Self::RetentionIdentityExhausted
         | Self::AdmissionIdentityExhausted | Self::PolicyNotInstalled => (DenialClass::Unavailable, Disposition::Escalate),
         Self::InvalidOperationInput => (DenialClass::InvalidInput, Disposition::CorrectInput),

@@ -440,6 +440,20 @@ def checkPatchLine (line : String) : Except String (List String) := do
     let model := decide (classifyVisible whole unchanged reported = .alreadyCurrent)
     if current ≠ model then throw s!"{line}: model {model}"
     return [s!"current {current}"]
+  if let .ok before := j.getObjVal? "elevation_before" then
+    let parseEvidence := fun (value : Json) => do
+      let bits ← value.getArr?
+      match bits.toList with
+      | [kind, review, matchesType] =>
+        return (⟨← kind.getBool?, ← review.getBool?, ← matchesType.getBool?⟩ :
+          SemanticGit.RebacMergeSoundness.RecordEvidence)
+      | _ => throw s!"{value}: expected elevation kind, review kind, and type match"
+    let edge := (← parseEvidence before, ← parseEvidence (← j.getObjVal? "elevation_after"))
+    let refused ← (← j.getObjVal? "elevation_refused").getBool?
+    let model := SemanticGit.RebacMergeSoundness.rejectEmergencyElevation
+      (SemanticGit.RebacMergeSoundness.edgeCarriesElevation edge)
+    if refused ≠ model then throw s!"{line}: model {model}"
+    return [s!"elevation edge {repr edge}"]
   checkPatch j
 
 def patchAnswers : List String :=
@@ -467,6 +481,8 @@ def checkPatches (path : String) : IO (Except String Nat) := do
     match checkPatchLine line with
     | .ok answered => answers := answered ++ answers
     | .error why => return .error why
+  let elevationEdges := (answers.filter (·.startsWith "elevation edge ")).eraseDups
+  if elevationEdges.length ≠ 64 then return .error "patch trace omits elevation classification inputs"
   match patchAnswers.find? (!answers.contains ·) with
   | none => return .ok answers.length
   | some missing => return .error s!"patch trace omits {missing}"

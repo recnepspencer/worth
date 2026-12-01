@@ -19,6 +19,7 @@ use worth_relational::facade::identity::{EntityId, KindId};
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::disclosure::{Projection, WorthQueryAdmittedDisclosure};
+use super::emergency_elevation::ElevationKinds;
 use super::policies::FieldRef;
 use super::records::CommitRecords;
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
@@ -151,12 +152,15 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
         .collect::<Result<Vec<_>, _>>()?;
     let port = home_world_ports(application).branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
+    let elevation = ElevationKinds::installed(application);
     graph.with_runtime(execution, |runtime| {
         let reader = TouchReader {
             runtime,
             execution,
             layout: &layout,
             shown: &shown.0,
+            elevation: &elevation,
+            guard_transfer: false,
         };
         let mut read = CommitTouches::default();
         let mut touched = TouchedRecords::default();
@@ -174,7 +178,9 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
         heads.extend(regions.bases().map(|base| base.basis().relational_basis()));
         let views = heads
             .into_iter()
-            .map(|basis| CommitRecords::open(runtime, execution, &Projection::Whole, basis))
+            .map(|basis| {
+                CommitRecords::open(runtime, execution, &Projection::Whole, &elevation, basis)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Covered {
             keys: &keys,

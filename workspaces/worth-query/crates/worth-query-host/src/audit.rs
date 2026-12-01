@@ -4,6 +4,7 @@
 //! nothing here grants or widens disclosure.
 mod branch_audit;
 mod causal_timeline;
+pub(crate) mod emergency_elevation;
 pub(crate) mod entity_lineage;
 pub use entity_lineage::{
     WorthQueryApplicationHistoryCaptureLimits, WorthQueryEntityLineage,

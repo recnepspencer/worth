@@ -4,7 +4,10 @@
 use worth_execution::report::Reportable as _;
 use worth_query_execution::facade::application_home_integration::{
     home_branch_observation, home_product_branch,
+    WorthQueryRootFastForwardDenial as FastForwardDenial,
 };
+use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
+use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
 
@@ -33,10 +36,11 @@ pub enum BranchAuditOperation {
     CancelPromotion,
     FastForward,
     SetProtection,
+    UseEmergencyElevation,
 }
 
 impl BranchAuditOperation {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::CreateBranch,
         Self::DeleteBranch,
         Self::Merge,
@@ -53,6 +57,7 @@ impl BranchAuditOperation {
         Self::CancelPromotion,
         Self::FastForward,
         Self::SetProtection,
+        Self::UseEmergencyElevation,
     ];
 
     /// The stable name an audit record stores.
@@ -74,6 +79,7 @@ impl BranchAuditOperation {
             Self::CancelPromotion => "cancel_promotion",
             Self::FastForward => "fast_forward",
             Self::SetProtection => "set_protection",
+            Self::UseEmergencyElevation => "use_emergency_elevation",
         }
     }
 
@@ -144,9 +150,20 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         body: impl FnOnce() -> Result<T, BranchDenial>,
     ) -> Result<T, BranchDenial> {
         let outcome = body();
+        let emergency = match &outcome {
+            Err(BranchDenial::Merge(cause @ MergeDenial::EmergencyElevationCannotPersist))
+            | Err(BranchDenial::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(
+                cause @ MergeDenial::EmergencyElevationCannotPersist,
+            )))) => Some(cause),
+            _ => None,
+        };
         let (revision, refusal) = match &outcome {
             Ok(settled) => (settled.audited_revision(), None),
-            Err(denial) => (None, Some(denial.report_code().as_str().to_owned())),
+            Err(denial) => {
+                let code =
+                    emergency.map_or_else(|| denial.report_code(), |cause| cause.report_code());
+                (None, Some(code.as_str().to_owned()))
+            }
         };
         let audit = HomeBranchAudit {
             principal: self.custody_principal(),
@@ -155,10 +172,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: revision.map(ProductRevision::get),
             refusal,
         };
-        // The operation's own fate stands whatever the audit write does: a
-        // settled merge is not undone, nor a refusal turned into another, by a
-        // custody record that could not be written.
-        let _ = self.custody().record_audit(self.execution, audit);
+        // A settled operation keeps its published fate. An emergency refusal can
+        // report audit custody failure because it published no product change.
+        let recorded = self.custody().record_audit(self.execution, audit);
+        if emergency.is_some() {
+            recorded?;
+        }
         outcome
     }
 

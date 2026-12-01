@@ -14,6 +14,7 @@ use super::conflict::{
 };
 use super::correspondence::{Correspondence, KeyLookup, KeyedHead};
 use super::disclosure::Projection;
+use super::emergency_elevation::{refuse_transfer, ElevationKinds};
 use super::entities::EntityMerge;
 use super::entity_draft::EntityDraft;
 use super::intents::MergeIntents;
@@ -62,6 +63,7 @@ pub(super) struct DraftBasis<'a> {
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
     pub(super) policies: &'a InstalledMergePolicies,
     pub(super) shown: &'a Projection,
+    pub(super) elevation: &'a ElevationKinds,
     /// What a caller shown the whole merge may merge by.
     pub(super) review: Option<WorthQueryMergeReview>,
     pub(super) regions: &'a MergeRegions,
@@ -83,7 +85,8 @@ struct Touched {
 impl<'a> DraftBasis<'a> {
     /// Complexity: O(records either side touched since the bases).
     pub(super) fn draft(&self) -> Result<MergeDraft, Denial> {
-        let history = HistoricalRecords::new(self.runtime, self.execution, self.shown);
+        let history =
+            HistoricalRecords::new(self.runtime, self.execution, self.shown, self.elevation);
         let mut touches = CommitTouches::default();
         let touched = self.touched(&mut touches)?;
         if let Some(edge) = &self.patch {
@@ -155,6 +158,8 @@ impl<'a> DraftBasis<'a> {
             execution: self.execution,
             layout: self.layout,
             shown: self.shown,
+            elevation: self.elevation,
+            guard_transfer: self.shown.is_whole() && self.patch.is_none(),
         };
         let mut read = |ranges: &[RetainedCommitRange]| {
             let mut whole = TouchedRecords::default();
@@ -163,8 +168,11 @@ impl<'a> DraftBasis<'a> {
             }
             Ok::<_, Denial>(whole)
         };
-        let target = read(self.regions.target_ranges())?;
         let source = read(self.regions.source_ranges())?;
+        if reader.guard_transfer {
+            refuse_transfer(source.emergency_elevation)?;
+        }
+        let target = read(self.regions.target_ranges())?;
         let patched = match &self.patch {
             Some(edge) => read(std::slice::from_ref(edge.range()))?,
             None => TouchedRecords::default(),
@@ -202,7 +210,15 @@ impl<'a> DraftBasis<'a> {
             self.target.basis().relational_basis(),
             self.source.basis().relational_basis(),
         );
-        let open = |basis| CommitRecords::open(self.runtime, self.execution, self.shown, basis);
+        let open = |basis| {
+            CommitRecords::open(
+                self.runtime,
+                self.execution,
+                self.shown,
+                self.elevation,
+                basis,
+            )
+        };
         let (target, head) = (open(target_basis)?, Rc::new(open(source_basis)?));
         let merge_bases: Vec<_> = self
             .regions

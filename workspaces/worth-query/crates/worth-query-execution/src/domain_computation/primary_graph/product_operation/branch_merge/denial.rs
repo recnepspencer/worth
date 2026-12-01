@@ -42,6 +42,8 @@ pub enum WorthQueryBranchMergeDenial {
         /// Absent where the change is of the workflow's definitions.
         subject: Option<WorthQueryMergedEntity>,
     },
+    /// The change would transfer or rewind branch-local emergency authority.
+    EmergencyElevationCannotPersist,
     /// The two branches run different programs, or different revisions of one.
     /// The source adopts the target's program before it is merged.
     ProgramVersionMismatch,
@@ -217,6 +219,7 @@ worth_query_admission::query_denial_report!(
         Self::WorkflowOperationUnsettled { .. } => (code "query.execution.branch_merge.workflow_operation_unsettled", Conflict),
         Self::WorkflowApprovalUnperformed { .. } => (code "query.execution.branch_merge.workflow_approval_unperformed", Conflict),
         Self::WorkflowHistoryCannotRewind { .. } => (code "query.execution.branch_merge.workflow_history_cannot_rewind", InvalidInput),
+        Self::EmergencyElevationCannotPersist => (code "query.execution.branch_merge.emergency_elevation_cannot_persist", Authorization),
         Self::ProgramVersionMismatch => (code "query.execution.branch_merge.program_version_mismatch", InvalidInput),
         Self::ExternalDispatchUnsettled => (code "query.execution.branch_merge.external_dispatch_unsettled", Conflict),
         Self::ExternalEffectCannotRewind => (code "query.execution.branch_merge.external_effect_cannot_rewind", InvalidInput),

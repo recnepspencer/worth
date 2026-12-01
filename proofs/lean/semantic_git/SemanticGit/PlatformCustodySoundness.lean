@@ -5,9 +5,9 @@ proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:33-53 sha256:b99e7b
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:55-72 sha256:f82bbf8a1e271d7aba4939a699a027f265f52ac92ea8b8d16b7d5828856e07ca
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:74-92 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:20-68 sha256:ee5380a40f9e8259b14a05ba70404b73bc0dc269fa1d6dd94125f28139210533
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:89-95 sha256:8ab891dc1975aa4f394e63bedfd867125ba03094c73a54ba75ba84c9ba951f8e
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:13c3dc3bf4bae1f3dfbea77b94d2d01e05bbea86c95db7a0decdbc4cfa89b8d2
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:271-341 sha256:a4534583e2e7b71239930bd7cd8d0c470d0f776213e2ee13fef39b13b8ae5d96
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:92-98 sha256:8ab891dc1975aa4f394e63bedfd867125ba03094c73a54ba75ba84c9ba951f8e
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:133-169 sha256:53ef07a2a0b00d24138b26521aa297a49489f9a1aed9bdc57f959323a1aece9c
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:273-344 sha256:0512dccd47a2a486c35767b6603752e8b0a1e294c7647216553eda4841fbbde8
 
 Models the custody gates of `worth_merge_algebra::custody_gate` and how a merge
 consults them (`custody.rs`, `draft.rs`, `regions.rs` and `decide` in `mod.rs`): the

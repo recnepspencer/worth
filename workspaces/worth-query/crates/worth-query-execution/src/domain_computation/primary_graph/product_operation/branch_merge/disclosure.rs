@@ -2,8 +2,8 @@
 //!
 //! A scope is part of the program: it names columns, relations and kinds of
 //! record, never records. Whether it is admitted depends on nothing else, and an
-//! admitted scope is all any later step can read. What lies outside it therefore
-//! changes nothing the caller sees, not even which answer it gets.
+//! admitted scope is all the caller can be shown. Shared review records are
+//! filtered by their installed emergency-elevation discriminator.
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 

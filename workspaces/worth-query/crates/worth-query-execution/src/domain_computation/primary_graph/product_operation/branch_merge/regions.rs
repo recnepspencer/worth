@@ -14,6 +14,8 @@ use worth_runtime_world::facade::{
 };
 
 use super::disclosure::Projection;
+use super::emergency_elevation::ElevationKinds;
+use super::records::CommitRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::schema_layout::{
     PrimaryGraphKindOwner as Owner, WorthQueryPrimaryGraphLayout,
@@ -80,6 +82,7 @@ impl MergeRegions {
 /// The records some commits touched, by who decides how they merge.
 #[derive(Clone, Debug, Default)]
 pub(super) struct TouchedRecords {
+    pub(super) emergency_elevation: bool,
     pub(super) entities: BTreeSet<EntityId>,
     pub(super) relations: BTreeSet<RelationId>,
     pub(super) workflow_entities: BTreeSet<EntityId>,
@@ -89,7 +92,7 @@ pub(super) struct TouchedRecords {
 }
 
 /// One record a touch is of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum TouchedRecord {
     Entity(EntityId, KindId),
     Relation(RelationId, KindId),
@@ -130,19 +133,13 @@ impl TouchedRecords {
     fn note(
         &mut self,
         layout: &WorthQueryPrimaryGraphLayout,
-        shown: &Projection,
-        touch: &Touch,
+        record: TouchedRecord,
+        shown: bool,
+        emergency: bool,
     ) -> Result<(), Denial> {
-        if !shown.shows_touch(touch) {
+        self.emergency_elevation |= emergency;
+        if !shown {
             return Ok(());
-        }
-        let Some(record) = TouchedRecord::of(touch) else {
-            return Ok(());
-        };
-        if let TouchedRecord::Entity(id, kind) = record {
-            if !shown.shows_record(kind, id) {
-                return Ok(());
-            }
         }
         match (record.owner(layout)?, record) {
             // A schema that names records is refused before it is merged, and its
@@ -188,6 +185,7 @@ impl TouchedRecords {
     }
 
     pub(super) fn extend(&mut self, other: &Self) {
+        self.emergency_elevation |= other.emergency_elevation;
         self.entities.extend(&other.entities);
         self.relations.extend(&other.relations);
         self.workflow_entities.extend(&other.workflow_entities);
@@ -207,6 +205,8 @@ pub(super) struct TouchReader<'a> {
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
     pub(super) shown: &'a Projection,
+    pub(super) elevation: &'a ElevationKinds,
+    pub(super) guard_transfer: bool,
 }
 
 impl CommitTouches {
@@ -254,16 +254,44 @@ impl TouchReader<'_> {
         };
         let (mut touched, mut derived) = (TouchedRecords::default(), TouchedRecords::default());
         let mut refused = None;
+        let mut shared = BTreeMap::<TouchedRecord, bool>::new();
         let feed = self.runtime.publication().commit_touches();
         let read = feed.read_span(self.execution, range, &mut |read| {
             for touch in read.touches {
-                let mut noted = touched.note(self.layout, self.shown, touch);
+                let Some(record) = TouchedRecord::of(touch) else {
+                    continue;
+                };
+                let shown = self.shown.shows_touch(touch)
+                    && match record {
+                        TouchedRecord::Entity(id, kind) => self.shown.shows_record(kind, id),
+                        TouchedRecord::Relation(..) => true,
+                    };
+                if !shown && !self.guard_transfer {
+                    continue;
+                }
+                let classified = if self.shown.is_whole() && !self.guard_transfer {
+                    Some(false)
+                } else {
+                    match record {
+                        TouchedRecord::Entity(_, kind) => self.elevation.entity_by_kind(kind),
+                        TouchedRecord::Relation(_, kind) => self.elevation.relation_by_kind(kind),
+                    }
+                };
+                let emergency = if let Some(emergency) = classified {
+                    emergency
+                } else {
+                    *shared.entry(record).or_default() |= read.publishes_derived_output;
+                    continue;
+                };
+                let visible = shown && (self.shown.is_whole() || !emergency);
+                let mut noted = touched.note(self.layout, record, visible, emergency);
                 if read.publishes_derived_output {
-                    noted = noted.and(derived.note(self.layout, self.shown, touch));
+                    noted = noted.and(derived.note(self.layout, record, visible, emergency));
                 }
                 refused = refused.take().or(noted.err());
             }
         })?;
+        self.classify_shared(one, shared, (&mut touched, &mut derived))?;
         match (read, refused) {
             // Whether a commit derived anything depends on all it changed, so
             // only a caller shown the whole product is told. One that derived no
@@ -275,6 +303,42 @@ impl TouchReader<'_> {
             (CommitTouchRangeOutcome::Whole, None) => Ok(touched),
             (CommitTouchRangeOutcome::Unretained, None) => Err(Denial::HistoryUnavailable),
         }
+    }
+
+    fn classify_shared(
+        &self,
+        one: &RetainedRangeCommit,
+        shared: BTreeMap<TouchedRecord, bool>,
+        (touched, derived): (&mut TouchedRecords, &mut TouchedRecords),
+    ) -> Result<(), Denial> {
+        if shared.is_empty() {
+            return Ok(());
+        }
+        // A create is visible only after its edge, a removal only before it.
+        // Checking both also catches edits to the discriminator itself.
+        let open = |commit: &CompositeRuntimeWorldCommit| {
+            CommitRecords::open(
+                self.runtime,
+                self.execution,
+                self.shown,
+                self.elevation,
+                commit.basis().relational_basis(),
+            )
+        };
+        let (before, after) = (open(one.mainline())?, open(one.commit())?);
+        for (record, publishes_derived) in shared {
+            let matches = |at: &CommitRecords<'_>| match record {
+                TouchedRecord::Entity(id, _) => at.is_elevation_entity(id),
+                TouchedRecord::Relation(id, _) => at.is_elevation_relation(id),
+            };
+            let emergency = matches(&before)? || matches(&after)?;
+            let visible = self.shown.is_whole() || !emergency;
+            touched.note(self.layout, record, visible, emergency)?;
+            if publishes_derived {
+                derived.note(self.layout, record, visible, emergency)?;
+            }
+        }
+        Ok(())
     }
 }
 

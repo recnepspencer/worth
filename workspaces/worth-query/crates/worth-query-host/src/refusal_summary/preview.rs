@@ -4,6 +4,8 @@ use crate::application_home::{
 };
 
 use super::request::BUSY;
+use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
+
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
@@ -47,6 +49,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
         }
         match self {
             Self::Advancement(cause) => cause.user_summary(),
+            Self::Adoption(AdoptionDenial::Merge(cause)) => return cause.user_summary(),
             Self::Adoption(_) => BUSY,
             Self::ReadOverlay => {
                 Summary::with_message(Category::Validation, "A read overlay cannot be adopted.")

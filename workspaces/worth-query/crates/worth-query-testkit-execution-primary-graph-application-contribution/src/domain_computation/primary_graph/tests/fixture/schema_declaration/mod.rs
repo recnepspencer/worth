@@ -62,6 +62,14 @@ impl Registration<IdentityExecutionSchema> for Contracts {
         Ok({
             let schema = schema
                 .declared_operation(
+                    routine_review::RecordRoutineReview::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish(),
+                )
+                .application_mutation_binding::<routine_review::RecordReview>()
+                .declared_operation(
                     label_edit::EditLabel::reference()
                         .definition()
                         .no_external_effect()
@@ -125,6 +133,7 @@ impl Registration<IdentityExecutionSchema> for Contracts {
                     .allow(Principal::reference())],
                 )
                 .application_query_binding::<TestAccountSourceBinding>()
+                .application_query_binding::<capability::elevated::account_activity_query::session_binding::ElevatedReadBinding>()
                 .application_query_binding::<AlternateAccountSourceBinding>()
                 .application_query_inspection(
                     worth_query_declaration::facade::application_query::ApplicationQueryInspectionDefinition::<IdentityExecutionSchema, TestAccountSourceBinding>::new(

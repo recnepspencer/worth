@@ -120,7 +120,8 @@ pub fn denial(
             AuthorizationRefusal::ElevationExpired,
         )
         | WorthQueryOperationAuthorizationDenialKind::Refused(
-            AuthorizationRefusal::ElevationInactive,
+            AuthorizationRefusal::ElevationAuditUnavailable
+            | AuthorizationRefusal::ElevationInactive,
         )
         | WorthQueryOperationAuthorizationDenialKind::Refused(
             AuthorizationRefusal::ElevationSelfApproval,

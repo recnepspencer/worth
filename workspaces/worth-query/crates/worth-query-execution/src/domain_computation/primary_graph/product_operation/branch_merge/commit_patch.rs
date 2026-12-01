@@ -9,6 +9,7 @@ use worth_runtime_world::facade::{
 };
 
 use super::disclosure::Projection;
+use super::emergency_elevation::ElevationKinds;
 use super::patch_edge::PatchEdge;
 use super::regions::WALKED_COMMITS;
 use super::WorthQueryBranchMergeDenial as Denial;
@@ -139,6 +140,11 @@ fn edge<Schema: ApplicationSchema>(
         }
         Err(cause) => return Err(cause.into()),
     };
+    ElevationKinds::installed(application).check_ranges(
+        application,
+        execution,
+        std::slice::from_ref(patch.range()),
+    )?;
     let edge = (patched.commit, patch.parent());
     let standing = port.patch_standing(execution, target, edge, WALKED_COMMITS)?;
     Ok(Some((patch, standing)))

@@ -118,6 +118,10 @@ pub(super) fn authorization(kind: &Authorization) -> Summary {
         | Policy::SnapshotIdentityExhausted
         | Policy::RetentionCapacityExhausted
         | Policy::RetentionIdentityExhausted => CAPACITY,
+        Policy::ElevationAuditUnavailable => Summary::with_message(
+            super::summary::WorthQueryRefusalCategory::Unavailable,
+            "Emergency access is unavailable because its audit entry could not be saved.",
+        ),
         Policy::ProductSecurityBasis(_) => BUSY,
         Policy::ForeignPhase
         | Policy::ForeignRuntime

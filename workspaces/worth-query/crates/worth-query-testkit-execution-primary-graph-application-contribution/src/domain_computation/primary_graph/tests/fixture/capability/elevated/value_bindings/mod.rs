@@ -86,8 +86,12 @@ impl ApplicationScalarValueBinding for CapabilityReviewKindBinding {
         Ok(())
     }
 
-    fn encode(_: &Self::Value) -> Result<AspectValue, ApplicationValueEncodeDenial> {
-        Ok(AspectValue::String(InternedString::from("elevation")))
+    fn encode(value: &Self::Value) -> Result<AspectValue, ApplicationValueEncodeDenial> {
+        let name = match value {
+            CapabilityReviewKind::Elevation => "elevation",
+            CapabilityReviewKind::Routine => "routine",
+        };
+        Ok(AspectValue::String(InternedString::from(name)))
     }
 }
 
@@ -96,6 +100,9 @@ impl ApplicationReadableScalarValueBinding for CapabilityReviewKindBinding {
         match value {
             AspectValue::String(text) if text.raw_text() == Some("elevation") => {
                 Ok(CapabilityReviewKind::Elevation)
+            }
+            AspectValue::String(text) if text.raw_text() == Some("routine") => {
+                Ok(CapabilityReviewKind::Routine)
             }
             AspectValue::String(_) => Err(ApplicationValueDecodeDenial::CodecRejected {
                 binding_identity: Self::IDENTITY,

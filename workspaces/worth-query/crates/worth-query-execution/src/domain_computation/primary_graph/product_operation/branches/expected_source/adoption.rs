@@ -29,6 +29,7 @@ pub enum WorthQueryExpectedProductBranchAdoptionDenial {
     HeadMoved,
     /// The candidate moved after the adoption was decided.
     CandidateMoved,
+    Merge(crate::facade::branch_merge::WorthQueryBranchMergeDenial),
     ProductRoot(worth_runtime_world::facade::ProductRootAdoptionDenial),
 }
 
@@ -46,6 +47,7 @@ worth_query_admission::query_denial_report!(
         Self::CandidateAdmission(cause) => (from cause),
         Self::HeadAdmission(cause) => (from cause),
         Self::ProductRoot(cause) => (from cause),
+        Self::Merge(cause) => (from cause),
     }
 );
 
@@ -202,6 +204,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             if candidate.observation().selected_commit() != *decided {
                 return Err(Denial::CandidateMoved);
             }
+        }
+        if matches!(
+            target,
+            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_)
+        ) {
+            crate::domain_computation::primary_graph::product_operation::branch_merge::emergency_elevation::check_root_advance(
+                application, &execution, expected_source, candidate.observation(),
+            ).map_err(Denial::Merge)?;
         }
         application
             .inner

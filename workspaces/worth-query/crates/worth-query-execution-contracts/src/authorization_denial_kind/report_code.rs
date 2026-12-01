@@ -69,6 +69,9 @@ impl WorthQueryOperationAuthorizationRefusalKind {
                 describe!(@code "query.authorization.elevation-projection-rejected")
             }
             Self::ElevationExpired => describe!(@code "query.authorization.elevation-expired"),
+            Self::ElevationAuditUnavailable => {
+                describe!(@code "query.authorization.elevation-audit-unavailable")
+            }
             Self::ElevationInactive => describe!(@code "query.authorization.elevation-inactive"),
             Self::ElevationSelfApproval => {
                 describe!(@code "query.authorization.elevation-self-approval")
