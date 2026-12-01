@@ -14,11 +14,11 @@ use super::super::pending_support::assert_reopen_actions;
 use super::*;
 use std::error::Error;
 use worth_query_host::facade::{
-    primary_graph::WorthQueryApplicationUncommitted, WorthQueryRefusalCategory,
-    WorthQueryUserFacingRefusal as _,
-};
-use worth_relational::facade::durability::{
-    RelationalDurableMediumFailure, RelationalDurableMediumStop,
+    primary_graph::{
+        RelationalDurableMediumFailure, RelationalDurableMediumStop,
+        WorthQueryApplicationUncommitted,
+    },
+    WorthQueryRefusalCategory, WorthQueryUserFacingRefusal as _,
 };
 
 fn open_funded(

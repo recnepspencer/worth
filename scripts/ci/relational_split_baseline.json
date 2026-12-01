@@ -344,6 +344,8 @@
     "facade::durability::RelationalDurableCheckpointSource",
     "facade::durability::RelationalDurableColdSource",
     "facade::durability::RelationalDurableMedium",
+    "facade::durability::RelationalDurableMediumFailure",
+    "facade::durability::RelationalDurableMediumStop",
     "facade::durability::RelationalDurableMemberCustody",
     "facade::durability::RelationalDurableMemberLocator",
     "facade::durability::RelationalDurableMemberRetirement",

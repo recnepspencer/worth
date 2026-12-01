@@ -6928,6 +6928,11 @@ RecoveryFailureClass, DurabilityError}`. The installation denial's
 `native_recovery_cause()` retains every original Native stop, including
 `Durability(error)` with `CorruptCheckpoint` or `UnsupportedLegacySemantics`.
 
+A commit the durable medium did not take carries
+`primary_graph::RelationalDurableMediumFailure` in its `Error::source()` chain.
+Its `stop()` is a `RelationalDurableMediumStop`; `EntryTooLarge` states
+`entry_bytes` and `maximum_bytes`.
+
 Native recovery checkpoints retain symbol meanings from installation configuration,
 published canonical envelopes, retained roots and the historical mirror, including
 aspect/field revision keys and structural fingerprint families. Capture and
