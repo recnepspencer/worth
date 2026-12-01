@@ -6,7 +6,8 @@ use worth_foundational::facade::{
     BoundaryProtocolVersion, DurableWorldOwnerIdentity, WorldOwnerSlotIdentity,
 };
 pub(super) mod business_original;
-const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
+const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
+const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(3);
 const MAGIC: &[u8; 8] = b"WQOBL001";
 
 pub(super) fn encode(
@@ -15,14 +16,24 @@ pub(super) fn encode(
     predecessor: [u8; 32],
     generation: NonZeroU64,
     record: QueryObligationRecord,
+    branch: Option<DurableProductBranchIncarnation>,
 ) -> QueryObligationFrame {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&VERSION.get().to_le_bytes());
+    let version = if branch.is_some() {
+        BRANCH_FRAME_VERSION
+    } else {
+        HOME_FRAME_VERSION
+    };
+    bytes.extend_from_slice(&version.get().to_le_bytes());
     bytes.extend_from_slice(&home.bytes());
     bytes.extend_from_slice(&position.to_le_bytes());
     bytes.extend_from_slice(&predecessor);
     bytes.extend_from_slice(&generation.get().to_le_bytes());
+    if let Some(branch) = branch {
+        bytes.extend_from_slice(&branch.owner().slot().get().to_le_bytes());
+        bytes.extend_from_slice(&branch.ordinal().to_le_bytes());
+    }
     match &record {
         QueryObligationRecord::ColdRelease(release) => {
             bytes.push(21);
@@ -81,6 +92,7 @@ pub(super) fn encode(
         predecessor,
         generation,
         record,
+        branch,
         bytes,
         digest,
     }
@@ -163,7 +175,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
         return Err(Denial::MalformedFrame);
     }
     let version = u32::from_le_bytes(reader.take()?);
-    if version != VERSION.get() {
+    if version != HOME_FRAME_VERSION.get() && version != BRANCH_FRAME_VERSION.get() {
         return Err(Denial::UnsupportedVersion(version));
     }
     let home =
@@ -175,6 +187,15 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
     let predecessor = reader.take()?;
     let generation =
         NonZeroU64::new(u64::from_le_bytes(reader.take()?)).ok_or(Denial::MalformedFrame)?;
+    let branch = if version == BRANCH_FRAME_VERSION.get() {
+        let slot = WorldOwnerSlotIdentity::from_recorded(u64::from_le_bytes(reader.take()?));
+        Some(DurableProductBranchIncarnation::from_recorded(
+            DurableWorldOwnerIdentity::from_recorded(home, slot),
+            u64::from_le_bytes(reader.take()?),
+        ))
+    } else {
+        None
+    };
     let record = match reader.take::<1>()?[0] {
         21 => QueryObligationRecord::ColdRelease(cold_release::codec::decode(&mut reader, home)?),
         20 => QueryObligationRecord::OriginalOperation(original_operation::codec::decode(
@@ -214,6 +235,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
         predecessor,
         generation,
         record,
+        branch,
         bytes: bytes.to_vec(),
         digest,
     })

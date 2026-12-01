@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use worth_merge_algebra::custody_gate::{
-    check_effect_rewind, check_outbound_dispatch_settled, check_program_epoch, CustodyVerdict,
-    ProgramEpoch,
+    check_effect_rewind, check_obligation_participant, check_outbound_dispatch_settled,
+    check_program_epoch, CustodyVerdict, ProgramEpoch,
 };
 use worth_merge_algebra::rebac_merge_gate::{
     check_subject_reach, detect_grant_mutation, unreached_subjects, GrantStanding, SubjectReach,
@@ -34,6 +34,7 @@ fn list(values: &[bool]) -> String {
 const fn custody(verdict: CustodyVerdict) -> &'static str {
     match verdict {
         CustodyVerdict::Admitted => "admitted",
+        CustodyVerdict::ObligationUnsettled => "obligation_unsettled",
         CustodyVerdict::ProgramVersionMismatch => "program_version_mismatch",
         CustodyVerdict::ExternalDispatchUnsettled => "external_dispatch_unsettled",
         CustodyVerdict::ExternalEffectCannotRewind => "external_effect_cannot_rewind",
@@ -95,6 +96,17 @@ fn custody_lines(trace: &mut String, seen: &mut BTreeSet<&'static str>) {
             writeln!(trace, "{line}").unwrap();
         }
     }
+    for target_open in [false, true] {
+        for source_open in [false, true] {
+            let verdict = custody(check_obligation_participant(target_open, source_open));
+            seen.insert(verdict);
+            writeln!(
+                trace,
+                "{{\"obligations\":[{target_open},{source_open}],\"verdict\":\"{verdict}\"}}"
+            )
+            .unwrap();
+        }
+    }
 }
 
 #[test]
@@ -107,6 +119,7 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
         "external_dispatch_unsettled",
         "external_effect_cannot_rewind",
         "insufficient",
+        "obligation_unsettled",
         "program_version_mismatch",
         "stale",
         "standing",
@@ -114,8 +127,8 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
     ];
     assert_eq!(seen, BTreeSet::from(expected), "every answer is traced");
     // 31 verdict lists each for reach and grants, 36 epoch pairs, two dispatch
-    // standings and four rewinds.
-    assert_eq!(trace.lines().count(), 31 + 31 + 36 + 2 + 4);
+    // standings, four rewinds and four obligation pairs.
+    assert_eq!(trace.lines().count(), 31 + 31 + 36 + 2 + 4 + 4);
     if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
         let path = std::path::Path::new(&dir).join("gates.ndjson");
         std::fs::write(path, trace).unwrap();

@@ -46,7 +46,7 @@ impl ResourceStorage {
             rows.push(Mutex::new(RowSlot {
                 generation: 0,
                 next_free: (index + 1 < row_count).then_some(index + 1),
-                allocated: false,
+                branch: None,
                 abandoned: false,
                 occurrence: None,
             }))
@@ -90,7 +90,7 @@ impl ResourceStorage {
         };
         free.row = slot.next_free.take();
         slot.generation = generation;
-        slot.allocated = true;
+        slot.branch = Some(occurrence.business_product.lifecycle_incarnation());
         slot.abandoned = false;
         Ok(ResourceRowLease::new(
             Arc::clone(self),

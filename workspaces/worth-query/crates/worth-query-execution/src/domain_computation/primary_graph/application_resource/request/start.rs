@@ -209,10 +209,19 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 recovery: None,
                 last_action: None,
             };
-            let mut row = installed
-                .storage
-                .reserve(occurrence)
-                .map_err(|(_, cause)| ResourceCause::Storage(cause))?;
+            let mut row = {
+                let history = self.runtime.installed_program_support().map(|support| support.lifecycle());
+                let _custody = history.map(|history| history.lock_publication())
+                    .transpose()
+                    .map_err(ResourceCause::Obligation)?;
+                if history.is_some_and(|history| history.is_branch_retired(self.branch.occurrence_ordinal())) {
+                    return Err(ResourceCause::Obligation(
+                        crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial::ObligationSubjectMismatch,
+                    ));
+                }
+                installed.storage.reserve(occurrence)
+                    .map_err(|(_, cause)| ResourceCause::Storage(cause))?
+            };
             row.occurrence_mut().recovery = recovery.take();
             handle = Some(WorthQueryApplicationResource::issued(
                 &installed,

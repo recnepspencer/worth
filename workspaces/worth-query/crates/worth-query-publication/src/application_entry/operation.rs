@@ -45,8 +45,12 @@ mod batch_delivery;
 mod current_delivery;
 mod delivery_policy;
 mod descriptor;
-mod durable_original;
+pub(crate) mod durable_original;
 pub use durable_original::WorthQueryOriginalOperation;
+use durable_original::{
+    settlement_report, WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
+    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
+};
 mod discovered;
 pub use discovered::{
     WorthQueryDiscoveredOperation, WorthQuerySettledDiscoveredOperation,

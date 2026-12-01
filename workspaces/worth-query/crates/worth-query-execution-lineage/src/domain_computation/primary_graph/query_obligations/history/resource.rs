@@ -30,6 +30,7 @@ impl QueryObligationHistory {
         &self,
         request: &ExecutionRequest<'_, '_>,
         original: QueryResourceOriginal,
+        branch: worth_foundational::facade::DurableProductBranchIncarnation,
     ) -> Result<
         Option<(OwnedAsyncObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
@@ -39,6 +40,9 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        if self.is_branch_retired(branch.ordinal()) {
+            return Err(QueryObligationDenial::ObligationSubjectMismatch);
+        }
         let identity = {
             let mut state = self.state();
             let journal = state
@@ -52,12 +56,15 @@ impl QueryObligationHistory {
                 .and_then(std::num::NonZeroU64::new)
                 .ok_or(QueryObligationDenial::IdentityExhausted)?;
             let identity = OwnedAsyncObligationIdentity::from_recorded(medium.home(), position);
-            journal.prepare_pending(QueryResourceRecord::Retain(QueryResourceObligation {
-                identity,
-                original,
-                handoff: QueryResourceHandoff::default(),
-                cold_release: None,
-            }))?;
+            journal.prepare_scoped(
+                QueryResourceRecord::Retain(QueryResourceObligation {
+                    identity,
+                    original,
+                    handoff: QueryResourceHandoff::default(),
+                    cold_release: None,
+                }),
+                Some(branch),
+            )?;
             identity
         };
         let pending = driver.finish_pending(medium.as_ref(), request).err();

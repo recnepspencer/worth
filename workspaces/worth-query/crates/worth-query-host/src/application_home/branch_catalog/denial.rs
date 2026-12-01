@@ -223,6 +223,7 @@ worth_query_admission::query_denial_report!(
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause),
         Self::Merge(cause) => (from cause),
+        Self::Close(worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.branch.obligation_unsettled", Conflict),
         Self::Close(_) => (code "query.host.branch.close_refused", Conflict),
         Self::Inventory(cause) => (from cause),
         Self::Retention(cause) => (from cause),

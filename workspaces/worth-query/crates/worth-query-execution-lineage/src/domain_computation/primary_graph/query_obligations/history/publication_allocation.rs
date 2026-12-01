@@ -1,5 +1,6 @@
 //! The live allocator and original pending frame stay with the admitted fold.
 use super::journal::*;
+use worth_foundational::facade::DurableProductBranchIncarnation;
 pub struct QueryObligationJournalState {
     pub ledger: QueryObligationLedger,
     generations: QueryObligationPublicationGenerations,
@@ -20,10 +21,7 @@ impl QueryObligationJournalState {
             ended_incarnation: None,
         }
     }
-    pub fn from_cold_fold(
-        ledger: QueryObligationLedger,
-        ended: QueryEndedIncarnation,
-    ) -> Self {
+    pub fn from_cold_fold(ledger: QueryObligationLedger, ended: QueryEndedIncarnation) -> Self {
         Self {
             ended_incarnation: Some(ended),
             ..Self::from_ledger(ledger)
@@ -33,16 +31,21 @@ impl QueryObligationJournalState {
         &mut self,
         record: impl Into<QueryObligationRecord>,
     ) -> Result<(), QueryObligationDenial> {
-        self.prepare_record(record.into())
+        self.prepare_scoped(record, None)
     }
-    fn prepare_record(
+    pub fn prepare_scoped(
         &mut self,
-        record: QueryObligationRecord,
+        record: impl Into<QueryObligationRecord>,
+        branch: Option<DurableProductBranchIncarnation>,
     ) -> Result<(), QueryObligationDenial> {
         if self.pending.is_some() {
             return Err(QueryObligationDenial::PublicationPending);
         }
-        self.pending = Some(self.ledger.prepare(record, &mut self.generations)?);
+        self.pending = Some(self.ledger.prepare_scoped(
+            record.into(),
+            branch,
+            &mut self.generations,
+        )?);
         Ok(())
     }
 }

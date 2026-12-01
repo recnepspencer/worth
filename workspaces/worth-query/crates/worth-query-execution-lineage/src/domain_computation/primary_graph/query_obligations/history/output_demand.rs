@@ -68,10 +68,7 @@ impl QueryObligationHistory {
         driver.finish_pending(medium.as_ref(), request)?;
         let prior = {
             let mut state = self.state();
-            if state
-                .retired_branches
-                .contains(&(row.branch.clone(), lifecycle))
-            {
+            if state.retired_branches.contains(&lifecycle) {
                 return Err(QueryObligationDenial::ObligationSubjectMismatch);
             }
             let pos = state.journal.as_ref().and_then(|journal| {
@@ -306,9 +303,7 @@ impl QueryObligationHistory {
                 })
                 .cloned()
                 .ok_or(QueryObligationDenial::UnknownObligation)?;
-            if state
-                .retired_branches
-                .contains(&(row.branch.clone(), lifecycle))
+            if state.retired_branches.contains(&lifecycle)
                 || state
                     .demand_lifecycles
                     .get(&position)

@@ -17,7 +17,15 @@ pub mod application_entry {
     pub use crate::application_entry::*;
 
     pub use worth_query_execution::facade::primary_graph::{
-        ObservationPolicy,
-        WorthQueryConditionalSignalSubscriptionDenial,
+        ObservationPolicy, WorthQueryConditionalSignalSubscriptionDenial,
+    };
+}
+
+/// Internal Host entry to settled-fork custody, kept off application's request facade.
+pub mod host_integration {
+    pub use crate::application_entry::operation::durable_original::{
+        open_expired_fork_settlement, WorthQueryExpiredForkOriginal,
+        WorthQueryExpiredForkOriginalAdvance, WorthQueryExpiredForkOriginalClose,
+        WorthQueryExpiredForkOriginalSettlement,
     };
 }

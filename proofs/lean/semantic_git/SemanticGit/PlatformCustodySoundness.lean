@@ -1,13 +1,18 @@
 /-!
 # What a branch's own custody admits of a merge, a pick and a revert (Inv 20)
 
-proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:33-53 sha256:b99e7b6dbfb03852bb76a34e7cc50c015a6f323135a971c8344de5fe02bbefb7
-proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:55-72 sha256:f82bbf8a1e271d7aba4939a699a027f265f52ac92ea8b8d16b7d5828856e07ca
-proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:74-92 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:20-68 sha256:ee5380a40f9e8259b14a05ba70404b73bc0dc269fa1d6dd94125f28139210533
+proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:35-55 sha256:b99e7b6dbfb03852bb76a34e7cc50c015a6f323135a971c8344de5fe02bbefb7
+proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:57-74 sha256:f82bbf8a1e271d7aba4939a699a027f265f52ac92ea8b8d16b7d5828856e07ca
+proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:76-94 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:20-69 sha256:580c3f50d0c854204125d0de54262738851c0c7d52aee2f635217b8ff42ee7e9
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:92-98 sha256:8ab891dc1975aa4f394e63bedfd867125ba03094c73a54ba75ba84c9ba951f8e
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:133-169 sha256:53ef07a2a0b00d24138b26521aa297a49489f9a1aed9bdc57f959323a1aece9c
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:273-344 sha256:0512dccd47a2a486c35767b6603752e8b0a1e294c7647216553eda4841fbbde8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:276-350 sha256:77bff495c4074f0385f7b18e824b0e6979cfcdea3d3ef93390cc86c6cea4a9b3
+proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:97-110 sha256:973b0cc2f04979df21c2f9df823f1a6fe21b41bbfa685a01c98ce12eadf7a53f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/obligation_custody.rs:27-50 sha256:05017ab4bed42e96adcc9ce37a672b36163ad6c41b8fc5fc6fcd4737019a0dd3
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:244-245 sha256:560602e7c848381e2fc59196f67697b5dfff4db0c2ca22a1233a8f2b6213b979
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:119-120 sha256:9f729c7d59a7a5846eaa8ac50b2f0ab66321ac59d778e3189b05132a53463631
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:55-69 sha256:b944a023fbe35f313a60cd7e46d86f47f35bb719c7cded28c77b980854b5bffd
 
 Models the custody gates of `worth_merge_algebra::custody_gate` and how a merge
 consults them (`custody.rs`, `draft.rs`, `regions.rs` and `decide` in `mod.rs`): the
@@ -43,6 +48,7 @@ inductive Verdict where
   | programVersionMismatch
   | externalDispatchUnsettled
   | externalEffectCannotRewind
+  | obligationUnsettled
 deriving DecidableEq, Repr
 
 /-- Rust `check_program_epoch`. -/
@@ -138,5 +144,21 @@ theorem skipped_dispatch_gate_carries :
     skippingGate (some 0) (some 0) true = .carried ∧
       merge true (some 0) (some 0) true ≠ .carried := by
   decide
+
+/-- Rust `check_obligation_participant`. -/
+def checkObligationParticipant (targetOpen sourceOpen : Bool) : Verdict :=
+  if targetOpen || sourceOpen then .obligationUnsettled else .admitted
+
+theorem ObligationNeverSilentlyDropped (targetOpen sourceOpen : Bool) :
+    checkObligationParticipant targetOpen sourceOpen = .admitted ↔
+      targetOpen = false ∧ sourceOpen = false := by
+  cases targetOpen <;> cases sourceOpen <;> decide
+
+def previewAdmitted (whole targetOpen sourceOpen : Bool) : Verdict :=
+  if whole then checkObligationParticipant targetOpen sourceOpen else .admitted
+
+theorem scoped_obligation_noninterference (target source otherTarget otherSource : Bool) :
+    previewAdmitted false target source = previewAdmitted false otherTarget otherSource :=
+  rfl
 
 end SemanticGit.PlatformCustodySoundness

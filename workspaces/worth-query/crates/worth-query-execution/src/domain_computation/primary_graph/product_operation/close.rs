@@ -4,6 +4,7 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchCloseReceiptInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchOwnerCleanupInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeOwnerCleanupInternalPort as _;
@@ -28,6 +29,8 @@ pub enum WorthQueryApplicationProductBranchCloseDenial {
     ApplicationSettlementPending,
     /// An inbound-capable dispatch still owns completion/recovery custody.
     OutstandingExternalEffect,
+    /// The branch still owns work that needs this occurrence to settle.
+    ObligationUnsettled,
     /// The product runtime refused to begin the close. Nothing was closed.
     Product(WorthQueryProductBranchCloseDenial),
     /// The close began and the branch's retention was released, but owner
@@ -105,6 +108,34 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let mut retirements = OwnerCleanupRetirements::default();
         let occurrence = self.branch.occurrence();
+        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let lease = runtime
+            .admit_product_occurrence(occurrence)
+            .map_err(|cause| {
+                use WorthQueryApplicationProductBranchCloseDenial as D;
+                D::Product(WorthQueryProductBranchCloseDenial::Selection(cause))
+            })?;
+        let mut head = lease.observation().clone();
+        drop(lease);
+        if let Some(admitted) = admitted {
+            head = super::super::home_branch_catalog::admit_reference_move(
+                self.application,
+                head,
+                admitted,
+            )
+            .map_err(|denial| match denial {
+                super::super::home_branch_catalog::WorthQueryBranchCatalogDenial::Reference(
+                    worth_runtime_world::facade::RuntimeWorldReferenceDenial::Protection(cause),
+                ) => WorthQueryApplicationProductBranchCloseDenial::Product(
+                    WorthQueryProductBranchCloseDenial::Protection(cause),
+                ),
+                _ => WorthQueryApplicationProductBranchCloseDenial::ApplicationSettlementPending,
+            })?;
+        }
+        let branch_custody =
+            super::branch_merge::lock_branch_obligation_fence(self.application, &head)
+                .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled)?;
+        drop(head);
         let pending_correction = self
             .application
             .inner
@@ -170,6 +201,9 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
                 admitted,
             )
             .map_err(WorthQueryApplicationProductBranchCloseDenial::Product)?;
+        branch_custody.record_retirement();
+        drop(_coordination);
+        drop(_command);
         release_retired_pin();
         self.application
             .inner
@@ -184,14 +218,10 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
                 pending.occurrence().branch(),
                 pending.occurrence().incarnation(),
             );
-        let obligations = self.application.installed_program_support().map(|support| {
-            let history = support.obligation_history();
-            history.mark_branch_retired(
-                pending.occurrence().branch().name().as_str(),
-                pending.occurrence().incarnation().ordinal(),
-            );
-            history
-        });
+        let obligations = self
+            .application
+            .installed_program_support()
+            .map(|support| support.obligation_history());
         let (branch, cleanup) = pending.into_cleanup();
         WorthQueryApplicationProductBranchCleanup::new(
             cleanup,

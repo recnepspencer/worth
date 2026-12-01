@@ -79,6 +79,7 @@ impl ManagedRunCustodyRegistry {
         &self,
         attempt: &str,
         request: &worth_execution::ExecutionRequest<'_, '_>,
+        product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     ) -> Result<(ManagedRunIdentity, Option<QueryObligationDenial>), QueryObligationDenial> {
         let Some(history) = self.history.get() else {
             return Ok((ManagedRunIdentity::local(), None));
@@ -127,7 +128,8 @@ impl ManagedRunCustodyRegistry {
         // registry retains active owners and at most the latest completed wave,
         // rather than accumulating terminal observations until process close.
         self.flush(request)?;
-        let Some((identity, pending)) = history.retain_managed_run(request, &logical, attempt)?
+        let Some((identity, pending)) =
+            history.retain_managed_run(request, &logical, attempt, product)?
         else {
             return Ok((
                 ManagedRunIdentity {
@@ -157,6 +159,28 @@ impl ManagedRunCustodyRegistry {
             pending,
         ))
     }
+    /// The live owner can have released its resources before the journal
+    /// handoff is flushed. This observation does not advance that handoff.
+    pub fn run_released(
+        &self,
+        identity: ManagedRunObligationIdentity,
+        original_attempt: &str,
+    ) -> bool {
+        self.live
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(original_attempt)
+            .filter(|owner| owner.identity == identity)
+            .is_some_and(|owner| {
+                owner
+                    .posture
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_ref()
+                    .is_some_and(|(posture, _)| posture.resources_released())
+            })
+    }
+
     pub fn flush(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

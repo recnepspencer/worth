@@ -1,6 +1,7 @@
 //! Query owns the strict obligation history; Store transports opaque frames.
 //!
-//! Current version-two format with explicit family routing: each frame includes a nonzero local publication
+//! Home frames use version two. Version three adds an owning occurrence to a
+//! branch acquisition. Each frame includes a nonzero local publication
 //! generation. A resumed original keeps identical bytes. A new logical publish
 //! after proven no-effect allocates another generation at the same next position.
 //! Gaps are valid; committed generations strictly increase. This is correlation,
@@ -11,8 +12,9 @@
 //! issuance, not runtime identity, separates that prior equivalence class.
 use std::collections::BTreeMap;
 use worth_foundational::facade::{
-    CanonicalDigestId, DurableCompositePublicationAttemptIdentity, HomeIdentity,
-    ProgramSupportObligationIdentity, ProgramSupportObligationKind, ProgramSupportStatus,
+    CanonicalDigestId, DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation,
+    HomeIdentity, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
+    ProgramSupportStatus,
 };
 mod original_operation;
 pub use original_operation::{
@@ -24,6 +26,7 @@ pub use adoption::{
     QueryAdoptionPerformedDescription, QueryAdoptionRecord, QueryBranchAdoptionObligation,
     QueryStoppedBranchSetObligation,
 };
+mod branch_custody;
 mod codec;
 mod cold_release;
 pub use cold_release::{
@@ -128,6 +131,7 @@ pub struct QueryObligationFrame {
     predecessor: [u8; 32],
     generation: std::num::NonZeroU64,
     record: QueryObligationRecord,
+    branch: Option<DurableProductBranchIncarnation>,
     bytes: Vec<u8>,
     digest: [u8; 32],
 }

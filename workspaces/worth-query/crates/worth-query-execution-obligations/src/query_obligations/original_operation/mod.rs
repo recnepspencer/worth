@@ -7,6 +7,8 @@ mod fold;
 pub enum QueryOriginalOperationPosition {
     Initial,
     Resolving,
+    /// Native handler refused before producing an effect.
+    StoppedNoEffect,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

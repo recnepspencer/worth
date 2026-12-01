@@ -11,9 +11,13 @@ use worth_query_admission::facade::authenticated_principal::{
 use worth_query_admission::integration::impersonate_in_environment;
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution::facade::{
-    application_home_integration::home_product_branch,
+    application_home_integration::{
+        branch_obligations_open, home_branch_observation, home_product_branch,
+        lock_branch_obligation_fence,
+    },
     application_installation::WorthQueryProgramApplicationRuntime,
-    primary_graph::WorthQueryPrimaryGraphApplicationRuntime, product::WorthQueryProductBranch,
+    primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
+    product::WorthQueryProductBranch,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestExt as _;
 use worth_runtime_world::facade::LeaseState;
@@ -129,6 +133,31 @@ impl<'fork, P: InstallableProgram> Deref for ForkSession<'fork, P> {
 
     fn deref(&self) -> &Self::Target {
         &self.session
+    }
+}
+
+impl<P: InstallableProgram> ForkSession<'_, P> {
+    /// Whether this session's fork still owns Query work that must settle there.
+    pub fn has_open_obligations(&self) -> Result<bool, ForkDenial> {
+        use crate::application_home::branch_catalog::{BranchAbility, BranchDenial};
+        let principal = self.session.call_principal();
+        if principal.is_expired() {
+            return Err(ForkDenial::AuthenticationExpired);
+        }
+        let authorization = P::branch_authorization().ok_or(ForkDenial::Origin(
+            BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
+        ))?;
+        let scope = self.session.fresh_scope();
+        let request = self.session.request_as(&principal, &scope);
+        self.session.with_funded_advancement(&scope, |phase| {
+            authorization
+                .require(BranchAbility::ReadBranches, &request, &phase)
+                .map_err(ForkDenial::Origin)?;
+            let graph = self.session.home.graph_runtime();
+            let branch = home_branch_observation(graph, self.session.branch())
+                .map_err(ForkDenial::BranchObservation)?;
+            Ok(branch_obligations_open(graph, &branch))
+        })?
     }
 }
 
@@ -306,7 +335,17 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                 let execution = phase.checked_execution_request_for(graph.product_runtime())?;
                 let settlement =
                     ForkSettlement::enter(&self.custody.environments, graph, &phase, &execution);
-                if self.custody.retention.expire(pin)? == LeaseState::Expired {
+                let observed = home_branch_observation(graph, self.custody.branch)
+                    .map_err(ForkDenial::BranchObservation)?;
+                let custody = lock_branch_obligation_fence(graph, &observed).map_err(|_| {
+                    ForkDenial::BranchClose(
+                        worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
+                    )
+                })?;
+                drop(observed);
+                let expired = self.custody.retention.expire(pin)?;
+                custody.record_retirement();
+                if expired == LeaseState::Expired {
                     settlement.retire(self.custody.id())?;
                 }
                 Ok(())

@@ -31,6 +31,7 @@ fn managed_cleanup_acknowledgment_survives_a_later_release_no_effect() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: Default::default(),
+            original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(journal),
             cold_adoption_summary: QueryColdAdoptionReadmissionSummary::default(),
@@ -73,6 +74,7 @@ fn unacknowledged_retention_no_effect_refuses_acknowledgment() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: Default::default(),
+            original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(QueryObligationJournalState::from_ledger(
                 QueryObligationLedger::empty(home),
@@ -164,6 +166,7 @@ fn retired_branch_demand_selection_isolates_recreated_same_name_incarnation() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: BTreeMap::new(),
+            original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(QueryObligationJournalState::from_ledger(ledger)),
             cold_adoption_summary: QueryColdAdoptionReadmissionSummary::default(),
@@ -177,9 +180,9 @@ fn retired_branch_demand_selection_isolates_recreated_same_name_incarnation() {
     history.record_output_demand_lifecycle(pos_l2, 2);
 
     // Retire L1 ("fork", 1) while L2 ("fork", 2) is live.
-    history.mark_branch_retired("fork", 1);
-    assert!(history.is_branch_retired("fork", 1));
-    assert!(!history.is_branch_retired("fork", 2));
+    history.mark_branch_retired(1);
+    assert!(history.is_branch_retired(1));
+    assert!(!history.is_branch_retired(2));
     assert_eq!(
         history.active_output_demands_for_branch("fork", 1),
         vec![pos_l1],

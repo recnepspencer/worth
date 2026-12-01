@@ -190,8 +190,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Delete a branch. Its protection is judged where it ends, so no other
-    /// path around it exists.
+    /// Delete a branch with delete authority and whole-product disclosure.
+    /// The branch must satisfy retirement protection and settle its Query work.
     pub fn delete_branch(&self, name: &BranchName) -> Result<(), BranchDenial> {
         operate(self.session, |operation| {
             operation.audited(
@@ -199,6 +199,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 BranchLabel::Named(name.as_str()),
                 || {
                     operation.require(BranchAbility::DeleteBranch)?;
+                    operation.admit_reading()?;
                     let occurrence = operation
                         .installed(name.as_str())?
                         .ok_or(BranchDenial::NotFound)?;
@@ -223,6 +224,23 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                         .map_err(BranchDenial::Close)
                 },
             )
+        })
+    }
+
+    /// Whether this branch occurrence has Query work that must settle locally.
+    /// Requires whole-product branch disclosure.
+    pub fn has_open_obligations(
+        &self,
+        branch: WorthQueryProductBranch,
+    ) -> Result<bool, BranchDenial> {
+        operate(self.session, |operation| {
+            operation.admit_reading()?;
+            operation.refuse_fork_branch(branch)?;
+            let observed = operation.observe(branch)?;
+            Ok(worth_query_execution::facade::application_home_integration::branch_obligations_open(
+                operation.graph,
+                &observed,
+            ))
         })
     }
 

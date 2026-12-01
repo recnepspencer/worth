@@ -2,7 +2,6 @@
 use super::advancement::Step;
 use super::*;
 use worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding;
-use worth_query_execution::publication_boundary::original_operation::WorthQueryOriginalOperationDenial;
 impl<S, I, P, A, M> WorthQuerySourceOnlyOperation<S, I, P, A, M>
 where
     S: ApplicationSchema + 'static,
@@ -25,6 +24,13 @@ where
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> Result<Step, WorthQuerySourceOnlyDenial> {
         use worth_query_execution::facade::primary_graph::WorthQueryApplicationIdempotencyResolution as R;
+        self.admission
+            .description
+            .original
+            .as_ref()
+            .expect("readmitted original")
+            .claim_recovery(phase, request.application)
+            .map_err(WorthQuerySourceOnlyDenial::Original)?;
         let read = self
             .admission
             .resolve_keyed_in_advancement(phase, request, None)
@@ -61,9 +67,17 @@ where
                     .readmission = false;
                 Ok(Step::Progress)
             }
-            R::Unseen => Err(WorthQuerySourceOnlyDenial::Original(
-                WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable,
-            )),
+            R::Unseen => {
+                self.admission
+                    .description
+                    .original
+                    .as_mut()
+                    .expect("readmitted original")
+                    .stop_without_effect(phase, request.application)
+                    .map_err(WorthQuerySourceOnlyDenial::Original)?;
+                self.keyed_terminal = Some(Box::new(R::Unseen));
+                Ok(Step::Terminal)
+            }
             resolution @ (R::ReleasedOriginal(_)
             | R::IntentDrift
             | R::ProductPreparationPending(_)) => {

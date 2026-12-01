@@ -58,9 +58,10 @@ pub(super) fn selected_program<Schema: ApplicationSchema>(
     }
 }
 
-fn refused(verdict: CustodyVerdict) -> Result<(), Denial> {
+pub(super) fn refused(verdict: CustodyVerdict) -> Result<(), Denial> {
     match verdict {
         CustodyVerdict::Admitted => Ok(()),
+        CustodyVerdict::ObligationUnsettled => Err(Denial::ObligationUnsettled),
         CustodyVerdict::ProgramVersionMismatch => Err(Denial::ProgramVersionMismatch),
         CustodyVerdict::ExternalDispatchUnsettled => Err(Denial::ExternalDispatchUnsettled),
         CustodyVerdict::ExternalEffectCannotRewind => Err(Denial::ExternalEffectCannotRewind),

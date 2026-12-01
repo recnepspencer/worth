@@ -26,6 +26,24 @@ where
         <I::Binding as ApplicationMutationBinding<S>>::PrincipalIdentity,
     >,
 {
+    /// Advance this exact original after its fork's reader lease has ended.
+    pub fn advance_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalAdvance<
+        Self,
+        WorthQueryCompletedSourceOperation<S, I, P, A, M>,
+        WorthQueryTerminalSourceOperation<S, I, P, A, M>,
+    > {
+        match settlement.request_for(operation.owner.original_identity()) {
+            Ok(request) => operation.owner.advance_with_history(request, None).into(),
+            Err(cause) => WorthQueryExpiredForkOriginalAdvance::Refused {
+                operation,
+                report: settlement_report(&cause),
+            },
+        }
+    }
+
     pub(super) fn advance_with_history(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -53,6 +71,15 @@ where
                         )
                         .map_err(WorthQuerySourceOnlyDenial::Original)?;
                 }
+            let stopped_without_effect = match &*self.state {
+                SourceState::<S, I>::AdmissionStopped(cause) => native_posture::pinned_source_moved(cause),
+                SourceState::<S, I>::Stopped(outcome) => super::super::close::terminal_without_effect(outcome),
+                _ => false,
+            };
+            if stopped_without_effect && let Some(original) = &mut self.admission.description.original {
+                original.stop_without_effect(&phase, request.application)
+                    .map_err(WorthQuerySourceOnlyDenial::Original)?;
+            }
             result
         });
         let outcome = match outcome {

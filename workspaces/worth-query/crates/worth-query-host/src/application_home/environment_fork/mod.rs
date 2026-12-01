@@ -59,6 +59,7 @@ mod environments;
 mod fork;
 mod maintenance;
 mod memory;
+mod original_recovery;
 mod session_branches;
 mod spec;
 mod typestate;
@@ -77,5 +78,9 @@ pub use spec::{BranchLease, ForkOrigin, ForkSpec, LiveForkPrincipalPolicy};
 pub use typestate::{DryRunOnly, ForkPosture, Live, Promotable, Sandboxed};
 pub use worth_foundational::facade::{EnvironmentPosture, ForkPrincipalPolicy, OutboundPosture};
 pub use worth_query_execution::facade::application_home_integration::WorthQueryBranchOutboundEffect;
+pub use worth_query_publication::facade::host_integration::{
+    WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
+    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
+};
 
 pub(crate) use environments::EnvironmentForks;

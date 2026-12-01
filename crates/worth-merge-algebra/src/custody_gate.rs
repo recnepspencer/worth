@@ -27,6 +27,8 @@ verus_items! {
         ExternalDispatchUnsettled,
         /// The commit to revert sent an external effect, which no commit takes back.
         ExternalEffectCannotRewind,
+        /// A participating branch must settle its Query work.
+        ObligationUnsettled,
     }
 }
 
@@ -85,6 +87,22 @@ merge_fn! {
     body {
         if reverting && sent_external_effect {
             CustodyVerdict::ExternalEffectCannotRewind
+        } else {
+            CustodyVerdict::Admitted
+        }
+    }
+}
+
+merge_fn! {
+    /// Admit only branches that have settled their Query work locally.
+    pub fn check_obligation_participant(target_open: bool, source_open: bool) -> (verdict: CustodyVerdict);
+    ensures {
+        verdict == CustodyVerdict::Admitted <==> !(target_open || source_open),
+        verdict != CustodyVerdict::Admitted ==> verdict == CustodyVerdict::ObligationUnsettled,
+    }
+    body {
+        if target_open || source_open {
+            CustodyVerdict::ObligationUnsettled
         } else {
             CustodyVerdict::Admitted
         }

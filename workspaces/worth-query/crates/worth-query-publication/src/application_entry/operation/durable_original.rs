@@ -4,7 +4,14 @@ use worth_query_execution::publication_boundary::original_operation::{
     QueryOriginalOperationData, QueryOriginalOperationPosition, WorthQueryOriginalOperationDenial,
     WorthQueryOriginalOperationOwner, WorthQueryOriginalSourceData,
 };
+mod fork_settlement;
 mod readmission;
+pub(super) use fork_settlement::settlement_report;
+pub use fork_settlement::{
+    open_expired_fork_settlement, WorthQueryExpiredForkOriginal,
+    WorthQueryExpiredForkOriginalAdvance, WorthQueryExpiredForkOriginalClose,
+    WorthQueryExpiredForkOriginalSettlement,
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct RecordedDescription<Key, Conditions> {
@@ -36,7 +43,11 @@ impl WorthQueryOriginalOperation {
         request.application.admit_original_operation_owner(
             &self.owner,
             &worth_query_execution::publication_boundary::program_publication_access(),
-        )
+        )?;
+        self.owner
+            .is_on_branch(request.branch)
+            .then_some(())
+            .ok_or(WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable)
     }
 }
 
@@ -47,6 +58,32 @@ pub(super) struct OriginalCustody {
     pub action: worth_query_declaration::facade::application_program::ApplicationActionDeclaration,
 }
 impl OriginalCustody {
+    pub(super) fn claim_recovery<S: ApplicationSchema>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        runtime: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        runtime.claim_original_recovery_in_advancement(
+            phase,
+            &worth_query_execution::publication_boundary::program_publication_access(),
+            &self.owner,
+        )
+    }
+
+    pub(super) fn stop_without_effect<S: ApplicationSchema>(
+        &mut self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        runtime: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        self.mark(
+            phase,
+            runtime,
+            QueryOriginalOperationPosition::StoppedNoEffect,
+        )?;
+        self.readmission = false;
+        Ok(())
+    }
+
     pub fn mark<S: ApplicationSchema>(
         &mut self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -57,6 +94,7 @@ impl OriginalCustody {
             phase,
             &worth_query_execution::publication_boundary::program_publication_access(),
             &self.owner,
+            self.position,
             Some(position),
         )?;
         self.position = position;
@@ -144,6 +182,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
                 phase,
                 &access,
                 original.owner.identity(),
+                self.branch,
             )?;
             return Ok(());
         }
@@ -193,8 +232,12 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
                 .to_owned(),
             description,
         };
-        let (owner, pending) =
-            runtime.retain_original_operation_in_advancement(phase, &access, data)?;
+        let (owner, pending) = runtime.retain_original_operation_in_advancement(
+            phase,
+            &access,
+            selected.product(),
+            data,
+        )?;
         self.original = Some(OriginalCustody {
             owner,
             position: QueryOriginalOperationPosition::Initial,
@@ -244,7 +287,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
         self.original
             .as_ref()
             .map(|original| WorthQueryOriginalOperation {
-                owner: original.owner,
+                owner: original.owner.lookup_handle(),
             })
             .ok_or(WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable)
     }
@@ -273,6 +316,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
                         &phase,
                         &worth_query_execution::publication_boundary::program_publication_access(),
                         &original.owner,
+                        original.position,
                         None,
                     )
                 })

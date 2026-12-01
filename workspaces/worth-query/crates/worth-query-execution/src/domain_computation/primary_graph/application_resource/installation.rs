@@ -25,11 +25,20 @@ pub(in crate::domain_computation::primary_graph) struct InstalledResourceRegistr
 
 trait ResourceStorageRetention: Send + Sync {
     fn allocated_rows_retained(&self) -> bool;
+    fn retains_branch(&self, branch: worth_runtime_world::facade::ProductBranchIncarnation)
+        -> bool;
 }
 
 impl ResourceStorageRetention for super::storage::ResourceStorage {
     fn allocated_rows_retained(&self) -> bool {
         Self::allocated_rows_retained(self)
+    }
+
+    fn retains_branch(
+        &self,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> bool {
+        Self::retains_branch(self, branch)
     }
 }
 
@@ -55,6 +64,15 @@ impl<Schema> InstalledResourceRegistry<Schema> {
             .iter()
             .any(|entry| entry.storage.allocated_rows_retained())
     }
+    pub(in crate::domain_computation::primary_graph) fn retains_branch(
+        &self,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.storage.retains_branch(branch))
+    }
+
     pub(in crate::domain_computation::primary_graph) fn clear(&mut self) {
         self.entries.clear();
         self.by_binding.clear();

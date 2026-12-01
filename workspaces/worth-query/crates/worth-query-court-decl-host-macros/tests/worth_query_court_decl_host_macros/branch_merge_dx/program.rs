@@ -163,6 +163,13 @@ impl worth_query_host::InstallableProgram for StockProgram {
         )
     }
 
+    fn fork_authorization(
+    ) -> Option<worth_query_host::facade::forks::ForkAuthorization<StockSchema>> {
+        Some(worth_query_host::facade::forks::ForkAuthorization::forking(
+            governs(),
+        ))
+    }
+
     fn merge_policies() -> MergePolicies<StockSchema> {
         MergePolicies::new()
             .monotonic_counter(ItemFacts::on_hand())

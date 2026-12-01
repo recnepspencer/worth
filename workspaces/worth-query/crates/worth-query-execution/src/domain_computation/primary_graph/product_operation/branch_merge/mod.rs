@@ -23,6 +23,7 @@ mod entities;
 mod entity_draft;
 mod explained;
 mod intents;
+pub(super) mod obligation_custody;
 mod opened_sides;
 mod outcome;
 mod patch_edge;
@@ -62,6 +63,7 @@ pub use explained::{
     WorthQueryCounterTerms, WorthQueryEvidenceConflict, WorthQueryMemberDecision,
     WorthQueryMergeDecision, WorthQueryRecordValues,
 };
+pub use obligation_custody::{branch_obligations_open, lock_branch_obligation_fence};
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
@@ -239,6 +241,7 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         Decided::Clean(merged, proposal) => (merged, proposal),
     };
     let head = merging_head(target, source)?;
+    let _custody = obligation_custody::lock_admitted(application, target, source)?;
     let revision = publish_decided(application, phase, scope, head, admitted, proposal)?;
     Ok(WorthQueryMergeOutcome::Merged { revision, merged })
 }
@@ -301,6 +304,9 @@ fn decide<Schema: ApplicationSchema>(
         custody::admit_settled_dispatches(
             provider.has_outstanding_dispatch_for_branch(source_occurrence),
         )?;
+    }
+    if patch.is_none() && shown.is_whole() {
+        let _settled = obligation_custody::lock_admitted(application, target, source)?;
     }
     let policies = policies.install(&layout)?;
     // What the schema and programs refuse is refused before the heads are compared:

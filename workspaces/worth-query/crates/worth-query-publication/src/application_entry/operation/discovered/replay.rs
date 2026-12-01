@@ -30,6 +30,19 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
+        use super::super::advance_replay::OriginalReplay;
+        if let Err(cause) = self
+            .description
+            .original
+            .as_ref()
+            .expect("readmitted original")
+            .claim_recovery(phase, request.application)
+        {
+            return Advance::Refused {
+                operation: self,
+                denial: Denial::Original(cause),
+            };
+        }
         let result = (|| {
             let (native, staged) = self
                 .description
@@ -60,8 +73,23 @@ where
                 operation: self,
                 denial,
             },
-            Ok(receipt) => {
-                if let Some(receipt) = receipt {
+            Ok(OriginalReplay::Unseen) => {
+                if let Err(cause) = self
+                    .description
+                    .original
+                    .as_mut()
+                    .expect("readmitted original")
+                    .stop_without_effect(phase, request.application)
+                {
+                    return Advance::Refused {
+                        operation: self,
+                        denial: Denial::Original(cause),
+                    };
+                }
+                self.terminal(Denial::NativeTerminal)
+            }
+            Ok(replay) => {
+                if let OriginalReplay::Committed(receipt) = replay {
                     *self.state = State::ReplayRecorded(receipt);
                     self.description
                         .original

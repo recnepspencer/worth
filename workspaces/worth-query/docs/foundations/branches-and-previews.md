@@ -340,6 +340,32 @@ and otherwise at the first merge.
 - Every kind of record has one owner, which decides how it merges. A kind without one
   is refused with `RecordKindUnowned`.
 
+#### Query obligations in a merge
+
+Retained operations and in-flight Query work belong to the branch occurrence
+where they began. A sibling or sandbox starts with its own custody. Directory
+reopen retains each durable original on the same occurrence.
+
+A whole-product preview, proposal, approval, merge, promotion, pick or revert
+can return `MergeDenial::ObligationUnsettled`. Settle the work on its owning
+branch and retry. `session.branches().has_open_obligations(branch)` requires
+whole-product branch disclosure. `ForkSession::has_open_obligations()` inspects
+the fork the session holds. Branch close and fork discard preserve unsettled
+custody so its owner can finish it. Scoped previews omit obligation custody.
+
+An ended fork lease fences new reader sessions. If the fork holds a durable
+original that has yet to run or whose handler refused before publishing an
+effect, its creator can call
+`session.branches().withdraw_expired_fork_original(name, identity)` to
+withdraw it. To finish native work, `with_expired_fork_original` lends
+settlement authority for the recorded identity. Readmit the description with
+`readmit` or `readmit_with_query`, then retain its declared delivery owner.
+The native owner's `advance_expired_fork_original` and
+`close_expired_fork_original` functions accept the opaque owner and the loan
+for its recorded identity. Each loan requires fresh whole-product disclosure
+under the fork's grant ceiling. Maintenance releases the fork after its
+custody settles.
+
 #### Workflows in a merge
 
 The workflow engine decides how its records merge. Each instance is decided whole,

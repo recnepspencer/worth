@@ -37,6 +37,20 @@ where
             Demand<Schema, Root>,
         >,
 {
+    /// Advance this exact original after its fork's reader lease has ended.
+    pub fn advance_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, Schema>,
+    ) -> WorthQueryExpiredForkOriginalAdvance<Self, WorthQuerySettledFixedOperation<Schema, Intent, Program, Root, Action>, WorthQueryTerminalFixedOperation<Schema, Intent, Program, Root, Action>> {
+        match settlement.request_for(operation.owner.description.original_identity()) {
+            Ok(request) => operation.owner.advance(request).into(),
+            Err(cause) => WorthQueryExpiredForkOriginalAdvance::Refused {
+                operation,
+                report: settlement_report(&cause),
+            },
+        }
+    }
+
     pub fn advance(
         self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
@@ -69,10 +83,7 @@ where
             FixedState::Retention(_) => self.advance_retention_in_phase(phase, request),
             FixedState::Preparation(_) => self.advance_preparation_in_phase(phase, request),
             FixedState::Outputs(_) => self.advance_outputs_in_phase(phase, request),
-            FixedState::Blocked(_) | FixedState::NotPerformed(_) => Advance::Terminal {
-                operation: WorthQueryTerminalFixedOperation::new(self),
-                denial: Denial::NativeTerminal,
-            },
+            FixedState::Blocked(_) | FixedState::NotPerformed(_) => self.finish_stopped(phase, request),
         }
     }
 }

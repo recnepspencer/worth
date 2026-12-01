@@ -24,6 +24,20 @@ where
     RootValue<S, R>: WorthQueryApplicationProjection<S, RootQuery<S, R>> + Clone,
     R::Dependents: ProgramOutputContinuationFactory<S, P, RootDemand<S, R>>,
 {
+    /// Advance this exact original after its fork's reader lease has ended.
+    pub fn advance_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalAdvance<Self, WorthQuerySettledDiscoveredOperation<S, I, P, R, A>, WorthQueryTerminalDiscoveredOperation<S, I, P, R, A>> {
+        match settlement.request_for(operation.owner.description.original_identity()) {
+            Ok(request) => operation.owner.advance(request).into(),
+            Err(cause) => WorthQueryExpiredForkOriginalAdvance::Refused {
+                operation,
+                report: settlement_report(&cause),
+            },
+        }
+    }
+
     pub fn advance(
         self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -58,7 +72,7 @@ where
             State::Retention(_) => self.advance_retention(phase, request),
             State::Performed(_) => self.advance_start(phase, request),
             State::Outputs(_) => self.advance_outputs(phase, request),
-            State::NotPerformed(_) | State::Blocked(_) => self.terminal(Denial::NativeTerminal),
+            State::NotPerformed(_) | State::Blocked(_) => self.finish_stopped(phase, request),
         }
     }
 }

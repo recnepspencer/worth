@@ -8,6 +8,7 @@ use crate::domain_computation::primary_graph::home_branch_catalog::{
 /// Why the root could not be advanced.
 #[derive(Debug)]
 pub enum WorthQueryRootFastForwardDenial {
+    ObligationUnsettled,
     Source(WorthQueryProductBranchAdmissionDenial),
     Decision(WorthQueryBranchCatalogDenial),
     Adoption(WorthQueryExpectedProductBranchAdoptionDenial),
@@ -17,6 +18,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryRootFastForwardDenial,
     "query.host.root_fast_forward", "The Home's root could not be advanced.",
     match {
+        Self::ObligationUnsettled => (code "query.host.root_fast_forward.obligation_unsettled", Conflict),
         Self::Source(cause) => (from cause),
         Self::Decision(cause) => (from cause),
         Self::Adoption(cause) => (from cause),
@@ -44,6 +46,19 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
         .map_err(Denial::Source)?;
     let expected = admit_reference_move(application, source.observation().clone(), admitted)
         .map_err(Denial::Decision)?;
+    let candidate_lease = application
+        .inner
+        .runtime
+        .product_runtime_ref()
+        .admit_product_occurrence(candidate.occurrence())
+        .map_err(Denial::Source)?;
+    let _custody = super::super::super::branch_merge::obligation_custody::lock_admitted(
+        application,
+        &expected,
+        candidate_lease.observation(),
+    )
+    .map_err(|_| Denial::ObligationUnsettled)?;
+    drop(candidate_lease);
     let advance = WorthQueryExpectedProductBranch {
         application,
         branch: candidate,

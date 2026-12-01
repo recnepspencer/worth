@@ -74,6 +74,7 @@ mod tests {
             ledger.digest(),
             first.publication_generation(),
             install(2).into(),
+            None,
         );
         assert_eq!(
             ledger.readmit(regressed),

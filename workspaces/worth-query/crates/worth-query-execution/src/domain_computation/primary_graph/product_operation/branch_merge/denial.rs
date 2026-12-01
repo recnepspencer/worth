@@ -47,6 +47,8 @@ pub enum WorthQueryBranchMergeDenial {
     /// The two branches run different programs, or different revisions of one.
     /// The source adopts the target's program before it is merged.
     ProgramVersionMismatch,
+    /// A participating branch still owns Query work that must settle there.
+    ObligationUnsettled,
     /// The source has an inbound-capable dispatch still awaiting its completion.
     /// It settles on the source, and the branch can be merged after.
     ExternalDispatchUnsettled,
@@ -220,6 +222,7 @@ worth_query_admission::query_denial_report!(
         Self::WorkflowApprovalUnperformed { .. } => (code "query.execution.branch_merge.workflow_approval_unperformed", Conflict),
         Self::WorkflowHistoryCannotRewind { .. } => (code "query.execution.branch_merge.workflow_history_cannot_rewind", InvalidInput),
         Self::EmergencyElevationCannotPersist => (code "query.execution.branch_merge.emergency_elevation_cannot_persist", Authorization),
+        Self::ObligationUnsettled => (code "query.execution.branch_merge.obligation_unsettled", Conflict),
         Self::ProgramVersionMismatch => (code "query.execution.branch_merge.program_version_mismatch", InvalidInput),
         Self::ExternalDispatchUnsettled => (code "query.execution.branch_merge.external_dispatch_unsettled", Conflict),
         Self::ExternalEffectCannotRewind => (code "query.execution.branch_merge.external_effect_cannot_rewind", InvalidInput),

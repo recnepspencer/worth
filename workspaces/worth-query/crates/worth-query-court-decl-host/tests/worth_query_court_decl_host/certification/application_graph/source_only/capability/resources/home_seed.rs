@@ -321,6 +321,8 @@ fn directory_resource_handoff_preserves_original_custody_and_actual_release() {
         .reclaim();
 }
 
+#[path = "home_seed/branch_resource_custody.rs"]
+mod branch_resource_custody;
 #[path = "home_seed/handoff_publication_refusal.rs"]
 mod handoff_publication_refusal;
 #[path = "home_seed/process_kill.rs"]

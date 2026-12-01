@@ -115,6 +115,11 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        if let QueryConditionalDecisionRecord::Retain(row) = &record
+            && self.is_branch_retired(row.product.ordinal())
+        {
+            return Err(QueryObligationDenial::ObligationSubjectMismatch);
+        }
         match &record {
             QueryConditionalDecisionRecord::Retain(row)
                 if self.conditional_decision(&row.key).as_ref() == Some(row) =>

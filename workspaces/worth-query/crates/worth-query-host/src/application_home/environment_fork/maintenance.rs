@@ -7,7 +7,10 @@ use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
-    application_home_integration::{home_product_branch, home_world_ports},
+    application_home_integration::{
+        home_branch_observation, home_product_branch, home_world_ports,
+        lock_branch_obligation_fence,
+    },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::{WorthQueryApplicationProductBranchCloseDenial, WorthQueryProductBranchCloseDenial},
 };
@@ -24,7 +27,7 @@ use worth_query_execution::facade::application_home_integration::EnvironmentGove
 pub struct ForkMaintenance {
     /// Forks whose lease ended in this pass.
     pub leases_ended: usize,
-    /// Expiring forks still held by a reader or a child.
+    /// Ended forks still held by a reader, a child, or unfinished Query work.
     pub draining: usize,
     /// Forks whose branches and pins were released.
     pub released: usize,
@@ -130,8 +133,13 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
             }
             retention.settle_drained()?;
             if retention.state(pin) == LeaseState::Expired {
-                self.retire(entry.id)?;
-                done.released += 1;
+                match self.retire(entry.id) {
+                    Ok(_) => done.released += 1,
+                    Err(ForkDenial::BranchClose(
+                        WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
+                    )) => done.draining += 1,
+                    Err(cause) => return Err(cause),
+                }
             } else {
                 done.draining += 1;
             }
@@ -151,10 +159,26 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
         installed: &Installed,
     ) -> Result<LeaseState, ForkDenial> {
         let catalog = self.environments.catalog();
-        if entry.phase != HomeForkPhase::Retiring {
-            catalog.begin_retirement(self.execution, entry.id)?;
-        }
         let branch = &entry.manifest.branch;
+        if entry.phase != HomeForkPhase::Retiring {
+            let custody = installed
+                .get(branch)
+                .map(|occurrence| {
+                    let head =
+                        home_branch_observation(self.graph, home_product_branch(*occurrence))
+                            .map_err(ForkDenial::BranchObservation)?;
+                    lock_branch_obligation_fence(self.graph, &head).map_err(|_| {
+                        ForkDenial::BranchClose(
+                            WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
+                        )
+                    })
+                })
+                .transpose()?;
+            catalog.begin_retirement(self.execution, entry.id)?;
+            if let Some(custody) = custody {
+                custody.record_retirement();
+            }
+        }
         for name in [branch.clone(), origin_branch(branch)] {
             if let Some(occurrence) = installed.get(&name) {
                 self.close(*occurrence)?;

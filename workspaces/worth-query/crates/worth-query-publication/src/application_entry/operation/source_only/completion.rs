@@ -102,6 +102,26 @@ where
             .expect("completed native operation admitted its frozen input")
             .input()
     }
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.original_identity()) {
+            Ok(request) => operation
+                .owner
+                .close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| {
+                    (
+                        WorthQueryExpiredForkOriginal::new(owner),
+                        settlement_report(&cause),
+                    )
+                }),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
+    }
+
     pub fn close(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -203,6 +223,26 @@ where
     /// Descriptive check for whether this terminal owner holds an undischarged durable original.
     pub fn has_durable_original(&self) -> bool {
         self.original_identity().is_some()
+    }
+
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.original_identity()) {
+            Ok(request) => operation
+                .owner
+                .close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| {
+                    (
+                        WorthQueryExpiredForkOriginal::new(owner),
+                        settlement_report(&cause),
+                    )
+                }),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
     }
 
     pub fn close(

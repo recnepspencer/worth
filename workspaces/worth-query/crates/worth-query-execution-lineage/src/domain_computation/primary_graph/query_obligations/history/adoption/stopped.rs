@@ -13,6 +13,13 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        if row
+            .remaining
+            .iter()
+            .any(|(_, occurrence, _)| self.is_branch_retired(*occurrence))
+        {
+            return Err(QueryObligationDenial::ObligationSubjectMismatch);
+        }
         if let Some(prior) = self.state().journal.as_ref().and_then(|j| {
             ledger_inspect::adoption(&j.ledger)
                 .stopped

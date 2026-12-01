@@ -64,6 +64,8 @@ pub(super) const FACTORIES: &[&str] = &[
     "complete_query_native_preparation",
     "readmit_no_pending_owners",
     "into_no_pending_home",
+    "open_expired_fork_settlement",
+    "withdraw_no_effect_original_operation_in_advancement",
     "query_obligations_medium",
     "admit_query_obligations",
     "admit_query_obligation_prefix",
@@ -77,7 +79,17 @@ pub(super) const FACTORIES: &[&str] = &[
 ];
 
 pub(super) fn ownership(name: &str) -> (&'static str, &'static str) {
-    if matches!(
+    if name == "open_expired_fork_settlement" {
+        (
+            "query-fork-original-settlement",
+            "workspaces/worth-query/crates/worth-query-publication/",
+        )
+    } else if name == "withdraw_no_effect_original_operation_in_advancement" {
+        (
+            "query-original-withdrawal",
+            "workspaces/worth-query/crates/worth-query-execution/",
+        )
+    } else if matches!(
         name,
         "acknowledge_query_obligation_commit" | "acknowledge_query_obligation_no_effect"
     ) {

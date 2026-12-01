@@ -22,6 +22,7 @@ pub(in crate::query_obligations) fn encode(
         QueryOriginalOperationRecord::Advance { position, .. } => out.push(match position {
             QueryOriginalOperationPosition::Initial => 0,
             QueryOriginalOperationPosition::Resolving => 1,
+            QueryOriginalOperationPosition::StoppedNoEffect => 2,
         }),
         QueryOriginalOperationRecord::Discharge { .. } => {}
     }
@@ -52,6 +53,7 @@ pub(in crate::query_obligations) fn decode(
             position: match reader.take::<1>()?[0] {
                 0 => QueryOriginalOperationPosition::Initial,
                 1 => QueryOriginalOperationPosition::Resolving,
+                2 => QueryOriginalOperationPosition::StoppedNoEffect,
                 _ => return Err(D::MalformedFrame),
             },
         },

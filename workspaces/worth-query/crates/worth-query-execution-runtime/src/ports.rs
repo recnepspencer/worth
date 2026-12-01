@@ -94,6 +94,7 @@ pub trait ManagedRunObligationPort: Any + Send + Sync {
         request: &ExecutionRequest<'_, '_>,
         logical: &str,
         attempt: &str,
+        product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,

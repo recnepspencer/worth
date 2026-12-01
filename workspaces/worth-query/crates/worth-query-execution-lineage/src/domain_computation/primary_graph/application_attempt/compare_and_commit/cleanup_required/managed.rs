@@ -80,6 +80,7 @@ pub struct WorthQueryApplicationManagedCleanup {
     pub(crate) return_owner: Option<ErasedCleanupRequiredOwner>,
 }
 pub struct ManagedCleanupState {
+    pub branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
     pub business_original: Option<crate::domain_computation::primary_graph::query_obligations::QueryManagedCleanupOriginal>,
     pub history: Option<std::sync::Arc<QueryObligationHistory>>,
     pub publication: Option<ManagedCleanupPublication>,
@@ -117,7 +118,9 @@ impl WorthQueryApplicationManagedCleanup {
         request: &worth_execution::ExecutionRequest<'_, '_>,
         history: std::sync::Arc<QueryObligationHistory>,
         original: Option<crate::domain_computation::primary_graph::query_obligations::QueryManagedCleanupOriginal>,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
     ) {
+        self.state_mut().branch = Some(branch);
         self.state_mut().business_original = original;
         self.state_mut().history = Some(history);
         if let Err(cause) = self.ensure_durable(request) {
@@ -143,7 +146,8 @@ impl WorthQueryApplicationManagedCleanup {
             return Ok(());
         };
         let original = Self::original_association(state);
-        state.publication = history.retain_managed_cleanup(request, &state.failure, original)?;
+        state.publication =
+            history.retain_managed_cleanup(request, &state.failure, original, state.branch)?;
         if let Some(cause) = state
             .publication
             .as_ref()
@@ -260,6 +264,7 @@ impl WorthQueryApplicationManagedCleanup {
         let ManagedCleanupState {
             failure,
             business_original,
+            branch,
             history,
             publication,
             journal_denial: _,
@@ -276,6 +281,7 @@ impl WorthQueryApplicationManagedCleanup {
                     *state = Some(ManagedCleanupState {
                         failure: retained,
                         business_original,
+                        branch,
                         history,
                         publication,
                         journal_denial: Some(cause),
@@ -307,6 +313,7 @@ impl WorthQueryApplicationManagedCleanup {
                 *state = Some(ManagedCleanupState {
                     failure,
                     business_original,
+                    branch,
                     history,
                     publication,
                     journal_denial,

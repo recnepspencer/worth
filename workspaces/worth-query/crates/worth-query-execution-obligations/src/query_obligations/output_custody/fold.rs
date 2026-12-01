@@ -57,6 +57,7 @@ impl OutputCustodyFold {
                         prior.discovery_recipe.is_none()
                             && prior.bindings.is_none()
                             && prior.branch == row.branch
+                            && prior.lifecycle == row.lifecycle
                             && prior.root == row.root
                             && prior.scope == row.scope
                             && prior.commit.ordinal() >= row.commit.ordinal()
@@ -205,6 +206,7 @@ impl OutputCustodyFold {
                         prior.discovery_recipe.is_some()
                             || prior.bindings.is_some()
                             || prior.branch != row.branch
+                            || prior.lifecycle != row.lifecycle
                             || prior.root != row.root
                             || prior.scope != row.scope
                             || prior.commit.ordinal() >= row.commit.ordinal()

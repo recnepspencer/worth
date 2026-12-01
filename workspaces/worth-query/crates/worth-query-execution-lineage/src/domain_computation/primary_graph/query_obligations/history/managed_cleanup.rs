@@ -140,12 +140,30 @@ impl QueryObligationHistory {
         request: &ExecutionRequest<'_, '_>,
         failure: &crate::domain_computation::WorthQueryMutationCleanupFailure,
         original: Option<QueryManagedCleanupOriginal>,
+        branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
     ) -> Result<Option<ManagedCleanupPublication>, QueryObligationDenial> {
         let Some(medium) = self.medium.get() else {
             return Ok(None);
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        let branch = branch
+            .map(|branch| {
+                if self.is_branch_retired(branch.ordinal()) {
+                    return Err(QueryObligationDenial::ObligationSubjectMismatch);
+                }
+                let owner = branch
+                    .owner_identity()
+                    .durable()
+                    .ok_or(QueryObligationDenial::ForeignHome)?;
+                Ok(
+                    worth_foundational::facade::DurableProductBranchIncarnation::from_recorded(
+                        owner,
+                        branch.ordinal(),
+                    ),
+                )
+            })
+            .transpose()?;
         let identity = {
             let mut state = self.state();
             let journal = state
@@ -159,16 +177,17 @@ impl QueryObligationHistory {
                 .and_then(std::num::NonZeroU64::new)
                 .ok_or(QueryObligationDenial::IdentityExhausted)?;
             let identity = ManagedCleanupObligationIdentity::from_recorded(medium.home(), position);
-            journal.prepare_pending(QueryManagedCleanupRecord::Retain(
-                QueryManagedCleanupObligation {
+            journal.prepare_scoped(
+                QueryManagedCleanupRecord::Retain(QueryManagedCleanupObligation {
                     identity,
                     run: failure.run_identity().to_owned(),
                     failure: failure.kind(),
                     original,
                     release: None,
                     cold_release: None,
-                },
-            ))?;
+                }),
+                branch,
+            )?;
             identity
         };
         let pending_denial = driver.finish_pending(medium.as_ref(), request).err();

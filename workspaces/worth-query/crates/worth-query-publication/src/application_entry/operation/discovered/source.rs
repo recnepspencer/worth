@@ -122,7 +122,7 @@ where
             WorthQueryApplicationDiscoveredMutationOutcome::NotPerformed(outcome) => {
                 *self.state =
                     State::NotPerformed(self.cleanup.absorb_native_outcome(&self.runtime, outcome));
-                return self.terminal(Denial::NativeTerminal);
+                return self.finish_stopped(phase, request);
             }
             WorthQueryApplicationDiscoveredMutationOutcome::CleanupRequired { .. } => {
                 unreachable!("cleanup has been moved before classification")
@@ -133,4 +133,20 @@ where
             progress,
         }
     }
+
+    pub(super) fn finish_stopped(
+        mut self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
+    ) -> DiscoveredAdvance<S, I, P, R, A> {
+        if matches!(&*self.state, State::NotPerformed(outcome)
+            if super::super::close::terminal_without_effect(outcome))
+            && let Some(original) = &mut self.description.original
+            && let Err(cause) = original.stop_without_effect(phase, request.application)
+        {
+            return Advance::Refused { operation: self, denial: Denial::Original(cause) };
+        }
+        self.terminal(Denial::NativeTerminal)
+    }
+
 }

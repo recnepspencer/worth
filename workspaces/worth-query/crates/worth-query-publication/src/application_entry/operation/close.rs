@@ -28,6 +28,25 @@ pub struct WorthQueryClosedOperation {
     retired_component_count: usize,
     output_unavailable: Option<WorthQueryApplicationProgramOutputUnavailable>,
 }
+/// A terminal outcome whose native owner proves it published no effect.
+pub(super) fn terminal_without_effect<D, R>(
+    outcome: &WorthQueryApplicationMutationOutcome<D, R>,
+) -> bool {
+    match outcome {
+        WorthQueryApplicationMutationOutcome::DomainDenied(_)
+        | WorthQueryApplicationMutationOutcome::Cancelled
+        | WorthQueryApplicationMutationOutcome::DeadlineExceeded => true,
+        WorthQueryApplicationMutationOutcome::Commit(posture) => {
+            use worth_query_execution::facade::primary_graph::WorthQueryApplicationUncommitted as Native;
+            matches!(
+                posture,
+                Native::NoEffect(_) | Native::Cancelled | Native::TimedOut
+            ) || super::native_publication::native_retry_eligible(posture)
+        }
+        _ => false,
+    }
+}
+
 /// Terminal disposal eligibility only: historical evidence grants no effect retry.
 /// Actual managed cleanup and partial publication custody still govern release.
 pub(super) fn terminal_outcome_can_close<D, R>(
@@ -98,6 +117,27 @@ where
     Delivery<Schema, Intent, Action>:
         ApplicationFixedActionDelivery<Schema, Binding<Schema, Intent>, Root = Root>,
 {
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, Schema>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.delivery.description.original_identity())
+        {
+            Ok(request) => operation
+                .owner
+                .close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| {
+                    (
+                        WorthQueryExpiredForkOriginal::new(owner),
+                        settlement_report(&cause),
+                    )
+                }),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
+    }
+
     pub fn close(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,

@@ -12,6 +12,7 @@ use worth_query_installation::facade::{
 use worth_foundational::facade::ProgramSupportStatus;
 pub mod accepted_output;
 pub mod adoption;
+mod branch_custody;
 pub mod cold_release;
 pub mod conditional_decision;
 pub use conditional_decision::QueryConditionalRetryAdmission;
@@ -65,8 +66,10 @@ pub struct SupportEntryState {
 
 pub struct QueryObligationState {
     pending_output_discharges: std::collections::BTreeSet<std::num::NonZeroU64>,
-    retired_branches: std::collections::BTreeSet<(String, u64)>,
+    retired_branches: std::collections::BTreeSet<u64>,
     demand_lifecycles: BTreeMap<std::num::NonZeroU64, u64>,
+    original_execution_claims:
+        BTreeMap<worth_foundational::facade::ProgramSupportObligationIdentity, std::sync::Weak<()>>,
     pub entries: BTreeMap<ApplicationProgramRevision, SupportEntryState>,
     pub journal: Option<QueryObligationJournalState>,
     pub cold_adoption_summary: QueryColdAdoptionReadmissionSummary,
@@ -103,6 +106,7 @@ impl QueryObligationHistory {
                 pending_output_discharges: Default::default(),
                 retired_branches: Default::default(),
                 demand_lifecycles: Default::default(),
+                original_execution_claims: Default::default(),
                 entries,
                 journal: None,
                 cold_adoption_summary: QueryColdAdoptionReadmissionSummary::default(),
@@ -127,21 +131,21 @@ impl QueryObligationHistory {
     }
 
     /// Serialize with active obligation publications and reject any future
-    /// durable output retention targeting this retired `(branch, lifecycle)`.
-    pub fn mark_branch_retired(&self, branch: &str, lifecycle: u64) {
+    /// durable output retention targeting this retired occurrence.
+    pub fn mark_branch_retired(&self, lifecycle: u64) {
         let _driver = self
             .publication_driver
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        self.state()
-            .retired_branches
-            .insert((branch.to_owned(), lifecycle));
+        self.record_branch_retirement(lifecycle);
     }
 
-    pub fn is_branch_retired(&self, branch: &str, lifecycle: u64) -> bool {
-        self.state()
-            .retired_branches
-            .contains(&(branch.to_owned(), lifecycle))
+    fn record_branch_retirement(&self, lifecycle: u64) {
+        self.state().retired_branches.insert(lifecycle);
+    }
+
+    pub fn is_branch_retired(&self, lifecycle: u64) -> bool {
+        self.state().retired_branches.contains(&lifecycle)
     }
 
     pub fn record_output_demand_lifecycle(&self, position: std::num::NonZeroU64, lifecycle: u64) {

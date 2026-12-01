@@ -2,7 +2,10 @@
 use super::{query_obligations::*, WorthQueryAdvancementDenial, WorthQueryAdvancementPhase};
 use worth_foundational::facade::ProgramSupportObligationIdentity;
 use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
-use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::{
+    basis::WorthQueryProductBranch,
+    ports::{ProductBranchInternalPort as _, ProductRuntimeInternalPort as _},
+};
 use worth_query_installation::facade::ApplicationSchema;
 
 #[derive(Debug)]
@@ -19,22 +22,37 @@ pub enum WorthQueryOriginalOperationDenial {
 }
 
 /// The live incarnation is process-local; only identity is used for cold lookup.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct WorthQueryOriginalOperationOwner {
     identity: ProgramSupportObligationIdentity,
-    owner: worth_runtime_world::facade::RuntimeWorldOwnerIdentity,
+    branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    execution_claim: std::sync::Arc<()>,
 }
 
 impl WorthQueryOriginalOperationOwner {
-    pub fn from_retained_obligation<S: ApplicationSchema>(
+    pub fn from_retained_obligation(
         _: &WorthQueryProgramPublicationAccess,
-        runtime: &super::WorthQueryPrimaryGraphApplicationRuntime<S>,
+        branch: WorthQueryProductBranch,
         identity: ProgramSupportObligationIdentity,
     ) -> Self {
         Self {
             identity,
-            owner: runtime.runtime.product_runtime.owner_ref().owner_identity(),
+            branch: branch.occurrence(),
+            execution_claim: std::sync::Arc::new(()),
         }
+    }
+
+    /// Cold lookup material carries no claim of the live executing owner.
+    pub fn lookup_handle(&self) -> Self {
+        Self {
+            identity: self.identity,
+            branch: self.branch,
+            execution_claim: std::sync::Arc::new(()),
+        }
+    }
+
+    pub fn is_on_branch(&self, branch: WorthQueryProductBranch) -> bool {
+        self.branch == branch.occurrence()
     }
 
     pub fn identity(&self) -> ProgramSupportObligationIdentity {
@@ -85,11 +103,27 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
             .product_runtime
             .owner_ref()
             .owner_identity()
-            .admit_incarnation(owner.owner)
+            .admit_incarnation(owner.branch.owner_identity())
             .map_err(|cause| match cause {
                 worth_proof::HomeIncarnationDenial::StaleIncarnation => D::StaleIncarnation,
                 worth_proof::HomeIncarnationDenial::ForeignHome => D::ForeignHome,
             })
+    }
+
+    pub fn claim_original_recovery_in_advancement(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        access: &WorthQueryProgramPublicationAccess,
+        owner: &WorthQueryOriginalOperationOwner,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        use WorthQueryOriginalOperationDenial as D;
+        self.admit_original_operation_owner(owner, access)?;
+        let request = phase
+            .checked_execution_request_for(self.product_runtime())
+            .map_err(D::Execution)?;
+        self.original_history()?
+            .claim_original_recovery(&request, owner.identity, &owner.execution_claim)
+            .map_err(D::Obligation)
     }
 
     pub fn progress_original_operation_in_advancement(
@@ -97,6 +131,7 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
         phase: &WorthQueryAdvancementPhase<'_>,
         access: &WorthQueryProgramPublicationAccess,
         owner: &WorthQueryOriginalOperationOwner,
+        expected: QueryOriginalOperationPosition,
         position: Option<QueryOriginalOperationPosition>,
     ) -> Result<(), WorthQueryOriginalOperationDenial> {
         use WorthQueryOriginalOperationDenial as D;
@@ -114,7 +149,7 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
             },
         };
         self.original_history()?
-            .progress_original_operation(&request, record)
+            .progress_original_operation(&request, record, expected, &owner.execution_claim)
             .map_err(D::Obligation)
     }
 }

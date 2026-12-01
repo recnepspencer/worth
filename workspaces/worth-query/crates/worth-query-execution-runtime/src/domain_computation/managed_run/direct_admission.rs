@@ -88,16 +88,16 @@ impl WorthQueryManagedRunAdmission<'_> {
         let identity = if dry_run {
             super::durable_custody::ManagedRunIdentity::local()
         } else {
-            let (identity, pending) = match self
-                .query
-                .managed_run_custody
-                .issue(resource_attempt.attempt_identity().as_str(), &execution)
-            {
+            let (identity, pending) = match self.query.managed_run_custody.issue(
+                resource_attempt.attempt_identity().as_str(),
+                &execution,
+                operation.application_product_observation(),
+            ) {
                 Ok(issued) => issued,
                 Err(cause) => {
                     return Err(WorthQueryManagedDirectRunAdmissionFailure::new(
                         WorthQueryManagedDirectRunAdmissionFailureKind::DurableCustody,
-                        format!("managed work retention: {cause:?}"),
+                        format!("managed work retention: {cause}"),
                         resource_attempt,
                     )
                     .with_custody_denial(cause))
@@ -106,7 +106,7 @@ impl WorthQueryManagedRunAdmission<'_> {
             if let Some(cause) = pending {
                 return Err(WorthQueryManagedDirectRunAdmissionFailure::new(
                     WorthQueryManagedDirectRunAdmissionFailureKind::DurableCustody,
-                    format!("managed work retention pending: {cause:?}"),
+                    format!("managed work retention pending: {cause}"),
                     resource_attempt,
                 )
                 .with_custody(identity.custody)
