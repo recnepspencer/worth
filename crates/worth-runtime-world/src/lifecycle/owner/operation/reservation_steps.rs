@@ -156,9 +156,7 @@ fn reserve_history(
                 commit_identity.clone(),
                 attempt.clone(),
                 expected.snapshot().clone(),
-                expected
-                    .merge_source()
-                    .map(crate::branch::ProductBranchObservation::selected_commit),
+                expected.movement_source(),
             )
             .map_err(|cause| match cause {
                 crate::history::CompositeHistoryCatalogDenial::Merge(denial) => {

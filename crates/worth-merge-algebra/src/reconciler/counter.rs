@@ -58,7 +58,7 @@ merge_loop_fn! {
 
 merge_loop_fn! {
     /// Whether the events are a ledger: strictly ascending.
-    fn is_ledger(events: &Vec<CounterEvent>) -> (is_ledger: bool);
+    pub(super) fn is_ledger(events: &Vec<CounterEvent>) -> (is_ledger: bool);
     ensures { is_ledger == ledger(events@), }
     init {
         let mut index: usize = 1;

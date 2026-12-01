@@ -4,7 +4,7 @@ use worth_query_declaration::facade::application_schema::{
     fragment::RecordSelection, ApplicationBindingContext, ApplicationSchema,
 };
 use worth_query_execution::facade::{
-    application_contribution::WorthQueryAdvancementPhase,
+    application_contribution::WorthQueryAdvancementPhase, branch_merge::WorthQueryDisclosureScope,
     eligibility::WorthQueryEligibilityQuestion,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequest;
@@ -19,7 +19,7 @@ pub enum BranchAbility {
     CreateBranch,
     DeleteBranch,
     TagFrontier,
-    /// Fast-forward the serving branch or merge into a branch that requires it.
+    /// Fast-forward the serving branch, or merge, pick or revert into any.
     Merge,
     AdministerBranchProtection,
 }
@@ -32,6 +32,7 @@ pub struct BranchAuthorization<Schema> {
     tag: Option<Ask<Schema>>,
     merge: Option<Ask<Schema>>,
     administer: Option<Ask<Schema>>,
+    disclosing: Vec<(WorthQueryDisclosureScope<Schema>, Ask<Schema>)>,
 }
 
 macro_rules! names_ability {
@@ -71,6 +72,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
             tag: None,
             merge: None,
             administer: None,
+            disclosing: Vec::new(),
         }
     }
 
@@ -90,7 +92,8 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         tag
     );
     names_ability!(
-        /// Fast-forwarding the serving branch and merges that require it need this ability.
+        /// Fast-forwarding the serving branch, merging, picking and reverting need
+        /// this ability.
         merging,
         merge
     );
@@ -99,6 +102,42 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         administering,
         administer
     );
+
+    /// Showing what `scope` names of a diff or preview needs the question's
+    /// ability. A principal may be shown every scope whose ability it holds, and
+    /// one that may read and merge the whole product is shown all of it.
+    pub fn disclosing<Context, Ability, Field>(
+        mut self,
+        scope: WorthQueryDisclosureScope<Schema>,
+        question: WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Self
+    where
+        Context: ApplicationBindingContext<Schema> + 'static,
+        Ability: 'static,
+        Field: RecordSelection + Send + Sync + 'static,
+        Field::Value: Clone + Send + Sync,
+    {
+        self.disclosing.push((scope, ask(question)));
+        self
+    }
+
+    /// The scopes whose ability the request's principal holds at its branch.
+    pub(super) fn scopes(
+        &self,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<Vec<&WorthQueryDisclosureScope<Schema>>, BranchDenial> {
+        let mut granted = Vec::new();
+        for (scope, asked) in &self.disclosing {
+            if asked(request, phase)
+                .map_err(BranchDenial::Ability)?
+                .is_eligible()
+            {
+                granted.push(scope);
+            }
+        }
+        Ok(granted)
+    }
 
     /// Refuse unless the request's principal holds `ability` at its branch.
     pub(super) fn require(

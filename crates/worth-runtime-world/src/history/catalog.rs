@@ -7,7 +7,12 @@ mod commit_range;
 pub use commit_range::{RetainedCommitRange, RetainedRangeCommit};
 mod counters;
 mod denial;
+mod directed_patch;
+pub use directed_patch::{
+    DirectedPatchDenial, PatchStanding, PatchStandingReport, RetainedDirectedPatch,
+};
 mod entry;
+mod event_origins;
 mod exact_position;
 mod history_retirement;
 mod merge_base;
@@ -126,8 +131,10 @@ pub(super) struct CompositeHistoryCatalogState {
     root: Option<CompositeCommitIdentity>,
     spliced: HashMap<CompositeCommitIdentity, history_retirement::SplicedParent>,
     retiring: HashSet<CompositeCommitIdentity>,
-    /// Second parents a removed merge kept, still to be released.
-    unmerged_sources: BTreeSet<CompositeCommitIdentity>,
+    /// What a removed commit kept, still to be released.
+    unkept_commits: BTreeSet<CompositeCommitIdentity>,
+    /// Installed commits that use a patch, by ordinal.
+    patching: BTreeSet<u64>,
     root_reserved: bool,
     root_ever_installed: bool,
 }
@@ -168,7 +175,8 @@ impl CompositeHistoryCatalog {
                 root: None,
                 spliced: HashMap::new(),
                 retiring: HashSet::new(),
-                unmerged_sources: BTreeSet::new(),
+                unkept_commits: BTreeSet::new(),
+                patching: BTreeSet::new(),
                 root_reserved: false,
                 root_ever_installed: false,
             })),
@@ -338,7 +346,7 @@ impl CompositeHistoryCatalog {
                 outcome.record_skipped_protected();
                 continue;
             }
-            if reachability.descendant_dependencies() > 0 || reachability.is_merged() {
+            if reachability.descendant_dependencies() > 0 || reachability.is_kept() {
                 outcome.record_skipped_with_descendant_dependencies();
                 continue;
             }

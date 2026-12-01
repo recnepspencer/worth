@@ -267,6 +267,106 @@
     {
       "name": "SemanticGit.MergeAlgebra.parted_bases_are_not_resolved",
       "type": "SemanticGit.MergeAlgebra.checkAllBasesAgree [SemanticGit.MergeAlgebra.reconcileField (SemanticGit.MergeAlgebra.parted 1) SemanticGit.MergeAlgebra.Policy.failOnConflict, SemanticGit.MergeAlgebra.reconcileField (SemanticGit.MergeAlgebra.parted 2) SemanticGit.MergeAlgebra.Policy.failOnConflict] = Bool.false"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.value_round_trip",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides) (c c' : SemanticGit.MergeAlgebra.PatchedCount), SemanticGit.MergeAlgebra.Reversible f → ∀ (policy : SemanticGit.MergeAlgebra.Policy), policy = SemanticGit.MergeAlgebra.Policy.failOnConflict ∨ policy = SemanticGit.MergeAlgebra.Policy.custom SemanticGit.MergeAlgebra.Laws.symmetric → ∃ (value : Option (List Nat)), SemanticGit.MergeAlgebra.settledValue f (SemanticGit.MergeAlgebra.applyPatch f c policy) = Option.some value ∧ ∃ (outcome : SemanticGit.MergeAlgebra.Outcome), SemanticGit.MergeAlgebra.compensatePatch (SemanticGit.MergeAlgebra.Sides.reversed f value) c' [] 0 policy = SemanticGit.MergeAlgebra.Compensation.state outcome ∧ SemanticGit.MergeAlgebra.settledValue (SemanticGit.MergeAlgebra.Sides.reversed f value) outcome = Option.some (SemanticGit.MergeAlgebra.Sides.target f)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.count_round_trip",
+      "type": "∀ {f f' : SemanticGit.MergeAlgebra.Sides} {pick revert : SemanticGit.MergeAlgebra.PatchedCount} {tags : List SemanticGit.MergeAlgebra.PatchedTag} {fresh : Nat} {picked restored between : Int} {events : List SemanticGit.MergeAlgebra.Event}, SemanticGit.MergeAlgebra.applyPatch f pick SemanticGit.MergeAlgebra.Policy.monotonicCounter = SemanticGit.MergeAlgebra.Outcome.count picked → SemanticGit.MergeAlgebra.PatchedCount.events revert = SemanticGit.MergeAlgebra.unheld (SemanticGit.MergeAlgebra.PatchedCount.events pick) (SemanticGit.MergeAlgebra.PatchedCount.held pick) → SemanticGit.MergeAlgebra.PatchedCount.target revert = picked + between → SemanticGit.MergeAlgebra.compensatePatch f' revert tags fresh SemanticGit.MergeAlgebra.Policy.monotonicCounter = SemanticGit.MergeAlgebra.Compensation.count restored events → restored = SemanticGit.MergeAlgebra.PatchedCount.target pick + between"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.member_round_trip",
+      "type": "∀ {tags : List SemanticGit.MergeAlgebra.PatchedTag} {fresh : Nat} {kept added : List Nat}, SemanticGit.MergeAlgebra.AddsAreNew tags → SemanticGit.MergeAlgebra.compensateMember (List.map SemanticGit.MergeAlgebra.PatchedTag.after tags) fresh = SemanticGit.MergeAlgebra.Compensation.members kept added → kept = List.map (fun (x : SemanticGit.MergeAlgebra.PatchedTag) ↦ SemanticGit.MergeAlgebra.PatchedTag.tag x) (List.filter (fun (p : SemanticGit.MergeAlgebra.PatchedTag) ↦ SemanticGit.MergeAlgebra.PatchedTag.target p && !SemanticGit.MergeAlgebra.PatchedTag.removed p) tags) ∧ List.length kept + List.length added = List.length (List.filter (fun (x : SemanticGit.MergeAlgebra.PatchedTag) ↦ SemanticGit.MergeAlgebra.PatchedTag.target x) tags)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.record_round_trip",
+      "type": "∀ (parent commit target picked : SemanticGit.MergeAlgebra.Record) (edits : SemanticGit.MergeAlgebra.Edits), (∀ (n : Nat), parent n ≠ commit n → target n = parent n) → (∀ (n : Nat), SemanticGit.MergeAlgebra.pickedColumn parent commit target n = Option.some (picked n)) → (∀ (n : Nat), parent n ≠ commit n → edits n = Option.none) → ∀ (n : Nat), SemanticGit.MergeAlgebra.revertedColumn parent commit (SemanticGit.MergeAlgebra.Record.edited picked edits) n = Option.some (SemanticGit.MergeAlgebra.Record.edited target edits n)"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.held_events_add_nothing",
+      "type": "∀ {f : SemanticGit.MergeAlgebra.Sides} {c : SemanticGit.MergeAlgebra.PatchedCount} {value : Int}, (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ SemanticGit.MergeAlgebra.PatchedCount.events c → SemanticGit.MergeAlgebra.Event.event e ∈ SemanticGit.MergeAlgebra.PatchedCount.held c) → SemanticGit.MergeAlgebra.applyPatch f c SemanticGit.MergeAlgebra.Policy.monotonicCounter = SemanticGit.MergeAlgebra.Outcome.count value → value = SemanticGit.MergeAlgebra.PatchedCount.target c"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.independent_add_stays",
+      "type": "∀ {tags : List SemanticGit.MergeAlgebra.PatchedTag} {fresh : Nat} {kept added : List Nat}, SemanticGit.MergeAlgebra.compensateMember tags fresh = SemanticGit.MergeAlgebra.Compensation.members kept added → ∀ {p : SemanticGit.MergeAlgebra.PatchedTag}, p ∈ tags → SemanticGit.MergeAlgebra.PatchedTag.target p = Bool.true → SemanticGit.MergeAlgebra.PatchedTag.added p = Bool.false → SemanticGit.MergeAlgebra.PatchedTag.tag p ∈ kept"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.provenance_retained",
+      "type": "∀ {history events : List SemanticGit.MergeAlgebra.Event} {fresh : Nat}, SemanticGit.MergeAlgebra.Ledger history → (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ events → e ∈ history) → (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ history → SemanticGit.MergeAlgebra.Event.event e < fresh) → (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ history → e ∈ SemanticGit.MergeAlgebra.compensating fresh events ++ history) ∧ (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ events → e ∈ SemanticGit.MergeAlgebra.compensating fresh events ++ history) ∧ (∀ (e : SemanticGit.MergeAlgebra.Event), e ∈ SemanticGit.MergeAlgebra.compensating fresh events → ∀ (x : SemanticGit.MergeAlgebra.Event), x ∈ history → SemanticGit.MergeAlgebra.Event.event e ≠ SemanticGit.MergeAlgebra.Event.event x) ∧ List.length (SemanticGit.MergeAlgebra.compensating fresh events) = List.length events ∧ SemanticGit.MergeAlgebra.Ledger (SemanticGit.MergeAlgebra.compensating fresh events ++ history) ∧ SemanticGit.MergeAlgebra.total (SemanticGit.MergeAlgebra.compensating fresh events ++ history) + SemanticGit.MergeAlgebra.total events = SemanticGit.MergeAlgebra.total history"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.revert_of_revert",
+      "type": "∀ (fresh again : Nat) (events : List SemanticGit.MergeAlgebra.Event), SemanticGit.MergeAlgebra.total (SemanticGit.MergeAlgebra.compensating again (SemanticGit.MergeAlgebra.compensating fresh events)) = SemanticGit.MergeAlgebra.total events"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_only_revert_refused",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides) (c : SemanticGit.MergeAlgebra.PatchedCount) (tags : List SemanticGit.MergeAlgebra.PatchedTag) (fresh : Nat), (∃ (p : SemanticGit.MergeAlgebra.PatchedTag), p ∈ tags ∧ SemanticGit.MergeAlgebra.PatchedTag.added p = Bool.true) → SemanticGit.MergeAlgebra.compensatePatch f c tags fresh SemanticGit.MergeAlgebra.Policy.unionOnlySet = SemanticGit.MergeAlgebra.Compensation.revertDisallowedByPolicy"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.union_only_refuses_only_adds",
+      "type": "∀ (f : SemanticGit.MergeAlgebra.Sides) (c : SemanticGit.MergeAlgebra.PatchedCount) (tags : List SemanticGit.MergeAlgebra.PatchedTag) (fresh : Nat), SemanticGit.MergeAlgebra.compensatePatch f c tags fresh SemanticGit.MergeAlgebra.Policy.unionOnlySet = SemanticGit.MergeAlgebra.Compensation.revertDisallowedByPolicy → ∃ (p : SemanticGit.MergeAlgebra.PatchedTag), p ∈ tags ∧ SemanticGit.MergeAlgebra.PatchedTag.added p = Bool.true"
+    },
+    {
+      "name": "SemanticGit.MergeAlgebra.a_counter_has_no_inverse_triple",
+      "type": "SemanticGit.MergeAlgebra.reconcileCounter 1 [] [] (-1000) 1000 = Except.ok 1 ∧ SemanticGit.MergeAlgebra.compensateCount { base := Option.none, target := Option.none, source := Option.none, baseCount := 0, targetEvents := [], sourceEvents := [], minimum := -1000, maximum := 1000, tags := [], verdict := SemanticGit.MergeAlgebra.Verdict.conflict, exchangedVerdict := SemanticGit.MergeAlgebra.Verdict.conflict } { parent := 0, commit := 1, target := 1, events := [{ event := 0, weight := 1 }], held := [] } 1 = SemanticGit.MergeAlgebra.Compensation.count 0 [{ event := 1, weight := -1 }] ∧ SemanticGit.MergeAlgebra.compensateCount { base := Option.none, target := Option.none, source := Option.none, baseCount := 0, targetEvents := [], sourceEvents := [], minimum := -2 ^ 127, maximum := 2 ^ 127 - 1, tags := [], verdict := SemanticGit.MergeAlgebra.Verdict.conflict, exchangedVerdict := SemanticGit.MergeAlgebra.Verdict.conflict } { parent := 0, commit := -2 ^ 127, target := -2 ^ 127, events := [{ event := 0, weight := -2 ^ 127 }], held := [] } 1 = SemanticGit.MergeAlgebra.Compensation.count 0 [{ event := 1, weight := 2 ^ 127 }]"
+    },
+    {
+      "name": "SemanticGit.ParentEdge.selected_edge_exists",
+      "type": "∀ {parents : Nat}, parents ≤ 2 → ∀ {named : Option Nat} {edge : SemanticGit.ParentEdge.Edge}, SemanticGit.ParentEdge.selectParent parents named = Except.ok edge → SemanticGit.ParentEdge.Edge.index edge < parents ∧ ∀ (index : Nat), named = Option.some index → SemanticGit.ParentEdge.Edge.index edge = index"
+    },
+    {
+      "name": "SemanticGit.ParentEdge.merge_edge_must_be_named",
+      "type": "SemanticGit.ParentEdge.selectParent 2 Option.none = Except.error SemanticGit.ParentEdge.Denial.parentNotNamed"
+    },
+    {
+      "name": "SemanticGit.ParentEdge.unnamed_selects_the_only_edge",
+      "type": "SemanticGit.ParentEdge.selectParent 1 Option.none = Except.ok SemanticGit.ParentEdge.Edge.mainline"
+    },
+    {
+      "name": "SemanticGit.ParentEdge.every_edge_is_selectable",
+      "type": "∀ {parents : Nat}, parents ≤ 2 → ∀ (edge : SemanticGit.ParentEdge.Edge), SemanticGit.ParentEdge.Edge.index edge < parents → SemanticGit.ParentEdge.selectParent parents (Option.some (SemanticGit.ParentEdge.Edge.index edge)) = Except.ok edge"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.diff_non_interference",
+      "type": "∀ {declared : List Nat} (granted : List Nat) (asked : List (Nat × Nat)) {a b : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.Paired declared a b → SemanticGit.DiffNonInterference.diffTranscript declared granted asked a = SemanticGit.DiffNonInterference.diffTranscript declared granted asked b"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.preview_non_interference",
+      "type": "∀ {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared : List Nat} (static : Option SemanticGit.DiffNonInterference.StaticRefusal) (granted : List Nat) {a b : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.Paired declared a b → SemanticGit.DiffNonInterference.World.Sound a → SemanticGit.DiffNonInterference.World.Sound b → SemanticGit.DiffNonInterference.previewTranscript static policy declared granted a = SemanticGit.DiffNonInterference.previewTranscript static policy declared granted b"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.equal_tip_is_hidden_only_edit",
+      "type": "∀ {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared granted : List Nat} {equal edited : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.World.oneTip equal = Bool.true → SemanticGit.DiffNonInterference.World.Sound equal → SemanticGit.DiffNonInterference.World.oneTip edited = Bool.false → (∀ (s : Nat), s ∈ declared → ¬s ∈ SemanticGit.DiffNonInterference.World.sourceTouched edited) → SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.admitted → SemanticGit.DiffNonInterference.previewTranscript Option.none policy declared granted equal = SemanticGit.DiffNonInterference.PreviewTranscript.alreadyCurrent ∧ SemanticGit.DiffNonInterference.previewTranscript Option.none policy declared granted edited = SemanticGit.DiffNonInterference.PreviewTranscript.alreadyCurrent"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.gate_admits_iff",
+      "type": "∀ (declared granted : List Nat), SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.admitted ↔ ∀ (s : Nat), s ∈ declared → s ∈ granted"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.gate_reads_no_world",
+      "type": "∀ {static : Option SemanticGit.DiffNonInterference.StaticRefusal} {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared granted : List Nat} (asked : List (Nat × Nat)), SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.insufficient → ∀ (a b : SemanticGit.DiffNonInterference.World), SemanticGit.DiffNonInterference.diffTranscript declared granted asked a = SemanticGit.DiffNonInterference.diffTranscript declared granted asked b ∧ SemanticGit.DiffNonInterference.previewTranscript static policy declared granted a = SemanticGit.DiffNonInterference.PreviewTranscript.refused ∧ SemanticGit.DiffNonInterference.previewTranscript static policy declared granted b = SemanticGit.DiffNonInterference.PreviewTranscript.refused"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.static_refusal_reads_no_world",
+      "type": "∀ {cause : SemanticGit.DiffNonInterference.StaticRefusal} {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared granted : List Nat}, SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.admitted → ∀ (a b : SemanticGit.DiffNonInterference.World), SemanticGit.DiffNonInterference.previewTranscript (Option.some cause) policy declared granted a = SemanticGit.DiffNonInterference.PreviewTranscript.refusedStatically cause ∧ SemanticGit.DiffNonInterference.previewTranscript (Option.some cause) policy declared granted b = SemanticGit.DiffNonInterference.PreviewTranscript.refusedStatically cause"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.withheld_rows_leak",
+      "type": "SemanticGit.DiffNonInterference.withheldRows [0] SemanticGit.DiffNonInterference.alike ≠ SemanticGit.DiffNonInterference.withheldRows [0] SemanticGit.DiffNonInterference.hidden"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.footprint_gate_leaks",
+      "type": "SemanticGit.DiffNonInterference.footprintGate [0] SemanticGit.DiffNonInterference.alike ≠ SemanticGit.DiffNonInterference.footprintGate [0] SemanticGit.DiffNonInterference.hidden"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.raw_tips_leak",
+      "type": "SemanticGit.DiffNonInterference.rawTips (fun (x : Nat) ↦ SemanticGit.MergeAlgebra.Policy.failOnConflict) [0] SemanticGit.DiffNonInterference.still ≠ SemanticGit.DiffNonInterference.rawTips (fun (x : Nat) ↦ SemanticGit.MergeAlgebra.Policy.failOnConflict) [0] SemanticGit.DiffNonInterference.moved ∧ SemanticGit.DiffNonInterference.previewTranscript Option.none (fun (x : Nat) ↦ SemanticGit.MergeAlgebra.Policy.failOnConflict) [0] [0] SemanticGit.DiffNonInterference.still = SemanticGit.DiffNonInterference.previewTranscript Option.none (fun (x : Nat) ↦ SemanticGit.MergeAlgebra.Policy.failOnConflict) [0] [0] SemanticGit.DiffNonInterference.moved"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.tips_before_refusals_leak",
+      "type": "SemanticGit.DiffNonInterference.tipsBeforeRefusals SemanticGit.DiffNonInterference.StaticRefusal.namingMergeNotYetAdmitted SemanticGit.DiffNonInterference.still ≠ SemanticGit.DiffNonInterference.tipsBeforeRefusals SemanticGit.DiffNonInterference.StaticRefusal.namingMergeNotYetAdmitted SemanticGit.DiffNonInterference.moved"
     }
   ]
 }

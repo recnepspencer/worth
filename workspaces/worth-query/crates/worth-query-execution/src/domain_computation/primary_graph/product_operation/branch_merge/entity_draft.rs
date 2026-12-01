@@ -14,6 +14,7 @@ use super::counters::count;
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
 use super::entities::{AgreedOutcome, EntityOutcome, EntitySides};
+use super::intents::Birth;
 use super::policies::FieldRef;
 use super::records::{referenced, EntityState};
 use super::WorthQueryBranchMergeDenial as Denial;
@@ -35,7 +36,9 @@ impl EntityDraft<'_, '_> {
             .chain(&sides.bases)
             .flatten()
             .next();
-        let Some(named) = known.map(|state| describe::entity(self.basis.layout, state)) else {
+        let Some(named) =
+            known.map(|state| describe::entity(self.basis.layout, self.basis.shown, state))
+        else {
             return Ok(());
         };
         let (outcome, parted) = match outcome {
@@ -49,7 +52,7 @@ impl EntityDraft<'_, '_> {
             EntityOutcome::Keep => {}
             EntityOutcome::Create => {
                 let born = sides.source.expect("only a source record is created");
-                self.create(named, sides.target_id, &born);
+                self.create(named, sides.target_id, &born, sides.birth);
             }
             EntityOutcome::Delete => {
                 self.draft.intents.delete_entity(sides.target_id);
@@ -69,12 +72,18 @@ impl EntityDraft<'_, '_> {
         let Some(born) = sides.target.as_ref().or(sides.source.as_ref()) else {
             return;
         };
-        let named = describe::entity(self.basis.layout, born);
+        let named = describe::entity(self.basis.layout, self.basis.shown, born);
         self.fates.insert(sides.target_id, Fate::Created);
         self.conflict(named, Kind::CreateCreateIdentity, false);
     }
 
-    fn create(&mut self, named: WorthQueryMergedEntity, id: EntityId, born: &EntityState) {
+    fn create(
+        &mut self,
+        named: WorthQueryMergedEntity,
+        id: EntityId,
+        born: &EntityState,
+        birth: Birth,
+    ) {
         let referring = |(field, id)| {
             let subject = Subject::Field {
                 entity: named.clone(),
@@ -85,8 +94,12 @@ impl EntityDraft<'_, '_> {
         self.draft
             .references
             .extend(born.references().map(referring));
-        self.draft.intents.create_entity(born, &born.fields);
-        self.fates.insert(id, Fate::Created);
+        self.draft.intents.create_entity(born, birth);
+        let fate = match birth {
+            Birth::Carried => Fate::Created,
+            Birth::Fresh => Fate::Restored,
+        };
+        self.fates.insert(id, fate);
         self.lifecycle(named, WorthQueryRecordChange::Added);
     }
 

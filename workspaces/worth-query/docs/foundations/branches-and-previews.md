@@ -302,6 +302,77 @@ are compared.
   in a set as anywhere else.
 - `HistoryUnavailable` also answers a merge whose common history was retired.
 
+### Pick and revert one commit
+
+```rust,ignore
+let branches = approver.branches();
+let head = branches.observe(main)?;
+let picked = branches.cherry_pick(
+    main,
+    head.revision(),
+    &RefSpec::History(commit),
+    CherryPickParent::Single,
+    CherryPickOptions::default(),
+)?;
+if let Some(at) = picked.settled_revision() {
+    branches.revert_commit(main, at, &RefSpec::History(bad), CherryPickParent::Single)?;
+}
+```
+
+`cherry_pick` makes on a branch what one commit changed against one of its parents.
+`revert_commit` undoes that on a branch that holds it. Each is one commit of the
+target, decided by the same policies and rules as a merge, and published only where
+it has no conflict. Each needs the abilities to read branches and to merge, and the
+target's protection judges it as a merge where the branch moves.
+
+A commit with one parent is taken against it with `CherryPickParent::Single`. A merge
+has two changes, and has to be told which: `Mainline(0)` is what the merge brought
+in, and `Mainline(1)` what it was brought into. Any other parent is refused.
+
+| Policy | A pick | A revert |
+| --- | --- | --- |
+| fail on conflict, `custom` | reconciles the change with the target's own | restores the value before it, and conflicts where the target changed it since |
+| `monotonic_counter` | adds each event the target does not hold, under its own identity | adds the exact opposite of each event, under identities of its own |
+| `SetDiscipline::TombstonedDelta` | adds and removes the commit's own adds | takes back only the commit's own adds, and adds again what it removed |
+| `SetDiscipline::UnionOnly` | adds, and refuses a removal | is refused with `RevertDisallowedByPolicy` where the commit added a member |
+
+- A picked event counts once, however the branches merge afterwards. Picking what
+  the target holds answers `AlreadyApplied`. `allow_redundant_pick()` makes it again
+  as a change of its own.
+- Nothing recorded changes. A reverted event and its opposite both stay, and a revert
+  can be reverted. A change is reverted once: `PatchNotApplied` answers a branch that
+  does not hold it, `AlreadyCompensated` one that has undone it, and
+  `PartlyCompensated` one that has undone part of it.
+- A revert that restores a record creates it under an identity of its own, because
+  the branch retired the one it had. A pick carries a record's identity unless the
+  branch once held and removed it.
+- A commit that picks or reverts keeps both ends of the change it names.
+
+### Show part of a diff or preview
+
+A program grants a scope with `BranchAuthorization::disclosing`. A scope names kinds
+of record, columns and relations, never records.
+
+```rust,ignore
+let scope = DisclosureScope::new()
+    .entity(Item::reference())
+    .column(ItemFacts::sku())
+    .column(ItemFacts::title());
+let changes = counsel.branches().diff_within(&scope, &from, &to)?;
+let preview = counsel.branches().preview_merge_within(&scope, &into, &from)?;
+```
+
+- The scope is judged before anything is read. One that names, or needs, more than
+  the principal's grants is refused with `DisclosureInsufficient`. A column needs its
+  record's unique keys, and a relation the records it joins.
+- An admitted scope is all that is read. Two products that differ only outside it
+  give the same answer byte for byte: the same changes in the same order and pages,
+  the same conflicts, and `AlreadyCurrent` where nothing shown differs.
+- Such an answer names no record's identity, no merge base and no count of what was
+  read. A preview's `scope_filtered()` says that it is one.
+- A disclosed commit is not a reference such a call accepts. Branch and tag names
+  are.
+
 ### Branch-local application programs
 
 Each product occurrence carries one owner-admitted application-program

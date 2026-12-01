@@ -1,4 +1,4 @@
-use std::mem::size_of;
+use std::mem::{size_of, size_of_val};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::identity::CompositeCommitIdentity;
@@ -6,6 +6,7 @@ use crate::identity::CompositeCommitIdentity;
 use super::entry::CompositeHistoryCatalogEntry;
 use super::reachability::HistoryReachabilityRecord;
 use super::{CompositeCommitParent, CompositeRuntimeWorldCommit};
+use crate::history::CompositeCommitAncestry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct HistoryMetadataCharge {
@@ -23,14 +24,15 @@ pub(super) struct HistoryMetadataCharge {
 }
 
 impl HistoryMetadataCharge {
-    pub(super) fn for_parent(
-        parent: &CompositeCommitParent,
+    pub(super) fn for_ancestry(
+        ancestry: &CompositeCommitAncestry,
     ) -> Result<Self, HistoryMetadataArithmeticOverflow> {
-        let merge_parents = match parent {
+        let merge_parents = match ancestry.parent() {
             CompositeCommitParent::Root | CompositeCommitParent::Ordinary(_) => 0,
             CompositeCommitParent::Merge(_) => 2 * size_of::<CompositeCommitIdentity>(),
         };
-        let commit_record = size_of::<CompositeRuntimeWorldCommit>() + merge_parents;
+        let patch = ancestry.patch().map_or(0, size_of_val);
+        let commit_record = size_of::<CompositeRuntimeWorldCommit>() + merge_parents + patch;
         let arc_history = size_of::<Arc<CompositeRuntimeWorldCommit>>();
         let lookup_index_key = size_of::<CompositeCommitIdentity>();
         let lookup_index_value = size_of::<Arc<OnceLock<CompositeHistoryCatalogEntry>>>();
@@ -70,7 +72,7 @@ impl HistoryMetadataCharge {
     pub(super) fn for_commit(
         commit: &CompositeRuntimeWorldCommit,
     ) -> Result<Self, HistoryMetadataArithmeticOverflow> {
-        Self::for_parent(commit.parent())
+        Self::for_ancestry(commit.ancestry())
     }
 
     pub(super) fn with_publication(
@@ -123,17 +125,19 @@ pub(super) struct HistoryReservationCharge {
 }
 
 impl HistoryReservationCharge {
-    pub(super) fn for_parent(
-        parent: &CompositeCommitParent,
+    pub(super) fn for_ancestry(
+        ancestry: &CompositeCommitAncestry,
     ) -> Result<Self, HistoryMetadataArithmeticOverflow> {
         let reservation_key = size_of::<CompositeCommitIdentity>();
         let reservation_value = size_of::<HistoryReservationMetadata>();
-        let parent_identity = match parent {
+        let parent_identity = match ancestry.parent() {
             CompositeCommitParent::Root => 0,
             CompositeCommitParent::Ordinary(_) => size_of::<CompositeCommitIdentity>(),
             CompositeCommitParent::Merge(_) => 2 * size_of::<CompositeCommitIdentity>(),
         };
-        let held_identities = checked_sum([size_of::<CompositeCommitIdentity>(), parent_identity])?;
+        let patch = ancestry.patch().map_or(0, size_of_val);
+        let held_identities =
+            checked_sum([size_of::<CompositeCommitIdentity>(), parent_identity, patch])?;
         let reservation_handles = checked_sum([
             size_of::<Arc<Mutex<super::CompositeHistoryCatalogState>>>(),
             size_of::<super::slots::ReservedHistorySlots>(),
@@ -163,7 +167,7 @@ impl HistoryReservationCharge {
 /// or reacquiring any capacity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::history) struct HistoryReservationMetadata {
-    pub(super) ancestry: crate::history::CompositeCommitAncestry,
+    pub(super) ancestry: CompositeCommitAncestry,
     pub(super) commit_charge: HistoryMetadataCharge,
     pub(super) reservation_charge: HistoryReservationCharge,
 }

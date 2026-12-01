@@ -1,4 +1,4 @@
-//! Records as one exact commit holds them.
+//! Records as one exact commit holds them, as far as they may be shown.
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use worth_relational::facade::runtime::{RelationalRuntime, VisibilityProjectionV
 
 use worth_runtime_world::facade::{CompositeCommitIdentity, CompositeRuntimeWorldCommit};
 
+use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::WorthQueryBranchMergeDenial as Denial;
 
@@ -89,28 +90,36 @@ pub(super) fn referenced(value: &AspectValue) -> Option<EntityId> {
 pub(super) struct CommitRecords<'a> {
     view: VisibilityProjectionView,
     execution: &'a ExecutionRequest<'a, 'a>,
+    shown: &'a Projection,
 }
 
 impl<'a> CommitRecords<'a> {
     pub(super) fn open(
         runtime: &RelationalRuntime,
         execution: &'a ExecutionRequest<'a, 'a>,
+        shown: &'a Projection,
         basis: &AdmittedRelationalBranchBasis,
     ) -> Result<Self, Denial> {
         let view = runtime
             .read_truth()
             .project_observation(&basis.observation())
             .map_err(|_| Denial::HistoryUnavailable)?;
-        Ok(Self { view, execution })
+        Ok(Self {
+            view,
+            execution,
+            shown,
+        })
     }
 
     pub(super) fn entity(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
         self.view
             .read_exact_entity_state(self.execution, id, |metadata, state| {
-                (metadata.entity_id == id).then(|| EntityState {
+                let kind = metadata.kind_id;
+                let shown = metadata.entity_id == id && self.shown.shows_entity(kind);
+                shown.then(|| EntityState {
                     id,
-                    kind: metadata.kind_id,
-                    fields: fields(state),
+                    kind,
+                    fields: fields(state, |field| self.shown.shows_column(kind, field)),
                 })
             })
             .map(Option::flatten)
@@ -120,12 +129,14 @@ impl<'a> CommitRecords<'a> {
     pub(super) fn relation(&self, id: RelationId) -> Result<Option<RelationState>, Denial> {
         self.view
             .read_exact_relation_state(self.execution, id, |metadata, state| {
-                (metadata.relation_id == id).then(|| RelationState {
+                let kind = metadata.kind_id;
+                let shown = metadata.relation_id == id && self.shown.shows_relation(kind);
+                shown.then(|| RelationState {
                     id,
-                    kind: metadata.kind_id,
+                    kind,
                     from: metadata.source,
                     to: metadata.target,
-                    fields: fields(state),
+                    fields: fields(state, |_| true),
                 })
             })
             .map(Option::flatten)
@@ -137,6 +148,7 @@ impl<'a> CommitRecords<'a> {
 pub(super) struct HistoricalRecords<'a> {
     runtime: &'a RelationalRuntime,
     execution: &'a ExecutionRequest<'a, 'a>,
+    shown: &'a Projection,
     opened: RefCell<BTreeMap<CompositeCommitIdentity, Rc<CommitRecords<'a>>>>,
 }
 
@@ -144,10 +156,12 @@ impl<'a> HistoricalRecords<'a> {
     pub(super) fn new(
         runtime: &'a RelationalRuntime,
         execution: &'a ExecutionRequest<'a, 'a>,
+        shown: &'a Projection,
     ) -> Self {
         Self {
             runtime,
             execution,
+            shown,
             opened: RefCell::default(),
         }
     }
@@ -160,7 +174,8 @@ impl<'a> HistoricalRecords<'a> {
             return Ok(Rc::clone(opened));
         }
         let basis = commit.basis().relational_basis();
-        let records = Rc::new(CommitRecords::open(self.runtime, self.execution, basis)?);
+        let records = CommitRecords::open(self.runtime, self.execution, self.shown, basis)?;
+        let records = Rc::new(records);
         self.opened
             .borrow_mut()
             .insert(*commit.identity(), Rc::clone(&records));
@@ -174,22 +189,33 @@ impl<'a> HistoricalRecords<'a> {
     ) -> Result<Option<EntityState>, Denial> {
         self.at(commit)?.entity(id)
     }
+
+    pub(super) fn relation(
+        &self,
+        commit: &CompositeRuntimeWorldCommit,
+        id: RelationId,
+    ) -> Result<Option<RelationState>, Denial> {
+        self.at(commit)?.relation(id)
+    }
 }
 
 /// A scalar aspect holds no named field, and no application column is one.
-fn fields(state: Option<&AuthoritativeRecordAspectState>) -> Fields {
+fn fields(
+    state: Option<&AuthoritativeRecordAspectState>,
+    shown: impl Fn(&FieldRef) -> bool,
+) -> Fields {
     let mut fields = Fields::new();
     for (aspect, value) in state
         .into_iter()
         .flat_map(|state| state.aspects().entries())
     {
         if let ContractValidatedAspectValueView::Struct(held) = value.view() {
-            fields.extend(held.fields().map(|(field, value)| {
+            fields.extend(held.fields().filter_map(|(field, value)| {
                 let field = FieldRef {
                     aspect: aspect.clone(),
                     field: field.clone(),
                 };
-                (field, value.clone())
+                shown(&field).then(|| (field, value.clone()))
             }));
         }
     }

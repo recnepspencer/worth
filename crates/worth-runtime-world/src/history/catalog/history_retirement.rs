@@ -5,9 +5,11 @@
 //! it holds a direct protection, a second child or reservation, or performed
 //! facts whose delivery is still unconsumed. A merge and both its parents are
 //! needed: the second parent's edge is one no splice can carry, and a merge
-//! authors no change of its own, so it cannot take its mainline's in. Every commit
-//! with two children or two parents therefore stays, so a merge base found over
-//! what is retained is the merge base of the whole history. A retired base hands
+//! authors no change of its own, so it cannot take its mainline's in. A commit
+//! that picks or reverts another is needed for the same reasons, with its mainline
+//! and both ends of the edge it names. Every commit with two children or two
+//! parents therefore stays, so a merge base found over what is retained is the
+//! merge base of the whole history. A retired base hands
 //! the root to its kept child. A retired interior commit is spliced out: its kept
 //! child now depends on the retired commit's parent and records how many
 //! generations the edge spans. A fork point and every protected commit stay, so a
@@ -146,13 +148,13 @@ impl CompositeHistoryCatalog {
         validate_owner(&state, from.owner_identity())?;
         let mut released = Vec::new();
         let held = release_from(&mut state, from, &mut released);
-        // What a removed merge had merged is released the same way. A source
-        // still held waits for a later walk.
+        // What a removed commit kept is released the same way. One still held
+        // waits for a later walk.
         let mut waiting = Vec::new();
-        while let Some(source) = state.unmerged_sources.pop_first() {
+        while let Some(source) = state.unkept_commits.pop_first() {
             waiting.extend(release_from(&mut state, &source, &mut released));
         }
-        state.unmerged_sources.extend(waiting);
+        state.unkept_commits.extend(waiting);
         Ok((released, held))
     }
 
@@ -220,10 +222,10 @@ fn retired_branch_need(
             RetiredBranchNeed::Owned
         };
     }
-    if reachability.installed_merges() > 0 {
+    if reachability.installed_keepers() > 0 {
         return RetiredBranchNeed::Owned;
     }
-    if reachability.has_forming_merge() {
+    if reachability.has_forming_keeper() {
         return RetiredBranchNeed::Held;
     }
     let awaits_delivery = installed(state, commit)

@@ -4,8 +4,8 @@ use super::reservation_steps::{
 };
 use super::*;
 use crate::durability::{
-    WorldArtifactInput, WorldDurableArtifact, WorldHeadInput, WorldMergeSource,
-    WorldOpenAttemptInput,
+    WorldArtifactInput, WorldDurableArtifact, WorldHeadInput, WorldMovementRole,
+    WorldMovementSource, WorldOpenAttemptInput,
 };
 use crate::publication::{
     WorldOpenAttemptOutcome, WorldOpenAttemptRefusal, WorldPendingOpenAttempt,
@@ -178,12 +178,22 @@ where
         let subject = WorldDurableArtifact::from_input(
             WorldArtifactInput::OpenAttempt(WorldOpenAttemptInput {
                 commit_generation: resources.reserved_commit_capacity.ancestry().generation(),
-                merge: expected.merge_source().map(|source| WorldMergeSource {
-                    commit: DurableCompositeCommitIdentity::from_recorded(
-                        owner,
-                        source.selected_commit().ordinal(),
-                    ),
-                    commit_generation: source.snapshot().commit().generation(),
+                source: expected.movement_source().map(|source| {
+                    let recorded = |commit: &crate::identity::CompositeCommitIdentity| {
+                        DurableCompositeCommitIdentity::from_recorded(owner, commit.ordinal())
+                    };
+                    WorldMovementSource {
+                        commit: recorded(source.observed.selected_commit()),
+                        commit_generation: source.observed.snapshot().commit().generation(),
+                        role: match resources.reserved_commit_capacity.ancestry().patch() {
+                            None => WorldMovementRole::Merged,
+                            Some(patch) => WorldMovementRole::Patched {
+                                parent: recorded(&patch.parent),
+                                edge: patch.edge,
+                                direction: patch.direction,
+                            },
+                        },
+                    }
                 }),
                 movement: expected.move_decision().copied(),
                 attempt: DurableCompositePublicationAttemptIdentity::from_recorded(

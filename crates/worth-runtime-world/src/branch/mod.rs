@@ -14,6 +14,7 @@ pub use inventory::{
     ProductBranchInventoryDenial,
 };
 pub use movement::ProductBranchMergeDenial;
+pub(crate) use movement::{MovementRole, MovementSource};
 mod name;
 pub(crate) mod observation;
 mod reference_cell;

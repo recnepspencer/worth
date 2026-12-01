@@ -67,7 +67,7 @@ where
             CompositeBasisBackingDenial::CapacityOverflow => Denial::RecoveryCapacity,
         })?;
         let ancestry =
-            crate::history::CompositeCommitAncestry::recorded(owner, &open.expected, open.merge)
+            crate::history::CompositeCommitAncestry::recorded(owner, &open.expected, open.source)
                 .filter(|ancestry| ancestry.generation() == open.commit_generation)
                 .ok_or(Denial::BranchLineage)?;
         let commit = CompositeRuntimeWorldCommit::from_readmitted_publication(

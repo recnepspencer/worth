@@ -1,12 +1,13 @@
-//! The public door to branch protection, tags and merge bases.
+//! The public door to branch protection, tags and commit ancestry.
 use super::branch::RuntimeWorldBranchPort;
 use crate::branch::{
     BranchProtection, BranchProtectionState, FrontierTag, ProductBranchObservation,
     RuntimeWorldReferenceDenial as Denial,
 };
 use crate::history::{
-    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, RetainedCommitRange,
-    RetainedFastForward, RetainedMergeBases,
+    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit, DirectedPatchDenial,
+    PatchStandingReport, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
+    RetainedMergeBases,
 };
 use crate::identity::ProductBranchIncarnation;
 use crate::lifecycle::RuntimeWorldServiceDenial;
@@ -127,6 +128,34 @@ impl RuntimeWorldBranchPort {
     ) -> Result<RetainedCommitRange, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
         self.service()?
             .exclusive_range(request, head, below, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// What `commit` changed of one of its parents: its only one, or the one
+    /// `named` selects. The change is exactly the recorded edge's, so a commit
+    /// another was folded into since has none.
+    pub fn directed_patch(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        commit: &ProductBranchObservation,
+        named: Option<u8>,
+        budget: NonZeroUsize,
+    ) -> Result<RetainedDirectedPatch, RuntimeWorldServiceDenial<DirectedPatchDenial>> {
+        self.service()?
+            .directed_patch(request, commit, named, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// How `target` stands to the events of a commit against a parent of it.
+    pub fn patch_standing(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        target: &ProductBranchObservation,
+        edge: (&ProductBranchObservation, &CompositeRuntimeWorldCommit),
+        budget: NonZeroUsize,
+    ) -> Result<PatchStandingReport, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .patch_standing(request, target, edge, budget)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 

@@ -4,14 +4,15 @@ use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
 
+use super::event_origins::EventOrigins;
 use super::merge_base::CatalogView;
 use super::support::{effective_parent, is_retained};
 use super::traversal::protect_installed;
 use super::{
-    CompositeHistoryCatalog, CompositeHistoryProtectionObligation, CompositeMergeBaseDenial,
-    CompositeRuntimeWorldCommit,
+    CompositeHistoryCatalog, CompositeHistoryCatalogState, CompositeHistoryProtectionObligation,
+    CompositeMergeBaseDenial, CompositeRuntimeWorldCommit,
 };
-use crate::history::{dag, EventId};
+use crate::history::{dag, DirectedPatchId, EventId};
 use crate::identity::CompositeCommitIdentity;
 use worth_foundational::facade::HomeIncarnationDomain;
 
@@ -35,10 +36,14 @@ impl RetainedRangeCommit {
         &self.mainline
     }
 
-    /// Whether this commit carries another branch's changes. Its own value
-    /// changes are then results, never events of their own.
+    /// Whether this commit carries another branch's changes as a merge.
     pub fn is_merge(&self) -> bool {
         self.commit.parent().merged_source().is_some()
+    }
+
+    /// The patch this commit picked or reverted, if it did.
+    pub fn patch(&self) -> Option<DirectedPatchId> {
+        self.commit.patch().map(|patch| patch.identified(self.home))
     }
 
     /// The identity of this commit's `op_index`th authored delta.
@@ -55,6 +60,7 @@ impl RetainedRangeCommit {
 #[derive(Debug)]
 pub struct RetainedCommitRange {
     commits: Vec<RetainedRangeCommit>,
+    origins: Vec<RetainedRangeCommit>,
     visited: usize,
     _protections: Vec<CompositeHistoryProtectionObligation>,
     _catalog: CompositeHistoryCatalog,
@@ -65,9 +71,92 @@ impl RetainedCommitRange {
         &self.commits
     }
 
+    /// The commits whose events `head` has and `below` does not. A merge and a
+    /// pick carry the events of others, so a picked commit is among these
+    /// wherever it lies, and once however often it was picked.
+    pub fn origins(&self) -> &[RetainedRangeCommit] {
+        &self.origins
+    }
+
     /// Commits the walk read.
     pub const fn visited(&self) -> usize {
         self.visited
+    }
+
+    /// Protect the commits of a range, and of its events' origins.
+    pub(super) fn retain(
+        catalog: &CompositeHistoryCatalog,
+        state: &CompositeHistoryCatalogState,
+        home: HomeIncarnationDomain,
+        (head, below): (u64, u64),
+        budget: NonZeroUsize,
+    ) -> Result<Self, CompositeMergeBaseDenial> {
+        let range = dag::exclusive_commits(&CatalogView(state), head, below, budget.get())?;
+        let origins =
+            EventOrigins::new(state, budget).among(range.commits.clone(), (head, below))?;
+        let mut retaining = Retaining {
+            state,
+            home,
+            protections: Vec::with_capacity(2 * range.commits.len()),
+        };
+        let commits = retaining.continued(range.commits)?;
+        Ok(Self {
+            commits,
+            origins: retaining.continued(origins)?,
+            visited: range.visited,
+            _protections: retaining.protections,
+            _catalog: catalog.clone(),
+        })
+    }
+}
+
+/// Commits being protected one by one, under the catalog's lock.
+struct Retaining<'state> {
+    state: &'state CompositeHistoryCatalogState,
+    home: HomeIncarnationDomain,
+    protections: Vec<CompositeHistoryProtectionObligation>,
+}
+
+impl Retaining<'_> {
+    fn continued(
+        &mut self,
+        ordinals: impl IntoIterator<Item = u64>,
+    ) -> Result<Vec<RetainedRangeCommit>, CompositeMergeBaseDenial> {
+        let mut commits = Vec::new();
+        for ordinal in ordinals {
+            let identity = self
+                .state
+                .by_ordinal
+                .get(&ordinal)
+                .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
+            let commit = self.commit(identity)?;
+            // A root has no mainline. `below` descends from it or shares
+            // nothing with it, and either way no range can account for it.
+            let (mainline, _) = effective_parent(self.state, &commit)
+                .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
+            commits.push(RetainedRangeCommit {
+                mainline: self.commit(&mainline)?,
+                commit,
+                home: self.home,
+            });
+        }
+        Ok(commits)
+    }
+
+    fn commit(
+        &mut self,
+        identity: &CompositeCommitIdentity,
+    ) -> Result<Arc<CompositeRuntimeWorldCommit>, CompositeMergeBaseDenial> {
+        let entry = self
+            .state
+            .entries
+            .get(identity)
+            .filter(|_| is_retained(self.state, identity))
+            .and_then(|slot| slot.get())
+            .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
+        self.protections
+            .push(protect_installed(self.state, identity)?);
+        Ok(entry.shared_commit())
     }
 }
 
@@ -81,45 +170,12 @@ impl CompositeHistoryCatalog {
         budget: NonZeroUsize,
     ) -> Result<RetainedCommitRange, CompositeMergeBaseDenial> {
         let state = self.admit_walk(execution, head, below)?;
-        let range = dag::exclusive_commits(
-            &CatalogView(&state),
-            head.ordinal(),
-            below.ordinal(),
-            budget.get(),
-        )?;
-        let mut commits = Vec::with_capacity(range.commits.len());
-        let mut protections = Vec::with_capacity(2 * range.commits.len());
-        let mut retain = |identity: &CompositeCommitIdentity| {
-            let entry = state
-                .entries
-                .get(identity)
-                .filter(|_| is_retained(&state, identity))
-                .and_then(|slot| slot.get())
-                .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
-            protections.push(protect_installed(&state, identity)?);
-            Ok::<_, CompositeMergeBaseDenial>(entry.shared_commit())
-        };
-        for ordinal in &range.commits {
-            let identity = state
-                .by_ordinal
-                .get(ordinal)
-                .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
-            let commit = retain(identity)?;
-            // A root has no mainline. `below` descends from it or shares
-            // nothing with it, and either way no range can account for it.
-            let (mainline, _) = effective_parent(&state, &commit)
-                .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
-            commits.push(RetainedRangeCommit {
-                mainline: retain(&mainline)?,
-                commit,
-                home,
-            });
-        }
-        Ok(RetainedCommitRange {
-            commits,
-            visited: range.visited,
-            _protections: protections,
-            _catalog: self.clone(),
-        })
+        RetainedCommitRange::retain(
+            self,
+            &state,
+            home,
+            (head.ordinal(), below.ordinal()),
+            budget,
+        )
     }
 }

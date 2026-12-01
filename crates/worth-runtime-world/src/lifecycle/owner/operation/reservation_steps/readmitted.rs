@@ -23,7 +23,7 @@ where
     let parent =
         CompositeCommitParent::Ordinary(OrdinaryParent::new(expected.selected_commit().clone()));
     let capacity = history
-        .reserve_readmitted_capacity(commit.clone(), parent)
+        .reserve_readmitted_capacity(commit.clone(), parent, None)
         .map_err(|_| NoEffectCause::CapacityExhausted)?;
     let pins = reserve_component_pin_pair(owner)?;
     let publication = reserve_publication_capacity(owner)?;

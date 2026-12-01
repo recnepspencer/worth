@@ -349,7 +349,7 @@ impl HorizonContext {
                     ancestry: crate::history::CompositeCommitAncestry::recorded(
                         root.owner_identity(),
                         &open.expected,
-                        open.merge,
+                        open.source,
                     )
                     .ok_or(Denial::BranchLineage)?,
                     attempt: open.association.attempt(),

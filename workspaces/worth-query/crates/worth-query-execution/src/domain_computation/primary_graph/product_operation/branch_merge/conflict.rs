@@ -9,7 +9,7 @@ use worth_relational::facade::transactions::CustomInvariantSemanticIdentity;
 pub struct WorthQueryMergedEntity {
     pub(super) kind: String,
     pub(super) key: Option<AspectValue>,
-    pub(super) identity: EntityId,
+    pub(super) identity: Option<EntityId>,
 }
 
 impl WorthQueryMergedEntity {
@@ -21,7 +21,9 @@ impl WorthQueryMergedEntity {
         self.key.as_ref()
     }
 
-    pub const fn identity(&self) -> EntityId {
+    /// Absent where only part of the product is shown: identities are issued in
+    /// the order of births, which is of the whole product.
+    pub const fn identity(&self) -> Option<EntityId> {
         self.identity
     }
 }
@@ -56,7 +58,8 @@ pub enum WorthQueryConflictSubject {
         column: WorthQueryMergedColumn,
     },
     Relation {
-        relation: RelationId,
+        /// Absent where a record's identity is.
+        relation: Option<RelationId>,
         kind: String,
         from: WorthQueryMergedEntity,
         to: WorthQueryMergedEntity,
@@ -72,8 +75,8 @@ pub enum WorthQueryConflictSubject {
     Naming {
         name: String,
     },
-    /// Reported once a merge discloses through a scope narrower than the whole
-    /// product. Until then the whole product's ability is required up front.
+    /// A merge is of the whole product, and needs its ability up front. A scope
+    /// narrower than the product shows no other ability's conflict.
     Capability {
         ability: String,
     },

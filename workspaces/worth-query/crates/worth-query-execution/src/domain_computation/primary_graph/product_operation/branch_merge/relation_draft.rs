@@ -8,7 +8,9 @@ use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
 };
 use super::describe;
-use super::draft::{DraftBasis, Fate, MergeDraft, OpenedSides};
+use super::draft::{DraftBasis, Fate, MergeDraft};
+use super::intents::Birth;
+use super::opened_sides::OpenedSides;
 use super::records::RelationState;
 use super::regions::TouchedRecords;
 use super::relations::{
@@ -18,11 +20,11 @@ use super::relations::{
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// Draft every touched relation.
-pub(super) fn draft_relations(
-    basis: &DraftBasis<'_>,
-    draft: &mut MergeDraft,
-    sides: &OpenedSides<'_>,
-    fates: &BTreeMap<EntityId, Fate>,
+pub(super) fn draft_relations<'a, 'basis>(
+    basis: &'a DraftBasis<'basis>,
+    draft: &'a mut MergeDraft,
+    sides: &'a OpenedSides<'a, 'basis>,
+    fates: &'a BTreeMap<EntityId, Fate>,
     touched: &TouchedRecords,
 ) -> Result<(), Denial> {
     let mut drafting = RelationDraft {
@@ -33,13 +35,7 @@ pub(super) fn draft_relations(
     };
     let (mut single, mut sets) = (Vec::new(), Vec::new());
     for id in &touched.relations {
-        let relation = RelationSides::read(
-            *id,
-            &sides.target,
-            &sides.source,
-            &sides.bases,
-            &sides.correspondence,
-        )?;
+        let relation = sides.relation_sides(*id)?;
         let Some(kind) = relation.known().map(|state| state.kind) else {
             continue;
         };
@@ -58,7 +54,7 @@ pub(super) fn draft_relations(
 struct RelationDraft<'a, 'basis> {
     basis: &'a DraftBasis<'basis>,
     draft: &'a mut MergeDraft,
-    sides: &'a OpenedSides<'basis>,
+    sides: &'a OpenedSides<'a, 'basis>,
     fates: &'a BTreeMap<EntityId, Fate>,
 }
 
@@ -74,7 +70,7 @@ impl RelationDraft<'_, '_> {
             RelationOutcome::Create => {
                 let born = relation.source.as_ref().expect("the source's relation");
                 match twin {
-                    None => self.create(born),
+                    None => self.create(born, relation.birth),
                     Some(EdgeTwin::Same) => Ok(()),
                     Some(EdgeTwin::Different) => {
                         self.report(born, Kind::CreateCreateIdentity, false)
@@ -107,7 +103,11 @@ impl RelationDraft<'_, '_> {
                 .set(kind)
                 .expect("a member's relation is a set");
             let name = describe::relation_name(self.basis.layout, kind);
-            match member.reconcile(discipline, bases, &name)? {
+            let change = match &self.sides.patch {
+                Some(edge) => member.patched(edge, discipline, &name)?,
+                None => member.reconcile(discipline, bases, &name)?,
+            };
+            match change {
                 MemberChange::Settled { create, delete } => {
                     for (add, sides) in member.adds.iter().enumerate() {
                         if let Some(held) = &sides.target
@@ -116,9 +116,9 @@ impl RelationDraft<'_, '_> {
                             self.keep(held)?;
                         }
                     }
-                    for add in create {
+                    for (add, birth) in create {
                         let born = member.adds[add].source.as_ref();
-                        self.create(born.expect("an add only the source holds"))?;
+                        self.create(born.expect("an add the source holds"), birth)?;
                     }
                     for add in delete {
                         let held = member.adds[add].target.as_ref();
@@ -142,11 +142,11 @@ impl RelationDraft<'_, '_> {
         Ok(())
     }
 
-    fn create(&mut self, born: &RelationState) -> Result<(), Denial> {
+    fn create(&mut self, born: &RelationState, birth: Birth) -> Result<(), Denial> {
         if self.endpoint_retired(born)? {
             return Ok(());
         }
-        self.draft.intents.create_relation(born);
+        self.draft.intents.create_relation(born, birth);
         self.changed(born, WorthQueryRecordChange::Added)
     }
 
@@ -187,10 +187,10 @@ impl RelationDraft<'_, '_> {
             self.sides.any_entity(state.from)?,
             self.sides.any_entity(state.to)?,
         );
-        let named = describe::relation(self.basis.layout, state, ends);
+        let named = describe::relation(self.basis.layout, self.basis.shown, state, ends);
         self.draft.conflicts.push(WorthQueryMergeConflict {
             subject: Subject::Relation {
-                relation: state.id,
+                relation: named.identity,
                 kind: named.relation,
                 from: named.from,
                 to: named.to,
@@ -210,7 +210,7 @@ impl RelationDraft<'_, '_> {
             self.sides.any_entity(state.from)?,
             self.sides.any_entity(state.to)?,
         );
-        let named = describe::relation(self.basis.layout, state, ends);
+        let named = describe::relation(self.basis.layout, self.basis.shown, state, ends);
         self.draft.changes.push(WorthQuerySemanticChange::Relation {
             relation: named.relation,
             from: named.from,

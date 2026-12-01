@@ -86,8 +86,8 @@ fn a_preview_reports_the_changes_the_merge_makes() {
 /// further items stored.
 struct Cost {
     reported: [usize; 2],
-    records_read: [usize; 2],
-    commits_walked: [usize; 2],
+    records_read: [Option<usize>; 2],
+    commits_walked: [Option<usize>; 2],
     /// Calls and bytes, of the diff and of the preview.
     allocated: [(usize, usize); 2],
 }
@@ -129,6 +129,7 @@ fn a_diff_and_a_preview_cost_as_much_beside_ten_times_the_records() {
     assert_eq!(small.records_read, large.records_read);
     assert_eq!(small.commits_walked, large.commits_walked);
     for (kind, read) in ["diff", "preview"].iter().zip(small.records_read) {
+        let read = read.expect("the owner is told what was read");
         assert!(read <= 4, "a {kind} reads what changed, not {read} records");
     }
     let sides = small.allocated.iter().zip(&large.allocated);

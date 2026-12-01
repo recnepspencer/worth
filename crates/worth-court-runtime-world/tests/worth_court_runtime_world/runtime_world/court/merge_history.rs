@@ -7,7 +7,9 @@ use worth_runtime_world::facade::*;
 
 mod commit_dag;
 mod commit_ranges;
+mod directed_patches;
 mod maximal_ancestors;
+mod parent_edges;
 
 const WIDE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 

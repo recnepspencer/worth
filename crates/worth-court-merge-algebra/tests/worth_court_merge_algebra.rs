@@ -5,3 +5,5 @@ mod conformance_trace;
 mod counter_sums;
 #[path = "worth_court_merge_algebra/key_correspondence.rs"]
 mod key_correspondence;
+#[path = "worth_court_merge_algebra/patch_trace.rs"]
+mod patch_trace;

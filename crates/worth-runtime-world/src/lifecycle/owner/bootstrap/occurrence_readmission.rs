@@ -60,7 +60,11 @@ where
         let capacity = self
             .state
             .history
-            .reserve_readmitted_capacity(commit.identity().clone(), commit.parent().clone())
+            .reserve_readmitted_capacity(
+                commit.identity().clone(),
+                commit.parent().clone(),
+                commit.ancestry().patch().cloned(),
+            )
             .map_err(Denial::HistoryAdmission)?;
         capacities.push(capacity);
         let head = self

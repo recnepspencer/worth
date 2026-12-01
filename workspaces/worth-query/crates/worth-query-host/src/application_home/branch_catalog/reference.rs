@@ -81,6 +81,42 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 }
 
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// The commit a name names now. Which commits a branch retains depends on
+    /// everything written to it, so a disclosed one is not looked for.
+    pub(super) fn observe_named(
+        &self,
+        spec: &RefSpec,
+    ) -> Result<ProductBranchObservation, BranchDenial> {
+        match spec {
+            RefSpec::Branch(_) | RefSpec::Tag(_) => {
+                let observed = self.observe_ref(spec)?;
+                self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
+                Ok(observed)
+            }
+            RefSpec::History(_) => Err(BranchDenial::HistoryNotDisclosed),
+        }
+    }
+
+    /// The commit a reference names, where a tag names the one it was cut from.
+    pub(super) fn observe_commit(
+        &self,
+        spec: &RefSpec,
+    ) -> Result<ProductBranchObservation, BranchDenial> {
+        let observed = self.observe_ref(spec)?;
+        self.refuse_fork_branch(home_product_branch(observed.lifecycle_incarnation()))?;
+        match spec {
+            RefSpec::Branch(_) | RefSpec::History(_) => Ok(observed),
+            RefSpec::Tag(_) => {
+                let (graph, execution) = (self.graph, self.execution);
+                let tag = home_product_branch(observed.lifecycle_incarnation());
+                let tagged = disclose_tagged(graph, execution, &observed)?;
+                Ok(resolve_history_reference(graph, execution, tag, tagged)?)
+            }
+        }
+    }
+}
+
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     pub fn resolve_ref(&self, spec: &RefSpec) -> Result<ResolvedRef, BranchDenial> {
         operate(self.session, |operation| {

@@ -1,9 +1,12 @@
 import SemanticGit.AsOfPrefixClosed
 import SemanticGit.CommitDag
+import SemanticGit.DiffNonInterference
 import SemanticGit.ForkIsolation
 import SemanticGit.MergeAlgebra.CounterLedger
+import SemanticGit.MergeAlgebra.DirectedPatch
 import SemanticGit.MergeAlgebra.Field
 import SemanticGit.MergeAlgebra.SetMember
 import SemanticGit.MergeBaseExact
+import SemanticGit.ParentEdge
 import SemanticGit.ParentOrderCanonical
 import SemanticGit.ReceiptParents

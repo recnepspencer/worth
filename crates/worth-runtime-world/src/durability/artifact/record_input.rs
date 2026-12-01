@@ -76,7 +76,7 @@ pub(crate) struct WorldOpenAttemptInput<'a> {
     pub(crate) program_revision: [u8; 32],
     pub(crate) component_intent: WorldOpenComponentIntent,
     pub(crate) commit_generation: u64,
-    pub(crate) merge: Option<WorldMergeSource>,
+    pub(crate) source: Option<WorldMovementSource>,
     pub(crate) movement: Option<ReferenceMoveDecision>,
 }
 impl<'a> WorldOpenAttemptInput<'a> {
@@ -98,7 +98,7 @@ impl<'a> WorldOpenAttemptInput<'a> {
             program_revision: open.program_revision,
             component_intent: open.component_intent,
             commit_generation: open.commit_generation,
-            merge: open.merge,
+            source: open.source,
             movement: open.movement,
         }
     }
@@ -123,7 +123,7 @@ impl<'a> WorldOpenAttemptInput<'a> {
             program_revision: self.program_revision,
             component_intent: self.component_intent,
             commit_generation: self.commit_generation,
-            merge: self.merge,
+            source: self.source,
             movement: self.movement,
         };
         record.validate_description()?;

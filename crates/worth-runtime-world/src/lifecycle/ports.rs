@@ -217,7 +217,7 @@ pub(crate) trait RuntimeWorldObservationService:
 /// reports the component work it did not perform instead of silently
 /// deleting a component branch.
 pub(crate) trait RuntimeWorldBranchService:
-    super::availability::RuntimeWorldAvailability
+    super::availability::RuntimeWorldAvailability + RuntimeWorldAncestryService
 {
     fn root_product_occurrence(&self) -> Option<crate::identity::ProductBranchIncarnation>;
     fn check_out_branch(
@@ -270,27 +270,6 @@ pub(crate) trait RuntimeWorldBranchService:
         pin: crate::retention::frontier_pin::PinId,
         manifest: &crate::retention::frontier_pin::HomeRootManifest,
     ) -> Result<crate::branch::FrontierTag, RuntimeWorldReferenceDenial>;
-    fn merge_bases(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
-        budget: std::num::NonZeroUsize,
-    ) -> Result<crate::history::RetainedMergeBases, crate::history::CompositeMergeBaseDenial>;
-    fn exclusive_range(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        head: &ProductBranchObservation,
-        below: &crate::history::CompositeRuntimeWorldCommit,
-        budget: std::num::NonZeroUsize,
-    ) -> Result<crate::history::RetainedCommitRange, crate::history::CompositeMergeBaseDenial>;
-    fn fast_forward_relation(
-        &self,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-        target: &ProductBranchObservation,
-        source: &ProductBranchObservation,
-        budget: Option<std::num::NonZeroUsize>,
-    ) -> Result<crate::history::RetainedFastForward, crate::history::CompositeMergeBaseDenial>;
     fn observe_archived_branch(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -381,6 +360,9 @@ pub(crate) trait RuntimeWorldProductPublicationService {
         late_cancellation: CompositeLateCancellationPosture,
     ) -> RuntimeWorldPublicationOutcome;
 }
+
+mod ancestry;
+pub(crate) use ancestry::RuntimeWorldAncestryService;
 
 mod recovery;
 pub(crate) use recovery::RuntimeWorldRecoveryService;

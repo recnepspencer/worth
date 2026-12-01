@@ -1,13 +1,21 @@
-//! Semantic diff and policy-first three-way merge, on each storage medium.
+//! Semantic diff, policy-first three-way merge, and picking and reverting single
+//! commits, on each storage medium.
+mod cherry_pick_court;
 mod created_apart_court;
 mod diff_court;
+mod disclosure_court;
 mod field_policy_court;
 mod handler;
 mod invariant;
 mod merge_history_court;
 mod naming_guard_court;
+mod patch_standing_court;
+mod patched_set_court;
+mod patching;
 mod program;
 mod record_lifecycle_court;
+mod restored_record_court;
+mod revert_court;
 mod schema;
 mod set_policy_court;
 
@@ -79,7 +87,12 @@ impl Stockroom {
     }
 
     fn session(&self) -> Session<'_> {
-        self.home.session(program::owner(&self.home, &self.clock))
+        self.session_of("owner")
+    }
+
+    fn session_of(&self, subject: &str) -> Session<'_> {
+        let principal = program::principal(&self.home, &self.clock, subject);
+        self.home.session(principal)
     }
 
     fn main(&self) -> Branch {

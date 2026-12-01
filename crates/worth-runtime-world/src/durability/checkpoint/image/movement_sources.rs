@@ -1,14 +1,17 @@
-//! Every recorded merge parent is a recorded commit that history still keeps.
+//! Every recorded source of a movement is a recorded commit that history still
+//! keeps.
 use super::*;
+use crate::durability::WorldMovementRole;
+use crate::history::CommitParentEdge;
 use worth_execution::ExecutionRequest;
 
 impl WorldCheckpointImage {
-    pub(in crate::durability) fn resolve_merge_parents(
+    pub(in crate::durability) fn resolve_movement_sources(
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
         for occurrence in self.occurrences.values() {
-            let Some(source) = occurrence.open().merge else {
+            let Some(source) = occurrence.open().source else {
                 continue;
             };
             request.consult().map_err(|cause| {
@@ -21,10 +24,19 @@ impl WorldCheckpointImage {
             if recorded.commit_generation() != source.commit_generation {
                 return Err(Denial::BranchLineage);
             }
-            // A merge keeps its second parent for as long as it is kept.
-            if self.retired_history.contains_key(&source.commit)
-                && !self.retired_history.contains_key(&occurrence.open().commit)
-            {
+            // A commit keeps what it merged or patched for as long as it is kept.
+            let retired = |commit| self.retired_history.contains_key(&commit);
+            if !retired(occurrence.open().commit) && source.kept().any(retired) {
+                return Err(Denial::BranchLineage);
+            }
+            let WorldMovementRole::Patched { parent, edge, .. } = source.role else {
+                continue;
+            };
+            let recorded = match edge {
+                CommitParentEdge::Mainline => recorded.mainline(),
+                CommitParentEdge::MergedSource => recorded.merged_source(),
+            };
+            if recorded != Some(parent) {
                 return Err(Denial::BranchLineage);
             }
         }

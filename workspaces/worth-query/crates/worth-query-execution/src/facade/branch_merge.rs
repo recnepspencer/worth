@@ -3,9 +3,10 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     ComparatorVerdict, ConcurrentRule, CustomPolicyLaws, WorthQueryBranchMergeDenial,
     WorthQueryComparedValues, WorthQueryConflictKind, WorthQueryConflictSubject,
     WorthQueryCustomPolicyIdentity, WorthQueryDiffCursor, WorthQueryDiffPage,
-    WorthQueryMergeComparator, WorthQueryMergeConflict, WorthQueryMergeOutcome,
-    WorthQueryMergePolicies, WorthQueryMergePreview, WorthQueryMergedColumn,
-    WorthQueryMergedEntity, WorthQueryPreviewOutcome, WorthQueryRecordChange,
+    WorthQueryDisclosureScope, WorthQueryMergeComparator, WorthQueryMergeConflict,
+    WorthQueryMergeOutcome, WorthQueryMergePolicies, WorthQueryMergePreview,
+    WorthQueryMergedColumn, WorthQueryMergedEntity, WorthQueryPatchOutcome, WorthQueryPatchParent,
+    WorthQueryPatchUse, WorthQueryPatchedCommit, WorthQueryPreviewOutcome, WorthQueryRecordChange,
     WorthQuerySemanticChange, WorthQuerySemanticDiff, WorthQuerySetDiscipline,
     WorthQueryViolatedRule,
 };

@@ -7,7 +7,9 @@ use crate::durability::{
     WorldDurableSettlementStop, WorldHeadInput,
 };
 use crate::history::FastForwardRelation;
-use crate::lifecycle::ports::RuntimeWorldObservationService as _;
+use crate::lifecycle::ports::{
+    RuntimeWorldAncestryService as _, RuntimeWorldObservationService as _,
+};
 use crate::lifecycle::ProductRootAdoptionDenial as Denial;
 use std::sync::atomic::Ordering;
 use worth_execution::ExecutionRequest;

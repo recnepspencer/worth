@@ -29,8 +29,10 @@ mod authorization;
 mod catalog;
 mod decision;
 mod denial;
+mod disclosure;
 mod merge;
 mod name;
+mod patch;
 mod protection;
 mod reference;
 mod tags;
@@ -40,6 +42,7 @@ pub use catalog::{BranchEntry, BranchPage};
 pub use denial::BranchDenial;
 pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
+pub use patch::{CherryPickOptions, PatchOutcome};
 pub use reference::{RefSpec, ResolvedRef};
 pub use tags::FrontierTagging;
 pub use worth_query_execution::facade::branch_merge::{
@@ -47,10 +50,11 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryBranchMergeDenial as MergeDenial, WorthQueryComparedValues as ComparedValues,
     WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
     WorthQueryCustomPolicyIdentity as CustomPolicyIdentity, WorthQueryDiffCursor as DiffCursor,
-    WorthQueryDiffPage as DiffPage, WorthQueryMergeComparator as MergeComparator,
-    WorthQueryMergeConflict as MergeConflict, WorthQueryMergePolicies as MergePolicies,
-    WorthQueryMergePreview as MergePreview, WorthQueryMergedColumn as MergedColumn,
-    WorthQueryMergedEntity as MergedEntity, WorthQueryPreviewOutcome as PreviewOutcome,
+    WorthQueryDiffPage as DiffPage, WorthQueryDisclosureScope as DisclosureScope,
+    WorthQueryMergeComparator as MergeComparator, WorthQueryMergeConflict as MergeConflict,
+    WorthQueryMergePolicies as MergePolicies, WorthQueryMergePreview as MergePreview,
+    WorthQueryMergedColumn as MergedColumn, WorthQueryMergedEntity as MergedEntity,
+    WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
     WorthQueryRecordChange as RecordChange, WorthQuerySemanticChange as SemanticChange,
     WorthQuerySemanticDiff as SemanticDiff, WorthQuerySetDiscipline as SetDiscipline,
     WorthQueryViolatedRule as ViolatedRule,

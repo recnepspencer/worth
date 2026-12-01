@@ -3,9 +3,10 @@ use std::collections::BTreeSet;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 use super::describe;
+use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::records::{CommitRecords, EntityState, RelationState};
-use super::regions::{touched_by_commit, MergeRegions, TouchedRecords};
+use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::WorthQueryBranchMergeDenial as Denial;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::identity::EntityId;
@@ -18,8 +19,14 @@ use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGr
 #[derive(Debug)]
 pub struct WorthQuerySemanticDiff {
     changes: Vec<WorthQuerySemanticChange>,
-    touched: usize,
-    walked: usize,
+    /// What the diff read, which is of the whole product.
+    read: Option<DiffWork>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct DiffWork {
+    records: usize,
+    commits: usize,
 }
 
 /// Where a page ended.
@@ -61,14 +68,16 @@ impl WorthQuerySemanticDiff {
         }
     }
 
-    /// Records the diff read. Untouched records are not among them.
-    pub const fn records_read(&self) -> usize {
-        self.touched
+    /// Records the diff read. Untouched records are not among them. Absent where
+    /// only part of the product is shown.
+    pub fn records_read(&self) -> Option<usize> {
+        self.read.map(|read| read.records)
     }
 
-    /// Commits the ancestry walk read.
-    pub const fn commits_walked(&self) -> usize {
-        self.walked
+    /// Commits the ancestry walk read. Absent where only part of the product is
+    /// shown.
+    pub fn commits_walked(&self) -> Option<usize> {
+        self.read.map(|read| read.commits)
     }
 }
 
@@ -77,6 +86,7 @@ pub(super) struct DiffBasis<'a> {
     pub(super) runtime: &'a RelationalRuntime,
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
     pub(super) layout: &'a WorthQueryPrimaryGraphLayout,
+    pub(super) shown: &'a Projection,
 }
 
 impl DiffBasis<'_> {
@@ -87,18 +97,25 @@ impl DiffBasis<'_> {
         from: &ProductBranchObservation,
         to: &ProductBranchObservation,
     ) -> Result<WorthQuerySemanticDiff, Denial> {
-        let mut touched = TouchedRecords::default();
-        for base in 0..regions.bases().len() {
-            for range in [regions.target(base), regions.source(base)] {
-                for commit in touched_by_commit(self.execution, self.runtime, self.layout, range)? {
-                    touched.extend(&commit);
-                }
-            }
+        let reader = TouchReader {
+            runtime: self.runtime,
+            execution: self.execution,
+            layout: self.layout,
+            shown: self.shown,
+        };
+        let (mut touches, mut touched) = (CommitTouches::default(), TouchedRecords::default());
+        for range in regions
+            .target_ranges()
+            .iter()
+            .chain(regions.source_ranges())
+        {
+            touched.extend(&touches.read(reader, range)?);
         }
         let open = |observed: &ProductBranchObservation| {
             CommitRecords::open(
                 self.runtime,
                 self.execution,
+                self.shown,
                 observed.basis().relational_basis(),
             )
         };
@@ -111,10 +128,15 @@ impl DiffBasis<'_> {
             let sides = (from.relation(*id)?, to.relation(*id)?);
             self.relation(&mut changes, &from, &to, sides)?;
         }
+        if !self.shown.is_whole() {
+            super::canonical_order::sort(&mut changes, &mut []);
+        }
         Ok(WorthQuerySemanticDiff {
             changes,
-            touched: touched.len(),
-            walked: regions.walked(),
+            read: self.shown.is_whole().then(|| DiffWork {
+                records: touched.len(),
+                commits: regions.walked(),
+            }),
         })
     }
 
@@ -125,7 +147,7 @@ impl DiffBasis<'_> {
         after: Option<EntityState>,
     ) {
         let lifecycle = |state: &EntityState, change| WorthQuerySemanticChange::Entity {
-            entity: describe::entity(self.layout, state),
+            entity: describe::entity(self.layout, self.shown, state),
             change,
         };
         match (before, after) {
@@ -135,7 +157,7 @@ impl DiffBasis<'_> {
                 changes.push(lifecycle(&before, WorthQueryRecordChange::Removed));
             }
             (Some(before), Some(after)) => {
-                let entity = describe::entity(self.layout, &after);
+                let entity = describe::entity(self.layout, self.shown, &after);
                 let fields: BTreeSet<&FieldRef> =
                     before.fields.keys().chain(after.fields.keys()).collect();
                 changes.extend(
@@ -174,7 +196,7 @@ impl DiffBasis<'_> {
             held => Ok(held),
         };
         let ends = (end(state.from)?, end(state.to)?);
-        let named = describe::relation(self.layout, &state, ends);
+        let named = describe::relation(self.layout, self.shown, &state, ends);
         changes.push(WorthQuerySemanticChange::Relation {
             relation: named.relation,
             from: named.from,

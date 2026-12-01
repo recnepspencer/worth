@@ -175,7 +175,7 @@ impl<'a> Read<'a> {
             [3] => super::super::WorldOpenComponentIntent::RelationalAndSignal,
             _ => return Err(Denial::Malformed),
         };
-        let (commit_generation, merge, movement) = super::movement::read_open(self, owner)?;
+        let (commit_generation, source, movement) = super::movement::read_open(self, owner)?;
         let open = WorldOpenAttemptRecord {
             component_intent,
             association,
@@ -184,7 +184,7 @@ impl<'a> Read<'a> {
             expected,
             program_revision,
             commit_generation,
-            merge,
+            source,
             movement,
         };
         open.validate_description()?;

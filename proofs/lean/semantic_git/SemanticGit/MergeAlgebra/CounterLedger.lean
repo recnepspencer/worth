@@ -2,7 +2,7 @@
 # Counters merge by their events (`CounterDeltaConservation`)
 
 proof-mirror: crates/worth-merge-algebra/src/reconciler/counter_events.rs:7-15 sha256:822618f466fc243936b7e723fe0fda5848d382a00f381c031d8f1a9bcfcbc22a
-proof-mirror: crates/worth-merge-algebra/src/reconciler/counter.rs:59-94 sha256:47f90ba736a9bfb60ee92837e3346f21b0a3a17625bc96cbaf410897957a8ca6
+proof-mirror: crates/worth-merge-algebra/src/reconciler/counter.rs:59-94 sha256:08f290c08bf15472d2682f805d20fae60fc23f02bc19c69ca5be0cdeea6937f0
 proof-mirror: crates/worth-merge-algebra/src/reconciler/counter.rs:109-189 sha256:50b2f5bce549ce908d466fa54e699ab7b801fc6be81c8c7b9b22251b58285074
 proof-mirror: crates/worth-merge-algebra/src/reconciler/counter.rs:197-270 sha256:eb861fc5954be76ea4943dfbc06667fdee0365f971375612399559c6597b607c
 proof-mirror: crates/worth-merge-algebra/src/reconciler/counter.rs:272-311 sha256:36d915f68dc3f4c212dab286316a1fe8867622b370f2a20e5fe72b3ed0c7bd8d

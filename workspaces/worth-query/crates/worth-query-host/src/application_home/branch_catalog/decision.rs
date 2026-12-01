@@ -11,6 +11,7 @@ use worth_query_execution::facade::{
         decide_reference_move, home_branch_observation, home_product_branch, home_world_ports,
         reference_move_scope, WorthQueryBranchCatalogDenial,
     },
+    branch_merge::WorthQueryDisclosureScope,
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     product::WorthQueryProductBranch,
 };
@@ -150,6 +151,22 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 abilities,
             },
         ))
+    }
+
+    pub(super) fn granted(&self, ability: BranchAbility) -> Result<bool, BranchDenial> {
+        self.holds(self.graph.current_world(), ability)
+    }
+
+    /// The scopes the program grants the principal on the serving branch.
+    pub(super) fn granted_scopes(
+        &self,
+    ) -> Result<Vec<&WorthQueryDisclosureScope<P::Schema>>, BranchDenial> {
+        let principal = self.session.call_principal();
+        let request = self
+            .session
+            .request_as(&principal, self.scope)
+            .on_branch(self.graph.current_world());
+        self.authorization.scopes(&request, self.phase)
     }
 
     fn holds(

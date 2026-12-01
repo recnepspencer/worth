@@ -29,7 +29,7 @@ fn open_description() -> WorldOpenAttemptRecord {
         },
         program_revision: [3; 32],
         commit_generation: 1,
-        merge: None,
+        source: None,
         movement: None,
     }
 }

@@ -2,17 +2,19 @@
 
 use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome,
-    WorthQuerySemanticDiff,
+    WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
+    WorthQueryPreviewOutcome, WorthQuerySemanticDiff,
 };
 use worth_query_execution::facade::{
-    application_home_integration::{diff_commits, merge_branch, preview_branch_merge},
+    application_home_integration::{
+        diff_commits, merge_branch, preview_branch_merge, WorthQueryAdmittedDisclosure,
+    },
     product::WorthQueryProductBranch,
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::decision::{operate, BranchOperation};
-use super::{BranchAbility, BranchDenial, ProductRevision, RefSpec};
+use super::{BranchDenial, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
 
@@ -29,8 +31,8 @@ pub enum MergeOutcome {
     },
 }
 
-/// A diff and a merge disclose and write the whole product, so each needs the
-/// abilities that grant the whole product.
+/// A diff and a merge of the whole product need the abilities that grant it. What
+/// a scope names needs only that scope's.
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// The net changes from `from` to `to`. Reads the records the commits
     /// between them touched, and no others.
@@ -40,11 +42,24 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         to: &RefSpec,
     ) -> Result<WorthQuerySemanticDiff, BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::ReadBranches)?;
-            operation.require(BranchAbility::Merge)?;
-            let (from, to) = (operation.observe_ref(from)?, operation.observe_ref(to)?);
-            diff_commits(operation.graph, operation.execution, &from, &to)
-                .map_err(BranchDenial::Merge)
+            let disclosed = operation.admit_whole()?;
+            let heads = (operation.observe_ref(from)?, operation.observe_ref(to)?);
+            operation.diff(&disclosed, &heads)
+        })
+    }
+
+    /// The net changes `scope` names. What lies outside it changes nothing of the
+    /// answer.
+    pub fn diff_within(
+        &self,
+        scope: &WorthQueryDisclosureScope<P::Schema>,
+        from: &RefSpec,
+        to: &RefSpec,
+    ) -> Result<WorthQuerySemanticDiff, BranchDenial> {
+        operate(self.session, |operation| {
+            let disclosed = operation.admit_scope(scope)?;
+            let heads = (operation.observe_named(from)?, operation.observe_named(to)?);
+            operation.diff(&disclosed, &heads)
         })
     }
 
@@ -55,16 +70,27 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            let (target, source) = operation.disclosed(into, from)?;
-            operation.require(BranchAbility::Merge)?;
-            preview_branch_merge(
-                operation.graph,
-                operation.phase,
-                &P::merge_policies(),
-                &target,
-                &source,
-            )
-            .map_err(BranchDenial::Merge)
+            let disclosed = operation.admit_whole()?;
+            operation.preview(&disclosed, &operation.heads(into, from)?)
+        })
+    }
+
+    /// What merging `from` into `into` would do to what `scope` names, as if the
+    /// rest did not exist. The program's rules are judged over all of a product, so
+    /// this says nothing of them, and settling a merge needs the whole.
+    pub fn preview_merge_within(
+        &self,
+        scope: &WorthQueryDisclosureScope<P::Schema>,
+        into: &RefSpec,
+        from: &RefSpec,
+    ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
+        operate(self.session, |operation| {
+            let disclosed = operation.admit_scope(scope)?;
+            let heads = (
+                operation.observe_named(into)?,
+                operation.observe_named(from)?,
+            );
+            operation.preview(&disclosed, &heads)
         })
     }
 
@@ -78,7 +104,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         from: WorthQueryProductBranch,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
-            let (target, source) = operation.disclosed(into, from)?;
+            operation.admit_whole()?;
+            let (target, source) = operation.heads(into, from)?;
             // Deciding the move asks the merge ability of the authority the
             // decision is bound to.
             let draft = source.selected_commit().ordinal().to_le_bytes();
@@ -108,15 +135,37 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    /// The two heads, to a principal a merge of them may be disclosed to.
-    fn disclosed(
+    /// The two heads of a merge.
+    fn heads(
         &self,
         into: WorthQueryProductBranch,
         from: WorthQueryProductBranch,
     ) -> Result<(ProductBranchObservation, ProductBranchObservation), BranchDenial> {
-        self.require(BranchAbility::ReadBranches)?;
         self.refuse_fork_branch(into)?;
         self.refuse_fork_branch(from)?;
         Ok((self.observe(into)?, self.observe(from)?))
+    }
+
+    fn diff(
+        &self,
+        disclosed: &WorthQueryAdmittedDisclosure,
+        (from, to): &(ProductBranchObservation, ProductBranchObservation),
+    ) -> Result<WorthQuerySemanticDiff, BranchDenial> {
+        diff_commits(self.graph, self.execution, disclosed, from, to).map_err(BranchDenial::Merge)
+    }
+
+    fn preview(
+        &self,
+        disclosed: &WorthQueryAdmittedDisclosure,
+        (target, source): &(ProductBranchObservation, ProductBranchObservation),
+    ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
+        preview_branch_merge(
+            self.graph,
+            self.phase,
+            &P::merge_policies(),
+            disclosed,
+            (target, source),
+        )
+        .map_err(BranchDenial::Merge)
     }
 }
