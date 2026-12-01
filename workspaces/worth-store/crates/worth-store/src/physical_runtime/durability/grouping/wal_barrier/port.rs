@@ -222,14 +222,16 @@ impl PhysicalWalGroupBarrierPort {
                 ) else {
                     return indeterminate(appended, recovery);
                 };
+                // A barrier weaker than a full flush leaves the group's bytes
+                // for the full flush checkpoint and rollover issue. Charged
+                // before the bytes join the durable range a checkpoint reads.
+                self.cadence
+                    .note_barrier(declaration.acknowledgement(), declaration.written_tail());
                 if !self.wal.record_durable_barrier(
                     declaration.scope().lsn_start(),
                     declaration.scope().lsn_end_exclusive(),
                 ) {
                     return indeterminate(appended, recovery);
-                }
-                if declaration.acknowledgement() == super::WalGroupAcknowledgement::FULL {
-                    self.cadence.note_full_flush(declaration.segment());
                 }
                 match WalDurablePhysicalMutationMembers::derive(appended, settlement) {
                     Ok(durable) => {

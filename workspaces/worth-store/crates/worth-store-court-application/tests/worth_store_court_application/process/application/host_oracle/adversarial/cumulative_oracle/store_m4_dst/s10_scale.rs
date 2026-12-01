@@ -265,8 +265,10 @@ fn assert_all_four_costs_bounded(label: &str, x1: &AxisMetrics, x10: &AxisMetric
         x1.edit_members,
         x10.edit_members
     );
+    // Routes sort by each append's random epoch, so the edit rewrites random
+    // leaves: at most 3 (records, split, dropped route) of 64 entries + path.
     assert!(
-        x10.cutover_inspected <= x1.cutover_inspected.saturating_mul(4) + 16
+        x1.cutover_inspected.max(x10.cutover_inspected) <= 3 * (64 + 4)
             && x10.cutover_inspected <= x10.cutover_routes + 8
             && (x10.cutover_routes < 200 || x10.cutover_inspected < x10.cutover_routes),
         "{label}: O(touched) carried checkpoint cutover (G7) failed: x1={x1:?}, x10={x10:?}"

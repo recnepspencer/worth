@@ -2,15 +2,24 @@
 //
 // A commit appends its WAL frame, waits for the WAL barrier its declared
 // StoreCommitDurability names, commits in memory and is acknowledged with the
-// AchievedDurability that barrier reaches. Only checkpoint publishes a
-// copy-on-write root, always with full flushes, and only a full checkpoint
-// lets WAL frames be reclaimed. A crash keeps what its class keeps:
-// a process crash keeps every written WAL byte, a power loss keeps the fully
-// flushed WAL plus at most an ordered prefix of barrier-flushed frames.
-// Recovery replays the surviving WAL prefix over the published root.
+// AchievedDurability that barrier reaches. CheckpointSync fully flushes every
+// INTERVAL-th group since open and acknowledges the rest at the WAL write. A
+// commit whose frame starts a new WAL segment first fully flushes every
+// weaker-flushed frame before it, so recovery never sees a later segment
+// without its predecessors. Only checkpoint publishes a copy-on-write root,
+// after a full WAL flush, and only a full checkpoint lets WAL frames be
+// reclaimed. A crash keeps what its class keeps: a process crash keeps every
+// written WAL byte; a power loss keeps the fully flushed WAL plus an
+// arbitrary ordered prefix of barrier-flushed frames. Recovery replays the
+// surviving WAL prefix over the published root, publishes it, and serving
+// continues from that frontier: lost commits' WAL positions are reused.
 module wal_first_durability {
   // Commits are numbered 1..MAX_COMMITS in WAL order.
-  pure val MAX_COMMITS = 4
+  pure val MAX_COMMITS = 5
+  // CheckpointSync fully flushes every INTERVAL-th group.
+  pure val INTERVAL = 2
+  // WAL frames per segment.
+  pure val SEGMENT_FRAMES = 2
 
   type Policy = StrictFullSync | BarrierSync | CheckpointSync
   type Flush = NoFlush | BarrierFlush | FullFlush
@@ -20,21 +29,25 @@ module wal_first_durability {
   var policy: Policy
   var appended: int                  // WAL frames written, a prefix
   var flushed: int -> Flush          // strongest flush covering each frame
-  var acked: int -> Achieved         // acknowledged commits
+  var acked: int -> Achieved         // acknowledged commits being served
   var committed: int                 // commits applied in memory, a prefix
   var durableRoot: int               // commits in the published root
   var reclaimedThrough: int          // WAL frames reclaimed, a prefix
+  var groups: int                    // foreground groups since open
   var recovered: Set[int]            // commits the last reopen recovered
   var lastCrash: Set[Crash]          // the crash class of the last reopen
+  var ackedAtCrash: int -> Achieved  // what was acknowledged when it crashed
 
   pure def rank(f: Flush): int = match f { | NoFlush => 0 | BarrierFlush => 1 | FullFlush => 2 }
   pure def stronger(a: Flush, b: Flush): Flush = if (rank(a) >= rank(b)) a else b
   pure def commits = 1.to(MAX_COMMITS)
+  pure def segmentOf(c: int): int = (c - 1) / SEGMENT_FRAMES
 
-  pure def barrierFor(p: Policy): Flush = match p {
+  // The flush group `ordinal` (counted from one since open) waits for.
+  pure def barrierFor(p: Policy, ordinal: int): Flush = match p {
     | StrictFullSync => FullFlush
     | BarrierSync => BarrierFlush
-    | CheckpointSync => NoFlush
+    | CheckpointSync => if (ordinal % INTERVAL == 0) FullFlush else NoFlush
   }
   pure def flushOf(a: Achieved): Flush = match a {
     | ProcessCrashDurable => NoFlush
@@ -56,18 +69,26 @@ module wal_first_durability {
     committed' = 0,
     durableRoot' = 0,
     reclaimedThrough' = 0,
+    groups' = 0,
     recovered' = Set(),
     lastCrash' = Set(),
+    ackedAtCrash' = Map(),
   }
 
-  // Append, flush at the policy's barrier, commit in memory, acknowledge.
+  // Append, flush at the policy's barrier, commit in memory, acknowledge. A
+  // frame that opens a new segment first fully flushes everything before it.
   action commit = all {
     appended < MAX_COMMITS,
     committed == appended,
     val c = appended + 1
-    val f = barrierFor(policy)
-    // A flush of the WAL tail covers every earlier unflushed frame.
-    val covered = commits.mapBy(i => if (i <= c) stronger(flushed.get(i), f) else flushed.get(i))
+    val ordinal = groups + 1
+    val f = barrierFor(policy, ordinal)
+    val rollover = c > 1 and segmentOf(c) != segmentOf(c - 1)
+    // A flush of the WAL tail covers every earlier frame of the tail.
+    val covered = commits.mapBy(i =>
+      if (i < c and rollover) FullFlush
+      else if (i <= c) stronger(flushed.get(i), f)
+      else flushed.get(i))
     all {
       appended' = c,
       flushed' = covered,
@@ -75,9 +96,11 @@ module wal_first_durability {
       acked' = acked.put(c, achievedFor(f)),
       durableRoot' = durableRoot,
       reclaimedThrough' = reclaimedThrough,
+      groups' = ordinal,
       recovered' = Set(),
       policy' = policy,
       lastCrash' = Set(),
+      ackedAtCrash' = Map(),
     }
   }
 
@@ -91,34 +114,42 @@ module wal_first_durability {
     appended' = appended,
     acked' = acked,
     committed' = committed,
+    groups' = groups,
     recovered' = Set(),
     policy' = policy,
     lastCrash' = Set(),
+    ackedAtCrash' = Map(),
   }
 
-  // The longest WAL prefix a crash of class `k` keeps above reclaimed frames.
-  pure def survives(k: Crash, f: Flush, keepBarrier: bool): bool = match k {
+  // Whether frame `i` survives a crash of class `k` that keeps barrier-flushed
+  // frames through `cutoff`.
+  pure def survives(k: Crash, f: Flush, i: int, cutoff: int): bool = match k {
     | ProcessCrash => true
-    | PowerLoss => f == FullFlush or (f == BarrierFlush and keepBarrier)
+    | PowerLoss => f == FullFlush or (f == BarrierFlush and i <= cutoff)
   }
 
   action crashAndRecover = all {
     appended > 0,
     nondet k = Set(ProcessCrash, PowerLoss).oneOf()
-    nondet keepBarrier = Set(true, false).oneOf()
+    nondet cutoff = 0.to(appended).oneOf()
     // Surviving WAL frames form a prefix: the first lost frame ends replay.
     val kept = commits.filter(c =>
-      c <= appended and 1.to(c).forall(i => i <= reclaimedThrough or survives(k, flushed.get(i), keepBarrier)))
+      c <= appended and 1.to(c).forall(i => i <= reclaimedThrough or survives(k, flushed.get(i), i, cutoff)))
+    val restored = 1.to(durableRoot).union(kept)
+    val frontier = restored.size()
     all {
-      recovered' = 1.to(durableRoot).union(kept),
+      recovered' = restored,
       lastCrash' = Set(k),
-      // Recovery publishes what it replayed; serving restarts from there.
-      appended' = appended,
-      committed' = committed,
-      durableRoot' = durableRoot,
+      ackedAtCrash' = acked,
+      // Recovery publishes what it replayed with full flushes; serving
+      // restarts there, and the next commit reuses the first lost position.
+      appended' = frontier,
+      committed' = frontier,
+      durableRoot' = frontier,
       reclaimedThrough' = reclaimedThrough,
-      acked' = acked,
-      flushed' = flushed,
+      acked' = acked.keys().filter(c => c <= frontier).mapBy(c => acked.get(c)),
+      flushed' = commits.mapBy(i => if (i <= frontier) FullFlush else NoFlush),
+      groups' = 0,
       policy' = policy,
     }
   }
@@ -126,16 +157,16 @@ module wal_first_durability {
   action step = any { commit, checkpoint, crashAndRecover }
 
   // I1: every acknowledged frame is covered by at least the flush its
-  // reported durability names; a checkpoint may only strengthen it.
+  // reported durability names; a later flush may only strengthen it.
   val ackMatchesFlush = acked.keys().forall(c => rank(flushed.get(c)) >= rank(flushOf(acked.get(c))))
 
   // I2: after a process crash every acknowledged commit is recovered; after
   // a power loss every commit acknowledged power-loss durable is; the
   // published root always is.
   val recoveryCoversAcknowledged = all {
-    1.to(durableRoot).forall(c => recovered == Set() or recovered.contains(c)),
-    lastCrash.forall(k => acked.keys().forall(c =>
-      recovered.contains(c) or (k == PowerLoss and acked.get(c) != PowerLossDurable))),
+    lastCrash.forall(_ => 1.to(durableRoot).forall(c => recovered.contains(c))),
+    lastCrash.forall(k => ackedAtCrash.keys().forall(c =>
+      recovered.contains(c) or (k == PowerLoss and ackedAtCrash.get(c) != PowerLossDurable))),
   }
 
   // Recovery never resurrects a later commit without its predecessors.
@@ -145,8 +176,20 @@ module wal_first_durability {
   val walReclaimRequiresFullCheckpoint = reclaimedThrough <= durableRoot and
     1.to(reclaimedThrough).forall(i => flushed.get(i) == FullFlush)
 
-  // No root publication outside checkpoint: the published root trails the
-  // committed root.
+  // A published root covers only WAL a power loss keeps.
+  val publishedRootCoversFlushedWal = 1.to(durableRoot).forall(i => flushed.get(i) == FullFlush)
+
+  // A frame in a later segment implies every frame of earlier segments is
+  // fully flushed: power loss never leaves a gap at a segment boundary.
+  val earlierSegmentsFullyFlushed = 1.to(appended).forall(i =>
+    segmentOf(i) < segmentOf(appended) implies flushed.get(i) == FullFlush)
+
+  // CheckpointSync bounds the power-loss window to fewer than INTERVAL frames.
+  val checkpointSyncBoundsUnflushed = policy == CheckpointSync implies
+    1.to(appended).filter(i => flushed.get(i) != FullFlush).size() < INTERVAL
+
+  // No root publication outside checkpoint and recovery: the published root
+  // trails the committed root.
   val durableRootTrailsCommitted = durableRoot <= committed and committed <= appended
 
   val walFirstSafety = all {
@@ -154,6 +197,9 @@ module wal_first_durability {
     recoveryCoversAcknowledged,
     recoveredIsPrefix,
     walReclaimRequiresFullCheckpoint,
+    publishedRootCoversFlushedWal,
+    earlierSegmentsFullyFlushed,
+    checkpointSyncBoundsUnflushed,
     durableRootTrailsCommitted,
   }
 }

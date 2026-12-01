@@ -75,7 +75,7 @@ impl PhysicalCurrentRootState {
         free: DurableFreeSpaceManifestHeader,
     ) {
         assert!(
-            self.committed.is_empty(),
+            self.committed_root_published(),
             "a published root never replaces unpublished committed deltas"
         );
         self.durable_root = root.clone();

@@ -116,6 +116,8 @@ pub(super) struct PhysicalCurrentRootState {
     durable_root: DurablePhysicalRootManifest,
     committed: std::collections::VecDeque<CommittedRootDelta>,
     superseded: Vec<SupersededCommittedFrames>,
+    /// Frames of a failed collapse the committed root still reads.
+    unpublished: Vec<crate::physical_runtime::record_serving::StagedCandidateFrame>,
     previous_root: Option<RetainedPhysicalRoot>,
     namespace_evidence: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
     free_space: DurableFreeSpaceManifestHeader,
@@ -243,7 +245,7 @@ impl PhysicalCurrentRootOwner {
             None
         };
         let cause = validate_advance(&state.current_root, &durable).or_else(|| {
-            (!state.committed.is_empty())
+            (!state.committed_root_published())
                 .then_some(PhysicalCurrentRootAdvanceFailureCause::CurrentRootMismatch)
         });
         if let Some(cause) = cause {

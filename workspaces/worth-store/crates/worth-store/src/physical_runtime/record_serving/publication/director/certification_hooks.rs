@@ -76,6 +76,15 @@ impl RecordPublicationDirector {
         self.wal.fail_next_member_before_effect();
     }
 
+    pub(in crate::physical_runtime) fn fail_next_committed_frame_write(&self) {
+        self.fail_next_committed_frame_write
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    pub(in crate::physical_runtime) fn unpublished_committed_frames(&self) -> usize {
+        self.root_owner.unpublished_frame_count()
+    }
+
     pub(in crate::physical_runtime) fn pause_mutation_at_for_certification(
         &self,
         checkpoint: crate::physical_runtime::durability::CertificationPhysicalMutationCheckpoint,

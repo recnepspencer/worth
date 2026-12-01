@@ -2,9 +2,11 @@
 //! through its physical serving runtime: a commit is acknowledged after the
 //! WAL barrier its `StoreCommitDurability` names, only checkpoint publishes
 //! roots, and every acknowledged commit survives a crash.
+mod collapse_failure;
 mod commit_durability;
 mod committed_snapshot_reader;
 mod exact_retry;
+mod inline_chain_recovery;
 mod seam_kill_sweep;
 mod torn_wal_tail;
 
@@ -103,11 +105,20 @@ pub(super) fn prepare_with_key(
     key: PhysicalMutationIdempotencyKey,
     payload: &[u8],
 ) -> PhysicalMutationPreparationSuccess {
+    prepare_batch_with_key(serving, key, &[payload])
+}
+
+/// Prepares one append of every record in `payloads` under `key`.
+pub(super) fn prepare_batch_with_key(
+    serving: &ServingPhysicalRuntime,
+    key: PhysicalMutationIdempotencyKey,
+    payloads: &[&[u8]],
+) -> PhysicalMutationPreparationSuccess {
     let request = PhysicalMutationRequest::platform_durable(
         key,
         PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
     );
-    let batch = RecordAppendBatch::try_from_iter([payload]).unwrap();
+    let batch = RecordAppendBatch::try_from_iter(payloads).unwrap();
     match serving
         .record_submission()
         .prepare_durable_append(batch, placement(), request)

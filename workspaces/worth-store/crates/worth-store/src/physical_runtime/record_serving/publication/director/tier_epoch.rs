@@ -131,8 +131,10 @@ impl RecordPublicationDirector {
             )
             .ok_or(TierEpochActivationFailure::WalPlan)?;
         // Root publication over the committed root first publishes every
-        // WAL-first delta; the committed root itself does not change.
-        let _ = self.publish_committed_chain();
+        // WAL-first delta; the committed root itself does not change. A
+        // root may never stack on deltas that did not reach media.
+        self.publish_committed_chain()
+            .map_err(|_| TierEpochActivationFailure::Publication)?;
         let mut transition = self
             .root_owner
             .begin_tier_epoch_root(identity, source.clone(), format)

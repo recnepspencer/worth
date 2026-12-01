@@ -92,6 +92,13 @@ impl RecordPublicationDirector {
             Ok(durable) => durable,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };
+        // The root this commit publishes may cover only WAL bytes a power
+        // loss keeps, its own frame included when acknowledged unflushed.
+        if !wal_first && self.wal_barrier.flush_unflushed_tail().is_err() {
+            let stage = PhysicalMutationIndeterminateStage::WalDurabilityBarrier;
+            let terminal = indeterminate(attempt, stage, 1);
+            return Err(keep_unresolved(growth, pending, terminal, copy.as_ref()));
+        }
         if wal_first {
             let completed = match self.commit_managed_in_memory(basis, durable, attempt) {
                 Ok(completed) => completed,

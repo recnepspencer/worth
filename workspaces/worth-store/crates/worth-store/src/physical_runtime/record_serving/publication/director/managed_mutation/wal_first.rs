@@ -47,9 +47,10 @@ impl RecordPublicationDirector {
     /// Whether `prepared` commits WAL-first. Anything else publishes the
     /// committed chain first, so its own root builds on a published root. A
     /// WAL-first commit keeps its frames dirty until checkpoint: when the
-    /// backlog is at its hard limit, or the pool cannot hold the backlog and
-    /// this commit's frames, the backlog is published first; a pool that
-    /// cannot hold even this one commit's frames publishes it per commit.
+    /// backlog is due, or the pool cannot hold the backlog and this commit's
+    /// frames, the backlog is published first, before this commit's WAL
+    /// append and its acknowledgement; a pool that cannot hold even this one
+    /// commit's frames publishes it per commit.
     pub(super) fn wal_first_admission(
         &self,
         prepared: &PreparedPhysicalMutation,
@@ -60,7 +61,7 @@ impl RecordPublicationDirector {
                 .map(|_| false)
                 .map_err(|_| PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal);
         }
-        if self.committed_backlog_at_hard_limit() || !self.residency_holds_committed(prepared) {
+        if self.committed_backlog_due() || !self.residency_holds_committed(prepared) {
             self.publish_committed_chain()
                 .map_err(|_| PhysicalMutationProvenNoEffectCause::RetentionPressure)?;
         }

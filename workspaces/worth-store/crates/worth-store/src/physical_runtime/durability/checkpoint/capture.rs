@@ -129,6 +129,14 @@ impl PhysicalCheckpointCaptureOwner {
                 PhysicalCheckpointCaptureFailureKind::NoDurableWalSource,
             ),
         )?;
+        // Every byte in the range was charged to the unflushed tail before it
+        // joined the range; this full flush makes the certified range survive
+        // power loss.
+        publication.flush_unflushed_wal().map_err(|_| {
+            PhysicalCheckpointCaptureFailure::before_candidate(
+                PhysicalCheckpointCaptureFailureKind::WalSourceFlushFailed,
+            )
+        })?;
         let session = self.frames.begin_checkpoint_capture().map_err(|_denial| {
             PhysicalCheckpointCaptureFailure::before_candidate(
                 PhysicalCheckpointCaptureFailureKind::ResidencyUnavailable,

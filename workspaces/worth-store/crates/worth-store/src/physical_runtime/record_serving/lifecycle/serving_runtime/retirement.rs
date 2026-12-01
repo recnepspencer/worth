@@ -65,10 +65,14 @@ impl ServingPhysicalRuntime {
     ) -> Result<(), Stop> {
         admit()?;
         // Reclaim changes only a root on media: publish the WAL-first commits
-        // first, as every root-changing publication does. A failed
-        // publication revokes serving, and the pass below then reclaims
-        // nothing.
-        let _ = self.parts.publication.publish_committed_chain();
+        // first, as every root-changing publication does. Until they are on
+        // media no reclaim root may stack on them: the pass ends unresolved.
+        if self.parts.publication.publish_committed_chain().is_err() {
+            pass.end = crate::physical_runtime::PhysicalReclaimPassEnd::Denied(
+                crate::physical_runtime::PhysicalRetirementDenial::Unresolved,
+            );
+            return Ok(());
+        }
         if budget.max_bytes() > 0 {
             // Superseded tail generations are charged here, off the commit path,
             // within the same artifact budget and execution funding the pass uses.

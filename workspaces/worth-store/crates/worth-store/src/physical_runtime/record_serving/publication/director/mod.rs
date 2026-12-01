@@ -112,6 +112,8 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     stop_before_retirement_delete: AtomicBool,
     #[cfg(feature = "certification-test-authority")]
     stop_after_retirement_delete: AtomicBool,
+    #[cfg(feature = "certification-test-authority")]
+    fail_next_committed_frame_write: AtomicBool,
 }
 
 pub(in crate::physical_runtime) struct RecordPublicationTerminalState {
@@ -258,6 +260,8 @@ impl RecordPublicationDirector {
             stop_before_retirement_delete: AtomicBool::new(false),
             #[cfg(feature = "certification-test-authority")]
             stop_after_retirement_delete: AtomicBool::new(false),
+            #[cfg(feature = "certification-test-authority")]
+            fail_next_committed_frame_write: AtomicBool::new(false),
         });
         if director
             .seed_extent_release(&unresolved_retirements)

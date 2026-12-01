@@ -91,11 +91,18 @@ pub(in crate::physical_runtime) enum CommittedRootInstallDenial {
 }
 
 impl PhysicalCurrentRootState {
+    /// Whether the committed root is the root on media: no WAL-first delta
+    /// waits in the chain and none was taken by a publication that has not
+    /// (or never) advanced the durable root.
+    pub(super) fn committed_root_published(&self) -> bool {
+        self.committed.is_empty() && self.current_root == self.durable_root
+    }
+
     /// The current root, only when no WAL-first delta is unpublished.
     pub(super) fn published_current(
         &self,
     ) -> Result<&DurablePhysicalRootManifest, PhysicalRootPublicationTransitionDenial> {
-        if self.committed.is_empty() {
+        if self.committed_root_published() {
             Ok(&self.current_root)
         } else {
             Err(PhysicalRootPublicationTransitionDenial::CommittedRootUnpublished)
@@ -162,6 +169,17 @@ impl PhysicalCurrentRootOwner {
         std::mem::take(&mut self.lock_publication_state().committed)
     }
 
+    /// Returns a taken chain none of whose frames was written, ahead of any
+    /// delta installed since it was taken (each such delta builds on it).
+    pub(in crate::physical_runtime) fn restore_committed_chain(
+        &self,
+        mut chain: VecDeque<CommittedRootDelta>,
+    ) {
+        let mut state = self.lock_publication_state();
+        chain.append(&mut state.committed);
+        state.committed = chain;
+    }
+
     /// Records that `published` (the last taken delta's root) is now on media,
     /// with `retained` as its fully written predecessor.
     pub(in crate::physical_runtime) fn advance_durable_root(
@@ -210,6 +228,11 @@ impl PhysicalCurrentRootOwner {
         // unsettled reservation stays charged rather than hiding garbage.
         let _ = self.publication.settle_published_members(members, metadata);
         self.settle_completed_candidate_growth(members);
+    }
+
+    /// Whether the committed root is on media (see the state's check).
+    pub(in crate::physical_runtime) fn committed_root_published(&self) -> bool {
+        self.lock_publication_state().committed_root_published()
     }
 
     pub(in crate::physical_runtime) fn has_committed_chain(&self) -> bool {

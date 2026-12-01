@@ -73,22 +73,41 @@ impl PhysicalCurrentRootOwner {
         &self,
         parked: Option<SupersededCommittedFrames>,
     ) {
-        let released = {
-            let mut state = self.lock_publication_state();
-            state.superseded.extend(parked);
-            let (released, held) = std::mem::take(&mut state.superseded)
-                .into_iter()
-                .partition::<Vec<_>, _>(|set| {
-                    !self
-                        .read_protection
-                        .registration_between(set.first, set.last)
-                });
-            state.superseded = held;
-            released
-        };
+        let mut sets = std::mem::take(&mut self.lock_publication_state().superseded);
+        sets.extend(parked);
+        // Read protection is consulted with the publication state unlocked:
+        // no thread holds both locks at once.
+        let (released, held) = sets.into_iter().partition::<Vec<_>, _>(|set| {
+            !self
+                .read_protection
+                .registration_between(set.first, set.last)
+        });
+        self.lock_publication_state().superseded.extend(held);
         for set in released {
             discard(set.frames);
         }
+    }
+
+    /// Holds the frames a failed collapse did not write. The committed root
+    /// still reads them and serving is revoked, so they stay resident and
+    /// dirty until the runtime stops; nothing is dropped unparked.
+    pub(in crate::physical_runtime) fn park_unpublished_frames(
+        &self,
+        frames: Vec<StagedCandidateFrame>,
+    ) {
+        self.lock_publication_state().unpublished.extend(frames);
+    }
+
+    /// Releases parked frames once the runtime has stopped serving.
+    pub(in crate::physical_runtime) fn discard_unpublished_frames(&self) {
+        discard(std::mem::take(
+            &mut self.lock_publication_state().unpublished,
+        ));
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime) fn unpublished_frame_count(&self) -> usize {
+        self.lock_publication_state().unpublished.len()
     }
 }
 

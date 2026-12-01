@@ -141,7 +141,8 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     };
     let (current_root, current_root_bytes) = load_root_manifest(&admission, true)?;
     let artifacts = ServingRecordArtifacts::new(media, loader);
-    let previous = match published_generation_below(&artifacts, generation)? {
+    let published = published_generations_below(&artifacts, generation)?;
+    let previous = match published.last().copied() {
         Some(previous) => {
             let previous = CurrentRootAdmission {
                 generation: previous,
@@ -154,7 +155,7 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     };
     let previous_root = previous.as_ref().map(|(root, _)| root.clone());
     let (prior_roots, mut root_lengths) =
-        publication_roots(&admission, &artifacts, &current_root, previous.as_ref())?;
+        publication_roots(&admission, &published, previous.as_ref())?;
     // Every inline append copies the tail page forward and repacking vacates
     // sealed generations, so every unnamed generation file is rediscovered.
     let mut displaced = super::displaced_segments::retained_displaced_segments(
@@ -236,45 +237,35 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     })
 }
 
-/// Whether root `generation` reached media. A checkpoint writes only the
-/// last of the WAL-first roots it covers and the pinned ones; the committed
-/// generations between were never published and have no root manifest.
-fn published(
-    artifacts: &ServingRecordArtifacts<'_>,
-    generation: u64,
-) -> Result<bool, BootstrapTransitionFailure> {
-    artifacts
-        .file_exists(RecordArtifactFile::RootManifest { generation })
-        .map_err(backend_before_effect)
-}
+/// Bounds the one listing of the root manifest directory at open: the
+/// retained roots with their routing and custody blocks.
+const ROOT_DIRECTORY_LISTING_LIMIT: usize = 1 << 20;
 
-/// The last published root generation below `generation`, if any.
-fn published_generation_below(
+/// The published root generations below `generation`, oldest first. A
+/// checkpoint writes only the last of the WAL-first roots it covers and the
+/// pinned ones; the committed generations between were never published and
+/// have no root manifest. One directory listing finds them, so open costs
+/// the retained roots rather than one probe per committed generation.
+fn published_generations_below(
     artifacts: &ServingRecordArtifacts<'_>,
     generation: u64,
-) -> Result<Option<u64>, BootstrapTransitionFailure> {
-    for older in (1..generation).rev() {
-        if published(artifacts, older)? {
-            return Ok(Some(older));
-        }
-    }
-    Ok(None)
+) -> Result<Vec<u64>, BootstrapTransitionFailure> {
+    Ok(artifacts
+        .root_manifest_generations(ROOT_DIRECTORY_LISTING_LIMIT)
+        .map_err(backend_before_effect)?
+        .range(1..generation)
+        .copied()
+        .collect())
 }
 
 fn publication_roots(
     admission: &CurrentRootAdmission<'_>,
-    artifacts: &ServingRecordArtifacts<'_>,
-    current_root: &DurablePhysicalRootManifest,
+    published: &[u64],
     previous_root: Option<&(DurablePhysicalRootManifest, u64)>,
 ) -> Result<(Vec<DurablePhysicalRootManifest>, Vec<u64>), BootstrapTransitionFailure> {
     let mut prior = Vec::new();
     let mut root_lengths = Vec::new();
-    for generation in 1..current_root.generation() {
-        if previous_root.is_none_or(|(root, _)| root.generation() != generation)
-            && !published(artifacts, generation)?
-        {
-            continue;
-        }
+    for &generation in published {
         let (root, length) = match previous_root {
             Some((root, length)) if root.generation() == generation => (root.clone(), *length),
             _ => {

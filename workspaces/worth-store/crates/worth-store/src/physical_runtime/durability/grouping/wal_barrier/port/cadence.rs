@@ -49,13 +49,16 @@ impl PhysicalWalGroupBarrierPort {
         else {
             return indeterminate(appended, PhysicalEffectRecoveryObligation::Cleared);
         };
+        // Charged before the bytes join the durable range, so a checkpoint
+        // that reads the range also finds them in the tail it flushes.
+        self.cadence
+            .note_barrier(declaration.acknowledgement(), declaration.written_tail());
         if !self.wal.record_durable_barrier(
             declaration.scope().lsn_start(),
             declaration.scope().lsn_end_exclusive(),
         ) {
             return indeterminate(appended, PhysicalEffectRecoveryObligation::Cleared);
         }
-        self.cadence.note_unflushed(declaration.written_tail());
         match WalDurablePhysicalMutationMembers::derive(appended, settlement) {
             Ok(durable) => PhysicalWalGroupBarrierOutcome::Durable(durable),
             Err(appended) => {
@@ -71,9 +74,9 @@ impl PhysicalWalGroupBarrierPort {
         &self,
         segment: u64,
     ) -> Result<(), PhysicalWalGroupBarrierFailureCause> {
-        match self.cadence.unflushed() {
-            Some(tail) if tail.segment != segment => self.flush_tail(tail),
-            _ => Ok(()),
+        match self.cadence.tail_before_segment(segment) {
+            Some(tail) => self.flush_tail(tail),
+            None => Ok(()),
         }
     }
 
@@ -108,7 +111,8 @@ impl PhysicalWalGroupBarrierPort {
             .map_err(PhysicalWalGroupBarrierFailureCause::PreEffect)?;
         match outcome.into_settled().into_evidence() {
             PhysicalWorkSettlementEvidence::WalBarrier { .. } => {
-                self.cadence.note_full_flush(tail.segment);
+                self.cadence
+                    .note_full_flush(tail.segment, tail.lsn_end_exclusive);
                 Ok(())
             }
             _ => {

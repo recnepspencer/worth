@@ -46,6 +46,7 @@ impl PhysicalCurrentRootOwner {
                 durable_root: current_root.clone(),
                 committed: Default::default(),
                 superseded: Vec::new(),
+                unpublished: Vec::new(),
                 current_root,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,

@@ -99,7 +99,8 @@ impl PhysicalCurrentRootOwner {
         let candidate_digest: [u8; 32] = Sha256::digest(candidate.encode(format)).into();
         let source_digest: [u8; 32] = Sha256::digest(state.current_root.encode(format)).into();
         let free_digest: [u8; 32] = Sha256::digest(state.free_space.encode(format)).into();
-        if durable.transition.source_root() != &state.current_root
+        if !state.committed_root_published()
+            || durable.transition.source_root() != &state.current_root
             || durable.candidate.source_root() != &state.current_root
             || intent.source_root_generation() != state.current_root.generation()
             || intent.source_root_sha256() != source_digest

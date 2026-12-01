@@ -114,4 +114,38 @@ impl StagedCandidateFrame {
     pub(in crate::physical_runtime) fn discard(self) {
         let _ = self.resident.discard_candidate();
     }
+
+    /// Separates the frame's identity from its resident lease, so a
+    /// writeback that hands the lease back on failure restores the frame.
+    pub(in crate::physical_runtime::record_serving) fn split(
+        self,
+    ) -> (StagedFrameIdentity, DirtyPhysicalFrame) {
+        let identity = StagedFrameIdentity {
+            coordinate: self.coordinate,
+            role: self.role,
+            payload_digest: self.payload_digest,
+        };
+        (identity, self.resident)
+    }
+}
+
+/// A staged frame without its resident lease.
+pub(in crate::physical_runtime::record_serving) struct StagedFrameIdentity {
+    coordinate: RecordFrameCoordinate,
+    role: CandidateFrameRole,
+    payload_digest: [u8; 32],
+}
+
+impl StagedFrameIdentity {
+    pub(in crate::physical_runtime::record_serving) fn restore(
+        self,
+        resident: DirtyPhysicalFrame,
+    ) -> StagedCandidateFrame {
+        StagedCandidateFrame {
+            coordinate: self.coordinate,
+            role: self.role,
+            payload_digest: self.payload_digest,
+            resident,
+        }
+    }
 }

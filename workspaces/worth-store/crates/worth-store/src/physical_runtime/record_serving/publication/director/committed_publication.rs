@@ -3,13 +3,11 @@
 //! committed chain into one published root. Every flush here is `Full`,
 //! whatever the declared commit durability.
 
+mod frame_writes;
+
 use std::collections::{BTreeSet, VecDeque};
 
-use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
-use worth_store_physical_format::{
-    DurablePhysicalRootManifest, DurableRootSelector, RecordArtifactFile, RootSelectorIdentity,
-    RootSelectorRole,
-};
+use worth_store_physical_format::DurablePhysicalRootManifest;
 
 use super::committed_liveness::CommittedChainLiveness;
 use super::RecordPublicationDirector;
@@ -17,19 +15,22 @@ use crate::physical_runtime::durability::{
     CommittedRootDelta, PhysicalMutationCheckpoint, SupersededCommittedFrames,
 };
 use crate::physical_runtime::record_serving::{
-    residency::{frame_ports::CandidateFrameRole, AdmittedDirtyFrame, PhysicalWritebackExecution},
-    RecordPublicationStage, StagedCandidateFrame,
+    residency::frame_ports::CandidateFrameRole, StagedCandidateFrame,
 };
 use crate::physical_runtime::{
     PhysicalEffectIdentity, PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
     PhysicalWorkEffectFate, PhysicalWorkSettlementEvidence,
 };
+use frame_writes::relink_to_retained_root;
 
 /// The step at which checkpoint publication of the committed chain stopped.
 /// Any stop after the first write revokes serving: the committed root stays
 /// the readers' root, but no further root may be published over it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime) enum CommittedPublicationFailure {
+    /// An earlier collapse stopped after taking its chain: the committed
+    /// root never reached media and no root may be published over it.
+    EarlierCollapseStopped,
     WalFlush,
     FrameWriteback,
     ArtifactSynchronization,
@@ -48,13 +49,22 @@ impl RecordPublicationDirector {
         // releases the frames it held for them.
         self.root_owner.release_superseded_frames(None);
         if !self.root_owner.has_committed_chain() {
-            return Ok(false);
+            return if self.root_owner.committed_root_published() {
+                Ok(false)
+            } else {
+                Err(CommittedPublicationFailure::EarlierCollapseStopped)
+            };
         }
-        // A published root may cover only WAL bytes a power loss keeps.
-        self.wal_barrier
-            .flush_unflushed_tail()
-            .map_err(|_| CommittedPublicationFailure::WalFlush)?;
+        // A published root may cover only WAL bytes a power loss keeps. The
+        // flush follows the take: every taken delta's WAL frame was written
+        // before it installed, so the flush covers the whole chain.
         let chain = self.root_owner.take_committed_chain();
+        if self.wal_barrier.flush_unflushed_tail().is_err() {
+            // Nothing was written: the chain goes back ahead of any delta
+            // installed since, and the committed root stays unpublished.
+            self.root_owner.restore_committed_chain(chain);
+            return Err(CommittedPublicationFailure::WalFlush);
+        }
         match self.publish_taken_chain(chain) {
             Ok(()) => Ok(true),
             Err(failure) => {
@@ -64,6 +74,15 @@ impl RecordPublicationDirector {
                 Err(failure)
             }
         }
+    }
+
+    /// Fully flushes every WAL byte acknowledged without a full flush.
+    pub(in crate::physical_runtime) fn flush_unflushed_wal(
+        &self,
+    ) -> Result<(), CommittedPublicationFailure> {
+        self.wal_barrier
+            .flush_unflushed_tail()
+            .map_err(|_| CommittedPublicationFailure::WalFlush)
     }
 
     /// Fences WAL-first installs, then publishes the chain: the checkpoint
@@ -80,26 +99,12 @@ impl RecordPublicationDirector {
         Ok(fence)
     }
 
-    /// Soft backlog threshold: half the checkpoint memory limit of committed
-    /// resident bytes schedules a background publication after the
-    /// acknowledgement. The hard threshold (the whole limit) makes the next
-    /// commit wait for that publication before it is admitted.
-    pub(in crate::physical_runtime) fn publish_committed_chain_if_due(&self) {
-        let memory = self
-            .durability
-            .checkpoint_policy()
-            .memory_limit()
-            .get()
-            .get();
-        let (headroom, limit) = self.residency.dirty_frame_headroom();
-        if self.root_owner.committed_chain_bytes() >= memory / 2 || headroom < limit / 2 {
-            let _ = self.publish_committed_chain();
-        }
-    }
-
-    /// The whole memory limit, or under a quarter of the pool's dirty-frame
-    /// ceiling left, admits no further WAL-first commit until published.
-    pub(super) fn committed_backlog_at_hard_limit(&self) -> bool {
+    /// The soft backlog threshold: half the checkpoint memory limit of
+    /// committed resident bytes, or under half the pool's dirty-frame
+    /// ceiling left. The next WAL-first commit publishes the backlog before
+    /// its own WAL append, on its own worker, so no publication races a
+    /// caller's next read, preparation or checkpoint.
+    pub(super) fn committed_backlog_due(&self) -> bool {
         let memory = self
             .durability
             .checkpoint_policy()
@@ -108,7 +113,7 @@ impl RecordPublicationDirector {
             .get();
         let (headroom, limit) = self.residency.dirty_frame_headroom();
         self.root_owner.has_committed_chain()
-            && (self.root_owner.committed_chain_bytes() >= memory || headroom < limit / 4)
+            && (self.root_owner.committed_chain_bytes() >= memory / 2 || headroom < limit / 2)
     }
 
     fn publish_taken_chain(
@@ -134,10 +139,14 @@ impl RecordPublicationDirector {
         );
         let relink = retained.generation() != published_root.generation() - 1;
         let last = chain.len() - 1;
+        let mut pending = chain
+            .iter_mut()
+            .map(|delta| std::mem::take(&mut delta.frames).into_iter())
+            .collect::<Vec<_>>();
         let mut superseded = Vec::new();
         let mut touched = BTreeSet::new();
-        for (index, delta) in chain.iter_mut().enumerate() {
-            for frame in std::mem::take(&mut delta.frames) {
+        for index in 0..pending.len() {
+            while let Some(frame) = pending[index].next() {
                 let live = match frame.role() {
                     // Only the published root's own selectors and catalog are
                     // written; an intermediate root is never selected.
@@ -151,38 +160,53 @@ impl RecordPublicationDirector {
                     superseded.push(frame);
                     continue;
                 }
-                let relinked = match frame.role() {
-                    CandidateFrameRole::RootSelectorCandidate if relink => Some(
-                        relink_to_retained_root(frame.bytes(), retained.generation())
-                            .ok_or(CommittedPublicationFailure::FrameWriteback)?,
-                    ),
-                    _ => None,
+                let artifact = frame.artifact();
+                let written = match frame.role() {
+                    CandidateFrameRole::RootSelectorCandidate if relink => {
+                        match relink_to_retained_root(frame.bytes(), retained.generation()) {
+                            Some(bytes) => self.write_staged_frame(frame, Some(bytes)),
+                            None => Err((CommittedPublicationFailure::FrameWriteback, Some(frame))),
+                        }
+                    }
+                    _ => self.write_staged_frame(frame, None),
                 };
-                touched.insert(frame.artifact());
-                self.write_staged_frame(frame, relinked)?;
+                if let Err((failure, returned)) = written {
+                    let unwritten = returned.into_iter().chain(pending.into_iter().flatten());
+                    return Err(self.park_failed_collapse(failure, unwritten.chain(superseded)));
+                }
+                touched.insert(artifact);
             }
             self.mutations
                 .reach_checkpoint(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);
         }
         let published = chain.back().expect("a taken chain is nonempty");
         let identity = published.identity;
-        for artifact in touched {
-            self.execute_root_work(
+        let finish = || -> Result<_, CommittedPublicationFailure> {
+            for artifact in touched {
+                self.execute_root_work(
+                    identity,
+                    PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact },
+                    CommittedPublicationFailure::ArtifactSynchronization,
+                )?;
+            }
+            let replacement = self.execute_root_work(
                 identity,
-                PhysicalRootPublicationWorkAction::SynchronizeCandidateArtifact { artifact },
-                CommittedPublicationFailure::ArtifactSynchronization,
+                PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog,
+                CommittedPublicationFailure::CatalogReplacement,
             )?;
-        }
-        let replacement = self.execute_root_work(
-            identity,
-            PhysicalRootPublicationWorkAction::ReplaceBootstrapCatalog,
-            CommittedPublicationFailure::CatalogReplacement,
-        )?;
-        let namespace = self.execute_root_work(
-            identity,
-            PhysicalRootPublicationWorkAction::SynchronizeParentNamespace,
-            CommittedPublicationFailure::NamespaceSynchronization,
-        )?;
+            let namespace = self.execute_root_work(
+                identity,
+                PhysicalRootPublicationWorkAction::SynchronizeParentNamespace,
+                CommittedPublicationFailure::NamespaceSynchronization,
+            )?;
+            Ok((replacement, namespace))
+        };
+        let (replacement, namespace) = match finish() {
+            Ok(effects) => effects,
+            // Every live frame is written and clean; intermediate-root
+            // readers still read the superseded ones.
+            Err(failure) => return Err(self.park_failed_collapse(failure, superseded)),
+        };
         let evidence =
             crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::PublishedCurrentRoot {
                 group: published.group,
@@ -211,6 +235,19 @@ impl RecordPublicationDirector {
                 superseded,
             ));
         Ok(())
+    }
+
+    /// A collapse stopped with `unwritten` frames still dirty: the committed
+    /// root (or an intermediate one) reads them, so they stay resident until
+    /// the runtime stops rather than being dropped mid-flight.
+    fn park_failed_collapse(
+        &self,
+        failure: CommittedPublicationFailure,
+        unwritten: impl IntoIterator<Item = StagedCandidateFrame>,
+    ) -> CommittedPublicationFailure {
+        self.root_owner
+            .park_unpublished_frames(unwritten.into_iter().collect());
+        failure
     }
 
     /// The roots checkpoint writes, oldest first: every durably pinned
@@ -248,69 +285,6 @@ impl RecordPublicationDirector {
         (written, retained)
     }
 
-    /// Writes one live staged frame. `replacement` carries the bytes of a
-    /// selector relinked to the retained root; its stale resident copy is
-    /// dropped rather than published.
-    fn write_staged_frame(
-        &self,
-        frame: StagedCandidateFrame,
-        replacement: Option<Vec<u8>>,
-    ) -> Result<(), CommittedPublicationFailure> {
-        let coordinate = frame.coordinate();
-        let new_artifact = coordinate.offset() == 0
-            || matches!(
-                coordinate.artifact(),
-                RecordArtifactFile::ExtentArena { .. }
-            );
-        if !new_artifact {
-            debug_assert!(replacement.is_none(), "a selector starts its artifact");
-            return self.write_back_staged_frame(frame);
-        }
-        let stage = match frame.role() {
-            CandidateFrameRole::InlinePage | CandidateFrameRole::ExtentChunk => {
-                RecordPublicationStage::CandidateDataWrite
-            }
-            _ => RecordPublicationStage::ManifestSynchronization,
-        };
-        let relinked = replacement.is_some();
-        let bytes = replacement.unwrap_or_else(|| frame.bytes().to_vec());
-        self.mutation
-            .prepare_new_artifact(stage, coordinate, bytes)
-            .and_then(|prepared| prepared.execute())
-            .map_err(|_| CommittedPublicationFailure::FrameWriteback)?;
-        if relinked {
-            frame.discard();
-            return Ok(());
-        }
-        frame
-            .into_resident()
-            .complete_candidate_publication(self.residency.candidate_clean())
-            .map(drop)
-            .map_err(|_| CommittedPublicationFailure::FrameWriteback)
-    }
-
-    fn write_back_staged_frame(
-        &self,
-        frame: StagedCandidateFrame,
-    ) -> Result<(), CommittedPublicationFailure> {
-        let coordinate = frame.coordinate();
-        let writeback = self.residency.writeback();
-        let dirty = AdmittedDirtyFrame::candidate(coordinate, frame.into_resident());
-        let failed = |_| CommittedPublicationFailure::FrameWriteback;
-        let prepared = writeback
-            .prepare(
-                dirty,
-                ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
-            )
-            .map_err(failed)?;
-        let ready = writeback.request_ready(prepared).map_err(failed)?;
-        let admitted = writeback.admit(ready, None).map_err(failed)?;
-        match writeback.execute(admitted).map_err(failed)? {
-            PhysicalWritebackExecution::Clean(_) => Ok(()),
-            _ => Err(CommittedPublicationFailure::FrameWriteback),
-        }
-    }
-
     fn execute_root_work(
         &self,
         identity: crate::physical_runtime::durability::PhysicalRootPublicationIdentity,
@@ -328,33 +302,4 @@ impl RecordPublicationDirector {
             _ => Err(failure),
         }
     }
-}
-
-/// Re-encodes a selector of the published root so it links to `retained`,
-/// the last root on media below it, instead of an intermediate root that was
-/// never written. Both selectors stay reciprocal.
-fn relink_to_retained_root(bytes: &[u8], retained: u64) -> Option<Vec<u8>> {
-    let selector = DurableRootSelector::decode(bytes).ok()?;
-    let retained_identity = RootSelectorIdentity::new(retained)?;
-    let relinked = match selector.role() {
-        RootSelectorRole::Previous => DurableRootSelector::new(
-            selector.store_identity(),
-            selector.format(),
-            retained_identity,
-            RootSelectorRole::Previous,
-            retained,
-            selector.linked_selector(),
-            selector.linked_root_generation(),
-        ),
-        RootSelectorRole::Current => DurableRootSelector::new(
-            selector.store_identity(),
-            selector.format(),
-            selector.identity(),
-            RootSelectorRole::Current,
-            selector.root_generation(),
-            Some(retained_identity),
-            Some(retained),
-        ),
-    }?;
-    Some(relinked.encode().to_vec())
 }

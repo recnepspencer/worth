@@ -26,6 +26,9 @@ impl RecordPublicationDirector {
             // Read protection is closed: no reader is left for held frames.
             director.root_owner.release_superseded_frames(None);
         }
+        // Serving has stopped: frames a failed collapse parked for the
+        // committed root's readers are released without any media effect.
+        director.root_owner.discard_unpublished_frames();
         let director = Arc::try_unwrap(director)
             .unwrap_or_else(|_| unreachable!("submission capabilities retain only weak authority"));
         let wal_tail = director.wal.recovery_tail();

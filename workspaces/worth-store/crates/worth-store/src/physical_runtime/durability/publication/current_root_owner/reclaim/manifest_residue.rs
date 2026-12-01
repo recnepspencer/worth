@@ -227,6 +227,7 @@ impl PhysicalCurrentRootOwner {
                 && fence.expected_root == state.current_root.root_cell()
         });
         if !valid_fence
+            || !state.committed_root_published()
             || durable.transition.source_root() != &state.current_root
             || durable.candidate.source_root() != &state.current_root
             || candidate.tier_epoch_anchor() != state.current_root.tier_epoch_anchor()

@@ -377,6 +377,16 @@ impl ServingPhysicalRuntime {
         self.parts.publication.fail_next_wal_member_before_effect();
     }
 
+    /// Fails the next checkpoint write of a committed frame before its effect.
+    pub fn certification_fail_next_committed_frame_write(&self) {
+        self.parts.publication.fail_next_committed_frame_write();
+    }
+
+    /// Frames a failed checkpoint collapse parked resident.
+    pub fn certification_unpublished_committed_frames(&self) -> usize {
+        self.parts.publication.unpublished_committed_frames()
+    }
+
     pub fn certification_reject_next_candidate_retention_before_effect(&self) {
         self.parts
             .residency
