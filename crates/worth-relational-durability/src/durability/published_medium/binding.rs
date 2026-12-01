@@ -22,6 +22,7 @@ use super::DurablePublicationFate;
 use super::RelationalDurableMedium;
 use crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact;
 use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact;
+use contracts::durability::medium::publication_failure::RelationalDurableMediumFailure;
 use contracts::durability::medium::publication_refusal::RelationalDurablePublicationRefusal;
 use storage::durability::medium::step_stop::RelationalDurableStepStop;
 use worth_relational_branch::internal_port::branch::transition::durable_publication::RelationalDurableTransitionPublication;
@@ -212,12 +213,13 @@ impl RelationalDurableMediumBinding {
         })?;
         let mut state = self.state();
         let medium = state.admitting_medium()?;
-        let artifact = RelationalBranchTransitionArtifact::from_positioned_request(&transition, execution)
-            .map_err(|denial| {
-                refused(RelationalDurablePublicationRefusal::TransitionEncoding(
-                    denial,
-                ))
-            })?;
+        let artifact =
+            RelationalBranchTransitionArtifact::from_positioned_request(&transition, execution)
+                .map_err(|denial| {
+                    refused(RelationalDurablePublicationRefusal::TransitionEncoding(
+                        denial,
+                    ))
+                })?;
         let answer = medium.publish_transition(&artifact, execution);
         state.settle(
             answer,
@@ -277,14 +279,14 @@ impl BindingState {
     /// later publication.
     fn settle<Publication: AuthorityMarker>(
         &mut self,
-        answer: DurablePublicationFate<String>,
+        answer: DurablePublicationFate<RelationalDurableMediumFailure>,
         subject: RelationalDurabilityUnresolvedSubject,
         committed: impl FnOnce() -> Publication,
     ) -> Result<DurablyCommitted<Publication>, RelationalDurableStepStop> {
         match answer {
             DurablePublicationFate::Committed => Ok(DurablyCommitted::from_owner(committed())),
             DurablePublicationFate::ProvenNoEffect { detail } => Err(refused(
-                RelationalDurablePublicationRefusal::ProvenNoEffect { detail },
+                RelationalDurablePublicationRefusal::ProvenNoEffect(detail),
             )),
             DurablePublicationFate::Indeterminate { detail } => Err(
                 RelationalDurableStepStop::Unresolved(self.record_unresolved(subject, detail)),
@@ -295,10 +297,10 @@ impl BindingState {
     fn record_unresolved(
         &self,
         subject: RelationalDurabilityUnresolvedSubject,
-        detail: String,
+        failure: RelationalDurableMediumFailure,
     ) -> RelationalDurabilityUnresolved {
         self.unresolved
-            .get_or_init(|| RelationalDurabilityUnresolved::new(subject, detail))
+            .get_or_init(|| RelationalDurabilityUnresolved::new(subject, failure))
             .clone()
     }
 }

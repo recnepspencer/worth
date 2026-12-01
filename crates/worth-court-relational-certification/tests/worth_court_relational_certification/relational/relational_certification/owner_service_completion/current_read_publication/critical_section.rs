@@ -48,7 +48,8 @@ impl RelationalDurableMedium for ObservedMedium {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         let mut sample = self.sample.lock().unwrap();
         if let Some((source, target)) = &sample.pending {
             sample.locks = Some((
@@ -64,7 +65,8 @@ impl RelationalDurableMedium for ObservedMedium {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.journal.publish_transition(artifact, request)
     }
 }

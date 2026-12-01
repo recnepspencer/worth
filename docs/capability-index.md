@@ -110,9 +110,6 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   described in [After a crash](application-home.md#after-a-crash-or-unclean-close).
   Observe retained state and reacquire the relevant authority after open.
   Memory state lasts for the life of its Home.
-- After a Memory Home adopts an owner-created preview as its active branch,
-  graceful Home retirement can report unresolved World custody for the
-  live fork. Directory Homes can retain the published branch on close.
 - Desktop temporal pumping needs the running application. OS wake while
   the desktop process is stopped belongs to the application integration.
 - Standalone Bridge embedding, raw graph composition, replay and storage

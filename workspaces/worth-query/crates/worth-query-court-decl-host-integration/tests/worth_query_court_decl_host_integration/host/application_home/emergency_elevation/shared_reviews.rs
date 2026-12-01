@@ -1,98 +1,15 @@
 //! The ordinary workflow shares the emergency review entity and relation.
 
 use super::{close, fixture, program, scope, session, Session};
-use fixture::{
-    capability::elevated::{CapabilityReviewKind, CapabilityReviewStatus},
-    routine_review::{RecordReview, RoutineReview, REVIEW},
-    Account, CapabilityReview, CapabilityReviewFacts, CapabilityReviewResource, ExecutionRecords,
-    IdentityExecutionSchema as Schema,
-};
+use fixture::routine_review::RoutineReview;
 use std::{path::Path, sync::Arc};
-use worth_query_decl::facade::{
-    application_operation::ApplicationMutationBinding, application_schema::fragment::select_field,
-};
 use worth_query_host::facade::{
     application_entry::{
         WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt as _,
     },
     branches::{BranchName, MergeOutcome, PreviewOutcome, RefSpec, SemanticChange},
-    primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
-        WorthQueryApplicationAttemptDenial, WorthQueryApplicationEntityKey,
-        WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
-    },
     runtime::{time::ControlledTime, ExecutionAllocationPolicy},
 };
-
-macro_rules! review_field {
-    ($name:literal, $value:ty) => {
-        select_field::<_, _, _, $value, _, _>(
-            ExecutionRecords,
-            CapabilityReview,
-            CapabilityReviewFacts,
-            $name,
-        )
-    };
-}
-
-pub(super) struct Handler;
-
-impl OperationHandler<Schema, RecordReview> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
-        Some(&[WorthQueryOperationDurableCapability::RelationalMutation])
-    }
-
-    fn decide(
-        &self,
-        _: &(),
-        reader: &mut DecisionReader<'_, '_, '_, Schema, RecordReview>,
-    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Account>, HandlerFailure<()>> {
-        let account = reader
-            .resolve_entity(RecordReview::scope_field(), "account-1".into())
-            .map_err(HandlerFailure::Execution)?;
-        reader
-            .mutation_target(&account)
-            .map_err(HandlerFailure::Execution)
-    }
-
-    fn build_candidate(
-        &self,
-        _: &(),
-        account: WorthQueryInvariantMutationTarget<Schema, Account>,
-        writer: &mut CandidateWriter<'_, Schema, RecordReview>,
-    ) -> Result<(), HandlerFailure<()>> {
-        let written = (|| {
-            let account = writer.projected_entity(&account)?;
-            let review = writer.create_entity(
-                CapabilityReview::reference(),
-                WorthQueryApplicationEntityKey::new(REVIEW).unwrap(),
-            )?;
-            writer.initialize_field(
-                &review,
-                review_field!("CapabilityReviewIdentity", String),
-                REVIEW.to_owned(),
-            )?;
-            writer.initialize_field(
-                &review,
-                review_field!("CapabilityReviewKindField", CapabilityReviewKind),
-                CapabilityReviewKind::Routine,
-            )?;
-            writer.initialize_field(
-                &review,
-                review_field!("CapabilityReviewStatusField", CapabilityReviewStatus),
-                CapabilityReviewStatus::Required,
-            )?;
-            writer.link(
-                CapabilityReviewResource::reference(),
-                REVIEW,
-                &review,
-                &account,
-            )?;
-            Ok::<(), WorthQueryApplicationAttemptDenial>(())
-        })();
-        written.map_err(|cause| HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
-    }
-}
 
 #[test]
 fn an_ordinary_review_sharing_elevation_kinds_is_disclosed_and_transfers() {

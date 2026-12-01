@@ -56,6 +56,7 @@ macro_rules! display_error {
 mod boundary;
 mod commit;
 mod domain;
+mod durable_medium;
 mod publication_admission;
 mod structural_walk;
 

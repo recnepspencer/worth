@@ -7,17 +7,17 @@ use self::failure_outcome::{
 };
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
-    WalDurablePhysicalMutation,
     durability::{
         PhysicalDataDispatchFailureCause, PhysicalDataDispatchOutcome, PhysicalDataFrameKind,
     },
     record_serving::{
-        PhysicalRecordPressureBasis,
         residency::candidate_frame_residency::{
             CandidateFrameCoordinate, CandidateFrameDeclaration, CandidateFrameRole,
             CandidateFrameSet,
         },
+        PhysicalRecordPressureBasis,
     },
+    WalDurablePhysicalMutation,
 };
 
 mod candidate_verification;
@@ -76,7 +76,10 @@ impl RecordPublicationDirector {
                 return PhysicalDataDispatchOutcome::NotStarted {
                     durable,
                     cause: PhysicalDataDispatchFailureCause::CandidateAdmission(
-                        crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded,
+                        crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded {
+                            required_bytes: declaration.total_frame_bytes(),
+                            maximum_bytes: u64::MAX - candidate_metadata.get(),
+                        },
                     ),
                 };
             }

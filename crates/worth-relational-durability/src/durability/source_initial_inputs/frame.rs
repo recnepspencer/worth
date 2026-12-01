@@ -19,7 +19,7 @@ pub const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(3);
 pub enum RelationalInitialInputsPublicationDetail {
     UnsupportedProvider,
     Request(contracts::execution::denial_cause::RelationalExecutionDenialCause),
-    Physical(String),
+    Physical(contracts::durability::medium::publication_failure::RelationalDurableMediumFailure),
 }
 const HEADER: usize = FRAMED_ENVELOPE_HEADER_BYTES + 8;
 const SPEC: FramedEnvelopeSpec = FramedEnvelopeSpec {

@@ -3,6 +3,7 @@ use crate::physical_runtime::{
     PhysicalMutationRequestFingerprint,
 };
 mod admission;
+mod admission_description;
 
 pub use admission::PhysicalMutationPreSealAdmissionDetail;
 

@@ -182,7 +182,10 @@ impl OwnedTestDurableMedium {
     pub(crate) fn script_next_transition(&self, answer: ScriptedPublication) {
         self.lock().scripted_transitions.push_back(answer);
     }
-    pub(super) fn publish_commit(&self, artifact: &CommitArt) -> Fate<String> {
+    pub(super) fn publish_commit(
+        &self,
+        artifact: &CommitArt,
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         let mut contents = self.lock();
         contents.offered_commits.push(OfferedCommitMeta {
             position: artifact.position(),
@@ -207,11 +210,15 @@ impl OwnedTestDurableMedium {
             Fate::Committed
         } else {
             Fate::ProvenNoEffect {
-                detail: "not next or identical original position".into(),
+                detail: crate::durability::medium::RelationalDurableMediumStop::PositionConflict
+                    .into(),
             }
         }
     }
-    pub(super) fn publish_transition(&self, artifact: &TransArt) -> Fate<String> {
+    pub(super) fn publish_transition(
+        &self,
+        artifact: &TransArt,
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         let mut contents = self.lock();
         contents.offered_transitions.push(OfferedTransitionMeta {
             follows: artifact.follows(),
@@ -238,7 +245,8 @@ impl OwnedTestDurableMedium {
             Fate::Committed
         } else {
             Fate::ProvenNoEffect {
-                detail: "not next or identical original transition".into(),
+                detail: crate::durability::medium::RelationalDurableMediumStop::PositionConflict
+                    .into(),
             }
         }
     }
@@ -311,13 +319,13 @@ fn apply_scripted(
     scripted: ScriptedPublication,
     append: impl FnOnce() -> bool,
     kind: &str,
-) -> Fate<String> {
+) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
     match scripted {
         ScriptedPublication::ProvenNoEffect => Fate::ProvenNoEffect {
-            detail: format!("scripted: the {kind} publication had no durable effect"),
+            detail: crate::durability::medium::RelationalDurableMediumStop::Storage.into(),
         },
         ScriptedPublication::IndeterminateWithoutEffect => Fate::Indeterminate {
-            detail: format!("scripted: the {kind} append's fate is unknown (not appended)"),
+            detail: crate::durability::medium::RelationalDurableMediumStop::Storage.into(),
         },
         ScriptedPublication::IndeterminateAfterEffect => {
             assert!(
@@ -325,7 +333,7 @@ fn apply_scripted(
                 "scripted indeterminate-after-effect must append cleanly"
             );
             Fate::Indeterminate {
-                detail: format!("scripted: the {kind} append's fate is unknown (appended)"),
+                detail: crate::durability::medium::RelationalDurableMediumStop::Storage.into(),
             }
         }
     }

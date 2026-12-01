@@ -5,6 +5,7 @@
 mod collapse_failure;
 mod commit_durability;
 mod committed_snapshot_reader;
+mod dirty_frame_ceiling;
 mod exact_retry;
 mod inline_chain_recovery;
 mod seam_kill_sweep;
@@ -30,7 +31,7 @@ use worth_store_testkit_application_oracle::facade::{
     world_home::{self, WorldHomeFixture},
 };
 
-const READ_LIMIT: u32 = 1 << 16;
+const READ_LIMIT: u32 = 1 << 23;
 
 /// Opens (or, after a crash, recovers) a Directory World Home at
 /// `location` under `durability`.
@@ -141,7 +142,11 @@ pub(super) fn completed(outcome: PhysicalMutationOutcome) -> CompletedPhysicalMu
     match outcome {
         PhysicalMutationOutcome::Completed(completed) => completed,
         PhysicalMutationOutcome::ProvenNoEffect(fate) => {
-            panic!("append proved no effect: {:?}", fate.cause())
+            panic!(
+                "append proved no effect: {:?} {:?}",
+                fate.cause(),
+                fate.admission_detail()
+            )
         }
         PhysicalMutationOutcome::Indeterminate(fate) => {
             panic!("append became indeterminate at {:?}", fate.stage())

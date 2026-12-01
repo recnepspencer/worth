@@ -22,16 +22,9 @@ pub(crate) struct OwnerCreatedComponentCustodyRegistry {
 }
 
 impl OwnerCreatedComponentCustodyRegistry {
-    pub(crate) fn try_has_close_custody(&self) -> Result<bool, ()> {
-        let state = self.state.try_lock().map_err(|_| ())?;
-        Ok(state.reserved != 0 || !state.installed.is_empty())
-    }
-
     /// A reservation, or the product-branch incarnations its installed records
-    /// belong to, for a caller that decides which incarnations are published.
-    pub(crate) fn try_close_custody_incarnations(
-        &self,
-    ) -> Result<Option<Vec<ProductBranchIncarnation>>, ()> {
+    /// belong to, whose publication the caller decides.
+    fn try_close_custody_incarnations(&self) -> Result<Option<Vec<ProductBranchIncarnation>>, ()> {
         let state = self.state.try_lock().map_err(|_| ())?;
         if state.reserved != 0 {
             return Ok(None);
@@ -44,18 +37,16 @@ impl OwnerCreatedComponentCustodyRegistry {
         Ok(Some(incarnations))
     }
 
-    /// Close-time custody. A memory-only owner keeps every record. A durable
-    /// Home records each published sibling in its World artifact and readmits it,
-    /// so only a reservation or a record whose sibling incarnation is not an
-    /// installed (published) branch remains unresolved.
+    /// Close-time custody, under one rule for every World owner: a record whose
+    /// product-branch incarnation is installed (published) is resolved, because
+    /// the close that seals the owner also accounts for it. A durable Home keeps
+    /// it in its World artifact and readmits it; a memory-only owner hands it
+    /// back as typed retirement work. A reservation, or a record whose sibling
+    /// was never published, stays unresolved.
     pub(crate) fn try_unresolved_close_custody(
         &self,
-        durable: bool,
         branches: &crate::branch::registry::ProductBranchRegistry,
     ) -> Result<bool, ()> {
-        if !durable {
-            return self.try_has_close_custody();
-        }
         Ok(match self.try_close_custody_incarnations()? {
             None => true,
             Some(incarnations) => incarnations
@@ -64,15 +55,34 @@ impl OwnerCreatedComponentCustodyRegistry {
         })
     }
 
-    /// Custody after a completed close. Close already refused every unpublished
-    /// sibling of a durable Home, and its published siblings may since have
-    /// released their live cells, so only a reservation is inconsistent there.
+    /// Custody after a completed close. A durable Home's published siblings keep
+    /// the records their artifact readmits and may since have released their
+    /// live cells, so only a reservation is inconsistent there. A memory-only
+    /// close drained every record into its report, so any record is.
     pub(crate) fn try_unresolved_closed_custody(&self, durable: bool) -> Result<bool, ()> {
-        if durable {
-            Ok(self.try_close_custody_incarnations()?.is_none())
-        } else {
-            self.try_has_close_custody()
-        }
+        let state = self.state.try_lock().map_err(|_| ())?;
+        Ok(state.reserved != 0 || (!durable && !state.installed.is_empty()))
+    }
+
+    /// How many records a close that hands custody back must be able to carry.
+    pub(crate) fn try_installed_len(&self) -> Result<usize, ()> {
+        Ok(self.state.try_lock().map_err(|_| ())?.installed.len())
+    }
+
+    /// Move every installed record, in installation order, into storage the
+    /// close reserved before it sealed this owner. Repeating it moves nothing.
+    pub(crate) fn try_drain_closing_work_into(
+        &self,
+        work: &mut Vec<OwnerRetirementWork>,
+    ) -> Result<(), ()> {
+        let mut state = self.state.try_lock().map_err(|_| ())?;
+        work.extend(
+            state
+                .installed
+                .drain(..)
+                .map(OwnerCreatedComponentCustodyRecord::into_retirement_work),
+        );
+        Ok(())
     }
 
     pub(crate) fn new(maximum: RuntimeWorldBudgetLimit) -> Self {

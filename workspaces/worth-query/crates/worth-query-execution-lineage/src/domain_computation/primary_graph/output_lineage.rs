@@ -47,7 +47,7 @@ pub mod recorded_source_identity;
 pub use coupled_completion::CoupledOutputCompletion;
 pub mod required_publication;
 mod shared_backing;
-pub use shared_backing::SharedOutputLineage;
+pub use shared_backing::{SharedOutputLineage, WeakOutputLineage};
 pub mod required_settlement;
 pub use required_settlement::AcceptedCurrentCandidate;
 pub use required_settlement::BoundCurrentAcceptedOutput;

@@ -15,14 +15,19 @@ impl RelationalDurableMedium for Journal {
     ) -> Result<RelationalBranchTransitionArtifact, RelationalDurableTransitionReadFailure> {
         Err(RelationalDurableTransitionReadFailure::Missing(sequence))
     }
-    fn publish(&self, _: &RelationalCanonicalCommitArtifact) -> DurablePublicationFate<String> {
+    fn publish(
+        &self,
+        _: &RelationalCanonicalCommitArtifact,
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         DurablePublicationFate::Committed
     }
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         DurablePublicationFate::Committed
     }
 }

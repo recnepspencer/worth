@@ -48,14 +48,16 @@ impl RelationalDurableMedium for SelectionMedium {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.inner.publish(artifact)
     }
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.inner.publish_transition(artifact, request)
     }
 }

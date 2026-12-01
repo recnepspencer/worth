@@ -1,6 +1,6 @@
 //! The panel program: an entry feature owns the owner's actions, and the sheet
 //! feature its queries, readiness field and required producer pair.
-use std::time::Duration;
+use std::{path::Path, time::Duration};
 
 use worth_query_decl::facade::{
     application_program::*,
@@ -221,12 +221,16 @@ fn seed(
     Ok(())
 }
 
-pub fn open(clock: &WorthQueryAdmissionClock) -> PanelHome {
+pub fn open(directory: Option<&Path>, clock: &WorthQueryAdmissionClock) -> PanelHome {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e10").unwrap();
     let config = WorthQueryHomeConfig::new(build, ((),))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
-    PanelHome::open_memory(config).unwrap_or_else(|denial| panic!("panel Home opens: {denial}"))
+    match directory {
+        Some(path) => PanelHome::open_directory(path, config),
+        None => PanelHome::open_memory(config),
+    }
+    .unwrap_or_else(|denial| panic!("panel Home opens: {denial}"))
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {

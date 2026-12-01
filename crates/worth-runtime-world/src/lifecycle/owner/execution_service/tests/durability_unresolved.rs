@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use worth_relational::facade::durability::{
     DurablePublicationFate, RelationalBranchTransitionArtifact, RelationalCanonicalCommitArtifact,
-    RelationalDurableMedium,
+    RelationalDurableMedium, RelationalDurableMediumFailure, RelationalDurableMediumStop,
 };
 use worth_relational::facade::runtime::RelationalRuntimeApi;
 
@@ -22,10 +22,10 @@ struct UnresolvingMedium {
 }
 
 impl UnresolvingMedium {
-    fn answer(&self) -> DurablePublicationFate<String> {
+    fn answer(&self) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         if self.unresolve_next.swap(false, Ordering::AcqRel) {
             return DurablePublicationFate::Indeterminate {
-                detail: "the medium lost its answer after the effect".to_owned(),
+                detail: RelationalDurableMediumStop::Storage.into(),
             };
         }
         DurablePublicationFate::Committed
@@ -53,7 +53,7 @@ impl RelationalDurableMedium for UnresolvingMedium {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         self.journal.commits.lock().unwrap().push(artifact.clone());
         self.answer()
     }
@@ -62,7 +62,7 @@ impl RelationalDurableMedium for UnresolvingMedium {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         self.journal
             .transitions
             .lock()

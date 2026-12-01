@@ -34,12 +34,12 @@ mod ancestor_selection;
 mod custody;
 #[path = "fork_creation/destinations.rs"]
 mod destinations;
-#[path = "fork_creation/durable_close_custody.rs"]
-mod durable_close_custody;
 #[path = "fork_creation/incarnation.rs"]
 mod incarnation;
 #[path = "fork_creation/matrix.rs"]
 mod matrix;
+#[path = "fork_creation/published_close_custody.rs"]
+mod published_close_custody;
 #[path = "fork_creation/sibling_denial.rs"]
 mod sibling_denial;
 #[path = "fork_creation/source_token.rs"]

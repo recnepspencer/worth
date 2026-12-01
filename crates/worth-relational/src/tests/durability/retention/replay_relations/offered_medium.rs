@@ -14,7 +14,9 @@ impl crate::durability::published_medium::RelationalDurableMedium for OfferedSpy
     fn publish(
         &self,
         a: &crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact,
-    ) -> crate::durability::medium::DurablePublicationFate<String> {
+    ) -> crate::durability::medium::DurablePublicationFate<
+        crate::durability::medium::RelationalDurableMediumFailure,
+    > {
         self.0.lock().unwrap().push(a.position());
         crate::durability::medium::DurablePublicationFate::Committed
     }
@@ -34,7 +36,9 @@ impl crate::durability::published_medium::RelationalDurableMedium for OfferedSpy
         &self,
         _: &crate::facade::durability::RelationalBranchTransitionArtifact,
         _request: &RetentionRequest<'_, '_>,
-    ) -> crate::durability::medium::DurablePublicationFate<String> {
+    ) -> crate::durability::medium::DurablePublicationFate<
+        crate::durability::medium::RelationalDurableMediumFailure,
+    > {
         crate::durability::medium::DurablePublicationFate::Committed
     }
 }

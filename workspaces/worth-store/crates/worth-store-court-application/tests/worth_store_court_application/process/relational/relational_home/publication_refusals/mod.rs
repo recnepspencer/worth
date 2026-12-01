@@ -81,6 +81,7 @@ fn a_commit_the_medium_refuses_before_any_effect_is_denied_and_not_installed() {
     let location = directory.path().join("home");
     let home = open(&location, &execution).expect("a new home opens");
     create(&home, 1, &execution);
+    let acknowledged = crate::workload::artifacts_of(&execution, home.relational().runtime());
     // A Store that has begun terminating admits no new publication.
     home.physical_serving_for_test()
         .certification_begin_lifecycle_termination();
@@ -90,20 +91,40 @@ fn a_commit_the_medium_refuses_before_any_effect_is_denied_and_not_installed() {
         &main(),
         crate::batches::create(2),
     );
-    assert!(
-        matches!(
-            denied,
-            Err(worth_relational::facade::transactions::TransactionCommitError::PublicationDenied {
-                denial: worth_relational::facade::mvcc::RelationalPublicationDenial::DurablePublicationRefused(_),
-                ..
-            })
-        ),
-        "{:?}",
-        denied.map(|_| ())
-    );
+    use worth_relational::facade::{durability, mvcc, transactions};
+    let Err(transactions::TransactionCommitError::PublicationDenied {
+        denial:
+            mvcc::RelationalPublicationDenial::DurablePublicationRefused(
+                durability::RelationalDurablePublicationRefusal::ProvenNoEffect(failure),
+            ),
+        ..
+    }) = &denied
+    else {
+        panic!(
+            "the medium's refusal denies the commit: {:?}",
+            denied.map(|_| ())
+        );
+    };
     assert_eq!(
-        crate::workload::artifacts_of(&execution, home.relational().runtime()).len(),
-        1
+        failure.stop(),
+        durability::RelationalDurableMediumStop::Unavailable,
+        "{}",
+        failure.explanation()
+    );
+    let cause = failure.cause().expect("Store's own denial is retained");
+    assert!(denied
+        .as_ref()
+        .unwrap_err()
+        .detail()
+        .contains(&cause.to_string()));
+    assert_eq!(
+        crate::workload::append_live_artifacts(
+            &execution,
+            home.relational().runtime(),
+            &acknowledged
+        ),
+        acknowledged,
+        "a denied commit was installed"
     );
     home.abort_for_test();
     let home = open(&location, &execution).expect("the home reopens");

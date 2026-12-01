@@ -2,7 +2,6 @@
 
 use super::super::correction_material::program::{LabelDelivery, LabelFeature, LabelSurface};
 use super::fixture::{self, IdentityExecutionSchema as Schema};
-use super::shared_reviews::Handler;
 use super::*;
 use fixture::authorization_world_installation as seeds;
 use fixture::routine_review::RecordReview;
@@ -11,42 +10,20 @@ use worth_query_decl::facade::{
     application_schema::{fragment::select_field, *},
 };
 use worth_query_host::facade::{
-    application_contribution::{
-        WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
-    },
     application_installation::{
         ApplicationBuildIdentity, WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster,
     },
     branches::{BranchAuthorization, DisclosureScope},
     eligibility::WorthQueryEligibilityQuestion,
     forks::ForkAuthorization,
-    primary_graph::{SignalConditionalEvaluationBudget, WorthQueryPrimaryGraphInstallationDenial},
+    primary_graph::SignalConditionalEvaluationBudget,
     runtime::WorthQueryApplicationQueryResourceProfile,
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 
-pub(super) struct ElevationSurface;
-
-impl ApplicationSchemaContribution<Schema> for ElevationSurface {
-    const IDENTITY: ApplicationSchemaContributionIdentity = LabelSurface::IDENTITY;
-    type Members = <LabelSurface as ApplicationSchemaContribution<Schema>>::Members;
-}
-
-impl WorthQueryApplicationContribution<Schema> for ElevationSurface {
-    type Configuration = ();
-
-    fn configure(
-        configuration: (),
-        setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
-    ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        LabelSurface::configure(configuration, setup)?;
-        setup.handler::<RecordReview, _>(Handler)
-    }
-}
-
 pub(super) struct ElevationProgram;
 impl ApplicationProgramDefinition<Schema> for ElevationProgram {
-    type Contributions = (ElevationSurface,);
+    type Contributions = (LabelSurface,);
     type Outputs = ApplicationProgramOutputs<ApplicationNoOutputGraph>;
     type Rules = ApplicationRuleLeaf;
     const IDENTITY: ApplicationProgramIdentity =

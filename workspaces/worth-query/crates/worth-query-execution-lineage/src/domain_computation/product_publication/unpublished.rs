@@ -280,6 +280,20 @@ impl std::fmt::Debug for WorthQueryProductUnpublishedApplication {
             .finish_non_exhaustive()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProductUnpublishedApplication, "query.commit.product_unpublished",
+    "The application attempt was retained without publishing its product.",
+    match {
+        Self { effects: WorthQueryProductUnpublishedOwnerEffects::Application(effects), .. } =>
+            (Indeterminate; effects),
+        Self { effects: WorthQueryProductUnpublishedOwnerEffects::ConditionalDefinition(value), .. } =>
+            (Indeterminate; value.effects()),
+        Self { effects: WorthQueryProductUnpublishedOwnerEffects::Recovered(_), .. } =>
+            (Indeterminate),
+    }
+);
+
 #[cfg(test)]
 #[path = "unpublished_inline_type_budget.rs"]
 pub mod inline_type_budget;

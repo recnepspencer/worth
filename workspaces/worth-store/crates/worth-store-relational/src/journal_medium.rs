@@ -8,17 +8,16 @@
 
 use std::sync::Arc;
 mod initial_inputs;
+mod publication_failure;
 mod transition_publication;
 
 use worth_relational::facade::durability::{
     DurablePublicationFate, RelationalBranchTransitionArtifact, RelationalCanonicalCommitArtifact,
-    RelationalDurableMedium,
+    RelationalDurableMedium, RelationalDurableMediumFailure, RelationalDurableMediumStop,
 };
 use worth_store::physical_runtime::{
     AdmittedRecordPlacementPolicy, OrderedJournal, OrderedJournalDenial, OrderedJournalPublication,
-    OrderedJournalPublicationFailure, OrderedJournalPublished, PhysicalMutationDeadline,
-    PhysicalMutationPreparationDeferred, PhysicalMutationPreparationDenial,
-    PhysicalMutationPreparationRefusal, RecordAppendDenial, ServingPhysicalRuntime,
+    OrderedJournalPublished, PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 
 /// How long one journal publication may take before Store refuses it.
@@ -102,21 +101,15 @@ impl StoreJournalMedium {
         journal: Result<OrderedJournal<'_>, OrderedJournalDenial>,
         entry: u64,
         bytes: &[u8],
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         let journal = match journal {
             Ok(journal) => journal,
-            Err(denial) => {
-                return DurablePublicationFate::ProvenNoEffect {
-                    detail: format!("journal unavailable: {denial:?}"),
-                };
-            }
+            Err(denial) => return publication_failure::unavailable(denial),
         };
         let Some(deadline) =
             PhysicalMutationDeadline::after_milliseconds(PUBLICATION_DEADLINE_MILLIS)
         else {
-            return DurablePublicationFate::ProvenNoEffect {
-                detail: "publication deadline is not representable".to_owned(),
-            };
+            return publication_failure::no_effect(RelationalDurableMediumStop::DeadlineElapsed);
         };
         let publication =
             OrderedJournalPublication::new(entry, bytes.to_vec(), self.placement, deadline);
@@ -125,7 +118,7 @@ impl StoreJournalMedium {
                 OrderedJournalPublished::Committed(_)
                 | OrderedJournalPublished::AlreadyCommitted(_),
             ) => DurablePublicationFate::Committed,
-            Err(failure) => publication_failure(failure, bytes.len()),
+            Err(failure) => publication_failure::journal(failure),
         }
     }
 }
@@ -211,7 +204,7 @@ impl RelationalDurableMedium for StoreJournalMedium {
             self.serving()
                 .branch_transitions()
                 .map_err(|denial| Failure::Unavailable {
-                    detail: format!("{denial:?}"),
+                    detail: denial.to_string(),
                 })?;
         let bytes = journal
             .read(
@@ -219,7 +212,7 @@ impl RelationalDurableMedium for StoreJournalMedium {
                 crate::recovered_transitions::MAXIMUM_TRANSITION_BYTES,
             )
             .map_err(|failure| Failure::Unavailable {
-                detail: format!("{failure:?}"),
+                detail: failure.to_string(),
             })?;
         RelationalBranchTransitionArtifact::from_untrusted_bytes(bytes.into_bytes())
             .map_err(Failure::Frame)
@@ -228,7 +221,7 @@ impl RelationalDurableMedium for StoreJournalMedium {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         self.publish_entry(
             self.serving().canonical_commits(),
             artifact.position().0,
@@ -240,56 +233,7 @@ impl RelationalDurableMedium for StoreJournalMedium {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
         self.publish_branch_transition(artifact, request)
-    }
-}
-
-/// Every journal failure either happened before any effect or leaves the fate
-/// to recovery; nothing in between is reported as durable.
-fn publication_failure(
-    failure: OrderedJournalPublicationFailure,
-    payload_bytes: usize,
-) -> DurablePublicationFate<String> {
-    // The physical runtime renders a preparation refusal by name alone; the
-    // refusal itself names the exceeded record, byte or slot limit, and the
-    // payload size is the observed side of a byte limit.
-    let detail = match &failure {
-        OrderedJournalPublicationFailure::Preparation(
-            refusal @ (PhysicalMutationPreparationRefusal::Denied(
-                PhysicalMutationPreparationDenial::RecordAppend(
-                    RecordAppendDenial::BatchByteLimitExceeded,
-                ),
-            )
-            | PhysicalMutationPreparationRefusal::Deferred(
-                PhysicalMutationPreparationDeferred::PreparedPayloadBytes { .. },
-            )),
-        ) => format!(
-            "Preparation({refusal:?}): a {payload_bytes}-byte journal entry; a Home canonical commit admits at most {MAXIMUM_CANONICAL_COMMIT_BYTES} bytes"
-        ),
-        OrderedJournalPublicationFailure::Preparation(refusal) => {
-            format!("Preparation({refusal:?})")
-        }
-        other => format!("{other:?}"),
-    };
-    match failure {
-        OrderedJournalPublicationFailure::Indeterminate(_)
-        | OrderedJournalPublicationFailure::CompletedWithoutRecord => {
-            DurablePublicationFate::Indeterminate { detail }
-        }
-        OrderedJournalPublicationFailure::EmptyPayload
-        | OrderedJournalPublicationFailure::PositionGap { .. }
-        | OrderedJournalPublicationFailure::PositionConflict(_)
-        | OrderedJournalPublicationFailure::AnchorTableFull
-        | OrderedJournalPublicationFailure::Unresolved { .. }
-        | OrderedJournalPublicationFailure::Batch(_)
-        | OrderedJournalPublicationFailure::Idempotency(_)
-        | OrderedJournalPublicationFailure::Preparation(_)
-        | OrderedJournalPublicationFailure::ProvenNoEffect(_)
-        | OrderedJournalPublicationFailure::Read(_) => {
-            DurablePublicationFate::ProvenNoEffect { detail }
-        }
-        // A failure this build does not know cannot be proven harmless.
-        _ => DurablePublicationFate::Indeterminate { detail },
     }
 }

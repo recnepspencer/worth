@@ -144,7 +144,7 @@ impl std::fmt::Debug for AnchoredRecordPublicationFailure {
             Self::Unresolved => f.write_str("Unresolved"),
             Self::Batch(denial) => f.debug_tuple("Batch").field(denial).finish(),
             Self::Idempotency(_) => f.write_str("Idempotency"),
-            Self::Preparation(_) => f.write_str("Preparation"),
+            Self::Preparation(refusal) => f.debug_tuple("Preparation").field(refusal).finish(),
             Self::ProvenNoEffect(fate) => f
                 .debug_struct("ProvenNoEffect")
                 .field("cause", &fate.cause())
@@ -270,3 +270,15 @@ pub enum AnchoredRecordMemberDamage {
 pub enum AnchoredRecordsDenial {
     ServingRequiresInspection,
 }
+
+impl std::fmt::Display for AnchoredRecordsDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ServingRequiresInspection => {
+                formatter.write_str("the physical runtime requires inspection")
+            }
+        }
+    }
+}
+
+impl std::error::Error for AnchoredRecordsDenial {}

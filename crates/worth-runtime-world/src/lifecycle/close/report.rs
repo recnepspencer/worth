@@ -84,7 +84,7 @@ pub struct RuntimeWorldCloseReport {
     released_history_pins: usize,
     released_unique_component_pins: usize,
     retired_owner_created_custody: usize,
-    outstanding_owner_retirement_work: Vec<OwnerRetirementWork>,
+    component_custody: super::component_custody::HandedBackCustody,
 }
 
 /// The counted half of a close report. The drain fills every field from what
@@ -116,13 +116,13 @@ impl RuntimeWorldCloseReport {
         self._retired_close = Some(task);
     }
 
-    pub(crate) fn new(
+    pub(super) fn new(
         retained_records: Vec<RuntimeWorldRetainedRecordReport>,
         recovered_custody: Vec<RuntimeWorldRecoveredCustodyReport>,
         recovered_funding: Option<worth_execution::ExecutionMemoryReservation>,
         counts: RuntimeWorldCloseReleaseCounts,
         outstanding_observations: usize,
-        outstanding_owner_retirement_work: Vec<OwnerRetirementWork>,
+        component_custody: super::component_custody::HandedBackCustody,
     ) -> Self {
         let RuntimeWorldCloseReleaseCounts {
             settled_records,
@@ -144,7 +144,7 @@ impl RuntimeWorldCloseReport {
             released_history_pins,
             released_unique_component_pins,
             retired_owner_created_custody,
-            outstanding_owner_retirement_work,
+            component_custody,
         }
     }
 
@@ -185,7 +185,10 @@ impl RuntimeWorldCloseReport {
         self.retired_owner_created_custody
     }
 
+    /// The component branches this close released without retiring. Each is
+    /// owed to the component owner that created it, which may retire it or end
+    /// with it. A durable Home reports none; its artifact readmits them.
     pub fn outstanding_owner_retirement_work(&self) -> &[OwnerRetirementWork] {
-        &self.outstanding_owner_retirement_work
+        self.component_custody.work()
     }
 }

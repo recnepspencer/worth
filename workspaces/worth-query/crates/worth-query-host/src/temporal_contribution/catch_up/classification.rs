@@ -12,6 +12,7 @@ use worth_query_execution::facade::{
     product::WorthQueryApplicationNoEffectCause,
 };
 use worth_query_installation::facade::WorthQueryClockCoordinate;
+use worth_relational::facade::durability::RelationalDurableMediumStop;
 use worth_runtime_bridge::facade::{BridgeConditionalDenialKind, BridgeExecutionDenial};
 
 use super::{
@@ -253,7 +254,11 @@ fn is_backpressure_cause(cause: Option<&WorthQueryConditionalExecutionCause>) ->
                 | WorthQueryConditionalExecutionCause::RequiredPrerequisitePending(_)
                 | WorthQueryConditionalExecutionCause::NoEffect(
                     WorthQueryApplicationNoEffectCause::CapacityExhausted
-                        | WorthQueryApplicationNoEffectCause::RelationalDeferred(_),
+                        | WorthQueryApplicationNoEffectCause::RelationalDeferred(_)
+                        | WorthQueryApplicationNoEffectCause::DurablePublicationRefused(
+                            RelationalDurableMediumStop::CapacityExhausted
+                                | RelationalDurableMediumStop::Busy,
+                        ),
                 )
         )
     )

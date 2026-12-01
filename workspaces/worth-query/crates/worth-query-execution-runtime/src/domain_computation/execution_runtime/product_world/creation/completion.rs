@@ -1,11 +1,11 @@
-//! The original Query reservation lives with World's original sibling custody.
+//! The original Query reservation and lineage port live with World's original
+//! sibling custody, until World completes the creation and releases both.
 use super::*;
 use crate::domain_computation::execution_runtime::product_world::activation::registry::WorthQueryProductActivationReservation;
 
 pub(super) struct QueryBranchCreationCompletion {
     reservation: WorthQueryProductActivationReservation,
-    lineage_completed: bool,
-    lineage: Option<std::sync::Weak<dyn crate::ports::ForkLineagePort>>,
+    lineage: Option<std::sync::Arc<dyn crate::ports::ForkLineagePort>>,
     _funding: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -20,8 +20,7 @@ impl QueryBranchCreationCompletion {
             .map_err(WorthQueryProductBranchCreationDenial::CoordinationFunding)?;
         Ok(Self {
             reservation,
-            lineage_completed: false,
-            lineage: lineage.as_ref().map(std::sync::Arc::downgrade),
+            lineage,
             _funding: funding,
         })
     }
@@ -43,12 +42,9 @@ impl worth_runtime_world::facade::RuntimeWorldBranchCreationCompletion
         destination: &worth_runtime_world::facade::ProductBranchObservation,
     ) {
         self.reservation.commit_retained(destination);
-        if self.lineage_completed {
-            return;
-        }
-        if let Some(lineage) = self.lineage.as_ref().and_then(std::sync::Weak::upgrade) {
+        // Taken, so a repeated completion registers the fork once.
+        if let Some(lineage) = self.lineage.take() {
             lineage.register_fork(source, destination);
         }
-        self.lineage_completed = true;
     }
 }

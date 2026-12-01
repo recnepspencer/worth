@@ -43,7 +43,9 @@ pub use worth_relational_contracts::internal_port::durability::medium::unresolve
 pub use unresolved::{RelationalDurabilityUnresolved, RelationalDurabilityUnresolvedSubject};
 pub use worth_foundational::facade::DurablePublicationFate;
 
+pub use publication_failure::{RelationalDurableMediumFailure, RelationalDurableMediumStop};
 pub use publication_refusal::RelationalDurablePublicationRefusal;
+pub use worth_relational_contracts::internal_port::durability::medium::publication_failure;
 pub use worth_relational_contracts::internal_port::durability::medium::publication_refusal;
 
 pub use worth_relational_contracts::internal_port::durability::medium::home_write_denial;

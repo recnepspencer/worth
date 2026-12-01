@@ -63,11 +63,20 @@ where
     observe(state, request)?;
     let frontier = state.history.close_frontier(request)?;
     // Original-request funding and task allocation happen outside owner gates.
-    let task = CloseProgress::prepare_task(request, &state.recovery, &state.history)?;
+    let task = CloseProgress::prepare_task(
+        request,
+        &state.recovery,
+        &state.history,
+        super::component_custody::HandedBackCustody::prepare(
+            request,
+            &state.custody,
+            state.durable.is_some(),
+        )?,
+    )?;
     let gates = gates::borrow(state, request)?;
     task.try_lock()
         .map_err(|_| Denial::Busy)?
-        .validate_recovered(&state.recovery, &state.history, request)?;
+        .validate_prepared(&state.recovery, &state.history, &state.custody, request)?;
     state.history.try_validate_close_frontier(&frontier)?;
     request.check_live().map_err(Denial::Stopped)?;
     Ok(RuntimeWorldPreCloseAdmission { gates, task })

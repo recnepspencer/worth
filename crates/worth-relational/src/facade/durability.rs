@@ -4,11 +4,6 @@ pub use crate::durability::authority::recovery::catalog_readmission::refusal::{
 };
 pub use crate::durability::authority::recovery::prepared_home::refusal::RefusedPreparedRelationalHomeRecovery;
 pub use crate::durability::authority::CapturedRelationalCheckpointAdmissionImage;
-pub use crate::durability::HomeReadmissionMetadataAuthority;
-pub use crate::durability::authority::{
-    ReadmittedRelationalAssociatedFork, RefusedRelationalForkReadmission,
-    RelationalForkReadmissionCause,
-};
 pub use crate::durability::authority::{
     ObservedRelationalMemoryCommit, PreparedRelationalHomeRecovery,
     ReadmittedRelationalAssociatedEffect, ReadmittedRelationalCreatedEntity,
@@ -16,6 +11,10 @@ pub use crate::durability::authority::{
     RelationalAssociatedEffectRefusal, RelationalAssociatedEffectSettlement,
     RelationalAssociatedEffectSubject, RelationalHomeProgramPlanningRoot,
     RelationalHomeRecoveryPreparationDenial, RelationalRecordedComponentAdmissionCause,
+};
+pub use crate::durability::authority::{
+    ReadmittedRelationalAssociatedFork, RefusedRelationalForkReadmission,
+    RelationalForkReadmissionCause,
 };
 pub use crate::durability::branch_transition_artifact::{
     RelationalBranchTransitionArtifact, RelationalBranchTransitionArtifactDigest,
@@ -47,7 +46,8 @@ pub use crate::durability::medium::home_write_denial::RelationalHomeProgramWrite
 pub use crate::durability::medium::{
     DurablePublicationFate, RelationalCheckpointAcknowledgementDenial,
     RelationalDurabilityUnresolved, RelationalDurabilityUnresolvedSubject,
-    RelationalDurableColdSource, RelationalDurableMemberCustody, RelationalDurableMemberLocator,
+    RelationalDurableColdSource, RelationalDurableMediumFailure, RelationalDurableMediumStop,
+    RelationalDurableMemberCustody, RelationalDurableMemberLocator,
     RelationalDurableMemberRetirement, RelationalDurableMemberRetirementObservation,
     RelationalDurableMemberRetirementRefusal, RelationalDurablePublicationRefusal,
     RelationalDurableTransitionReadFailure, RelationalMediumRetirementDenial,
@@ -64,6 +64,7 @@ pub use crate::durability::source_initial_inputs::{
     RelationalCompleteSourceArtifact, RelationalInitialInputsPublicationDetail,
     RelationalInitialInputsRefusal, RelationalSourceInitialInputsArtifact,
 };
+pub use crate::durability::HomeReadmissionMetadataAuthority;
 pub use crate::durability::{
     RecoveredCheckpointTransition, RecoveredCheckpointTransitionDenial,
     RecoveredCheckpointTransitionError, RecoveredRelationalBranchBasis,

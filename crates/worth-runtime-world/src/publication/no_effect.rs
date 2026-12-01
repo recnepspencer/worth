@@ -1,5 +1,8 @@
 use crate::branch::{ProductBranchObservation, ProductBranchReferenceSnapshot};
 use std::sync::Arc;
+use worth_relational::facade::durability::{
+    RelationalDurableMediumFailure, RelationalDurablePublicationRefusal,
+};
 use worth_relational::facade::mvcc::RelationalPublicationDenial;
 
 /// Typed causes for a no-effect terminal. All of these mean no owner and no
@@ -28,6 +31,22 @@ pub enum NoEffectCause {
     /// The branch's protection refused before any owner effect.
     BranchProtection(crate::branch::BranchProtectionDenial),
     MergeParents(crate::history::dag::MergeParentsDenial),
+}
+
+impl NoEffectCause {
+    /// The durable medium's own failure, when the medium is what refused and
+    /// proved it took nothing.
+    pub fn durable_medium_failure(&self) -> Option<&RelationalDurableMediumFailure> {
+        match self {
+            Self::RelationalDenied(denial) => match denial.as_ref() {
+                RelationalPublicationDenial::DurablePublicationRefused(
+                    RelationalDurablePublicationRefusal::ProvenNoEffect(failure),
+                ) => Some(failure),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

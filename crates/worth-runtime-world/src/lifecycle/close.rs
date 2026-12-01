@@ -5,6 +5,7 @@ pub use home_owner::{
     RuntimeWorldHomeRetirementProgress,
 };
 mod admission;
+mod component_custody;
 #[path = "close/drain.rs"]
 mod drain;
 #[path = "close/history_reclamation.rs"]

@@ -144,7 +144,11 @@ impl AnchoredRecords<'_> {
             members.len(),
         );
         if header.record_bytes() > capacity.bytes {
-            return Err(Failure::Batch(RecordAppendDenial::BatchByteLimitExceeded).into());
+            return Err(Failure::Batch(RecordAppendDenial::BatchByteLimitExceeded {
+                required_bytes: header.record_bytes(),
+                maximum_bytes: capacity.bytes,
+            })
+            .into());
         }
         let content = members.content_digest(name, target, payload.sha256);
         let runtime = self.runtime.runtime_identity();

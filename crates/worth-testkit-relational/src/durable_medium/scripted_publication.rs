@@ -14,20 +14,25 @@ impl ScriptedPublication {
         journal: &mut ByteJournal,
         position: u64,
         bytes: &[u8],
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         match self {
             Self::ProvenNoEffect => DurablePublicationFate::ProvenNoEffect {
-                detail: "scripted: the journal refused before appending".to_owned(),
+                detail: worth_relational::facade::durability::RelationalDurableMediumStop::Storage
+                    .into(),
             },
             Self::IndeterminateWithoutEffect => DurablePublicationFate::Indeterminate {
-                detail: "scripted: the append's fate is unknown (not appended)".to_owned(),
+                detail: worth_relational::facade::durability::RelationalDurableMediumStop::Storage
+                    .into(),
             },
             Self::IndeterminateAfterEffect => {
                 if journal.head().checked_add(1) == Some(position) {
                     assert!(journal.publish(position, bytes));
                 }
                 DurablePublicationFate::Indeterminate {
-                    detail: "scripted: the append's fate is unknown (appended)".to_owned(),
+                    detail:
+                        worth_relational::facade::durability::RelationalDurableMediumStop::Storage
+                            .into(),
                 }
             }
         }

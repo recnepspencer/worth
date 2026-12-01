@@ -71,14 +71,13 @@ pub fn fork_home_retained_branch<S: ApplicationSchema>(
     )
     .map_err(Denial::Program)?;
     let lineage = std::sync::Arc::new(
-        crate::domain_computation::runtime_ports::OutputLineageForkAdapter(
+        crate::domain_computation::runtime_ports::OutputLineageForkAdapter::new(
             application
                 .inner
                 .runtime
                 .primary_provider_ref()
                 .graph_ref()
-                .output_lineage_ref()
-                .clone(),
+                .output_lineage_ref(),
         ),
     );
     runtime

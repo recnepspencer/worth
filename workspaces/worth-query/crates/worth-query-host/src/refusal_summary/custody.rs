@@ -8,16 +8,14 @@ use worth_query_publication::facade::application_entry::{
 
 use crate::source_custody::{WorthQueryAnyTerminalSourceEvidence, WorthQuerySourceCustodyPending};
 
-use super::request::{ALREADY_DONE, BUSY, CANCELLED, RULE_REFUSED, TIMED_OUT};
+use super::request::{
+    product_unpublished, ALREADY_DONE, BUSY, CANCELLED, RULE_REFUSED, STILL_SAVING, TIMED_OUT,
+};
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
 };
 
-const STILL_SAVING: Summary = Summary::with_message(
-    Category::Unavailable,
-    "The change is still being saved. Check again in a moment before retrying.",
-);
 const NOT_APPLIED: Summary = Summary::with_message(
     Category::Unavailable,
     "The earlier attempt didn't finish, so nothing was changed. Try again.",
@@ -61,7 +59,8 @@ fn keyed(resolution: &Keyed) -> Summary {
     match resolution {
         Keyed::RecoveredCommitted(_) => ALREADY_DONE,
         Keyed::IntentDrift => DIFFERENT_REQUEST,
-        Keyed::ProductUnpublished(_) | Keyed::ProductPreparationPending(_) => STILL_SAVING,
+        Keyed::ProductUnpublished(unpublished) => product_unpublished(unpublished),
+        Keyed::ProductPreparationPending(_) => STILL_SAVING,
         Keyed::ReleasedOriginal(_) | Keyed::Unseen => NOT_APPLIED,
     }
 }

@@ -26,8 +26,9 @@ impl RelationalDurableMedium for InitialStep {
             "the unresolved publication cannot be offered again"
         );
         *offered = Some(artifact.clone());
-        let detail =
-            RelationalInitialInputsPublicationDetail::Physical("owner-step interruption".into());
+        let detail = RelationalInitialInputsPublicationDetail::Physical(
+            worth_relational::facade::durability::RelationalDurableMediumStop::Storage.into(),
+        );
         match self.answer {
             Answer::NoEffect => DurablePublicationFate::ProvenNoEffect { detail },
             Answer::Indeterminate => DurablePublicationFate::Indeterminate { detail },
@@ -45,14 +46,16 @@ impl RelationalDurableMedium for InitialStep {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.actual.publish(artifact)
     }
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.actual.publish_transition(artifact, request)
     }
 }

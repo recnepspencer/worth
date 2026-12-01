@@ -68,6 +68,20 @@ pub(in crate::host) fn edit_label_with_deadline(
     key: &str,
     deadline: Duration,
 ) -> worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt {
+    attempt_label(home, label, key, deadline)
+        .unwrap_or_else(|refused| panic!("ordinary label edit commits: {refused:?}"))
+}
+
+/// One ordinary label edit: its receipt, or the typed reason nothing committed.
+pub(in crate::host) fn attempt_label(
+    home: &Home,
+    label: String,
+    key: &str,
+    deadline: Duration,
+) -> Result<
+    worth_query_host::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+    worth_query_host::facade::primary_graph::WorthQueryApplicationUncommitted,
+> {
     let request = scope_with_deadline(deadline);
     let runtime = home.runtime();
     let principal = label::authentication::authenticate_external(
@@ -91,8 +105,9 @@ pub(in crate::host) fn edit_label_with_deadline(
         )
         .unwrap();
     match outcome {
-        Outcome::Committed { receipt, .. } => receipt,
-        other => panic!("ordinary label edit commits: {other:?}"),
+        Outcome::Committed { receipt, .. } => Ok(receipt),
+        Outcome::Commit(uncommitted) => Err(uncommitted),
+        other => panic!("an ordinary label edit reaches its commit: {other:?}"),
     }
 }
 

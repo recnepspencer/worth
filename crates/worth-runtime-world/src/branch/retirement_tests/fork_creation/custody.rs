@@ -165,35 +165,75 @@ fn custody_capacity_denies_creation_before_any_owner_effect() {
 /// the same typed work back in its terminal report, and it counts the product
 /// references it released while doing so.
 #[test]
-fn close_refuses_undrained_component_custody_before_seal() {
+fn close_hands_a_published_siblings_component_custody_back_as_typed_work() {
     let (_fixture, owner, source) = setup_with_relational_source(3);
     let forked = create_forked_branch(
         &owner,
         &source,
         fork_intent(
             "branch-custody-unretired",
-            relational_fork("relational-branch-unretired"),
-            signal_fork("signal-branch-unretired"),
+            relational_fork(RELATIONAL_TARGET),
+            signal_fork(SIGNAL_TARGET),
         ),
     );
+    let owed = owner
+        .state
+        .custody
+        .installed_records()
+        .into_iter()
+        .map(|record| record.into_retirement_work())
+        .collect::<Vec<_>>();
     assert_eq!(
-        owner.state.custody.installed(),
+        owed.len(),
         2,
         "the branch is never retired, so both fork records are still installed"
     );
-    let branches_before = owner.state.branches.branch_count();
-    drop(forked);
+    drop((forked, source));
 
+    let report = owner
+        .close(&worth_execution::ExecutionRequest::serial(
+            &crate::test_execution_policy::serial_request(),
+        ))
+        .unwrap();
     assert_eq!(
-        owner
-            .close(&worth_execution::ExecutionRequest::serial(
-                &crate::test_execution_policy::serial_request()
-            ))
-            .unwrap_err(),
-        crate::lifecycle::RuntimeWorldCloseDenial::UnresolvedBusinessCustody
+        report.outstanding_owner_retirement_work(),
+        owed,
+        "the report carries each component owner's own retirement capability"
     );
+    assert_eq!(report.retired_owner_created_custody(), owed.len());
+    assert_eq!(report.released_product_head_pins(), 1);
+    assert_eq!(
+        owner.state.custody.installed(),
+        0,
+        "nothing is owed by the closed World itself"
+    );
+    assert_eq!(
+        owner.lifecycle_observation(),
+        crate::lifecycle::RuntimeWorldOwnerLifecycleObservation::Closed
+    );
+}
+
+/// A close request that cannot fund the hand-back refuses before it seals, so
+/// every record stays installed on a World that keeps serving.
+#[test]
+fn close_without_hand_back_funding_refuses_before_seal_and_keeps_every_record() {
+    let (_fixture, owner, source) = setup_with_relational_source(3);
+    let forked = create_forked_branch(
+        &owner,
+        &source,
+        fork_intent(
+            "branch-custody-unfunded",
+            relational_fork(RELATIONAL_TARGET),
+            signal_fork(SIGNAL_TARGET),
+        ),
+    );
+    drop((forked, source));
+    let unfunded = crate::test_execution_policy::serial_request_within(Some(0));
+    assert!(matches!(
+        owner.close(&worth_execution::ExecutionRequest::serial(&unfunded)),
+        Err(crate::lifecycle::RuntimeWorldCloseDenial::Execution(_))
+    ));
     assert_eq!(owner.state.custody.installed(), 2);
-    assert_eq!(owner.state.branches.branch_count(), branches_before);
     assert_eq!(
         owner.lifecycle_observation(),
         crate::lifecycle::RuntimeWorldOwnerLifecycleObservation::Open
