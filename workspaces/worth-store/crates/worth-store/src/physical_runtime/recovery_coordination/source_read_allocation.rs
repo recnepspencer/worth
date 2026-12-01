@@ -5,12 +5,11 @@ use std::num::NonZeroU64;
 
 use worth_store_buffer_pool::{
     OperationAllocationGrant, PhysicalOperationAllocationScope, PhysicalResidencyDenial,
-    PhysicalResidencyDimension,
 };
 
 use crate::physical_runtime::{
     instance::PhysicalResidencyOwner, LifecycleGeneration, PhysicalRecoveryAllocationAdmission,
-    PhysicalRecoveryRejoinResidentDenial, PhysicalScopedAllocationFailure,
+    PhysicalRecoveryRejoinResidentDenial,
 };
 
 use super::{PhysicalRecoveryCoordination, PhysicalRecoveryRejoinResidentAdmissionDenial};
@@ -115,23 +114,13 @@ impl<'coordination> PhysicalRecoveryReadAllocation<'coordination> {
         &self,
         denial: PhysicalResidencyDenial,
     ) -> PhysicalRecoveryRejoinResidentDenial {
-        let scope = PhysicalOperationAllocationScope::Recovery;
-        if let PhysicalResidencyDenial::Pressure(pressure) = denial
-            && pressure.dimension() == PhysicalResidencyDimension::OperationScope(scope)
-            && pressure.limit() == self.original.byte_limit()
-        {
-            return match pressure.current().checked_add(pressure.requested()) {
-                Some(required) => PhysicalRecoveryRejoinResidentDenial::BudgetExceeded {
-                    required,
-                    admitted: self.original.byte_limit(),
-                },
-                None => PhysicalRecoveryRejoinResidentDenial::SizeOverflow {
-                    admitted: self.original.byte_limit(),
-                },
-            };
-        }
-        PhysicalRecoveryRejoinResidentDenial::OperationAllocation(
-            PhysicalScopedAllocationFailure::from_denial(denial, self.generation),
+        self.original.classify_denial(
+            denial,
+            self.owner
+                .admitted_policy()
+                .limits()
+                .progress_headroom_bytes(),
+            self.generation,
         )
     }
 

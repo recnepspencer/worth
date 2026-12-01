@@ -37,6 +37,9 @@ pub(in crate::physical_runtime::durability::mutation::idempotency) enum Physical
     WalBound {
         basis: PhysicalMutationBindingBasis,
         persisted: super::super::PersistedPhysicalMutationAttemptBinding,
+        /// Rebuilt at reopen from checkpoint or retained WAL history: no live
+        /// attempt owns it, so nothing in this session will terminalize it.
+        recovered: bool,
     },
     Terminal {
         basis: PhysicalMutationBindingBasis,

@@ -12,6 +12,7 @@ use super::registry::{
 mod decoding;
 mod encoding;
 mod manifest_pin;
+mod recovered_retirement;
 #[cfg(test)]
 #[path = "binding_compaction/tests.rs"]
 mod tests;
@@ -20,6 +21,7 @@ pub(in crate::physical_runtime) use decoding::DecodedPhysicalMutationBindingReco
 pub(in crate::physical_runtime) use decoding::PhysicalBindingCompactionRecordDecodeDenial;
 use encoding::{encode_group_sealed, encode_terminal, encode_unsealed, encode_wal_bound};
 pub(in crate::physical_runtime::durability::mutation::idempotency) use manifest_pin::drop_material;
+use recovered_retirement::RecoveredWalRetirement;
 #[cfg(all(
     test,
     feature = "recovery-runtime-owner",
@@ -42,6 +44,7 @@ pub(in crate::physical_runtime) struct PendingPhysicalMutationBindingCompaction 
     authority: PhysicalMutationBindingCompaction,
     prior_generation: PhysicalNamespaceDurableCheckpointGeneration,
     captured_admissions: usize,
+    recovered_wal_retirement: RecoveredWalRetirement,
     retained_drop_materials: Vec<[u8; 32]>,
     _selected_pin_custody: SelectedBlobManifestPins,
 }
@@ -74,8 +77,17 @@ impl PhysicalMutationIdempotencyRegistry {
         let mut binding_bytes = 0_u64;
         let mut digest = Sha256::new();
         let retained_drop_materials = manifest_pin::drop_materials(&pins)?;
+        let recovered_wal_retirement = RecoveredWalRetirement::decide(
+            self,
+            generation,
+            wal_cutoff_lsn_exclusive,
+            &retained_drop_materials,
+        );
 
-        for state in self.bindings.values() {
+        for (key, state) in &self.bindings {
+            if recovered_wal_retirement.retires(key, state) {
+                continue;
+            }
             let Some(encoded) = encode_retained_record(state, generation, &retained_drop_materials)
             else {
                 continue;
@@ -124,6 +136,7 @@ impl PhysicalMutationIdempotencyRegistry {
             },
             prior_generation: self.generation,
             captured_admissions: self.admitted_since_checkpoint,
+            recovered_wal_retirement,
             retained_drop_materials,
             _selected_pin_custody: pins,
         })
@@ -152,7 +165,10 @@ impl PendingPhysicalMutationBindingCompaction {
         registry: &PhysicalMutationIdempotencyRegistry,
         mut consume: impl FnMut(&[u8]) -> Result<(), E>,
     ) -> Result<(), E> {
-        for state in registry.bindings.values() {
+        for (key, state) in &registry.bindings {
+            if self.recovered_wal_retirement.retires(key, state) {
+                continue;
+            }
             if let Some(encoded) = encode_retained_record(
                 state,
                 self.authority.generation,
@@ -186,7 +202,10 @@ impl PendingPhysicalMutationBindingCompaction {
         if registry.generation != self.prior_generation {
             return Err(PhysicalMutationBindingCompactionDenial::RegistryChanged);
         }
-        registry.bindings.retain(|_, state| {
+        registry.bindings.retain(|key, state| {
+            if self.recovered_wal_retirement.retires(key, state) {
+                return false;
+            }
             let PhysicalMutationIdempotencyBindingState::Terminal {
                 basis,
                 fate,

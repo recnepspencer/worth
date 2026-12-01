@@ -8,6 +8,8 @@ use worth_store_physical_format::store_namespace::{
 };
 
 use super::PhysicalResidencyOwner;
+
+mod recovery_denial_classification;
 use crate::physical_runtime::record_serving::{
     AdmittedPhysicalRecordFormat, AdmittedPhysicalRecordResidencyPolicy,
     PhysicalRecordFormatDeclaration, PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind,
@@ -262,6 +264,13 @@ fn admitted_policy() -> AdmittedPhysicalRecordResidencyPolicy {
 fn admitted_policy_with_recovery_scope(
     expanded_recovery_scope: bool,
 ) -> AdmittedPhysicalRecordResidencyPolicy {
+    admitted_policy_with(expanded_recovery_scope, None)
+}
+
+fn admitted_policy_with(
+    expanded_recovery_scope: bool,
+    progress_headroom: Option<u64>,
+) -> AdmittedPhysicalRecordResidencyPolicy {
     use PhysicalOperationAllocationScope as Scope;
     use PhysicalSpeculativeWorkKind as Kind;
 
@@ -301,6 +310,9 @@ fn admitted_policy_with_recovery_scope(
     }
     for kind in [Kind::ReadAhead, Kind::Prefetch, Kind::WriteBehind] {
         builder = builder.speculative_frames(kind, NonZeroU32::new(2).unwrap());
+    }
+    if let Some(bytes) = progress_headroom {
+        builder = builder.progress_headroom_bytes(bytes);
     }
     builder.admit(format).into_result().unwrap()
 }

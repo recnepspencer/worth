@@ -210,6 +210,58 @@ fn committed_wal_history_beyond_the_pending_bound_reopens_with_both_bounds_intac
     fixture.media.close();
 }
 
+/// Issue #423: WAL-bound bindings rebuilt at reopen have no live owner. Each
+/// retires once a compaction covers its member past its lease, so repeated
+/// uncheckpointed reopen cycles never accumulate toward the live bound.
+#[test]
+fn recovered_wal_bindings_retire_after_a_covering_compaction_past_their_lease() {
+    let fixture = fixture(4);
+    let mut reopened = rebuilder(&fixture, idempotency_policy(4, 16));
+    for start in 1..=4_u8 {
+        let key = fixture
+            .registry
+            .issue_key(PhysicalMutationIdempotencyMaterial::new([start + 60; 32]))
+            .unwrap();
+        let binding = single_member(&fixture, key, start + 60, (start + 60).into(), start.into());
+        reopened
+            .consume_wal_member(ReopenedPhysicalWalMember::from_verified_parts(
+                binding.member().lsn_range(),
+                binding.bytes(),
+                binding.redo_digest(),
+            ))
+            .unwrap();
+    }
+    reopened.validate_groups().unwrap();
+    let mut registry = reopened.finish(checkpoint_compaction::admit_generation_zero());
+    // Members end at LSN 2..=5; every lease expires at generation 4.
+    assert!(registry.bindings.values().all(|state| matches!(
+        state,
+        PhysicalMutationIdempotencyBindingState::WalBound {
+            recovered: true,
+            ..
+        }
+    )));
+    let mut compact = |cutoff| {
+        let checkpoint = PhysicalCheckpointIdentity::new(fixture.store, NonZeroU64::MIN);
+        let pins =
+            crate::physical_runtime::record_serving::SelectedBlobManifestPins::empty_for_test();
+        let pending = registry
+            .prepare_binding_compaction(checkpoint, cutoff, pins, u64::MAX)
+            .unwrap();
+        let written = pending.apply_commit(&mut registry).unwrap().binding_count();
+        (written, registry.bindings.len())
+    };
+    assert_eq!(compact(5), (4, 4), "live leases keep every binding");
+    assert_eq!(compact(5), (4, 4));
+    assert_eq!(
+        compact(3),
+        (2, 2),
+        "only covered members past their lease retire"
+    );
+    assert_eq!(compact(5), (0, 0), "a covering compaction drains the rest");
+    fixture.media.close();
+}
+
 fn compacted_unsealed_records(fixture: &mut RegistryFixture, count: u8) -> Vec<Vec<u8>> {
     for index in 0..count {
         let key = fixture

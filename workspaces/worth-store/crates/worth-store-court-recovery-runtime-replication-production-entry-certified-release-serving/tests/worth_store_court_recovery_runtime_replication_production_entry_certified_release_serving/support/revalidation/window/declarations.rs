@@ -39,9 +39,11 @@ pub(crate) fn finish_changed_before_revalidation(
     outcome
 }
 
-/// Store's rejoin denied the changed media after cleanup settled.
+/// Store's rejoin denied the changed media after cleanup settled, naming the
+/// exact rejoin denial the changed artifact produced.
 pub(crate) fn rejoin_denied(
     outcome: PhysicalRecoveryOutcome,
+    expected: RecoveredPhysicalRuntimeConstructionDenial,
 ) -> PhysicalRecoveryPublicationIndeterminate {
     let indeterminate = match outcome {
         worth_store_recovery_runtime::PhysicalRecoveryOutcome::PublicationIndeterminate(
@@ -52,14 +54,32 @@ pub(crate) fn rejoin_denied(
             outcome_name(&other)
         ),
     };
-    assert_eq!(
-        indeterminate.handoff_failure(),
-        Some(worth_store::physical_runtime::RecoveredPhysicalRuntimeConstructionDenial::SelectedCustodyMismatch)
-    );
+    assert_eq!(indeterminate.handoff_failure(), Some(expected));
     assert!(indeterminate.reopen_failure().is_none());
     assert!(!indeterminate.checkpoint_residue_indeterminate());
     assert_eq!(indeterminate.recovery_effects(), 0);
     *indeterminate
+}
+
+/// The rejoin denial of a selected artifact whose bytes no longer match.
+pub(crate) fn selected_media_mismatch(
+    mismatch: worth_store::physical_runtime::PhysicalRecoverySelectedRejoinMismatch,
+) -> RecoveredPhysicalRuntimeConstructionDenial {
+    RecoveredPhysicalRuntimeConstructionDenial::RejoinSelectedMedia(mismatch)
+}
+
+/// The rejoin denial of a current checkpoint grown past its declared length.
+pub(crate) fn checkpoint_past_ceiling(ceiling: u64) -> RecoveredPhysicalRuntimeConstructionDenial {
+    RecoveredPhysicalRuntimeConstructionDenial::RejoinDiscovery(
+        worth_store::physical_runtime::RecoveryDiscoveryFailure::Damage(
+            worth_store::physical_runtime::ArtifactDamage::PastCeiling {
+                artifact:
+                    worth_store::physical_runtime::RecoveryDiscoveryArtifact::CurrentCheckpoint,
+                length: ceiling + 1,
+                ceiling,
+            },
+        ),
+    )
 }
 
 /// The cleanup debt settled before the rejoin, still named on the outcome.

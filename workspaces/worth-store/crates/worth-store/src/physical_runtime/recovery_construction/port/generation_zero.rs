@@ -50,11 +50,9 @@ impl PhysicalRecoveryConstructionPort {
                 pause_before_final_reread,
             ) {
                 Ok(media) => media,
-                Err(_) => {
+                Err(denial) => {
                     let _ = coordination.shutdown_is_quiescent();
-                    return Err(
-                        RecoveredPhysicalRuntimeConstructionDenial::SelectedCustodyMismatch,
-                    );
+                    return Err(super::rejoin_denial::construction_denial(denial));
                 }
             };
         let root_sha256: [u8; 32] =

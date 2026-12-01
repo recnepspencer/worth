@@ -3,6 +3,8 @@ use super::decoding::PhysicalBindingCompactionRecordDecodeDenial;
 mod cadence_counts;
 #[path = "tests/codec.rs"]
 mod codec;
+#[path = "tests/recovered_retirement.rs"]
+mod recovered_retirement;
 use super::encoding::COMPACTION_RECORD_DOMAIN;
 use super::*;
 use crate::physical_runtime::durability::mutation::idempotency::persisted_binding::{

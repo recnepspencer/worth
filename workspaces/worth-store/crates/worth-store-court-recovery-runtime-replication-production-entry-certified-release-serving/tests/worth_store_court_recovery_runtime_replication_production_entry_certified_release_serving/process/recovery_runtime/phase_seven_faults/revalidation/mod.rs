@@ -72,7 +72,12 @@ fn cleanup_revalidates_exact_wal_bytes_before_deletion() {
     let candidate_bytes = std::fs::metadata(&candidate).unwrap().len();
     let checkpoint_bytes = current_checkpoint_bytes(&world.root);
     crate::revalidation::window::flip_last_byte(&candidate);
-    let indeterminate = crate::revalidation::window::rejoin_denied(reopened.finish());
+    let indeterminate = crate::revalidation::window::rejoin_denied(
+        reopened.finish(),
+        crate::revalidation::window::selected_media_mismatch(
+            worth_store::physical_runtime::PhysicalRecoverySelectedRejoinMismatch::WalFate,
+        ),
+    );
     let evidence = crate::revalidation::window::deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,
@@ -211,7 +216,10 @@ fn cleanup_rejects_a_distinct_valid_persisted_checkpoint_before_wal_revalidation
                 );
             assert_eq!(replaced, checkpoint_bytes);
         });
-    let indeterminate = crate::revalidation::window::rejoin_denied(outcome);
+    let indeterminate = crate::revalidation::window::rejoin_denied(
+        outcome,
+        crate::revalidation::window::selected_media_mismatch(worth_store::physical_runtime::PhysicalRecoverySelectedRejoinMismatch::CheckpointBinding),
+    );
     let evidence = crate::revalidation::window::deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,

@@ -3,6 +3,7 @@
 //! row changes the candidate before `finish`. Nothing is restored, so the
 //! candidate surviving proves cleanup did not delete it.
 
+use worth_store::physical_runtime::PhysicalRecoverySelectedRejoinMismatch as Mismatch;
 use {
     crate::phase_seven_faults::revalidation::current_checkpoint_bytes,
     crate::phase_seven_faults::world::cleanup_world,
@@ -10,10 +11,13 @@ use {
     crate::phase_seven_faults::world::reopen_with_schedule,
 };
 use {
-    crate::revalidation::window::append_byte, crate::revalidation::window::checkpoint_path,
+    crate::revalidation::window::append_byte,
+    crate::revalidation::window::checkpoint_path,
     crate::revalidation::window::deferred_cleanup,
     crate::revalidation::window::finish_changed_before_revalidation,
-    crate::revalidation::window::flip_first_byte, crate::revalidation::window::rejoin_denied,
+    crate::revalidation::window::flip_first_byte,
+    crate::revalidation::window::rejoin_denied,
+    crate::revalidation::window::{checkpoint_past_ceiling, selected_media_mismatch},
 };
 
 #[test]
@@ -22,9 +26,12 @@ fn missing_checkpoint_retains_the_exact_failed_first_read() {
     let candidate = world.oldest_wal();
     let reopened = reopen_with_schedule(&world.root, empty_fault_schedule());
     let checkpoint = checkpoint_path(&world.root);
-    let indeterminate = rejoin_denied(finish_changed_before_revalidation(reopened, move || {
-        std::fs::remove_file(checkpoint).unwrap();
-    }));
+    let indeterminate = rejoin_denied(
+        finish_changed_before_revalidation(reopened, move || {
+            std::fs::remove_file(checkpoint).unwrap();
+        }),
+        selected_media_mismatch(Mismatch::MissingCheckpoint),
+    );
     let evidence = deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,
@@ -57,9 +64,10 @@ fn oversized_checkpoint_retains_the_exact_length_mismatch() {
     let reopened = reopen_with_schedule(&world.root, empty_fault_schedule());
     let expected = current_checkpoint_bytes(&world.root);
     let checkpoint = checkpoint_path(&world.root);
-    let indeterminate = rejoin_denied(finish_changed_before_revalidation(reopened, move || {
-        append_byte(&checkpoint)
-    }));
+    let indeterminate = rejoin_denied(
+        finish_changed_before_revalidation(reopened, move || append_byte(&checkpoint)),
+        checkpoint_past_ceiling(expected),
+    );
     let evidence = deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,
@@ -95,9 +103,10 @@ fn malformed_checkpoint_retains_the_exact_digest_denial() {
     let reopened = reopen_with_schedule(&world.root, empty_fault_schedule());
     let expected = current_checkpoint_bytes(&world.root);
     let checkpoint = checkpoint_path(&world.root);
-    let indeterminate = rejoin_denied(finish_changed_before_revalidation(reopened, move || {
-        flip_first_byte(&checkpoint)
-    }));
+    let indeterminate = rejoin_denied(
+        finish_changed_before_revalidation(reopened, move || flip_first_byte(&checkpoint)),
+        selected_media_mismatch(Mismatch::CheckpointBinding),
+    );
     let evidence = deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,
@@ -131,7 +140,10 @@ fn oversized_wal_retains_the_checkpoint_prefix_and_wal_length_mismatch() {
     let expected_checkpoint = current_checkpoint_bytes(&world.root);
     let reopened = reopen_with_schedule(&world.root, empty_fault_schedule());
     append_byte(&candidate);
-    let indeterminate = rejoin_denied(reopened.finish());
+    let indeterminate = rejoin_denied(
+        reopened.finish(),
+        selected_media_mismatch(Mismatch::WalFate),
+    );
     let evidence = deferred_cleanup(&indeterminate);
     let [worth_store_recovery_runtime::RecoveryCleanupDeferralEvidence::DeniedBeforeEffect {
         denial,

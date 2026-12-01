@@ -33,9 +33,9 @@ impl PhysicalMutationIdempotencyRegistry {
         }
         let state = self.bindings.get_mut(&key).ok_or(())?;
         let (basis, persisted) = match state {
-            PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted } => {
-                (basis.clone(), persisted.clone())
-            }
+            PhysicalMutationIdempotencyBindingState::WalBound {
+                basis, persisted, ..
+            } => (basis.clone(), persisted.clone()),
             PhysicalMutationIdempotencyBindingState::Terminal {
                 basis,
                 fate,

@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_store_physical_backend::QualifiedFilesystemMedia;
@@ -8,13 +8,10 @@ use crate::physical_runtime::durability::checkpoint::{
     PhysicalBindingCompactionReopenCounters, PhysicalBindingCompactionReopenFailure,
     ReopenedPhysicalBindingCompaction,
 };
-use crate::physical_runtime::durability::{
-    grouping::reopened_membership_digest, wal::inventory::ReopenedPhysicalWalMember,
-};
+use crate::physical_runtime::durability::wal::inventory::ReopenedPhysicalWalMember;
 use crate::physical_runtime::{
-    PhysicalDurabilityGroupMemberBinding, PhysicalDurabilityPolicyIdentity,
-    PhysicalIdempotencyPolicy, PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdentity,
-    PhysicalWalMemberIdentity, RuntimeIdentity,
+    PhysicalDurabilityPolicyIdentity, PhysicalIdempotencyPolicy,
+    PhysicalMutationIdempotencyKeyIdentity, RuntimeIdentity,
 };
 
 use super::binding_compaction::DecodedPhysicalMutationBindingRecord;
@@ -27,11 +24,13 @@ use super::runtime_owner::PhysicalMutationIdempotencyRuntimeOwner;
 use super::PhysicalNamespaceDurableCheckpointGeneration;
 
 mod checkpoint_compaction;
+mod group_validation;
 mod rebuilt;
 mod retirement_gap;
 #[cfg(test)]
 #[path = "bootstrap/tests.rs"]
 mod tests;
+use group_validation::{validate_group, ReopenedGroupMember};
 
 pub(in crate::physical_runtime) struct RebuiltPhysicalMutationIdempotency {
     owner: Arc<PhysicalMutationIdempotencyRuntimeOwner>,
@@ -194,7 +193,11 @@ impl PhysicalIdempotencyRegistryRebuilder {
             DecodedPhysicalMutationBindingRecord::WalBound { basis, persisted } => (
                 basis.key().identity(),
                 basis.key().lease().issuance_generation(),
-                PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted },
+                PhysicalMutationIdempotencyBindingState::WalBound {
+                    basis,
+                    persisted,
+                    recovered: true,
+                },
             ),
         };
         if self
@@ -234,7 +237,7 @@ impl PhysicalIdempotencyRegistryRebuilder {
         let identity = persisted.key().identity();
         if let Some(existing) = self.registry.bindings.get(&identity) {
             let held = existing.holds_pending_capacity();
-            classify_reopened_wal_binding(self.registry.record_wal_binding(persisted))?;
+            classify_reopened_wal_binding(self.registry.record_recovered_wal_binding(persisted))?;
             // The exact retained member made this obligation WAL-durable.
             if held && !self.registry.bindings[&identity].holds_pending_capacity() {
                 self.pending_count = self
@@ -251,7 +254,11 @@ impl PhysicalIdempotencyRegistryRebuilder {
         );
         self.insert(
             identity,
-            PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted },
+            PhysicalMutationIdempotencyBindingState::WalBound {
+                basis,
+                persisted,
+                recovered: true,
+            },
         )?;
         self.registry.admitted_since_checkpoint =
             self.registry.admitted_since_checkpoint.saturating_add(1);
@@ -292,9 +299,13 @@ impl PhysicalIdempotencyRegistryRebuilder {
                     basis,
                     prior: RebuiltPhysicalMutationBindingState::GroupSealed(group),
                 } => Some(ReopenedGroupMember::new(*key, basis.mutation(), *group)),
-                PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted } => Some(
-                    ReopenedGroupMember::new(*key, basis.mutation(), persisted.group()),
-                ),
+                PhysicalMutationIdempotencyBindingState::WalBound {
+                    basis, persisted, ..
+                } => Some(ReopenedGroupMember::new(
+                    *key,
+                    basis.mutation(),
+                    persisted.group(),
+                )),
                 _ => None,
             };
             if let Some(member) = member {
@@ -326,65 +337,4 @@ fn classify_reopened_wal_binding(
         Ok(()) | Err(PhysicalMutationWalBindingDenial::AlreadyWalBound) => Ok(()),
         Err(_) => Err(PhysicalIdempotencyReopenFailure::WalBindingConflict),
     }
-}
-
-struct ReopenedGroupMember {
-    key: PhysicalMutationIdempotencyKeyIdentity,
-    mutation: PhysicalMutationIdentity,
-    member: PhysicalWalMemberIdentity,
-    binding: PhysicalDurabilityGroupMemberBinding,
-}
-
-impl ReopenedGroupMember {
-    fn new(
-        key: PhysicalMutationIdempotencyKeyIdentity,
-        mutation: PhysicalMutationIdentity,
-        binding: PhysicalDurabilityGroupMemberBinding,
-    ) -> Self {
-        Self {
-            key,
-            mutation,
-            member: binding.member_identity(),
-            binding,
-        }
-    }
-}
-
-fn validate_group(
-    members: &mut [ReopenedGroupMember],
-) -> Result<(), PhysicalIdempotencyReopenFailure> {
-    members.sort_unstable_by_key(|member| member.binding.ordinal().get());
-    let expected_count = members[0].binding.member_count().get() as usize;
-    if members.len() != expected_count {
-        return Err(PhysicalIdempotencyReopenFailure::GroupMemberCountMismatch);
-    }
-    let expected_membership = members[0].binding.membership_digest();
-    let mut keys = BTreeSet::new();
-    let mut member_identities = BTreeSet::new();
-    for (index, member) in members.iter().enumerate() {
-        if member.binding.ordinal().get() as usize != index + 1 {
-            return Err(PhysicalIdempotencyReopenFailure::GroupOrdinalMismatch);
-        }
-        if member.binding.member_count().get() as usize != expected_count
-            || member.binding.membership_digest() != expected_membership
-        {
-            return Err(PhysicalIdempotencyReopenFailure::GroupIdentityCollision);
-        }
-        if !keys.insert(member.key.bytes()) || !member_identities.insert(member.member.bytes()) {
-            return Err(PhysicalIdempotencyReopenFailure::GroupIdentityCollision);
-        }
-    }
-    let mutations = members
-        .iter()
-        .map(|member| member.mutation)
-        .collect::<Vec<_>>();
-    let wal_members = members
-        .iter()
-        .map(|member| member.member)
-        .collect::<Vec<_>>();
-    let idempotency = members.iter().map(|member| member.key).collect::<Vec<_>>();
-    if reopened_membership_digest(&mutations, &wal_members, &idempotency) != expected_membership {
-        return Err(PhysicalIdempotencyReopenFailure::GroupMembershipMismatch);
-    }
-    Ok(())
 }
