@@ -116,11 +116,14 @@ impl CapturedHomeRelationalSection {
         )?;
         // Selection compares only the fixed header's coordinates; the
         // children stay with their owners until the Home frame copies them.
+        let header_memory = request
+            .reserve_retained_memory(section.header().len() as u64)
+            .map_err(Denial::Execution)?;
         let publication = SectionPublication::from_custody(
             self.custody,
             Some(self.complete.initial_predecessor()),
             section.header().to_vec(),
-            None,
+            header_memory,
         );
         Ok(PreparedCompleteRelationalSection {
             complete: self.complete,

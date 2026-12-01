@@ -86,6 +86,7 @@ pub(crate) fn checkpoint(
     drop(caller_driver);
     if result.is_ok() {
         super::reclaim::after_checkpoint(serving, execution);
+        owner.cover_written_wal_bytes(serving);
     }
     result
 }
@@ -116,6 +117,7 @@ pub(super) fn recover(
                     None,
                     false,
                 )?;
+                owner.cover_written_wal_bytes(serving);
                 Ok(result)
             })());
         })
@@ -124,6 +126,7 @@ pub(super) fn recover(
     drop(driver);
     if result.is_ok() {
         super::reclaim::after_checkpoint(serving, execution);
+        owner.cover_written_wal_bytes(serving);
     }
     result
 }

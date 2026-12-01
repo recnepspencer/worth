@@ -128,12 +128,12 @@ impl AdmittedPhysicalRecordResidencyPolicy {
         self.limits.scope_bytes(scope)
     }
 
-    /// Returns one speculative work kind's frame ceiling.
     /// Bytes withheld inside every byte ceiling for one progress cycle.
     pub fn progress_headroom_bytes(self) -> u64 {
         self.limits.progress_headroom_bytes()
     }
 
+    /// Returns one speculative work kind's frame ceiling.
     pub const fn speculative_frames(self, kind: super::PhysicalSpeculativeWorkKind) -> u32 {
         self.limits.speculative_frames(kind)
     }

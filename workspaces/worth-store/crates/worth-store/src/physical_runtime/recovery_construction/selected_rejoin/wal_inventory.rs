@@ -141,18 +141,20 @@ fn admit_complete(
     if let Some(resident) = resident.as_deref_mut() {
         resident.retain(raw_charge).map_err(Denial::Resident)?;
     }
-    let (inventory, released) = admission::admit_artifacts(
+    let mut released = 0u64;
+    let admitted = admission::admit_artifacts(
         discovery,
         coordination,
-        raw.artifacts_mut(),
+        &mut raw,
         resident.as_deref_mut(),
-    )?;
+        &mut released,
+    );
     drop(raw);
     drop(window);
     if let Some(resident) = resident {
         resident.release(raw_charge.saturating_sub(released));
     }
-    Ok(inventory)
+    admitted
 }
 fn finish_inventory_identity(fingerprints: &mut [WalArtifactFingerprint]) -> Result<(), Denial> {
     fingerprints.sort_unstable_by_key(|entry| entry.identity);

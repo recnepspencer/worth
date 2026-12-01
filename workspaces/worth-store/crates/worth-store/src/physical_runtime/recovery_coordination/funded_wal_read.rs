@@ -40,6 +40,24 @@ impl FundedRecoveryWalObservations {
         &mut self.artifacts
     }
 
+    /// Drops one segment's raw payload buffer and shrinks the shared
+    /// `Scope::Recovery` backing grant so admitted copies do not coexist with
+    /// already-processed raw segments.
+    pub(in crate::physical_runtime) fn release_artifact_payload(&mut self, index: usize) -> u64 {
+        let freed = self.artifacts[index].release_payload() as u64;
+        if freed > 0
+            && let Some(backing) = self.backing.as_mut()
+        {
+            let target = backing.bytes().saturating_sub(freed);
+            if target == 0 {
+                self.backing = None;
+            } else {
+                let _ = backing.try_resize(target);
+            }
+        }
+        freed
+    }
+
     pub fn charged_bytes(&self) -> u64 {
         let result = self
             .backing
