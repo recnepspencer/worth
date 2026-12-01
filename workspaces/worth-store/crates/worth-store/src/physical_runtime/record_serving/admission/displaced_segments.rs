@@ -27,6 +27,13 @@ pub(in crate::physical_runtime::record_serving) struct SegmentDisplacement {
 /// retained roots, and the charge's source root is that last root: exactly the
 /// charge the step itself made in memory, so a retirement intent recorded
 /// before a crash matches the rediscovered charge.
+///
+/// A generation that was the tail only in roots a checkpoint collapse never
+/// wrote, and was sealed when a later commit of that chain opened the next
+/// segment, is named on media only through membership: by the first retained
+/// root above the chain. Segment ids are allocated in order, so its segment
+/// lies from the highest tail segment seen in earlier retained roots through
+/// the highest segment named by that root's membership tree.
 pub(super) fn retained_displaced_segments<'reader>(
     prior: &'reader [DurablePhysicalRootManifest],
     current: &'reader DurablePhysicalRootManifest,
@@ -38,16 +45,16 @@ pub(super) fn retained_displaced_segments<'reader>(
         .iter()
         .chain(std::iter::once(current))
         .collect::<Vec<_>>();
+    let candidates = collect_segment_candidates(&roots, |next, segment| {
+        let reader = membership(next);
+        sealed_generations(&reader, allocation, segment)
+    })?;
     let mut displaced = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     let current_tail = current
         .last_inline_segment()
         .map(|tail| (tail.segment_id().get(), tail.generation().get()));
-    for (born, root) in roots.iter().enumerate() {
-        let Some(tail) = root.last_inline_segment() else {
-            continue;
-        };
-        let key = (tail.segment_id().get(), tail.generation().get());
+    for (born, key) in candidates {
         if Some(key) == current_tail || !seen.insert(key) {
             continue;
         }
@@ -85,6 +92,70 @@ pub(super) fn retained_displaced_segments<'reader>(
         });
     }
     Ok(displaced)
+}
+
+/// Collects candidate `(born_root_index, (segment_id, generation))` pairs from
+/// retained roots, scanning sealed segments introduced by collapsed chains
+/// even when either boundary root has `last_inline_segment() == None`.
+fn collect_segment_candidates<'reader, E>(
+    roots: &[&'reader DurablePhysicalRootManifest],
+    mut sealed_for_segment: impl FnMut(
+        &'reader DurablePhysicalRootManifest,
+        u64,
+    ) -> Result<std::collections::BTreeSet<u64>, E>,
+) -> Result<Vec<(usize, (u64, u64))>, E> {
+    let mut candidates = Vec::new();
+    let mut lower_segment = 1_u64;
+    for (born, root) in roots.iter().enumerate() {
+        if let Some(tail) = root.last_inline_segment() {
+            let segment = tail.segment_id().get();
+            candidates.push((born, (segment, tail.generation().get())));
+            lower_segment = lower_segment.max(segment);
+        }
+        let Some(next) = roots.get(born + 1) else {
+            continue;
+        };
+        let Some(membership_max) = next.segment_root().map(|root| root.last().segment().get())
+        else {
+            continue;
+        };
+        let upper_segment = match next.last_inline_segment() {
+            Some(next_tail) => {
+                let tail_segment = next_tail.segment_id().get();
+                if next.generation() > root.generation().saturating_add(1) {
+                    membership_max.min(tail_segment)
+                } else {
+                    membership_max.min(tail_segment.saturating_sub(1))
+                }
+            }
+            None => membership_max,
+        };
+        if lower_segment > upper_segment {
+            continue;
+        }
+        for segment in lower_segment..=upper_segment {
+            for generation in sealed_for_segment(next, segment)? {
+                candidates.push((born + 1, (segment, generation)));
+            }
+        }
+    }
+    Ok(candidates)
+}
+
+/// The data generations `membership` names for `segment`, each once.
+fn sealed_generations(
+    membership: &SegmentMembershipReader<'_>,
+    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+    segment: u64,
+) -> Result<std::collections::BTreeSet<u64>, BootstrapTransitionFailure> {
+    let segment = PhysicalSegmentId::from_raw(segment).map_err(|_| current_root_damaged())?;
+    let mut discovery = ManifestDiscoveryCounterSnapshot::default();
+    Ok(membership
+        .segment_entries(allocation, segment, &mut discovery)
+        .map_err(membership_failure)?
+        .iter()
+        .map(|entry| entry.data_generation())
+        .collect())
 }
 
 /// Whether `root` reads generation `key` of its segment: as its inline tail
@@ -161,3 +232,7 @@ pub(super) fn membership_failure(failure: ManifestLookupFailure) -> BootstrapTra
 fn current_root_damaged() -> BootstrapTransitionFailure {
     BootstrapTransitionFailure::Denied(RecordBootstrapDenial::CurrentRootDamaged)
 }
+
+#[cfg(test)]
+#[path = "displaced_segments_tests.rs"]
+mod tests;

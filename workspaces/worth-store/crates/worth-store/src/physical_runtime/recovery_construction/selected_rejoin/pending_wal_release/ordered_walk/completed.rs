@@ -145,6 +145,25 @@ pub(super) fn verify_edges(
                     selected_root.node_capacity(),
                 )?
             }
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => {
+                if run.source_generation() != generation {
+                    return Err(Denial::RootBinding);
+                }
+                historical_chain::verify_completed_ordinary_run(
+                    media,
+                    window,
+                    resident,
+                    raw,
+                    fold,
+                    run,
+                    topology,
+                    sample,
+                    frames,
+                    cutoff,
+                    format,
+                    selected_root.node_capacity(),
+                )?
+            }
             VerifiedOrderedRootEdge::Released(step) => {
                 let batch = batches
                     .get(release_index)
@@ -186,7 +205,10 @@ pub(super) fn verify_edges(
         let mut storage = HistoricalWalkStorage::new(window, resident, raw);
         fingerprint.extend_with_storage(part, &mut storage)?;
         media = next;
-        generation = generation.checked_add(1).ok_or(Denial::BoundExceeded)?;
+        generation = match edge {
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => run.result_generation(),
+            _ => generation.checked_add(1).ok_or(Denial::BoundExceeded)?,
+        };
         topology = edge.result_topology();
     }
     if release_index != batches.len()

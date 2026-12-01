@@ -102,20 +102,30 @@ impl<T> RejoinDecoded<T> {
     }
 
     pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn with_data<R, E>(
-        mut self,
+        self,
         resident: &mut StoreRejoinResidentLedger,
         consume: impl FnOnce(&T, &mut StoreRejoinResidentLedger) -> Result<R, E>,
     ) -> Result<R, E> {
-        let result = consume(
-            self.data.as_ref().expect("decoded owner retains data"),
-            resident,
-        );
+        let result = consume(self.data(), resident);
+        self.release(resident);
+        result
+    }
+
+    /// The decoded data, held with its admission until `release`.
+    pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn data(&self) -> &T {
+        self.data.as_ref().expect("decoded owner retains data")
+    }
+
+    /// Drops the data, then releases the admission that held it.
+    pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn release(
+        mut self,
+        resident: &mut StoreRejoinResidentLedger,
+    ) {
         drop(self.data.take());
         self.charge
             .take()
             .expect("decoded owner retains admission")
             .release(resident);
-        result
     }
 }
 

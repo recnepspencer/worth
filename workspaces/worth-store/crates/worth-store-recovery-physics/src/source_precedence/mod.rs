@@ -64,7 +64,8 @@ pub use ordered_root_history::{
     VerifiedReleasedRootEdge, VerifiedRetirementRootEdge,
 };
 pub use ordinary_root_step::{
-    ObservedOrdinaryRootMember, OrdinaryRootStepDenial, VerifiedOrdinaryRootStep,
+    ObservedOrdinaryRootMember, OrdinaryRootStepDenial, VerifiedOrdinaryRootRun,
+    VerifiedOrdinaryRootStep, VerifiedOrdinaryRunMember,
 };
 pub use page_facts::{
     admit_physical_page_facts, PhysicalManifestBlockProjection, PhysicalPageFactDenial,

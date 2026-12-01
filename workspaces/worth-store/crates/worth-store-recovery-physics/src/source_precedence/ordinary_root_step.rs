@@ -74,7 +74,7 @@ impl VerifiedOrdinaryRootStep {
         projection: &PersistedPhysicalRecoveryProjection,
         maximum_entries: u64,
     ) -> Option<u64> {
-        scratch_charge(source, result, projection, maximum_entries).ok()
+        scratch_charge(source, result, [projection].into_iter(), maximum_entries).ok()
     }
     /// An early C.9 member view lets PageAdmission prove a historical root
     /// chain before the later immutable redo plan can be constructed.
@@ -157,7 +157,7 @@ impl VerifiedOrdinaryRootStep {
         maximum_scratch_bytes: u64,
     ) -> Result<Self, OrdinaryRootStepDenial> {
         use OrdinaryRootStepDenial as Denial;
-        let charge = scratch_charge(source, result, projection, maximum_entries)?;
+        let charge = scratch_charge(source, result, [projection].into_iter(), maximum_entries)?;
         let scratch_bytes = RootHistoryAllowance::scratch_bytes(maximum_scratch_bytes)
             .admit(charge)
             .map_err(Denial::BoundExceeded)?;
@@ -176,11 +176,7 @@ impl VerifiedOrdinaryRootStep {
             transcript(source, format, maximum_entries).map_err(|_| Denial::InvalidSource)?;
         let result_topology =
             transcript(result, format, maximum_entries).map_err(|_| Denial::InvalidResult)?;
-        if !root::root_matches(source, result, projection)
-            || !delta::routes_match(source, result, projection)?
-            || !delta::segments_match(source, result, projection)?
-            || !delta::free_matches(source, result, projection, maximum_entries)?
-        {
+        if !fold_members(source, result, [projection], maximum_entries)? {
             return Err(Denial::InvalidDelta);
         }
         Ok(Self {
@@ -241,32 +237,73 @@ pub(super) fn transcript(
     builder.finish().map_err(|_| ())
 }
 
-fn scratch_charge(
+/// Whether `result` is exactly `source` advanced by `projections` in WAL
+/// order: one member is a root step, more are a collapsed WAL-first run
+/// whose intermediate roots never reached media. Each member is checked
+/// against the inventory and root the previous one left.
+pub(super) fn fold_members<'p>(
     source: ReleasedInventoryView<'_>,
     result: ReleasedInventoryView<'_>,
-    projection: &PersistedPhysicalRecoveryProjection,
+    projections: impl IntoIterator<Item = &'p PersistedPhysicalRecoveryProjection>,
+    maximum_entries: u64,
+) -> Result<bool, OrdinaryRootStepDenial> {
+    let mut root = root::RootFold::of(source.root);
+    let mut inventory = delta::InventoryFold::begin(source);
+    let mut generation = source.root.generation();
+    for (index, projection) in projections.into_iter().enumerate() {
+        if index > 0 {
+            inventory.settle_intermediate()?;
+        }
+        generation = generation
+            .checked_add(1)
+            .ok_or(OrdinaryRootStepDenial::InvalidDelta)?;
+        if !root.apply(projection, generation)
+            || !inventory.apply_routes(projection)
+            || !inventory.apply_segments(projection)
+            || !inventory.apply_free(projection, maximum_entries)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(root.matches(source, result)
+        && inventory.routes_match(result)
+        && inventory.segments_match(result)
+        && inventory.free_matches(result, root.node_capacity())?)
+}
+
+fn scratch_charge<'p>(
+    source: ReleasedInventoryView<'_>,
+    result: ReleasedInventoryView<'_>,
+    projections: impl Iterator<Item = &'p PersistedPhysicalRecoveryProjection> + Clone,
     limit: u64,
 ) -> Result<u64, OrdinaryRootStepDenial> {
-    let counts = [
+    let views = [
         source.routes.len(),
         source.segments.len(),
         source.free_entries.len(),
         result.routes.len(),
         result.segments.len(),
         result.free_entries.len(),
-        projection.placements().len(),
-        projection.segment_updates().len(),
-        projection.segment_removals().len(),
-        projection.root_state().inline_allocations().len(),
-        projection.operation().retired_records().len(),
     ];
-    RootHistoryAllowance::entries(limit)
-        .admit_each(counts)
-        .map_err(OrdinaryRootStepDenial::BoundExceeded)?;
-    let range_count = projection.placements().len() as u64 * 2;
-    let total = counts
+    let members = |projection: &PersistedPhysicalRecoveryProjection| {
+        [
+            projection.placements().len(),
+            projection.segment_updates().len(),
+            projection.segment_removals().len(),
+            projection.root_state().inline_allocations().len(),
+            projection.operation().retired_records().len(),
+        ]
+    };
+    let counts = views
         .into_iter()
-        .try_fold(range_count, |sum, count| sum.checked_add(count as u64));
+        .chain(projections.clone().flat_map(members));
+    RootHistoryAllowance::entries(limit)
+        .admit_each(counts.clone())
+        .map_err(OrdinaryRootStepDenial::BoundExceeded)?;
+    let range_count = projections.clone().try_fold(0_u64, |sum, projection| {
+        sum.checked_add((projection.placements().len() as u64).checked_mul(2)?)
+    });
+    let total = counts.fold(range_count, |sum, count| sum?.checked_add(count as u64));
     // Charge the observed cardinality, not the caller's admitted ceiling:
     // Store may supply a large ceiling for a tiny actual root step. The 512
     // byte multiplier covers three ordered maps, route vector, arena splits,
@@ -280,6 +317,9 @@ fn scratch_charge(
 mod delta;
 #[path = "ordinary_root_step/root.rs"]
 mod root;
+#[path = "ordinary_root_step/run.rs"]
+mod run;
+pub use run::{VerifiedOrdinaryRootRun, VerifiedOrdinaryRunMember};
 
 #[cfg(test)]
 #[path = "ordinary_root_step/tests.rs"]

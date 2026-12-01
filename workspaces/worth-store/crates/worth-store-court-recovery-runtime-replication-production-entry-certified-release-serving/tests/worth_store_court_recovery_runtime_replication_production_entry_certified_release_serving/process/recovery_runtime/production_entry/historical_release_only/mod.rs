@@ -62,12 +62,13 @@ fn two_released_batches_then_ordinary_append_reopen_with_historical_seal() {
         checkpoint_before,
         "ordinary append must not silently create a release checkpoint",
     );
-    assert!(
-        selected_generation(world.root()) > selected_before,
-        "ordinary append must advance the selected root",
-    );
+    // The append commits WAL-first; close publishes it as the selected root.
     serving.close();
     let completed_selected = selected_generation(world.root());
+    assert!(
+        completed_selected > selected_before,
+        "ordinary append must advance the selected root",
+    );
 
     let outcome = worth_store_recovery_runtime::WorthStoreRecovery::recover(worth_store_testkit_recovery_runtime::production_entry::certified_release_serving::recovery_request::request(world.root()));
     let worth_store_recovery_runtime::PhysicalRecoveryOutcome::Recovered(handoff) = outcome else {

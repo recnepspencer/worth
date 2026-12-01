@@ -37,7 +37,16 @@ pub(super) fn verify_roster_with_storage<S: RouteWalkStorage>(
     remaining_bytes: u64,
     storage: &mut S,
 ) -> Result<(), Denial> {
-    let count = history.edges().len() as u64;
+    // One roster entry per edge, and per member of a collapsed run.
+    let entries = history
+        .edges()
+        .iter()
+        .try_fold(0_usize, |sum, edge| match edge {
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => sum.checked_add(run.members().len()),
+            _ => sum.checked_add(1),
+        })
+        .ok_or(Denial::BoundExceeded)?;
+    let count = entries as u64;
     let charge = count
         .checked_add(u64::from(pending.is_some()))
         .and_then(|count| count.checked_mul(ROSTER_ENTRY_CHARGE))
@@ -46,9 +55,7 @@ pub(super) fn verify_roster_with_storage<S: RouteWalkStorage>(
         return Err(Denial::BoundExceeded);
     }
     let mut operations = storage.reserve_vec::<[u8; 32]>(
-        history
-            .edges()
-            .len()
+        entries
             .checked_add(usize::from(pending.is_some()))
             .ok_or(Denial::BoundExceeded)?,
     )?;
@@ -62,6 +69,18 @@ pub(super) fn verify_roster_with_storage<S: RouteWalkStorage>(
         // A retirement edge has no member: its checkpoint-retired WAL orders
         // before every member edge, and its basis is rejoined per edge.
         if let VerifiedOrderedRootEdge::Retirement(_) = edge {
+            continue;
+        }
+        // A collapsed run binds each of its members in WAL order.
+        if let VerifiedOrderedRootEdge::OrdinaryRun(run) = edge {
+            for member in run.members() {
+                let range = member.lsn_range();
+                if range.start().get() < previous_end {
+                    return Err(Denial::WalFate);
+                }
+                operations.push(member.operation());
+                previous_end = range.end_exclusive().get();
+            }
             continue;
         }
         let operation = edge.operation().ok_or(Denial::WalFate)?;

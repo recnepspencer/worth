@@ -13,11 +13,13 @@ use worth_store_physical_format::{
 use worth_store_wal::WalLsnRange;
 
 use super::{
-    ExceededRootHistoryBound, RootHistoryAllowance, VerifiedOrdinaryRootStep,
-    VerifiedReleasedV3InventoryTransition,
+    ExceededRootHistoryBound, RootHistoryAllowance, VerifiedOrdinaryRootRun,
+    VerifiedOrdinaryRootStep, VerifiedReleasedV3InventoryTransition,
 };
 use crate::{AdmittedRootStepMemberView, PhysicalRedoGroupBinding, RecoveryOperationFate};
 
+#[path = "ordered_root_history/ordinary_run.rs"]
+mod ordinary_run;
 #[path = "ordered_root_history/retirement.rs"]
 mod retirement;
 pub use retirement::{
@@ -104,6 +106,9 @@ impl VerifiedReleasedRootEdge {
 #[derive(Debug, Clone)]
 pub enum VerifiedOrderedRootEdge {
     Ordinary(VerifiedOrdinaryRootStep),
+    /// Ordinary members of a collapsed WAL-first chain, between two roots on
+    /// media; their intermediate roots never reached media.
+    OrdinaryRun(VerifiedOrdinaryRootRun),
     Released(VerifiedReleasedRootEdge),
     Retirement(VerifiedRetirementRootEdge),
 }
@@ -127,6 +132,7 @@ impl VerifiedOrderedRootHistory {
             VerifiedOrderedRootEdge::Ordinary(_) | VerifiedOrderedRootEdge::Retirement(_) => {
                 Some(sum)
             }
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => sum.checked_add(run.owned_heap_bytes()?),
             VerifiedOrderedRootEdge::Released(released) => {
                 sum.checked_add(released.transition.owned_heap_bytes()?)
             }

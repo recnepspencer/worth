@@ -61,6 +61,9 @@ fn claim_memory(claim: &VerifiedPendingWalReleaseCustody) -> u64 {
             let projected = match edge {
                 worth_store_recovery_physics::VerifiedOrderedRootEdge::Ordinary(_)
                 | worth_store_recovery_physics::VerifiedOrderedRootEdge::Retirement(_) => 0,
+                worth_store_recovery_physics::VerifiedOrderedRootEdge::OrdinaryRun(run) => {
+                    4 * std::mem::size_of_val(run.members()) as u64
+                }
                 worth_store_recovery_physics::VerifiedOrderedRootEdge::Released(release) => {
                     4 * std::mem::size_of_val(release.transition().projected()) as u64
                 }

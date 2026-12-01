@@ -38,9 +38,12 @@ pub(super) fn verify_basis(
     member_leaves_source: impl FnOnce() -> Result<bool, Denial>,
 ) -> Result<(), Denial> {
     let (prior, edge) = edges.split_at(edge_index);
-    let planned = match edge.first().ok_or(Denial::CertificateRoster)? {
+    let current = edge.first().ok_or(Denial::CertificateRoster)?;
+    let planned = match current {
         VerifiedOrderedRootEdge::Retirement(edge) => Some(edge.basis()),
-        VerifiedOrderedRootEdge::Ordinary(_) | VerifiedOrderedRootEdge::Released(_) => None,
+        VerifiedOrderedRootEdge::Ordinary(_)
+        | VerifiedOrderedRootEdge::OrdinaryRun(_)
+        | VerifiedOrderedRootEdge::Released(_) => None,
     };
     check_basis(
         planned,
@@ -49,7 +52,34 @@ pub(super) fn verify_basis(
         cutoff,
         sample.release_intents(),
         member_leaves_source,
-    )
+    )?;
+    if let VerifiedOrderedRootEdge::OrdinaryRun(run) = current {
+        check_ordinary_run_intermediate_bases(
+            source_generation,
+            run.members().len(),
+            cutoff,
+            sample.release_intents(),
+        )?;
+    }
+    Ok(())
+}
+
+/// Every intermediate generation of a collapsed run is a WAL member strictly
+/// after the first member, so no checkpoint-covered retirement intent may
+/// compete at any of those generations.
+fn check_ordinary_run_intermediate_bases(
+    source_generation: u64,
+    member_count: usize,
+    cutoff: u64,
+    intents: &[RetirementReleaseIntent],
+) -> Result<(), Denial> {
+    for offset in 1..member_count {
+        let generation = source_generation
+            .checked_add(offset as u64)
+            .ok_or(Denial::BoundExceeded)?;
+        check_basis(None, false, generation, cutoff, intents, || Ok(true))?;
+    }
+    Ok(())
 }
 
 fn check_basis(

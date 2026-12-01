@@ -86,6 +86,18 @@ pub(in crate::orchestration::planning::page_observation) fn source_root(
     format: PhysicalRecordFormatDeclaration,
     charge: &ChargeToken,
 ) -> Result<worth_store_physical_format::DurablePhysicalRootManifest, WalkFailure> {
+    present_root(discovery, generation, format, charge)?.ok_or(WalkFailure::Unverified)
+}
+
+/// The root of `generation`, or `None` where no root manifest of that
+/// generation is on media: checkpoint writes only the last root of a
+/// collapsed WAL-first chain. Paid for by the root's `charge`, found or not.
+pub(in crate::orchestration::planning::page_observation) fn present_root(
+    discovery: &mut BoundedRecoveryFilesystemDiscovery,
+    generation: u64,
+    format: PhysicalRecordFormatDeclaration,
+    charge: &ChargeToken,
+) -> Result<Option<worth_store_physical_format::DurablePhysicalRootManifest>, WalkFailure> {
     pays_for(charge, generation);
     let source = discovery
         .read(
@@ -93,6 +105,9 @@ pub(in crate::orchestration::planning::page_observation) fn source_root(
             ReadGrant::ceiling_only(),
         )
         .observed()?;
+    if source.bytes().is_none() {
+        return Ok(None);
+    }
     let admitted = admit_addressed_root(
         RecoveryArtifactNamespaceJoin::from_canonical(&source),
         discovery.store_identity(),
@@ -102,7 +117,7 @@ pub(in crate::orchestration::planning::page_observation) fn source_root(
     .map_err(|_| WalkFailure::Unverified)?;
     let (root, observed_format) = admitted.project();
     (observed_format == format && root.generation() == generation)
-        .then_some(root)
+        .then_some(Some(root))
         .ok_or(WalkFailure::Unverified)
 }
 

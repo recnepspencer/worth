@@ -13,7 +13,7 @@ pub(super) use classification::{classify, ClassifiedTargets, HistoryWalk};
 #[path = "historical_drop/media_controls.rs"]
 mod media_controls;
 use media_controls::target_record;
-pub(super) use media_controls::{selected_control, source_root};
+pub(super) use media_controls::{present_root, selected_control, source_root};
 #[path = "historical_drop/ordered_retirements.rs"]
 mod ordered_retirements;
 #[path = "historical_drop/released_drops.rs"]

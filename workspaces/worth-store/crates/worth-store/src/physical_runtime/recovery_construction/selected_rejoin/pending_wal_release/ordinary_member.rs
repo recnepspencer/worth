@@ -9,7 +9,7 @@ use worth_store_physical_format::{
 };
 use worth_store_recovery_physics::{
     ObservedOrdinaryRootMember, PhysicalRedoGroupBinding, RecoveryOperationFate,
-    VerifiedOrdinaryRootStep,
+    VerifiedOrdinaryRootStep, VerifiedOrdinaryRunMember,
 };
 
 use super::super::{
@@ -51,8 +51,41 @@ impl MatchedOrdinaryMember {
     }
 }
 
+/// The exact C.9 member identity one ordinary edge, or one member of a
+/// collapsed run, binds.
+#[derive(Clone, Copy)]
+pub(super) struct MemberStamp {
+    operation: [u8; 32],
+    group: PhysicalRedoGroupBinding,
+    fate: RecoveryOperationFate,
+    redo_sha256: [u8; 32],
+    lsn_range: Option<worth_store_wal::WalLsnRange>,
+}
+
+impl MemberStamp {
+    pub(super) fn of_step(step: &VerifiedOrdinaryRootStep) -> Self {
+        Self {
+            operation: step.operation(),
+            group: step.group(),
+            fate: step.fate(),
+            redo_sha256: step.redo_sha256(),
+            lsn_range: step.lsn_range(),
+        }
+    }
+
+    pub(super) const fn of_run(member: VerifiedOrdinaryRunMember) -> Self {
+        Self {
+            operation: member.operation(),
+            group: member.group(),
+            fate: member.fate(),
+            redo_sha256: member.redo_sha256(),
+            lsn_range: Some(member.lsn_range()),
+        }
+    }
+}
+
 pub(super) fn match_step(
-    step: &VerifiedOrdinaryRootStep,
+    step: MemberStamp,
     sample: &StoreRecoveryBindingFreshnessSample,
     selected_wal: &[IntegrityAdmittedRecoveryWalFrame],
     cutoff: u64,
@@ -79,7 +112,7 @@ pub(super) fn match_step(
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn match_step_with_storage(
-    step: &VerifiedOrdinaryRootStep,
+    step: MemberStamp,
     sample: &StoreRecoveryBindingFreshnessSample,
     selected_wal: &[IntegrityAdmittedRecoveryWalFrame],
     cutoff: u64,
@@ -111,7 +144,7 @@ pub(super) fn match_step_with_storage(
 }
 
 fn match_step_inner(
-    step: &VerifiedOrdinaryRootStep,
+    step: MemberStamp,
     sample: &StoreRecoveryBindingFreshnessSample,
     selected_wal: &[IntegrityAdmittedRecoveryWalFrame],
     cutoff: u64,
@@ -123,14 +156,14 @@ fn match_step_inner(
         PhysicalRecoveryProjectionDecodeLimits,
     ) -> Result<(PersistedPhysicalRecoveryProjection, u64), Denial>,
 ) -> Result<MatchedOrdinaryMember, Denial> {
-    let range = step.lsn_range().ok_or(Denial::WalFate)?;
+    let range = step.lsn_range.ok_or(Denial::WalFate)?;
     if range.start().get() < cutoff {
         return Err(Denial::WalFate);
     }
     let mut members = sample
         .wal_members()
         .iter()
-        .filter(|member| member.operation_identity() == step.operation());
+        .filter(|member| member.operation_identity() == step.operation);
     let member = members.next().ok_or(Denial::WalFate)?;
     let group = PhysicalRedoGroupBinding::new(
         member.group_identity(),
@@ -143,15 +176,15 @@ fn match_step_inner(
     let digest: [u8; 32] = Sha256::digest(member.canonical_redo()).into();
     if members.next().is_some()
         || member.lsn_range() != range
-        || group != step.group()
-        || digest != step.redo_sha256()
+        || group != step.group
+        || digest != step.redo_sha256
     {
         return Err(Denial::WalFate);
     }
     let mut operations = sample
         .operations()
         .iter()
-        .filter(|operation| operation.idempotency_identity() == step.operation());
+        .filter(|operation| operation.idempotency_identity() == step.operation);
     let operation = operations.next().ok_or(Denial::WalFate)?;
     let fate = match operation.fate() {
         StoreRecoveryOperationFate::AcknowledgedDurable => {
@@ -163,7 +196,7 @@ fn match_step_inner(
         StoreRecoveryOperationFate::Indeterminate => RecoveryOperationFate::Indeterminate,
         StoreRecoveryOperationFate::ProvenNoEffect => return Err(Denial::WalFate),
     };
-    if operations.next().is_some() || fate != step.fate() {
+    if operations.next().is_some() || fate != step.fate {
         return Err(Denial::WalFate);
     }
     // `sample` was built from this exact independently inventoried frame set;
@@ -191,7 +224,7 @@ fn match_step_inner(
     )?;
     Ok(MatchedOrdinaryMember {
         projection,
-        operation: step.operation(),
+        operation: step.operation,
         group,
         fate,
         redo_sha256: digest,

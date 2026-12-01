@@ -46,7 +46,13 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin) fn verif
         return Err(Denial::WalFate);
     }
     let matched = ordinary_member::match_step_with_storage(
-        step, sample, frames, cutoff, format, window, resident,
+        ordinary_member::MemberStamp::of_step(step),
+        sample,
+        frames,
+        cutoff,
+        format,
+        window,
+        resident,
     )?;
     matched.with_data(resident, |matched, resident| {
         let mut discovery = media
