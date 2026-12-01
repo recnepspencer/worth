@@ -77,7 +77,7 @@ pub(super) fn encode(
             header,
         });
     };
-    let seal = plan_seal(&plan, logical, &header);
+    let seal = plan_seal(&plan, logical, &header, |_| policy.check_live())?;
     let mut coded = ExecutionByteBuffer::allocate(HEADER_LEN + plan.payload_len(), policy)?;
     coded.extend_from_slice(&header.emit(plan.payload_len() as u64))?;
     emit_coded_payload(&plan, logical, &seal, |bytes| {

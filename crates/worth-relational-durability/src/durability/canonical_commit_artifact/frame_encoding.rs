@@ -116,7 +116,9 @@ fn code(
     else {
         return Ok(frame);
     };
-    let seal = plan_seal(&plan, logical, header);
+    let seal = plan_seal(&plan, logical, header, |bytes| {
+        checkpoint(context, bytes).map_err(|cause| Denial::Request(cause.into()))
+    })?;
     let payload_len = plan.payload_len();
     let mut coded =
         ExecutionRequestArrayBuilder::<u8>::allocate(*execution, HEADER_LEN + payload_len)

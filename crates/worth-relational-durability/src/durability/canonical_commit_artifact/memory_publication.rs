@@ -105,7 +105,7 @@ fn code(
     let Some(plan) = DedupPlan::build(logical, poll)? else {
         return Ok(frame);
     };
-    let seal = plan_seal(&plan, logical, header);
+    let seal = plan_seal(&plan, logical, header, poll)?;
     let payload_len = plan.payload_len();
     let mut coded =
         ExecutionRequestArrayBuilder::<u8>::allocate(*request, HEADER_LEN + payload_len)
@@ -113,7 +113,15 @@ fn code(
     coded
         .extend_from_slice(&header.emit(payload_len as u64))
         .map_err(denial::allocation)?;
+    let mut emitted_since_poll = 0_usize;
     emit_coded_payload(&plan, logical, &seal, |bytes| {
+        emitted_since_poll += bytes.len();
+        if emitted_since_poll >= 4096 {
+            request
+                .consult()
+                .map_err(MemoryFramePreparationDenial::Request)?;
+            emitted_since_poll = 0;
+        }
         coded.extend_from_slice(bytes).map_err(denial::allocation)
     })?;
     request

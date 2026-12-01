@@ -185,14 +185,48 @@ impl DedupPlan {
         Ok(())
     }
 
-    /// True when `stored` is exactly this plan's operations for `logical`.
-    pub(crate) fn matches_operations(&self, logical: &[u8], stored: &[u8]) -> bool {
+    /// True when `stored` is exactly this plan's operations for `logical`,
+    /// charging/polling `charge` every `WORK_CHUNK` emitted bytes.
+    pub(crate) fn matches_operations_with_charge<E>(
+        &self,
+        logical: &[u8],
+        stored: &[u8],
+        mut charge: impl FnMut(u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        enum Stop<E> {
+            Mismatch,
+            Charge(E),
+        }
         let mut remaining = stored;
+        let mut pending = 0_u64;
         let compared = self.emit_operations(logical, |bytes| {
-            remaining = remaining.strip_prefix(bytes).ok_or(())?;
-            Ok::<(), ()>(())
+            pending += bytes.len() as u64;
+            if pending >= WORK_CHUNK as u64 {
+                charge(pending).map_err(Stop::Charge)?;
+                pending = 0;
+            }
+            remaining = remaining.strip_prefix(bytes).ok_or(Stop::Mismatch)?;
+            Ok(())
         });
-        compared.is_ok() && remaining.is_empty()
+        match compared {
+            Ok(()) => {
+                if pending != 0 {
+                    charge(pending)?;
+                }
+                Ok(remaining.is_empty())
+            }
+            Err(Stop::Mismatch) => Ok(false),
+            Err(Stop::Charge(cause)) => Err(cause),
+        }
+    }
+
+    /// True when `stored` is exactly this plan's operations for `logical`.
+    #[cfg(test)]
+    pub(crate) fn matches_operations(&self, logical: &[u8], stored: &[u8]) -> bool {
+        self.matches_operations_with_charge(logical, stored, |_| {
+            Ok::<(), std::convert::Infallible>(())
+        })
+        .unwrap_or_else(|never| match never {})
     }
 }
 

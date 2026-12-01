@@ -23,18 +23,27 @@ use worth_execution::{
 use worth_relational_contracts::internal_port as contracts;
 
 /// The seal binding `plan`'s operations for `logical` to `header`.
-pub(super) fn plan_seal(
+pub(super) fn plan_seal<E>(
     plan: &DedupPlan,
     logical: &[u8],
     header: &CanonicalCommitArtifactHeader,
-) -> [u8; SEAL_LEN] {
+    mut charge: impl FnMut(u64) -> Result<(), E>,
+) -> Result<[u8; SEAL_LEN], E> {
     let mut seal = CodedPayloadSeal::new(header.position.0, header.commit_id.0, &header.digest);
+    let mut pending = 0_u64;
     plan.emit_operations(logical, |bytes| {
         seal.update(bytes);
-        Ok::<(), std::convert::Infallible>(())
-    })
-    .unwrap_or_else(|never| match never {});
-    seal.finish()
+        pending += bytes.len() as u64;
+        if pending >= 4096 {
+            charge(pending)?;
+            pending = 0;
+        }
+        Ok(())
+    })?;
+    if pending != 0 {
+        charge(pending)?;
+    }
+    Ok(seal.finish())
 }
 
 /// Emit the complete coded payload: tag, seal and operations.
@@ -66,7 +75,22 @@ pub(super) fn expand_stored(
     };
     let maximum = MAXIMUM_ARTIFACT_BYTES - HEADER_LEN;
     let shape = || Refusal::Frame(FrameRefusal::InvalidPayloadShape);
-    let len = walk_operations(operations, maximum, shape, |_| Ok(()))?;
+    let mut scanned = 0_u64;
+    let len = walk_operations(operations, maximum, shape, |part| {
+        let weight = match part {
+            StoredOperation::Literal(bytes) => bytes.len().max(1) as u64,
+            StoredOperation::Copy { .. } => 16,
+        };
+        scanned += weight;
+        if scanned >= 4096 {
+            checkpoint(context, scanned).map_err(|cause| Refusal::Request(cause.into()))?;
+            scanned = 0;
+        }
+        Ok(())
+    })?;
+    if scanned != 0 {
+        checkpoint(context, scanned).map_err(|cause| Refusal::Request(cause.into()))?;
+    }
     let mut logical =
         ExecutionRequestArrayBuilder::<u8>::allocate(*execution, len).map_err(array_refusal)?;
     let mut staging = [0_u8; 4096];
@@ -129,10 +153,15 @@ fn is_canonical_coding(
     let _scratch = execution
         .reserve_retained_memory_in_stage(context, scratch)
         .map_err(|cause| Refusal::Request(cause.into()))?;
-    let plan = DedupPlan::build(logical, |bytes| {
+    let Some(plan) = DedupPlan::build(logical, |bytes| {
         checkpoint(context, bytes).map_err(|cause| Refusal::Request(cause.into()))
-    })?;
-    Ok(plan.is_some_and(|plan| plan.matches_operations(logical, operations)))
+    })?
+    else {
+        return Ok(false);
+    };
+    plan.matches_operations_with_charge(logical, operations, |bytes| {
+        checkpoint(context, bytes).map_err(|cause| Refusal::Request(cause.into()))
+    })
 }
 
 fn array_refusal(cause: ExecutionRequestArrayDenial) -> Refusal {
