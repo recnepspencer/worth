@@ -62,6 +62,16 @@ impl<'refusal, Schema: ApplicationSchemaComposition, Program>
         }
     }
 
+    /// The typed denial behind `existing_query_attachment_detail`'s summary.
+    pub fn existing_query_attachment_denial(
+        &self,
+    ) -> Option<&'refusal WorthQueryPrimaryGraphInstallationDenial> {
+        match self.failure {
+            OpenFailure::ExistingQueryAttachment { query, .. } => query.installation_denial(),
+            _ => None,
+        }
+    }
+
     pub fn initialization_denial(&self) -> Option<&'refusal QueryHomeInitialStateDenial> {
         match self.failure {
             OpenFailure::InitialState { cause, .. } => Some(cause),

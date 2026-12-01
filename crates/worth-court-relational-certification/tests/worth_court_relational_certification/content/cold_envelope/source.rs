@@ -89,6 +89,16 @@ impl Source {
         member: RelationalDurableMemberLocator,
         bytes: &[u8],
     ) {
+        self.insert_member(request, member, bytes);
+        self.selected_probe = Some(member);
+    }
+
+    pub(super) fn insert_member(
+        &mut self,
+        request: &ExecutionRequest<'_, '_>,
+        member: RelationalDurableMemberLocator,
+        bytes: &[u8],
+    ) {
         let mut body = ExecutionRequestArrayBuilder::allocate(*request, bytes.len()).unwrap();
         body.extend_from_slice(bytes).unwrap();
         self.members.insert(
@@ -96,7 +106,6 @@ impl Source {
             member.length,
             body.seal_immutable_bytes().unwrap(),
         );
-        self.selected_probe = Some(member);
     }
 }
 

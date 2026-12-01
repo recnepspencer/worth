@@ -116,6 +116,34 @@ pub(crate) fn collect_files(path: &Path, names: &mut Vec<String>) {
     }
 }
 
+/// Every retirement record in the WAL, oldest segment first.
+pub(crate) fn retirement_records(
+    root: &Path,
+) -> Vec<worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
+    wal_names(root)
+        .iter()
+        .flat_map(|name| file_retirement_payloads(std::path::Path::new(name)))
+        .collect()
+}
+
+/// The retired generation a record names: family, source root, id, generation.
+pub(crate) fn retired_artifact(
+    record: &worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo,
+) -> (u8, u64, u64, u64) {
+    use worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetiredKind as Kind;
+    let family = match record.kind {
+        Kind::Segment => 0,
+        Kind::Extent => 1,
+        Kind::Arena => 2,
+    };
+    (
+        family,
+        record.source_root,
+        record.artifact_id,
+        record.generation,
+    )
+}
+
 pub(crate) fn file_contains_retirement(path: &str) -> bool {
     !file_retirement_payloads(std::path::Path::new(path)).is_empty()
 }

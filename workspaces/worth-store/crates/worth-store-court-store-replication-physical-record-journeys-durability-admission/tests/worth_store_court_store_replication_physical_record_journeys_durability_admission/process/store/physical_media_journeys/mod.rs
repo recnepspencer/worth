@@ -287,7 +287,7 @@ fn store_counters_lower_only_after_real_execution() {
     let receipt = lower_media_operation_summary(summary).unwrap();
     assert_eq!(
         receipt.counter_rows().len(),
-        37 + worth_store_physical_backend::MediaOperationRole::ALL.len() * 7
+        39 + worth_store_physical_backend::MediaOperationRole::ALL.len() * 7
     );
     assert_foundational_rows_fail_closed(&receipt);
     assert!(matches!(

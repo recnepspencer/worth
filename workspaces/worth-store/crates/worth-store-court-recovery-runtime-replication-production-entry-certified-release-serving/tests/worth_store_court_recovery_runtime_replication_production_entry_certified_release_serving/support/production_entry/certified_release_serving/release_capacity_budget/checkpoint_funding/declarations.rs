@@ -41,10 +41,12 @@ pub(crate) fn run() {
     );
     assert_eq!(receipt.dropped_records().len(), 1);
     assert!(receipt.remaining_payload_records() > 0);
+    // The failed admission is a scheduler-capacity refusal: a retryable wait
+    // for the covering checkpoint, not a failed checkpoint.
     assert_eq!(
         receipt.retirement(),
         worth_store::physical_runtime::BlobReclaimRetirement::Pending(
-            worth_store::physical_runtime::PhysicalRetirementDenial::Checkpoint
+            worth_store::physical_runtime::PhysicalRetirementDenial::Waiting
         )
     );
     assert_eq!(checkpoint_family(world.root()), selected_before_drop);

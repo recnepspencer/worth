@@ -36,8 +36,8 @@ pub(crate) use {
     worth_store_testkit_store::physical_record_journeys::success,
 };
 
-// The current recovery projection makes the two-member group 35_304 bytes.
-pub(crate) const SEGMENT_BYTES: u64 = 35_304;
+// The current recovery projection makes the two-member group 35_320 bytes.
+pub(crate) const SEGMENT_BYTES: u64 = 35_320;
 
 pub(crate) fn media_failing_rotated_group_suffix(
     root: &Path,

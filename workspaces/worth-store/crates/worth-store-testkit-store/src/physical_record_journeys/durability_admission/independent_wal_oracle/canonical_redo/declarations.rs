@@ -120,6 +120,7 @@ pub fn inspect_recovery_projection(projection: &[u8]) -> Result<(), BindingInspe
     };
     read_sequence(&mut cursor)?; // placements
     read_sequence(&mut cursor)?; // segment updates
+    read_sequence(&mut cursor)?; // segment removals (v17)
     read_sequence(&mut cursor)?; // manifests
     inspect_operation(&mut cursor, source_copy)?;
     cursor.finish()

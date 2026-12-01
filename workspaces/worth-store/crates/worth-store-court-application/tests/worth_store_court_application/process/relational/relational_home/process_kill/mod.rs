@@ -11,8 +11,6 @@
 #[allow(unused_imports)]
 use crate::process_kill::*;
 
-use {crate::durable_run::apply, crate::durable_run::open};
-
 use crate::process_kill::recovery_court::assert_killed_home_recovers;
 
 #[test]
@@ -59,10 +57,17 @@ fn a_late_mutation_seam_is_not_mistaken_for_a_finished_child() {
     let directory = tempfile::tempdir().unwrap();
     let request = crate::workload::serial_request();
     let execution = worth_execution::ExecutionRequest::serial(&request);
-    let home = open(&directory.path().join("home"), &execution).unwrap();
+    let fixture = crate::durable_run::world::open(
+        &directory.path().join("home"),
+        crate::schema_transition::SOURCE,
+        true,
+        &execution,
+    )
+    .unwrap();
+    let home = &fixture.home;
     let script = script();
     let (completed, parked) = crate::process_kill::Stop::Commit(worth_store::physical_runtime::certification::CertificationPhysicalMutationCheckpoint::AfterRootReplacement).plan(&script);
-    apply(&home, &execution, &script.steps[..completed]);
+    crate::durable_run::world::apply(home, &execution, &script.steps[..completed]);
     std::thread::scope(|scope| {
         let gate = home
             .physical_serving_for_test()

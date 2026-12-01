@@ -7,6 +7,9 @@ pub(super) struct Source {
     commits: BTreeMap<PatchStreamPosition, Vec<u8>>,
     pub(super) fault: AtomicUsize,
     pub(super) reads: AtomicUsize,
+    /// A provider whose journal offers no protected owned reads, so export
+    /// takes the uncertified-length port.
+    pub(super) unprotected_journal: AtomicBool,
 }
 impl Source {
     pub(super) fn from_checkpoint(
@@ -18,6 +21,7 @@ impl Source {
             commits,
             fault: AtomicUsize::new(0),
             reads: AtomicUsize::new(0),
+            unprotected_journal: AtomicBool::new(false),
         }
     }
     pub(super) fn locators(&self) -> Vec<RelationalDurableMemberLocator> {
@@ -38,6 +42,7 @@ impl Source {
             commits: self.commits.clone(),
             fault: AtomicUsize::new(0),
             reads: AtomicUsize::new(0),
+            unprotected_journal: AtomicBool::new(false),
         }
     }
 }
@@ -135,6 +140,15 @@ impl RelationalDurableColdSource for Source {
         } else {
             Ok(bytes)
         }
+    }
+    fn journal_read_protection(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(RelationalDurableReadBounds, RelationalDurableReadPayload), Refusal> {
+        if self.unprotected_journal.load(Ordering::SeqCst) {
+            return Err(Refusal::UnsupportedProvider);
+        }
+        self.checkpoint_read_protection(request)
     }
     fn checkpoint_read_protection(
         &self,

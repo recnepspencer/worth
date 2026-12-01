@@ -28,7 +28,7 @@ pub use {
 
 // One two-member group fills the current projection segment exactly.
 // Keep this aligned with the independent rotation inventory oracle.
-pub const SEGMENT_BYTES: u64 = 35_304;
+pub const SEGMENT_BYTES: u64 = 35_320;
 
 #[derive(Debug, Clone, Copy)]
 pub enum HostileInventory {

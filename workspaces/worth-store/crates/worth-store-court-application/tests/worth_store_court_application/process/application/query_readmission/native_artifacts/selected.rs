@@ -117,19 +117,22 @@ fn selected_completion_and_activation_failures_keep_owned_home_without_initializ
         let refused = reopen_refusal(path.path(), execution);
         match owner {
             RecordAdmissionOwner::NativeFinalization => {
-                let cause = refused.phase().existing_native_finalization_denial()
-                    .unwrap_or_else(|| panic!("{case} must reach Native completion admission: {refused:?}"));
+                let cause = refused
+                    .phase()
+                    .existing_native_finalization_denial()
+                    .unwrap_or_else(|| {
+                        panic!("{case} must reach Native completion admission: {refused:?}")
+                    });
                 assert_eq!(cause.kind(), worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected);
-                assert!(
-                    cause.subject().contains(expected),
-                    "{case}: {:?}",
-                    cause
-                );
+                assert!(cause.subject().contains(expected), "{case}: {:?}", cause);
             }
             RecordAdmissionOwner::QueryAttachment => {
-                let detail = refused.phase().existing_query_attachment_detail()
-                    .unwrap_or_else(|| panic!("{case} must reach selected Query record admission: {refused:?}"));
-                assert!(detail.contains(expected), "{case}: {detail}");
+                // The detail is the redacted report summary (#564).
+                let phase = refused.phase();
+                let denial = phase.existing_query_attachment_denial().unwrap_or_else(|| {
+                    panic!("{case} must reach selected Query record admission: {refused:?}")
+                });
+                assert!(denial.subject().contains(expected), "{case}: {denial:?}");
             }
         }
         refused

@@ -3,7 +3,7 @@ use super::{recovery::publish, transaction::fixture};
 use std::{
     collections::BTreeMap,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc,
     },
 };
@@ -187,6 +187,9 @@ fn content_carried_export_reserves_the_certified_read_bound_before_the_port() {
     );
     let execution = ExecutionRequest::serial(&request);
     let (target, source) = cold_runtime(&execution);
+    // A protected journal certifies the length before its owned read; only a
+    // provider without one needs the whole bounded temporary reserved first.
+    source.unprotected_journal.store(true, Ordering::SeqCst);
     let budget = SerialMemoryBudget::new(Some(64 * 1024 * 1024));
     let limited = SerialRequest::from_memory(budget.clone(), cancel.token(), None);
     let limited = ExecutionRequest::serial(&limited);

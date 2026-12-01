@@ -22,7 +22,8 @@ pub(super) fn existing_signal_program(
         home.share(),
         ApplicationHomeWorldDefinition::new(
             bridge,
-            "primary-application-source",
+            // The Query Home graph role (worth-query-host opening/existing.rs).
+            "primary",
             budgets,
             clock,
             policy,

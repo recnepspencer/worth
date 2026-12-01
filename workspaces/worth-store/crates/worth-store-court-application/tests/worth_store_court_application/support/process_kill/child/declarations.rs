@@ -1,14 +1,18 @@
 //! Child execution of the process-kill plan; all parks use the existing Store gates.
 pub(crate) use std::path::Path;
 pub(crate) use {
-    crate::durable_run::apply, crate::durable_run::open, crate::killed_child,
-    crate::process_kill::await_mutation_seam, crate::process_kill::child_wal_profile,
-    crate::process_kill::encode, crate::process_kill::script, crate::process_kill::Stop,
-    crate::process_kill::LOCATION_ENV, crate::process_kill::MARKERS_ENV,
-    crate::process_kill::ROLE_ENV, crate::workload, crate::workload::Step, std::path::PathBuf,
-    std::time::Instant, worth_execution::ExecutionRequest,
+    crate::killed_child, crate::process_kill::await_mutation_seam,
+    crate::process_kill::child_wal_profile, crate::process_kill::encode,
+    crate::process_kill::script, crate::process_kill::Stop, crate::process_kill::LOCATION_ENV,
+    crate::process_kill::MARKERS_ENV, crate::process_kill::ROLE_ENV, crate::workload,
+    crate::workload::Step, std::path::PathBuf, std::time::Instant,
+    worth_execution::ExecutionRequest,
     worth_store::physical_runtime::production::PhysicalCheckpointStep,
 };
+
+/// The World-owned Home: only it can checkpoint (a worldless Home refuses).
+pub(crate) type WorldHome =
+    worth_store_application::WorldReadmittedApplicationHome<(), (), (), (), ()>;
 
 /// The child: run the plan for its stop, park, announce, and wait to die.
 pub(crate) fn child(stop: Stop, location: &Path, markers: &Path) -> ! {
@@ -16,14 +20,21 @@ pub(crate) fn child(stop: Stop, location: &Path, markers: &Path) -> ! {
     let script = script();
     let request = crate::workload::serial_request();
     let execution = worth_execution::ExecutionRequest::serial(&request);
-    let home = open(location, &execution).expect("the child's home opens");
+    let fixture = crate::durable_run::world::open(
+        location,
+        crate::schema_transition::SOURCE,
+        true,
+        &execution,
+    )
+    .expect("the child's World Home opens");
+    let home = &fixture.home;
     let (completed, parked) = stop.plan(&script);
-    apply(&home, &execution, &script.steps[..completed]);
+    crate::durable_run::world::apply(home, &execution, &script.steps[..completed]);
     if let (crate::process_kill::Stop::CheckpointAcknowledged(_), Some(profile)) =
         (stop, child_wal_profile())
     {
         crate::process_kill::child::cleanup_wal::cover_segments_at_next_checkpoint(
-            &home,
+            home,
             profile.wal_segment_bytes(),
         );
     }
@@ -36,7 +47,7 @@ pub(crate) fn child(stop: Stop, location: &Path, markers: &Path) -> ! {
     }
     let acknowledged = crate::workload::artifacts_of(&execution, home.relational().runtime());
     crate::killed_child::announce(&markers.join("acknowledged"), &encode(&acknowledged));
-    let transitions = crate::branch_lifecycle::artifacts_of_home(&home);
+    let transitions = crate::branch_lifecycle::artifacts_of_world(home);
     crate::killed_child::announce(&markers.join("transitions"), &encode(&transitions));
     let seam = match stop {
         crate::process_kill::Stop::Commit(seam)
@@ -47,7 +58,7 @@ pub(crate) fn child(stop: Stop, location: &Path, markers: &Path) -> ! {
         | crate::process_kill::Stop::Checkpoint(seam)
         | crate::process_kill::Stop::CheckpointMembers(seam) => seam,
         crate::process_kill::Stop::CheckpointAcknowledged(step) => {
-            acknowledged_checkpoint(&home, markers, step)
+            acknowledged_checkpoint(home, markers, step)
         }
         crate::process_kill::Stop::CheckpointCarried(seam) => seam,
         crate::process_kill::Stop::BeforeFirstCheckpoint
@@ -132,21 +143,60 @@ pub(crate) fn child(stop: Stop, location: &Path, markers: &Path) -> ! {
     })
 }
 
+/// A one-way handshake between the checkpoint's observer and this child.
+type Flag = std::sync::Arc<(std::sync::Mutex<bool>, std::sync::Condvar)>;
+
+fn raise(flag: &Flag) {
+    *flag.0.lock().unwrap() = true;
+    flag.1.notify_all();
+}
+
+fn raised_by(flag: &Flag, deadline: Instant) -> bool {
+    let mut raised = flag.0.lock().unwrap();
+    while !*raised {
+        let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+            return false;
+        };
+        raised = flag.1.wait_timeout(raised, left).unwrap().0;
+    }
+    true
+}
+
 /// These Store gates run only after the home has selected the new directory
-/// and acknowledged publication back to Relational's region bindings.
+/// and acknowledged publication back to Relational's region bindings. The
+/// gate is armed once the anchor is selected, so a Store maintenance
+/// checkpoint (retirement coverage) passing the same step earlier is not it.
 pub(crate) fn acknowledged_checkpoint(
-    home: &worth_store_application::ReadmittedApplicationHome,
+    home: &WorldHome,
     markers: &Path,
     step: worth_store::physical_runtime::production::PhysicalCheckpointStep,
 ) -> ! {
-    let gate = home
-        .physical_serving_for_test()
-        .pause_physical_checkpoint_at(step);
+    let operation = home
+        .checkpoint_operation(Default::default())
+        .expect("the World Home owns its checkpoint operation");
+    let (selected, armed) = (Flag::default(), Flag::default());
     let request = crate::workload::serial_request();
     let execution = worth_execution::ExecutionRequest::serial(&request);
+    let deadline = std::time::Instant::now() + crate::killed_child::PARK_DEADLINE;
     std::thread::scope(|scope| {
-        let worker = scope.spawn(|| home.checkpoint(&execution));
-        let deadline = std::time::Instant::now() + crate::killed_child::PARK_DEADLINE;
+        let observer = {
+            let (selected, armed) = (selected.clone(), armed.clone());
+            Box::new(move || {
+                raise(&selected);
+                assert!(raised_by(&armed, deadline), "the child arms its gate");
+            })
+        };
+        let worker = scope
+            .spawn(|| operation.checkpoint_with_native_ack_observer_for_test(&execution, observer));
+        assert!(
+            raised_by(&selected, deadline),
+            "checkpoint did not select its anchor: {:?}",
+            worker.is_finished()
+        );
+        let gate = home
+            .physical_serving_for_test()
+            .pause_physical_checkpoint_at(step);
+        raise(&armed);
         while !gate.await_arrival() {
             if worker.is_finished() || std::time::Instant::now() >= deadline {
                 gate.release();
@@ -157,7 +207,10 @@ pub(crate) fn acknowledged_checkpoint(
             }
         }
         assert!(!worker.is_finished());
-        assert_eq!(crate::selected_checkpoint::generation(home), 2);
+        assert_eq!(
+            crate::selected_checkpoint::generation_from_serving(home.physical_serving_for_test()),
+            2
+        );
         crate::killed_child::announce(
             &markers.join("transition-live"),
             crate::branch_lifecycle::live_count(home.relational().runtime())

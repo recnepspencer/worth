@@ -11,6 +11,12 @@ impl<Schema: ApplicationSchemaComposition, Program>
     pub fn detail(&self) -> String {
         self.inner.detail()
     }
+
+    /// The typed installation denial when attachment refused before program
+    /// assembly; `detail` is only the redacted report summary.
+    pub fn installation_denial(&self) -> Option<&WorthQueryPrimaryGraphInstallationDenial> {
+        self.inner.installation_denial()
+    }
 }
 impl<Schema, Program> PreparedExistingHomeQueryRuntime<Schema, Program>
 where

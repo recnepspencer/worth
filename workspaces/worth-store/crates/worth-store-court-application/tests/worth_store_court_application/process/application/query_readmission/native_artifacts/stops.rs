@@ -78,8 +78,13 @@ fn original_cancellation_and_memory_exhaustion_retain_the_same_pre_service_home(
         .unwrap();
         assert_eq!(home.home_identity(), identity);
         let competing = reopen_refusal(path.path(), cleanup);
-        assert!(competing.physical_refusal().is_some());
-        assert!(competing.detail().contains("MutationOwnerContended"));
+        // detail() is the redacted report summary (#564); the cause is typed.
+        assert_eq!(
+            competing.physical_refusal().map(|refusal| refusal.kind()),
+            Some(
+                worth_store_application::ApplicationHomePhysicalRefusalKind::MutationOwnerContended
+            )
+        );
         competing
             .close(&cleanup)
             .unwrap_or_else(|refused| panic!("competing opening disposal: {refused:?}"));
