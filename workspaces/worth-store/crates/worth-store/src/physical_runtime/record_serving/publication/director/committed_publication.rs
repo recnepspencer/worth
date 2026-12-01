@@ -48,17 +48,16 @@ impl RecordPublicationDirector {
         // A collapse whose intermediate-root readers have since finished
         // releases the frames it held for them.
         self.root_owner.release_superseded_frames(None);
-        if !self.root_owner.has_committed_chain() {
-            return if self.root_owner.committed_root_published() {
-                Ok(false)
-            } else {
-                Err(CommittedPublicationFailure::EarlierCollapseStopped)
-            };
-        }
         // A published root may cover only WAL bytes a power loss keeps. The
         // flush follows the take: every taken delta's WAL frame was written
         // before it installed, so the flush covers the whole chain.
-        let chain = self.root_owner.take_committed_chain();
+        let Some(chain) = self
+            .root_owner
+            .take_committed_chain()
+            .map_err(|()| CommittedPublicationFailure::EarlierCollapseStopped)?
+        else {
+            return Ok(false);
+        };
         if self.wal_barrier.flush_unflushed_tail().is_err() {
             // Nothing was written: the chain goes back ahead of any delta
             // installed since, and the committed root stays unpublished.

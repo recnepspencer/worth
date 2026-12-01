@@ -164,9 +164,21 @@ impl PhysicalCurrentRootOwner {
     }
 
     /// Takes every unpublished delta, oldest first, for one checkpoint
-    /// publication. The committed root is unchanged; readers keep seeing it.
-    pub(in crate::physical_runtime) fn take_committed_chain(&self) -> VecDeque<CommittedRootDelta> {
-        std::mem::take(&mut self.lock_publication_state().committed)
+    /// publication. Returns `Ok(None)` when the committed root is already on
+    /// media, `Ok(Some(chain))` when the chain builds directly on the durable
+    /// root, or `Err(())` when an earlier collapse stopped after taking its
+    /// chain (even if another delta later installed above it).
+    pub(in crate::physical_runtime) fn take_committed_chain(
+        &self,
+    ) -> Result<Option<VecDeque<CommittedRootDelta>>, ()> {
+        let mut state = self.lock_publication_state();
+        match state.committed.front() {
+            None if state.current_root == state.durable_root => Ok(None),
+            Some(first) if first.source_root == state.durable_root => {
+                Ok(Some(std::mem::take(&mut state.committed)))
+            }
+            _ => Err(()),
+        }
     }
 
     /// Returns a taken chain none of whose frames was written, ahead of any
@@ -228,11 +240,6 @@ impl PhysicalCurrentRootOwner {
         // unsettled reservation stays charged rather than hiding garbage.
         let _ = self.publication.settle_published_members(members, metadata);
         self.settle_completed_candidate_growth(members);
-    }
-
-    /// Whether the committed root is on media (see the state's check).
-    pub(in crate::physical_runtime) fn committed_root_published(&self) -> bool {
-        self.lock_publication_state().committed_root_published()
     }
 
     pub(in crate::physical_runtime) fn has_committed_chain(&self) -> bool {
