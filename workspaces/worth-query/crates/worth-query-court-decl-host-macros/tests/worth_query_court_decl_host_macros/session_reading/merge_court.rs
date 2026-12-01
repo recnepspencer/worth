@@ -2,7 +2,8 @@
 use super::derived_graph::CountRelated;
 use super::program::{local, open_on, open_placed, OWNERS};
 use super::readings::{Display, LiveEventTargets, OrbitOrder, Probe, Surroundings};
-use super::{Edit, Verb, WorthQueryAdmissionClock};
+use super::touch_report::ReportTouches;
+use super::{BodyHome, Edit, Verb, WorthQueryAdmissionClock};
 use worth_query_host::facade::branches::{BranchName, MergeOutcome, PreviewOutcome};
 use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
@@ -11,10 +12,10 @@ fn merged_graph_reads_equal_a_fresh_graph_and_keep_unaffected_answers() {
     let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("component-merge-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&path);
-    for directory in [None, Some(path.as_path())] {
+    for (directory, workers) in [(None, 1), (None, 4), (Some(path.as_path()), 1)] {
         let clock = WorthQueryAdmissionClock::system();
         let probe = Probe::default();
-        let home = open_placed(directory, &clock, &probe, false, parallel(1)).unwrap();
+        let home = open_placed(directory, &clock, &probe, false, parallel(workers)).unwrap();
         {
             let session = home.local_session(local(OWNERS[0]), &clock).unwrap();
             let branches = session.branches();
@@ -180,17 +181,39 @@ fn merged_graph_reads_equal_a_fresh_graph_and_keep_unaffected_answers() {
             assert_eq!(expected.as_slice(), [body]);
             assert_eq!(session.read::<OrbitOrder>(&body, &()).unwrap(), expected);
         }
-        let count = session.run(CountRelated { body: 1 }).unwrap();
-        let expected = reference.run(CountRelated { body: 1 }).unwrap();
-        assert_eq!(*expected.result(), 2);
-        assert_eq!(
-            count.result().to_le_bytes(),
-            expected.result().to_le_bytes()
-        );
+        let count = *session.run(CountRelated { body: 1 }).unwrap().result();
+        let expected = *reference.run(CountRelated { body: 1 }).unwrap().result();
+        assert_eq!(expected, 2);
+        assert_eq!(count.to_le_bytes(), expected.to_le_bytes());
 
-        if directory.is_some() {
+        let report = |home: &BodyHome| {
+            let session = home.local_session(local(OWNERS[0]), &clock).unwrap();
+            let run = session.run(ReportTouches { body: 1 }).unwrap();
+            run.result().clone()
+        };
+        let expected = report(&fresh);
+        let mut parts: Vec<_> = expected.split_terminator(';').collect();
+        parts.sort_unstable();
+        assert_eq!(parts, ["1:44[2]", "2:10[1, 3]", "3:10[]"]);
+        assert_eq!(report(&home), expected, "{workers} workers");
+        drop(session);
+
+        if let Some(path) = directory {
             home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
                 .expect("close reopened directory home");
+            for workers in [1, 4] {
+                let home = open_placed(
+                    Some(path),
+                    &clock,
+                    &Probe::default(),
+                    false,
+                    parallel(workers),
+                )
+                .unwrap();
+                assert_eq!(report(&home), expected, "{workers} reopened workers");
+                home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+                    .expect("close directory home after its report");
+            }
         }
         fresh
             .close_with(WorthQueryHomeCloseOptions::DEFAULT)

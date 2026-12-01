@@ -6,6 +6,7 @@ mod merge_court;
 mod program;
 mod readings;
 mod schema;
+mod touch_report;
 
 use std::time::Duration;
 

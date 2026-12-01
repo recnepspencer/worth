@@ -1,4 +1,4 @@
-//! A derived graph recipe and its production partitioned count.
+//! A derived graph recipe and its production count.
 use super::{program::Bodies, schema::*};
 use worth_query_decl::facade::{
     application_program::*, application_schema::*, WorthQueryAction, WorthQueryDerivedRelation,

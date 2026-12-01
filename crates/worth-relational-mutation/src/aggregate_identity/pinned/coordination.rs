@@ -38,7 +38,9 @@ pub(super) fn read<Value: ChargedBytes, Output>(
             let root = RelationalBranchRootState::new(basis.retain_root());
             // A cold region is an unresolved dependency, even if the
             // provisional traversal can construct an answer from warm rows.
+            // Only the answering round's work and reads are reported or limited.
             let (value, retention) = probe_head(execution, &root, |round| {
+                (reads, work) = Default::default();
                 let view = InvariantStateView::new(round, basis.version_id());
                 let mut checkpoint = |units| read_checkpoint(limits, &mut work, units);
                 funding::run_read(execution, &mut checkpoint, &mut reads, |funded| {

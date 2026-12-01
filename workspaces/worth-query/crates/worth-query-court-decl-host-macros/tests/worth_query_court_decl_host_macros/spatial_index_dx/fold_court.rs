@@ -5,8 +5,25 @@ use worth_query_host::facade::{
     branches::{BranchName, MergeOutcome, PreviewOutcome},
     ordered_index::WorthQuerySpatialBox3D,
     primary_graph::WorthQueryApplicationUncommitted as Uncommitted,
-    WorthQuerySessionRunDenial as Run,
+    WorthQueryApplicationHome, WorthQuerySessionRunDenial as Run,
 };
+
+type RawHome = WorthQueryApplicationHome<schema::SpatialSchema, SpatialProgram>;
+
+/// Opens the raw Home: the derived-data discard is not on the program Home.
+fn open_raw(
+    path: Option<&std::path::Path>,
+    edges: Edges,
+    state: &Arc<ProviderState>,
+    clock: &WorthQueryAdmissionClock,
+) -> RawHome {
+    let config = program::configured(edges, state, clock);
+    match path {
+        Some(path) => WorthQueryApplicationHome::open_directory(path, config),
+        None => WorthQueryApplicationHome::open_memory(config),
+    }
+    .unwrap_or_else(|denial| panic!("spatial Home opens: {denial}"))
+}
 
 #[test]
 fn two_parent_publication_folds_both_sides_and_reopens_the_same_summary() {
@@ -16,15 +33,15 @@ fn two_parent_publication_folds_both_sides_and_reopens_the_same_summary() {
     for directory in [None, Some(path.as_path())] {
         let clock = WorthQueryAdmissionClock::system();
         let state = Arc::new(ProviderState::default());
-        let home = program::open_on(directory, (1..=40).map(row).collect(), &state, &clock);
-        let ready = |home: &Home<SpatialProgram>| {
+        let home = open_raw(directory, (1..=40).map(row).collect(), &state, &clock);
+        let ready = |home: &RawHome| {
             home.local_session(local_owner(), &clock)
                 .unwrap()
                 .ensure_index_ready(survey::everywhere())
                 .unwrap();
         };
         ready(&home);
-        let read = |home: &Home<SpatialProgram>| {
+        let read = |home: &RawHome| {
             let session = home.local_session(local_owner(), &clock).unwrap();
             let index = session.index::<EdgeBoxes>();
             (
@@ -82,7 +99,7 @@ fn two_parent_publication_folds_both_sides_and_reopens_the_same_summary() {
                 checkpoint + 1
             );
             drop(home);
-            let reopened = program::open_on(Some(path), Vec::new(), &Arc::default(), &clock);
+            let reopened = open_raw(Some(path), Vec::new(), &Arc::default(), &clock);
             ready(&reopened);
             assert_eq!(read(&reopened), merged);
             reopened

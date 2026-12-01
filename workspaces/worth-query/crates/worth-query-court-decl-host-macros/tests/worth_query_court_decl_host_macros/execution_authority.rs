@@ -8,7 +8,7 @@ pub(crate) fn process_execution_authority() -> Arc<ExecutionAuthority> {
     Arc::clone(AUTHORITY.get_or_init(|| {
         Arc::new(
             ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
-                max_workers: NonZeroUsize::new(2).unwrap(),
+                max_workers: NonZeroUsize::new(4).unwrap(),
                 charged_memory_bytes: None,
             })
             .expect("the court process installs one execution authority"),

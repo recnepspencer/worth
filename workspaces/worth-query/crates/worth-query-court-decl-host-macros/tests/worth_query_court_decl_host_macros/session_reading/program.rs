@@ -20,6 +20,9 @@ use super::derived_graph::{
 };
 use super::readings::*;
 use super::schema::*;
+use super::touch_report::{
+    self, ReportArtifact, ReportBinding, ReportComputation, ReportOp, Reported,
+};
 
 worth_query_decl::facade::worth_query_authentication_method!(BodyMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(BodyAudience);
@@ -48,8 +51,9 @@ impl ApplicationChangeShape for Editing {
 #[derive(WorthQueryFeature)]
 #[worth_query(
     schema = BodySchema, identity = "session-reading.bodies.v1",
-    actions((EditBinding, BodyEdited), (CountBinding, Counted)), locality_and_change = (OneBody, Editing),
-    artifacts(Artifact), collections(CountCollection), computations(CountComputation),
+    actions((EditBinding, BodyEdited), (CountBinding, Counted), (ReportBinding, Reported)), locality_and_change = (OneBody, Editing),
+    artifacts(Artifact, ReportArtifact), collections(CountCollection),
+    computations(CountComputation, ReportComputation),
 )]
 pub struct Bodies;
 
@@ -74,6 +78,14 @@ impl Registration<BodySchema> for Contracts {
                         .finish(),
                 )
                 .application_mutation_binding::<CountBinding>()
+                .declared_operation::<ReportOp>(
+                    ReportOp::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish(),
+                )
+                .application_mutation_binding::<ReportBinding>()
                 .rule_readable_collection::<Bodies, CountCollection, _, _, _>(
                     RelatedBodies::reference(),
                 )
@@ -132,6 +144,7 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
         setup.reading(OrbitOrderRead::reference(), OrbitOrder)?;
         setup.reading(LiveEventTargetsRead::reference(), LiveEventTargets)?;
         derived_graph::configure(setup)?;
+        touch_report::configure(setup)?;
         setup.reading(
             ReachableFaceGroupsRead::reference(),
             ReachableFaceGroups(probe.clone()),
