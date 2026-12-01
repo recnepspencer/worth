@@ -231,12 +231,8 @@ pub(super) fn publish<Schema: ApplicationSchema>(
             let receipt = receipt.fill(performed, None);
             if let Some(views) = views {
                 let movement = receipt.publication();
-                let native = movement
-                    .component_results()
-                    .relational_commit_result()
-                    .expect("a branch transfer publishes a Relational candidate");
                 views.apply(
-                    native,
+                    movement.component_results().relational_commit_result(),
                     movement.commit().basis().relational_basis(),
                     &receipt,
                 );

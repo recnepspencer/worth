@@ -137,7 +137,7 @@ fn prepare_pending(
         slot.retain_native_output_witness(sealed);
     }
     if let Some(managed_views) = managed_views {
-        managed_views.apply(&committed, &next_basis, &product_publication);
+        managed_views.apply(Some(&committed), &next_basis, &product_publication);
     }
     // Native's canonical result counts distinct changed records. A record may
     // have more than one patch, so patch cardinality is not the receipt field.

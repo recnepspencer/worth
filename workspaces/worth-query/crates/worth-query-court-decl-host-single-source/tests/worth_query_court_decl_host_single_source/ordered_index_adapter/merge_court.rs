@@ -90,7 +90,7 @@ fn scan() -> ReadTasks {
     }
 }
 
-fn assert_historical_rows(home: Home, path: Option<&std::path::Path>, merge_rows: &[TaskRow]) {
+fn assert_historical_rows(home: Home, path: Option<&std::path::Path>) {
     let budget = ResidencyBudget {
         head_working_set_bytes: 128 * 1024,
         historical_working_set_bytes: 64 * 1024,
@@ -106,15 +106,21 @@ fn assert_historical_rows(home: Home, path: Option<&std::path::Path>, merge_rows
     let lease = home_lease();
     let execution = ExecutionRequest::leased(&lease);
     let reader = session(&home);
-    let retained = home
-        .retain_historical_basis(
+    let retain = |label| {
+        home.retain_historical_basis(
             &reader,
-            "merged",
+            label,
             HistoricalBasisRetentionKind::PinLease,
             schema.clone(),
             budget,
         )
-        .unwrap();
+        .unwrap()
+    };
+    let pre_merge_rows = reader.query(scan()).unwrap();
+    let pre_merge = retain("before divergence");
+    let merge_rows = merge_and_check_public_access(&home, path.is_some());
+    let merged = retain("merged");
+    assert_ne!(pre_merge_rows, merge_rows);
     reader
         .run_with_key(
             RenameTask {
@@ -137,27 +143,29 @@ fn assert_historical_rows(home: Home, path: Option<&std::path::Path>, merge_rows
         home
     };
     let reader = session(&history);
-    let mut cursor = history
-        .open_historical_query_cursor(
-            &reader,
-            &execution,
-            retained.commit_id,
-            retained.root_semantic_commitment,
-            scan(),
-            &schema,
-            budget,
-        )
-        .unwrap();
-    let first = cursor.next_page(&execution, 1).unwrap();
-    assert!(first.has_more());
-    let second = cursor.next_page(&execution, 1).unwrap();
-    assert!(!second.has_more());
-    let rows = [first.into_rows(), second.into_rows()].concat();
-    assert_eq!(rows, merge_rows);
-    drop(cursor);
-    assert!(history
-        .prune_historical_basis(&reader, retained.commit_id, budget)
-        .unwrap());
+    for (retained, expected) in [(pre_merge, pre_merge_rows), (merged, merge_rows)] {
+        let mut cursor = history
+            .open_historical_query_cursor(
+                &reader,
+                &execution,
+                retained.commit_id,
+                retained.root_semantic_commitment,
+                scan(),
+                &schema,
+                budget,
+            )
+            .unwrap();
+        let first = cursor.next_page(&execution, 1).unwrap();
+        assert!(first.has_more());
+        let second = cursor.next_page(&execution, 1).unwrap();
+        assert!(!second.has_more());
+        let rows = [first.into_rows(), second.into_rows()].concat();
+        assert_eq!(rows, expected);
+        drop(cursor);
+        assert!(history
+            .prune_historical_basis(&reader, retained.commit_id, budget)
+            .unwrap());
+    }
     drop(reader);
     history
         .close(&execution)
@@ -170,15 +178,23 @@ fn assert_historical_rows(home: Home, path: Option<&std::path::Path>, merge_rows
         .reclaim();
 }
 
+struct MergeCourtDirectory(std::path::PathBuf);
+
+impl Drop for MergeCourtDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn two_parent_merge_updates_only_affected_managed_watches_and_retains_its_image() {
-    let directory =
-        std::env::temp_dir().join(format!("worth-footprint-merge-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&directory);
-    for path in [None, Some(directory.as_path())] {
+    let directory = MergeCourtDirectory(
+        std::env::temp_dir().join(format!("worth-footprint-merge-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&directory.0);
+    for path in [None, Some(directory.0.as_path())] {
         let home = open(path, true);
-        let rows = merge_and_check_public_access(&home, path.is_some());
-        assert_historical_rows(home, path, &rows);
+        assert_historical_rows(home, path);
     }
 }
 

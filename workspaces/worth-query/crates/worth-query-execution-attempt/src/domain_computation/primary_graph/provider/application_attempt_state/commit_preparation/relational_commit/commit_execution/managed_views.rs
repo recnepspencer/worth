@@ -85,16 +85,18 @@ pub fn prepare(
 impl PreparedViewPublication {
     pub fn apply(
         self,
-        committed: &CommitResult,
+        committed: Option<&CommitResult>,
         next_basis: &AdmittedRelationalBranchBasis,
         product: &WorthQueryProductPublicationReceipt,
     ) {
         let after: &CompositeCommitIdentity = product.publication().commit().identity();
-        let exact = self.expected_after.is_some_and(|(root, version, commit)| {
-            next_basis.descriptor().root_identity() == root
-                && committed.snapshot.version_id() == version
-                && committed.commit.commit_id == commit
-        });
+        let exact = self.expected_after.zip(committed).is_some_and(
+            |((root, version, commit), committed)| {
+                next_basis.descriptor().root_identity() == root
+                    && committed.snapshot.version_id() == version
+                    && committed.commit.commit_id == commit
+            },
+        );
         if exact {
             self.plan.apply(after);
         } else {
