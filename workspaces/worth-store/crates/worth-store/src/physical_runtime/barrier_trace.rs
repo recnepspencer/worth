@@ -19,6 +19,11 @@ pub enum PhysicalBarrierEvent {
     RootManifestReplaced {
         root_generation: u64,
     },
+    /// A WAL-first commit's root became the committed root readers see,
+    /// after its WAL barrier; checkpoint later replaces the root manifest.
+    CommittedRootAdvanced {
+        root_generation: u64,
+    },
     CheckpointSealed {
         root_generation: u64,
         covered_end_lsn: u64,

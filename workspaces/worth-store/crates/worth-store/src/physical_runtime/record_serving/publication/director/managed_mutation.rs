@@ -24,7 +24,7 @@ mod pre_effect;
 mod wal_admission;
 mod wal_first;
 
-use obligations::{RewriteGrowthGuard, keep_unresolved};
+use obligations::{keep_unresolved, RewriteGrowthGuard};
 
 impl RecordPublicationDirector {
     pub(in crate::physical_runtime) fn execute_managed_mutation(
@@ -79,24 +79,10 @@ impl RecordPublicationDirector {
                 PhysicalMutationProvenNoEffectCause::SourceChanged,
             ));
         }
-        let wal_first = wal_first::commits_wal_first(&prepared);
-        if wal_first
-            && self.committed_backlog_at_hard_limit()
-            && self.publish_committed_chain().is_err()
-        {
-            return Err(self.pre_effect_terminal(
-                prepared,
-                attempt,
-                PhysicalMutationProvenNoEffectCause::RetentionPressure,
-            ));
-        }
-        if !wal_first && self.publish_committed_chain().is_err() {
-            return Err(self.pre_effect_terminal(
-                prepared,
-                attempt,
-                PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal,
-            ));
-        }
+        let wal_first = match self.wal_first_admission(&prepared) {
+            Ok(wal_first) => wal_first,
+            Err(cause) => return Err(self.pre_effect_terminal(prepared, attempt, cause)),
+        };
         let mut growth = RewriteGrowthGuard::new(&self.root_owner, attempt.identity());
         let appended = match self.append_managed_wal(prepared, attempt) {
             Ok(appended) => appended,

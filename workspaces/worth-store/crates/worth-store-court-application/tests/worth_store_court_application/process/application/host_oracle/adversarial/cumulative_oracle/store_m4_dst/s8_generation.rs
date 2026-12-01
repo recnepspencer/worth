@@ -165,7 +165,7 @@ pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, 
             let a = phys_ops::append_physical_record(serving, [0x81; 32], &payload_a);
             let a_persisted = a.persisted_records()[0];
             let a_record = a.into_acknowledgment().record_ids().next().unwrap();
-            let orig = phys_ops::current_extent_route(dir.path(), a_persisted);
+            let orig = phys_ops::published_extent_route(serving, dir.path(), a_persisted);
             assert_eq!((orig.arena, orig.offset), (1, 0));
             let range_a1 = s8_range(1, 0, orig.length);
             let gen_before = serving
@@ -178,7 +178,7 @@ pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, 
                 .active_arena_generation(range_a1);
             assert!(gen_after > gen_before);
             assert_eq!(
-                phys_ops::current_extent_route(dir.path(), a_persisted).arena,
+                phys_ops::published_extent_route(serving, dir.path(), a_persisted).arena,
                 2
             );
             (a_persisted, a_record, orig.length, gen_after)
@@ -263,7 +263,7 @@ pub(super) fn run_s8_writeback_fence_and_candidate_cancel(backend: BackendKind, 
         let reopened_gen = residency.active_arena_generation(cancelled_range);
         assert!(reopened_gen >= reissued);
         phys_ops::copy_and_publish_extent(serving, a_persisted, 0x8A);
-        let reused_route = phys_ops::current_extent_route(dir.path(), a_persisted);
+        let reused_route = phys_ops::published_extent_route(serving, dir.path(), a_persisted);
         assert_eq!(
             (reused_route.arena, reused_route.offset, reused_route.length),
             (1, 0, expected_len),

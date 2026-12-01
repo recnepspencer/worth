@@ -35,14 +35,19 @@ pub(super) const fn journaling(
 
 const fn target_journaling(target: PhysicalWorkRecoveryTarget) -> PhysicalEffectJournaling {
     match target {
-        PhysicalWorkRecoveryTarget::ArtifactFileSynchronization(_)
+        // A WAL interval is self-describing: reopen verifies every frame,
+        // truncates an interrupted active tail and removes an interrupted
+        // segment start without consulting any record, and recovery settles
+        // a WAL-interval record unconditionally. A crash during the append
+        // therefore leaves the same recoverable WAL as a crash just before it.
+        PhysicalWorkRecoveryTarget::WalArtifactInterval { .. }
+        | PhysicalWorkRecoveryTarget::ArtifactFileSynchronization(_)
         | PhysicalWorkRecoveryTarget::ArtifactParentSynchronization(_)
         | PhysicalWorkRecoveryTarget::RecordNamespaceSynchronization => {
             PhysicalEffectJournaling::OnlyIfRetained
         }
         PhysicalWorkRecoveryTarget::Checkpoint { action, .. } => checkpoint_journaling(action),
         PhysicalWorkRecoveryTarget::Range(_)
-        | PhysicalWorkRecoveryTarget::WalArtifactInterval { .. }
         | PhysicalWorkRecoveryTarget::WalSegmentReclamation { .. }
         | PhysicalWorkRecoveryTarget::CatalogReplacement(_)
         | PhysicalWorkRecoveryTarget::ArtifactRemoval(_) => PhysicalEffectJournaling::BeforeEffect,

@@ -6,13 +6,19 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
-use worth_store_physical_format::RecordArtifactFile;
+use worth_store_physical_format::{
+    DurablePhysicalRootManifest, DurableRootSelector, RecordArtifactFile, RootSelectorIdentity,
+    RootSelectorRole,
+};
 
+use super::committed_liveness::CommittedChainLiveness;
 use super::RecordPublicationDirector;
-use crate::physical_runtime::durability::{CommittedRootDelta, PhysicalMutationCheckpoint};
+use crate::physical_runtime::durability::{
+    CommittedRootDelta, PhysicalMutationCheckpoint, SupersededCommittedFrames,
+};
 use crate::physical_runtime::record_serving::{
+    residency::{frame_ports::CandidateFrameRole, AdmittedDirtyFrame, PhysicalWritebackExecution},
     RecordPublicationStage, StagedCandidateFrame,
-    residency::{AdmittedDirtyFrame, PhysicalWritebackExecution, frame_ports::CandidateFrameRole},
 };
 use crate::physical_runtime::{
     PhysicalEffectIdentity, PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
@@ -38,6 +44,9 @@ impl RecordPublicationDirector {
         &self,
     ) -> Result<bool, CommittedPublicationFailure> {
         let _serial = self.root_owner.lock_committed_publication();
+        // A collapse whose intermediate-root readers have since finished
+        // releases the frames it held for them.
+        self.root_owner.release_superseded_frames(None);
         if !self.root_owner.has_committed_chain() {
             return Ok(false);
         }
@@ -106,23 +115,51 @@ impl RecordPublicationDirector {
         &self,
         mut chain: VecDeque<CommittedRootDelta>,
     ) -> Result<(), CommittedPublicationFailure> {
+        let durable = chain
+            .front()
+            .expect("a taken chain is nonempty")
+            .source_root
+            .clone();
+        let published_root = chain
+            .back()
+            .expect("a taken chain is nonempty")
+            .root
+            .clone();
+        let (written, retained) = self.written_roots(&chain, &durable);
+        // Only frames a written root reaches reach media; a frame only
+        // unwritten intermediate roots read stays resident for their readers.
+        let liveness = CommittedChainLiveness::of(
+            &written,
+            chain.iter().flat_map(|delta| delta.frames.iter()),
+        );
+        let relink = retained.generation() != published_root.generation() - 1;
         let last = chain.len() - 1;
+        let mut superseded = Vec::new();
         let mut touched = BTreeSet::new();
         for (index, delta) in chain.iter_mut().enumerate() {
             for frame in std::mem::take(&mut delta.frames) {
-                let publication_only = matches!(
-                    frame.role(),
+                let live = match frame.role() {
+                    // Only the published root's own selectors and catalog are
+                    // written; an intermediate root is never selected.
                     CandidateFrameRole::RootSelectorCandidate
-                        | CandidateFrameRole::CatalogCandidate
-                );
-                if publication_only && index != last {
-                    // Only the collapsed root's own selectors and catalog are
-                    // published; an intermediate root is never selected.
-                    let _ = frame.into_resident().discard_candidate();
+                    | CandidateFrameRole::CatalogCandidate => index == last,
+                    _ => liveness
+                        .as_ref()
+                        .is_none_or(|liveness| liveness.keeps(frame.artifact())),
+                };
+                if !live {
+                    superseded.push(frame);
                     continue;
                 }
+                let relinked = match frame.role() {
+                    CandidateFrameRole::RootSelectorCandidate if relink => Some(
+                        relink_to_retained_root(frame.bytes(), retained.generation())
+                            .ok_or(CommittedPublicationFailure::FrameWriteback)?,
+                    ),
+                    _ => None,
+                };
                 touched.insert(frame.artifact());
-                self.write_staged_frame(frame)?;
+                self.write_staged_frame(frame, relinked)?;
             }
             self.mutations
                 .reach_checkpoint(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);
@@ -149,28 +186,75 @@ impl RecordPublicationDirector {
         let evidence =
             crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence::PublishedCurrentRoot {
                 group: published.group,
-                source_generation: published.source_root.generation(),
+                source_generation: retained.generation(),
                 current_generation: published.root.generation(),
                 replacement,
                 namespace_synchronization: namespace,
             };
-        self.root_owner.advance_durable_root(
-            published.root.clone(),
-            published.source_root.clone(),
-            evidence,
-        );
+        // The last root on media below the published one is its retained
+        // predecessor: an unpinned intermediate root never reaches media.
+        self.root_owner
+            .advance_durable_root(published.root.clone(), retained, evidence);
         for delta in &chain {
             // Displaced sources become retirement candidates only now that a
             // published root no longer reads them.
-            self.root_owner.settle_published_delta(delta);
+            let written = written
+                .iter()
+                .any(|root| root.generation() == delta.root.generation());
+            self.root_owner.settle_published_delta(delta, written);
             self.note_superseded_inline_generation(&delta.source_root, &delta.root);
         }
+        self.root_owner
+            .release_superseded_frames(SupersededCommittedFrames::between(
+                durable.generation(),
+                published_root.generation(),
+                superseded,
+            ));
         Ok(())
     }
 
+    /// The roots checkpoint writes, oldest first: every durably pinned
+    /// intermediate root (all of them while pins are unrestored) and the
+    /// published root; and the published root's retained predecessor, the
+    /// last of them below it or else the durable root the chain started from.
+    fn written_roots(
+        &self,
+        chain: &VecDeque<CommittedRootDelta>,
+        durable: &DurablePhysicalRootManifest,
+    ) -> (
+        Vec<DurablePhysicalRootManifest>,
+        DurablePhysicalRootManifest,
+    ) {
+        let published = chain.back().expect("a taken chain is nonempty");
+        let first = durable.generation() + 1;
+        let last = published.root.generation() - 1;
+        let pinned = (first <= last)
+            .then(|| self.root_owner.pinned_roots_between(first, last))
+            .flatten();
+        let unrestored = first <= last && pinned.is_none();
+        let written = chain
+            .iter()
+            .map(|delta| &delta.root)
+            .filter(|root| {
+                root.generation() == published.root.generation()
+                    || unrestored
+                    || pinned
+                        .as_ref()
+                        .is_some_and(|pinned| pinned.contains(&root.generation()))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        let retained = written.iter().rev().nth(1).unwrap_or(durable).clone();
+        (written, retained)
+    }
+
+    /// Writes one live staged frame. `replacement` carries the bytes of a
+    /// selector relinked to the retained root; its stale resident copy is
+    /// dropped rather than published.
     fn write_staged_frame(
         &self,
         frame: StagedCandidateFrame,
+        replacement: Option<Vec<u8>>,
     ) -> Result<(), CommittedPublicationFailure> {
         let coordinate = frame.coordinate();
         let new_artifact = coordinate.offset() == 0
@@ -179,6 +263,7 @@ impl RecordPublicationDirector {
                 RecordArtifactFile::ExtentArena { .. }
             );
         if !new_artifact {
+            debug_assert!(replacement.is_none(), "a selector starts its artifact");
             return self.write_back_staged_frame(frame);
         }
         let stage = match frame.role() {
@@ -187,10 +272,16 @@ impl RecordPublicationDirector {
             }
             _ => RecordPublicationStage::ManifestSynchronization,
         };
+        let relinked = replacement.is_some();
+        let bytes = replacement.unwrap_or_else(|| frame.bytes().to_vec());
         self.mutation
-            .prepare_new_artifact(stage, coordinate, frame.bytes().to_vec())
+            .prepare_new_artifact(stage, coordinate, bytes)
             .and_then(|prepared| prepared.execute())
             .map_err(|_| CommittedPublicationFailure::FrameWriteback)?;
+        if relinked {
+            frame.discard();
+            return Ok(());
+        }
         frame
             .into_resident()
             .complete_candidate_publication(self.residency.candidate_clean())
@@ -237,4 +328,33 @@ impl RecordPublicationDirector {
             _ => Err(failure),
         }
     }
+}
+
+/// Re-encodes a selector of the published root so it links to `retained`,
+/// the last root on media below it, instead of an intermediate root that was
+/// never written. Both selectors stay reciprocal.
+fn relink_to_retained_root(bytes: &[u8], retained: u64) -> Option<Vec<u8>> {
+    let selector = DurableRootSelector::decode(bytes).ok()?;
+    let retained_identity = RootSelectorIdentity::new(retained)?;
+    let relinked = match selector.role() {
+        RootSelectorRole::Previous => DurableRootSelector::new(
+            selector.store_identity(),
+            selector.format(),
+            retained_identity,
+            RootSelectorRole::Previous,
+            retained,
+            selector.linked_selector(),
+            selector.linked_root_generation(),
+        ),
+        RootSelectorRole::Current => DurableRootSelector::new(
+            selector.store_identity(),
+            selector.format(),
+            selector.identity(),
+            RootSelectorRole::Current,
+            selector.root_generation(),
+            Some(retained_identity),
+            Some(retained),
+        ),
+    }?;
+    Some(relinked.encode().to_vec())
 }

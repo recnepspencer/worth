@@ -5,10 +5,10 @@ use std::sync::{Arc, Mutex, Weak};
 use worth_store_physical_format::{DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest};
 
 use super::super::{
+    residency::{frame_loading::CanonicalFrameReadSource, PhysicalResidencyWorkPort},
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, CanonicalRecordMutationPort,
     CanonicalRecordReadPort, RecordAllocationFrontier, RecordFramePorts,
     RecordPublicationResidueObservation,
-    residency::{PhysicalResidencyWorkPort, frame_loading::CanonicalFrameReadSource},
 };
 use crate::physical_runtime::instance::PhysicalStoreWorkRuntime;
 
@@ -24,6 +24,7 @@ mod certification_hooks;
 #[cfg(feature = "certification-test-authority")]
 mod certification_submission;
 mod checkpoint_custody;
+mod committed_liveness;
 mod committed_publication;
 mod committed_staging;
 mod durable_data;
@@ -58,7 +59,7 @@ mod root_progression;
 mod selected_manifest_pins;
 mod selected_segment_rewrite;
 pub(in crate::physical_runtime) use selected_manifest_pins::{
-    SelectedBlobManifestPins, checkpoint_pin_scan_bytes,
+    checkpoint_pin_scan_bytes, SelectedBlobManifestPins,
 };
 mod sealed_page_repack;
 mod sealed_page_scan;

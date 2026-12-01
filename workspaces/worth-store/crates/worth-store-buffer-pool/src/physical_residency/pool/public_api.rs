@@ -260,6 +260,12 @@ impl PhysicalResidencyPool {
         self.inner.limits.dirty_frames()
     }
 
+    /// The pool's resident-byte ceiling, which WAL-first commits' dirty
+    /// frames share with every other resident frame.
+    pub fn resident_byte_limit(&self) -> u64 {
+        self.inner.limits.resident_bytes()
+    }
+
     pub fn close(&self) -> PhysicalResidencyShutdown {
         let mut state = self.inner.lock();
         if state.closed {

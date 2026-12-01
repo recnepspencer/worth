@@ -7,6 +7,15 @@ EXTENDS Integers, Sequences, FiniteSets
   Models the intersection of Store M3 C1-C5 durability protocols:
   - Atomic commits across explicit I/O/crash barriers:
       BeginCommit -> FlushJournal -> SealManifest
+    Commits are WAL-first (#608): FlushJournal is the WAL barrier at the
+    declared StoreCommitDurability, and SealManifest is the in-memory advance
+    of the committed root that acknowledges the commit. The root manifest
+    reaches media only at the next checkpoint, so durability of an
+    acknowledged commit rests on the flushed WAL alone and recovery replays
+    every commit above the last published root. The model covers policies
+    that acknowledge durable commits (StrictFullSync, BarrierSync);
+    CheckpointSync's deferred barrier and honest AchievedDurability are
+    modelled in specs/quint/store_m4/wal_first_durability.qnt.
   - Indeterminate pre-manifest crash barrier (FailBefore vs
     IndeterminateAfterEffect): crashing at journal_flushed_pre_manifest lets
     recovery resolve to either durableHead or pendingTarget, while crashing at
@@ -113,7 +122,8 @@ BeginCommit ==
                    forkPhase, crashed, recoveryStage, crashCount, buildId,
                    derivedState, recoveredHead, reopenSucceeded>>
 
-\* fsync journal barrier (durable on disk, manifest pointer not yet swapped).
+\* WAL barrier (the commit's WAL frame is durable; its committed root has
+\* not advanced and no root manifest names it).
 FlushJournal ==
     /\ ~crashed
     /\ pendingWrite = "journal_unflushed"
@@ -122,7 +132,9 @@ FlushJournal ==
                    pendingTarget, activeLease, forkPhase, crashed, recoveryStage,
                    crashCount, buildId, derivedState, recoveredHead, reopenSucceeded>>
 
-\* Atomic manifest seal: acknowledges durableHead' = pendingTarget, releases lease.
+\* Committed-root advance: acknowledges durableHead' = pendingTarget and
+\* releases the lease. WAL-first, no file is written here: checkpoint later
+\* publishes the committed root, and a crash first recovers it from the WAL.
 SealManifest ==
     /\ ~crashed
     /\ pendingWrite = "journal_flushed_pre_manifest"

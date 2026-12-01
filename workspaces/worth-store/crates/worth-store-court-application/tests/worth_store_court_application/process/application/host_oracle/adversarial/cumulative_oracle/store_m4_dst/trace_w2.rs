@@ -32,7 +32,7 @@ pub(super) fn produce_witness2_writeback_fence(seed: u64, out: &Path) {
         phys_ops::with_physical_serving(dir.path(), &exec, |serving| {
             let a = phys_ops::append_physical_record(serving, [0x20; 32], &payload_a);
             let a_persisted = a.persisted_records()[0];
-            let orig = phys_ops::current_extent_route(dir.path(), a_persisted);
+            let orig = phys_ops::published_extent_route(serving, dir.path(), a_persisted);
             phys_ops::copy_and_publish_extent(serving, a_persisted, 0x21);
             while serving.retire_displaced_segment().is_ok() {}
             (a_persisted, orig.length)
@@ -220,7 +220,7 @@ pub(super) fn produce_witness2_writeback_fence(seed: u64, out: &Path) {
         let reopened_gen = residency.active_arena_generation(cand_range);
         assert!(reopened_gen >= real_reissued);
         phys_ops::copy_and_publish_extent(serving, a_persisted, 0x28);
-        let reused_route = phys_ops::current_extent_route(dir.path(), a_persisted);
+        let reused_route = phys_ops::published_extent_route(serving, dir.path(), a_persisted);
         assert_eq!(
             (reused_route.arena, reused_route.offset, reused_route.length),
             (1, 0, expected_len)

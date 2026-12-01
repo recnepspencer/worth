@@ -20,12 +20,12 @@ pub(in crate::physical_runtime) use current_root_owner::{
     TerminalHeadRetirementAdmissionDenial,
 };
 pub(in crate::physical_runtime) use maintenance::{
-    NamespaceDurableManifestResidueRoot, NamespaceDurableRetirementRoot,
     publish_manifest_residue_candidate, publish_retirement_candidate,
+    NamespaceDurableManifestResidueRoot, NamespaceDurableRetirementRoot,
 };
 #[cfg(feature = "certification-test-authority")]
 pub(in crate::physical_runtime) use maintenance::{
-    NamespaceDurableTierEpochRoot, publish_tier_epoch_candidate,
+    publish_tier_epoch_candidate, NamespaceDurableTierEpochRoot,
 };
 pub(in crate::physical_runtime) use terminal_head_retirement_authority::TerminalHeadRetirementAuthority;
 
@@ -42,6 +42,7 @@ pub(in crate::physical_runtime) use current_root_owner::{
     PreparedRecoveredCheckpointCustody, ReleaseCertificateCapacityLease, ReleaseHeadCapacityCharge,
     ReleasedDropSourceCaptureDenial, RetirementClaim, SelectedCheckpointCustodySnapshot,
     SelectedOriginalDropProof, SelectedReleaseHeadBasis, ServingCheckpointCustody,
+    SupersededCommittedFrames,
 };
 pub use current_root_owner::{
     CompletedPhysicalRootPublication, IndeterminatePhysicalCurrentRootAdvance,

@@ -140,20 +140,21 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
         resident_integrity_counters,
     };
     let (current_root, current_root_bytes) = load_root_manifest(&admission, true)?;
-    let previous = if generation == 1 {
-        None
-    } else {
-        let previous = CurrentRootAdmission {
-            generation: generation - 1,
-            lifecycle: std::sync::Arc::clone(&admission.lifecycle),
-            ..admission.clone()
-        };
-        Some(load_root_manifest(&previous, true)?)
+    let artifacts = ServingRecordArtifacts::new(media, loader);
+    let previous = match published_generation_below(&artifacts, generation)? {
+        Some(previous) => {
+            let previous = CurrentRootAdmission {
+                generation: previous,
+                lifecycle: std::sync::Arc::clone(&admission.lifecycle),
+                ..admission.clone()
+            };
+            Some(load_root_manifest(&previous, true)?)
+        }
+        None => None,
     };
     let previous_root = previous.as_ref().map(|(root, _)| root.clone());
-    let artifacts = ServingRecordArtifacts::new(media, loader);
     let (prior_roots, mut root_lengths) =
-        publication_roots(&admission, &current_root, previous.as_ref())?;
+        publication_roots(&admission, &artifacts, &current_root, previous.as_ref())?;
     // Every inline append copies the tail page forward and repacking vacates
     // sealed generations, so every unnamed generation file is rediscovered.
     let mut displaced = super::displaced_segments::retained_displaced_segments(
@@ -235,14 +236,45 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
     })
 }
 
+/// Whether root `generation` reached media. A checkpoint writes only the
+/// last of the WAL-first roots it covers and the pinned ones; the committed
+/// generations between were never published and have no root manifest.
+fn published(
+    artifacts: &ServingRecordArtifacts<'_>,
+    generation: u64,
+) -> Result<bool, BootstrapTransitionFailure> {
+    artifacts
+        .file_exists(RecordArtifactFile::RootManifest { generation })
+        .map_err(backend_before_effect)
+}
+
+/// The last published root generation below `generation`, if any.
+fn published_generation_below(
+    artifacts: &ServingRecordArtifacts<'_>,
+    generation: u64,
+) -> Result<Option<u64>, BootstrapTransitionFailure> {
+    for older in (1..generation).rev() {
+        if published(artifacts, older)? {
+            return Ok(Some(older));
+        }
+    }
+    Ok(None)
+}
+
 fn publication_roots(
     admission: &CurrentRootAdmission<'_>,
+    artifacts: &ServingRecordArtifacts<'_>,
     current_root: &DurablePhysicalRootManifest,
     previous_root: Option<&(DurablePhysicalRootManifest, u64)>,
 ) -> Result<(Vec<DurablePhysicalRootManifest>, Vec<u64>), BootstrapTransitionFailure> {
     let mut prior = Vec::new();
     let mut root_lengths = Vec::new();
     for generation in 1..current_root.generation() {
+        if previous_root.is_none_or(|(root, _)| root.generation() != generation)
+            && !published(artifacts, generation)?
+        {
+            continue;
+        }
         let (root, length) = match previous_root {
             Some((root, length)) if root.generation() == generation => (root.clone(), *length),
             _ => {

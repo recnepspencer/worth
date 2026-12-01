@@ -35,8 +35,10 @@ mod root_basis;
 mod root_capture;
 mod root_pin_capture;
 mod serving_custody;
+mod superseded_frames;
 pub(in crate::physical_runtime) use root_capture::ReleasedDropSourceCaptureDenial;
 pub(in crate::physical_runtime) use serving_custody::ServingCheckpointCustody;
+pub(in crate::physical_runtime) use superseded_frames::SupersededCommittedFrames;
 #[cfg(feature = "certification-test-authority")]
 mod tier_epoch;
 #[cfg(feature = "certification-test-authority")]
@@ -113,6 +115,7 @@ pub(super) struct PhysicalCurrentRootState {
     current_root: DurablePhysicalRootManifest,
     durable_root: DurablePhysicalRootManifest,
     committed: std::collections::VecDeque<CommittedRootDelta>,
+    superseded: Vec<SupersededCommittedFrames>,
     previous_root: Option<RetainedPhysicalRoot>,
     namespace_evidence: crate::physical_runtime::PhysicalRootNamespaceDurabilityEvidence,
     free_space: DurableFreeSpaceManifestHeader,

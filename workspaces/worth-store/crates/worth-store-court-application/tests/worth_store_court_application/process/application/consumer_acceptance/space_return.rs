@@ -158,14 +158,20 @@ fn retired_branch_space_returns_while_siblings_pins_leases_and_audit_basis_survi
         );
         let scratch = BranchId("scratch".into());
         fork(runtime, &execution, &main, &scratch);
-        for step in 0..4 {
+        // Scratch rows fill segment pages of their own, so their retirement
+        // has whole pages to return.
+        for step in 0..8 {
             commit(
                 runtime,
                 &execution,
                 &scratch,
-                create_record(900 + step, 2, 64),
+                create_record(900 + step, 2, 2048),
             );
         }
+        // WAL-first commits reach the record family only at checkpoint:
+        // publish the scratch commits so the footprint before retirement
+        // holds their segment space.
+        checkpoint(&home, &execution);
         let space = retire_and_checkpoint(&home, &location, &[scratch], &execution);
         eprintln!("space-return segment bytes across scratch retirement: {space:?}");
         space.assert_segments_returned("scratch retirement under live pins, leases and siblings");

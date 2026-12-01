@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-#[cfg(feature = "certification-test-authority")]
 mod committed_frames;
+#[cfg(feature = "certification-test-authority")]
 mod observation;
 #[cfg(feature = "certification-test-authority")]
 pub use observation::{FramePortCounterObserver, FramePortCounterSnapshot};
@@ -18,7 +18,7 @@ use worth_store_buffer_pool::{
     PhysicalResidencyPool, PhysicalResidencyPoolOwner, PhysicalResidencyShutdown,
     PhysicalWritebackClaim,
 };
-use worth_store_physical_format::{RecordFrameCoordinate, store_namespace::StableStoreIdentity};
+use worth_store_physical_format::{store_namespace::StableStoreIdentity, RecordFrameCoordinate};
 
 pub(in crate::physical_runtime::record_serving) use super::candidate_frame_residency::{
     CandidateFrame, CandidateFrameCoordinate, CandidateFrameDeclaration,
@@ -146,7 +146,6 @@ impl RecordFramePorts {
     ) -> &(dyn CandidateFramePublicationPort + Send + Sync) {
         &self.publisher
     }
-
 
     pub(in crate::physical_runtime) fn begin_operation(
         &self,

@@ -10,6 +10,10 @@ impl super::RecordFramePorts {
         )
     }
 
+    pub(in crate::physical_runtime::record_serving) fn resident_byte_limit(&self) -> u64 {
+        self.pool.resident_byte_limit()
+    }
+
     pub(in crate::physical_runtime::record_serving) fn candidate_clean(
         &self,
     ) -> &worth_store_buffer_pool::CandidateFrameCleanAuthority {

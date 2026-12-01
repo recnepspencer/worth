@@ -1,8 +1,8 @@
 //! Install root publication state and its exact bound live-allocation port.
 
 use super::{
-    PhysicalCurrentRootOwner, PhysicalCurrentRootState, PhysicalRootPublicationTransitionOwner,
-    RetainedPhysicalRoot, ServingCheckpointCustody, blob_claim, certificate_capacity,
+    blob_claim, certificate_capacity, PhysicalCurrentRootOwner, PhysicalCurrentRootState,
+    PhysicalRootPublicationTransitionOwner, RetainedPhysicalRoot, ServingCheckpointCustody,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -45,6 +45,7 @@ impl PhysicalCurrentRootOwner {
                     },
                 durable_root: current_root.clone(),
                 committed: Default::default(),
+                superseded: Vec::new(),
                 current_root,
                 previous_root: previous_root.map(RetainedPhysicalRoot::from_manifest),
                 free_space,

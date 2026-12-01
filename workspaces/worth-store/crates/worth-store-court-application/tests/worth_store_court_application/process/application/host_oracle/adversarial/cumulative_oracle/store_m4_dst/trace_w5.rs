@@ -166,7 +166,10 @@ pub(super) fn produce_witness5_retained_cursor(seed: u64, out: &Path) {
                     s.pending_write = "journal_flushed_pre_manifest";
                     rec.push("FlushJournal", &[], &s);
                 }
-                PhysicalBarrierEvent::RootManifestReplaced { .. } if saw_wal && !saw_man => {
+                PhysicalBarrierEvent::CommittedRootAdvanced { .. }
+                | PhysicalBarrierEvent::RootManifestReplaced { .. }
+                    if saw_wal && !saw_man =>
+                {
                     saw_man = true;
                     s.durable_head = 1;
                     s.pending_write = "none";

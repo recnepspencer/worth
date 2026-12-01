@@ -64,13 +64,20 @@ impl ServingPhysicalRuntime {
         mut admit: impl FnMut() -> Result<(), Stop>,
     ) -> Result<(), Stop> {
         admit()?;
+        // Reclaim changes only a root on media: publish the WAL-first commits
+        // first, as every root-changing publication does. A failed
+        // publication revokes serving, and the pass below then reclaims
+        // nothing.
+        let _ = self.parts.publication.publish_committed_chain();
         if budget.max_bytes() > 0 {
             // Superseded tail generations are charged here, off the commit path,
             // within the same artifact budget and execution funding the pass uses.
-            self.parts.publication.charge_superseded_inline_generations(
-                usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
-                &mut admit,
-            )?;
+            self.parts
+                .publication
+                .charge_superseded_inline_generations(
+                    usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
+                    &mut admit,
+                )?;
         }
         self.parts
             .publication

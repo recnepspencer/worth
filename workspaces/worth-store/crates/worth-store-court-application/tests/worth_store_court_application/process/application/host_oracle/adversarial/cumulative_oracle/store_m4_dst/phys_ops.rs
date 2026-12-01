@@ -252,6 +252,18 @@ pub(super) fn catalog_root_generation(root: &Path) -> u64 {
     u64::from_le_bytes(bytes[64..72].try_into().unwrap())
 }
 
+/// The record's extent route in the root on media, once the WAL-first
+/// commits of the live `serving` are published there.
+pub(super) fn published_extent_route(
+    serving: &ServingPhysicalRuntime,
+    root: &Path,
+    record: PersistedRecordIdentity,
+) -> ExtentRoute {
+    serving.certification_publish_committed_root();
+    current_extent_route(root, record)
+}
+
+/// The record's extent route in the root on media.
 pub(super) fn current_extent_route(root: &Path, record: PersistedRecordIdentity) -> ExtentRoute {
     let u64_at = |b: &[u8], o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
     let gen_id = catalog_root_generation(root);

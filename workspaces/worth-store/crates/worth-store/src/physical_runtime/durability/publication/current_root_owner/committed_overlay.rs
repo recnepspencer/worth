@@ -192,14 +192,23 @@ impl PhysicalCurrentRootOwner {
     }
 
     /// Settles a published delta's WAL reservation, candidate growth and
-    /// displaced sources, exactly as a per-commit publication used to.
-    pub(in crate::physical_runtime) fn settle_published_delta(&self, delta: &CommittedRootDelta) {
+    /// displaced sources, exactly as a per-commit publication used to. A
+    /// delta whose root checkpoint did not write (`written` false) retains
+    /// no metadata of its own, as reopen reconstructs it.
+    pub(in crate::physical_runtime) fn settle_published_delta(
+        &self,
+        delta: &CommittedRootDelta,
+        written: bool,
+    ) {
         let members = delta.members.as_slice();
+        let metadata = if written {
+            delta.metadata_bytes
+        } else {
+            Some(0)
+        };
         // The root is published whatever the reservation ledger says; an
         // unsettled reservation stays charged rather than hiding garbage.
-        let _ = self
-            .publication
-            .settle_published_members(members, delta.metadata_bytes);
+        let _ = self.publication.settle_published_members(members, metadata);
         self.settle_completed_candidate_growth(members);
     }
 

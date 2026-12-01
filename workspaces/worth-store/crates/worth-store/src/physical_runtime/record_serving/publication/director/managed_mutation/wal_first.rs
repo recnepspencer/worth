@@ -9,20 +9,21 @@ use super::indeterminate;
 use crate::physical_runtime::durability::{
     CommittedRootDelta, CommittedRootInstallation, PhysicalMutationCheckpoint,
 };
-use crate::physical_runtime::record_serving::publication::director::RecordPublicationDirector;
 use crate::physical_runtime::record_serving::publication::director::committed_staging::{
-    StagingFailure, discard,
+    discard, StagingFailure,
 };
+use crate::physical_runtime::record_serving::publication::director::RecordPublicationDirector;
 use crate::physical_runtime::{
     CompletedPhysicalMutationFact, PhysicalDurabilityGroupBasis, PhysicalMutationAttempt,
     PhysicalMutationIndeterminateStage, PhysicalMutationProgressPhase,
-    PhysicalMutationTerminalFact, PreparedPhysicalMutation, WalDurablePhysicalMutation,
+    PhysicalMutationProvenNoEffectCause, PhysicalMutationTerminalFact, PreparedPhysicalMutation,
+    WalDurablePhysicalMutation,
 };
 
 /// Plain record appends commit WAL-first. Rewrites, copies, Blob control
 /// records, released heads and duplicate retries keep per-commit root
 /// publication, which first publishes any committed chain.
-pub(super) fn commits_wal_first(prepared: &PreparedPhysicalMutation) -> bool {
+fn commits_wal_first(prepared: &PreparedPhysicalMutation) -> bool {
     prepared.disposition()
         != crate::physical_runtime::record_serving::publication::PhysicalMutationAdmissionDisposition::DuplicateUnresolved
         && prepared.blob_record_kind().is_none()
@@ -37,7 +38,48 @@ pub(super) fn commits_wal_first(prepared: &PreparedPhysicalMutation) -> bool {
         && prepared.released_control_placement().is_none()
 }
 
+/// Pages a WAL-first commit holds resident beside its payload: the tail page
+/// copy and its successor root's frames (a path copy per manifest tree, the
+/// root and free-space manifests, both selectors and the catalog).
+const COMMITTED_ROOT_PAGES: u64 = 16;
+
 impl RecordPublicationDirector {
+    /// Whether `prepared` commits WAL-first. Anything else publishes the
+    /// committed chain first, so its own root builds on a published root. A
+    /// WAL-first commit keeps its frames dirty until checkpoint: when the
+    /// backlog is at its hard limit, or the pool cannot hold the backlog and
+    /// this commit's frames, the backlog is published first; a pool that
+    /// cannot hold even this one commit's frames publishes it per commit.
+    pub(super) fn wal_first_admission(
+        &self,
+        prepared: &PreparedPhysicalMutation,
+    ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
+        if !commits_wal_first(prepared) {
+            return self
+                .publish_committed_chain()
+                .map(|_| false)
+                .map_err(|_| PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal);
+        }
+        if self.committed_backlog_at_hard_limit() || !self.residency_holds_committed(prepared) {
+            self.publish_committed_chain()
+                .map_err(|_| PhysicalMutationProvenNoEffectCause::RetentionPressure)?;
+        }
+        Ok(self.residency_holds_committed(prepared))
+    }
+
+    fn residency_holds_committed(&self, prepared: &PreparedPhysicalMutation) -> bool {
+        let page = u64::from(self.format.declaration().page_size().bytes());
+        let pages = prepared
+            .resources()
+            .payload_bytes()
+            .div_ceil(page)
+            .saturating_add(COMMITTED_ROOT_PAGES);
+        self.root_owner
+            .committed_chain_bytes()
+            .saturating_add(pages.saturating_mul(page))
+            <= self.residency.resident_byte_limit()
+    }
+
     pub(super) fn commit_managed_in_memory(
         &self,
         basis: PhysicalDurabilityGroupBasis,
@@ -71,6 +113,8 @@ impl RecordPublicationDirector {
             attempt.fingerprint(),
             root.generation(),
         );
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let root_generation = root.generation();
         let installation = CommittedRootInstallation {
             delta: CommittedRootDelta {
                 identity: transition.identity(),
@@ -97,6 +141,12 @@ impl RecordPublicationDirector {
                 1,
             ));
         }
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::CommittedRootAdvanced {
+                root_generation,
+            },
+        );
         self.mutations
             .reach_checkpoint(PhysicalMutationCheckpoint::AfterCommittedRootAdvance);
         Ok(completed)

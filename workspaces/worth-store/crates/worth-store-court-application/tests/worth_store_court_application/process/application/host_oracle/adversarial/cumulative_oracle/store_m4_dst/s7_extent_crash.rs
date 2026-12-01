@@ -99,9 +99,9 @@ fn m4_s7_extent_release_child() {
                 .expect("S7 recovery settles interrupted completion");
             let replacement = vec![REALLOC_BYTE; EXTENT_PAYLOAD_BYTES];
             let appended = phys_ops::append_physical_record(serving, [0x75; 32], &replacement);
+            serving.certification_publish_committed_root(); // the parent reads it from media
             let id = appended.persisted_records()[0];
-            let mut raw = id.allocation_epoch().to_vec();
-            raw.extend_from_slice(&id.ordinal().to_le_bytes());
+            let raw = [&id.allocation_epoch()[..], &id.ordinal().to_le_bytes()[..]].concat();
             std::fs::write(dir.join("reallocated"), raw).unwrap();
             std::fs::write(dir.join("reached"), b"1").unwrap();
             loop {
@@ -113,7 +113,7 @@ fn m4_s7_extent_release_child() {
             let append =
                 phys_ops::append_physical_record(serving, [0x71; 32], &phys_ops::extent_payload(7));
             let orig_persisted = append.persisted_records()[0];
-            let orig_route = phys_ops::current_extent_route(&root, orig_persisted);
+            let orig_route = phys_ops::published_extent_route(serving, &root, orig_persisted);
             let orig_range = s8_range(orig_route.arena, orig_route.offset, orig_route.length);
             let pre_gen = serving
                 .certification_physical_residency()
@@ -309,7 +309,7 @@ pub(super) fn run_s7_chained_crash_reclamation_and_reuse(backend: BackendKind, s
                     &phys_ops::extent_payload(9),
                 );
                 let fresh_route =
-                    phys_ops::current_extent_route(&root, fresh.persisted_records()[0]);
+                    phys_ops::published_extent_route(serving, &root, fresh.persisted_records()[0]);
                 assert!(
                     fresh_route.arena != range[0]
                         || fresh_route.offset >= range[1] + range[2]

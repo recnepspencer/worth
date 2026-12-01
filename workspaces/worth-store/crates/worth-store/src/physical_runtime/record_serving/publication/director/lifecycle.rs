@@ -18,8 +18,13 @@ impl RecordPublicationDirector {
         let mutations = director.mutations.stop_and_drain();
         // A clean close publishes every WAL-first commit, so the recovery
         // hand-off root is the committed root. An abort leaves them to redo.
-        if matches!(stop, crate::physical_runtime::work::PhysicalWorkStopKind::Close) {
+        if matches!(
+            stop,
+            crate::physical_runtime::work::PhysicalWorkStopKind::Close
+        ) {
             let _ = director.publish_committed_chain();
+            // Read protection is closed: no reader is left for held frames.
+            director.root_owner.release_superseded_frames(None);
         }
         let director = Arc::try_unwrap(director)
             .unwrap_or_else(|_| unreachable!("submission capabilities retain only weak authority"));

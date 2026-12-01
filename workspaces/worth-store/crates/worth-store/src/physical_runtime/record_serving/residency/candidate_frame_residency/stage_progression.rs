@@ -108,4 +108,10 @@ impl StagedCandidateFrame {
     pub(in crate::physical_runtime::record_serving) fn into_resident(self) -> DirtyPhysicalFrame {
         self.resident
     }
+
+    /// Drops a frame no published root reads. It was never written, so its
+    /// residency is released without any media effect.
+    pub(in crate::physical_runtime) fn discard(self) {
+        let _ = self.resident.discard_candidate();
+    }
 }
