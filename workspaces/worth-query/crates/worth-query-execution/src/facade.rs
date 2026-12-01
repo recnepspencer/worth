@@ -139,6 +139,9 @@ pub mod runtime {
 
 /// Read-only owner observations for cert-band consumers.
 pub mod certification {
+    pub use crate::domain_computation::primary_graph::product_operation::branch_merge::archive_replay::{
+        replay_review_archive, ReplayedReviewArchive, ReviewArchiveReplayDenial,
+    };
     pub use crate::domain_computation::primary_graph::application_query::managed_index::certification::{
         measure_certification_request, WorthQueryCertificationManagedIndexPages,
         WorthQueryCertificationManagedIndexPagesDenial,

@@ -46,6 +46,7 @@
 //! ```
 
 mod approval;
+mod archive;
 mod occurrence;
 mod options;
 mod pinned;

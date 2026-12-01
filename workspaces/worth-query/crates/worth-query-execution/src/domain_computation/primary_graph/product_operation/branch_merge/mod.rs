@@ -4,6 +4,8 @@
 //! World answers for ancestry, Relational for what each commit touched and what
 //! it holds, and `worth_merge_algebra` for what both sides' changes make.
 
+pub(crate) mod archive_replay;
+mod archive_source;
 mod authorization_impact;
 mod canonical_order;
 mod change;
@@ -47,6 +49,7 @@ mod settlement;
 mod subject_reach;
 mod workflows;
 
+pub use archive_source::{capture_review_archive_source, WorthQueryReviewArchiveSource};
 pub use authorization_impact::{WorthQueryAuthorityChange, WorthQueryAuthorizationImpact};
 pub use change::{WorthQueryNamingChange, WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use change_stream::{

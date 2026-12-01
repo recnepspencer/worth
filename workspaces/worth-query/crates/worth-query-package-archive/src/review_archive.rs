@@ -6,7 +6,13 @@
 use sha2::{Digest, Sha256};
 
 mod archive_readmit;
+mod branch_delta;
 use archive_readmit::verify_packet_digest_and_epoch;
+pub use branch_delta::{
+    decode_review_branch_delta, encode_review_branch_delta, WorthQueryArchiveBranchDelta,
+    WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin, WorthQueryArchiveContent,
+    WorthQueryArchiveFrontier,
+};
 
 use crate::{
     binary_input::BinaryInput,

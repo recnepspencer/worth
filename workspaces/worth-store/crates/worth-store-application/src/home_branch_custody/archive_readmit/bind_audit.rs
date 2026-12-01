@@ -23,3 +23,26 @@ macro_rules! audit_gate {
 }
 
 audit_gate! { (valid, principal, revision) -> bound; { valid && principal && revision } }
+
+#[cfg(test)]
+#[test]
+fn audit_binding_trace_covers_every_input() {
+    use std::fmt::Write as _;
+    let mut trace = String::new();
+    for valid in [false, true] {
+        for principal in [false, true] {
+            for revision in [false, true] {
+                let bound = bind_audit_emission(valid, principal, revision);
+                assert_eq!(bound, (valid, principal, revision) == (true, true, true));
+                writeln!(trace, "{{\"valid\":{valid},\"principal\":{principal},\"revision\":{revision},\"bound\":{bound}}}").unwrap();
+            }
+        }
+    }
+    if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
+        std::fs::write(
+            std::path::PathBuf::from(dir).join("archive_audit.ndjson"),
+            trace,
+        )
+        .expect("write the production audit binding outcomes");
+    }
+}

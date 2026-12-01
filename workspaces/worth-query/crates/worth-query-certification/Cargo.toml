@@ -60,5 +60,9 @@ harness = false
 [lints]
 workspace = true
 
+[[test]]
+name = "review_archive_reconstruction"
+path = "tests/review_archive_reconstruction.rs"
+
 [lib]
 test = false

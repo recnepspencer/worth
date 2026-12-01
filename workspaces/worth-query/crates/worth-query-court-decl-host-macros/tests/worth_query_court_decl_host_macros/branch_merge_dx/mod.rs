@@ -26,6 +26,7 @@ mod relation_payload_court;
 mod restored_record_court;
 mod retained_merge_court;
 mod revert_court;
+mod review_archive_court;
 mod review_court;
 mod review_digest_court;
 mod review_session_court;

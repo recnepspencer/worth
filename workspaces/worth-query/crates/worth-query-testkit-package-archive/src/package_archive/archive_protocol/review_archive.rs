@@ -1,7 +1,9 @@
 use worth_query_package_archive::facade::{
-    decode_review_archive, encode_review_archive, verify_review_archive,
-    WorthQueryPackageArchiveDenialKind as Kind, WorthQueryPackageArchiveLimits as Limits,
-    WorthQueryReviewArchiveExpectations as Expectations,
+    decode_review_archive, decode_review_branch_delta, encode_review_archive,
+    encode_review_branch_delta, verify_review_archive, WorthQueryArchiveBranchDelta as Delta,
+    WorthQueryArchiveCommit as Commit, WorthQueryArchiveCommitOrigin as Origin,
+    WorthQueryArchiveFrontier as Frontier, WorthQueryPackageArchiveDenialKind as Kind,
+    WorthQueryPackageArchiveLimits as Limits, WorthQueryReviewArchiveExpectations as Expectations,
     WorthQueryReviewArchiveSections as Sections,
 };
 
@@ -92,5 +94,79 @@ pub fn forged_and_truncated_review_archives_are_denied() {
             .unwrap_err()
             .kind(),
         Kind::ReviewArchiveIdentityMismatch,
+    );
+}
+
+pub fn review_delta_retains_origin_and_both_parent_edges() {
+    let origin = |domain, commit| Origin {
+        home_domain: [domain; 32],
+        commit,
+    };
+    let base = origin(1, 0);
+    let local = origin(1, 7);
+    let remote = origin(2, 7);
+    let mut delta = Delta {
+        frontiers: vec![Frontier {
+            origin: base,
+            fingerprint: [9; 32],
+        }],
+        content: vec![],
+        commits: vec![
+            Commit {
+                origin: local,
+                mainline: base,
+                merged_source: None,
+                authored_body: b"one",
+            },
+            Commit {
+                origin: remote,
+                mainline: base,
+                merged_source: None,
+                authored_body: b"two",
+            },
+            Commit {
+                origin: origin(1, 8),
+                mainline: local,
+                merged_source: Some(remote),
+                authored_body: b"merge",
+            },
+        ],
+    };
+    let bytes = encode_review_branch_delta(&delta, Limits::DEFAULT).unwrap();
+    assert_eq!(
+        decode_review_branch_delta(&bytes, Limits::DEFAULT).unwrap(),
+        delta
+    );
+    for end in 0..bytes.len() {
+        assert!(decode_review_branch_delta(&bytes[..end], Limits::DEFAULT).is_err());
+    }
+    delta.commits.swap(0, 1);
+    assert_eq!(
+        encode_review_branch_delta(&delta, Limits::DEFAULT)
+            .unwrap_err()
+            .kind(),
+        Kind::NonCanonicalRecordSequence
+    );
+    delta.commits.swap(0, 1);
+    delta.commits[2].merged_source = None;
+    assert_eq!(
+        encode_review_branch_delta(&delta, Limits::DEFAULT)
+            .unwrap_err()
+            .kind(),
+        Kind::ReviewArchiveDisconnectedDelta
+    );
+    delta.commits[2].merged_source = Some(origin(3, 7));
+    assert_eq!(
+        encode_review_branch_delta(&delta, Limits::DEFAULT)
+            .unwrap_err()
+            .kind(),
+        Kind::ReviewArchiveUnknownParent
+    );
+    delta.commits[1].origin = local;
+    assert_eq!(
+        encode_review_branch_delta(&delta, Limits::DEFAULT)
+            .unwrap_err()
+            .kind(),
+        Kind::ReviewArchiveDuplicateCommit
     );
 }

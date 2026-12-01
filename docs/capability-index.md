@@ -153,6 +153,9 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A review is drafted from the heads it pinned. Once either branch moves, its
   packet and approval refuse with `ReviewedTargetMoved` or `SourceMoved`, and the
   merge is proposed and reviewed again.
+- `export_review_archive(review_id)` exports a proposed review and its retained
+  source history under whole-product disclosure. The export records an audit
+  entry before returning its bytes.
 - A merge session and its conflict choices apply only in the Home that issued
   them. Keep the review ID and call `resume_review(..)` after a Directory Home
   reopens.

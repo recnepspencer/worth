@@ -38,9 +38,11 @@ pub use crate::record::{
     WORTH_QUERY_PACKAGE_ARCHIVE_RECORD_PROTOCOL_VERSION,
 };
 pub use crate::review_archive::{
-    decode_review_archive, encode_review_archive, verify_review_archive,
-    WorthQueryReviewArchiveExpectations, WorthQueryReviewArchiveSections,
-    WorthQueryUntrustedReviewArchive,
+    decode_review_archive, decode_review_branch_delta, encode_review_archive,
+    encode_review_branch_delta, verify_review_archive, WorthQueryArchiveBranchDelta,
+    WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin, WorthQueryArchiveContent,
+    WorthQueryArchiveFrontier, WorthQueryReviewArchiveExpectations,
+    WorthQueryReviewArchiveSections, WorthQueryUntrustedReviewArchive,
 };
 pub use crate::workflow_definition::{
     decode_workflow_definition_draft, encode_workflow_definition_draft,

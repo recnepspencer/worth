@@ -5,8 +5,9 @@ pub mod content {
         RelationalContentAttachments, RelationalContentCodec, RelationalContentControl,
         RelationalContentDenial, RelationalContentFieldBinding, RelationalContentFormat,
         RelationalContentFormatDeclaration, RelationalContentFormatRegistry,
-        RelationalContentFrame, RelationalContentRejection, RelationalContentSchemaSnapshot,
-        RelationalContentSink, MAXIMUM_CONTENT_FRAME_BYTES, MAXIMUM_STAGED_CONTENT_BYTES,
+        RelationalContentFrame, RelationalContentRecord, RelationalContentRejection,
+        RelationalContentSchemaSnapshot, RelationalContentSink, MAXIMUM_CONTENT_FRAME_BYTES,
+        MAXIMUM_STAGED_CONTENT_BYTES,
     };
 }
 #[path = "facade/authorization.rs"]

@@ -1,9 +1,55 @@
 use worth_relational_durability::internal_port::durability::canonical_commit_artifact::retained_export::RelationalCanonicalCommitArtifactsOwnerPort as _;
 use super::DurabilityAccess;
 use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifacts;
+use crate::facade::durability::{
+    RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactEncodeDenial,
+};
+use crate::facade::history::RelationalCommitIdentity;
 use worth_execution::ExecutionRequest;
 
 impl DurabilityAccess<'_> {
+    /// Export one original performed commit selected by a retained owner.
+    /// Unrelated commits are never enumerated or faulted in.
+    pub fn canonical_commit_artifact(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        commit: &RelationalCommitIdentity,
+    ) -> Option<
+        Result<RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactEncodeDenial>,
+    > {
+        let receipt = self
+            .runtime
+            .history()
+            .immutable_commit_receipt(commit.commit_id())?;
+        if receipt.version_id != commit.version_id()
+            || &receipt.branch_id != commit.authoring_branch()
+        {
+            return None;
+        }
+        let cell = self
+            .runtime
+            .history
+            .commit_artifact(commit.commit_id())
+            .map(|artifact| artifact.envelope_residency())
+            .or_else(|| {
+                self.runtime
+                    .history
+                    .performed_envelope_residency(commit.commit_id())
+            })?;
+        let position = cell
+            .journal_index()
+            .map(|entry| entry.position)
+            .or_else(|| {
+                cell.positioned_if_resident()
+                    .map(|commit| commit.position())
+            })?;
+        RelationalCanonicalCommitArtifacts::new(
+            std::collections::BTreeMap::from([(position, cell)]),
+            *execution,
+        )
+        .next()
+    }
+
     /// The runtime's retained performed canonical commits, in strictly
     /// increasing stream position, as artifacts. This reads the same
     /// performed publication stream checkpoints select from; it is not a

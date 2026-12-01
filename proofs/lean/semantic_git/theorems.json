@@ -587,6 +587,10 @@
     {
       "name": "SemanticGit.ArchiveReadmissionSoundness.ArchiveReadmissionSound",
       "type": "∀ (packet epoch archive : Bool), SemanticGit.ArchiveReadmissionSoundness.verify packet epoch archive = true ↔ packet = true ∧ epoch = true ∧ archive = true"
+    },
+    {
+      "name": "SemanticGit.ArchiveReadmissionSoundness.BoundAuditMatchesSettlement",
+      "type": "∀ (valid principal revision : Bool), SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision = true ↔ valid = true ∧ principal = true ∧ revision = true"
     }
   ]
 }

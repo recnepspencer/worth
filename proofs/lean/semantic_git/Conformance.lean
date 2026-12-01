@@ -255,6 +255,22 @@ def checkArchiveTrace (path : String) : IO (Except String Nat) := do
     if cases.eraseDups.length ≠ 8 then throw "archive trace omits a gate input"
     return cases.length
 
+def checkArchiveAuditTrace (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  return do
+    let cases ← lines.mapM fun line => do
+      let j ← Json.parse line
+      let flag := fun name => (j.getObjVal? name).bind Json.getBool?
+      let valid ← flag "valid"
+      let principal ← flag "principal"
+      let revision ← flag "revision"
+      let bound ← flag "bound"
+      if bound ≠ SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision then
+        throw s!"{line}: audit binding differs from its model"
+      return (valid, principal, revision)
+    if cases.eraseDups.length ≠ 8 then throw "audit trace omits a binding input"
+    return cases.length
+
 def main (args : List String) : IO UInt32 := do
   if let ["--structural-footprint", root] := args then
     match ← SemanticGit.Conformance.StructuralFootprint.check root with
@@ -268,6 +284,10 @@ def main (args : List String) : IO UInt32 := do
     match ← checkArchiveTrace path with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
     | .ok count => IO.println s!"conformance OK: {count} archive admission cases"; return 0
+  if let ["archive-audit", path] := args then
+    match ← checkArchiveAuditTrace path with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok count => IO.println s!"conformance OK: {count} audit binding cases"; return 0
   let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath, workflowPath,
       gatePath, namingPath, namingReplayPath] := args
     | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson> <gates.ndjson> <naming.ndjson> <naming_replay.ndjson>"
