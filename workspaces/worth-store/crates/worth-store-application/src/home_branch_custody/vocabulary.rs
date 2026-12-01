@@ -49,6 +49,7 @@ impl HomeReviewId {
 /// The exact heads a review merges, pinned when it opened.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HomeReviewOpening {
+    pub frontier_pin: Option<worth_runtime_world::facade::PinId>,
     pub target_branch: u64,
     pub target_revision: u64,
     pub target_commit: u64,

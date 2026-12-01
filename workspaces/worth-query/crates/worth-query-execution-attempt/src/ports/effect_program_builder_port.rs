@@ -12,7 +12,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationContentBinding, ApplicationContentFieldRef, ApplicationContentReferenceBinding,
     ApplicationEncodedScalarValue, ApplicationFieldBindingLocus,
     ApplicationOperationBodySigningSpec, ApplicationSchema, OperationCreates, OperationLinks,
-    OperationReads, OperationUnlinks,
+    OperationReads, OperationUnlinks, OperationWrites,
 };
 use worth_query_installation::facade::{
     ApplicationOperationProgramTarget, ApplicationRelationRef,
@@ -140,6 +140,19 @@ pub trait EffectProgramBuilderAuthoringInternalPort<Schema, Operation, Input, Sc
     where
         Relation: OperationLinks<Operation>,
         Field: RelationSelection<Entity = Relation, From = From, To = To>;
+
+    fn write_relation_field<Relation, From, To, Field>(
+        &mut self,
+        execution: ExecutionRequest<'_, '_>,
+        bindings: &WorthQueryInstalledApplicationValueBindingCatalog,
+        target: &worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantRelation<Schema, Relation, From, To>,
+        field: Field,
+        value: ApplicationEncodedScalarValue<Field::Binding>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial>
+    where
+        Relation: OperationReads<Operation>,
+        Field: RelationSelection<Entity = Relation, From = From, To = To>,
+        Field::WriteMarker: OperationWrites<Operation>;
 
     fn unlink_observed<Relation, From, To>(
         &mut self,

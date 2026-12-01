@@ -9,6 +9,7 @@ fn claim() -> QueryRecoveryClaim {
     let owner =
         DurableWorldOwnerIdentity::from_recorded(home(1), WorldOwnerSlotIdentity::from_recorded(2));
     QueryRecoveryClaim {
+        branch_ordinal: Some(1),
         original: DurableCompositeCommitIdentity::from_recorded(owner, 7),
         attempt: DurableCompositePublicationAttemptIdentity::from_recorded(owner, 8),
         expires_at_unix_ms: 987_654,
@@ -139,4 +140,43 @@ fn zero_based_world_ordinals_roundtrip_without_becoming_dispatch_positions() {
     let recorded = ledger.recovery.claim(&original.original).unwrap();
     assert_eq!(recorded.claim, original);
     assert_eq!(recorded.identity.position().get(), 1);
+}
+
+#[test]
+fn legacy_claim_decodes_and_fences_transfer_until_its_world_branch_is_known() {
+    let mut original = claim();
+    original.branch_ordinal = None;
+    let mut ledger = QueryDispatchLedger::empty(home(1));
+    let mut generations = QueryDispatchPublicationGenerations::from_journal(&ledger);
+    let frame = ledger
+        .prepare(
+            QueryDispatchRecordIntent::Recovery(QueryRecoveryRecord::Claim(original)),
+            &mut generations,
+        )
+        .unwrap();
+    let decoded =
+        QueryDispatchFrame::readmit(frame.bytes(), QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES).unwrap();
+    assert_eq!(decoded, frame);
+    ledger.readmit(decoded).unwrap();
+    assert_eq!(ledger.recovery.open_on(1), Err(Denial::OwnerUnavailable));
+    ledger
+        .recovery
+        .attribute_legacy(original.original, 1)
+        .unwrap();
+    assert_eq!(ledger.recovery.open_on(1), Ok(true));
+    assert_eq!(ledger.recovery.open_on(2), Ok(false));
+
+    let claim = ledger.recovery.claim(&original.original).unwrap().identity;
+    let terminal = QueryRecoveryRecord::Disposition {
+        claim,
+        terminal: Terminal::Disposed,
+    };
+    let frame = ledger
+        .prepare(
+            QueryDispatchRecordIntent::Recovery(terminal),
+            &mut generations,
+        )
+        .unwrap();
+    ledger.readmit(frame).unwrap();
+    assert_eq!(ledger.recovery.open_on(1), Ok(false));
 }

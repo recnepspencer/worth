@@ -138,6 +138,10 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 ### Branch merge limits
 
+- Branches retain the common history needed to merge. An open merge review owns a Store frontier pin that survives Directory reopen. Store releases that pin when the review settles or is cancelled.
+- Merge and fast-forward require both branches to settle their active workspace gestures and application recovery claims. Revert requires settled recovery and refuses commits that recorded external effects or committed application aftermath. Use the original branch's recovery or forward compensation action.
+- A declared relation payload field can be initialized on the new link or written by an operation that declares `operation_write_relation_field(..)`. Read the field in the decision, then pass its edge and the encoded value to `writer.write_relation_field(..)`. Merge, pick and revert reconcile payloads by their column policies. A merge review can resolve a `ValueConflict` on one relation field.
+- Tags are immutable workspace bookmarks. They still resolve after merge, fast-forward and Directory reopen. The Home's branch ancestry and exact history cursors expose the retained history from the selected head.
 - A direct `merge(..)` is refused while it conflicts. A proposal resolves field
   conflicts by keeping one side. A conflict of a record's life, a relation or a
   workflow takes no side: proposing it answers `Unresolvable` and records

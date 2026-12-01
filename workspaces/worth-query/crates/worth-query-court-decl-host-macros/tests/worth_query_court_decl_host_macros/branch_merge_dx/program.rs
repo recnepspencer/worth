@@ -82,6 +82,7 @@ worth_query_application_program! {
         query(ReadLabelsBinding) { definition: ReadLabelsQuery::definition(); };
         query(ReadRestrictionsBinding) { definition: ReadRestrictionsQuery::definition(); };
         query(ReadPinsBinding) { definition: ReadPinsQuery::definition(); };
+        query(ReadPinPayloadsBinding) { definition: ReadPinPayloadsQuery::definition(); };
         action edit(EditStockBinding, StockEdited, StockEditor) as EditStockAction {};
     }
 }
@@ -98,6 +99,9 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
         let schema = <Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema);
         invariant::declare(schema)
             .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
+            .operation_initialize_relation_field(EditStockOp::reference(), pin_caption())
+            .operation_write_relation_field(EditStockOp::reference(), pin_weight())
+            .operation_write_relation_field(EditStockOp::reference(), pin_caption())
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         <Actions as ApplicationFeatureDefinition<StockSchema>>::feature_specs()
@@ -157,6 +161,7 @@ impl worth_query_host::InstallableProgram for StockProgram {
             BranchAuthorization::reading(governs())
                 .creating(governs())
                 .deleting(governs())
+                .tagging(governs())
                 .merging(governs())
                 .administering(governs())
                 .disclosing(reviewable(), reviews()),
@@ -174,6 +179,7 @@ impl worth_query_host::InstallableProgram for StockProgram {
         MergePolicies::new()
             .monotonic_counter(ItemFacts::on_hand())
             .monotonic_counter(ItemFacts::balance())
+            .monotonic_counter(pin_weight())
             .custom(
                 ItemFacts::notes(),
                 CustomPolicyIdentity {

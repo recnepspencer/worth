@@ -36,13 +36,12 @@ pub(super) fn decide<Schema: ApplicationSchema>(
     let merges = patch.is_none();
     let program = |observed| custody::selected_program(application, phase, observed);
     custody::admit_programs(&program(target)?, &program(source)?)?;
-    // Whether the source has an effect in flight depends on all it ran, so only a
+    // Whether either branch has an effect in flight depends on all it ran, so only a
     // caller shown the whole product is told.
     if merges && shown.is_whole() {
-        let source_occurrence = source.lifecycle_incarnation();
-        custody::admit_settled_dispatches(
-            provider.has_outstanding_dispatch_for_branch(source_occurrence),
-        )?;
+        custody::admit_settled_dispatches([target, source].into_iter().any(|branch| {
+            provider.has_outstanding_dispatch_for_branch(branch.lifecycle_incarnation())
+        }))?;
     }
     if patch.is_none() && shown.is_whole() {
         let _settled = obligation_custody::lock_admitted(application, target, source)?;

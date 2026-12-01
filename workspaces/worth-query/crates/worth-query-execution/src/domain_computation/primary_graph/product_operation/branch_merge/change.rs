@@ -49,6 +49,16 @@ pub enum WorthQuerySemanticChange {
         /// How a merge decided it. Absent from a diff, which decides nothing.
         decision: Option<WorthQueryMemberDecision>,
     },
+    RelationField {
+        relation: Option<worth_relational::facade::identity::RelationId>,
+        kind: String,
+        from: WorthQueryMergedEntity,
+        to: WorthQueryMergedEntity,
+        column: WorthQueryMergedColumn,
+        before: Option<AspectValue>,
+        after: Option<AspectValue>,
+        decision: Option<WorthQueryMergeDecision>,
+    },
     /// Visible only with full-product disclosure.
     Naming {
         name: PersistentNameKey,

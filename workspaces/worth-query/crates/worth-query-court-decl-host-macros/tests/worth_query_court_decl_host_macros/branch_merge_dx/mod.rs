@@ -21,7 +21,9 @@ mod policy_declaration_court;
 mod program;
 mod record_lifecycle_court;
 mod reference_court;
+mod relation_payload_court;
 mod restored_record_court;
+mod retained_merge_court;
 mod revert_court;
 mod review_court;
 mod review_digest_court;
@@ -29,6 +31,7 @@ mod review_session_court;
 mod reviewing;
 mod schema;
 mod set_policy_court;
+mod workspace_custody_court;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -150,7 +153,7 @@ impl Stockroom {
                 },
                 &key,
             )
-            .unwrap_or_else(|denial| panic!("{shown} of {sku}: {denial}"));
+            .unwrap_or_else(|denial| panic!("{shown} of {sku}: {denial:?}"));
     }
 
     fn item(&self, branch: Branch, sku: &str) -> Option<ItemView> {

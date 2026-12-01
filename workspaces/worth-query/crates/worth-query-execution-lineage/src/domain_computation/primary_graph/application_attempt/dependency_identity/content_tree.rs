@@ -58,6 +58,16 @@ impl CompletedFactRoutes {
             .then(|| self.routes.field(entity, locator))
             .flatten()
     }
+    pub fn relation_field_ordinal(
+        &self,
+        body: &FactPayload,
+        relation: worth_relational::facade::identity::RelationId,
+        locator: &worth_foundational::facade::AspectFieldLocator,
+    ) -> Option<usize> {
+        self.matches_body(body)
+            .then(|| self.routes.relation_field(relation, locator))
+            .flatten()
+    }
     pub fn walk_touches_entity(
         &self,
         body: &FactPayload,

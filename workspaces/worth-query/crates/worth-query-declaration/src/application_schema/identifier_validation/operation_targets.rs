@@ -75,6 +75,13 @@ pub(super) fn validate_program_target_identifiers(
             to,
             aspect,
             field,
+        }
+        | ApplicationOperationProgramTarget::WriteRelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
         } => {
             validate_identifiers([relation, from, to, aspect])?;
             validate_field_identifier(field)

@@ -29,8 +29,20 @@ pub(super) fn write(output: &mut dyn BinaryEncodingSink, scope: &Scope) -> Resul
             to,
             contract,
             field_path,
+        }
+        | Scope::WriteRelationField {
+            schema,
+            relation,
+            from,
+            to,
+            contract,
+            field_path,
         } => {
-            output.u16(6)?;
+            output.u16(if matches!(scope, Scope::InitializeRelationField { .. }) {
+                6
+            } else {
+                8
+            })?;
             for text in [schema, relation, from, to] {
                 output.text(text)?;
             }
@@ -107,6 +119,14 @@ pub(super) fn decode(
             contract: super::super::foundational_aspect::decode_aspect_contract(input, budget)?,
             field_path: super::super::foundational_aspect::decode_field_path(input, budget)?,
         },
+        8 => Scope::WriteRelationField {
+            schema: input.text()?.to_owned(),
+            relation: input.text()?.to_owned(),
+            from: input.text()?.to_owned(),
+            to: input.text()?.to_owned(),
+            contract: super::super::foundational_aspect::decode_aspect_contract(input, budget)?,
+            field_path: super::super::foundational_aspect::decode_field_path(input, budget)?,
+        },
         7 => Scope::RemoveAspect {
             schema: input.text()?.into(),
             entity: input.text()?.into(),
@@ -146,6 +166,24 @@ fn same_variant_order(left: &Scope, right: &Scope) -> Ordering {
                 field_path,
             },
             Scope::InitializeRelationField {
+                schema: other_schema,
+                relation: other_relation,
+                from: other_from,
+                to: other_to,
+                contract: other_contract,
+                field_path: other_path,
+            },
+        )
+        | (
+            Scope::WriteRelationField {
+                schema,
+                relation,
+                from,
+                to,
+                contract,
+                field_path,
+            },
+            Scope::WriteRelationField {
                 schema: other_schema,
                 relation: other_relation,
                 from: other_from,
@@ -276,6 +314,7 @@ const fn rank(scope: &Scope) -> u8 {
         Scope::UnlinkRelation { .. } => 5,
         Scope::InitializeRelationField { .. } => 6,
         Scope::RemoveAspect { .. } => 7,
+        Scope::WriteRelationField { .. } => 8,
     }
 }
 

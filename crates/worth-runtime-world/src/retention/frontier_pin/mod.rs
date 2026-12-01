@@ -114,6 +114,8 @@ pub enum RetentionPortDenial {
     AlreadyInstalled,
     RequestStopped(worth_execution::WorkCeilingDenial),
     PinNotFound,
+    /// Only the catalog that owns this scope can change the pin.
+    CatalogOwnedPin,
     /// The named parent pin is missing or no longer `Active`.
     ParentPinNotActive,
     /// The pin is `Expiring` or `Expired`; new loans are fenced.
@@ -242,6 +244,7 @@ crate::denial_report::world_denial_report!(RetentionPortDenial, "retention", {
         "The frontier lease no longer admits reader loans.",
         (Conflict, Final)
     ),
+    Self::CatalogOwnedPin => ("catalog_owned_pin", "The owning catalog controls this frontier pin.", (Authorization, Final)),
     Self::PinnedByChild => ("pinned_by_child", "An active child pin prevents release.", (Conflict, Final)),
     Self::StorageUnavailable => (
         "storage_unavailable",

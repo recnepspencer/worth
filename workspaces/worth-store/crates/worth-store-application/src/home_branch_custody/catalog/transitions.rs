@@ -3,22 +3,13 @@
 use super::super::record::CustodyRecord;
 use super::super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCustodyPrincipal, HomePromotionIntent,
-    HomePromotionKey, HomeReviewId, HomeReviewOpening,
+    HomePromotionKey, HomeReviewId,
 };
 use super::super::HomeBranchCustodyDenial as Denial;
 use super::HomeBranchCustody;
 use worth_execution::ExecutionRequest;
 
 impl HomeBranchCustody {
-    pub fn open_review(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        opening: HomeReviewOpening,
-    ) -> Result<HomeReviewId, Denial> {
-        self.record(request, CustodyRecord::ReviewOpened(opening))
-            .map(HomeReviewId)
-    }
-
     /// Record one conflict's side. Answers the review's next revision.
     pub fn resolve(
         &self,

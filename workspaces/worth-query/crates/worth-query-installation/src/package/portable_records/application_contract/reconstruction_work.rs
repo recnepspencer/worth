@@ -299,6 +299,14 @@ fn observe_touch(
             to,
             contract,
             field_path,
+        }
+        | WorthQueryPortableOperationTouchScope::WriteRelationField {
+            schema,
+            relation,
+            from,
+            to,
+            contract,
+            field_path,
         } => {
             for text in [schema, relation, from, to] {
                 work.observe_text(text);

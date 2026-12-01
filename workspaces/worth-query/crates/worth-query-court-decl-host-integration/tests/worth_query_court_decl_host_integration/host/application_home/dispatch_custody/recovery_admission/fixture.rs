@@ -1,6 +1,6 @@
 //! The production Directory Home, actual original operation and current selected admission.
 use super::*;
-use worth_query_host::facade::runtime::time::{ControlledTime, system_time_sampler};
+use worth_query_host::facade::runtime::time::{system_time_sampler, ControlledTime};
 
 type Admission =
     WorthQueryAdmittedApplicationOperation<DispatchHomeSchema, RecoverableNotice, u64, Account>;
@@ -26,8 +26,25 @@ impl Owners {
         seed: bool,
         outcomes: &[Outcome],
     ) -> (Arc<Home>, Arc<ScriptedRail>) {
-        let request = dispatch::request(
-            self.location.clone(),
+        self.open_at(
+            worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(
+                self.location.clone(),
+            ),
+            execution,
+            seed,
+            outcomes,
+        )
+    }
+
+    pub fn open_at(
+        &self,
+        location: worth_query_host::facade::WorthQueryApplicationHomeLocation,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        seed: bool,
+        outcomes: &[Outcome],
+    ) -> (Arc<Home>, Arc<ScriptedRail>) {
+        let request = dispatch::request_at_location(
+            location,
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
             self.handlers.clone(),
             seed,

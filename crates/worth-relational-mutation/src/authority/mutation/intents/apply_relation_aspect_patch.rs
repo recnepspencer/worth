@@ -2,7 +2,6 @@ use crate::contracts::transactions::data::outcomes::commit_conflict::{
     CommitConflict, CommitConflictOwnerPort as _,
 };
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
-use worth_foundational::facade::PortablePatchReadmissionPurpose;
 
 use crate::authority::mutation::outcomes::MutationOutcome;
 use crate::authority::mutation::stale_targets::ensure_relation_target_is_current;
@@ -52,21 +51,18 @@ pub(super) fn apply(
         relation_id: intent.relation_id,
         kind_id,
     };
-    let patch = record_aspect_patch::readmit_original_portable(
+    let current = old_state
+        .as_ref()
+        .and_then(|extra| extra.authoritative_aspect_state());
+    let patch = record_aspect_patch::readmit_original_relation_patch(
         &workspace.execution(),
         &intent.aspect_patch,
-        PortablePatchReadmissionPurpose::RecordMutation,
         workspace.relation_aspect_plan(kind_id),
         target,
+        current,
     )?;
-    let mut new_state = record_aspect_patch::apply_relation(
-        &workspace.execution(),
-        old_state
-            .as_ref()
-            .and_then(|extra| extra.authoritative_aspect_state()),
-        &patch,
-        target,
-    )?;
+    let mut new_state =
+        record_aspect_patch::apply_relation(&workspace.execution(), current, &patch, target)?;
     let version_id = workspace.version_id();
     new_state.endpoints = Some(endpoints.clone());
     workspace.with_context(|context| {

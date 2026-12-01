@@ -31,6 +31,7 @@ pub enum HomeBranchCustodyDenial {
     PublicationUnresolved,
     Execution(worth_execution::WorkCeilingDenial),
     Storage(String),
+    Frontier(crate::HomeForkDenial),
 }
 
 impl From<QueryJournalDenial> for HomeBranchCustodyDenial {
@@ -69,6 +70,7 @@ impl Reportable for HomeBranchCustodyDenial {
             Self::Malformed => DenialClass::Defect,
             Self::PublicationUnresolved => DenialClass::Indeterminate,
             Self::Execution(cause) => cause.denial_class(),
+            Self::Frontier(cause) => cause.denial_class(),
             Self::OwnerUnavailable | Self::RecordNotWritten | Self::Storage(_) => {
                 DenialClass::Unavailable
             }
@@ -78,6 +80,7 @@ impl Reportable for HomeBranchCustodyDenial {
     fn disposition(&self) -> Disposition {
         match self {
             Self::Execution(cause) => cause.disposition(),
+            Self::Frontier(cause) => cause.disposition(),
             Self::ReviewRevisionMoved { .. } => Disposition::Retry(RetryHint::AfterBasisAdvance),
             Self::RecordNotWritten | Self::Storage(_) => {
                 Disposition::Retry(RetryHint::AfterBackoff)
@@ -113,6 +116,7 @@ impl Error for HomeBranchCustodyDenial {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::Execution(cause) => Some(cause),
+            Self::Frontier(cause) => Some(cause),
             _ => None,
         }
     }

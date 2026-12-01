@@ -4,7 +4,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchemaBindin
 use crate::application_schema::WorthQueryInstalledApplicationSchemaContractCatalog;
 use crate::domain_operation::{
     WorthQueryOperationEntityTouchScope, WorthQueryOperationFieldTouchScope,
-    WorthQueryOperationRelationFieldInitializationScope, WorthQueryOperationRelationTouchScope,
+    WorthQueryOperationRelationFieldTouchScope, WorthQueryOperationRelationTouchScope,
     WorthQueryOperationTouchContract, WorthQueryOperationTouchScope,
 };
 use crate::package::WorthQueryPortableOperationTouchScope;
@@ -28,6 +28,14 @@ pub(crate) fn install_portable_graph_touches(
                 contract,
                 field_path,
                 ..
+            }
+            | WorthQueryPortableOperationTouchScope::WriteRelationField {
+                relation,
+                from,
+                to,
+                contract,
+                field_path,
+                ..
             } => {
                 let installed = catalog
                     .relation_aspect(relation, contract.key().as_str())
@@ -38,18 +46,22 @@ pub(crate) fn install_portable_graph_touches(
                 {
                     return Err(());
                 }
-                Ok(WorthQueryOperationTouchScope::InitializeRelationField(
-                    WorthQueryOperationRelationFieldInitializationScope::new(
-                        WorthQueryOperationRelationTouchScope::new(
-                            binding.clone(),
-                            relation.clone(),
-                            from.clone(),
-                            to.clone(),
-                        ),
-                        installed,
-                        field_path.clone(),
+                let field = WorthQueryOperationRelationFieldTouchScope::new(
+                    WorthQueryOperationRelationTouchScope::new(
+                        binding.clone(),
+                        relation.clone(),
+                        from.clone(),
+                        to.clone(),
                     ),
-                ))
+                    installed,
+                    field_path.clone(),
+                );
+                Ok(match scope {
+                    WorthQueryPortableOperationTouchScope::InitializeRelationField { .. } => {
+                        WorthQueryOperationTouchScope::InitializeRelationField(field)
+                    }
+                    _ => WorthQueryOperationTouchScope::WriteRelationField(field),
+                })
             }
             WorthQueryPortableOperationTouchScope::CreateEntity { entity, .. } => {
                 Ok(WorthQueryOperationTouchScope::CreateEntity(

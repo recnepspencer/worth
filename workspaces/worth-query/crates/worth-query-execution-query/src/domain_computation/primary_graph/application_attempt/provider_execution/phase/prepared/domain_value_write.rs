@@ -78,6 +78,14 @@ pub fn admit(
                             admission.fields(Owner::Relation, name, fields)?;
                         }
                     }
+                    Effect::WriteRelationField(write) => {
+                        admission.field(
+                            Owner::Relation,
+                            &write.relation,
+                            &write.observed.locator,
+                            &write.value,
+                        )?;
+                    }
                     Effect::DeleteEntity { .. }
                     | Effect::DeleteRelation { .. }
                     | Effect::RemoveAspect { .. }

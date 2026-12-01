@@ -6,6 +6,8 @@ use worth_query_host::facade::branches::{
     ProposeOutcome, RefSpec, SemanticChange,
 };
 
+use worth_query_host::facade::storage::PhysicalReclaimBudget;
+
 use super::actions::Change;
 use super::reconciliation::{at, birth, cut, edit, part};
 use super::*;
@@ -41,6 +43,7 @@ fn competing_splits(label: &str, incoming: u64) {
             .map(|child| *part(&agent, source, child).unwrap()[0].name.as_bytes());
         expected.sort_unstable();
 
+        reclaim(&home);
         let key = |value| BranchRequestKey::new(value).unwrap();
         let proposed = agent
             .branches()
@@ -49,6 +52,7 @@ fn competing_splits(label: &str, incoming: u64) {
         let ProposeOutcome::Conflicted(mut draft) = proposed else {
             panic!("independent splits of a held parent must conflict");
         };
+        reclaim(&home);
         let conflict = draft.next_unresolved(&agent).unwrap().unwrap();
         assert_eq!(conflict.conflict().kind(), ConflictKind::NamingConflict);
         let resolution = conflict
@@ -112,6 +116,30 @@ fn competing_splits(label: &str, incoming: u64) {
             drop(home);
             check(&open(Some(path), &clock));
         }
+    }
+}
+
+fn reclaim(home: &WorthQueryApplicationHome<PartSchema, PartProgram>) {
+    home.runtime()
+        .with_host_advancement(|phase| {
+            home.primary_graph()
+                .try_reclaim_retired_storage(&phase)
+                .unwrap();
+        })
+        .unwrap();
+    if home.is_directory() {
+        let serial = SerialRequest::from_memory(
+            SerialMemoryBudget::new(Some(64 << 20)),
+            CancellationSource::new().token(),
+            None,
+        );
+        let execution = ExecutionRequest::serial(&serial);
+        home.checkpoint(&execution).unwrap();
+        assert!(home
+            .storage()
+            .reclaim_within_budget(&execution, PhysicalReclaimBudget::new(64, 64 << 20))
+            .unwrap()
+            .is_some());
     }
 }
 

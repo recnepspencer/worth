@@ -8,7 +8,7 @@ use worth_merge_algebra::reconciler::{
 };
 use worth_query_declaration::facade::application_schema::{
     fragment::{ColumnIdentity, RecordSelection},
-    ApplicationRelationRef,
+    ApplicationFieldBindingOwnerKind, ApplicationRelationRef,
 };
 use worth_relational::facade::identity::KindId;
 
@@ -143,8 +143,19 @@ impl<Schema> WorthQueryMergePolicies<Schema> {
                 entity: entity.to_owned(),
                 field: field.to_owned(),
             };
-            let layout_field = layout.field(entity, aspect, field).ok_or_else(undeclared)?;
-            let key = FieldRef::of(&layout_field.locator).ok_or_else(undeclared)?;
+            let (kind, locator) = match column.owner() {
+                ApplicationFieldBindingOwnerKind::Entity => {
+                    let installed = layout.field(entity, aspect, field).ok_or_else(undeclared)?;
+                    (installed.entity_kind, &installed.locator)
+                }
+                ApplicationFieldBindingOwnerKind::Relation => (
+                    layout.relation(entity).ok_or_else(undeclared)?.kind,
+                    layout
+                        .relation_field_locator(entity, aspect, field)
+                        .ok_or_else(undeclared)?,
+                ),
+            };
+            let key = FieldRef::of(locator).ok_or_else(undeclared)?;
             let counter = match declared.policy {
                 MergePolicy::MonotonicCounter => {
                     Some(CounterType::of(declared.family).ok_or_else(|| {
@@ -161,11 +172,11 @@ impl<Schema> WorthQueryMergePolicies<Schema> {
                 counter,
                 comparator: declared.comparator,
             };
-            if installed
-                .columns
-                .insert((layout_field.entity_kind, key), policy)
-                .is_some()
-            {
+            let columns = match column.owner() {
+                ApplicationFieldBindingOwnerKind::Entity => &mut installed.entity_columns,
+                ApplicationFieldBindingOwnerKind::Relation => &mut installed.relation_columns,
+            };
+            if columns.insert((kind, key), policy).is_some() {
                 return Err(Denial::PolicyDeclaredTwice {
                     entity: Some(entity.to_owned()),
                     name: field.to_owned(),
@@ -254,13 +265,21 @@ impl ColumnPolicy {
 
 #[derive(Default)]
 pub(super) struct InstalledMergePolicies {
-    columns: BTreeMap<(KindId, FieldRef), ColumnPolicy>,
+    entity_columns: BTreeMap<(KindId, FieldRef), ColumnPolicy>,
+    relation_columns: BTreeMap<(KindId, FieldRef), ColumnPolicy>,
     sets: BTreeMap<KindId, WorthQuerySetDiscipline>,
 }
 
 impl InstalledMergePolicies {
     pub(super) fn column(&self, kind: KindId, field: &FieldRef) -> ColumnPolicy {
-        self.columns
+        self.entity_columns
+            .get(&(kind, field.clone()))
+            .copied()
+            .unwrap_or(ColumnPolicy::FAIL_ON_CONFLICT)
+    }
+
+    pub(super) fn relation_column(&self, kind: KindId, field: &FieldRef) -> ColumnPolicy {
+        self.relation_columns
             .get(&(kind, field.clone()))
             .copied()
             .unwrap_or(ColumnPolicy::FAIL_ON_CONFLICT)

@@ -3,8 +3,8 @@ use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_schema::{
     ApplicationExternalEffectProtocol, ApplicationInboundOccurrenceLimits,
     ApplicationInboundOccurrenceProtocol, ApplicationMutationPreconditionFamily,
-    ApplicationMutationPreconditionTarget, ApplicationOperationProgramTarget, ApplicationSchemaMember,
-    WorthQueryExternalEffectCorrelationFamily,
+    ApplicationMutationPreconditionTarget, ApplicationOperationProgramTarget,
+    ApplicationSchemaMember, WorthQueryExternalEffectCorrelationFamily,
 };
 
 use crate::binary_encoding::BinaryEncodingSink;
@@ -155,19 +155,25 @@ pub(super) fn decode(
             operation,
             contract: aftermath::decode(input, budget, tag == 35)?,
         },
-        29 | 30 | INBOUND_WITH_COMPLETION_TAG => ApplicationSchemaMember::OperationInboundOccurrence {
-            operation,
-            effect: input.text()?.to_owned(),
-            protocol: ApplicationInboundOccurrenceProtocol::new(
-                BoundaryProtocolIdentity::parse(input.text()?.to_owned())
-                    .map_err(|_| Denial::new(Kind::InvalidRecordShape))?,
-                BoundaryProtocolVersion::try_new(input.u32()?)
-                    .map_err(|_| Denial::new(Kind::InvalidRecordShape))?,
-            ),
-            source_identity: input.text()?.to_owned(),
-            limits: decode_inbound_limits(input, tag)?,
-            completion_operation: if tag == INBOUND_WITH_COMPLETION_TAG { Some(input.text()?.to_owned()) } else { None },
-        },
+        29 | 30 | INBOUND_WITH_COMPLETION_TAG => {
+            ApplicationSchemaMember::OperationInboundOccurrence {
+                operation,
+                effect: input.text()?.to_owned(),
+                protocol: ApplicationInboundOccurrenceProtocol::new(
+                    BoundaryProtocolIdentity::parse(input.text()?.to_owned())
+                        .map_err(|_| Denial::new(Kind::InvalidRecordShape))?,
+                    BoundaryProtocolVersion::try_new(input.u32()?)
+                        .map_err(|_| Denial::new(Kind::InvalidRecordShape))?,
+                ),
+                source_identity: input.text()?.to_owned(),
+                limits: decode_inbound_limits(input, tag)?,
+                completion_operation: if tag == INBOUND_WITH_COMPLETION_TAG {
+                    Some(input.text()?.to_owned())
+                } else {
+                    None
+                },
+            }
+        }
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })
 }
@@ -238,8 +244,24 @@ fn write_program_target(
             to,
             aspect,
             field,
+        }
+        | ApplicationOperationProgramTarget::WriteRelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
         } => {
-            output.u16(7)?;
+            output.u16(
+                if matches!(
+                    target,
+                    ApplicationOperationProgramTarget::InitializeRelationField { .. }
+                ) {
+                    7
+                } else {
+                    9
+                },
+            )?;
             write_three_texts(output, relation, from, to)?;
             output.text(aspect)?;
             output.text(field)
@@ -276,6 +298,13 @@ fn decode_program_target(
             effect: input.text()?.to_owned(),
         },
         7 => ApplicationOperationProgramTarget::InitializeRelationField {
+            relation: input.text()?.to_owned(),
+            from: input.text()?.to_owned(),
+            to: input.text()?.to_owned(),
+            aspect: input.text()?.to_owned(),
+            field: input.text()?.to_owned(),
+        },
+        9 => ApplicationOperationProgramTarget::WriteRelationField {
             relation: input.text()?.to_owned(),
             from: input.text()?.to_owned(),
             to: input.text()?.to_owned(),

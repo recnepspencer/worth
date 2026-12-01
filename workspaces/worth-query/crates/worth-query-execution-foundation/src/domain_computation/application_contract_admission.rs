@@ -178,6 +178,16 @@ fn touch_scope_admits_target(
                 aspect,
                 field,
             },
+        )
+        | (
+            WorthQueryOperationTouchScope::WriteRelationField(scope),
+            ApplicationOperationProgramTarget::WriteRelationField {
+                relation,
+                from,
+                to,
+                aspect,
+                field,
+            },
         ) => {
             scope.relation().relation() == relation
                 && scope.relation().from() == from

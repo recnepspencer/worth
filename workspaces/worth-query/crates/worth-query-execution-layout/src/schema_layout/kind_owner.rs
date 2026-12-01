@@ -51,6 +51,12 @@ impl super::WorthQueryPrimaryGraphLayout {
         kind == self.provider_dispatch_outbox.entity_kind
     }
 
+    /// An original or inbound completion whose committed aftermath is local.
+    pub fn holds_committed_aftermath(&self, kind: KindId) -> bool {
+        kind == self.provider_aftermath_causality.entity_kind
+            || kind == self.provider_inbound_completion.kind
+    }
+
     /// The owner of a relation kind. `None` is a kind this layout never lowered.
     pub fn relation_kind_owner(&self, kind: KindId) -> Option<PrimaryGraphKindOwner> {
         if self.is_application_relation_kind(kind) {

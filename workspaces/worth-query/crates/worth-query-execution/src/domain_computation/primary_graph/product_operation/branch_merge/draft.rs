@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use worth_execution::ExecutionRequest;
-use worth_merge_algebra::custody_gate::{check_effect_rewind, CustodyVerdict};
+use worth_merge_algebra::custody_gate::{check_aftermath_rewind, check_effect_rewind};
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::lineage::{CommitNamingPlan, LineageRecordTarget};
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -94,10 +94,12 @@ impl<'a> DraftBasis<'a> {
         let touched = self.touched(&mut touches)?;
         if let Some(edge) = &self.patch {
             let reverting = matches!(edge.direction, PatchDirection::Compensate);
+            super::custody::refused(check_aftermath_rewind(
+                reverting,
+                touched.patched.holds_committed_aftermath,
+            ))?;
             let sent = touched.patched.sends_external_effect;
-            if check_effect_rewind(reverting, sent) != CustodyVerdict::Admitted {
-                return Err(Denial::ExternalEffectCannotRewind);
-            }
+            super::custody::refused(check_effect_rewind(reverting, sent))?;
         }
         // A patch changes what its edge touched. A merge changes what either
         // side did.
@@ -115,10 +117,12 @@ impl<'a> DraftBasis<'a> {
         let sides = self.open(&history, &touches, &subjects, touched.patched.clone())?;
         let merge = EntityMerge {
             policies: self.policies,
-            history: &history,
-            regions: self.regions,
-            touches: &touches,
-            patch: self.patch,
+            fields: super::field_merge::FieldMerge {
+                history: &history,
+                regions: self.regions,
+                touches: &touches,
+                patch: self.patch,
+            },
         };
         let mut draft = MergeDraft {
             intents: MergeIntents::default(),
@@ -157,6 +161,18 @@ impl<'a> DraftBasis<'a> {
             let outcome = merge.reconcile(&entity)?;
             drafting.apply(entity, outcome)?;
         }
+        let mut relations = self.relations(&touched, &fates);
+        relations
+            .relations
+            .extend(subjects.relations.iter().copied());
+        draft_relations(
+            self,
+            &mut draft,
+            &sides,
+            &fates,
+            (&relations, &naming),
+            &merge.fields,
+        )?;
         for (subject, id) in std::mem::take(&mut draft.references) {
             // A record no shown commit holds is of a kind that is not shown.
             let hidden = !self.shown.is_whole() && sides.any_entity(id)?.is_none();
@@ -165,11 +181,6 @@ impl<'a> DraftBasis<'a> {
                 draft.conflicts.push(retired);
             }
         }
-        let mut relations = self.relations(&touched, &fates);
-        relations
-            .relations
-            .extend(subjects.relations.iter().copied());
-        draft_relations(self, &mut draft, &sides, &fates, (&relations, &naming))?;
         draft.naming = naming.finish(
             self,
             &draft.intents,

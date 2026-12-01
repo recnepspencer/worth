@@ -31,6 +31,7 @@ pub enum WorthQueryProductBranchCreationDenial {
     RetainedSource(worth_runtime_world::facade::RuntimeWorldRetainedBranchAdmissionDenial),
     /// The source belongs to a fork, which only a fork declared under it extends.
     GovernedSource,
+    ReservedWorkspaceName,
 }
 
 impl WorthQueryProductRuntime {
@@ -129,6 +130,9 @@ impl WorthQueryProductRuntime {
         output_lineage: std::sync::Arc<dyn crate::ports::ForkLineagePort>,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationDenial> {
         use WorthQueryProductBranchCreationDenial as Denial;
+        if crate::basis::WorthQueryWorkspaceBranchName::is_reserved(intent.name().as_str()) {
+            return Err(Denial::ReservedWorkspaceName);
+        }
         if !self.admits_derivation(
             source.branch_identity().name().as_str(),
             intent.name().as_str(),
@@ -261,6 +265,11 @@ worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationDenia
             Unavailable,
             "Product branch creation: program support unavailable.",
         ),
+        Self::ReservedWorkspaceName => description!(
+            "query.runtime.product_branch_creation.reserved_workspace_name",
+            Authorization,
+            "Only a workspace gesture may use that branch name.",
+        ),
         Self::GovernedSource => description!(
             "query.runtime.product_branch_creation.governed_source",
             Authorization,
@@ -290,7 +299,8 @@ impl std::error::Error for WorthQueryProductBranchCreationDenial {
             Self::CoordinationCapacityExhausted
             | Self::CoordinationUnavailable
             | Self::ProgramSupportUnavailable
-            | Self::GovernedSource => None,
+            | Self::GovernedSource
+            | Self::ReservedWorkspaceName => None,
         }
     }
 }

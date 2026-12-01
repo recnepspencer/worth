@@ -12,7 +12,7 @@ mod commit_patch;
 mod conflict;
 mod correspondence;
 mod counters;
-mod custody;
+pub(super) mod custody;
 mod decision;
 mod declared_policies;
 mod denial;
@@ -24,6 +24,7 @@ pub(super) mod emergency_elevation;
 mod entities;
 mod entity_draft;
 mod explained;
+mod field_merge;
 mod intents;
 mod naming;
 pub(super) mod obligation_custody;
@@ -36,6 +37,7 @@ mod readable;
 mod records;
 mod regions;
 mod relation_draft;
+mod relation_payload;
 mod relations;
 mod removals;
 mod resolution;
@@ -234,6 +236,10 @@ pub fn merge_branch<Schema: ApplicationSchema>(
     ),
     admitted: &AdmittedReferenceMove,
 ) -> Result<(WorthQueryMergeOutcome, BridgeLivePublicationWakes), Denial> {
+    let execution =
+        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let _gesture = custody::lock_settled_gestures(application, &execution, target, source)?;
+    let _aftermath = custody::lock_settled_aftermath(application, target, source)?;
     let drafting = Drafting {
         target,
         source,

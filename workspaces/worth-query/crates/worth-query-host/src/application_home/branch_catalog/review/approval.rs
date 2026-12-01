@@ -196,9 +196,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<(), BranchDenial> {
         let commit = self.commit_at(entry.opening.target_branch, landed)?;
         let landing = (landed.get(), commit.ordinal());
-        Ok(self
-            .custody()
-            .land_settlement(self.execution, entry.id, landing)?)
+        self.custody()
+            .land_settlement(self.execution, entry.id, landing)?;
+        Ok(())
     }
 }
 

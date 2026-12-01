@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 
 use worth_merge_algebra::reconciler::MergePolicy;
 use worth_query_declaration::facade::application_schema::{
-    ApplicationSchema, ApplicationSchemaDeclaration, ApplicationSchemaMember as Member,
+    ApplicationFieldBindingOwnerKind as Owner, ApplicationSchema, ApplicationSchemaDeclaration,
+    ApplicationSchemaMember as Member,
 };
 
 use super::policies::{CounterType, DeclaredColumn, WorthQueryMergePolicies};
@@ -19,7 +20,12 @@ impl<Schema: ApplicationSchema> WorthQueryMergePolicies<Schema> {
         for declared in &self.columns {
             declared.check(members)?;
             let column = declared.column;
-            if !columns.insert((column.entity(), column.aspect(), column.field())) {
+            if !columns.insert((
+                column.owner() == Owner::Relation,
+                column.entity(),
+                column.aspect(),
+                column.field(),
+            )) {
                 return Err(Denial::PolicyDeclaredTwice {
                     entity: Some(column.entity().to_owned()),
                     name: column.field().to_owned(),
@@ -48,23 +54,40 @@ impl<Schema: ApplicationSchema> WorthQueryMergePolicies<Schema> {
 impl DeclaredColumn {
     fn check(&self, members: &[Member]) -> Result<(), Denial> {
         let column = self.column;
-        let declares = |member: &Member| {
-            matches!(
-                member,
-                Member::Field { entity, aspect, field, .. }
-                    if entity == column.entity()
-                        && aspect == column.aspect()
-                        && field == column.field()
-            )
+        let family = |member: &Member| match (column.owner(), member) {
+            (
+                Owner::Entity,
+                Member::Field {
+                    entity,
+                    aspect,
+                    field,
+                    ..
+                },
+            ) => {
+                (entity == column.entity() && aspect == column.aspect() && field == column.field())
+                    .then_some(self.family)
+            }
+            (Owner::Relation, Member::RelationAspect { definition }) => {
+                let parts = definition.parts();
+                if parts.relation != column.entity() || parts.aspect != column.aspect() {
+                    return None;
+                }
+                parts
+                    .fields
+                    .iter()
+                    .find(|field| field.field == column.field())
+                    .map(|field| field.scalar_family)
+            }
+            _ => None,
         };
-        if !members.iter().any(declares) {
+        let Some(family) = members.iter().find_map(family) else {
             return Err(Denial::PolicyColumnNotInstalled {
                 entity: column.entity().to_owned(),
                 field: column.field().to_owned(),
             });
-        }
+        };
         let counts = matches!(self.policy, MergePolicy::MonotonicCounter);
-        if counts && CounterType::of(self.family).is_none() {
+        if counts && (CounterType::of(family).is_none() || family != self.family) {
             return Err(Denial::CounterColumnNotInteger {
                 entity: column.entity().to_owned(),
                 field: column.field().to_owned(),

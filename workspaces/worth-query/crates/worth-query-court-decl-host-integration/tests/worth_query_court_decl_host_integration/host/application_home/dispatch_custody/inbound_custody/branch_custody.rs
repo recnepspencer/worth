@@ -142,6 +142,25 @@ fn a_commit_that_sent_an_effect_is_not_reverted() {
         receive(&home, &route, &route.message(&owners, &effect, 72)),
         Ok(Posture::Performed)
     );
+    let completed = session.branches().observe(main).unwrap().revision();
+    assert_ne!(completed, at);
+    let refused = session.branches().revert_commit(
+        main,
+        completed,
+        &RefSpec::Head(main),
+        CherryPickParent::Single,
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(BranchDenial::Merge(MergeDenial::AftermathCannotRewind))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        session.branches().observe(main).unwrap().revision(),
+        completed
+    );
     drop(session);
     close(home, &execution);
 }

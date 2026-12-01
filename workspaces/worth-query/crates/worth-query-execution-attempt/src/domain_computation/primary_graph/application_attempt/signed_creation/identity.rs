@@ -234,6 +234,7 @@ pub fn candidate(
             // Native body declarations do not emit or delete. Do not silently
             // omit opaque retained payloads or future effect kinds from signing.
             Effect::DeleteEntity { .. }
+            | Effect::WriteRelationField(_)
             | Effect::DeleteRelation { .. }
             | Effect::Emit(_)
             | Effect::RemoveAspect { .. } => {

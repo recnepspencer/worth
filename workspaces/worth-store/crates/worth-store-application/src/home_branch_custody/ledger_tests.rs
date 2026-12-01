@@ -16,6 +16,9 @@ pub(super) fn principal() -> HomeCustodyPrincipal {
 
 pub(super) fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
     HomeReviewOpening {
+        frontier_pin: Some(worth_runtime_world::facade::PinId::from_retention_owner(
+            u64::from(request_key),
+        )),
         target_branch: 1,
         target_revision: 4,
         target_commit: 40,
@@ -208,4 +211,30 @@ fn a_frame_of_another_home_or_position_is_refused() {
     let mut torn = frame.clone();
     torn.pop();
     assert!(matches!(decode(home(), 1, &torn), Err(Denial::Malformed)));
+}
+
+#[test]
+fn a_readmitted_legacy_review_can_bind_a_frontier_without_changing_its_revision() {
+    let mut ledger = CustodyLedger::default();
+    let mut legacy = opening(2, 1);
+    legacy.frontier_pin = None;
+    let review = HomeReviewId(record(&mut ledger, CustodyRecord::ReviewOpened(legacy)).unwrap());
+    assert_eq!(
+        ledger.unpinned_active_reviews().collect::<Vec<_>>(),
+        [review]
+    );
+
+    let pin = worth_runtime_world::facade::PinId::from_retention_owner(29);
+    let bound = CustodyRecord::ReviewFrontierPinned { review, pin };
+    record(&mut ledger, bound.clone()).unwrap();
+    assert_eq!(
+        ledger
+            .active_review_pins()
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        [pin]
+    );
+    assert_eq!(ledger.review(review).unwrap().revision, 0);
+    assert!(matches!(record(&mut ledger, bound), Err(Denial::Malformed)));
 }

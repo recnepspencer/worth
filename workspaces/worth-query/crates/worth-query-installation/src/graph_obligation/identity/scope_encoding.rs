@@ -99,8 +99,19 @@ fn encode_touch_scope<'a>(
                 scope.canonical_contract_basis(),
             )?;
         }
-        WorthQueryOperationTouchScope::InitializeRelationField(field) => {
-            basis.text(format!("{prefix}.kind"), "initialize-relation-field")?;
+        WorthQueryOperationTouchScope::InitializeRelationField(field)
+        | WorthQueryOperationTouchScope::WriteRelationField(field) => {
+            basis.text(
+                format!("{prefix}.kind"),
+                if matches!(
+                    scope,
+                    WorthQueryOperationTouchScope::InitializeRelationField(_)
+                ) {
+                    "initialize-relation-field"
+                } else {
+                    "write-relation-field"
+                },
+            )?;
             let relation = field.relation();
             encode_binding(basis, prefix, relation.schema())?;
             basis.text(format!("{prefix}.relation"), relation.relation())?;

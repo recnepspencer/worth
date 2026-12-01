@@ -214,22 +214,42 @@ fn compile_touch(
             to,
             aspect,
             field,
+        }
+        | ApplicationOperationProgramTarget::WriteRelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
         } => {
             let native = native_relation_contract(native_contracts, &schema, relation, aspect)?;
             let field = native
                 .field(field)
                 .cloned()
                 .ok_or(WorthQueryPortableOperationContractSpineDenialKind::MissingNativeField)?;
-            Ok(
-                WorthQueryPortableOperationTouchScope::InitializeRelationField {
+            let (relation, from, to) = (relation.clone(), from.clone(), to.clone());
+            let contract = native.contract().clone();
+            let field_path = CanonicalFieldPath::single(field);
+            Ok(match target {
+                ApplicationOperationProgramTarget::InitializeRelationField { .. } => {
+                    WorthQueryPortableOperationTouchScope::InitializeRelationField {
+                        schema,
+                        relation,
+                        from,
+                        to,
+                        contract,
+                        field_path,
+                    }
+                }
+                _ => WorthQueryPortableOperationTouchScope::WriteRelationField {
                     schema,
-                    relation: relation.clone(),
-                    from: from.clone(),
-                    to: to.clone(),
-                    contract: native.contract().clone(),
-                    field_path: CanonicalFieldPath::single(field),
+                    relation,
+                    from,
+                    to,
+                    contract,
+                    field_path,
                 },
-            )
+            })
         }
         ApplicationOperationProgramTarget::Unlink { relation, from, to } => {
             Ok(WorthQueryPortableOperationTouchScope::UnlinkRelation {

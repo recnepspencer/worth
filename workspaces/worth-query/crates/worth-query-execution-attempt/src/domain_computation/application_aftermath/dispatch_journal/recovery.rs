@@ -10,6 +10,8 @@ pub use worth_query_execution_contracts::facade::{
 #[derive(Clone, Debug, Default)]
 pub(super) struct QueryRecoveryLedger {
     claims: BTreeMap<DurableCompositeCommitIdentity, QueryRecordedRecoveryClaim>,
+    open_by_branch: BTreeMap<u64, usize>,
+    unattributed_open: usize,
     by_identity: BTreeMap<DurableRecoveryClaimIdentity, DurableCompositeCommitIdentity>,
 }
 impl QueryRecoveryLedger {
@@ -64,19 +66,66 @@ impl QueryRecoveryLedger {
                     self.by_identity.remove(&prior.identity);
                 }
                 self.by_identity.insert(identity, claim.original);
+                if let Some(branch) = claim.branch_ordinal {
+                    *self.open_by_branch.entry(branch).or_default() += 1;
+                } else {
+                    self.unattributed_open += 1;
+                }
             }
             QueryRecoveryRecord::Disposition { claim, terminal } => {
                 let original = self
                     .by_identity
                     .get(&claim)
                     .expect("validated original claim");
-                self.claims
-                    .get_mut(original)
-                    .expect("validated original")
-                    .terminal = Some(terminal);
+                let current = self.claims.get_mut(original).expect("validated original");
+                current.terminal = Some(terminal);
+                if let Some(branch) = current.claim.branch_ordinal {
+                    let count = self
+                        .open_by_branch
+                        .get_mut(&branch)
+                        .expect("the claim was open");
+                    *count -= 1;
+                    if *count == 0 {
+                        self.open_by_branch.remove(&branch);
+                    }
+                } else {
+                    self.unattributed_open -= 1;
+                }
             }
         }
     }
+    /// Join a legacy claim to the branch read from its durable World original.
+    pub(super) fn attribute_legacy(
+        &mut self,
+        original: DurableCompositeCommitIdentity,
+        branch: u64,
+    ) -> Result<(), QueryDispatchJournalDenial> {
+        let current = self
+            .claims
+            .get_mut(&original)
+            .ok_or(QueryDispatchJournalDenial::MalformedFrame)?;
+        if let Some(prior) = current.claim.branch_ordinal {
+            return if prior == branch {
+                Ok(())
+            } else {
+                Err(QueryDispatchJournalDenial::MalformedFrame)
+            };
+        }
+        current.claim.branch_ordinal = Some(branch);
+        if current.terminal.is_none() {
+            *self.open_by_branch.entry(branch).or_default() += 1;
+            self.unattributed_open -= 1;
+        }
+        Ok(())
+    }
+
+    pub(super) fn open_on(&self, branch: u64) -> Result<bool, QueryDispatchJournalDenial> {
+        if self.unattributed_open != 0 {
+            return Err(QueryDispatchJournalDenial::OwnerUnavailable);
+        }
+        Ok(self.open_by_branch.contains_key(&branch))
+    }
+
     pub(super) fn claim(
         &self,
         original: &DurableCompositeCommitIdentity,

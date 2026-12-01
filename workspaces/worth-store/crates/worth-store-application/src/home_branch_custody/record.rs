@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 1;
+pub(super) const VERSION: u16 = 2;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
@@ -18,6 +18,10 @@ pub(super) const MAXIMUM_FRAME_BYTES: u64 =
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum CustodyRecord {
     ReviewOpened(HomeReviewOpening),
+    ReviewFrontierPinned {
+        review: HomeReviewId,
+        pin: worth_runtime_world::facade::PinId,
+    },
     ReviewResolved {
         review: HomeReviewId,
         revision: u64,
@@ -85,13 +89,21 @@ pub(super) fn digest(frame: &[u8]) -> [u8; 32] {
 pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) -> Vec<u8> {
     let mut out = Frame(Vec::new());
     out.bytes(MAGIC);
-    out.bytes(&VERSION.to_le_bytes());
+    let version = match record {
+        CustodyRecord::ReviewOpened(opening) if opening.frontier_pin.is_some() => VERSION,
+        CustodyRecord::ReviewFrontierPinned { .. } => VERSION,
+        _ => 1,
+    };
+    out.bytes(&version.to_le_bytes());
     out.bytes(&home.bytes());
     out.u64(position);
     match record {
         CustodyRecord::ReviewOpened(opening) => {
             out.tag(0);
             encode_opening(opening, &mut out);
+        }
+        CustodyRecord::ReviewFrontierPinned { review, pin } => {
+            out.review(16, *review, pin.ordinal());
         }
         CustodyRecord::ReviewResolved {
             review,
@@ -198,6 +210,9 @@ fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {
         opening.source_commit,
     ] {
         out.u64(value);
+    }
+    if let Some(pin) = opening.frontier_pin {
+        out.u64(pin.ordinal());
     }
     out.bytes(&opening.conflicts.to_le_bytes());
     out.principal(&opening.proposer);

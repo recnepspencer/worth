@@ -189,6 +189,7 @@ pub enum WorthQueryApplicationRealizedEffect {
         to: EntityReference,
         fields: BTreeMap<AspectFieldLocator, AspectValue>,
     },
+    WriteRelationField(Box<WorthQueryApplicationRelationFieldWrite>),
     DeleteRelation {
         relation_id: RelationId,
     },
@@ -199,6 +200,14 @@ pub enum WorthQueryApplicationRealizedEffect {
         contract: PortableAspectContractBasis,
         fields: Vec<AspectFieldLocator>,
     },
+}
+
+#[derive(Clone)]
+pub struct WorthQueryApplicationRelationFieldWrite {
+    pub relation: String,
+    pub observed: super::super::fact::relation_field::RelationFieldRevision,
+    pub contract: PortableAspectContractBasis,
+    pub value: AspectValue,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

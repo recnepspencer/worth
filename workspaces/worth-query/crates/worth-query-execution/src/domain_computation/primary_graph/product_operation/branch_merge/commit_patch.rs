@@ -80,6 +80,9 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     (patched, usage): (WorthQueryPatchedCommit<'_>, WorthQueryPatchUse),
     admitted: &AdmittedReferenceMove,
 ) -> Result<(WorthQueryPatchOutcome, super::BridgeLivePublicationWakes), Denial> {
+    let _aftermath = (usage == WorthQueryPatchUse::Revert)
+        .then(|| super::custody::lock_settled_aftermath(application, target, patched.commit))
+        .transpose()?;
     drop(super::obligation_custody::lock_admitted(
         application,
         target,

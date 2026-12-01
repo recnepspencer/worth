@@ -14,6 +14,7 @@ use super::draft::{DraftBasis, Fate, MergeDraft};
 use super::explained::{
     WorthQueryAppliedPolicy, WorthQueryConflictValues, WorthQueryMemberDecision,
 };
+use super::field_merge::FieldMerge;
 use super::intents::Birth;
 use super::naming::{NamingDraft, RecordChoice};
 use super::opened_sides::OpenedSides;
@@ -33,12 +34,14 @@ pub(super) fn draft_relations<'a, 'basis>(
     sides: &'a OpenedSides<'a, 'basis>,
     fates: &'a BTreeMap<EntityId, Fate>,
     (touched, naming): (&TouchedRecords, &NamingDraft),
+    fields: &'a FieldMerge<'basis>,
 ) -> Result<(), Denial> {
     let mut drafting = RelationDraft {
         basis,
         draft,
         sides,
         fates,
+        fields,
     };
     let (mut single, mut sets) = (Vec::new(), Vec::new());
     for id in &touched.relations {
@@ -78,6 +81,7 @@ struct RelationDraft<'a, 'basis> {
     draft: &'a mut MergeDraft,
     sides: &'a OpenedSides<'a, 'basis>,
     fates: &'a BTreeMap<EntityId, Fate>,
+    fields: &'a FieldMerge<'basis>,
 }
 
 impl RelationDraft<'_, '_> {
@@ -92,8 +96,16 @@ impl RelationDraft<'_, '_> {
                 if self.endpoint_retired(source)? {
                     return Ok(());
                 }
-                self.draft.intents.retarget_relation(source);
-                self.changed(source, WorthQueryRecordChange::Moved, decision)
+                let target = relation
+                    .target
+                    .as_ref()
+                    .expect("both sides hold the relation");
+                self.payload(relation, source, true)?;
+                if super::relations::edge(target) != super::relations::edge(source) {
+                    self.draft.intents.retarget_relation(source);
+                    self.changed(source, WorthQueryRecordChange::Moved, decision)?;
+                }
+                Ok(())
             }
         }
     }
@@ -104,6 +116,7 @@ impl RelationDraft<'_, '_> {
             RelationOutcome::Keep => {
                 if let Some(held) = &relation.target {
                     self.keep(held)?;
+                    self.payload(relation, held, false)?;
                 }
                 Ok(())
             }
@@ -126,6 +139,7 @@ impl RelationDraft<'_, '_> {
                 if self.endpoint_retired(moved)? {
                     return Ok(());
                 }
+                self.payload(relation, moved, false)?;
                 self.draft.intents.retarget_relation(moved);
                 self.changed(moved, WorthQueryRecordChange::Moved, decision)
             }
@@ -139,6 +153,9 @@ impl RelationDraft<'_, '_> {
     fn sets(&mut self, relations: Vec<RelationSides>) -> Result<(), Denial> {
         let bases = self.sides.bases.len();
         for member in set_members(relations) {
+            if self.conflicting_payload_removal(&member.adds)? {
+                continue;
+            }
             let kind = member.edge.0;
             let discipline = self
                 .basis
@@ -170,6 +187,7 @@ impl RelationDraft<'_, '_> {
                             && !delete.contains(&add)
                         {
                             self.keep(held)?;
+                            self.payload(sides, held, false)?;
                         }
                     }
                     for (add, birth) in create {
@@ -188,6 +206,51 @@ impl RelationDraft<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    fn conflicting_payload_removal(&mut self, adds: &[RelationSides]) -> Result<bool, Denial> {
+        for sides in adds {
+            let (held, kind) = match (&sides.target, &sides.source) {
+                (Some(held), None) => (held, Kind::ModifyDelete),
+                (None, Some(held)) => (held, Kind::DeleteModify),
+                _ => continue,
+            };
+            if sides
+                .bases
+                .iter()
+                .flatten()
+                .any(|base| base.fields != held.fields)
+            {
+                self.report(held, kind, false, None)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn payload(
+        &mut self,
+        relation: &RelationSides,
+        endpoints: &RelationState,
+        keep_source: bool,
+    ) -> Result<(), Denial> {
+        let named = describe::relation(
+            self.basis.layout,
+            self.basis.shown,
+            endpoints,
+            (
+                self.sides.any_entity(endpoints.from)?,
+                self.sides.any_entity(endpoints.to)?,
+            ),
+        );
+        super::relation_payload::draft(
+            self.basis,
+            self.draft,
+            self.fields,
+            relation,
+            named,
+            keep_source,
+        )
     }
 
     /// A relation that stays needs the records it joins to stay.
@@ -286,6 +349,19 @@ impl RelationDraft<'_, '_> {
             self.sides.any_entity(state.to)?,
         );
         let named = describe::relation(self.basis.layout, self.basis.shown, state, ends);
+        if self.basis.shown.is_whole() {
+            let (before, after) = match change {
+                WorthQueryRecordChange::Added => (None, Some(&state.fields)),
+                WorthQueryRecordChange::Removed => (Some(&state.fields), None),
+                WorthQueryRecordChange::Moved => (None, None),
+            };
+            super::relation_payload::describe_changes(
+                &mut self.draft.changes,
+                &named,
+                before,
+                after,
+            );
+        }
         self.draft.changes.push(WorthQuerySemanticChange::Relation {
             relation: named.relation,
             from: named.from,

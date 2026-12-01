@@ -218,10 +218,11 @@ fn frames_refuse_corruption_foreign_homes_and_broken_prefixes() {
     };
     let frame = ledger.prepare(attempt, &mut generations).unwrap();
     assert_eq!(
-        frame.bytes().len() as u64,
-        QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES,
-        "an attempt is the largest version-one frame"
+        frame.bytes().len(),
+        149,
+        "the version-one attempt stays fixed"
     );
+
     let mut corrupt = frame.bytes().to_vec();
     corrupt[80] ^= 1;
     assert_eq!(
@@ -278,14 +279,14 @@ fn intact_frames_of_another_shape_or_version_name_their_own_refusal() {
         Err(Denial::MalformedFrame)
     );
     let mut later_version = payload.to_vec();
-    later_version[8..12].copy_from_slice(&2u32.to_le_bytes());
+    later_version[8..12].copy_from_slice(&3u32.to_le_bytes());
     later_version.extend_from_slice(&[0; 64]);
     assert_eq!(
         QueryDispatchFrame::readmit(
             &resealed(later_version),
             QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES
         ),
-        Err(Denial::UnsupportedVersion(2)),
+        Err(Denial::UnsupportedVersion(3)),
         "an intact later version reports itself, whatever its size"
     );
     let mut unknown_record = payload[..76].to_vec();

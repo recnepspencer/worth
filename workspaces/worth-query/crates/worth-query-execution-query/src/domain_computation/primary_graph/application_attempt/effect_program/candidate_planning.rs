@@ -132,13 +132,12 @@ fn scalar_write_storage(
     for effect in effects {
         let fields = match effect {
             WorthQueryApplicationRealizedEffect::UpdateEntity { fields, .. } => fields.len(),
-            WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => {
-                fields.len()
-            }
+            WorthQueryApplicationRealizedEffect::PatchEntityFields { fields, .. } => fields.len(),
             WorthQueryApplicationRealizedEffect::RemoveAspect { .. } => 1,
             WorthQueryApplicationRealizedEffect::CreateEntity { .. }
             | WorthQueryApplicationRealizedEffect::DeleteEntity { .. }
             | WorthQueryApplicationRealizedEffect::CreateRelation { .. }
+            | WorthQueryApplicationRealizedEffect::WriteRelationField(_)
             | WorthQueryApplicationRealizedEffect::DeleteRelation { .. }
             | WorthQueryApplicationRealizedEffect::Emit(_) => return Ok(None),
         };
@@ -183,9 +182,7 @@ fn copy_scalar_writes(
     for effect in effects {
         let entity = match effect {
             WorthQueryApplicationRealizedEffect::UpdateEntity { entity_id, .. }
-            | WorthQueryApplicationRealizedEffect::PatchEntityFields {
-                entity_id, ..
-            }
+            | WorthQueryApplicationRealizedEffect::PatchEntityFields { entity_id, .. }
             | WorthQueryApplicationRealizedEffect::RemoveAspect { entity_id, .. } => *entity_id,
             _ => unreachable!("effect eligibility completed before allocation"),
         };

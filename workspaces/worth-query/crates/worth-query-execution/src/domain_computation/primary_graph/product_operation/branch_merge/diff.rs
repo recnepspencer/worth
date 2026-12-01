@@ -252,13 +252,7 @@ impl DiffBasis<'_> {
         to: &CommitRecords<'_>,
         sides: (Option<RelationState>, Option<RelationState>),
     ) -> Result<(), Denial> {
-        let change = match &sides {
-            (None, Some(_)) => WorthQueryRecordChange::Added,
-            (Some(_), None) => WorthQueryRecordChange::Removed,
-            (Some(before), Some(after)) if before != after => WorthQueryRecordChange::Moved,
-            _ => return Ok(()),
-        };
-        let Some(state) = sides.1.or(sides.0) else {
+        let Some(state) = sides.1.as_ref().or(sides.0.as_ref()) else {
             return Ok(());
         };
         let end = |id: EntityId| match to.entity(id)? {
@@ -266,14 +260,32 @@ impl DiffBasis<'_> {
             held => Ok(held),
         };
         let ends = (end(state.from)?, end(state.to)?);
-        let named = describe::relation(self.layout, self.shown, &state, ends);
-        changes.push(WorthQuerySemanticChange::Relation {
-            relation: named.relation,
-            from: named.from,
-            to: named.to,
-            change,
-            decision: None,
-        });
+        let named = describe::relation(self.layout, self.shown, state, ends);
+        let change = match &sides {
+            (None, Some(_)) => Some(WorthQueryRecordChange::Added),
+            (Some(_), None) => Some(WorthQueryRecordChange::Removed),
+            (Some(before), Some(after)) => (super::relations::edge(before)
+                != super::relations::edge(after))
+            .then_some(WorthQueryRecordChange::Moved),
+            (None, None) => None,
+        };
+        if self.shown.is_whole() {
+            super::relation_payload::describe_changes(
+                changes,
+                &named,
+                sides.0.as_ref().map(|state| &state.fields),
+                sides.1.as_ref().map(|state| &state.fields),
+            );
+        }
+        if let Some(change) = change {
+            changes.push(WorthQuerySemanticChange::Relation {
+                relation: named.relation,
+                from: named.from,
+                to: named.to,
+                change,
+                decision: None,
+            });
+        }
         Ok(())
     }
 }

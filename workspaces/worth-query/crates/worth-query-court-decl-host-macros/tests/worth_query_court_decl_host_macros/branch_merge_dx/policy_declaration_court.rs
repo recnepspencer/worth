@@ -37,6 +37,21 @@ program!(
     MergePolicies::new().monotonic_counter(ItemFacts::title())
 );
 program!(
+    CountsRelationText,
+    "branch-merge.dx.counts-relation-text.v1",
+    {
+        let wrong: schema::Weight =
+            worth_query_decl::facade::application_schema::fragment::select_relation_field(
+                schema::Records,
+                schema::Item,
+                schema::Pinned,
+                schema::PinFacts,
+                "Caption",
+            );
+        MergePolicies::new().monotonic_counter(wrong)
+    }
+);
+program!(
     DeclaresTwice,
     "branch-merge.dx.declares-twice.v1",
     MergePolicies::new()
@@ -120,4 +135,15 @@ fn policies_the_schema_holds_open_a_home() {
     let opened =
         Home::<Declares>::open_memory(config::<Declares>(&WorthQueryAdmissionClock::system(), 0));
     assert!(opened.is_ok(), "{:?}", opened.err());
+}
+
+#[test]
+fn a_relation_counter_must_agree_with_the_declared_native_column() {
+    let (denial, exists) = refused!(CountsRelationText);
+    assert!(
+        matches!(&denial, MergeDenial::CounterColumnNotInteger { entity, field }
+        if entity == "Pinned" && field == "Caption"),
+        "{denial:?}"
+    );
+    assert!(!exists);
 }

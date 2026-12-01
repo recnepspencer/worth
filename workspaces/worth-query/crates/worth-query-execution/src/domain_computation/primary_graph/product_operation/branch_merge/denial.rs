@@ -52,6 +52,11 @@ pub enum WorthQueryBranchMergeDenial {
     /// The source has an inbound-capable dispatch still awaiting its completion.
     /// It settles on the source, and the branch can be merged after.
     ExternalDispatchUnsettled,
+    AftermathUnsettled,
+    AftermathCustodyUnavailable,
+    AftermathCannotRewind,
+    WorkspaceGestureUnsettled,
+    WorkspaceGestureCustodyUnavailable,
     /// The commit to revert sent an external effect, which no commit takes back.
     /// A forward compensating action answers it.
     ExternalEffectCannotRewind,
@@ -242,6 +247,11 @@ worth_query_admission::query_denial_report!(
         Self::EmergencyElevationCannotPersist => (code "query.execution.branch_merge.emergency_elevation_cannot_persist", Authorization),
         Self::ObligationUnsettled => (code "query.execution.branch_merge.obligation_unsettled", Conflict),
         Self::ProgramVersionMismatch => (code "query.execution.branch_merge.program_version_mismatch", InvalidInput),
+        Self::AftermathUnsettled => (code "query.execution.branch_merge.aftermath_unsettled", Conflict),
+        Self::AftermathCustodyUnavailable => (code "query.execution.branch_merge.aftermath_custody_unavailable", Conflict),
+        Self::AftermathCannotRewind => (code "query.execution.branch_merge.aftermath_cannot_rewind", InvalidInput),
+        Self::WorkspaceGestureUnsettled => (code "query.execution.branch_merge.workspace_gesture_unsettled", Conflict),
+        Self::WorkspaceGestureCustodyUnavailable => (code "query.execution.branch_merge.workspace_gesture_custody_unavailable", Conflict),
         Self::ExternalDispatchUnsettled => (code "query.execution.branch_merge.external_dispatch_unsettled", Conflict),
         Self::ExternalEffectCannotRewind => (code "query.execution.branch_merge.external_effect_cannot_rewind", InvalidInput),
         Self::PolicyColumnNotInstalled { .. } => (code "query.execution.branch_merge.policy_column_not_installed", InvalidInput),

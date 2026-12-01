@@ -3,8 +3,8 @@
 //! state machine, held for the live Home's lifetime.
 use std::sync::Arc;
 use worth_runtime_world::facade::{
-    FrontierPinCustody, FrontierPinPage, HomeRootManifest, LeaseTransition, PinId, PinSpec,
-    PinnedFrontierLease, RetentionPortDenial, RuntimeWorldRetentionPort,
+    FrontierPinCustody, FrontierPinPage, HomeRootManifest, LeaseTransition, PinId, PinScope,
+    PinSpec, PinnedFrontierLease, RetentionPortDenial, RuntimeWorldRetentionPort,
 };
 use worth_store::pin_table::VolatileRootPinTable;
 
@@ -50,19 +50,21 @@ impl VolatileHomeRetention {
     }
 }
 
-impl RuntimeWorldRetentionPort for VolatileHomeRetention {
-    fn capture_and_pin_frontier(
+impl VolatileHomeRetention {
+    pub(crate) fn capture_owned_frontier(
         &self,
         spec: PinSpec,
     ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
         let manifest = (self.frontier)();
+        let mut payload = spec.scope.get().to_le_bytes().to_vec();
+        payload.extend(manifest.encode());
         let pin = self
             .table
             .pin(
                 manifest.frontier_sequence(),
                 spec.parent_pin.map(root_pin),
                 policy(spec.nested_drop_policy),
-                manifest.encode(),
+                payload,
             )
             .map_err(denial)?;
         let pin_id = PinId::from_retention_owner(pin.ordinal());
@@ -76,9 +78,41 @@ impl RuntimeWorldRetentionPort for VolatileHomeRetention {
         ))
     }
 
-    fn expire_lease(&self, pin: PinId) -> Result<LeaseTransition, RetentionPortDenial> {
+    pub(crate) fn expire_owned_frontier(
+        &self,
+        pin: PinId,
+    ) -> Result<LeaseTransition, RetentionPortDenial> {
         let state = self.table.expire(root_pin(pin)).map_err(denial)?;
         Ok(LeaseTransition::new(pin, lease_state(state)))
+    }
+
+    pub(super) fn scope_of(&self, pin: PinId) -> Option<PinScope> {
+        let bytes = self.table.payload(root_pin(pin))?;
+        Some(PinScope::new(u64::from_le_bytes(
+            bytes.get(..8)?.try_into().ok()?,
+        )))
+    }
+}
+
+impl RuntimeWorldRetentionPort for VolatileHomeRetention {
+    fn capture_and_pin_frontier(
+        &self,
+        spec: PinSpec,
+    ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
+        super::review::require_caller_scope(spec.scope)?;
+        if let Some(parent) = spec.parent_pin {
+            let scope = self
+                .scope_of(parent)
+                .ok_or(RetentionPortDenial::ParentPinNotActive)?;
+            super::review::require_caller_scope(scope)?;
+        }
+        self.capture_owned_frontier(spec)
+    }
+
+    fn expire_lease(&self, pin: PinId) -> Result<LeaseTransition, RetentionPortDenial> {
+        let scope = self.scope_of(pin).ok_or(RetentionPortDenial::PinNotFound)?;
+        super::review::require_caller_scope(scope)?;
+        self.expire_owned_frontier(pin)
     }
 
     fn lease_state(&self, pin: PinId) -> Option<worth_runtime_world::facade::LeaseState> {
@@ -89,7 +123,10 @@ impl RuntimeWorldRetentionPort for VolatileHomeRetention {
         let pin = root_pin(pin);
         let bytes = self.table.loan(pin).map_err(denial)?;
         self.table.release_loan(pin);
-        HomeRootManifest::decode(&bytes).ok_or(RetentionPortDenial::CorruptManifest)
+        bytes
+            .get(8..)
+            .and_then(HomeRootManifest::decode)
+            .ok_or(RetentionPortDenial::CorruptManifest)
     }
 
     fn live_pins_after(
@@ -113,7 +150,10 @@ impl RuntimeWorldRetentionPort for VolatileHomeRetention {
             .table
             .payload(root_pin(pin))
             .ok_or(RetentionPortDenial::PinNotFound)?;
-        HomeRootManifest::decode(&bytes).ok_or(RetentionPortDenial::CorruptManifest)
+        bytes
+            .get(8..)
+            .and_then(HomeRootManifest::decode)
+            .ok_or(RetentionPortDenial::CorruptManifest)
     }
 
     /// Volatile pins complete synchronously as loans and children drain.
@@ -134,6 +174,6 @@ impl FrontierPinCustody for VolatileFrontierCustody {
     }
 
     fn release(&self) {
-        let _ = self.retention.expire_lease(self.pin);
+        let _ = self.retention.expire_owned_frontier(self.pin);
     }
 }

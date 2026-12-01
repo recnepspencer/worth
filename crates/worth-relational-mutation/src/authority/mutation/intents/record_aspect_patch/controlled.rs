@@ -94,15 +94,22 @@ pub(crate) fn readmit_with_presence(
 }
 
 /// Copy an actual portable input under the same original request before growth.
-pub(crate) fn readmit_original_portable(
+pub(crate) fn readmit_original_relation_patch(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     original: &PortableRecordAspectPatch,
-    purpose: PortablePatchReadmissionPurpose,
     plan: Option<&LoweredAspectContractPlan>,
     target: RecordAspectPatchTarget,
+    current: Option<&AuthoritativeRecordAspectState>,
 ) -> Result<MutationAspectPatch, MutationPatchDenial> {
     let input = super::super::field_authoring_candidate::FieldCandidate::copy_portable(
         execution, original,
     )?;
-    readmit_candidate(execution, input, purpose, plan, target)
+    readmit_with_presence(
+        execution,
+        input,
+        PortablePatchReadmissionPurpose::RecordMutation,
+        plan,
+        target,
+        Some(current),
+    )
 }

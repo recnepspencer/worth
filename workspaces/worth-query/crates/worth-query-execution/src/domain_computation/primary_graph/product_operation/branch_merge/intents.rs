@@ -1,15 +1,15 @@
 //! The Native mutations that turn the target's records into the merged ones.
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_foundational::facade::AspectValue;
+use worth_foundational::facade::{AspectValue, PortableRecordAspectPatch};
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::lineage::{LineageRecordTarget, PendingBirthTarget};
 use worth_relational::facade::symbols::ClientKey;
 use worth_relational::facade::transactions::{
-    planned_single_field_locator, AspectFieldPatch, AspectMutationMode, CreateIntent,
-    CreatedEntityRef, CreatedRelationRef, DeleteEntityIntent, DeleteRelationIntent,
-    EntityMutationIntent, EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent,
-    RecordRef, RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
+    planned_single_field_locator, ApplyRelationAspectPatchIntent, AspectFieldPatch,
+    AspectMutationMode, CreateIntent, CreatedEntityRef, CreatedRelationRef, DeleteEntityIntent,
+    DeleteRelationIntent, EntityMutationIntent, EntityReference, EntitySpec, FieldAuthoringPatch,
+    MutationIntent, RecordRef, RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
     UpdateRelationEndpointsIntent, WorkerIntentBatch,
 };
 
@@ -204,6 +204,19 @@ impl MergeIntents {
         };
         self.edges.push(MutationIntent::Relation(
             RelationMutationIntent::UpdateEndpoints(intent),
+        ));
+    }
+
+    pub(super) fn update_relation_payload(
+        &mut self,
+        relation_id: RelationId,
+        aspect_patch: PortableRecordAspectPatch,
+    ) {
+        self.edges.push(MutationIntent::Relation(
+            RelationMutationIntent::ApplyAspectPatch(ApplyRelationAspectPatchIntent {
+                relation_id,
+                aspect_patch,
+            }),
         ));
     }
 

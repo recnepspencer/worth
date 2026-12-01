@@ -23,6 +23,8 @@ impl WorthQueryProductBranchCreationRecovery {
                 })
             }
         };
+        let runtime = self.runtime.clone();
+        let _gesture_turn = runtime.workspace_gesture_turn();
         drop(self.effects.take()); // Exclusive World seat refuses any other live inspection.
         let cancellation = worth_runtime_world::facade::RuntimeWorldCancellationSource::new();
         let answer = self.runtime.fields().owner.branch_port().resume_creation(

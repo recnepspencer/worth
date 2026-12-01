@@ -68,6 +68,13 @@ pub enum WorthQueryConflictSubject {
         from: WorthQueryMergedEntity,
         to: WorthQueryMergedEntity,
     },
+    RelationField {
+        relation: Option<RelationId>,
+        kind: String,
+        from: WorthQueryMergedEntity,
+        to: WorthQueryMergedEntity,
+        column: WorthQueryMergedColumn,
+    },
     EntityLifecycle {
         entity: WorthQueryMergedEntity,
     },
@@ -135,6 +142,7 @@ pub enum WorthQueryConflictKind {
     /// could not hold it: its subject is gone, or another live instance of the
     /// workflow is about the same subject.
     WorkflowDiverged,
+    ValueConflict,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

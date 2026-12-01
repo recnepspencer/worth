@@ -239,7 +239,7 @@ impl Projection {
         self.shows(|| Subject::Entity(kind))
     }
 
-    /// A relation's payload is part of it.
+    /// Whether the relation membership is disclosed.
     pub(super) fn shows_relation(&self, kind: KindId) -> bool {
         self.shows(|| Subject::Relation(kind))
     }
@@ -263,7 +263,7 @@ impl Projection {
                 path,
                 ..
             } => match record {
-                RecordRef::Relation(_) => self.shows_relation(*kind),
+                RecordRef::Relation(_) => self.is_whole(),
                 RecordRef::Entity(_) => match path.fields() {
                     [field] => self.shows_column(
                         *kind,

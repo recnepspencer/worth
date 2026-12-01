@@ -29,6 +29,8 @@ verus_items! {
         ExternalEffectCannotRewind,
         /// A participating branch must settle its Query work.
         ObligationUnsettled,
+        AftermathUnsettled,
+        AftermathCannotRewind,
     }
 }
 
@@ -103,6 +105,38 @@ merge_fn! {
     body {
         if target_open || source_open {
             CustodyVerdict::ObligationUnsettled
+        } else {
+            CustodyVerdict::Admitted
+        }
+    }
+}
+
+merge_fn! {
+    /// A branch transfer can proceed once both participants settle recovery.
+    pub fn check_aftermath_settled(target_open: bool, source_open: bool) -> (verdict: CustodyVerdict);
+    ensures {
+        verdict == CustodyVerdict::Admitted <==> !(target_open || source_open),
+        verdict != CustodyVerdict::Admitted ==> verdict == CustodyVerdict::AftermathUnsettled,
+    }
+    body {
+        if target_open || source_open {
+            CustodyVerdict::AftermathUnsettled
+        } else {
+            CustodyVerdict::Admitted
+        }
+    }
+}
+
+merge_fn! {
+    /// Committed aftermath progresses only through its owning forward actions.
+    pub fn check_aftermath_rewind(reverting: bool, committed: bool) -> (verdict: CustodyVerdict);
+    ensures {
+        verdict == CustodyVerdict::Admitted <==> !(reverting && committed),
+        verdict != CustodyVerdict::Admitted ==> verdict == CustodyVerdict::AftermathCannotRewind,
+    }
+    body {
+        if reverting && committed {
+            CustodyVerdict::AftermathCannotRewind
         } else {
             CustodyVerdict::Admitted
         }

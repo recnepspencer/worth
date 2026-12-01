@@ -3,7 +3,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU64;
 use worth_foundational::facade::BoundaryProtocolVersion;
-const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(1);
+const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
 const MAGIC: &[u8; 8] = b"WQDSP001";
 pub(super) const FRAME_ENVELOPE_BYTES: u64 = 8 + 4 + 16 + 8 + 32 + 8 + 32;
 pub mod inbound;
@@ -20,7 +20,15 @@ pub(super) fn encode(
 ) -> QueryDispatchFrame {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&VERSION.get().to_le_bytes());
+    let version = match &record {
+        QueryDispatchRecord::Recovery(QueryRecoveryRecord::Claim(claim))
+            if claim.branch_ordinal.is_some() =>
+        {
+            VERSION.get()
+        }
+        _ => 1,
+    };
+    bytes.extend_from_slice(&version.to_le_bytes());
     bytes.extend_from_slice(&home.bytes());
     bytes.extend_from_slice(&position.to_le_bytes());
     bytes.extend_from_slice(&predecessor);
@@ -144,7 +152,7 @@ pub(super) fn decode(
         return Err(Denial::MalformedFrame);
     }
     let version = u32::from_le_bytes(reader.take()?);
-    if version != VERSION.get() {
+    if version != 1 && version != VERSION.get() {
         return Err(Denial::UnsupportedVersion(version));
     }
     // The size law belongs to this version, so an intact later version
@@ -161,7 +169,11 @@ pub(super) fn decode(
     let predecessor = reader.take()?;
     let generation =
         NonZeroU64::new(u64::from_le_bytes(reader.take()?)).ok_or(Denial::MalformedFrame)?;
-    let record = match reader.take::<1>()?[0] {
+    let tag = reader.take::<1>()?[0];
+    if version == VERSION.get() && tag != 7 {
+        return Err(Denial::MalformedFrame);
+    }
+    let record = match tag {
         0 => QueryDispatchRecord::Attempt(QueryDispatchAttempt {
             identity: reader.attempt(home)?,
             correlation: CanonicalDigestId::new(reader.take()?),
@@ -174,7 +186,9 @@ pub(super) fn decode(
             source: CanonicalDigestId::new(reader.take()?),
             posture: read_source_control(reader.take::<1>()?[0])?,
         },
-        tag @ (7 | 8) => QueryDispatchRecord::Recovery(recovery::decode(tag, home, &mut reader)?),
+        tag @ (7 | 8) => {
+            QueryDispatchRecord::Recovery(recovery::decode(tag, home, version, &mut reader)?)
+        }
         tag @ (3..=6 | 9) => QueryDispatchRecord::Inbound(inbound::decode(tag, &mut reader)?),
         _ => return Err(Denial::MalformedFrame),
     };

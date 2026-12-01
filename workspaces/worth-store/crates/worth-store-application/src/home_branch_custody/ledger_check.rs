@@ -17,13 +17,28 @@ impl CustodyLedger {
         match record {
             CustodyRecord::ReviewOpened(opening) => {
                 let sealed = opening.sealed.is_some();
-                if !opening.proposer.fits() || sealed != (opening.conflicts == 0) {
+                if !opening.proposer.fits()
+                    || sealed != (opening.conflicts == 0)
+                    || opening
+                        .frontier_pin
+                        .is_some_and(|pin| self.review_pins.contains(&pin))
+                {
                     return Err(Denial::Malformed);
                 }
                 match self.requests.contains_key(&opening.request_key) {
                     true => Err(Denial::RequestKeyInUse),
                     false => Ok(()),
                 }
+            }
+            CustodyRecord::ReviewFrontierPinned { review, pin } => {
+                let entry = self.review(*review)?;
+                if self.review_pins.contains(pin)
+                    || entry.opening.frontier_pin.is_some()
+                    || matches!(entry.phase, Phase::Settled | Phase::Cancelled)
+                {
+                    return Err(Denial::Malformed);
+                }
+                Ok(())
             }
             CustodyRecord::ReviewResolved {
                 review,
@@ -145,6 +160,12 @@ impl CustodyLedger {
     /// Whether `record` is already folded, exactly as it would fold now.
     pub(in super::super) fn holds(&self, record: &CustodyRecord) -> bool {
         match record {
+            CustodyRecord::ReviewCancelled { review, revision } => {
+                self.review(*review).is_ok_and(|entry| {
+                    entry.phase == Phase::Cancelled
+                        && revision.checked_add(1) == Some(entry.revision)
+                })
+            }
             CustodyRecord::SettlementLanded {
                 review,
                 revision,

@@ -8,8 +8,9 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use worth_merge_algebra::custody_gate::{
-    check_effect_rewind, check_obligation_participant, check_outbound_dispatch_settled,
-    check_program_epoch, CustodyVerdict, ProgramEpoch,
+    check_aftermath_rewind, check_aftermath_settled, check_effect_rewind,
+    check_obligation_participant, check_outbound_dispatch_settled, check_program_epoch,
+    CustodyVerdict, ProgramEpoch,
 };
 use worth_merge_algebra::rebac_merge_gate::{
     check_subject_reach, detect_grant_mutation, unreached_subjects, GrantStanding, SubjectReach,
@@ -61,6 +62,8 @@ fn list(values: &[bool]) -> String {
 
 const fn custody(verdict: CustodyVerdict) -> &'static str {
     match verdict {
+        CustodyVerdict::AftermathUnsettled => "aftermath_unsettled",
+        CustodyVerdict::AftermathCannotRewind => "aftermath_cannot_rewind",
         CustodyVerdict::Admitted => "admitted",
         CustodyVerdict::ObligationUnsettled => "obligation_unsettled",
         CustodyVerdict::ProgramVersionMismatch => "program_version_mismatch",
@@ -135,6 +138,25 @@ fn custody_lines(trace: &mut String, seen: &mut BTreeSet<&'static str>) {
             .unwrap();
         }
     }
+    for (key, gate) in [
+        (
+            "aftermath",
+            check_aftermath_settled as fn(bool, bool) -> CustodyVerdict,
+        ),
+        ("aftermath_rewind", check_aftermath_rewind),
+    ] {
+        for first in [false, true] {
+            for second in [false, true] {
+                let verdict = custody(gate(first, second));
+                seen.insert(verdict);
+                writeln!(
+                    trace,
+                    "{{\"{key}\":[{first},{second}],\"verdict\":\"{verdict}\"}}"
+                )
+                .unwrap();
+            }
+        }
+    }
 }
 
 #[test]
@@ -145,6 +167,8 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
     structural_lines(&mut trace);
     let expected = [
         "admitted",
+        "aftermath_cannot_rewind",
+        "aftermath_unsettled",
         "external_dispatch_unsettled",
         "external_effect_cannot_rewind",
         "insufficient",
@@ -156,8 +180,12 @@ fn every_reach_grant_and_custody_answer_is_traced_for_the_lean_model() {
     ];
     assert_eq!(seen, BTreeSet::from(expected), "every answer is traced");
     // 31 verdict lists each for reach and grants, 36 epoch pairs, two dispatch
-    // standings, four rewinds and four obligation pairs.
-    assert_eq!(trace.lines().count(), 31 + 31 + 36 + 2 + 4 + 4 + 4 + 8);
+    // standings, four effect rewinds, four obligation pairs, four aftermath
+    // pairs, four aftermath rewinds, four ownerships and eight footprints.
+    assert_eq!(
+        trace.lines().count(),
+        31 + 31 + 36 + 2 + 4 + 4 + 4 + 4 + 4 + 8
+    );
     if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
         let path = std::path::Path::new(&dir).join("gates.ndjson");
         std::fs::write(path, trace).unwrap();

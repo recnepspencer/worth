@@ -21,8 +21,8 @@ impl EnvironmentForks {
         let graph = query.runtime();
         let home = HomeIdentity::from_observed_bytes([0x4D; 16]).expect("a nonzero identity");
         let forks = Self::new(
-            Arc::new(HomeForkCatalog::memory(home, retention)),
-            Arc::new(HomeBranchCustody::memory(home)),
+            Arc::new(HomeForkCatalog::memory(home, retention.clone())),
+            Arc::new(HomeBranchCustody::memory(home, retention)),
         );
         assert!(install_home_environments(graph, Arc::clone(&forks) as _));
         forks

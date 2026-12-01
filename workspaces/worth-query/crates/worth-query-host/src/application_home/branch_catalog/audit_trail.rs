@@ -150,18 +150,30 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         body: impl FnOnce() -> Result<T, BranchDenial>,
     ) -> Result<T, BranchDenial> {
         let outcome = body();
-        let emergency = match &outcome {
-            Err(BranchDenial::Merge(cause @ MergeDenial::EmergencyElevationCannotPersist))
+        let substantive_refusal = match &outcome {
+            Err(BranchDenial::Merge(cause))
+            | Err(BranchDenial::FastForward(FastForwardDenial::Custody(cause)))
             | Err(BranchDenial::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(
-                cause @ MergeDenial::EmergencyElevationCannotPersist,
-            )))) => Some(cause),
+                cause,
+            )))) if matches!(
+                cause,
+                MergeDenial::EmergencyElevationCannotPersist
+                    | MergeDenial::AftermathUnsettled
+                    | MergeDenial::AftermathCustodyUnavailable
+                    | MergeDenial::AftermathCannotRewind
+                    | MergeDenial::WorkspaceGestureUnsettled
+                    | MergeDenial::WorkspaceGestureCustodyUnavailable
+            ) =>
+            {
+                Some(cause)
+            }
             _ => None,
         };
         let (revision, refusal) = match &outcome {
             Ok(settled) => (settled.audited_revision(), None),
             Err(denial) => {
-                let code =
-                    emergency.map_or_else(|| denial.report_code(), |cause| cause.report_code());
+                let code = substantive_refusal
+                    .map_or_else(|| denial.report_code(), |cause| cause.report_code());
                 (None, Some(code.as_str().to_owned()))
             }
         };
@@ -172,10 +184,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: revision.map(ProductRevision::get),
             refusal,
         };
-        // A settled operation keeps its published fate. An emergency refusal can
-        // report audit custody failure because it published no product change.
+        // A settled operation keeps its published fate. Refused custody can
+        // report an audit failure because it published no product change.
         let recorded = self.custody().record_audit(self.execution, audit);
-        if emergency.is_some() {
+        if substantive_refusal.is_some() {
             recorded?;
         }
         outcome

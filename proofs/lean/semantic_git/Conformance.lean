@@ -120,6 +120,8 @@ open SemanticGit.PlatformCustodySoundness in
 def custodyName : SemanticGit.PlatformCustodySoundness.Verdict → String
   | .admitted => "admitted"
   | .obligationUnsettled => "obligation_unsettled"
+  | .aftermathUnsettled => "aftermath_unsettled"
+  | .aftermathCannotRewind => "aftermath_cannot_rewind"
   | .programVersionMismatch => "program_version_mismatch"
   | .externalDispatchUnsettled => "external_dispatch_unsettled"
   | .externalEffectCannotRewind => "external_effect_cannot_rewind"
@@ -141,6 +143,10 @@ def custodyModel (j : Json) : Except String Verdict := do
     return checkOutboundDispatchSettled inFlight
   if let .ok [targetOpen, sourceOpen] := boolsAt j "obligations" then
     return checkObligationParticipant targetOpen sourceOpen
+  if let .ok [targetOpen, sourceOpen] := boolsAt j "aftermath" then
+    return checkAftermathSettled targetOpen sourceOpen
+  if let .ok [reverting, committed] := boolsAt j "aftermath_rewind" then
+    return checkAftermathRewind reverting committed
   let [reverting, sent] ← boolsAt j "rewind" | throw "a rewind is two"
   return checkEffectRewind reverting sent
 
@@ -183,11 +189,11 @@ def checkGates (path : String) : IO (Except String Nat) := do
     match checkGate line with
     | .ok answer => answers := answer :: answers
     | .error why => return .error why
-  if answers.eraseDups.length ≠ 31 + 31 + 36 + 2 + 4 + 4 + 4 + 8 then
+  if answers.eraseDups.length ≠ 31 + 31 + 36 + 2 + 4 + 4 + 4 + 4 + 4 + 8 then
     return .error "gate trace omits a reach, grant, custody, ownership or footprint case"
   let words := ["within", "insufficient", "stale", "standing", "admitted",
     "program_version_mismatch", "external_dispatch_unsettled", "external_effect_cannot_rewind",
-    "obligation_unsettled"]
+    "obligation_unsettled", "aftermath_unsettled", "aftermath_cannot_rewind"]
   match words.find? fun word => !answers.any (·.endsWith s!" {word}") with
   | none => return .ok answers.length
   | some missing => return .error s!"gate trace omits {missing}"
