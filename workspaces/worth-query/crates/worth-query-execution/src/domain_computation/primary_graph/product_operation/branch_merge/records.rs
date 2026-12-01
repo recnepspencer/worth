@@ -14,6 +14,7 @@ use worth_relational::facade::runtime::{RelationalRuntime, VisibilityProjectionV
 use worth_runtime_world::facade::{CompositeCommitIdentity, CompositeRuntimeWorldCommit};
 
 use super::disclosure::Projection;
+use super::emergency_elevation::ElevationKinds;
 use super::policies::FieldRef;
 use super::WorthQueryBranchMergeDenial as Denial;
 
@@ -91,6 +92,7 @@ pub(super) struct CommitRecords<'a> {
     view: VisibilityProjectionView,
     execution: &'a ExecutionRequest<'a, 'a>,
     shown: &'a Projection,
+    elevation: &'a ElevationKinds,
 }
 
 impl<'a> CommitRecords<'a> {
@@ -98,6 +100,7 @@ impl<'a> CommitRecords<'a> {
         runtime: &RelationalRuntime,
         execution: &'a ExecutionRequest<'a, 'a>,
         shown: &'a Projection,
+        elevation: &'a ElevationKinds,
         basis: &AdmittedRelationalBranchBasis,
     ) -> Result<Self, Denial> {
         let view = runtime
@@ -108,6 +111,7 @@ impl<'a> CommitRecords<'a> {
             view,
             execution,
             shown,
+            elevation,
         })
     }
 
@@ -117,7 +121,8 @@ impl<'a> CommitRecords<'a> {
                 let kind = metadata.kind_id;
                 let shown = metadata.entity_id == id
                     && self.shown.shows_entity(kind)
-                    && self.shown.shows_record(kind, id);
+                    && self.shown.shows_record(kind, id)
+                    && (self.shown.is_whole() || !self.elevation.entity(kind, state));
                 shown.then(|| EntityState {
                     id,
                     kind,
@@ -129,25 +134,29 @@ impl<'a> CommitRecords<'a> {
     }
 
     pub(super) fn relation(&self, id: RelationId) -> Result<Option<RelationState>, Denial> {
-        let held = self
-            .view
+        self.view
             .read_exact_relation_state(self.execution, id, |metadata, state| {
                 let kind = metadata.kind_id;
                 let shown = metadata.relation_id == id && self.shown.shows_relation(kind);
-                shown.then(|| RelationState {
+                if !shown
+                    || !self.shows_end(metadata.source)?
+                    || !self.shows_end(metadata.target)?
+                    || (!self.shown.is_whole()
+                        && self.elevation_relation(kind, metadata.source, metadata.target)?)
+                {
+                    return Ok(None);
+                }
+                Ok(Some(RelationState {
                     id,
                     kind,
                     from: metadata.source,
                     to: metadata.target,
                     fields: fields(state, |_| true),
-                })
+                }))
             })
+            .map_err(|_| Denial::RecordUnreadable)?
+            .transpose()
             .map(Option::flatten)
-            .map_err(|_| Denial::RecordUnreadable)?;
-        match held {
-            Some(held) if self.shows_end(held.from)? && self.shows_end(held.to)? => Ok(Some(held)),
-            _ => Ok(None),
-        }
     }
 
     /// Whether a record a relation joins is shown. Where a reach allows records,
@@ -163,6 +172,38 @@ impl<'a> CommitRecords<'a> {
             .map(|shown| shown == Some(true))
             .map_err(|_| Denial::RecordUnreadable)
     }
+
+    pub(super) fn is_elevation_entity(&self, id: EntityId) -> Result<bool, Denial> {
+        self.view
+            .read_exact_entity_state(self.execution, id, |metadata, state| {
+                self.elevation.entity(metadata.kind_id, state)
+            })
+            .map(|matched| matched.unwrap_or(false))
+            .map_err(|_| Denial::RecordUnreadable)
+    }
+
+    pub(super) fn is_elevation_relation(&self, id: RelationId) -> Result<bool, Denial> {
+        let metadata = self
+            .view
+            .read_exact_relation_metadata(self.execution, id)
+            .map_err(|_| Denial::RecordUnreadable)?;
+        match metadata {
+            Some(held) => self.elevation_relation(held.kind_id, held.source, held.target),
+            None => Ok(false),
+        }
+    }
+
+    fn elevation_relation(
+        &self,
+        kind: KindId,
+        from: EntityId,
+        to: EntityId,
+    ) -> Result<bool, Denial> {
+        match self.elevation.relation_by_kind(kind) {
+            Some(answer) => Ok(answer),
+            None => Ok(self.is_elevation_entity(from)? || self.is_elevation_entity(to)?),
+        }
+    }
 }
 
 /// Records at the commits of a range, each opened once.
@@ -170,6 +211,7 @@ pub(super) struct HistoricalRecords<'a> {
     runtime: &'a RelationalRuntime,
     execution: &'a ExecutionRequest<'a, 'a>,
     shown: &'a Projection,
+    elevation: &'a ElevationKinds,
     opened: RefCell<BTreeMap<CompositeCommitIdentity, Rc<CommitRecords<'a>>>>,
 }
 
@@ -178,11 +220,13 @@ impl<'a> HistoricalRecords<'a> {
         runtime: &'a RelationalRuntime,
         execution: &'a ExecutionRequest<'a, 'a>,
         shown: &'a Projection,
+        elevation: &'a ElevationKinds,
     ) -> Self {
         Self {
             runtime,
             execution,
             shown,
+            elevation,
             opened: RefCell::default(),
         }
     }
@@ -195,7 +239,13 @@ impl<'a> HistoricalRecords<'a> {
             return Ok(Rc::clone(opened));
         }
         let basis = commit.basis().relational_basis();
-        let records = CommitRecords::open(self.runtime, self.execution, self.shown, basis)?;
+        let records = CommitRecords::open(
+            self.runtime,
+            self.execution,
+            self.shown,
+            self.elevation,
+            basis,
+        )?;
         let records = Rc::new(records);
         self.opened
             .borrow_mut()

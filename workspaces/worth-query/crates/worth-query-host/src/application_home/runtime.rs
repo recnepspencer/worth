@@ -105,6 +105,29 @@ impl<Schema, Program> Deref for WorthQueryApplicationHome<Schema, Program> {
 
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     pub(super) fn from_inner(inner: HomeInner<Schema, Program>) -> Self {
+        let custody = inner.environments.branch_custody().clone();
+        crate::audit::emergency_elevation::attach(
+            inner.query.runtime(),
+            move |execution, audit| {
+                use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
+
+                custody
+                    .record_audit(
+                        execution,
+                        HomeBranchAudit {
+                            principal: HomeCustodyPrincipal::new(
+                                audit.issuer.to_owned(),
+                                audit.subject.to_owned(),
+                            ),
+                            operation: audit.operation().code().to_owned(),
+                            branch: audit.branch.to_owned(),
+                            revision: None,
+                            refusal: audit.refusal.map(str::to_owned),
+                        },
+                    )
+                    .is_ok()
+            },
+        );
         Self {
             inner: Arc::new(inner),
         }

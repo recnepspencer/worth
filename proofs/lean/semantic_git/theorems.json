@@ -5,6 +5,10 @@
   "allowed_axioms": [],
   "theorems": [
     {
+      "name": "SemanticGit.RebacMergeSoundness.EmergencyElevationNeverPersists",
+      "type": "∀ (target incoming : List (SemanticGit.RebacMergeSoundness.RecordEvidence × SemanticGit.RebacMergeSoundness.RecordEvidence)) (edge : SemanticGit.RebacMergeSoundness.RecordEvidence × SemanticGit.RebacMergeSoundness.RecordEvidence), edge ∈ incoming → SemanticGit.RebacMergeSoundness.edgeCarriesElevation edge = true → SemanticGit.RebacMergeSoundness.transfer target incoming = target"
+    },
+    {
       "name": "SemanticGit.ReceiptParents.merge_valid",
       "type": "∀ {Commit : Type} [inst : DecidableEq Commit] {mainline source : Commit} {parents : SemanticGit.ReceiptParents.Parents Commit}, SemanticGit.ReceiptParents.mergeOf mainline source = Option.some parents →   mainline ≠ source ∧ SemanticGit.ReceiptParents.Valid parents ∧ parents.toList = [mainline, source]"
     },

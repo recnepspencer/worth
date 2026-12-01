@@ -18,6 +18,7 @@ mod describe;
 mod diff;
 mod disclosure;
 mod draft;
+pub(super) mod emergency_elevation;
 mod entities;
 mod entity_draft;
 mod explained;
@@ -97,13 +98,13 @@ use worth_runtime_world::facade::{CompositeRuntimeWorldCommit, ProductBranchObse
 
 use self::disclosure::Projection;
 use self::draft::DraftBasis;
+use self::emergency_elevation::ElevationKinds;
 use self::outcome::MergeWork;
 use self::patch_edge::PatchEdge;
 use self::regions::MergeRegions;
 use self::settlement::JudgedMerge;
 use self::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
-use crate::domain_computation::primary_graph::home_environments::home_product_branch;
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
@@ -145,6 +146,7 @@ pub fn diff_commits<Schema: ApplicationSchema>(
             execution,
             layout: &graph.layout_ref(),
             shown: &disclosed.0,
+            elevation: &ElevationKinds::installed(application),
         }
         .between(&regions, from, to)
     })
@@ -335,6 +337,7 @@ fn decide<Schema: ApplicationSchema>(
             source,
             patch,
             resolutions,
+            elevation: &ElevationKinds::installed(application),
         }
         .decide()
     })

@@ -136,11 +136,16 @@ mod domain_computation_primary_graph_product_operation_operation {
                     Value = Input,
                 >,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,{
-            self.inner.admit_approved_elevation_access::<Principal, PrincipalIdentity, Capability, Operation, Input>(phase, approved, principal, capability, input, request)
+            let result = self.inner.admit_approved_elevation_access::<Principal, PrincipalIdentity, Capability, Operation, Input>(phase, approved, principal, capability, input, request);
+            self.audit_emergency_elevation(
+                phase,
+                principal.external_identity(),
+                result.as_ref().err(),
+            )?;
+            result
         }
     }
 }
-
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_product_operation_shared_query_basis {

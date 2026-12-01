@@ -77,6 +77,7 @@ impl WorthQueryTemporalReentryDenial {
             | Kind::Refused(AuthorizationRefusal::ElevationNotApplicable)
             | Kind::Refused(AuthorizationRefusal::ElevationProjectionRejected)
             | Kind::Refused(AuthorizationRefusal::ElevationExpired)
+            | Kind::Refused(AuthorizationRefusal::ElevationAuditUnavailable)
             | Kind::Refused(AuthorizationRefusal::ElevationInactive)
             | Kind::Refused(AuthorizationRefusal::ElevationSelfApproval)
             | Kind::Refused(AuthorizationRefusal::ElevationApproverConflict)

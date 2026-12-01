@@ -2,6 +2,7 @@
 mod branch_preview;
 mod changed_build;
 pub(in crate::host) mod correction_material;
+mod emergency_elevation;
 pub(crate) mod managed_cleanup;
 pub(crate) mod managed_runs;
 mod original_fixed;

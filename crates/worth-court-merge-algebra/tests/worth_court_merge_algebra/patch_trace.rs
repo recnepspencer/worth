@@ -184,6 +184,25 @@ fn every_policy_applies_and_compensates_to_every_outcome_it_declares() {
         )
         .unwrap();
     }
+    for bits in 0..64_u8 {
+        use worth_merge_algebra::rebac_merge_gate::{
+            carries_emergency_elevation, reject_emergency_elevation,
+        };
+        let evidence = |offset: u8| {
+            let kind = |bit: u8| bits & (1_u8 << (offset + bit)) != 0;
+            [kind(0), kind(1), kind(2)]
+        };
+        let (before, after) = (evidence(0), evidence(3));
+        let carries = |[elevation, review, matches]: [bool; 3]| {
+            carries_emergency_elevation(elevation, review, matches)
+        };
+        let refused = reject_emergency_elevation(carries(before) || carries(after));
+        writeln!(
+            trace,
+            r#"{{"elevation_before":{before:?},"elevation_after":{after:?},"elevation_refused":{refused}}}"#
+        )
+        .unwrap();
+    }
     for expected in [
         "fail_on_conflict both_modified",
         "monotonic_counter count",

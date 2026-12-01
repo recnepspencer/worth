@@ -45,6 +45,8 @@ mod resource_support;
 mod runtime_diagnostics;
 pub use runtime_diagnostics::WorthQuerySignalRuntimeDiagnosticsDenial;
 
+pub(crate) mod emergency_elevation_audit;
+
 /// Purpose-scoped application runtime published from one typed primary graph.
 /// Publishing consumes the raw execution root and its installation authority.
 /// The resulting value exposes principal admission and installed-handler
@@ -92,6 +94,8 @@ pub use runtime_diagnostics::WorthQuerySignalRuntimeDiagnosticsDenial;
 pub struct WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     // Cleanup custody precedes the core and its dependent typed registries.
     pub(super) conditional_cleanup: conditional_cleanup::ConditionalRuntimeCleanup<Schema>,
+    pub(crate) emergency_elevation_audit:
+        std::sync::OnceLock<emergency_elevation_audit::EmergencyElevationAudit>,
     pub(crate) inner: WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>,
 }
 
@@ -251,6 +255,9 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
     {
         let mut owner = census.owner::<WorthQueryPrimaryGraphApplicationRuntime<()>>("workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_runtime.rs", "WorthQueryPrimaryGraphApplicationRuntime", 128 * 1024);
         owner.field::<conditional_cleanup::ConditionalRuntimeCleanup<()>>("conditional_cleanup");
+        owner.field::<std::sync::OnceLock<emergency_elevation_audit::EmergencyElevationAudit>>(
+            "emergency_elevation_audit",
+        );
         owner.field::<WorthQueryPrimaryGraphApplicationRuntimeInner<()>>("inner");
     }
 }

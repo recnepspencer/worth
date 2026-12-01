@@ -125,3 +125,21 @@ merge_loop_fn! {
         }
     }
 }
+
+merge_fn! {
+    /// Refuse a commit transfer carrying a change to an emergency elevation.
+    pub fn reject_emergency_elevation(carries_elevation: bool) -> (refused: bool);
+    ensures { refused <==> carries_elevation, }
+    body { carries_elevation }
+}
+
+merge_fn! {
+    /// A shared review kind carries elevation only for its installed review type.
+    pub fn carries_emergency_elevation(
+        elevation_kind: bool,
+        review_kind: bool,
+        matches_review_type: bool,
+    ) -> (carries: bool);
+    ensures { carries <==> elevation_kind || (review_kind && matches_review_type), }
+    body { elevation_kind || (review_kind && matches_review_type) }
+}

@@ -304,6 +304,7 @@ pub mod program_required_binding;
 pub mod program_roster;
 #[path = "retained_output_capacity/mod.rs"]
 pub mod retained_output_capacity;
+pub mod routine_review;
 #[path = "schema_declaration/mod.rs"]
 pub mod schema_declaration;
 #[path = "schema_types/mod.rs"]
