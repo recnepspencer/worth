@@ -1,4 +1,5 @@
 //! Desktop Home custody, owned gestures and frontier retention.
+mod adopted_home_retirement;
 mod frontier_pin_parity;
 mod gesture_adoption;
 mod gesture_previews;

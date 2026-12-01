@@ -1,5 +1,6 @@
 mod acknowledgment;
 mod completed_unobserved;
+mod fate_description;
 mod indeterminate;
 mod proven_no_effect;
 

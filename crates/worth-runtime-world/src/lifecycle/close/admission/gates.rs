@@ -52,9 +52,7 @@ where
     state
         .recovery
         .try_close_recovered_count(state.durable.is_some(), request)?;
-    let unresolved = state
-        .custody
-        .try_unresolved_close_custody(state.durable.is_some(), &state.branches);
+    let unresolved = state.custody.try_unresolved_close_custody(&state.branches);
     if unresolved.map_err(|_| Denial::Busy)? {
         return Err(Denial::UnresolvedBusinessCustody);
     }

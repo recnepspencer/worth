@@ -5,14 +5,15 @@ use worth_query_execution::facade::{
         MutationHandlerExecutionDenial, WorthQueryApplicationCommitDenialKind as CommitDenialKind,
         WorthQueryApplicationUncommitted, WorthQueryKeyedEntityOutcome,
         WorthQueryKeyedEntityRefusal, WorthQueryOperationBodyDenial,
-        WorthQueryOwnedRelationRefusal,
+        WorthQueryOwnedRelationRefusal, WorthQueryProductUnpublishedApplication,
     },
+    product::WorthQueryApplicationNoEffectCause as NoEffectCause,
 };
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationRequestMutationDenial, WorthQueryApplicationRequestQueryDenial,
 };
 
-use super::stops::{authorization, principal_resolution};
+use super::stops::{authorization, durable_medium, principal_resolution};
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
@@ -57,6 +58,14 @@ pub(super) const RULE_REFUSED: Summary = Summary::with_message(
     Category::Validation,
     "That change breaks one of the app's rules, so it wasn't saved.",
 );
+pub(super) const TOO_LARGE_TO_SAVE: Summary = Summary::with_message(
+    Category::Validation,
+    "That change is too large to save in one step. Make it in smaller parts.",
+);
+pub(super) const STILL_SAVING: Summary = Summary::with_message(
+    Category::Unavailable,
+    "The change is still being saved. Check again in a moment before retrying.",
+);
 pub(super) const BAD_INPUT: Summary = Summary::with_message(
     Category::Validation,
     "Some of the values entered aren't valid. Check them and try again.",
@@ -65,6 +74,19 @@ pub(super) const VERSION_MISMATCH: Summary = Summary::with_message(
     Category::Unsupported,
     "This data needs a different version of the app. Update the app and try again.",
 );
+
+/// A durable Home retains its accepted open for recovery even when the medium
+/// then proved that it took nothing. That change is not still being saved.
+pub(super) fn product_unpublished(
+    unpublished: &WorthQueryProductUnpublishedApplication,
+) -> Summary {
+    match unpublished.before_effect_refusal() {
+        Some(refusal) => refusal
+            .durable_medium_failure()
+            .map_or(STILL_SAVING, |failure| durable_medium(&failure.stop())),
+        None => STILL_SAVING,
+    }
+}
 
 impl WorthQueryUserFacingRefusal for WorthQueryAdvancementDenial {
     fn user_summary(&self) -> Summary {
@@ -184,16 +206,17 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
             Self::Denied(denial) => denial
                 .domain_refusal()
                 .map_or(RULE_REFUSED, Summary::domain),
-            Self::NoEffect(_) | Self::Aborted => RULE_REFUSED,
+            Self::NoEffect(no_effect) => match no_effect.cause() {
+                NoEffectCause::DurablePublicationRefused(stop) => durable_medium(&stop),
+                _ => RULE_REFUSED,
+            },
+            Self::Aborted => RULE_REFUSED,
             Self::OutputAdopted(_) => ALREADY_DONE,
+            Self::ProductUnpublished(unpublished) => product_unpublished(unpublished),
             Self::CleanupRequired(_)
-            | Self::ProductUnpublished(_)
             | Self::ProductPreparationPending(_)
             | Self::Deferred(_)
-            | Self::Indeterminate(_) => Summary::with_message(
-                Category::Unavailable,
-                "The change is still being saved. Check again in a moment before retrying.",
-            ),
+            | Self::Indeterminate(_) => STILL_SAVING,
             Self::ProductPreparationRefused(_) => STORAGE,
         }
         .with_report(self)

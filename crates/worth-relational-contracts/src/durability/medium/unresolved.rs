@@ -1,3 +1,4 @@
+use super::publication_failure::RelationalDurableMediumFailure;
 use crate::branch::transition::sequence::RelationalBranchTransitionSequence;
 use crate::durability::branch_transition_artifact::payload_digest::RelationalBranchTransitionArtifactDigest;
 use crate::durability::canonical_commit_artifact::payload_digest::RelationalCanonicalCommitArtifactDigest;
@@ -16,7 +17,7 @@ use crate::publication::patch::data::PatchStreamPosition;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RelationalDurabilityUnresolved {
     subject: RelationalDurabilityUnresolvedSubject,
-    detail: String,
+    failure: RelationalDurableMediumFailure,
 }
 
 /// What an unresolved publication would have made durable.
@@ -47,9 +48,14 @@ impl RelationalDurabilityUnresolved {
         self.subject
     }
 
+    /// The medium's typed failure, with its retained cause.
+    pub fn failure(&self) -> &RelationalDurableMediumFailure {
+        &self.failure
+    }
+
     /// The medium's description of why the fate is unknown.
-    pub fn detail(&self) -> &str {
-        &self.detail
+    pub fn detail(&self) -> String {
+        self.failure.explanation()
     }
 }
 
@@ -81,11 +87,17 @@ impl std::fmt::Display for RelationalDurabilityUnresolvedSubject {
 
 /// Operations used by the Relational owners.
 pub trait RelationalDurabilityUnresolvedOwnerPort: Sized {
-    fn new(subject: RelationalDurabilityUnresolvedSubject, detail: String) -> Self;
+    fn new(
+        subject: RelationalDurabilityUnresolvedSubject,
+        failure: RelationalDurableMediumFailure,
+    ) -> Self;
 }
 
 impl RelationalDurabilityUnresolvedOwnerPort for RelationalDurabilityUnresolved {
-    fn new(subject: RelationalDurabilityUnresolvedSubject, detail: String) -> Self {
-        Self { subject, detail }
+    fn new(
+        subject: RelationalDurabilityUnresolvedSubject,
+        failure: RelationalDurableMediumFailure,
+    ) -> Self {
+        Self { subject, failure }
     }
 }

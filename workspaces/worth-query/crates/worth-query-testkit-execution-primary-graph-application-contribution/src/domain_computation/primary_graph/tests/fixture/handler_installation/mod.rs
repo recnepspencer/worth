@@ -4,6 +4,7 @@ use crate::domain_computation::primary_graph::tests::fixture::capability_touch_b
 use crate::domain_computation::primary_graph::tests::fixture::label_edit::{LabelBinding, LabelHandler};
 use crate::domain_computation::primary_graph::tests::fixture::optional_output_binding::OptionalOutputHandler;
 use crate::domain_computation::primary_graph::tests::fixture::program_required_binding::ProgramRequiredHandler;
+use crate::domain_computation::primary_graph::tests::fixture::routine_review::{RecordReview, RoutineReviewHandler};
 use crate::domain_computation::primary_graph::tests::fixture::*;
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphBootstrap;
 
@@ -30,5 +31,9 @@ pub fn install_fixture_handlers(
         .unwrap();
     bootstrap
         .install_handler(&optional_output, OptionalOutputHandler)
+        .unwrap();
+    let routine_review = schema.installed_mutation_binding::<RecordReview>().unwrap();
+    bootstrap
+        .install_handler(&routine_review, RoutineReviewHandler)
         .unwrap();
 }

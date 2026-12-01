@@ -5,6 +5,10 @@ pub use worth_foundational::facade::{ContractValidationDenial, PortableAspectRea
 pub use worth_relational::facade::durability::{
     DurabilityError, RecoveryFailureClass, RelationalRecoveryStop,
 };
+/// Why the durable medium did not take a commit, carried by a refused commit's cause chain.
+pub use worth_relational::facade::durability::{
+    RelationalDurableMediumFailure, RelationalDurableMediumStop,
+};
 pub use worth_relational::facade::errors::{ErrorContext, ErrorOperation, RelationalSubsystem};
 pub use worth_relational::facade::mvcc::{
     RelationalPredecessorBasisDenial, RelationalPredecessorBasisOrigin,

@@ -18,6 +18,7 @@ pub(in crate::lifecycle) struct CloseProgress {
     report: Option<RuntimeWorldCloseReport>,
     recovered: Vec<super::RuntimeWorldRecoveredCustodyReport>,
     recovered_funding: Option<worth_execution::ExecutionMemoryReservation>,
+    component_custody: super::component_custody::HandedBackCustody,
     _metadata_funding: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -26,6 +27,7 @@ impl CloseProgress {
         request: &ExecutionRequest<'_, '_>,
         recovery: &crate::recovery::RecoveryCatalog,
         history: &crate::history::CompositeHistoryCatalog,
+        component_custody: super::component_custody::HandedBackCustody,
     ) -> Result<std::sync::Arc<std::sync::Mutex<Self>>, Denial> {
         let (layout, _) = std::alloc::Layout::new::<[std::sync::atomic::AtomicUsize; 2]>()
             .extend(std::alloc::Layout::new::<std::sync::Mutex<Self>>())
@@ -49,17 +51,21 @@ impl CloseProgress {
             report: None,
             recovered,
             recovered_funding,
+            component_custody,
             _metadata_funding: funding,
         })))
     }
 
-    pub(super) fn validate_recovered(
+    /// Recheck, under the final gates, everything prepared outside them.
+    pub(super) fn validate_prepared(
         &self,
         recovery: &crate::recovery::RecoveryCatalog,
         history: &crate::history::CompositeHistoryCatalog,
+        custody: &crate::branch::OwnerCreatedComponentCustodyRegistry,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
         self.home.validate(history)?;
+        self.component_custody.validate(custody)?;
         recovery.validate_close_reports(&self.recovered, request)
     }
 }
@@ -142,16 +148,18 @@ where
                 .recovery
                 .validate_close_reports(&progress.recovered, request)?;
             state.recovery.cancel_uninstalled_for_close(request)?;
+            progress.component_custody.drain(&state.custody)?;
             progress.report = Some(RuntimeWorldCloseReport::new(
                 Vec::new(),
                 std::mem::take(&mut progress.recovered),
                 progress.recovered_funding.take(),
                 super::report::RuntimeWorldCloseReleaseCounts {
                     released_product_head_pins: progress.released_heads,
+                    retired_owner_created_custody: progress.component_custody.work().len(),
                     ..Default::default()
                 },
                 state.retention.active_observation_count(),
-                Vec::new(),
+                std::mem::take(&mut progress.component_custody),
             ));
             Ok(CooperativeStep::Complete(()))
         },

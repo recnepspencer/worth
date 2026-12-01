@@ -45,9 +45,22 @@ impl<Schema: ApplicationSchema> ProductRuntimeRef
     }
 }
 
+/// Registers completed forks in one graph's output lineage.
+///
+/// A branch creation keeps this port until World completes it, which a pending
+/// creation can postpone past the call that started it. The graph alone keeps
+/// the lineage alive: once it is gone, no output is left to inherit.
 pub struct OutputLineageForkAdapter(
-    pub worth_query_execution_lineage::facade::primary_graph::output_lineage::SharedOutputLineage,
+    worth_query_execution_lineage::facade::primary_graph::output_lineage::WeakOutputLineage,
 );
+
+impl OutputLineageForkAdapter {
+    pub fn new(
+        lineage: &worth_query_execution_lineage::facade::primary_graph::output_lineage::SharedOutputLineage,
+    ) -> Self {
+        Self(lineage.downgrade())
+    }
+}
 
 impl ForkLineagePort for OutputLineageForkAdapter {
     fn register_fork(
@@ -55,10 +68,12 @@ impl ForkLineagePort for OutputLineageForkAdapter {
         source: &ProductBranchObservation,
         destination: &ProductBranchObservation,
     ) {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .register_fork(source, destination);
+        if let Some(lineage) = self.0.upgrade() {
+            lineage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .register_fork(source, destination);
+        }
     }
 }
 

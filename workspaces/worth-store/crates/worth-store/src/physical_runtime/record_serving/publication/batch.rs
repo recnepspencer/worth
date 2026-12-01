@@ -109,14 +109,15 @@ impl RecordAppendBatch {
         if self.records.len() > access.append_record_limit().get() as usize {
             return Err(RecordAppendDenial::BatchRecordLimitExceeded);
         }
-        let aggregate_bytes = self.records.iter().try_fold(0_u64, |total, input| {
-            total.checked_add(input.declared_length())
+        let aggregate_bytes = self.records.iter().fold(0_u64, |total, input| {
+            total.saturating_add(input.declared_length())
         });
-        let Some(aggregate_bytes) = aggregate_bytes else {
-            return Err(RecordAppendDenial::BatchByteLimitExceeded);
-        };
-        if aggregate_bytes > u64::from(access.append_byte_limit().get()) {
-            return Err(RecordAppendDenial::BatchByteLimitExceeded);
+        let maximum_bytes = u64::from(access.append_byte_limit().get());
+        if aggregate_bytes > maximum_bytes {
+            return Err(RecordAppendDenial::BatchByteLimitExceeded {
+                required_bytes: aggregate_bytes,
+                maximum_bytes,
+            });
         }
         for input in &self.records {
             let length = input.declared_length();
@@ -382,7 +383,10 @@ mod tests {
             .unwrap();
         assert!(matches!(
             too_wide.admit(access),
-            Err(RecordAppendDenial::BatchByteLimitExceeded)
+            Err(RecordAppendDenial::BatchByteLimitExceeded {
+                required_bytes: 17,
+                maximum_bytes: 16,
+            })
         ));
     }
 }

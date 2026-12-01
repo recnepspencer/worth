@@ -91,7 +91,8 @@ impl RelationalDurableMedium for LostForkAnswer {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.0.lock().unwrap().commits.push(artifact.clone());
         DurablePublicationFate::Committed
     }
@@ -99,10 +100,12 @@ impl RelationalDurableMedium for LostForkAnswer {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.0.lock().unwrap().transitions.push(artifact.clone());
         DurablePublicationFate::Indeterminate {
-            detail: "answer lost after append".into(),
+            detail: worth_relational::facade::durability::RelationalDurableMediumStop::Storage
+                .into(),
         }
     }
 }

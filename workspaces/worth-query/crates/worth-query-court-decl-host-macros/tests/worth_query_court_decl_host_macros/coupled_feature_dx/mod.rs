@@ -3,11 +3,14 @@
 mod branch_court;
 mod courts;
 mod cut;
+mod fork_lineage_court;
 mod panel;
 mod producer;
 mod program;
 mod schema;
 mod standalone_operation;
+
+use std::path::Path;
 
 use program::{PanelHome, PanelProgram};
 use schema::PanelSchema;
@@ -30,8 +33,13 @@ struct Workshop {
 
 impl Workshop {
     fn open() -> Self {
+        Self::open_in(None)
+    }
+
+    /// A Memory Home, or a Directory Home over `directory`.
+    fn open_in(directory: Option<&Path>) -> Self {
         let clock = WorthQueryAdmissionClock::system();
-        let home = program::open(&clock);
+        let home = program::open(directory, &clock);
         Self { home, clock }
     }
 

@@ -118,7 +118,7 @@ use worth_execution::report::{DenialClass, Disposition, Reportable};
 type Posture = (DenialClass, Disposition);
 // Some foreign refusal enums are typed vocabulary without Error. Keep their
 // World boundary classification and borrow any actual Error they retained.
-type Cause<'a> = (Posture, Option<&'a (dyn Error + 'static)>);
+pub(crate) type Cause<'a> = (Posture, Option<&'a (dyn Error + 'static)>);
 
 fn inherited(cause: &dyn Reportable) -> Cause<'_> {
     ((cause.denial_class(), cause.disposition()), Some(cause))

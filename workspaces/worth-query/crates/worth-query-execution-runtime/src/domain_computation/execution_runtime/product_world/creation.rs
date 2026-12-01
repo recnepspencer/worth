@@ -158,7 +158,7 @@ impl WorthQueryProductRuntime {
             let completion = completion::QueryBranchCreationCompletion::new(
                 execution,
                 reservation,
-                Some(output_lineage.clone()),
+                Some(output_lineage),
             )?;
             let outcome = branch
                 .create_home_product_branch(

@@ -27,7 +27,9 @@ impl DurableMedium for OwnedMediumAttachment {
             .map_or(0, |old| old.revision());
         if artifact.revision() != revision + 1 {
             return Fate::ProvenNoEffect {
-                detail: InitDetail::Physical("initial input revision conflict".into()),
+                detail: InitDetail::Physical(
+                    crate::durability::medium::RelationalDurableMediumStop::PositionConflict.into(),
+                ),
             };
         }
         state.initial_inputs = Some(artifact.clone());
@@ -58,14 +60,17 @@ impl DurableMedium for OwnedMediumAttachment {
             .ok_or(TransReadErr::Missing(sequence))?;
         TransArt::from_untrusted_bytes(bytes).map_err(TransReadErr::Frame)
     }
-    fn publish(&self, artifact: &CommitArt) -> Fate<String> {
+    fn publish(
+        &self,
+        artifact: &CommitArt,
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         self.0.publish_commit(artifact)
     }
     fn publish_transition(
         &self,
         artifact: &TransArt,
         _request: &Req<'_, '_>,
-    ) -> Fate<String> {
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         self.0.publish_transition(artifact)
     }
 }

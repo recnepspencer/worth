@@ -87,7 +87,7 @@ fn durable_disposition(denial: &Durable) -> (DenialClass, Disposition) {
         Durable::Encoding(cause) => encoding_disposition(cause),
         Durable::TransitionEncoding(_) => (Defect, Escalate),
         Durable::MediumMoved => (Unavailable, Final),
-        Durable::ProvenNoEffect { .. } => (ExternalEffect, Escalate),
+        Durable::ProvenNoEffect(failure) => (failure.denial_class(), failure.disposition()),
     }
 }
 
@@ -102,7 +102,8 @@ display_error!(Durable, _error => "The durable medium refused the publication.";
     Durable::HomeProgramTransition(cause) => Some(cause),
     Durable::Encoding(cause) => Some(cause),
     Durable::TransitionEncoding(cause) => Some(cause),
-    Durable::MediumMoved | Durable::ProvenNoEffect { .. } => None,
+    Durable::ProvenNoEffect(failure) => Some(failure),
+    Durable::MediumMoved => None,
 });
 display_error!(Home, _error => "The Home program refused the write."; _error => None);
 display_error!(Read, _error => "The required publication read was refused."; _error => None);

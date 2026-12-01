@@ -1,13 +1,12 @@
 //! Native's finite initialization artifact has one actual anchored durable step.
-use super::StoreJournalMedium;
+use super::{publication_failure, StoreJournalMedium};
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::durability::{
-    DurablePublicationFate as Fate, RelationalInitialInputsPublicationDetail as Detail,
-    RelationalSourceInitialInputsArtifact,
+    DurablePublicationFate as Fate, RelationalDurableMediumFailure, RelationalDurableMediumStop,
+    RelationalInitialInputsPublicationDetail as Detail, RelationalSourceInitialInputsArtifact,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordName, AnchoredRecordPublication, AnchoredRecordPublicationFailure as Failure,
-    PhysicalMutationDeadline,
+    AnchoredRecordName, AnchoredRecordPublication, PhysicalMutationDeadline,
 };
 
 impl StoreJournalMedium {
@@ -25,7 +24,10 @@ impl StoreJournalMedium {
             Ok(records) => records,
             Err(cause) => {
                 return Fate::ProvenNoEffect {
-                    detail: Detail::Physical(format!("initial inputs unavailable: {cause:?}")),
+                    detail: Detail::Physical(RelationalDurableMediumFailure::caused_by(
+                        RelationalDurableMediumStop::Unavailable,
+                        cause,
+                    )),
                 }
             }
         };
@@ -34,9 +36,7 @@ impl StoreJournalMedium {
         });
         let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(milliseconds) else {
             return Fate::ProvenNoEffect {
-                detail: Detail::Physical(
-                    "initial input deadline is below physical resolution".into(),
-                ),
+                detail: Detail::Physical(RelationalDurableMediumStop::DeadlineElapsed.into()),
             };
         };
         let publication = match AnchoredRecordPublication::new_for_request(
@@ -56,18 +56,18 @@ impl StoreJournalMedium {
         };
         match records.publish(publication) {
             Ok(_) => Fate::Committed,
-            Err(cause) => classify(cause),
+            Err(failure) => physical(publication_failure::anchored(failure)),
         }
     }
 }
-fn classify(cause: Failure) -> Fate<Detail> {
-    match cause.into_publication_fate() {
-        Fate::Committed => unreachable!("a publication failure cannot report commitment"),
+fn physical(fate: Fate<RelationalDurableMediumFailure>) -> Fate<Detail> {
+    match fate {
+        Fate::Committed => Fate::Committed,
         Fate::ProvenNoEffect { detail } => Fate::ProvenNoEffect {
-            detail: Detail::Physical(format!("{detail:?}")),
+            detail: Detail::Physical(detail),
         },
         Fate::Indeterminate { detail } => Fate::Indeterminate {
-            detail: Detail::Physical(format!("{detail:?}")),
+            detail: Detail::Physical(detail),
         },
     }
 }

@@ -1,7 +1,9 @@
 use crate::internal_port::publication::data::publication_error::PublicationErrorOwnerPort as _;
 use serde::{Deserialize, Serialize};
 
+use crate::durability::medium::publication_refusal::RelationalDurablePublicationRefusal as Refusal;
 use crate::errors::data::ErrorContext;
+use crate::mvcc::publication::outcome::refusals::RelationalPublicationDenial as PublicationDenial;
 use crate::publication::data::publication_error::PublicationError;
 use crate::transactions::data::commit_log::CommitLog;
 
@@ -222,6 +224,11 @@ impl TransactionCommitError {
             Self::Interrupted { interruption, .. } => {
                 format!("operation interrupted before effect: {interruption:?}")
             }
+            Self::PublicationDenied {
+                denial:
+                    PublicationDenial::DurablePublicationRefused(Refusal::ProvenNoEffect(failure)),
+                ..
+            } => format!("branch publication denied: {}", failure.explanation()),
             Self::PublicationDenied { denial, .. } => {
                 format!("branch publication denied: {denial:?}")
             }

@@ -29,20 +29,27 @@ impl RelationalDurableMedium for Attachment {
     ) -> Result<RelationalBranchTransitionArtifact, RelationalDurableTransitionReadFailure> {
         Err(RelationalDurableTransitionReadFailure::Missing(sequence))
     }
-    fn publish(&self, _: &RelationalCanonicalCommitArtifact) -> DurablePublicationFate<String> {
+    fn publish(
+        &self,
+        _: &RelationalCanonicalCommitArtifact,
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.0 .0.fetch_add(1, Ordering::SeqCst);
         DurablePublicationFate::ProvenNoEffect {
-            detail: "test medium certifies no publication effect".into(),
+            detail: worth_relational::facade::durability::RelationalDurableMediumStop::Unavailable
+                .into(),
         }
     }
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         self.0 .0.fetch_add(1, Ordering::SeqCst);
         DurablePublicationFate::ProvenNoEffect {
-            detail: "test medium certifies no transition effect".into(),
+            detail: worth_relational::facade::durability::RelationalDurableMediumStop::Unavailable
+                .into(),
         }
     }
 }

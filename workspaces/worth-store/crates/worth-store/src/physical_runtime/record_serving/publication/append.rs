@@ -12,7 +12,12 @@ pub enum RecordPlacementClass {
 pub enum RecordAppendDenial {
     EmptyBatch,
     BatchRecordLimitExceeded,
-    BatchByteLimitExceeded,
+    /// The batch's declared bytes exceed the admitted append limit. A byte sum
+    /// no counter can hold reports `u64::MAX`.
+    BatchByteLimitExceeded {
+        required_bytes: u64,
+        maximum_bytes: u64,
+    },
     RecordTooLarge,
     InlinePageFull,
     BlobRecordRequiresStoreOwner,

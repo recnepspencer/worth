@@ -17,7 +17,7 @@ fn store(
     stream: &Mutex<BTreeMap<u64, Vec<u8>>>,
     position: u64,
     bytes: &[u8],
-) -> DurablePublicationFate<String> {
+) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure> {
     let mut stream = stream.lock().unwrap();
     if stream.get(&position).is_some_and(|old| old == bytes) {
         return DurablePublicationFate::Committed;
@@ -31,7 +31,9 @@ fn store(
         != Some(position)
     {
         return DurablePublicationFate::ProvenNoEffect {
-            detail: "journal requires the next position or identical retry".into(),
+            detail:
+                worth_relational::facade::durability::RelationalDurableMediumStop::PositionConflict
+                    .into(),
         };
     }
     stream.insert(position, bytes.to_vec());
@@ -55,14 +57,16 @@ impl RelationalDurableMedium for Attachment {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         store(&self.0.commits, artifact.position().0, artifact.as_bytes())
     }
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         store(
             &self.0.transitions,
             artifact.sequence().0,

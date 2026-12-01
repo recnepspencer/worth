@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use worth_relational_publication::internal_port::mvcc::publication::candidate::PreparedRelationalCommitCandidateFixturePort as _;
 
-use crate::durability::published_medium::RelationalDurableMedium as DurableMedium;
-use crate::durability::medium::DurablePublicationFate as Fate;
-use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact as CanonicalArtifact;
 use super::slow_publication::{PublicationGate, SlowFirstPublication};
+use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact as CanonicalArtifact;
+use crate::durability::medium::DurablePublicationFate as Fate;
 use crate::durability::published_medium::live_transition::LiveBranchTransitionStep;
+use crate::durability::published_medium::RelationalDurableMedium as DurableMedium;
 use crate::facade::history::BranchId;
 use crate::facade::runtime::RelationalRuntimeApi;
 use crate::runtime::RelationalRuntime;
@@ -223,7 +223,7 @@ impl DurableMedium for SlowFirstPublication {
     fn publish(
         &self,
         artifact: &CanonicalArtifact,
-    ) -> Fate<String> {
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         self.gate.pass();
         self.contents.publish(artifact)
     }
@@ -232,7 +232,7 @@ impl DurableMedium for SlowFirstPublication {
         &self,
         artifact: &crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Fate<String> {
+    ) -> Fate<crate::durability::medium::RelationalDurableMediumFailure> {
         self.gate.pass();
         self.contents.publish_transition(artifact, request)
     }

@@ -15,11 +15,13 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryProviderSessionDenialKind as Session, WorthQueryValueDecodeDenial as Decode,
 };
 use worth_relational::facade::content::RelationalContentDenial;
+use worth_relational::facade::durability::RelationalDurableMediumStop as Medium;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Native;
 use worth_runtime_world::facade::CompositeHistoryCatalogDenial as Catalog;
 
 use super::request::{
     BUSY, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, RULE_REFUSED, SESSION_EXPIRED, STORAGE,
+    TIMED_OUT, TOO_LARGE_TO_SAVE,
 };
 use super::summary::WorthQueryRefusalSummary as Summary;
 
@@ -67,6 +69,19 @@ pub(super) fn native(cause: &Native) -> Summary {
         | Native::WorkLimitExceedsParent
         | Native::AllocationFailed => CAPACITY.with_report(cause),
         _ => Summary::from_denial(cause),
+    }
+}
+
+/// A durable medium that took nothing. Nothing was saved, so only the size of
+/// the change itself is the user's to correct.
+pub(super) fn durable_medium(stop: &Medium) -> Summary {
+    match stop {
+        Medium::EntryTooLarge { .. } => TOO_LARGE_TO_SAVE,
+        Medium::CapacityExhausted => CAPACITY,
+        Medium::Busy => BUSY,
+        Medium::DeadlineElapsed => TIMED_OUT,
+        Medium::Request(cause) => native(cause),
+        _ => STORAGE,
     }
 }
 

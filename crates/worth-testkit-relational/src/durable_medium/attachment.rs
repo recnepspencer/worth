@@ -26,7 +26,7 @@ impl RelationalDurableMedium for Attachment {
             .as_ref()
             .map_or(0, |old| old.revision());
         if artifact.revision() != revision + 1 {
-            return DurablePublicationFate::ProvenNoEffect { detail: worth_relational::facade::durability::RelationalInitialInputsPublicationDetail::Physical("initial input revision conflict".into()) };
+            return DurablePublicationFate::ProvenNoEffect { detail: worth_relational::facade::durability::RelationalInitialInputsPublicationDetail::Physical(worth_relational::facade::durability::RelationalDurableMediumStop::PositionConflict.into()) };
         }
         state.initial_inputs = Some(artifact.clone());
         DurablePublicationFate::Committed
@@ -64,7 +64,8 @@ impl RelationalDurableMedium for Attachment {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         let mut contents = self.0.lock();
         contents.offered.push(artifact.clone());
         if let Some(answer) = contents.scripted.pop_front() {
@@ -81,7 +82,7 @@ impl RelationalDurableMedium for Attachment {
             DurablePublicationFate::Committed
         } else {
             DurablePublicationFate::ProvenNoEffect {
-                detail: "not next or identical original position".into(),
+                detail: worth_relational::facade::durability::RelationalDurableMediumStop::PositionConflict.into(),
             }
         }
     }
@@ -89,7 +90,8 @@ impl RelationalDurableMedium for Attachment {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         let mut contents = self.0.lock();
         contents.offered_transitions.push(artifact.clone());
         if let Some(answer) = contents.scripted_transitions.pop_front() {
@@ -106,7 +108,7 @@ impl RelationalDurableMedium for Attachment {
             DurablePublicationFate::Committed
         } else {
             DurablePublicationFate::ProvenNoEffect {
-                detail: "not next or identical original transition".into(),
+                detail: worth_relational::facade::durability::RelationalDurableMediumStop::PositionConflict.into(),
             }
         }
     }

@@ -145,24 +145,20 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         .performed_publication_page(&stopped, None, NonZeroUsize::MIN)
         .is_err());
     assert!(home.close_blockers(&stopped).is_err());
-    assert!(matches!(
-        home.close_blockers(&execution),
-        Err(worth_query_host::facade::ApplicationHomeCloseDenial::World(
-            worth_query_host::facade::RuntimeWorldServiceDenial::Denied(
-                worth_query_host::facade::RuntimeWorldCloseDenial::UnresolvedBusinessCustody
-            )
-        ))
-    ));
-    drop((after, before, ancestry, child, observed, session));
-    let graph = home.primary_graph();
-    graph
-        .with_execution_request_advancement(execution, |phase| {
-            let inventory = graph.branches().inventory(&phase).unwrap();
-            let branch = inventory.find_by_name(name).unwrap();
-            drop(inventory);
-            graph.on_branch(branch).close(&phase).unwrap();
-        })
-        .unwrap();
+    // The published child is no close blocker: its component branch is handed
+    // back to the owner that created it.
     home.close_blockers(&execution).unwrap();
-    home.close(&execution).unwrap().reclaim();
+    drop((after, before, ancestry, child, observed, session));
+    let closed = home.close(&execution).unwrap();
+    let worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Memory(report) =
+        closed.outcome()
+    else {
+        panic!("a Memory Home reports its World close")
+    };
+    assert_eq!(
+        report.outstanding_owner_retirement_work().len(),
+        2,
+        "the Relational fork and the Signal fork both return to their owners"
+    );
+    closed.reclaim();
 }

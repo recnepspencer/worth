@@ -307,6 +307,17 @@ impl std::fmt::Debug for ProductUnpublishedOwnerEffectsRecord {
 }
 
 impl ProductUnpublishedOwnerEffectsRecord {
+    /// Recovery posture stays with the retained attempt. A refusal that kept
+    /// every owner effect from happening is the more precise source.
+    fn reported_cause(&self) -> crate::denial_report::Cause<'_> {
+        use worth_execution::report::Reportable;
+        let source: &(dyn std::error::Error + 'static) = match &self.before_effect_refusal {
+            Some(refusal) => refusal,
+            None => &self.cause,
+        };
+        let posture = (self.cause.denial_class(), self.cause.disposition());
+        (posture, Some(source))
+    }
     pub(crate) fn admitted_at(&self) -> RuntimeWorldInstant {
         self.admitted_at
     }
@@ -321,6 +332,6 @@ impl ProductUnpublishedOwnerEffectsRecord {
 crate::denial_report::world_denial_report!(ProductUnpublishedOwnerEffects, "product_unpublished", {
     Self { record } => (
         "retained_effects", "The World retained owner effects without publishing the product.",
-        (from &record.cause)
+        (via record.reported_cause())
     ),
 });

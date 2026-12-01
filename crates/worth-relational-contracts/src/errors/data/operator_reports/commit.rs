@@ -147,4 +147,3 @@ display_error!(RelationalPublicationFailure, error => error.detail(); error => m
     | RelationalPublicationFailureKind::BranchObservation(cause) => Some(cause),
     _ => None,
 });
-display_error!(crate::durability::medium::unresolved::RelationalDurabilityUnresolved, error => error.detail(); _error => None);

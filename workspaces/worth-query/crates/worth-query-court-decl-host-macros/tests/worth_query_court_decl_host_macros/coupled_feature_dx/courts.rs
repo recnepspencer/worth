@@ -21,7 +21,7 @@ pub(super) fn cut(workshop: &Workshop) -> usize {
     cut_in(workshop, &workshop.session())
 }
 
-fn cut_in(workshop: &Workshop, session: &Session<'_>) -> usize {
+pub(super) fn cut_in(workshop: &Workshop, session: &Session<'_>) -> usize {
     let mut demand = session
         .request(&session.fresh_scope())
         .demand(SheetDemand(PANEL))
@@ -40,7 +40,7 @@ fn cut_in(workshop: &Workshop, session: &Session<'_>) -> usize {
     contacts
 }
 
-fn sheet(workshop: &Workshop) -> Option<SheetView> {
+pub(super) fn sheet(workshop: &Workshop) -> Option<SheetView> {
     let mut rows = workshop
         .session()
         .query(ReadSheet { panel: PANEL })

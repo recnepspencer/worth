@@ -291,7 +291,7 @@ fn durable_publication(cause: &durability::RelationalDurablePublicationRefusal) 
         Denial::Encoding(cause) => commit_encoding(cause),
         Denial::TransitionEncoding(cause) => transition_encoding(cause),
         Denial::MediumMoved => (Unavailable, Final),
-        Denial::ProvenNoEffect { .. } => (ExternalEffect, Escalate),
+        Denial::ProvenNoEffect(failure) => (failure.denial_class(), failure.disposition()),
         _ => (Defect, Escalate),
     }
 }

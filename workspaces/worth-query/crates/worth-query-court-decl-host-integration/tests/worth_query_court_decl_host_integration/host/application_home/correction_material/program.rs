@@ -34,6 +34,9 @@ impl WorthQueryApplicationContribution<IdentityExecutionSchema> for LabelSurface
         )?;
         setup.handler::<label::optional_output_binding::OptionalOutputMutationBinding, _>(
             label::optional_output_binding::OptionalOutputHandler,
+        )?;
+        setup.handler::<label::routine_review::RecordReview, _>(
+            label::routine_review::RoutineReviewHandler,
         )
     }
 }

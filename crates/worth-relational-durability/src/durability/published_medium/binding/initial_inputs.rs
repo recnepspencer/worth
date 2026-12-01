@@ -2,6 +2,7 @@
 use super::*;
 use crate::durability::source_initial_inputs::image::InitialInputsImage;
 use crate::durability::source_initial_inputs::RelationalInitialInputsPublicationDetail as Detail;
+use contracts::durability::medium::publication_failure::RelationalDurableMediumStop;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RelationalInitialInputsPublicationStop {
@@ -49,16 +50,22 @@ impl RelationalDurableMediumBinding {
             } => Err(RelationalInitialInputsPublicationStop::Request(cause)),
             DurablePublicationFate::ProvenNoEffect { detail } => {
                 Err(RelationalInitialInputsPublicationStop::Refused(
-                    RelationalDurablePublicationRefusal::ProvenNoEffect {
-                        detail: format!("{detail:?}"),
-                    },
+                    RelationalDurablePublicationRefusal::ProvenNoEffect(medium_failure(detail)),
                 ))
             }
             DurablePublicationFate::Indeterminate { detail } => {
                 Err(RelationalInitialInputsPublicationStop::Unresolved(
-                    state.record_unresolved(subject, format!("{detail:?}")),
+                    state.record_unresolved(subject, medium_failure(detail)),
                 ))
             }
         }
+    }
+}
+
+fn medium_failure(detail: Detail) -> RelationalDurableMediumFailure {
+    match detail {
+        Detail::UnsupportedProvider => RelationalDurableMediumStop::Unavailable.into(),
+        Detail::Request(cause) => RelationalDurableMediumStop::Request(cause).into(),
+        Detail::Physical(failure) => failure,
     }
 }

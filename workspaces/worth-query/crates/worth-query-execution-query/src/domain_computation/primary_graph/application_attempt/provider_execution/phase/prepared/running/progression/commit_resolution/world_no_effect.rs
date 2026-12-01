@@ -44,6 +44,7 @@ pub fn classify(terminal: NoEffectCompositePublication) -> Outcome {
 fn relational_cause(
     denial: &worth_relational::facade::mvcc::RelationalPublicationDenial,
 ) -> QueryCause {
+    use worth_relational::facade::durability::RelationalDurablePublicationRefusal as Refused;
     use worth_relational::facade::mvcc::RelationalPublicationDenial as Native;
     use worth_runtime_world::facade::CurrentProductReadDependencyDenial as Read;
     match denial {
@@ -56,6 +57,9 @@ fn relational_cause(
         }
         Native::CutoverDeadlineElapsed => {
             QueryCause::CurrentReadDependency(Read::CutoverDeadlineElapsed)
+        }
+        Native::DurablePublicationRefused(Refused::ProvenNoEffect(failure)) => {
+            QueryCause::DurablePublicationRefused(failure.stop())
         }
         _ => QueryCause::OwnerDeniedBeforeEffect,
     }

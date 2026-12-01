@@ -59,7 +59,8 @@ pub use native_refusals::{
     CommitExecutionDenial, CommitExecutionDenialKind, CommitPreparationReason, ConflictClass, ContractValidationDenial,
     CustomInvariantAccessDenial, CustomInvariantAccessDenialKind, CustomInvariantFailureCause, CustomInvariantFailurePhase, DurabilityError,
     ErrorContext, ErrorOperation, ExistingRecordTarget, InvariantViolationFields, PortableAspectReadmissionDenial, RecordAspectPatchDenial,
-    RecordAspectPatchTarget, RecordRef, RecoveryFailureClass, RelationalCommitSemanticResultRefusal, RelationalPredecessorBasisDenial,
+    RecordAspectPatchTarget, RecordRef, RecoveryFailureClass, RelationalCommitSemanticResultRefusal,
+    RelationalDurableMediumFailure, RelationalDurableMediumStop, RelationalPredecessorBasisDenial,
     RelationalPredecessorBasisOrigin, RelationalRecoveryStop, RelationalSubsystem, ResultCustomInvariantFailureKind, TransactionCommitError,
     relational_execution_kind,
 };

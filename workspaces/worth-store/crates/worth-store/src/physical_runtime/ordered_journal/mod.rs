@@ -30,6 +30,7 @@ mod selected_read;
 pub use payload_stream::OrderedJournalPayloadStream;
 mod name;
 mod publication;
+mod publication_cause;
 mod registry;
 pub(in crate::physical_runtime) use publication::JournalPublicationShared;
 pub use publication::*;
@@ -257,7 +258,7 @@ impl std::fmt::Debug for OrderedJournalPublicationFailure {
                 .finish(),
             Self::Batch(denial) => f.debug_tuple("Batch").field(denial).finish(),
             Self::Idempotency(_) => f.write_str("Idempotency"),
-            Self::Preparation(_) => f.write_str("Preparation"),
+            Self::Preparation(refusal) => f.debug_tuple("Preparation").field(refusal).finish(),
             Self::ProvenNoEffect(fate) => f
                 .debug_struct("ProvenNoEffect")
                 .field("cause", &fate.cause())

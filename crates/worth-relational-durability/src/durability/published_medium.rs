@@ -1,5 +1,6 @@
 //! Publication and recovery against the runtime's original durable medium.
 use storage::durability::medium::cold_source::RelationalDurableColdSource;
+use storage::durability::medium::publication_failure::RelationalDurableMediumFailure;
 use storage::durability::medium::source_retirement::{
     RelationalMediumRetirementDenial, RelationalMediumRetirementProgress,
 };
@@ -126,7 +127,7 @@ pub trait RelationalDurableMedium: Send + Sync + std::fmt::Debug {
     fn publish(
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String>;
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure>;
 
     /// Make one branch transition artifact durable at its sequence, with the
     /// same answers as [`Self::publish`].
@@ -134,7 +135,7 @@ pub trait RelationalDurableMedium: Send + Sync + std::fmt::Debug {
         &self,
         artifact: &RelationalBranchTransitionArtifact,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String>;
+    ) -> DurablePublicationFate<RelationalDurableMediumFailure>;
 }
 
 pub mod live_transition;

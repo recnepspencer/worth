@@ -1,3 +1,5 @@
+#[path = "commit_size/mod.rs"]
+pub(crate) mod commit_size;
 #[path = "incarnation/mod.rs"]
 pub(crate) mod incarnation;
 #[path = "journeys/mod.rs"]

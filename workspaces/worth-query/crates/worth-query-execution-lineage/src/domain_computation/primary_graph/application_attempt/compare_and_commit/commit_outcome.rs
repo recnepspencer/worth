@@ -2,82 +2,8 @@
 
 use super::WorthQueryApplicationCommitDeferred;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryApplicationNoEffectCause {
-    StaleIncarnation,
-    DurableOpenRequired,
-    ExecutionRequest(worth_execution::WorkCeilingDenial),
-    OwnerDeniedBeforeEffect,
-    /// The current control input failed its pre-effect condition; the write
-    /// target did not become stale merely because this input changed.
-    CurrentReadDependency(worth_runtime_world::facade::CurrentProductReadDependencyDenial),
-    CorrespondenceRebindRequired,
-    CorrespondenceAdmissionDenied(
-        worth_runtime_bridge::facade::RuntimeWorldCorrespondenceAdmissionDenial,
-    ),
-    ReferenceGenerationExhausted,
-    CapacityExhausted,
-    OwnerUnavailable,
-    RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred),
-    /// The branch's protection refused the publication.
-    BranchProtection(worth_runtime_world::facade::BranchProtectionDenial),
-    /// The commit to merge was refused.
-    MergeParents(worth_runtime_world::facade::MergeParentsDenial),
-    PreEffectFailure,
-    DryRun,
-}
-
-pub struct WorthQueryApplicationNoEffect(NoEffectEvidence);
-
-enum NoEffectEvidence {
-    World {
-        terminal: worth_runtime_world::facade::NoEffectCompositePublication,
-        cause: WorthQueryApplicationNoEffectCause,
-    },
-    DryRun(worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate),
-}
-
-impl std::fmt::Debug for WorthQueryApplicationNoEffect {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let mut report = formatter.debug_struct("WorthQueryApplicationNoEffect");
-        report.field("cause", &self.cause());
-        if let NoEffectEvidence::World { terminal, .. } = &self.0 {
-            report.field("world_cause", &terminal.cause());
-        }
-        report.finish_non_exhaustive()
-    }
-}
-
-impl WorthQueryApplicationNoEffect {
-    pub fn from_world(
-        terminal: worth_runtime_world::facade::NoEffectCompositePublication,
-        cause: WorthQueryApplicationNoEffectCause,
-    ) -> Self {
-        Self(NoEffectEvidence::World { terminal, cause })
-    }
-
-    pub fn from_dry_run(
-        discarded: worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate,
-    ) -> Self {
-        Self(NoEffectEvidence::DryRun(discarded))
-    }
-
-    pub fn cause(&self) -> WorthQueryApplicationNoEffectCause {
-        match &self.0 {
-            NoEffectEvidence::World { cause, .. } => *cause,
-            NoEffectEvidence::DryRun(_) => WorthQueryApplicationNoEffectCause::DryRun,
-        }
-    }
-
-    pub fn into_dry_run(
-        self,
-    ) -> Result<worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate, Self> {
-        match self.0 {
-            NoEffectEvidence::DryRun(discarded) => Ok(discarded),
-            world @ NoEffectEvidence::World { .. } => Err(Self(world)),
-        }
-    }
-}
+mod no_effect;
+pub use no_effect::{WorthQueryApplicationNoEffect, WorthQueryApplicationNoEffectCause};
 
 /// Evidence that sealed decision facts changed at the admitted commit basis.
 /// Nothing was committed.
@@ -368,13 +294,15 @@ worth_query_admission::query_denial_report!(
     WorthQueryApplicationUncommitted, "query.commit.uncommitted", "The application commit did not return a new committed result.",
     match {
         Self::Denied(cause) => (from cause),
-        Self::CleanupRequired(_) | Self::ProductUnpublished(_) | Self::ProductPreparationPending(_) | Self::Indeterminate(_) => (Indeterminate),
+        Self::ProductUnpublished(unpublished) => (Indeterminate; unpublished),
+        Self::CleanupRequired(_) | Self::ProductPreparationPending(_) | Self::Indeterminate(_) => (Indeterminate),
         Self::ProductStale(_) | Self::Stale(_) => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
         Self::ProductPreparationRefused(_) | Self::Deferred(_) => (Unavailable),
         Self::OutputAdopted(_) => (Conflict),
         Self::Cancelled => (Cancelled),
         Self::TimedOut => (DeadlineElapsed),
-        Self::NoEffect(_) | Self::Aborted => (Conflict),
+        Self::NoEffect(no_effect) => (from no_effect),
+        Self::Aborted => (Conflict),
     }
 );
 

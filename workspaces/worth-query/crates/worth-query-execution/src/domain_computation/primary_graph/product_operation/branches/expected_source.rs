@@ -92,14 +92,13 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                 .fork_expected(source)
                 .with_application_lifecycle(
                     std::sync::Arc::new(
-                        crate::domain_computation::runtime_ports::OutputLineageForkAdapter(
+                        crate::domain_computation::runtime_ports::OutputLineageForkAdapter::new(
                             self.application
                                 .inner
                                 .runtime
                                 .primary_provider_ref()
                                 .graph_ref()
-                                .output_lineage_ref()
-                                .clone(),
+                                .output_lineage_ref(),
                         ),
                     ),
                     self.application

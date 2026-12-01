@@ -36,14 +36,19 @@ impl RelationalDurableMedium for UnaccessedMedium {
     ) -> Result<RelationalBranchTransitionArtifact, RelationalDurableTransitionReadFailure> {
         panic!("unsupported profile must not read medium transitions")
     }
-    fn publish(&self, _: &RelationalCanonicalCommitArtifact) -> DurablePublicationFate<String> {
+    fn publish(
+        &self,
+        _: &RelationalCanonicalCommitArtifact,
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         panic!("unsupported profile must not publish medium commits")
     }
     fn publish_transition(
         &self,
         _: &RelationalBranchTransitionArtifact,
         _request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> DurablePublicationFate<String> {
+    ) -> DurablePublicationFate<worth_relational::facade::durability::RelationalDurableMediumFailure>
+    {
         panic!("unsupported profile must not publish medium transitions")
     }
 }
