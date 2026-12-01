@@ -52,6 +52,7 @@ impl WorthQueryApplicationCleanupRequired {
             .expect("cleanup state was reserved before effects");
         *state = Some(ManagedCleanupState {
             business_original: None,
+            branch: None,
             history: None,
             publication: None,
             journal_denial: None,
@@ -90,9 +91,15 @@ impl WorthQueryApplicationCleanupRequired {
         &mut self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         history: std::sync::Arc<crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory>,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
     ) {
         let (outcome, cleanup) = self.parts.as_mut().expect("filled native cleanup");
-        cleanup.retain_for_home(request, history, world_association::from_outcome(outcome));
+        cleanup.retain_for_home(
+            request,
+            history,
+            world_association::from_outcome(outcome),
+            branch,
+        );
     }
     /// Business evidence retains its native outcome independently of failed cleanup.
     pub fn outcome(&self) -> &WorthQueryApplicationCommitOutcome {

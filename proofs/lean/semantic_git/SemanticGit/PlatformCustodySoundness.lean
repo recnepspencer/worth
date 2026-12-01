@@ -43,6 +43,7 @@ inductive Verdict where
   | programVersionMismatch
   | externalDispatchUnsettled
   | externalEffectCannotRewind
+  | obligationUnsettled
 deriving DecidableEq, Repr
 
 /-- Rust `check_program_epoch`. -/
@@ -138,5 +139,21 @@ theorem skipped_dispatch_gate_carries :
     skippingGate (some 0) (some 0) true = .carried ∧
       merge true (some 0) (some 0) true ≠ .carried := by
   decide
+
+/-- Rust `check_obligation_participant`. -/
+def checkObligationParticipant (targetOpen sourceOpen : Bool) : Verdict :=
+  if targetOpen || sourceOpen then .obligationUnsettled else .admitted
+
+theorem ObligationNeverSilentlyDropped (targetOpen sourceOpen : Bool) :
+    checkObligationParticipant targetOpen sourceOpen = .admitted ↔
+      targetOpen = false ∧ sourceOpen = false := by
+  cases targetOpen <;> cases sourceOpen <;> decide
+
+def previewAdmitted (whole targetOpen sourceOpen : Bool) : Verdict :=
+  if whole then checkObligationParticipant targetOpen sourceOpen else .admitted
+
+theorem scoped_obligation_noninterference (target source otherTarget otherSource : Bool) :
+    previewAdmitted false target source = previewAdmitted false otherTarget otherSource :=
+  rfl
 
 end SemanticGit.PlatformCustodySoundness

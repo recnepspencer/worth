@@ -168,6 +168,19 @@ where
         }
     }
     /// Releases actual cleanup before discharging the logical original.
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.description.original_identity()) {
+            Ok(request) => operation.owner.close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| (WorthQueryExpiredForkOriginal::new(owner), settlement_report(&cause))),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
+    }
+
     pub fn close(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -243,6 +256,19 @@ where
         self.operation.release_cleanup(request)
     }
     /// No-effect or historical receipt custody can close; unresolved native owners cannot.
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.operation.description.original_identity()) {
+            Ok(request) => operation.owner.close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| (WorthQueryExpiredForkOriginal::new(owner), settlement_report(&cause))),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
+    }
+
     pub fn close(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,

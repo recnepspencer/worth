@@ -21,3 +21,12 @@ pub mod application_entry {
         WorthQueryConditionalSignalSubscriptionDenial,
     };
 }
+
+
+/// Internal Host entry to settled-fork custody, kept off application's request facade.
+pub mod host_integration {
+    pub use crate::application_entry::operation::durable_original::{
+        open_expired_fork_settlement, WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
+        WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
+    };
+}

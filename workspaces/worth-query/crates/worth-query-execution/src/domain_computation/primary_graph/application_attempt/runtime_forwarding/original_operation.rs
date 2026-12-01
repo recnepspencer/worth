@@ -35,10 +35,11 @@ mod domain_computation_primary_graph_original_operation {
             phase: &WorthQueryAdvancementPhase<'_>,
             access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
             owner: &WorthQueryOriginalOperationOwner,
+            expected: QueryOriginalOperationPosition,
             position: Option<QueryOriginalOperationPosition>,
         ) -> Result<(), WorthQueryOriginalOperationDenial> {
             self.inner
-                .progress_original_operation_in_advancement(phase, access, owner, position)
+                .progress_original_operation_in_advancement(phase, access, owner, expected, position)
         }
     }
 }

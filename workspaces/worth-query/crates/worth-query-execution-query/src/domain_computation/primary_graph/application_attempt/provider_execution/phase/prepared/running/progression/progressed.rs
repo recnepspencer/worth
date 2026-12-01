@@ -67,6 +67,7 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
         custody.associate_original(crate::domain_computation::primary_graph::application_attempt::business_original::from_progression(&outcome));
     }
     let terminal = terminal_for(&outcome);
+    let branch = lease.product().lifecycle_incarnation();
     let snapshot_release = lease.release_custody();
     application
         .runtime
@@ -89,8 +90,11 @@ fn finish_application_commit_with_delivery<Schema: ApplicationSchema>(
                 original,
                 Box::new(application.runtime.bridge.conditional_operations()),
             );
-            if let Some(support) = application.installed_program_support().filter(|_| !mode.is_dry_run()) {
-                retained.retain_for_home(execution, support.obligation_history());
+            if let Some(support) = application
+                .installed_program_support()
+                .filter(|_| !mode.is_dry_run())
+            {
+                retained.retain_for_home(execution, support.obligation_history(), branch);
             }
             return WorthQueryApplicationCommitOutcome::CleanupRequired(retained);
         }

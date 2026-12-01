@@ -150,6 +150,12 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A merge, a pick and a revert cover the whole product, so each needs the read and
   merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
   judged over the whole.
+- Use `session.branches().has_open_obligations(branch)` to inspect Query custody
+  with whole-product disclosure. A fork session can inspect its own custody with
+  `has_open_obligations()`. Merge, promotion, pick, revert and branch close
+  refuse while the participating branch owns work that must settle locally.
+  Scoped previews disclose only their declared subjects. After fork lease expiry,
+  the forker can settle a retained original with `with_expired_fork_original`.
 - `cherry_pick(..)` and `revert_commit(..)` take the change between a commit and one
   retained parent. Where retirement folded either into another commit they answer
   `HistoryUnavailable`. A branch or tag at each end of the change keeps it.

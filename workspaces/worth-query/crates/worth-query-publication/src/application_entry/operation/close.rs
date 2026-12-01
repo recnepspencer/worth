@@ -98,6 +98,19 @@ where
     Delivery<Schema, Intent, Action>:
         ApplicationFixedActionDelivery<Schema, Binding<Schema, Intent>, Root = Root>,
 {
+    /// Close this original by its native owner after its fork's reader lease has ended.
+    pub fn close_expired_fork_original(
+        operation: WorthQueryExpiredForkOriginal<Self>,
+        settlement: &WorthQueryExpiredForkOriginalSettlement<'_, Schema>,
+    ) -> WorthQueryExpiredForkOriginalClose<Self> {
+        match settlement.close_request_for(operation.owner.delivery.description.original_identity()) {
+            Ok(request) => operation.owner.close(request)
+                .map(WorthQueryExpiredForkOriginal::new)
+                .map_err(|(owner, cause)| (WorthQueryExpiredForkOriginal::new(owner), settlement_report(&cause))),
+            Err(cause) => Err((operation, settlement_report(&cause))),
+        }
+    }
+
     pub fn close(
         mut self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,

@@ -7,6 +7,7 @@ pub struct QueryObligationLedger {
     digest: [u8; 32],
     payload_digest: [u8; 32],
     publication_generation: u64,
+    branch_custody: super::branch_custody::BranchCustody,
     /// Set only by the cold fold that ends an incarnation: the last position
     /// that incarnation retained. Never durable.
     pub(super) cold_fence: Option<u64>,
@@ -37,6 +38,7 @@ impl QueryObligationLedger {
             digest: [0; 32],
             payload_digest: [0; 32],
             publication_generation: 0,
+            branch_custody: Default::default(),
             cold_fence: None,
             cleanup: managed_cleanup::fold::ManagedCleanupFold::default(),
             conditional: BTreeMap::new(),
@@ -183,14 +185,15 @@ impl QueryObligationLedger {
         record: impl Into<QueryObligationRecord>,
         generations: &mut QueryObligationPublicationGenerations,
     ) -> Result<QueryObligationFrame, QueryObligationDenial> {
-        self.prepare_record(record.into(), generations)
+        self.prepare_scoped(record.into(), None, generations)
     }
-    fn prepare_record(
+
+    pub fn prepare_scoped(
         &self,
         record: QueryObligationRecord,
+        branch: Option<DurableProductBranchIncarnation>,
         generations: &mut QueryObligationPublicationGenerations,
     ) -> Result<QueryObligationFrame, QueryObligationDenial> {
-        // A live ledger publishes a cold release only from its own fold's witness.
         if let QueryObligationRecord::ColdRelease(release) = &record
             && self.cold_fence != Some(release.fence())
         {
@@ -202,6 +205,7 @@ impl QueryObligationLedger {
                 .checked_add(1)
                 .ok_or(QueryObligationDenial::IdentityExhausted)?,
         )?;
+        super::branch_custody::validate_scope(self.home, &record, branch)?;
         let generation = generations.allocate(self)?;
         let frame = super::codec::encode(
             self.home,
@@ -209,6 +213,7 @@ impl QueryObligationLedger {
             self.digest,
             generation,
             record,
+            branch,
         );
         if frame.bytes().len() as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
             return Err(QueryObligationDenial::MalformedFrame);
@@ -229,6 +234,8 @@ impl QueryObligationLedger {
             return Err(Denial::PublicationGenerationMismatch);
         }
         self.validate(&frame.record, frame.position)?;
+        super::branch_custody::validate_scope(self.home, &frame.record, frame.branch)?;
+        self.branch_custody.apply(&frame);
         let payload_digest = frame.payload_digest();
         match frame.record {
             QueryObligationRecord::ColdRelease(release) => self.apply_cold_release(release),
@@ -265,6 +272,31 @@ impl QueryObligationLedger {
         self.payload_digest = payload_digest;
         self.publication_generation = frame.generation.get();
         Ok(())
+    }
+
+    /// Inspect the admitted fold and the pending acquisition for one branch.
+    pub fn has_open_branch_obligations(
+        &self,
+        branch: DurableProductBranchIncarnation,
+        name: &str,
+        pending: Option<&QueryObligationFrame>,
+        run_released: impl Fn(&QueryManagedRunObligation) -> bool,
+    ) -> bool {
+        self.branch_custody
+            .is_open(branch, name, pending, |identity| {
+                self.runs.get(&identity).is_some_and(&run_released)
+            })
+    }
+
+    pub fn owns_original_operation(
+        &self,
+        identity: ProgramSupportObligationIdentity,
+        branch: DurableProductBranchIncarnation,
+        name: &str,
+        pending: Option<&QueryObligationFrame>,
+    ) -> bool {
+        self.branch_custody
+            .owns_original(identity, branch, name, pending)
     }
 
     fn validate(

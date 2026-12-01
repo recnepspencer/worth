@@ -9,6 +9,7 @@ impl QueryObligationHistory {
         request: &ExecutionRequest<'_, '_>,
         logical_run: &str,
         attempt: &str,
+        product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
@@ -18,6 +19,24 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        let branch = product
+            .map(|product| {
+                let occurrence = product.lifecycle_incarnation();
+                if self.is_branch_retired(occurrence.ordinal()) {
+                    return Err(QueryObligationDenial::ObligationSubjectMismatch);
+                }
+                let owner = occurrence
+                    .owner_identity()
+                    .durable()
+                    .ok_or(QueryObligationDenial::ForeignHome)?;
+                Ok(
+                    worth_foundational::facade::DurableProductBranchIncarnation::from_recorded(
+                        owner,
+                        occurrence.ordinal(),
+                    ),
+                )
+            })
+            .transpose()?;
         let identity = {
             let mut state = self.state();
             let journal = state
@@ -31,16 +50,19 @@ impl QueryObligationHistory {
                 .and_then(std::num::NonZeroU64::new)
                 .ok_or(QueryObligationDenial::IdentityExhausted)?;
             let identity = ManagedRunObligationIdentity::from_recorded(medium.home(), position);
-            journal.prepare_pending(QueryManagedRunRecord::Retain(QueryManagedRunObligation {
-                identity,
-                logical_run: logical_run.to_owned(),
-                original_attempt: attempt.to_owned(),
-                attempt: attempt.to_owned(),
-                posture: QueryManagedRunPosture::Active,
-                original: None,
-                recovery: None,
-                cold_release: None,
-            }))?;
+            journal.prepare_scoped(
+                QueryManagedRunRecord::Retain(QueryManagedRunObligation {
+                    identity,
+                    logical_run: logical_run.to_owned(),
+                    original_attempt: attempt.to_owned(),
+                    attempt: attempt.to_owned(),
+                    posture: QueryManagedRunPosture::Active,
+                    original: None,
+                    recovery: None,
+                    cold_release: None,
+                }),
+                branch,
+            )?;
             identity
         };
         let pending = driver.finish_pending(medium.as_ref(), request).err();

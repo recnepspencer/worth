@@ -15,6 +15,9 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
+        if self.is_branch_retired(row.lifecycle) {
+            return Err(QueryObligationDenial::ObligationSubjectMismatch);
+        }
         if let Some(prior) = self.state().journal.as_ref().and_then(|journal| {
             ledger_inspect::adoption(&journal.ledger)
                 .branches

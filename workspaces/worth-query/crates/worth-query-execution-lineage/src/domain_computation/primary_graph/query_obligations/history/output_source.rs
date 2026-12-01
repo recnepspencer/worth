@@ -84,11 +84,7 @@ impl QueryObligationHistory {
         };
         let driver = self.lock_publication()?;
         driver.finish_pending(medium.as_ref(), request)?;
-        if self
-            .state()
-            .retired_branches
-            .contains(&(row.branch.clone(), row.lifecycle))
-        {
+        if self.state().retired_branches.contains(&row.lifecycle) {
             return Err(QueryObligationDenial::ObligationSubjectMismatch);
         }
         if let Some(prior) = self.state().journal.as_ref().and_then(|journal| {

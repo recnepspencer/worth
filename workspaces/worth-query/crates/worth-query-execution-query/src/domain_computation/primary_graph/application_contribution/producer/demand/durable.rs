@@ -70,10 +70,7 @@ impl<S: ApplicationSchema, F: WorthQueryProducerOutputFamily<S>>
             .and_then(|interest| interest.durable_readmission())
             .ok_or_else(unavailable)?;
         let recording = readmission.recording.get().ok_or_else(unavailable)?;
-        if recording
-            .history
-            .is_branch_retired(&recording.branch, recording.lifecycle)
-        {
+        if recording.history.is_branch_retired(recording.lifecycle) {
             return Err(unavailable());
         }
         let recorded_basis = recording.basis();

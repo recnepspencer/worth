@@ -185,10 +185,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
             .pending_application_retired_product_occurrences()
         {
             if let Some(history) = obligations.as_ref() {
-                history.mark_branch_retired(
-                    occurrence.branch().name().as_str(),
-                    occurrence.incarnation().ordinal(),
-                );
+                history.mark_branch_retired(occurrence.incarnation().ordinal());
             }
             self.application
                 .inner

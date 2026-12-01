@@ -45,7 +45,7 @@ pub(super) struct KeyedResourceSource {
 struct RowSlot {
     generation: u64,
     next_free: Option<usize>,
-    allocated: bool,
+    branch: Option<worth_runtime_world::facade::ProductBranchIncarnation>,
     abandoned: bool,
     occurrence: Option<ResourceOccurrence>,
 }
@@ -76,8 +76,19 @@ impl ResourceStorage {
     pub(in crate::domain_computation::primary_graph::application_resource) fn allocated_rows_retained(
         &self,
     ) -> bool {
-        self.rows.iter().any(|slot| lock(slot).allocated)
+        self.rows.iter().any(|slot| lock(slot).branch.is_some())
     }
+    /// The installed pool is fixed-size. A checked-out payload still owns
+    /// its row and therefore still blocks its exact branch.
+    pub(super) fn retains_branch(
+        &self,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
+    ) -> bool {
+        self.rows
+            .iter()
+            .any(|slot| lock(slot).branch == Some(branch))
+    }
+
     /// Home retirement has exclusive application custody; Busy still refuses.
     pub(super) fn allocated_keys(&self) -> Vec<ResourceRowKey> {
         self.rows
@@ -85,7 +96,7 @@ impl ResourceStorage {
             .enumerate()
             .filter_map(|(index, slot)| {
                 let slot = lock(slot);
-                slot.allocated.then_some(ResourceRowKey {
+                slot.branch.is_some().then_some(ResourceRowKey {
                     index,
                     generation: slot.generation,
                 })
@@ -98,7 +109,7 @@ impl ResourceStorage {
     ) -> bool {
         self.rows.iter().any(|slot| {
             let slot = lock(slot);
-            slot.allocated
+            slot.branch.is_some()
                 && slot
                     .occurrence
                     .as_ref()
@@ -116,7 +127,7 @@ impl ResourceStorage {
                 .get(key.index)
                 .ok_or(ResourceStorageDenial::ExpiredOccurrence)?,
         );
-        if !slot.allocated || slot.generation != key.generation {
+        if !slot.branch.is_some() || slot.generation != key.generation {
             return Err(ResourceStorageDenial::ExpiredOccurrence);
         }
         let occurrence = slot.occurrence.take().ok_or(ResourceStorageDenial::Busy)?;
@@ -134,7 +145,7 @@ impl ResourceStorage {
                 .get(key.index)
                 .ok_or(ResourceStorageDenial::ExpiredOccurrence)?,
         );
-        if !slot.allocated || slot.generation != key.generation {
+        if !slot.branch.is_some() || slot.generation != key.generation {
             return Err(ResourceStorageDenial::ExpiredOccurrence);
         }
         if !slot.abandoned {
@@ -152,7 +163,7 @@ impl ResourceStorage {
                 .get(key.index)
                 .ok_or(ResourceStorageDenial::ExpiredOccurrence)?,
         );
-        if !slot.allocated
+        if !slot.branch.is_some()
             || slot.generation != key.generation
             || slot.occurrence.is_some()
             || !slot.abandoned
@@ -169,7 +180,7 @@ impl ResourceStorage {
             return;
         };
         let mut slot = lock(slot);
-        if slot.allocated && slot.generation == key.generation {
+        if slot.branch.is_some() && slot.generation == key.generation {
             slot.abandoned = true;
         }
     }

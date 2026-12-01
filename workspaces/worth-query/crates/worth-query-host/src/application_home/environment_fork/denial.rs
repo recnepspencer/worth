@@ -6,8 +6,8 @@ use worth_query_execution::facade::{
     application_home_integration::WorthQueryEnvironmentBranchDenial,
     eligibility::WorthQueryAbilityEligibilityDenial,
     primary_graph::{
-        WorthQueryCommittedDispatchOutboxReadDenial, WorthQueryProductBranchAdmissionDenial,
-        WorthQuerySelectedProgramInspectionDenial,
+        WorthQueryCommittedDispatchOutboxReadDenial, WorthQueryOriginalOperationDenial,
+        WorthQueryProductBranchAdmissionDenial, WorthQuerySelectedProgramInspectionDenial,
     },
     product::WorthQueryApplicationProductBranchCloseDenial,
 };
@@ -39,6 +39,11 @@ pub enum ForkDenial {
     NotFound,
     /// The lease is over, or the fork was discarded.
     ForkExpired,
+    LeaseStillActive,
+    Original(WorthQueryOriginalOperationDenial),
+    OriginalClose(
+        worth_query_publication::facade::application_entry::WorthQueryOperationCloseDenial,
+    ),
     /// The fork was recorded with the other posture, which never changes.
     PostureMismatch,
     /// The fork ran a dry run. It can be opened only as one.
@@ -106,11 +111,13 @@ worth_query_admission::query_denial_report!(
         | Self::PostureMismatch | Self::DryRunOnly => (Authorization),
         Self::AuthenticationExpired => (Authorization, Disposition::Retry(RetryHint::WithFreshAuthority)),
         Self::NotFound => (NotFound),
-        Self::ForkExpired | Self::NotDryRun | Self::AlreadyRunsProgram | Self::MigrationUnpublished => (Conflict),
+        Self::ForkExpired | Self::LeaseStillActive | Self::NotDryRun | Self::AlreadyRunsProgram | Self::MigrationUnpublished => (Conflict),
         Self::LeaseUnrepresentable | Self::ProgramNotRostered => (InvalidInput),
         Self::ClockUnavailable => (Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::MigrationUnsettled => (Indeterminate, Disposition::Escalate),
         Self::MigrationPreparation(cause) => (from cause.as_ref()),
+        Self::Original(cause) => (from cause),
+        Self::OriginalClose(cause) => (from cause),
         Self::Origin(cause) => (from cause),
         Self::Ability(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
@@ -119,6 +126,7 @@ worth_query_admission::query_denial_report!(
         Self::BranchSelection(cause) => (from cause),
         Self::BranchObservation(cause) => (from cause),
         Self::BranchInventory(cause) => (from cause),
+        Self::BranchClose(WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.fork.obligation_unsettled", Conflict),
         Self::BranchClose(_) => (Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::ProgramInspection(cause) => (from cause),
         Self::SelectedProgram(_) => (Unavailable),

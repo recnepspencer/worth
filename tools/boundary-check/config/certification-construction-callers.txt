@@ -256,3 +256,6 @@ query-home-dispatch workspaces/worth-store/crates/worth-store-court-application/
 # Authored Signal admission uses the same actual Home fresh-source authority.
 native-world-fresh-source workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal.rs
 native-world-fresh-source workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/standalone_signal.rs
+# Host admits the exact recorded forker, ended lease and current disclosure.
+query-fork-original-settlement workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/original_recovery.rs
+query-original-withdrawal workspaces/worth-query/crates/worth-query-publication/src/application_entry/operation/durable_original/readmission.rs

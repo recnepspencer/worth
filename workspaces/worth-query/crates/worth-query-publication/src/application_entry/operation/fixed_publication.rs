@@ -135,10 +135,7 @@ where
                 }
                 Ok(WorthQueryApplicationPerformedMutationOutcome::NotPerformed(outcome)) => {
                     *self.state = FixedState::NotPerformed(self.cleanup.absorb_native_outcome(&self.runtime, outcome));
-                    return Advance::Terminal {
-                        operation: WorthQueryTerminalFixedOperation::new(self),
-                        denial: Denial::NativeTerminal,
-                    };
+                    return self.finish_stopped(phase, request);
                 }
             }
         };
@@ -147,4 +144,26 @@ where
             progress,
         }
     }
+
+    pub(super) fn finish_stopped(
+        mut self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+    ) -> FixedAdvance<Schema, Intent, Program, Root, Action> {
+        if matches!(
+            &*self.state, FixedState::NotPerformed(WorthQueryApplicationMutationOutcome::DomainDenied(_)),
+        ) && let Some(original) = &mut self.description.original
+            && let Err(cause) = original.mark(
+                phase, request.application,
+                worth_query_execution::publication_boundary::original_operation::QueryOriginalOperationPosition::StoppedNoEffect,
+            )
+        {
+            return Advance::Refused { operation: self, denial: Denial::Original(cause) };
+        }
+        Advance::Terminal {
+            operation: WorthQueryTerminalFixedOperation::new(self),
+            denial: Denial::NativeTerminal,
+        }
+    }
+
 }

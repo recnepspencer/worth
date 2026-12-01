@@ -80,6 +80,11 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     (patched, usage): (WorthQueryPatchedCommit<'_>, WorthQueryPatchUse),
     admitted: &AdmittedReferenceMove,
 ) -> Result<WorthQueryPatchOutcome, Denial> {
+    drop(super::obligation_custody::lock_admitted(
+        application,
+        target,
+        patched.commit,
+    )?);
     let Some((patch, standing)) = edge(application, phase, target, patched, usage)? else {
         return Ok(WorthQueryPatchOutcome::AlreadyApplied);
     };
@@ -111,6 +116,7 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         .clone()
         .using_patch(patched.commit.clone(), patch.edge(), direction)
         .map_err(Denial::Merge)?;
+    let _custody = super::obligation_custody::lock_admitted(application, target, patched.commit)?;
     let revision = publish_decided(application, phase, scope, head, admitted, proposal)?;
     Ok(WorthQueryPatchOutcome::Applied {
         revision,

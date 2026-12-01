@@ -44,6 +44,13 @@ pub(super) fn retain<S: ApplicationSchema, B: ApplicationResourceBinding<S>>(
     let occurrence = row.occurrence();
     let access = &occurrence.access;
     let observation = occurrence.business_product.observation();
+    let Some(owner) = observation.owner_identity().durable() else {
+        return Ok(());
+    };
+    let branch = worth_foundational::facade::DurableProductBranchIncarnation::from_recorded(
+        owner,
+        observation.lifecycle_incarnation().ordinal(),
+    );
     let binding = installed.installed.binding_identity();
     let original = QueryResourceOriginal {
         binding: B::IDENTITY.to_owned(),
@@ -81,7 +88,7 @@ pub(super) fn retain<S: ApplicationSchema, B: ApplicationResourceBinding<S>>(
         declaration: installed.storage.source(row.key()).description.clone(),
     };
     if let Some((identity, pending)) = history
-        .retain_resource(request, original)
+        .retain_resource(request, original, branch)
         .map_err(ResourceCause::Obligation)?
     {
         row.occurrence_mut().obligation = Some(identity);

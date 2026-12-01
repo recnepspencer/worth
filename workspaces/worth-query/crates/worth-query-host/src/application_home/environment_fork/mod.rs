@@ -58,6 +58,7 @@ mod dry_run;
 mod environments;
 mod fork;
 mod maintenance;
+mod original_recovery;
 mod memory;
 mod session_branches;
 mod spec;
@@ -71,6 +72,10 @@ pub use dry_run::{
     DryRunOutcome, MigrationDryRunReport, MigrationPlan, MigrationPlanDigest, RosteredSuccessor,
 };
 pub use fork::{Fork, ForkSession};
+pub use worth_query_publication::facade::host_integration::{
+    WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
+    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
+};
 pub use maintenance::ForkMaintenance;
 pub use session_branches::SessionBranches;
 pub use spec::{BranchLease, ForkOrigin, ForkSpec, LiveForkPrincipalPolicy};

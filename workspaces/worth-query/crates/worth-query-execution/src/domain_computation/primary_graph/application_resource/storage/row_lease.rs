@@ -91,9 +91,11 @@ impl ResourceRowLease {
         let mut free = lock(&self.storage.free);
         let mut slot = lock(&self.storage.rows[self.key.index]);
         assert!(
-            slot.allocated && slot.generation == self.key.generation && slot.occurrence.is_none()
+            slot.branch.is_some()
+                && slot.generation == self.key.generation
+                && slot.occurrence.is_none()
         );
-        slot.allocated = false;
+        slot.branch = None;
         slot.next_free = free.row;
         free.row = Some(self.key.index);
     }
@@ -155,7 +157,9 @@ impl Drop for ResourceRowLease {
         };
         let mut slot = lock(&self.storage.rows[self.key.index]);
         assert!(
-            slot.allocated && slot.generation == self.key.generation && slot.occurrence.is_none()
+            slot.branch.is_some()
+                && slot.generation == self.key.generation
+                && slot.occurrence.is_none()
         );
         // Never overwrite the abandonment flag: public Drop can set it while
         // this payload is outside the row during a provider callback.

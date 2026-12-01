@@ -307,6 +307,7 @@ pub trait CleanupRequiredInternalPort: Sized {
         history: Arc<
             crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory,
         >,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
     );
 }
 
@@ -324,7 +325,8 @@ impl CleanupRequiredInternalPort for WorthQueryApplicationCleanupRequired {
         history: Arc<
             crate::domain_computation::primary_graph::query_obligations::history::QueryObligationHistory,
         >,
+        branch: worth_runtime_world::facade::ProductBranchIncarnation,
     ) {
-        Self::retain_for_home(self, request, history)
+        Self::retain_for_home(self, request, history, branch)
     }
 }

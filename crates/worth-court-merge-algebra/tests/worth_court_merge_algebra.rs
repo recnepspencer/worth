@@ -7,6 +7,7 @@ mod counter_sums;
 mod gate_trace;
 #[path = "worth_court_merge_algebra/key_correspondence.rs"]
 mod key_correspondence;
+#[path = "worth_court_merge_algebra/obligation_trace.rs"]
 #[path = "worth_court_merge_algebra/patch_trace.rs"]
 mod patch_trace;
 #[path = "worth_court_merge_algebra/workflow_trace.rs"]

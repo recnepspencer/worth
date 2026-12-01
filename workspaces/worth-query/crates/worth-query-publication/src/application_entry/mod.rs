@@ -46,7 +46,7 @@ mod mandatory_review;
 mod mutation;
 mod ordinary;
 pub use ordinary::{WorthQueryOperationBuilder, WorthQueryPendingApplicationLane};
-mod operation;
+pub(crate) mod operation;
 #[doc(hidden)]
 pub use operation::{
     WorthQueryClosedFixedDelivery, WorthQueryClosedFixedTerminal, WorthQueryClosedOperation,

@@ -12,6 +12,7 @@ mod invariant;
 mod merge_history_court;
 mod merge_undo_court;
 mod naming_guard_court;
+mod obligation_court;
 mod patch_standing_court;
 mod patched_set_court;
 mod patching;

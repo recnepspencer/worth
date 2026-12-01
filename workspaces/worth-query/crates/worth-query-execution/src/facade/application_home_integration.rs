@@ -69,7 +69,7 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
-    admit_disclosure, diff_commits, merge_branch, patch_branch, preview_branch_merge,
+    admit_disclosure, branch_obligations_open, diff_commits, lock_branch_obligation_fence, merge_branch, patch_branch, preview_branch_merge,
     preview_resolved_merge, touched_subjects, WorthQueryAdmittedDisclosure,
     WorthQueryDisclosureGrant, WorthQueryReachKey, WorthQueryTouchedSubject,
     WorthQueryTouchedSubjects, WorthQueryTouchingSides,

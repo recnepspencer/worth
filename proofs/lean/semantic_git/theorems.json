@@ -539,6 +539,14 @@
     {
       "name": "SemanticGit.RebacMergeSoundness.unallowed_covered_never_shown",
       "type": "∀ {declared : List Nat} {covered allowed : Nat → Bool} {s : Nat}, covered s = Bool.true → allowed s = Bool.false → ¬s ∈ SemanticGit.RebacMergeSoundness.shownWithin declared (SemanticGit.RebacMergeSoundness.allowedBy covered allowed)"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.ObligationNeverSilentlyDropped",
+      "type": "∀ (targetOpen sourceOpen : Bool), SemanticGit.PlatformCustodySoundness.checkObligationParticipant targetOpen sourceOpen = SemanticGit.PlatformCustodySoundness.Verdict.admitted ↔ targetOpen = false ∧ sourceOpen = false"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.scoped_obligation_noninterference",
+      "type": "∀ (target source otherTarget otherSource : Bool), SemanticGit.PlatformCustodySoundness.previewAdmitted false target source = SemanticGit.PlatformCustodySoundness.previewAdmitted false otherTarget otherSource"
     }
   ]
 }

@@ -41,10 +41,16 @@ impl QueryObligationLedger {
                     return Err(D::SupportUnavailable);
                 }
             }
-            QueryOriginalOperationRecord::Advance { .. } => {
-                self.original_operations
+            QueryOriginalOperationRecord::Advance { position, .. } => {
+                let current = self
+                    .original_operations
                     .get(&identity)
                     .ok_or(D::UnknownObligation)?;
+                if current.position == QueryOriginalOperationPosition::StoppedNoEffect
+                    && *position != current.position
+                {
+                    return Err(D::ObligationSubjectMismatch);
+                }
             }
             QueryOriginalOperationRecord::Discharge { .. } => {
                 self.original_operations

@@ -562,6 +562,7 @@ def checkWorkflows (path : String) : IO (Except String Nat) := do
 open SemanticGit.PlatformCustodySoundness in
 def custodyName : SemanticGit.PlatformCustodySoundness.Verdict → String
   | .admitted => "admitted"
+  | .obligationUnsettled => "obligation_unsettled"
   | .programVersionMismatch => "program_version_mismatch"
   | .externalDispatchUnsettled => "external_dispatch_unsettled"
   | .externalEffectCannotRewind => "external_effect_cannot_rewind"
@@ -581,6 +582,8 @@ def custodyModel (j : Json) : Except String Verdict := do
     return checkProgramEpoch target (← epochAt j "source")
   if let .ok inFlight := (j.getObjVal? "in_flight").bind Json.getBool? then
     return checkOutboundDispatchSettled inFlight
+  if let .ok [targetOpen, sourceOpen] := boolsAt j "obligations" then
+    return checkObligationParticipant targetOpen sourceOpen
   let [reverting, sent] ← boolsAt j "rewind" | throw "a rewind is two"
   return checkEffectRewind reverting sent
 
@@ -610,10 +613,11 @@ def checkGates (path : String) : IO (Except String Nat) := do
     match checkGate line with
     | .ok answer => answers := answer :: answers
     | .error why => return .error why
-  if answers.eraseDups.length ≠ 31 + 31 + 36 + 2 + 4 then
+  if answers.eraseDups.length ≠ 31 + 31 + 36 + 2 + 4 + 4 then
     return .error "gate trace omits a verdict list, an epoch pair or a custody standing"
   let words := ["within", "insufficient", "stale", "standing", "admitted",
-    "program_version_mismatch", "external_dispatch_unsettled", "external_effect_cannot_rewind"]
+    "program_version_mismatch", "external_dispatch_unsettled", "external_effect_cannot_rewind",
+    "obligation_unsettled"]
   match words.find? fun word => !answers.any (·.endsWith s!" {word}") with
   | none => return .ok answers.length
   | some missing => return .error s!"gate trace omits {missing}"

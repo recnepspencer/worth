@@ -129,12 +129,19 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         &self,
         body: impl FnOnce(&ForkSettlement<'_, P::Schema>) -> Result<T, ForkDenial>,
     ) -> Result<T, ForkDenial> {
+        self.settled_in(&self.session.fresh_scope(), body)
+    }
+
+    pub(super) fn settled_in<T>(
+        &self,
+        scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        body: impl FnOnce(&ForkSettlement<'_, P::Schema>) -> Result<T, ForkDenial>,
+    ) -> Result<T, ForkDenial> {
         let session = self.session;
-        let scope = session.fresh_scope();
-        let lease = session.open_lease(&scope)?;
+        let lease = session.open_lease(scope)?;
         let graph = session.home.graph_runtime();
         graph.with_funded_application_completion(
-            &scope,
+            scope,
             ExecutionAllocationPolicy::Execution(&lease),
             |phase| {
                 let execution = phase.checked_execution_request_for(graph.product_runtime())?;
