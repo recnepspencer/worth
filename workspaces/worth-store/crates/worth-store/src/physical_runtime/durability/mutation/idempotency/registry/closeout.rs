@@ -57,7 +57,9 @@ fn closeout_fact(state: PhysicalMutationIdempotencyBindingState) -> PhysicalReco
                 None,
             )
         }
-        PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted } => {
+        PhysicalMutationIdempotencyBindingState::WalBound {
+            basis, persisted, ..
+        } => {
             let attempt = PhysicalRecoveryAttemptBindingFact::WalBound(
                 PhysicalRecoveryWalAttemptBinding::from_persisted(&persisted),
             );

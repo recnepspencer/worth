@@ -3,12 +3,11 @@
 use crate::physical_runtime::{
     instance::PhysicalResidencyOwner, LifecycleGeneration, PhysicalRecoveryAllocationAdmission,
     PhysicalRecoveryCoordination, PhysicalRecoveryRejoinResidentAdmissionDenial,
-    PhysicalRecoveryRejoinResidentDenial, PhysicalScopedAllocationFailure,
+    PhysicalRecoveryRejoinResidentDenial,
 };
 use std::{alloc::Layout, num::NonZeroU64, sync::atomic::AtomicUsize};
 use worth_store_buffer_pool::{
     OperationAllocationGrant, PhysicalOperationAllocationScope, PhysicalResidencyDenial,
-    PhysicalResidencyDimension,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,6 +32,7 @@ use RecoveryWalAllocationDenial as Denial;
 pub struct PhysicalRecoveryWalInventoryBacking {
     grant: OperationAllocationGrant,
     original: PhysicalRecoveryAllocationAdmission,
+    progress_headroom_bytes: u64,
     generation: LifecycleGeneration,
 }
 
@@ -47,6 +47,7 @@ impl PhysicalRecoveryCoordination {
         Ok(PhysicalRecoveryWalInventoryBacking {
             grant: allocation.reserve(bytes.get())?,
             original: allocation.original,
+            progress_headroom_bytes: allocation.progress_headroom_bytes(),
             generation: allocation.generation,
         })
     }
@@ -84,7 +85,11 @@ impl PhysicalRecoveryWalInventoryBacking {
             .try_resize(requested)
             .map_err(|cause| Denial::Backing {
                 requested,
-                cause: map_denial(cause, self.original, self.generation),
+                cause: self.original.classify_denial(
+                    cause,
+                    self.progress_headroom_bytes,
+                    self.generation,
+                ),
             })
     }
 }
@@ -116,7 +121,7 @@ impl<'coordination> WalAllocation<'coordination> {
             .begin_operation(PhysicalOperationAllocationScope::Recovery, bytes)
             .map_err(|cause| Denial::Backing {
                 requested,
-                cause: map_denial(cause, self.original, self.generation),
+                cause: self.map_denial(cause),
             })
     }
 
@@ -129,8 +134,20 @@ impl<'coordination> WalAllocation<'coordination> {
             .try_resize(requested)
             .map_err(|cause| Denial::Backing {
                 requested,
-                cause: map_denial(cause, self.original, self.generation),
+                cause: self.map_denial(cause),
             })
+    }
+
+    fn progress_headroom_bytes(&self) -> u64 {
+        self.owner
+            .admitted_policy()
+            .limits()
+            .progress_headroom_bytes()
+    }
+
+    fn map_denial(&self, denial: PhysicalResidencyDenial) -> PhysicalRecoveryRejoinResidentDenial {
+        self.original
+            .classify_denial(denial, self.progress_headroom_bytes(), self.generation)
     }
 
     pub(super) fn owns(&self, grant: &OperationAllocationGrant) -> bool {
@@ -139,14 +156,6 @@ impl<'coordination> WalAllocation<'coordination> {
             && observation.pool() == self.owner.ports().allocation_events().snapshot().pool()
             && observation.scope() == PhysicalOperationAllocationScope::Recovery
     }
-}
-
-fn map_denial(
-    denial: PhysicalResidencyDenial,
-    original: PhysicalRecoveryAllocationAdmission,
-    generation: LifecycleGeneration,
-) -> PhysicalRecoveryRejoinResidentDenial {
-    original.classify_denial(denial, generation)
 }
 
 pub(super) fn arc_bytes<T>() -> Result<u64, Denial> {

@@ -5,12 +5,11 @@ use std::num::NonZeroU64;
 
 use worth_store_buffer_pool::{
     OperationAllocationGrant, PhysicalOperationAllocationScope, PhysicalResidencyDenial,
-    PhysicalResidencyDimension,
 };
 
 use crate::physical_runtime::{
     instance::PhysicalResidencyOwner, LifecycleGeneration, PhysicalRecoveryAllocationAdmission,
-    PhysicalRecoveryRejoinResidentDenial, PhysicalScopedAllocationFailure,
+    PhysicalRecoveryRejoinResidentDenial,
 };
 
 use super::{PhysicalRecoveryCoordination, PhysicalRecoveryRejoinResidentAdmissionDenial};
@@ -115,7 +114,14 @@ impl<'coordination> PhysicalRecoveryReadAllocation<'coordination> {
         &self,
         denial: PhysicalResidencyDenial,
     ) -> PhysicalRecoveryRejoinResidentDenial {
-        self.original.classify_denial(denial, self.generation)
+        self.original.classify_denial(
+            denial,
+            self.owner
+                .admitted_policy()
+                .limits()
+                .progress_headroom_bytes(),
+            self.generation,
+        )
     }
 
     /// Retains validated certificate records while all source observations are

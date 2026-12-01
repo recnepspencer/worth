@@ -4,7 +4,6 @@ use std::num::NonZeroU64;
 
 use worth_store_buffer_pool::{
     OperationAllocationGrant, PhysicalOperationAllocationScope, PhysicalResidencyDenial,
-    PhysicalResidencyDimension,
 };
 
 use crate::physical_runtime::{
@@ -92,7 +91,14 @@ impl<'coordination> SamplingAllocation<'coordination> {
     }
 
     fn map_denial(&self, denial: PhysicalResidencyDenial) -> PhysicalRecoveryRejoinResidentDenial {
-        self.original.classify_denial(denial, self.generation)
+        self.original.classify_denial(
+            denial,
+            self.owner
+                .admitted_policy()
+                .limits()
+                .progress_headroom_bytes(),
+            self.generation,
+        )
     }
 }
 

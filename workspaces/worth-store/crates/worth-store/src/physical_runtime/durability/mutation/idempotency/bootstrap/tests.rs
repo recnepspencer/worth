@@ -215,7 +215,7 @@ fn committed_wal_history_beyond_the_pending_bound_reopens_with_both_bounds_intac
 /// uncheckpointed reopen cycles never accumulate toward the live bound.
 #[test]
 fn recovered_wal_bindings_retire_after_a_covering_compaction_past_their_lease() {
-    let mut fixture = fixture(4);
+    let fixture = fixture(4);
     let mut reopened = rebuilder(&fixture, idempotency_policy(4, 16));
     for start in 1..=4_u8 {
         let key = fixture
@@ -234,10 +234,17 @@ fn recovered_wal_bindings_retire_after_a_covering_compaction_past_their_lease() 
     reopened.validate_groups().unwrap();
     let mut registry = reopened.finish(checkpoint_compaction::admit_generation_zero());
     // Members end at LSN 2..=5; every lease expires at generation 4.
-    assert_eq!(registry.recovered_wal_frontier_lsn_exclusive, 5);
+    assert!(registry.bindings.values().all(|state| matches!(
+        state,
+        PhysicalMutationIdempotencyBindingState::WalBound {
+            recovered: true,
+            ..
+        }
+    )));
     let mut compact = |cutoff| {
         let checkpoint = PhysicalCheckpointIdentity::new(fixture.store, NonZeroU64::MIN);
-        let pins = crate::physical_runtime::record_serving::SelectedBlobManifestPins::empty_for_test();
+        let pins =
+            crate::physical_runtime::record_serving::SelectedBlobManifestPins::empty_for_test();
         let pending = registry
             .prepare_binding_compaction(checkpoint, cutoff, pins, u64::MAX)
             .unwrap();
@@ -246,7 +253,11 @@ fn recovered_wal_bindings_retire_after_a_covering_compaction_past_their_lease() 
     };
     assert_eq!(compact(5), (4, 4), "live leases keep every binding");
     assert_eq!(compact(5), (4, 4));
-    assert_eq!(compact(3), (2, 2), "only covered members past their lease retire");
+    assert_eq!(
+        compact(3),
+        (2, 2),
+        "only covered members past their lease retire"
+    );
     assert_eq!(compact(5), (0, 0), "a covering compaction drains the rest");
     fixture.media.close();
 }

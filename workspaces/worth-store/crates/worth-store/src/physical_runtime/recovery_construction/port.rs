@@ -84,9 +84,9 @@ impl PhysicalRecoveryConstructionPort {
             pause_before_final_reread,
         ) {
             Ok(media) => media,
-            Err(_) => {
+            Err(denial) => {
                 let _ = coordination.shutdown_is_quiescent();
-                return Err(RecoveredPhysicalRuntimeConstructionDenial::SelectedCustodyMismatch);
+                return Err(rejoin_denial::construction_denial(denial));
             }
         };
         Self::finish_selected_no_release(
@@ -237,21 +237,23 @@ impl PhysicalRecoveryConstructionPort {
                 crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial::MissingResidentAdmission,
             ),
         )?;
-        Ok(backing.finish(super::handoff::RecoveredPhysicalRuntimeCoreBody {
-            serving_custody_backing,
-            residency,
-            checkpoint_ownership,
-            store: media.store_identity(),
-            recovery_allocation,
-            runtime,
-            recovery_runtime,
-            root: reopen.root().clone(),
-            media,
-            reopen,
-            release_custody,
-            tier_custody,
-            selected_wal,
-            selected_controls,
-        }))
+        Ok(
+            backing.finish(super::handoff::RecoveredPhysicalRuntimeCoreBody {
+                serving_custody_backing,
+                residency,
+                checkpoint_ownership,
+                store: media.store_identity(),
+                recovery_allocation,
+                runtime,
+                recovery_runtime,
+                root: reopen.root().clone(),
+                media,
+                reopen,
+                release_custody,
+                tier_custody,
+                selected_wal,
+                selected_controls,
+            }),
+        )
     }
 }

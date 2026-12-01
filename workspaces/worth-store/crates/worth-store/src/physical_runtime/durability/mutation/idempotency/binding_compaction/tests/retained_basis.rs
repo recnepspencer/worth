@@ -48,7 +48,6 @@ fn retained_binding_evidence_keeps_native_charge_after_builder_and_owner_disposa
     let payload = encode_retained_record(
         fixture.registry.bindings.values().next().unwrap(),
         PhysicalNamespaceDurableCheckpointGeneration::from_namespace_durable_checkpoint(1),
-        0,
         &[],
     )
     .unwrap();

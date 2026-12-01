@@ -23,13 +23,14 @@ impl PhysicalRecoveryAllocationAdmission {
     }
 
     /// The one classification of a refused Recovery-scope allocation. Pool
-    /// pressure on the Recovery scope at or below this ceiling is recovery's
-    /// own memory budget: the pool's usable limit already withholds its
-    /// progress headroom, so the binding ceiling it reports is the admitted
-    /// one. Every other refusal is the allocation's own failure.
+    /// pressure on the Recovery scope at this ceiling, or at the usable
+    /// ceiling the pool leaves after withholding `progress_headroom_bytes`,
+    /// is recovery's own memory budget. A narrower native Recovery scope
+    /// limit, and every other refusal, is the allocation's own failure.
     pub(in crate::physical_runtime) fn classify_denial(
         self,
         denial: worth_store_buffer_pool::PhysicalResidencyDenial,
+        progress_headroom_bytes: u64,
         generation: crate::physical_runtime::LifecycleGeneration,
     ) -> crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial {
         use crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial as Denial;
@@ -39,7 +40,8 @@ impl PhysicalRecoveryAllocationAdmission {
         };
         if let Residency::Pressure(pressure) = denial
             && pressure.dimension() == Dimension::OperationScope(Scope::Recovery)
-            && pressure.limit() <= self.byte_limit
+            && (pressure.limit() == self.byte_limit
+                || pressure.limit() == self.byte_limit.saturating_sub(progress_headroom_bytes))
         {
             let admitted = pressure.limit();
             return match pressure.current().checked_add(pressure.requested()) {

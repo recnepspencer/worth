@@ -194,7 +194,11 @@ impl PhysicalIdempotencyRegistryRebuilder {
             DecodedPhysicalMutationBindingRecord::WalBound { basis, persisted } => (
                 basis.key().identity(),
                 basis.key().lease().issuance_generation(),
-                PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted },
+                PhysicalMutationIdempotencyBindingState::WalBound {
+                    basis,
+                    persisted,
+                    recovered: true,
+                },
             ),
         };
         if self
@@ -234,7 +238,7 @@ impl PhysicalIdempotencyRegistryRebuilder {
         let identity = persisted.key().identity();
         if let Some(existing) = self.registry.bindings.get(&identity) {
             let held = existing.holds_pending_capacity();
-            classify_reopened_wal_binding(self.registry.record_wal_binding(persisted))?;
+            classify_reopened_wal_binding(self.registry.record_recovered_wal_binding(persisted))?;
             // The exact retained member made this obligation WAL-durable.
             if held && !self.registry.bindings[&identity].holds_pending_capacity() {
                 self.pending_count = self
@@ -251,7 +255,11 @@ impl PhysicalIdempotencyRegistryRebuilder {
         );
         self.insert(
             identity,
-            PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted },
+            PhysicalMutationIdempotencyBindingState::WalBound {
+                basis,
+                persisted,
+                recovered: true,
+            },
         )?;
         self.registry.admitted_since_checkpoint =
             self.registry.admitted_since_checkpoint.saturating_add(1);
@@ -292,9 +300,13 @@ impl PhysicalIdempotencyRegistryRebuilder {
                     basis,
                     prior: RebuiltPhysicalMutationBindingState::GroupSealed(group),
                 } => Some(ReopenedGroupMember::new(*key, basis.mutation(), *group)),
-                PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted } => Some(
-                    ReopenedGroupMember::new(*key, basis.mutation(), persisted.group()),
-                ),
+                PhysicalMutationIdempotencyBindingState::WalBound {
+                    basis, persisted, ..
+                } => Some(ReopenedGroupMember::new(
+                    *key,
+                    basis.mutation(),
+                    persisted.group(),
+                )),
                 _ => None,
             };
             if let Some(member) = member {
@@ -315,7 +327,6 @@ impl PhysicalIdempotencyRegistryRebuilder {
         _checkpoint_admission: checkpoint_compaction::CheckpointAggregateAdmission,
     ) -> PhysicalMutationIdempotencyRegistry {
         self.registry.recovered_complete = true;
-        self.registry.mark_recovered_wal_frontier();
         self.registry
     }
 }

@@ -8,6 +8,8 @@ use worth_store_physical_format::store_namespace::{
 };
 
 use super::PhysicalResidencyOwner;
+
+mod recovery_denial_classification;
 use crate::physical_runtime::record_serving::{
     AdmittedPhysicalRecordFormat, AdmittedPhysicalRecordResidencyPolicy,
     PhysicalRecordFormatDeclaration, PhysicalRecordResidencyPolicy, PhysicalSpeculativeWorkKind,
@@ -321,28 +323,6 @@ fn nonzero(value: u64) -> NonZeroU64 {
 
 fn recovery_generation() -> crate::physical_runtime::LifecycleGeneration {
     crate::physical_runtime::LifecycleGeneration::from_reopened(NonZeroU64::new(7).unwrap())
-}
-
-/// Issue #423: the pool withholds its progress headroom from the Recovery
-/// scope, so a refusal at that usable limit is recovery's own memory budget,
-/// never an allocation failure that recovery would report as damage.
-#[test]
-fn recovery_scope_pressure_at_its_usable_limit_is_the_recovery_budget() {
-    use crate::physical_runtime::PhysicalRecoveryRejoinResidentDenial as Denial;
-    use PhysicalOperationAllocationScope::Recovery;
-    let policy = admitted_policy_with(false, Some(64));
-    let owner = PhysicalResidencyOwner::admit(store(127), policy).unwrap();
-    let original = owner.recovery_allocation_admission();
-    let usable = policy.limits().usable_bytes(Recovery, original.byte_limit());
-    assert!(usable < original.byte_limit());
-    let denial = owner.ports().begin_operation(Recovery, nonzero(usable + 1)).unwrap_err();
-    assert_eq!(
-        original.classify_denial(denial, recovery_generation()),
-        Denial::BudgetExceeded {
-            required: usable + 1,
-            admitted: usable
-        }
-    );
 }
 
 #[test]

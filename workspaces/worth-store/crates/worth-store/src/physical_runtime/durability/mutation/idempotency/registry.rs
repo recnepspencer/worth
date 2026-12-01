@@ -4,6 +4,7 @@ mod admission;
 mod binding_state;
 mod closeout;
 mod recovered_release;
+mod wal_binding;
 
 pub(super) use binding_state::{
     PhysicalMutationBindingBasis, PhysicalMutationIdempotencyBindingState,
@@ -39,9 +40,6 @@ pub(in crate::physical_runtime::durability) struct PhysicalMutationIdempotencyRe
     pub(super) generation: PhysicalNamespaceDurableCheckpointGeneration,
     pub(super) admitted_since_checkpoint: usize,
     pub(super) recovered_complete: bool,
-    /// End of the newest WAL member a binding rebuilt at reopen names. Live
-    /// attempts append past it, so no live owner terminalizes a binding below.
-    pub(super) recovered_wal_frontier_lsn_exclusive: u64,
     pub(super) bindings:
         BTreeMap<PhysicalMutationIdempotencyKeyIdentity, PhysicalMutationIdempotencyBindingState>,
 }
@@ -150,7 +148,6 @@ impl PhysicalMutationIdempotencyRegistry {
             generation: PhysicalNamespaceDurableCheckpointGeneration::INITIAL,
             admitted_since_checkpoint: 0,
             recovered_complete: false,
-            recovered_wal_frontier_lsn_exclusive: 0,
             bindings: BTreeMap::new(),
         }
     }
@@ -258,54 +255,6 @@ impl PhysicalMutationIdempotencyRegistry {
         Ok(())
     }
 
-    pub(in crate::physical_runtime) fn record_wal_binding(
-        &mut self,
-        persisted: super::PersistedPhysicalMutationAttemptBinding,
-    ) -> Result<(), PhysicalMutationWalBindingDenial> {
-        let observation = persisted.observation();
-        let Some(state) = self.bindings.get_mut(&observation.key()) else {
-            return Err(PhysicalMutationWalBindingDenial::BindingMismatch);
-        };
-        match state {
-            PhysicalMutationIdempotencyBindingState::GroupSealed { basis, group }
-                if basis.observation() == observation && *group == persisted.group() =>
-            {
-                *state = PhysicalMutationIdempotencyBindingState::WalBound {
-                    basis: basis.clone(),
-                    persisted,
-                };
-                Ok(())
-            }
-            PhysicalMutationIdempotencyBindingState::RebuiltUnresolved { basis, prior } => {
-                if basis.observation() != observation {
-                    return Err(PhysicalMutationWalBindingDenial::BindingMismatch);
-                }
-                let prior_accepts_binding = match prior {
-                    RebuiltPhysicalMutationBindingState::Unsealed => true,
-                    RebuiltPhysicalMutationBindingState::GroupSealed(group) => {
-                        *group == persisted.group()
-                    }
-                };
-                if !prior_accepts_binding {
-                    return Err(PhysicalMutationWalBindingDenial::BindingMismatch);
-                }
-                *state = PhysicalMutationIdempotencyBindingState::WalBound {
-                    basis: basis.clone(),
-                    persisted,
-                };
-                Ok(())
-            }
-            PhysicalMutationIdempotencyBindingState::WalBound {
-                persisted: existing,
-                ..
-            } if existing == &persisted => Err(PhysicalMutationWalBindingDenial::AlreadyWalBound),
-            PhysicalMutationIdempotencyBindingState::Terminal { .. } => {
-                Err(PhysicalMutationWalBindingDenial::ProvenNoEffect)
-            }
-            _ => Err(PhysicalMutationWalBindingDenial::BindingMismatch),
-        }
-    }
-
     pub(in crate::physical_runtime) fn record_completed(
         &mut self,
         fact: Arc<CompletedPhysicalMutationFact>,
@@ -315,9 +264,10 @@ impl PhysicalMutationIdempotencyRegistry {
             return Err(PhysicalMutationTerminalizationDenial::BindingMismatch);
         };
         match state {
-            PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted }
-                if basis.fingerprint() == fact.request_fingerprint()
-                    && basis.mutation() == fact.mutation_identity() =>
+            PhysicalMutationIdempotencyBindingState::WalBound {
+                basis, persisted, ..
+            } if basis.fingerprint() == fact.request_fingerprint()
+                && basis.mutation() == fact.mutation_identity() =>
             {
                 *state = PhysicalMutationIdempotencyBindingState::Terminal {
                     basis: basis.clone(),
@@ -367,14 +317,12 @@ impl PhysicalMutationIdempotencyRegistry {
                     PersistedIndeterminatePhysicalMutationBasis::GroupSealed(*group),
                 )
             }
-            PhysicalMutationIdempotencyBindingState::WalBound { basis, persisted }
-                if basis.matches_terminal(&terminal) =>
-            {
-                (
-                    basis.clone(),
-                    PersistedIndeterminatePhysicalMutationBasis::WalBound(persisted.clone()),
-                )
-            }
+            PhysicalMutationIdempotencyBindingState::WalBound {
+                basis, persisted, ..
+            } if basis.matches_terminal(&terminal) => (
+                basis.clone(),
+                PersistedIndeterminatePhysicalMutationBasis::WalBound(persisted.clone()),
+            ),
             PhysicalMutationIdempotencyBindingState::Terminal { .. } => {
                 return Err(PhysicalMutationTerminalizationDenial::AlreadyTerminal)
             }
