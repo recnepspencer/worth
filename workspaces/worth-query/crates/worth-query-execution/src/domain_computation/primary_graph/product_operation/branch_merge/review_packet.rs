@@ -108,6 +108,11 @@ impl WorthQueryReviewPacket {
         false
     }
 
+    /// The canonical bytes bound by the digest, before archive framing.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        canonical_bytes(&self.heads, &self.bases, &self.changes, &self.resolved)
+    }
+
     pub const fn digest(&self) -> WorthQueryReviewDigest {
         self.digest
     }
@@ -119,6 +124,17 @@ fn digest(
     changes: &[WorthQuerySemanticChange],
     resolved: &[(u32, WorthQueryResolvedSide)],
 ) -> WorthQueryReviewDigest {
+    let mut hashed = Sha256Digest::default();
+    hashed.update(&canonical_bytes(heads, bases, changes, resolved));
+    WorthQueryReviewDigest(hashed.finish())
+}
+
+fn canonical_bytes(
+    heads: &WorthQueryReviewHeads,
+    bases: &[CompositeCommitIdentity],
+    changes: &[WorthQuerySemanticChange],
+    resolved: &[(u32, WorthQueryResolvedSide)],
+) -> Vec<u8> {
     let mut out = Canonical(Vec::new());
     out.bytes(b"worth.review-packet");
     out.bytes(&WORTH_QUERY_REVIEW_PACKET_VERSION.to_le_bytes());
@@ -152,9 +168,7 @@ fn digest(
     }
     // Packets are of whole products only.
     out.tag(0);
-    let mut hashed = Sha256Digest::default();
-    hashed.update(&out.0);
-    WorthQueryReviewDigest(hashed.finish())
+    out.0
 }
 
 /// Every part's length precedes it, so no two encodings share bytes.

@@ -1,0 +1,179 @@
+//! Versioned carriage of an offline merge review and its authored history.
+//!
+//! Query and Store own the meaning of these sections. Archive integrity grants
+//! neither source trust nor authority to change a Home.
+
+use sha2::{Digest, Sha256};
+
+mod archive_readmit;
+use archive_readmit::verify_packet_digest_and_epoch;
+
+use crate::{
+    binary_input::BinaryInput,
+    binary_output::BinaryOutput,
+    denial::{
+        WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
+    },
+    limits::WorthQueryPackageArchiveLimits,
+};
+
+const MAGIC: &[u8; 8] = b"WQREVW01";
+const VERSION: u16 = 1;
+const DIGEST_BYTES: usize = 32;
+const FRAME_BYTES: usize = MAGIC.len() + 2 + DIGEST_BYTES * 3 + 4 * 2;
+
+/// The content carried in a review archive. Lengths and the entire frame are
+/// bounded by the package-archive policy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryReviewArchiveSections<'a> {
+    pub program_epoch: [u8; DIGEST_BYTES],
+    pub review_packet: &'a [u8],
+    pub branch_delta: &'a [u8],
+}
+
+/// An intact archive as read from an untrusted medium.
+#[derive(Debug)]
+pub struct WorthQueryUntrustedReviewArchive<'a> {
+    sections: WorthQueryReviewArchiveSections<'a>,
+    packet_digest: [u8; DIGEST_BYTES],
+    archive_digest: [u8; DIGEST_BYTES],
+}
+
+impl<'a> WorthQueryUntrustedReviewArchive<'a> {
+    pub const fn sections(&self) -> WorthQueryReviewArchiveSections<'a> {
+        self.sections
+    }
+
+    pub const fn packet_digest(&self) -> &[u8; DIGEST_BYTES] {
+        &self.packet_digest
+    }
+
+    /// The frame's content address. A receiver must compare this with an
+    /// independently trusted address or authenticate its source separately.
+    pub const fn archive_digest(&self) -> &[u8; DIGEST_BYTES] {
+        &self.archive_digest
+    }
+}
+
+/// Receiver expectations. The archive and packet digests come from source trust
+/// policy, and the epoch comes from the receiving program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryReviewArchiveExpectations {
+    pub archive_digest: [u8; DIGEST_BYTES],
+    pub packet_digest: [u8; DIGEST_BYTES],
+    pub program_epoch: [u8; DIGEST_BYTES],
+}
+
+/// Bind an intact archive to independently authenticated expectations. This
+/// still supplies only descriptive input to the target Home's admission.
+///
+/// The archive identity covers the epoch and the delta as well as the packet.
+/// The caller must obtain it through source trust policy, outside the archive.
+pub fn verify_review_archive(
+    archive: &WorthQueryUntrustedReviewArchive<'_>,
+    expected: &WorthQueryReviewArchiveExpectations,
+) -> Result<(), Denial> {
+    let digest_matches = archive.packet_digest() == &expected.packet_digest;
+    let epoch_matches = archive.sections().program_epoch == expected.program_epoch;
+    if !verify_packet_digest_and_epoch(digest_matches, epoch_matches) {
+        let kind = if digest_matches {
+            Kind::ReviewProgramEpochMismatch
+        } else {
+            Kind::ReviewPacketDigestMismatch
+        };
+        return Err(Denial::new(kind));
+    }
+    if archive.archive_digest() != &expected.archive_digest {
+        return Err(Denial::new(Kind::ReviewArchiveIdentityMismatch));
+    }
+    Ok(())
+}
+
+/// Encode the canonical packet bytes and retained branch delta together.
+/// Complexity: O(encoded bytes).
+pub fn encode_review_archive(
+    sections: WorthQueryReviewArchiveSections<'_>,
+    limits: WorthQueryPackageArchiveLimits,
+) -> Result<Vec<u8>, Denial> {
+    let size_denial = || Denial::new(Kind::ArchiveByteBudgetExceeded);
+    let packet_length = u32::try_from(sections.review_packet.len()).map_err(|_| size_denial())?;
+    let delta_length = u32::try_from(sections.branch_delta.len()).map_err(|_| size_denial())?;
+    let payload = u64::from(packet_length) + u64::from(delta_length);
+    let capacity = bounded_frame_length(payload, limits)?;
+
+    let mut out = BinaryOutput::with_capacity(capacity);
+    out.raw_bytes(MAGIC);
+    out.u16(VERSION);
+    out.raw_bytes(&sections.program_epoch);
+    out.raw_bytes(&Sha256::digest(sections.review_packet));
+    out.u32(packet_length);
+    out.u32(delta_length);
+    out.raw_bytes(sections.review_packet);
+    out.raw_bytes(sections.branch_delta);
+    let mut bytes = out.into_bytes();
+    let checksum = Sha256::digest(&bytes);
+    bytes.extend_from_slice(&checksum);
+    Ok(bytes)
+}
+
+/// Verify the frame without allocating or interpreting its review or delta.
+/// Complexity: O(encoded bytes) on intact frames. Lengths are checked before
+/// either digest is calculated.
+pub fn decode_review_archive(
+    bytes: &[u8],
+    limits: WorthQueryPackageArchiveLimits,
+) -> Result<WorthQueryUntrustedReviewArchive<'_>, Denial> {
+    let mut input = BinaryInput::new(bytes);
+    if input.take(MAGIC.len())? != MAGIC {
+        return Err(Denial::new(Kind::InvalidMagic));
+    }
+    if input.u16()? != VERSION {
+        return Err(Denial::new(Kind::UnsupportedArchiveVersion));
+    }
+    let program_epoch = input.array()?;
+    let packet_digest = input.array()?;
+    let packet_length = input.u32()?;
+    let delta_length = input.u32()?;
+    bounded_frame_length(u64::from(packet_length) + u64::from(delta_length), limits)?;
+
+    let review_packet = input.take(packet_length as usize)?;
+    let branch_delta = input.take(delta_length as usize)?;
+    let archive_digest = input.array()?;
+    if !input.is_finished() {
+        return Err(Denial::new(Kind::TrailingBytes));
+    }
+    if digest(review_packet) != packet_digest {
+        return Err(Denial::new(Kind::ReviewPacketDigestMismatch));
+    }
+    if digest(&bytes[..bytes.len() - DIGEST_BYTES]) != archive_digest {
+        return Err(Denial::new(Kind::ArchiveChecksumMismatch));
+    }
+    Ok(WorthQueryUntrustedReviewArchive {
+        sections: WorthQueryReviewArchiveSections {
+            program_epoch,
+            review_packet,
+            branch_delta,
+        },
+        packet_digest,
+        archive_digest,
+    })
+}
+
+fn bounded_frame_length(
+    payload: u64,
+    limits: WorthQueryPackageArchiveLimits,
+) -> Result<usize, Denial> {
+    let limits = limits.narrowed();
+    let length = payload + FRAME_BYTES as u64;
+    if length > limits.maximum_archive_bytes() {
+        return Err(Denial::new(Kind::ArchiveByteBudgetExceeded));
+    }
+    if payload > limits.maximum_logical_bytes() {
+        return Err(Denial::new(Kind::LogicalByteBudgetExceeded));
+    }
+    usize::try_from(length).map_err(|_| Denial::new(Kind::ArchiveByteBudgetExceeded))
+}
+
+fn digest(bytes: &[u8]) -> [u8; DIGEST_BYTES] {
+    Sha256::digest(bytes).into()
+}
