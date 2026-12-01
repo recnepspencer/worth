@@ -45,11 +45,13 @@ pub fn prepare(
             .map(|base| &base.directory.manifest),
         execution,
     )?;
+    let issued = super::metadata::issued_branch(&frozen.branches);
     let mut metadata = super::metadata::capture_metadata_members(
         &dictionary,
         &lineage,
         &frozen.indexes,
-        &super::metadata::retained_selection(&roots, &frozen.branches),
+        &issued,
+        &super::metadata::retained_selection(&roots, &issued),
         frozen
             .original
             .base

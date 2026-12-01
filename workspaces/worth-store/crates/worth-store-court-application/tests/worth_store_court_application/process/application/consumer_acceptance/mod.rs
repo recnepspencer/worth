@@ -4,6 +4,7 @@
 mod bank_world_server;
 mod cad_brep_kernel;
 mod daymark_desktop;
+mod retired_fork_scoped_index_reopen;
 mod sealed_branch_space;
 mod semantic_git_seam;
 mod space_return;

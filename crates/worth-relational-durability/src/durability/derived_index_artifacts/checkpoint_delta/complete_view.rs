@@ -4,6 +4,7 @@ use super::*;
 use worth_relational_contracts::internal_port::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
 use worth_relational_contracts::internal_port::indexes::data::basis_checkpoint::IndexBasisCheckpoint;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::IndexArray;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::issued_branches::IssuedBranchCarriage;
 use serde::ser::{SerializeSeq, SerializeStruct, Serializer};
 use worth_execution::ExecutionRequest;
 
@@ -11,8 +12,10 @@ use worth_execution::ExecutionRequest;
 ///
 /// Every generation is its own full row, so the reader needs no base. A basis
 /// row is emitted only when the writer retains the root image that proves it.
+/// Both are emitted only as `carriage` carries them for the issued branches.
 pub(crate) struct CompleteIndexCheckpointView<'a> {
     generations: &'a [Arc<DerivedIndexGeneration>],
+    carriage: &'a IssuedBranchCarriage<'a>,
     encoded: IndexArray<(IndexArray<u8>, [u8; 32])>,
     bases: &'a [IndexBasisCheckpoint],
     retained: &'a dyn Fn(&IndexBasisCheckpoint) -> bool,
@@ -20,24 +23,34 @@ pub(crate) struct CompleteIndexCheckpointView<'a> {
 }
 
 impl<'a> CompleteIndexCheckpointView<'a> {
+    /// `generations` ascend by `(index, generation)`.
     pub(crate) fn capture(
         generations: &'a [Arc<DerivedIndexGeneration>],
+        carriage: &'a IssuedBranchCarriage<'a>,
         bases: &'a [IndexBasisCheckpoint],
         retained: &'a dyn Fn(&IndexBasisCheckpoint) -> bool,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, Stop> {
         IndexCheckpointWork::with_request(request, |work| {
-            Self::capture_funded(generations, bases, retained, work)
+            Self::capture_funded(generations, carriage, bases, retained, work)
         })
     }
     fn capture_funded(
         generations: &'a [Arc<DerivedIndexGeneration>],
+        carriage: &'a IssuedBranchCarriage<'a>,
         bases: &'a [IndexBasisCheckpoint],
         retained: &'a dyn Fn(&IndexBasisCheckpoint) -> bool,
         work: &IndexCheckpointWork<'_>,
     ) -> Result<Self, Stop> {
-        let mut encoded = work.array(generations.len())?;
+        let mut carried = 0_usize;
         for generation in generations {
+            work.consult()?;
+            if carriage.carries_generation(generation) {
+                carried += 1;
+            }
+        }
+        let mut encoded = work.array(carried)?;
+        for generation in carried_generations(generations, carriage) {
             let entries = work.encode_named(&generation.entries)?;
             let header = work.encode_named(&CheckpointDigestHeader::from_generation(generation))?;
             for _ in entries.chunks(64 * 1024) {
@@ -49,12 +62,13 @@ impl<'a> CompleteIndexCheckpointView<'a> {
         let mut retained_count = 0_usize;
         for basis in bases {
             work.consult()?;
-            if retained(basis) {
+            if emits_basis(basis, generations, carriage, retained) {
                 retained_count += 1;
             }
         }
         Ok(Self {
             generations,
+            carriage,
             encoded: encoded.seal()?,
             bases,
             retained,
@@ -70,30 +84,57 @@ impl Serialize for CompleteIndexCheckpointView<'_> {
             "format_version",
             &DerivedIndexCheckpointArtifacts::FORMAT_VERSION,
         )?;
-        row.serialize_field("generation_ids", &Identities(self.generations))?;
+        row.serialize_field("generation_ids", &Identities(self))?;
         row.serialize_field("generations", &Rows(self))?;
         row.serialize_field("bases", &RetainedBases(self))?;
         row.end()
     }
 }
 
-struct Identities<'a>(&'a [Arc<DerivedIndexGeneration>]);
-impl Serialize for Identities<'_> {
+/// The carried generations, in roster order.
+fn carried_generations<'a>(
+    generations: &'a [Arc<DerivedIndexGeneration>],
+    carriage: &'a IssuedBranchCarriage<'_>,
+) -> impl Iterator<Item = &'a Arc<DerivedIndexGeneration>> {
+    generations
+        .iter()
+        .filter(|generation| carriage.carries_generation(generation))
+}
+/// A basis row needs its retained root image and every binding carried.
+fn emits_basis(
+    basis: &IndexBasisCheckpoint,
+    generations: &[Arc<DerivedIndexGeneration>],
+    carriage: &IssuedBranchCarriage<'_>,
+    retained: &dyn Fn(&IndexBasisCheckpoint) -> bool,
+) -> bool {
+    retained(basis) && carriage.carries_basis(basis, generations)
+}
+
+struct Identities<'a, 'b>(&'a CompleteIndexCheckpointView<'b>);
+impl Serialize for Identities<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|generation| generation.generation_id))
+        // One encoded row per carried generation: the length is exact.
+        let mut ids = serializer.serialize_seq(Some(self.0.encoded.len()))?;
+        for generation in carried_generations(self.0.generations, self.0.carriage) {
+            ids.serialize_element(&generation.generation_id)?;
+        }
+        ids.end()
     }
 }
 
 struct Rows<'a, 'b>(&'a CompleteIndexCheckpointView<'b>);
 impl Serialize for Rows<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.generations.iter().zip(self.0.encoded.iter()).map(
-            |(generation, (entries, digest))| Row {
+        let mut rows = serializer.serialize_seq(Some(self.0.encoded.len()))?;
+        let carried = carried_generations(self.0.generations, self.0.carriage);
+        for (generation, (entries, digest)) in carried.zip(self.0.encoded.iter()) {
+            rows.serialize_element(&Row {
                 generation,
                 entries,
                 digest,
-            },
-        ))
+            })?;
+        }
+        rows.end()
     }
 }
 
@@ -101,7 +142,12 @@ struct RetainedBases<'a, 'b>(&'a CompleteIndexCheckpointView<'b>);
 impl Serialize for RetainedBases<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut rows = serializer.serialize_seq(Some(self.0.retained_count))?;
-        for basis in self.0.bases.iter().filter(|basis| (self.0.retained)(basis)) {
+        let view = self.0;
+        for basis in view
+            .bases
+            .iter()
+            .filter(|basis| emits_basis(basis, view.generations, view.carriage, view.retained))
+        {
             rows.serialize_element(basis)?;
         }
         rows.end()

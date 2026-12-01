@@ -27,6 +27,9 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
     dictionary: &OriginalSymbolDictionary<'_>,
     lineage: &OriginalCheckpointLineage<'_>,
     indexes: &OriginalCheckpointIndexes,
+    issued: &dyn Fn(
+        &worth_relational_contracts::internal_port::history::data::coordinates::BranchId,
+    ) -> bool,
     retained: &dyn Fn(&worth_relational_contracts::internal_port::indexes::data::basis_checkpoint::IndexBasisCheckpoint) -> bool,
     prior: Option<&RelationalCheckpointManifest>,
     request: &ExecutionRequest<'_, '_>,
@@ -37,7 +40,7 @@ pub(in crate::internal_port::durability::authority::checkpoint_complete) fn capt
     let (nodes, events) = lineage_pages::capture(lineage, prior, request, &mut members)?;
     let derived_indexes = add(
         &mut members,
-        encode_indexes(indexes, retained, request).map_err(stop)?,
+        encode_indexes(indexes, issued, retained, request).map_err(stop)?,
         request,
     )?;
     Ok(CheckpointMetadataMembers {

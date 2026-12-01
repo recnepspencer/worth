@@ -1,6 +1,7 @@
 //! Authenticated generation rows and the original funding retained with them.
 pub mod admission;
 pub mod captured_inputs;
+pub mod issued_branches;
 
 use std::sync::Arc;
 use worth_execution::{ExecutionArray, ExecutionMemoryReservation};
