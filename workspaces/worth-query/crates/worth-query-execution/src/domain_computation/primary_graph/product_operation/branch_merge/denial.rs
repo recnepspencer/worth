@@ -45,7 +45,7 @@ pub enum WorthQueryBranchMergeDenial {
     /// The two branches run different programs, or different revisions of one.
     /// The source adopts the target's program before it is merged.
     ProgramVersionMismatch,
-    /// The source has an outbound dispatch or inbound completion still in flight.
+    /// The source has an inbound-capable dispatch still awaiting its completion.
     /// It settles on the source, and the branch can be merged after.
     ExternalDispatchUnsettled,
     /// The commit to revert sent an external effect, which no commit takes back.

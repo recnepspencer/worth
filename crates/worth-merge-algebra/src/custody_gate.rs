@@ -1,6 +1,6 @@
 //! What a branch's own custody admits of a merge, a pick or a revert: the program
-//! each side runs, the external effects still in flight on the source, and the
-//! effects a reverted commit already sent.
+//! each side runs, the inbound-capable dispatches still awaiting completion on
+//! the source, and the effects a reverted commit already sent.
 //!
 //! Callers read each fact from its owner. These bodies only decide.
 
@@ -23,7 +23,7 @@ verus_items! {
         Admitted,
         /// The two sides run different programs, or different revisions of one.
         ProgramVersionMismatch,
-        /// The source has an outbound dispatch or inbound completion in flight.
+        /// The source has an inbound-capable dispatch awaiting its completion.
         ExternalDispatchUnsettled,
         /// The commit to revert sent an external effect, which no commit takes back.
         ExternalEffectCannotRewind,
@@ -53,9 +53,9 @@ merge_fn! {
 }
 
 merge_fn! {
-    /// Admit a source with no external effect in flight. Its application records
-    /// would otherwise reach the target while what they sent is unsettled where
-    /// it was sent from.
+    /// Admit a source with no inbound-capable dispatch awaiting its completion.
+    /// Its application records would otherwise reach the target while what they
+    /// sent is unsettled where it was sent from.
     pub fn check_outbound_dispatch_settled(in_flight: bool) -> (verdict: CustodyVerdict);
     ensures {
         verdict == CustodyVerdict::Admitted <==> !in_flight,

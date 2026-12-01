@@ -543,23 +543,28 @@ BranchAuthorization::reading(asks(AuditBranches::reference()))
 - Reach is asked of the serving branch, as every branch ability is. A record the
   serving branch does not hold is reached by nobody.
 - A principal that may not read branches is shown, of `diff_within` and
-  `preview_merge_within`, only the records it reaches and the relations between them.
-  The rest is withheld before anything is drafted, so two products that differ only
+  `preview_merge_within`, only the records of a covered kind it reaches, as every
+  side holds them, and the relations between them. A record of a covered kind is
+  shown only where it is reached, touched or not, so two products that differ only
   in records it does not reach give the same answer byte for byte, counts and
-  `AlreadyCurrent` included.
-- A principal without the merge ability lands `merge`, `approve_merge` and
-  `promote_from_fork` where it reaches every record the source touched, asked again
-  where the move is decided. A touched record outside its reach, or of a kind no
-  reach covers, refuses with `RebacReachInsufficient` and nothing moves. Such a
+  `AlreadyCurrent` included. Records of a kind no reach covers are shown as the
+  declared scope grants them.
+- A principal that may read branches but not merge lands `merge`, `approve_merge`
+  and `promote_from_fork` where it reaches every record the source touched, as every
+  side holds it, asked again where the move is decided. Reading branches is still
+  required. A touched record outside its reach, a record of a kind no reach covers,
+  or a relation joining one refuses with `RebacReachInsufficient` and nothing moves:
+  for merging, unlike for showing, an uncovered kind is reached by nobody. Such a
   principal is answered only after the merge's touched records are read; one with
   neither the merge ability nor any declared reach is refused before.
-- `cherry_pick`, `revert_commit`, `reapply_undone_merge`, resolving and sealing a
-  review still need the merge ability.
+- `cherry_pick`, `revert_commit`, `reapply_undone_merge` and every change of a merge
+  session (resolving, sealing, submitting, `complete`) still need the merge ability.
+  A principal that stands on reach approves another's proposal with `approve_merge`.
 
 ### Who may do what after a merge
 
-`preview.authorization_impact()`, on a preview, a merge's outcome and a
-`review_packet`, lists each change that moves an installed authority rule, with the
+`preview.authorization_impact()`, on a preview, the outcome of a merge, a pick, a
+revert or a reapplied merge, an unresolvable proposal and a `review_packet`, lists each change that moves an installed authority rule, with the
 rules it moves, by the Home's authorization-impact analysis (`audit::impact`). A
 membership or link a policy path traverses moves it, as does a grant record, the
 principal, or a record a path passes through; a record a path only ends at is the
@@ -574,8 +579,11 @@ longer stands where it lands.
 - A merge, a pick and a revert need both branches on one program at one revision. A
   branch on another is refused with `ProgramVersionMismatch` until it adopts the
   target's program.
-- A merge of a source with an outbound dispatch or inbound completion in flight is
-  refused with `ExternalDispatchUnsettled`, as a running workflow step is. Its records
+- A merge of a source with an inbound-capable dispatch awaiting its completion
+  (pending publication, or published and awaiting its terminal callback) is refused
+  with `ExternalDispatchUnsettled`, as a running workflow step is. A plain
+  outbound-only dispatch has no per-branch settlement record yet and is not
+  consulted. Its records
   would otherwise reach the target while what they sent is unsettled where it was
   sent from. Only a caller shown the whole product is told.
 - `revert_commit` of a commit that sent an external effect is refused with

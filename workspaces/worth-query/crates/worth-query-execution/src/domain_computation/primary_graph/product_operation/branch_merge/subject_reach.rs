@@ -4,7 +4,7 @@
 //! The program names which kinds of record a reach covers and by which unique
 //! column. Whether a principal reaches one record is the host's question to ask;
 //! this only finds the records and reads their keys.
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::AspectValue;
@@ -15,13 +15,14 @@ use worth_query_declaration::facade::application_schema::fragment::{
     ColumnIdentity, RecordSelection,
 };
 use worth_query_installation::facade::ApplicationSchema;
-use worth_relational::facade::identity::{EntityId, KindId, RelationId};
+use worth_relational::facade::identity::{EntityId, KindId};
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::disclosure::{Projection, WorthQueryAdmittedDisclosure};
 use super::policies::FieldRef;
-use super::records::{CommitRecords, EntityState};
+use super::records::CommitRecords;
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
+
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
@@ -29,6 +30,9 @@ use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationR
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
+mod covered;
+use covered::Covered;
 
 /// A kind of record a reach covers, and the unique column it is reached by.
 #[derive(Clone, Copy)]
@@ -69,11 +73,16 @@ impl WorthQueryTouchedSubject {
     }
 }
 
-/// Every touched record a reach covers, and how many no reach does.
+/// Every touched record a reach covers, under every key some side holds it by,
+/// and how many no reach does.
 #[derive(Clone, Debug, Default)]
 pub struct WorthQueryTouchedSubjects {
     subjects: Vec<WorthQueryTouchedSubject>,
     uncovered: usize,
+    /// Covered records some side holds without their key.
+    keyless: BTreeSet<EntityId>,
+    /// Every kind a reach covers.
+    covered: BTreeSet<KindId>,
 }
 
 impl WorthQueryTouchedSubjects {
@@ -100,15 +109,23 @@ impl WorthQueryTouchedSubjects {
 }
 
 impl WorthQueryAdmittedDisclosure {
-    /// The same disclosure without the touched subjects `reached` does not mark,
-    /// one verdict each in order, nor any relation that joins one of them. A
+    /// The same disclosure, showing of a covered kind only the touched records
+    /// reached under every key they are held by, one verdict per subject in order,
+    /// and the relations between them. Every other record of a covered kind,
+    /// touched or not, keyless or unreached, is as if it did not exist. A
     /// disclosure of the whole product is unchanged.
     pub fn beyond_reach(self, touched: &WorthQueryTouchedSubjects, reached: &[bool]) -> Self {
         let mut verdicts = reached.to_vec();
         verdicts.resize(touched.subjects.len(), false);
-        let unreached = unreached_subjects(&verdicts);
-        let withheld = unreached.iter().map(|at| touched.subjects[*at].id);
-        Self(self.0.withholding(withheld))
+        let unreached: BTreeSet<EntityId> = unreached_subjects(&verdicts)
+            .into_iter()
+            .map(|at| touched.subjects[at].id)
+            .collect();
+        let allowed = (touched.subjects.iter())
+            .map(|subject| subject.id)
+            .filter(|id| !unreached.contains(id) && !touched.keyless.contains(id))
+            .collect();
+        Self(self.0.within_reach(touched.covered.clone(), allowed))
     }
 }
 
@@ -180,86 +197,4 @@ fn reach_column(
         .ok_or_else(missing)?;
     let key = FieldRef::of(&field.locator).ok_or_else(missing)?;
     Ok((field.entity_kind, key))
-}
-
-/// The reaches asked about, over every side a touched record may be held on.
-struct Covered<'k, 'v, 'a> {
-    keys: &'k [(KindId, FieldRef)],
-    views: &'v [CommitRecords<'a>],
-}
-
-impl Covered<'_, '_, '_> {
-    fn subjects(&self, touched: &TouchedRecords) -> Result<WorthQueryTouchedSubjects, Denial> {
-        let mut found = BTreeMap::new();
-        let mut uncovered = touched.workflow_entities.len() + touched.workflow_relations.len();
-        for entity in &touched.entities {
-            if !self.note(*entity, &mut found)? {
-                uncovered += 1;
-            }
-        }
-        for relation in &touched.relations {
-            let Some(held) = self.relation(*relation)? else {
-                continue;
-            };
-            // A relation is shown where every covered record it joins is reached,
-            // and landed only where both records it joins are covered: a link to
-            // a record no reach covers changes what lies outside every reach.
-            let from = self.note(held.0, &mut found)?;
-            let to = self.note(held.1, &mut found)?;
-            if !from || !to {
-                uncovered += 1;
-            }
-        }
-        Ok(WorthQueryTouchedSubjects {
-            subjects: found.into_values().collect(),
-            uncovered,
-        })
-    }
-
-    /// Note `entity` where a reach covers it. `false` is a record no reach covers,
-    /// or whose key is absent; a record no side holds is noted as neither.
-    fn note(
-        &self,
-        entity: EntityId,
-        found: &mut BTreeMap<EntityId, WorthQueryTouchedSubject>,
-    ) -> Result<bool, Denial> {
-        if found.contains_key(&entity) {
-            return Ok(true);
-        }
-        let Some(held) = self.entity(entity)? else {
-            return Ok(true);
-        };
-        let covering = self.keys.iter().position(|(kind, _)| *kind == held.kind);
-        let Some(reach) = covering else {
-            return Ok(false);
-        };
-        let Some(key) = held.fields.get(&self.keys[reach].1) else {
-            return Ok(false);
-        };
-        let subject = WorthQueryTouchedSubject {
-            reach,
-            key: key.clone(),
-            id: entity,
-        };
-        found.insert(entity, subject);
-        Ok(true)
-    }
-
-    fn entity(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
-        for view in self.views {
-            if let Some(held) = view.entity(id)? {
-                return Ok(Some(held));
-            }
-        }
-        Ok(None)
-    }
-
-    fn relation(&self, id: RelationId) -> Result<Option<(EntityId, EntityId)>, Denial> {
-        for view in self.views {
-            if let Some(held) = view.relation(id)? {
-                return Ok(Some((held.from, held.to)));
-            }
-        }
-        Ok(None)
-    }
 }

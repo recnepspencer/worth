@@ -30,10 +30,13 @@ pub enum CompleteRefused<Schema> {
 
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// Settle `proposal` onto `into` as the draft whose digest is `reviewed`,
-    /// while `into` is at `expected`. Settling needs the merge ability, asked
-    /// before anything of the proposal is read. Approving again under the same
-    /// key and digest returns where the first approval landed. The caller keeps
-    /// the proposal whatever the answer.
+    /// while `into` is at `expected`. Settling needs the ability to read branches
+    /// and the merge ability, asked before anything of the proposal is read; or,
+    /// where the program declares a reach, the ability to read branches and reach
+    /// over every record the source touched, asked once the draft is read and
+    /// again where the move is decided (`RebacReachInsufficient` otherwise).
+    /// Approving again under the same key and digest returns where the first
+    /// approval landed. The caller keeps the proposal whatever the answer.
     pub fn approve_merge(
         &self,
         into: WorthQueryProductBranch,
@@ -55,10 +58,11 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
 
 impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
     /// Submit the sealed draft and approve it as the same principal, onto a
-    /// target at `expected`. It settles under the caller's own merge ability:
-    /// keeping who proposes apart from who approves is the program's protection
-    /// to require, through a bound review and abilities held by other
-    /// principals.
+    /// target at `expected`. It settles under the caller's own merge ability, as
+    /// every change of a session does; reach admits no session: a principal that
+    /// stands on reach approves another's proposal with `approve_merge`. Keeping
+    /// who proposes apart from who approves is the program's protection to
+    /// require, through a bound review and abilities held by other principals.
     pub fn complete<P: InstallableProgram<Schema = Schema>>(
         self,
         agent: &Session<'_, P>,
@@ -70,7 +74,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
             .submit_proposal(agent)
             .map_err(|(session, denial)| CompleteRefused::NotSubmitted(session, denial))?;
         let sealed = operate(agent, |operation| {
-            operation.admit_merge_authority()?;
+            operation.admit_whole()?;
             let entry = operation.custody().review(id)?;
             let into = home_product_branch(operation.occurrence_of(entry.opening.target_branch)?);
             let digest = entry.digest.ok_or(BranchDenial::ReviewUnreadable)?;

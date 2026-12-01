@@ -2,10 +2,11 @@
 //!
 //! A site reader is shown, of a scoped diff or preview, only the documents it
 //! reaches, so two worlds that differ only in another site's documents answer it
-//! alike. A principal without the merge ability lands a merge or a promotion only
-//! where it reaches every record the source touched.
+//! alike. A principal without the merge ability lands a merge, an approval or a
+//! promotion only where it reaches every record the source touched.
 use worth_query_host::facade::branches::{
-    BranchDenial, MergeOutcome, MergeReview, PreviewOutcome, PromotionFate, RefSpec,
+    BranchDenial, BranchRequestKey, MergeOutcome, MergeReview, PreviewOutcome, PromotionFate,
+    ProposeOutcome, RefSpec,
 };
 use worth_query_host::facade::forks::ForkSpec;
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
@@ -162,5 +163,48 @@ fn a_promotion_admits_every_change_of_the_fork_again_under_its_promoter() {
             .promote_from_fork(&fork, main, at, key)
             .expect("the merge ability admits every change");
         assert_eq!(settled.settled_revision().get(), at.get() + 1);
+    });
+}
+
+#[test]
+fn a_principal_without_the_merge_ability_approves_only_a_proposal_it_reaches() {
+    on_each_medium("reach-approval", |world| {
+        let within = cut(&world, "within").branch();
+        assert!(approves(&world.session("alice").on_branch(within), "D1"));
+        let beyond = cut(&world, "beyond").branch();
+        publish_elsewhere(&world, beyond, "B7");
+        let hugo = world.session("hugo");
+        let main = hugo.branch();
+        let proposed = |draft, key: &str| {
+            let at = hugo.branches().observe(main).unwrap().revision();
+            let key = BranchRequestKey::new(key).unwrap();
+            let outcome = hugo.branches().propose_merge(main, at, draft, key).unwrap();
+            let ProposeOutcome::Proposed(proposal) = outcome else {
+                panic!("the proposal is clean");
+            };
+            let digest = hugo
+                .branches()
+                .review_packet(proposal.id())
+                .unwrap()
+                .digest();
+            (proposal, digest, at)
+        };
+        let jade = world.session("jade");
+        let (outside, digest, at) = proposed(beyond, "beyond");
+        let key = BranchRequestKey::new("jade-beyond").unwrap();
+        let refused = jade
+            .branches()
+            .approve_merge(main, &outside, digest, at, key);
+        assert!(
+            matches!(refused, Err(BranchDenial::RebacReachInsufficient)),
+            "the other site's document is beyond jade's reach: {refused:?}"
+        );
+        let (inside, digest, at) = proposed(within, "within");
+        let key = BranchRequestKey::new("jade-within").unwrap();
+        let landed = jade
+            .branches()
+            .approve_merge(main, &inside, digest, at, key);
+        assert_eq!(landed.expect("jade reaches D1").get(), at.get() + 1);
+        assert!(approved(&world.session("carol"), "D1"));
     });
 }

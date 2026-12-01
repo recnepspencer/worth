@@ -34,7 +34,9 @@ pub enum MergeOutcome {
 }
 
 /// A diff and a preview of the whole product need the ability to read branches, and
-/// a merge the ability to merge as well. What a scope names needs only that scope's.
+/// a merge the ability to merge as well, or, where the program declares a reach,
+/// reach over every record the source touched. What a scope names needs only that
+/// scope's, less the records a principal that may not read branches does not reach.
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// The net changes from `from` to `to`. Reads the records the commits
     /// between them touched, and no others.

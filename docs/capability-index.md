@@ -167,8 +167,10 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   records with `DerivedOutputMergeNotYetAdmitted`. Both branches run one program at
   one revision: a branch on another is refused with `ProgramVersionMismatch` until it
   adopts the target's.
-- A source with an outbound dispatch or inbound completion still in flight is refused
-  with `ExternalDispatchUnsettled` until the effect settles where it was sent. A
+- A source with an inbound-capable dispatch still awaiting its completion is refused
+  with `ExternalDispatchUnsettled` until the callback settles it where it was sent. A
+  plain outbound-only dispatch has no per-branch settlement record yet and is not
+  consulted. A
   commit that sent an external effect is never reverted (`ExternalEffectCannotRewind`);
   a forward compensating action answers it.
 - An instance with an approval whose operation has not run is refused with

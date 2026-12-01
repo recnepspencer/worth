@@ -7,23 +7,25 @@ import RebacPredicates
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:30-56 sha256:3cf97a61f529b5d5b11ecd5860ca61fae80e24ba2fce1d790cc81166b49e483b
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:58-99 sha256:1eb095131cb2aff14b156af6ac16a2ae4377c85306b39a854618fc25bbdf6a3d
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:101-127 sha256:14005e13de48720447d42c9356ae44504efe28473e10dd593679bfe038cd9468
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:94-99 sha256:7086370542ce9cdb2bce895b5377ebcd13041139cf986b189bac01756928c1d4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:106-112 sha256:ec4227d29ca6a869f5babbd96cb9a87973d85e7b6e6d4df54b0f4f115b5295d1
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/disclosure.rs:186-264 sha256:4b6ff1af2854b166522e960e8f66e0be38fd2dfe6a106f1c377dc13cf9e6ac14
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:114-129 sha256:84eb1e13a33a10e424a5d7529fd950fbfafd4bef5a5ea8d9b36d5ef9462a0583
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:131-149 sha256:90f3e1806f8eeb6934daffb95192d0f480528aafef7643aa90b461e9424a7619
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:d7dd91f37f3bb1c9c649dddc582311ba24b80b521b5e83e9ea71dc29bf5f9c6a
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:94-106 sha256:53d919bbc205b53a962ba5f167ba15dbf009c2ab52e9b9c08caadd13debb87d2
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:120-133 sha256:ef0697cf4aecd7ab5e62933aa327666ac0212c7320df62f1924d07a7effae429
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:137-147 sha256:eac78cf5f39accd3e9e3066acef805000cb3e727e893fa3621b08608c16fa6b1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:103-108 sha256:7086370542ce9cdb2bce895b5377ebcd13041139cf986b189bac01756928c1d4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:117-129 sha256:148b72f2b210f74db084296f62c13470530591a58fd225741a978bf7cb5e1b36
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/disclosure.rs:194-281 sha256:a6cf0fc9a06ed624ca2ebfff469410a32cc4978779f0458f9972aaee3fd913b2
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:114-129 sha256:fd2642aab2f39110bf8d8a6c8f6260a813b20d90ea43ea1f54583d279b602fdd
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:131-165 sha256:6ed9c9877fe0b069b9280eafb02618b4163d5375a1c78757e411d29688a08929
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach/covered.rs:38-123 sha256:3f5ecd9de55eb01f4c1debec2bf56ca0842ca080720f266b6464386cbfb8bd10
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:13c3dc3bf4bae1f3dfbea77b94d2d01e05bbea86c95db7a0decdbc4cfa89b8d2
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:96-112 sha256:3adf240219d305a859fee27959bed6643dff4ee5d40c82bdded8cb2d5e353999
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:126-139 sha256:ef0697cf4aecd7ab5e62933aa327666ac0212c7320df62f1924d07a7effae429
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:143-154 sha256:3ce8219f96ec3d423fe4ce303e935aa4b28c7d11a6e3c6e48503e0ecfdc283c3
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:199-250 sha256:d51d8090d3b8ff3e753421cb331f5c583b1189004df742e063ac46136d0e40c8
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/workflows.rs:187-221 sha256:dcbf6dc4430e4487ad986085e363200386c40995a8d57e41e054a2a907e88f99
 
 Composes the ReBAC lowering of `specs/lean/rebac_predicates/RebacPredicates.lean`
 with `DiffNonInterference`. A scoped diff or preview shows a principal that may not
 read branches the declared subjects of the records it reaches; the host asks reach
-of each touched record on the serving branch, and `Projection::Within` withholds
-the rest before any draft is made (`records.rs`, `regions.rs`). A merge, approval or
+of each touched record, under every key any side holds it by, on the serving
+branch, and `Projection::Within` shows of a covered kind only the records so
+reached, before any draft is made (`records.rs`, `regions.rs`). A merge, approval or
 promotion by a principal without the merge ability stands on reach over every record
 the source touched.
 
@@ -37,6 +39,8 @@ the source touched.
   reach exactly when no touched record is uncovered and every covered one is reached;
   `out_of_reach_write_refused`: one unreached touched record refuses it.
 * `unreached_subjects_exact`: the withheld positions are exactly the unreached ones.
+* `unallowed_covered_never_shown`: the projection is an allowlist for covered kinds,
+  so a record of one that was not allowed, touched or not, is never shown.
 * `concurrent_grant_revocation_conflicts` (`ConcurrentGrantRevocationConflicts`): a
   grant an approval rests on that the other side revoked or changed since a base is a
   `RebacGrantStale` conflict, never a silent landing.
@@ -130,6 +134,18 @@ def reachPreviewTranscript (static : Option StaticRefusal) (policy : Nat → Pol
   | .insufficient, _ => .refused
   | .admitted, some cause => .refusedStatically cause
   | .admitted, none => preview policy (shownWithin declared reached) w
+
+/-- Rust `ReachAllowed`: of a kind a reach covers, a subject is shown only where its
+record is allowed (touched, keyed and reached under every key it is held by); of
+any other kind, as the declared scope grants it. -/
+def allowedBy (covered allowed : Nat → Bool) (s : Nat) : Bool := !covered s || allowed s
+
+/-- Fail closed: a subject of a covered kind whose record is not allowed is never
+shown, whether or not any commit touched it. -/
+theorem unallowed_covered_never_shown {declared : List Nat} {covered allowed : Nat → Bool}
+    {s : Nat} (hc : covered s = true) (ha : allowed s = false) :
+    s ∉ shownWithin declared (allowedBy covered allowed) := by
+  simp [shownWithin, allowedBy, hc, ha]
 
 theorem shown_within_alike {declared : List Nat} {ra rb : Nat → Bool}
     (hreach : ∀ s ∈ declared, ra s = rb s) :

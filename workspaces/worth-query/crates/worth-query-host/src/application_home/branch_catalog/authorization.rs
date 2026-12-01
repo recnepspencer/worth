@@ -130,11 +130,17 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
     /// `question` asks about it, by its value of the unique column `key`.
     ///
     /// Within its reach, a principal that may not read branches is shown, of a
-    /// scoped diff or preview, only the records it reaches and the relations
-    /// between them: the rest is as if it did not exist. A principal that may not
-    /// merge lands a merge, an approval or a promotion where it reaches every
-    /// record the source touched; a record of a kind no reach covers is reached
-    /// by nobody. Reach is asked of the serving branch, as every ability is.
+    /// scoped diff or preview, only the records of a covered kind it reaches and
+    /// the relations between them: the rest is as if it did not exist. Records of
+    /// a kind no reach covers are shown as the declared scope grants them.
+    ///
+    /// A principal that may read branches but not merge lands a merge, an
+    /// approval or a promotion where it reaches every record the source touched.
+    /// For that, a record of a kind no reach covers, or a relation joining one,
+    /// is reached by nobody. Reading branches is still required, and picks,
+    /// reverts, reapplying an undone merge and every change of a merge session
+    /// still need the merge ability. Reach is asked of the serving branch, as
+    /// every ability is.
     pub fn reaching<Key, Context, Ability, Field>(
         mut self,
         key: Key,

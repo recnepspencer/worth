@@ -104,11 +104,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 self.record_provenance(branch, revision, kind, reverting);
                 MergeOutcome::Merged {
                     revision,
-                    merged: patched,
+                    merged: self.impacted(patched),
                 }
             }
             WorthQueryPatchOutcome::AlreadyApplied => MergeOutcome::AlreadyCurrent,
-            WorthQueryPatchOutcome::Conflicted(preview) => MergeOutcome::Conflicted(preview),
+            WorthQueryPatchOutcome::Conflicted(preview) => {
+                MergeOutcome::Conflicted(self.impacted(preview))
+            }
         })
     }
 

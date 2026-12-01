@@ -88,9 +88,11 @@ pub(super) enum MergeAuthority {
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    /// `disclosed`, without the records the two heads touched that the principal
-    /// does not reach. One that may read branches is shown the whole product, so
-    /// nothing is withheld from it.
+    /// `disclosed`, showing of a covered kind only the records the two heads
+    /// touched that the principal reaches. One that may read branches is shown the
+    /// whole product, so nothing is withheld from it. A record whose question
+    /// stops before a verdict is unreached: whether it would have stopped depends
+    /// on the record, which is not the principal's to learn.
     pub(super) fn within_reach(
         &self,
         disclosed: WorthQueryAdmittedDisclosure,
@@ -101,7 +103,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let sides = WorthQueryTouchingSides::Both;
         let touched = self.touched(&disclosed, heads, sides)?;
-        let reached = self.reached(&touched, self.graph.current_world())?;
+        let verdicts = self.verdicts(&touched, self.graph.current_world());
+        let reached: Vec<bool> = verdicts
+            .into_iter()
+            .map(|one| one.unwrap_or(false))
+            .collect();
         Ok(disclosed.beyond_reach(&touched, &reached))
     }
 
@@ -139,7 +145,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         touched: &WorthQueryTouchedSubjects,
         authority: WorthQueryProductBranch,
     ) -> Result<(), BranchDenial> {
-        let reached = self.reached(touched, authority)?;
+        let verdicts = self.verdicts(touched, authority);
+        let reached = verdicts.into_iter().collect::<Result<Vec<_>, _>>()?;
         match touched.within_reach(&reached) {
             true => Ok(()),
             false => Err(BranchDenial::RebacReachInsufficient),
@@ -157,12 +164,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .map_err(BranchDenial::Merge)
     }
 
-    /// Whether the principal reaches each touched record, asked on `authority`.
-    fn reached(
+    /// Whether the principal reaches each touched record under each key it is held
+    /// by, asked on `authority`.
+    fn verdicts(
         &self,
         touched: &WorthQueryTouchedSubjects,
         authority: WorthQueryProductBranch,
-    ) -> Result<Vec<bool>, BranchDenial> {
+    ) -> Vec<Result<bool, BranchDenial>> {
         let reaches = self.authorization().reaches();
         let principal = self.session.call_principal();
         let request = self

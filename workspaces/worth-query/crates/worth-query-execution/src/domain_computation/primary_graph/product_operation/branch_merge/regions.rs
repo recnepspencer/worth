@@ -139,8 +139,8 @@ impl TouchedRecords {
         let Some(record) = TouchedRecord::of(touch) else {
             return Ok(());
         };
-        if let TouchedRecord::Entity(id, _) = record {
-            if !shown.shows_record(id) {
+        if let TouchedRecord::Entity(id, kind) = record {
+            if !shown.shows_record(kind, id) {
                 return Ok(());
             }
         }

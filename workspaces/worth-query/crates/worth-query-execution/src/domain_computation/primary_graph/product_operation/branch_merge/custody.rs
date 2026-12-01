@@ -1,5 +1,5 @@
 //! What a branch's own custody admits of a merge: the program each side runs and
-//! the external effects still in flight on the source. The verified gates in
+//! the inbound-capable dispatches still awaiting completion on the source. The verified gates in
 //! `worth_merge_algebra::custody_gate` decide; this reads their facts.
 use worth_merge_algebra::custody_gate::{
     check_outbound_dispatch_settled, check_program_epoch, CustodyVerdict, ProgramEpoch,
@@ -33,7 +33,8 @@ pub(super) fn admit_programs(
     ))
 }
 
-/// Admit a source with no outbound dispatch or inbound completion in flight.
+/// Admit a source with no inbound-capable dispatch awaiting its completion: one
+/// pending publication, or published and awaiting its terminal callback.
 pub(super) fn admit_settled_dispatches(in_flight: bool) -> Result<(), Denial> {
     refused(check_outbound_dispatch_settled(in_flight))
 }

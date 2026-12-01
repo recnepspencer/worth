@@ -34,6 +34,11 @@ functions' results.
 * `workflows`: the `workflow_trace` court of worth-court-merge-algebra, in the same
   directory. Each line is how one instance stands with its verdict, or one piece of
   evidence with whether it is stale. Every instance, and every verdict, must appear.
+* `gates`: the `gate_trace` court of worth-court-merge-algebra, in the same
+  directory. Each line is one list of reach verdicts with whether a merge stands on
+  it and which records are withheld, one grant's standing against its bases, or one
+  custody gate's verdict. Every list up to four, every epoch pair and every verdict
+  must appear.
 
 A checker, not a model: it carries no `proof-mirror:` pin.
 -/
@@ -538,9 +543,69 @@ def checkWorkflows (path : String) : IO (Except String Nat) := do
   | none => return .ok answers.length
   | some missing => return .error s!"workflow trace omits {missing}"
 
+open SemanticGit.PlatformCustodySoundness in
+def custodyName : SemanticGit.PlatformCustodySoundness.Verdict → String
+  | .admitted => "admitted"
+  | .programVersionMismatch => "program_version_mismatch"
+  | .externalDispatchUnsettled => "external_dispatch_unsettled"
+  | .externalEffectCannotRewind => "external_effect_cannot_rewind"
+
+def boolsAt (j : Json) (key : String) : Except String (List Bool) := do
+  (← (← j.getObjVal? key).getArr?).toList.mapM Json.getBool?
+
+open SemanticGit.PlatformCustodySoundness in
+def epochAt (j : Json) (key : String) : Except String ProgramEpoch := do
+  let [rostered, rank] := (← (← j.getObjVal? key).getArr?).toList | throw "an epoch is two"
+  return ⟨← rostered.getBool?, ← rank.getNat?⟩
+
+open SemanticGit.PlatformCustodySoundness in
+/-- The model's custody verdict for one line, by which gate it is of. -/
+def custodyModel (j : Json) : Except String Verdict := do
+  if let .ok target := epochAt j "target" then
+    return checkProgramEpoch target (← epochAt j "source")
+  if let .ok inFlight := (j.getObjVal? "in_flight").bind Json.getBool? then
+    return checkOutboundDispatchSettled inFlight
+  let [reverting, sent] ← boolsAt j "rewind" | throw "a rewind is two"
+  return checkEffectRewind reverting sent
+
+open SemanticGit.RebacMergeSoundness in
+/-- One line of the gate trace against the proved reach, grant and custody models. -/
+def checkGate (line : String) : Except String String := do
+  let j ← Json.parse line
+  if let .ok reached := boolsAt j "reached" then
+    let within ← (← j.getObjVal? "within").getBool?
+    let unreached ← (← (← j.getObjVal? "unreached").getArr?).toList.mapM Json.getNat?
+    if within ≠ checkSubjectReach reached then throw s!"{line}: model reach differs"
+    if unreached ≠ unreachedSubjects reached then throw s!"{line}: model withholds otherwise"
+    return s!"reach {reached} {if within then "within" else "insufficient"}"
+  if let .ok kept := boolsAt j "kept" then
+    let stale ← (← j.getObjVal? "stale").getBool?
+    if stale ≠ detectGrantMutation kept then throw s!"{line}: model grant differs"
+    return s!"grant {kept} {if stale then "stale" else "standing"}"
+  let verdict ← (← j.getObjVal? "verdict").getStr?
+  let model := custodyName (← custodyModel j)
+  if verdict ≠ model then throw s!"{line}: model {model}"
+  return s!"custody {line} {verdict}"
+
+def checkGates (path : String) : IO (Except String Nat) := do
+  let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
+  let mut answers : List String := []
+  for line in lines do
+    match checkGate line with
+    | .ok answer => answers := answer :: answers
+    | .error why => return .error why
+  if answers.eraseDups.length ≠ 31 + 31 + 36 + 2 + 4 then
+    return .error "gate trace omits a verdict list, an epoch pair or a custody standing"
+  let words := ["within", "insufficient", "stale", "standing", "admitted",
+    "program_version_mismatch", "external_dispatch_unsettled", "external_effect_cannot_rewind"]
+  match words.find? fun word => !answers.any (·.endsWith s!" {word}") with
+  | none => return .ok answers.length
+  | some missing => return .error s!"gate trace omits {missing}"
+
 def main (args : List String) : IO UInt32 := do
-  let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath, workflowPath] := args
-    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson>"
+  let [path, asOfPath, forkPath, basePath, mergePath, patchPath, edgePath, workflowPath,
+      gatePath] := args
+    | IO.eprintln "usage: conformance <receipt_parents.ndjson> <as_of_time.ndjson> <fork_isolation.ndjson> <merge_base.ndjson> <merge_algebra.ndjson> <patches.ndjson> <parent_edges.ndjson> <workflows.ndjson> <gates.ndjson>"
       return 2
   let lines := (← IO.FS.lines path).toList.filter (· ≠ "")
   let mut calls : List (String × List Nat) := []
@@ -553,11 +618,12 @@ def main (args : List String) : IO UInt32 := do
     && calls.contains ("from_world_parents", [1, 2])
   if !covered then
     IO.eprintln "REFUTED: trace omits a door"; return 1
-  match ← checkPatches patchPath, ← checkEdges edgePath, ← checkWorkflows workflowPath with
-  | .error why, _, _ | _, .error why, _ | _, _, .error why =>
+  match ← checkPatches patchPath, ← checkEdges edgePath, ← checkWorkflows workflowPath,
+    ← checkGates gatePath with
+  | .error why, _, _, _ | _, .error why, _, _ | _, _, .error why, _ | _, _, _, .error why =>
     IO.eprintln s!"REFUTED: {why}"; return 1
-  | .ok patches, .ok edges, .ok workflows =>
-    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges, {workflows} workflow verdicts"
+  | .ok patches, .ok edges, .ok workflows, .ok gates =>
+    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges, {workflows} workflow verdicts, {gates} reach, grant and custody answers"
   match ← checkAsOf asOfPath, ← checkForks forkPath, ← checkHistories basePath,
     ← checkMerges mergePath with
   | .error why, _, _, _ | _, .error why, _, _ | _, _, .error why, _ | _, _, _, .error why =>

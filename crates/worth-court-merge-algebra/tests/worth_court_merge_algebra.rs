@@ -3,6 +3,8 @@
 mod conformance_trace;
 #[path = "worth_court_merge_algebra/counter_sums.rs"]
 mod counter_sums;
+#[path = "worth_court_merge_algebra/gate_trace.rs"]
+mod gate_trace;
 #[path = "worth_court_merge_algebra/key_correspondence.rs"]
 mod key_correspondence;
 #[path = "worth_court_merge_algebra/patch_trace.rs"]

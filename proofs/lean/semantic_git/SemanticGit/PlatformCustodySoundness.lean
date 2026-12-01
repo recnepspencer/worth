@@ -2,18 +2,18 @@
 # What a branch's own custody admits of a merge, a pick and a revert (Inv 20)
 
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:33-53 sha256:b99e7b6dbfb03852bb76a34e7cc50c015a6f323135a971c8344de5fe02bbefb7
-proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:55-72 sha256:6537394acb541dd8730f311fcd1750e070bb067434028930fd8465f4c1c65d42
+proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:55-72 sha256:f82bbf8a1e271d7aba4939a699a027f265f52ac92ea8b8d16b7d5828856e07ca
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:74-92 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:20-67 sha256:3d5558263b8413a7c21c2b0b210beefa597d74fd41fbbbf21687918f2ade1c3c
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:20-68 sha256:ee5380a40f9e8259b14a05ba70404b73bc0dc269fa1d6dd94125f28139210533
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:89-95 sha256:8ab891dc1975aa4f394e63bedfd867125ba03094c73a54ba75ba84c9ba951f8e
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:d7dd91f37f3bb1c9c649dddc582311ba24b80b521b5e83e9ea71dc29bf5f9c6a
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:13c3dc3bf4bae1f3dfbea77b94d2d01e05bbea86c95db7a0decdbc4cfa89b8d2
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:271-341 sha256:a4534583e2e7b71239930bd7cd8d0c470d0f776213e2ee13fef39b13b8ae5d96
 
 Models the custody gates of `worth_merge_algebra::custody_gate` and how a merge
 consults them (`custody.rs`, `draft.rs`, `regions.rs` and `decide` in `mod.rs`): the
 program each side runs, ranked so two sides share a rank exactly when they run one
-program at one revision; whether the source has an outbound dispatch or inbound
-completion in flight, asked only of a caller shown the whole product; and whether a
+program at one revision; whether the source has an inbound-capable dispatch
+awaiting its completion, asked only of a caller shown the whole product; and whether a
 reverted commit recorded an outbound effect it sent.
 
 * `cross_program_merge_refused_without_transition`

@@ -3,13 +3,15 @@
 //!
 //! A change moves an authority rule where the rule's grant, principal or path
 //! runs through it: a membership or link a path traverses, a grant record, the
-//! principal, or a record a path passes through, whose fields its conditions
-//! test. A record a path only ends at is the scope asked about, and changing it
+//! principal, or a record a path passes through (arrives at and leaves again, in
+//! the direction each step is followed), whose fields its conditions test. A record a path only ends at is the scope asked about, and changing it
 //! changes nobody's access to anything else.
 
 use std::collections::BTreeMap;
 
-use worth_query_declaration::facade::application_schema::ApplicationSchemaMember;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationAuthorizationTraversalDirection as Direction, ApplicationSchemaMember,
+};
 use worth_query_execution::facade::branch_merge::{
     WorthQueryAuthorityChange, WorthQueryAuthorizationImpact, WorthQueryMergePreview,
     WorthQueryPreviewOutcome, WorthQueryReviewPacket, WorthQuerySemanticChange,
@@ -128,11 +130,34 @@ impl Impacts<'_> {
 fn passes_through(kind: &str, dependency: &Dependency, all: &[Dependency]) -> bool {
     match role(dependency) {
         Role::GrantEntity | Role::PrincipalEntity => true,
-        Role::Traversal { edge, .. } if edge.to() == kind => all.iter().any(|other| {
-            same_rule(dependency, other)
-                && matches!(role(other), Role::Traversal { edge, .. } if edge.from() == kind)
-        }),
+        arriving if arrives_at(arriving) == Some(kind) => all
+            .iter()
+            .any(|other| same_rule(dependency, other) && leaves_from(role(other)) == Some(kind)),
         _ => false,
+    }
+}
+
+/// The kind of record a step of a rule arrives at: a traversal's far end, as it
+/// is followed, or the resource a grant's head relation names.
+fn arrives_at(role: &Role) -> Option<&str> {
+    match role {
+        Role::Traversal { edge, direction } => Some(match direction {
+            Direction::Forward => edge.to(),
+            Direction::Reverse => edge.from(),
+        }),
+        Role::ResourceHead(edge) => Some(edge.to()),
+        _ => None,
+    }
+}
+
+/// The kind of record a traversal of a rule leaves, as it is followed.
+fn leaves_from(role: &Role) -> Option<&str> {
+    match role {
+        Role::Traversal { edge, direction } => Some(match direction {
+            Direction::Forward => edge.from(),
+            Direction::Reverse => edge.to(),
+        }),
+        _ => None,
     }
 }
 
