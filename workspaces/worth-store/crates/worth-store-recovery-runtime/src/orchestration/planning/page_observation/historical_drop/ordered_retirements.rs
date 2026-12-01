@@ -75,14 +75,26 @@ impl OrderedRetirements {
                     member.materialization(),
                 )
             }),
-            history.edges().iter().filter_map(|edge| match edge {
-                VerifiedOrderedRootEdge::Ordinary(step) => Some(StepIdentity {
+            history.edges().iter().flat_map(|edge| match edge {
+                VerifiedOrderedRootEdge::Ordinary(step) => vec![StepIdentity {
                     operation: step.operation(),
                     group: step.group(),
                     fate: step.fate(),
                     redo_sha256: step.redo_sha256(),
-                }),
-                _ => None,
+                }],
+                // Each member of a collapsed run is an ordinary step whose
+                // result root was never written.
+                VerifiedOrderedRootEdge::OrdinaryRun(run) => run
+                    .members()
+                    .iter()
+                    .map(|member| StepIdentity {
+                        operation: member.operation(),
+                        group: member.group(),
+                        fate: member.fate(),
+                        redo_sha256: member.redo_sha256(),
+                    })
+                    .collect(),
+                _ => Vec::new(),
             }),
             routes.iter().map(|route| route.record()),
         )

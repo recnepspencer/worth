@@ -40,7 +40,9 @@ pub(super) fn verify_basis(
     let (prior, edge) = edges.split_at(edge_index);
     let planned = match edge.first().ok_or(Denial::CertificateRoster)? {
         VerifiedOrderedRootEdge::Retirement(edge) => Some(edge.basis()),
-        VerifiedOrderedRootEdge::Ordinary(_) | VerifiedOrderedRootEdge::Released(_) => None,
+        VerifiedOrderedRootEdge::Ordinary(_)
+        | VerifiedOrderedRootEdge::OrdinaryRun(_)
+        | VerifiedOrderedRootEdge::Released(_) => None,
     };
     check_basis(
         planned,

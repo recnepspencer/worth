@@ -37,11 +37,7 @@ impl AdmittedPhysicalRedoMembers {
     ) -> HistoricalRetirements<'a> {
         HistoricalRetirements::index(
             &self.members,
-            history
-                .edges()
-                .iter()
-                .filter_map(EdgeIdentity::of)
-                .collect(),
+            history.edges().iter().flat_map(EdgeIdentity::of).collect(),
             history_anchors_selection(history, selection),
             selection
                 .page_facts()
@@ -241,24 +237,37 @@ pub(super) struct EdgeIdentity {
 }
 
 impl EdgeIdentity {
-    /// A retirement edge binds no C.9 member, so it has no identity here.
-    fn of(edge: &VerifiedOrderedRootEdge) -> Option<Self> {
-        Some(match edge {
-            VerifiedOrderedRootEdge::Ordinary(step) => Self {
+    /// Every C.9 member an edge binds, in WAL order: one for a step or a
+    /// released edge, each member of a collapsed run, none for a retirement
+    /// edge.
+    fn of(edge: &VerifiedOrderedRootEdge) -> Vec<Self> {
+        match edge {
+            VerifiedOrderedRootEdge::Ordinary(step) => vec![Self {
                 operation: step.operation(),
                 group: step.group(),
                 fate: step.fate(),
                 redo_sha256: step.redo_sha256(),
                 ordinary: true,
-            },
-            VerifiedOrderedRootEdge::Released(edge) => Self {
+            }],
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => run
+                .members()
+                .iter()
+                .map(|member| Self {
+                    operation: member.operation(),
+                    group: member.group(),
+                    fate: member.fate(),
+                    redo_sha256: member.redo_sha256(),
+                    ordinary: true,
+                })
+                .collect(),
+            VerifiedOrderedRootEdge::Released(edge) => vec![Self {
                 operation: edge.operation(),
                 group: edge.group(),
                 fate: edge.fate(),
                 redo_sha256: edge.redo_sha256(),
                 ordinary: false,
-            },
-            VerifiedOrderedRootEdge::Retirement(_) => return None,
-        })
+            }],
+            VerifiedOrderedRootEdge::Retirement(_) => Vec::new(),
+        }
     }
 }

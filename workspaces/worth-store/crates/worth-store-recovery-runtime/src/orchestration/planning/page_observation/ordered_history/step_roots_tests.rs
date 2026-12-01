@@ -58,10 +58,15 @@ fn step(
         &mut RecoveryIntegrityIngressTrace::default(),
         world.format,
         NonZeroUsize::new(STEP as usize).unwrap(),
+        source.root.generation() + 1,
         source,
         selected,
     )
-    .map(|reread| reread.map(|reread| reread.root.generation()));
+    .map(|stepped| match stepped {
+        Stepped::Selected => None,
+        Stepped::Reread(reread) => Some(reread.root.generation()),
+        Stepped::Collapsed => panic!("every generation of these worlds is on media"),
+    });
     let read = world.discovery.counters().addressed_artifacts_read - before;
     (reread, read, budget.remaining())
 }

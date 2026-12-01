@@ -254,6 +254,22 @@ fn verify_edges(
                 selected_root.node_capacity(),
                 peak,
             )?,
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => {
+                if run.source_generation() != generation {
+                    return Err(Denial::RootBinding);
+                }
+                historical_chain::verify_ordinary_run(
+                    media,
+                    run,
+                    topology,
+                    sample,
+                    frames,
+                    cutoff,
+                    format,
+                    selected_root.node_capacity(),
+                    peak,
+                )?
+            }
             VerifiedOrderedRootEdge::Released(step) => {
                 let batch = batches
                     .get(release_index)
@@ -302,7 +318,10 @@ fn verify_edges(
                 .ok_or(Denial::BoundExceeded)?,
         )?;
         media = next;
-        generation = generation.checked_add(1).ok_or(Denial::BoundExceeded)?;
+        generation = match edge {
+            VerifiedOrderedRootEdge::OrdinaryRun(run) => run.result_generation(),
+            _ => generation.checked_add(1).ok_or(Denial::BoundExceeded)?,
+        };
         topology = edge.result_topology();
     }
     if release_index != batches.len()

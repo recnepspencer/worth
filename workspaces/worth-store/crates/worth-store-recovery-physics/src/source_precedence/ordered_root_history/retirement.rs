@@ -215,6 +215,7 @@ impl VerifiedOrderedRootEdge {
     pub fn source_topology(&self) -> PhysicalInventoryTranscriptV1 {
         match self {
             Self::Ordinary(step) => step.source_topology(),
+            Self::OrdinaryRun(run) => run.source_topology(),
             Self::Released(edge) => edge.transition().source_topology(),
             Self::Retirement(edge) => edge.source_topology(),
         }
@@ -222,25 +223,46 @@ impl VerifiedOrderedRootEdge {
     pub fn result_topology(&self) -> PhysicalInventoryTranscriptV1 {
         match self {
             Self::Ordinary(step) => step.result_topology(),
+            Self::OrdinaryRun(run) => run.result_topology(),
             Self::Released(edge) => edge.transition().result_topology(),
             Self::Retirement(edge) => edge.result_topology(),
         }
     }
-    /// The edge's C.9 member operation; a retirement edge has none.
+    /// The edge's one C.9 member operation. A retirement edge has none and a
+    /// collapsed run binds several: read its members.
     pub fn operation(&self) -> Option<[u8; 32]> {
         match self {
             Self::Ordinary(step) => Some(step.operation()),
             Self::Released(edge) => Some(edge.operation()),
-            Self::Retirement(_) => None,
+            Self::OrdinaryRun(_) | Self::Retirement(_) => None,
         }
     }
-    /// The edge's member WAL range; a retirement edge's WAL is checkpoint
-    /// retired and orders before every member edge.
+    /// The edge's one member WAL range; a retirement edge's WAL is checkpoint
+    /// retired and orders before every member edge, and a collapsed run
+    /// binds one range per member.
     pub fn member_lsn(&self) -> Option<WalLsnRange> {
         match self {
             Self::Ordinary(step) => step.lsn_range(),
             Self::Released(edge) => Some(edge.lsn()),
-            Self::Retirement(_) => None,
+            Self::OrdinaryRun(_) | Self::Retirement(_) => None,
+        }
+    }
+    /// Whether any member this edge binds is `operation`.
+    pub fn binds_operation(&self, operation: [u8; 32]) -> bool {
+        match self {
+            Self::OrdinaryRun(run) => run
+                .members()
+                .iter()
+                .any(|member| member.operation() == operation),
+            _ => self.operation() == Some(operation),
+        }
+    }
+    /// The WAL end of the last member this edge binds; `None` for a
+    /// retirement edge.
+    pub fn last_member_lsn_end(&self) -> Option<u64> {
+        match self {
+            Self::OrdinaryRun(run) => Some(run.lsn_end().end_exclusive().get()),
+            _ => self.member_lsn().map(|range| range.end_exclusive().get()),
         }
     }
 }

@@ -19,8 +19,11 @@ use crate::physical_runtime::{
     IntegrityAdmittedRecoveryWalFrame, StoreRecoveryBindingFreshnessSample,
 };
 
+#[path = "historical_chain/collapsed_run.rs"]
+mod collapsed_run;
 #[path = "historical_chain/completed.rs"]
 mod completed;
+pub(super) use collapsed_run::{verify_completed_ordinary_run, verify_ordinary_run};
 pub(super) use completed::verify_completed_ordinary_step;
 
 pub(super) const DISCOVERY_HEADROOM: u64 = 64 << 20;
@@ -221,7 +224,7 @@ pub(super) fn verify_ordinary_steps(
             return Err(Denial::WalFate);
         }
         let matched = ordinary_member::match_step(
-            step,
+            ordinary_member::MemberStamp::of_step(step),
             sample,
             selected_wal,
             cutoff,

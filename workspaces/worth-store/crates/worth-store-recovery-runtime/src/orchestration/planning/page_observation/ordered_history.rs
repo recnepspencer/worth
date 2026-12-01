@@ -9,9 +9,10 @@ use worth_store_physical_format::{
     PersistedPhysicalRecoveryOperation, PhysicalRecordFormatDeclaration,
 };
 use worth_store_recovery_physics::{
-    decide_ordered_root_step_basis, AdmittedPhysicalRedoMembers, OrderedRootHistoryBuilder,
-    OrderedRootStepBasis, PhysicalSourceSelection, RetirementReleaseIntent,
-    VerifiedOrderedRootHistory, VerifiedOrdinaryRootStep, VerifiedRetirementRootEdge,
+    decide_ordered_root_step_basis, AdmittedPhysicalRedoMembers, AdmittedRootStepMemberView,
+    OrderedRootHistoryBuilder, OrderedRootStepBasis, PhysicalSourceSelection,
+    RetirementReleaseIntent, VerifiedOrderedRootHistory, VerifiedOrdinaryRootRun,
+    VerifiedOrdinaryRootStep, VerifiedRetirementRootEdge,
 };
 
 use crate::integrity_ingress::RecoveryIntegrityIngressTrace;
@@ -21,13 +22,15 @@ use crate::orchestration::planning::{
 };
 use crate::progression::RecoverySelectedSourceInventory;
 
-use super::historical_drop::source_root;
+use super::historical_drop::{present_root, source_root};
 
 #[path = "ordered_history/charge.rs"]
 mod charge;
+#[path = "ordered_history/collapsed_run.rs"]
+mod collapsed_run;
 #[path = "ordered_history/step_roots.rs"]
 mod step_roots;
-use step_roots::{Observed, Reread, StepRoots};
+use step_roots::{Observed, Reread, StepRoots, Stepped};
 #[path = "ordered_history/resident.rs"]
 mod resident;
 use resident::{
@@ -155,15 +158,41 @@ pub(super) fn admit(
             inventory: &current_inventory,
             routes: &current_routes,
         };
-        let observed_next = step_roots::charge_and_reread(
+        let stepped = step_roots::charge_and_reread(
             discovery,
             budget,
             trace,
             format,
             charge::step(member.as_ref()).proven()?,
+            current_root.generation().checked_add(1).proven()?,
             source,
             selected,
         )?;
+        let (run, observed_next) = match stepped {
+            Stepped::Selected => (None, None),
+            Stepped::Reread(reread) => (None, Some(reread)),
+            Stepped::Collapsed => {
+                let (OrderedRootStepBasis::WalMember, Some(first)) = (basis, member) else {
+                    return Err(Unverified);
+                };
+                let (members, next) = collapsed_run::RunWalk {
+                    discovery: &mut *discovery,
+                    budget: &mut *budget,
+                    trace: &mut *trace,
+                    format,
+                    redo,
+                    release_intents,
+                    cutoff,
+                    retirement_prefix: history.retirement_prefix(),
+                }
+                .extend(first, source, selected)?;
+                (Some(members), next)
+            }
+        };
+        // A collapsed run holds its member views beside the inventories.
+        let run_bytes = run.as_ref().map_or(0, |members| {
+            (members.capacity() * std::mem::size_of::<AdmittedRootStepMemberView<'_>>()) as u64
+        });
         let roots = StepRoots {
             source,
             result: observed_next.as_ref().map_or(selected, Reread::observed),
@@ -185,6 +214,7 @@ pub(super) fn admit(
             .ok_or(Unverified)?;
         let held = live_inventory
             .checked_add(retained_before)
+            .and_then(|held| held.checked_add(run_bytes))
             .ok_or(WalkFailure::CountOverflow)?;
         let input_limit = WalkFailure::left(staging, held)?;
         let (source_segments, result_segments, input_scratch) = segment_pair_bounded(
@@ -197,6 +227,37 @@ pub(super) fn admit(
         let source = roots.source.view(&source_segments);
         let result = roots.result.view(&result_segments);
         let (next_root, result_inventory) = (roots.result.root, roots.result.inventory);
+        if let Some(members) = run {
+            // The segment pair was held to `input_limit`, so the run may take
+            // what that left. Physics refuses a run past it.
+            let step_limit = input_limit.saturating_sub(input_scratch);
+            let run = VerifiedOrdinaryRootRun::admit_preplanning(
+                source,
+                result,
+                &members,
+                format,
+                maximum_entries,
+                step_limit,
+            )
+            .map_err(|denial| refused(denial.exceeded_bound(), budget))?;
+            let step_peak = (staging.admitted() - step_limit) + run.scratch_bytes();
+            retained.peak_scratch = retained.peak_scratch.max(step_peak);
+            history
+                .advance_ordinary_run(
+                    &members,
+                    run,
+                    next_root,
+                    &result_inventory.free_space,
+                    format,
+                )
+                .map_err(|denial| refused(denial.exceeded_bound(), budget))?;
+            let Some(reread) = observed_next else {
+                break;
+            };
+            (current_root, current_inventory, current_routes) =
+                (reread.root, reread.inventory, reread.routes);
+            continue;
+        }
         let member = match (basis, member) {
             (OrderedRootStepBasis::RetirementIntent(basis), _) => {
                 budget.admit(
