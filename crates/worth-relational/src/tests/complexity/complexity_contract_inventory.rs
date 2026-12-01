@@ -98,11 +98,11 @@ pub const COMPLEXITY_CONTRACTS: &[ComplexityContract] = &[
     ComplexityContract {
         id: "runtime.unique_entity_invariant_lookup",
         function_path: "validation/engine/engine.rs::execute",
-        declared_time_complexity: "O(selected_entity_slots + selected_unique_field_values)",
-        budget_summary: "Global uniqueness scans the exact selected state, including unrelated entities, and counts every visited slot; a maintained index is not the validation authority.",
+        declared_time_complexity: "O(claimed_unique_keys * log(indexed_unique_keys))",
+        budget_summary: "Kind-scoped uniqueness compares each commit's funded unique-key claims against the current branch index; no selected-state entity slot is scanned or materialized.",
         status: ComplexityStatus::Verified,
         proof_tests: &[
-            "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_unique_entity_invariant_scans_the_selected_state",
+            "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_unique_entity_invariant_does_not_scan_the_selected_state",
             "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_commit_boundary_unique_invariant_applies_the_selected_plan",
         ],
     },
@@ -282,13 +282,13 @@ pub const COMPLEXITY_CONTRACTS: &[ComplexityContract] = &[
     ComplexityContract {
         id: "runtime.invariant.materialization",
         function_path: "validation/engine/engine.rs::execute",
-        declared_time_complexity: "Mixed: O(touched_entity_slots + touched_relation_slots) for structural mutation checks, O(merged_intents) for merged-plan limits, O(selected_entity_slots + selected_unique_field_values) for unique-field checks",
+        declared_time_complexity: "Mixed: O(touched_entity_slots + touched_relation_slots) for structural mutation checks, O(merged_intents) for merged-plan limits, O(claimed_unique_keys * log(indexed_unique_keys)) for unique-field checks",
         budget_summary: "Current invariant rules expose measurable fast paths, but the subsystem remains debt until broader future rules cannot silently reintroduce full-state materialization without updating the contract.",
         status: ComplexityStatus::Debt,
         proof_tests: &[
             "tests::complexity::contracts::commit_budgets::partition_local_commit::complexity_budget_mutation_structural_invariants_are_touched_slot_bounded",
             "tests::complexity::contracts::commit_budgets::partition_local_commit::complexity_budget_relation_structural_invariants_are_touched_slot_bounded",
-            "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_unique_entity_invariant_scans_the_selected_state",
+            "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_unique_entity_invariant_does_not_scan_the_selected_state",
             "tests::complexity::contracts::commit_budgets::unique_invariant_lookup::complexity_budget_commit_boundary_unique_invariant_applies_the_selected_plan",
             "tests::complexity::contracts::visibility_budgets::invariant_materialization::complexity_contract_invariant_materialization_is_declared_and_measured",
         ],

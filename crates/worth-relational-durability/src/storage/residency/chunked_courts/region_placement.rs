@@ -22,7 +22,7 @@ use worth_relational_storage::internal_port::storage::residency::chunked::slot_r
 use worth_relational_storage::internal_port::storage::residency::chunked::summary_scan::{scan_chunks, ChunkScan, ScanHit, ScanPruning};
 use super::member_store::{accountant, MemberStore};
 use worth_relational_storage::internal_port::durability::medium::RelationalDurableMemberLocator as Locator;
-use worth_relational_contracts::internal_port::identity::data::{KindId, PartitionId, RelationId, VersionId};
+use worth_relational_contracts::internal_port::identity::data::KindId;
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 use worth_relational_storage::internal_port::storage::overlay::PartitionState;
 use worth_relational_storage::internal_port::storage::residency::working_set::ResidencyPoolKind;

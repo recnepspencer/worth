@@ -1,4 +1,5 @@
 pub mod borrowed_payload;
+pub mod coded_payload;
 pub mod encode_denial;
 pub mod frame;
 pub mod frame_contract;

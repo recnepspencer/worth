@@ -34,7 +34,10 @@ pub enum PositionedFrameRefusal {
 
 pub struct PositionedFrameSpec {
     pub magic: [u8; 8],
+    /// The version this build writes; the newest it reads.
     pub version: u16,
+    /// The oldest version this build still reads, never newer than `version`.
+    pub oldest_version: u16,
     pub maximum_frame: Option<usize>,
 }
 
@@ -65,8 +68,9 @@ impl PositionedFrameSpec {
         let version = u16::from_le_bytes(fixed(bytes, VERSION)?);
         let version = BoundaryProtocolVersion::try_new(u32::from(version))
             .map_err(|_| Refusal::InvalidVersion)?;
+        let oldest = BoundaryProtocolVersion::new(self.oldest_version as u32);
         let supported = BoundaryProtocolVersion::new(self.version as u32);
-        BoundaryProtocolCompatibilityWindow::inclusive(supported, supported)
+        BoundaryProtocolCompatibilityWindow::inclusive(oldest, supported)
             .admit(version)
             .map(|_| ())
             .map_err(Refusal::UnsupportedVersion)

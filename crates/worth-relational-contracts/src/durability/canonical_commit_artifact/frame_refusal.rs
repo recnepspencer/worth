@@ -35,6 +35,9 @@ pub enum RelationalCanonicalCommitArtifactFrameRefusal {
         recorded: RelationalCanonicalCommitArtifactDigest,
         computed: RelationalCanonicalCommitArtifactDigest,
     },
+    /// A coded payload's operations do not match the seal binding them to
+    /// the header position, commit and logical digest.
+    SealMismatch,
 }
 
 impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
@@ -50,7 +53,7 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
             }
             Self::UnsupportedVersion(reason) => write!(formatter, "canonical commit artifact version {} is unsupported ({:?})", reason.produced().get(), reason.posture()),
             Self::InvalidVersion => formatter.write_str("canonical commit artifact version zero is invalid"),
-            Self::InvalidPayloadShape => formatter.write_str("canonical v8 commitment fields are malformed"),
+            Self::InvalidPayloadShape => formatter.write_str("canonical commit payload shape is malformed"),
             Self::TruncatedPayload {
                 declared,
                 available,
@@ -69,6 +72,9 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactFrameRefusal {
                 formatter,
                 "canonical commit artifact payload digest {computed:?} differs from recorded {recorded:?}"
             ),
+            Self::SealMismatch => {
+                formatter.write_str("canonical commit artifact coded payload seal differs")
+            }
         }
     }
 }

@@ -13,12 +13,20 @@
 //! | 18..26 | `CommitId` (`u64`)                      |
 //! | 26..58 | v8 composite payload commitment         |
 //! | 58..66 | payload length (`u64`)                  |
-//! | 66..   | payload: MessagePack named map          |
+//! | 66..   | payload: logical map or its coding      |
 //!
 //! Version 8 carries `{position, canonical, original_inputs}`. The canonical
 //! projection and exact schema/policy input DATA have separate SHA-256 leaves;
 //! the composite commitment also binds the header position and commit. See
 //! `payload_digest` for its exact domain-separated grammar.
+//!
+//! Version 13 may store that logical MessagePack map as its canonical
+//! deduplicated coding (`payload_dedup`): each repeated run of a commit's
+//! authored values is stored once. The commitment always covers the LOGICAL
+//! leaves; a coded payload is sealed to the header, expanded under the
+//! readmitting request, and refused unless it is exactly the canonical coding
+//! of bytes whose commitment the header records. Version 12 frames carry only
+//! the logical map and remain readable.
 
 use worth_relational_contracts::internal_port as contracts;
 pub mod body_read;
@@ -57,6 +65,7 @@ impl RelationalCanonicalCommitArtifactOwnerPort for RelationalCanonicalCommitArt
 }
 
 pub mod checkpoint_body;
+pub mod coded_frame;
 pub mod decoded_quote;
 pub(crate) use decoded_quote::schema_image::{
     prepare as prepare_schema_image_decode, SchemaImageDecodeAdmission,
@@ -71,6 +80,7 @@ pub mod prepared_payload;
 pub use prepared_payload::PreparedOriginalCanonicalPayload;
 pub mod frame_encoding;
 mod frame_reference_encoding;
+pub mod payload_dedup;
 pub mod payload_wire;
 pub mod readmission;
 pub mod request_agreement;
@@ -116,13 +126,15 @@ impl RelationalCanonicalCommitArtifact {
         worth_foundational::facade::BoundaryProtocolIdentity::new(
             "worth.relational.canonical-commit",
         );
-    /// The artifact format version this build writes and readmits. Bytes
-    /// carrying any other version are refused, never reinterpreted.
+    /// The artifact format version this build writes. It also readmits
+    /// version 12 logical frames; any other version is refused, never
+    /// reinterpreted.
     pub const FORMAT_VERSION: u16 = frame::FORMAT_VERSION;
 
     /// Accept bytes from an untrusted medium after checking the frame only:
-    /// magic, version, header width, payload length and payload digest. The
-    /// payload is not decoded and no authority is granted.
+    /// magic, version, header width, payload length and payload digest (for a
+    /// coded payload, the seal binding it to that digest). The payload is not
+    /// decoded or expanded and no authority is granted.
     ///
     /// Cost: one SHA-256 pass over the payload.
     pub fn from_untrusted_bytes(

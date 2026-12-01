@@ -35,15 +35,38 @@ fn budget() -> ResidencyBudget {
     }
 }
 
-/// `count` entity creates in one batch, each carrying `payload` bytes.
+/// `count` entity creates in one batch, each carrying `payload` distinct
+/// bytes. Values share no long runs, so the canonical frame's deduplicated
+/// carriage still stores every one of them on disk.
 fn creates(first: usize, count: usize, partition: u32, payload: usize) -> WorkerIntentBatch {
-    let mut batch = create_record(first, partition, payload);
-    for step in first + 1..first + count {
+    let record = |step: usize| {
+        let mut batch = create_record(step, partition, 0);
+        let worth_relational::facade::transactions::MutationIntent::Create(
+            worth_relational::facade::transactions::CreateIntent::Entity(spec),
+        ) = &mut batch.intents[0]
+        else {
+            panic!("entity create batch");
+        };
+        spec.fields = crate::batches::field_patch("name", &distinct_value(step, payload));
         batch
-            .intents
-            .extend(create_record(step, partition, payload).intents);
+    };
+    let mut batch = record(first);
+    for step in first + 1..first + count {
+        batch.intents.extend(record(step).intents);
     }
     batch
+}
+
+fn distinct_value(step: usize, len: usize) -> String {
+    let mut state = (step as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut value = format!("rec-{step}-");
+    while value.len() < len {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        value.push(char::from(b'a' + (state % 26) as u8));
+    }
+    value
 }
 
 /// Main's entities and their values, read at the head of `main`.

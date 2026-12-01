@@ -153,7 +153,8 @@ impl From<RelationalNativeCheckpointCaptureDenial> for RelationalRecoveryStop {
                     | Frame::TruncatedHeader { .. }
                     | Frame::TruncatedPayload { .. }
                     | Frame::TrailingBytes { .. }
-                    | Frame::DigestMismatch { .. } => RecoveryFailureClass::CorruptCheckpoint,
+                    | Frame::DigestMismatch { .. }
+                    | Frame::SealMismatch => RecoveryFailureClass::CorruptCheckpoint,
                 };
                 Self::Durability(DurabilityError::new(
                     class,

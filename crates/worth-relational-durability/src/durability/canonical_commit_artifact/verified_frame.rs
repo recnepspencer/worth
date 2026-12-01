@@ -3,10 +3,7 @@ use super::body_read::complete;
 use contracts::durability::canonical_commit_artifact::frame::CanonicalCommitArtifactHeader;
 use contracts::durability::canonical_commit_artifact::frame_contract::ControlledFrameCopyDenial;
 use contracts::durability::canonical_commit_artifact::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal;
-use contracts::durability::canonical_commit_artifact::payload_digest::{
-    RelationalCanonicalCommitArtifactDigest as Digest,
-    RelationalCanonicalCommitArtifactDigestOwnerPort as _,
-};
+use contracts::durability::canonical_commit_artifact::payload_digest::RelationalCanonicalCommitArtifactDigest as Digest;
 use contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal as Refusal;
 use contracts::execution::request_stage::{checkpoint, optional_stage};
 use contracts::history::data::coordinates::CommitId;
@@ -66,16 +63,9 @@ impl VerifiedCanonicalCommitFrame {
                 answer = Some((|| {
                     let (header, payload) = CanonicalCommitArtifactHeader::inspect(bytes.bytes())
                         .map_err(ControlledFrameCopyDenial::Frame)?;
-                    let digest = Digest::of_payload_for_request(
-                        header.position.0,
-                        header.commit_id.0,
-                        payload,
-                        context,
-                    )
-                    .map_err(copy_digest)?;
                     header
-                        .require_digest(digest)
-                        .map_err(ControlledFrameCopyDenial::Frame)?;
+                        .verify_payload_for_request(payload, context)
+                        .map_err(copy_digest)?;
                     Ok(header)
                 })());
             },
@@ -101,16 +91,9 @@ impl VerifiedCanonicalCommitFrame {
                 answer = Some((|| {
                     let (header, payload) = CanonicalCommitArtifactHeader::inspect(input)
                         .map_err(ControlledFrameCopyDenial::Frame)?;
-                    let digest = Digest::of_payload_for_request(
-                        header.position.0,
-                        header.commit_id.0,
-                        payload,
-                        context,
-                    )
-                    .map_err(copy_digest)?;
                     header
-                        .require_digest(digest)
-                        .map_err(ControlledFrameCopyDenial::Frame)?;
+                        .verify_payload_for_request(payload, context)
+                        .map_err(copy_digest)?;
                     let mut bytes =
                         ExecutionRequestArrayBuilder::<u8>::allocate(*execution, input.len())
                             .map_err(copy_allocation)?;

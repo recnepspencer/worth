@@ -45,7 +45,9 @@ mod owned_medium;
 mod owned_medium_attachment;
 #[path = "durability/owned_medium_tamper.rs"]
 mod owned_medium_tamper;
-pub(crate) use canonical_commit_frame::reseal_canonical_commit_frame;
+pub(crate) use canonical_commit_frame::{
+    logical_canonical_frame, logical_canonical_payload, reseal_canonical_commit_frame,
+};
 pub(crate) use captured_members::{
     captured_members_source, captured_members_source_with_fallback, empty_cold_source,
 };

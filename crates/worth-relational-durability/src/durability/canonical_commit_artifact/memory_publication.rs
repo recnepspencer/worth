@@ -1,8 +1,8 @@
 //! Issue one original frame from genuine producer data, before performed admission.
-use contracts::durability::artifact_payload_emission::request::{extend_length, named_to};
 use super::payload_wire::ArtifactPayloadRef;
 use super::PreparedOriginalCanonicalPayload;
 use super::RelationalCanonicalCommitArtifact as Artifact;
+use contracts::durability::artifact_payload_emission::request::{extend_length, named_to};
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
     CanonicalCommitArtifactHeader, HEADER_LEN,
@@ -65,7 +65,11 @@ impl Artifact {
             }
             .into());
         }
-        let bytes = buffer.seal_immutable_bytes().map_err(denial::allocation)?;
+        let bytes = code(
+            buffer.seal_immutable_bytes().map_err(denial::allocation)?,
+            &header,
+            request,
+        )?;
         // These bytes were deterministically emitted from the exact immutable
         // owner whose two leaves were prepared, with count/emission agreement.
         // External bytes still pass the full frame verification door.
@@ -79,6 +83,53 @@ impl Artifact {
         Ok(artifact)
     }
 }
+/// Store the canonical dedup coding when it is strictly smaller; the header
+/// keeps the prepared logical digest.
+fn code(
+    frame: worth_execution::ExecutionImmutableBytes,
+    header: &CanonicalCommitArtifactHeader,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<worth_execution::ExecutionImmutableBytes, MemoryFramePreparationDenial> {
+    use super::coded_frame::{emit_coded_payload, plan_seal};
+    use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
+    let logical = &frame.bytes()[HEADER_LEN..];
+    let scratch = plan_scratch_bytes(logical.len()).ok_or(Denial::FrameSizeOverflow)?;
+    let _scratch = request
+        .reserve_retained_memory(scratch)
+        .map_err(MemoryFramePreparationDenial::Request)?;
+    let poll = |_| {
+        request
+            .consult()
+            .map_err(MemoryFramePreparationDenial::Request)
+    };
+    let Some(plan) = DedupPlan::build(logical, poll)? else {
+        return Ok(frame);
+    };
+    let seal = plan_seal(&plan, logical, header, poll)?;
+    let payload_len = plan.payload_len();
+    let mut coded =
+        ExecutionRequestArrayBuilder::<u8>::allocate(*request, HEADER_LEN + payload_len)
+            .map_err(denial::allocation)?;
+    coded
+        .extend_from_slice(&header.emit(payload_len as u64))
+        .map_err(denial::allocation)?;
+    let mut emitted_since_poll = 0_usize;
+    emit_coded_payload(&plan, logical, &seal, |bytes| {
+        emitted_since_poll += bytes.len();
+        if emitted_since_poll >= 4096 {
+            request
+                .consult()
+                .map_err(MemoryFramePreparationDenial::Request)?;
+            emitted_since_poll = 0;
+        }
+        coded.extend_from_slice(bytes).map_err(denial::allocation)
+    })?;
+    request
+        .consult()
+        .map_err(MemoryFramePreparationDenial::Request)?;
+    coded.seal_immutable_bytes().map_err(denial::allocation)
+}
+
 fn encoding_failure(cause: rmp_serde::encode::Error) -> MemoryFramePreparationDenial {
     Denial::PayloadEncoding {
         detail: cause.to_string(),

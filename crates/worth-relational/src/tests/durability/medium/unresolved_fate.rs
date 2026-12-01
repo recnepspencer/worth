@@ -172,12 +172,14 @@ fn reopening_resolves_a_present_unresolved_commit_as_committed_exactly_once() {
     assert_eq!(recovery.recovered_commits, 2);
     let head = main_head(&reopened).expect("the durable commit is current");
     assert_eq!(head.commit_id, commit_id);
+    // Recovered history stays journal-backed rather than resident; count
+    // the commit through its durable frames.
     assert_eq!(
         reopened
             .durability()
-            .durable_log()
-            .iter()
-            .filter(|entry| entry.envelope().commit.commit_id == commit_id)
+            .canonical_commit_artifacts(execution)
+            .map(|artifact| artifact.expect("retained commits encode").commit_id())
+            .filter(|recorded| *recorded == commit_id)
             .count(),
         1
     );

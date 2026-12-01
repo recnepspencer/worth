@@ -200,7 +200,9 @@ fn verify_exported_entry(
         || artifact.commit_id() != entry.commit.commit_id
         || artifact.payload_digest().as_bytes() != &entry.payload_digest
     {
-        return Err(Denial::StorageUnavailable(failure(Cause::IntegrityMismatch)));
+        return Err(Denial::StorageUnavailable(failure(
+            Cause::IntegrityMismatch,
+        )));
     }
     Ok(artifact)
 }
@@ -257,7 +259,8 @@ fn frame_proves_damage(
         | Frame::TruncatedHeader { .. }
         | Frame::TruncatedPayload { .. }
         | Frame::TrailingBytes { .. }
-        | Frame::DigestMismatch { .. } => true,
+        | Frame::DigestMismatch { .. }
+        | Frame::SealMismatch => true,
         &_ => unreachable!("unhandled Relational contract variant"),
     }
 }

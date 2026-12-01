@@ -4,6 +4,7 @@ use branch::history::commit::payload_commitment::digest_envelope_in_context;
 use branch::history::commit::payload_commitment::writer::{in_context, write_commitment};
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use branch::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
+use contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal as Refusal;
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -12,28 +13,38 @@ use worth_relational_branch::internal_port as branch;
 use worth_relational_contracts::internal_port as contracts;
 
 impl Artifact {
+    /// The canonical leaf of a verified frame's LOGICAL payload. A coded
+    /// carriage first expands under this request and re-proves its digest.
     pub(crate) fn canonical_leaf_from_verified_frame(
         bytes: &[u8],
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<[u8; 32], Stop> {
-        let payload = bytes.get(contracts::durability::canonical_commit_artifact::frame::HEADER_LEN..).ok_or_else(|| {
+        let corrupt = |detail: String| -> Stop {
             contracts::durability::data::recovery_errors::DurabilityError::new(
                 contracts::durability::data::recovery_errors::RecoveryFailureClass::CorruptCanonicalArtifact,
-                "verified canonical frame lost its payload",
+                detail,
             )
+            .into()
+        };
+        let refusal = |cause| match cause {
+            Refusal::Request(cause) => Stop::Request(cause),
+            cause => corrupt(format!("verified canonical commitment: {cause:?}")),
+        };
+        let (header, stored) =
+            contracts::durability::canonical_commit_artifact::frame::CanonicalCommitArtifactHeader::inspect(bytes)
+                .map_err(|cause| corrupt(format!("verified canonical frame: {cause:?}")))?;
+        let logical = in_context(request, |context| {
+            super::coded_frame::expand_stored(&header, stored, request, context).map_err(refusal)
         })?;
-        let canonical = contracts::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(payload)
+        let payload = logical
+            .as_ref()
+            .map_or(stored, worth_execution::ExecutionImmutableBytes::bytes);
+        let canonical =
+            contracts::durability::canonical_commit_artifact::borrowed_payload::BorrowedPayload(
+                payload,
+            )
             .field("canonical", request)
-            .map_err(|cause| match cause {
-                contracts::durability::canonical_commit_artifact::readmission_refusal::RelationalCanonicalCommitArtifactRefusal::Request(cause) => {
-                    Stop::Request(cause)
-                }
-                cause => contracts::durability::data::recovery_errors::DurabilityError::new(
-                    contracts::durability::data::recovery_errors::RecoveryFailureClass::CorruptCanonicalArtifact,
-                    format!("verified canonical commitment: {cause:?}"),
-                )
-                .into(),
-            })?;
+            .map_err(refusal)?;
         in_context(request, |context| {
             let hash = write_commitment(Sha256::new(), context, |sink| sink.bytes(canonical.0))?;
             Ok(hash.finalize().into())
