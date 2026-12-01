@@ -7,8 +7,9 @@
 //! verifies every frame itself. Checkpoint (here Home close) is the only
 //! writer of data, manifest, root, selector and catalog files, and it writes
 //! only what the published root reaches, so close cost does not grow with
-//! the commits since the last checkpoint. Elapsed time is printed for the
-//! operator, never asserted.
+//! the commits since the last checkpoint. Close never runs space
+//! reclamation; the next maintenance checkpoint does. Elapsed time is
+//! printed for the operator, never asserted.
 use super::{commit, create_record};
 use std::num::NonZeroU64;
 use std::time::Instant;
@@ -198,6 +199,16 @@ fn local_commits_flush_only_the_wal_and_home_close_publishes_the_committed_root(
         strict.close.replacements, larger.close.replacements,
         "close cost after a checkpoint does not grow with rows committed before it"
     );
+    // Close runs no space reclamation (repack, evacuation, retirement): it
+    // replaces only what its Home checkpoint and the committed root's
+    // publication do. Before #608 slice 4 the reclaim passes after the close
+    // checkpoint added four more replacements.
+    for close in [strict.close, larger.close, barrier.close, deferred.close] {
+        assert!(
+            close.replacements <= 8,
+            "close replaces only its checkpoint's catalog and selectors: {close:?}"
+        );
+    }
 }
 
 /// Close collapses every uncovered WAL-first commit into one published root

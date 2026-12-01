@@ -158,7 +158,7 @@ impl MaintenanceWorker {
                 let request = ExecutionRequest::leased(&child);
                 *outcome = Some(match purpose {
                     Purpose::Advancement => operation.after_advancement(&request),
-                    Purpose::Close => operation.checkpoint(&request).map(Some),
+                    Purpose::Close => operation.checkpoint_without_reclaim(&request).map(Some),
                 });
             })
             .map(|_| ())

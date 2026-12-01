@@ -42,14 +42,16 @@ fn close_deadline_retains_the_original_coupled_checkpoint_and_retry_closes_the_s
         let checkpoint = operation.checkpoint_with_step_observer_for_test(
             &ExecutionRequest::serial(&interrupted),
             |registration| {
+                // The anchor step commits WAL-first: it pauses once its
+                // committed root advanced, before its acknowledgement.
                 if registration.kind() == AnchoredRecordStepKind::Anchor {
                     sender
                         .send(
                             operation
                                 .physical_serving_for_test()
                                 .certification_pause_physical_mutation_at(
-                                    CertificationPhysicalMutationCheckpoint::AfterRootReplacement,
-                                ),
+                                CertificationPhysicalMutationCheckpoint::AfterCommittedRootAdvance,
+                            ),
                         )
                         .unwrap();
                 }
@@ -144,14 +146,16 @@ fn last_home_loss_keeps_original_checkpoint_input_tickets_until_actual_terminal(
         let checkpoint = operation.checkpoint_with_step_observer_for_test(
             &ExecutionRequest::serial(&interrupted),
             |registration| {
+                // The anchor step commits WAL-first: it pauses once its
+                // committed root advanced, before its acknowledgement.
                 if registration.kind() == AnchoredRecordStepKind::Anchor {
                     sender
                         .send(
                             operation
                                 .physical_serving_for_test()
                                 .certification_pause_physical_mutation_at(
-                                    CertificationPhysicalMutationCheckpoint::AfterRootReplacement,
-                                ),
+                                CertificationPhysicalMutationCheckpoint::AfterCommittedRootAdvance,
+                            ),
                         )
                         .unwrap();
                 }
