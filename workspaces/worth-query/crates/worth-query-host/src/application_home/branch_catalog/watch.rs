@@ -1,9 +1,11 @@
 //! Reading a Home's branch audit, and watching its branch catalog change.
 //!
 //! The watch reads the same durable records the audit trail is made of, from
-//! the position it started at: no event is missed between two reads, and none
-//! is delivered twice. Waiting blocks on the custody's own notification, so a
-//! watcher never polls.
+//! the position it started at, in the order they were recorded: of what the
+//! trail holds, nothing is delivered twice or skipped. A change whose audit
+//! record could not be written is in neither, the change itself standing; one
+//! whose write's fate was unknown is delivered once a later write settles it.
+//! Waiting blocks on the custody's own notification, so a watcher never polls.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,7 +40,7 @@ pub enum BranchCatalogEvent {
         branch: String,
         revision: ProductRevision,
     },
-    /// A pick or revert moved the branch's head.
+    /// A pick, a revert or a fast-forward moved the branch's head.
     HeadMoved {
         branch: String,
         revision: ProductRevision,
@@ -92,9 +94,10 @@ fn event_of(audit: &HomeBranchAudit) -> Option<BranchCatalogEvent> {
                 Operation::Merge | Operation::ApproveMerge | Operation::PromoteFromFork,
                 Some(revision),
             ) => BranchCatalogEvent::MergeLanded { branch, revision },
-            (Operation::CherryPick | Operation::RevertCommit, Some(revision)) => {
-                BranchCatalogEvent::HeadMoved { branch, revision }
-            }
+            (
+                Operation::CherryPick | Operation::RevertCommit | Operation::FastForward,
+                Some(revision),
+            ) => BranchCatalogEvent::HeadMoved { branch, revision },
             _ => return None,
         },
     )
@@ -111,21 +114,22 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// The audit trail from `after` on, at most `limit` entries. Needs the
-    /// ability to read branches.
+    /// The audit entries past the sequence `after`, from the first where it is
+    /// none, at most `limit` of them. Needs the ability to read branches.
     pub fn audit_log(
         &self,
-        after: u64,
+        after: Option<u64>,
         limit: usize,
     ) -> Result<Vec<WorthQueryBranchAuditEntry>, BranchDenial> {
         operate(self.session, |operation| {
             operation.require(BranchAbility::ReadBranches)?;
-            let start = usize::try_from(after).unwrap_or(usize::MAX);
+            let first = after.map_or(0, |after| after.saturating_add(1));
+            let start = usize::try_from(first).unwrap_or(usize::MAX);
             let limit = limit.min(BRANCH_AUDIT_PAGE_MAXIMUM);
             let page = operation.custody().audit_after(start, limit)?;
             Ok((page.into_iter().enumerate())
                 .map(|(offset, audit)| WorthQueryBranchAuditEntry {
-                    sequence: after + offset as u64,
+                    sequence: first + offset as u64,
                     issuer: audit.principal.issuer().to_owned(),
                     subject: audit.principal.subject().to_owned(),
                     operation: BranchAuditOperation::of_code(&audit.operation),

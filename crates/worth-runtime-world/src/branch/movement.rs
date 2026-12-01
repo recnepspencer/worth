@@ -54,6 +54,13 @@ impl ProductBranchObservation {
         self.snapshot().commit().parent().merged_source()
     }
 
+    /// The commit whose patch the selected commit picked, reverted or applied
+    /// again, and which of those it did.
+    pub fn patched(&self) -> Option<(CompositeCommitIdentity, PatchDirection)> {
+        let patch = self.snapshot().commit().patch()?;
+        Some((patch.commit, patch.direction))
+    }
+
     /// Make a publication on this head use the patch of `commit` against one of
     /// its parents. The commit records the patch and has `self` as its only
     /// parent. The caller's change is the patched result.

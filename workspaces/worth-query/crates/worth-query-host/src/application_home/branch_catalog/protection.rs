@@ -7,7 +7,8 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_world::facade::{BranchProtection, BranchProtectionState};
 
-use super::decision::operate;
+use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
+use super::decision::{operate, BranchOperation};
 use super::{BranchAbility, BranchDenial, ProductRevision};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -21,17 +22,17 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         rules: BranchProtection,
     ) -> Result<BranchProtectionState, BranchDenial> {
         operate(self.session, |operation| {
-            operation.require(BranchAbility::AdministerBranchProtection)?;
-            operation.refuse_fork_branch(branch)?;
-            let head = operation.observe(branch)?;
-            let decided =
-                operation.decide(&head, ReferenceMoveKind::Administer, &[rules.bits()])?;
-            let target = admit_reference_move(operation.graph, head, &decided)?;
-            Ok(operation.branch_port().set_branch_protection(
-                operation.execution,
-                &target,
-                rules,
-            )?)
+            let label = BranchLabel::Branch(branch);
+            operation.audited(BranchAuditOperation::SetProtection, label, || {
+                operation.require(BranchAbility::AdministerBranchProtection)?;
+                operation.refuse_fork_branch(branch)?;
+                let head = operation.observe(branch)?;
+                let decided =
+                    operation.decide(&head, ReferenceMoveKind::Administer, &[rules.bits()])?;
+                let target = admit_reference_move(operation.graph, head, &decided)?;
+                let port = operation.branch_port();
+                Ok(port.set_branch_protection(operation.execution, &target, rules)?)
+            })
         })
     }
 
@@ -62,24 +63,60 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<WorthQueryProductBranch, BranchDenial> {
         let home = self.session.home().ok_or(BranchDenial::ServingBranch)?;
         operate(self.session, |operation| {
-            operation.require(BranchAbility::Merge)?;
-            operation.refuse_fork_branch(candidate)?;
-            let _root_change = home.lock_root_change();
-            let root = operation.observe(operation.graph.current_world())?;
-            let target = operation.observe(candidate)?;
-            if target.reference_generation().get() != revision.get() {
-                return Err(BranchDenial::Moved);
-            }
-            let draft = target.selected_commit().ordinal().to_le_bytes();
-            let decided = operation.decide(&root, ReferenceMoveKind::FastForward, &draft)?;
-            fast_forward_product_root(
-                operation.graph,
-                candidate,
-                target.selected_commit(),
-                &decided,
-                operation.phase,
-            )
-            .map_err(BranchDenial::FastForward)
+            let label = BranchLabel::Branch(operation.graph.current_world());
+            let advanced = operation.audited(BranchAuditOperation::FastForward, label, || {
+                operation
+                    .fast_forward(home, candidate, revision)
+                    .map(|replaced| FastForwarded { replaced, revision })
+            });
+            advanced.map(|advanced| advanced.replaced)
         })
+    }
+}
+
+/// A fast-forward, as its audit records it: the revision the serving branch
+/// took, and the branch it replaced.
+struct FastForwarded {
+    replaced: WorthQueryProductBranch,
+    revision: ProductRevision,
+}
+
+impl AuditedOutcome for FastForwarded {
+    fn audited_revision(&self) -> Option<ProductRevision> {
+        Some(self.revision)
+    }
+}
+
+impl AuditedOutcome for BranchProtectionState {
+    fn audited_revision(&self) -> Option<ProductRevision> {
+        None
+    }
+}
+
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    fn fast_forward(
+        &self,
+        home: &crate::application_home::WorthQueryApplicationHome<P::Schema, P>,
+        candidate: WorthQueryProductBranch,
+        revision: ProductRevision,
+    ) -> Result<WorthQueryProductBranch, BranchDenial> {
+        self.require(BranchAbility::Merge)?;
+        self.refuse_fork_branch(candidate)?;
+        let _root_change = home.lock_root_change();
+        let root = self.observe(self.graph.current_world())?;
+        let target = self.observe(candidate)?;
+        if target.reference_generation().get() != revision.get() {
+            return Err(BranchDenial::Moved);
+        }
+        let draft = target.selected_commit().ordinal().to_le_bytes();
+        let decided = self.decide(&root, ReferenceMoveKind::FastForward, &draft)?;
+        fast_forward_product_root(
+            self.graph,
+            candidate,
+            target.selected_commit(),
+            &decided,
+            self.phase,
+        )
+        .map_err(BranchDenial::FastForward)
     }
 }

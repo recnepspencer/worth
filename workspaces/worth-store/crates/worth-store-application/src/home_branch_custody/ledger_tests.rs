@@ -1,20 +1,20 @@
 //! The custody fold: what it records, refuses, and reads back from frames.
-use super::ledger::{CustodyLedger, HomeMergeOccurrence};
+use super::ledger::CustodyLedger;
 use super::record::{digest, encode, CustodyRecord};
 use super::record_decode::decode;
 use super::vocabulary::*;
 use super::HomeBranchCustodyDenial as Denial;
 use worth_foundational::facade::HomeIdentity;
 
-fn home() -> HomeIdentity {
+pub(super) fn home() -> HomeIdentity {
     HomeIdentity::from_observed_bytes([7; 16]).expect("a nonzero identity")
 }
 
-fn principal() -> HomeCustodyPrincipal {
+pub(super) fn principal() -> HomeCustodyPrincipal {
     HomeCustodyPrincipal::new("issuer".to_owned(), "agent".to_owned())
 }
 
-fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
+pub(super) fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
     HomeReviewOpening {
         target_branch: 1,
         target_revision: 4,
@@ -31,7 +31,7 @@ fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
 
 /// Encodes, decodes and folds `record` at the ledger's next position, as a
 /// Directory Home writes and readmits it.
-fn record(ledger: &mut CustodyLedger, record: CustodyRecord) -> Result<u64, Denial> {
+pub(super) fn record(ledger: &mut CustodyLedger, record: CustodyRecord) -> Result<u64, Denial> {
     let position = ledger.position() + 1;
     ledger.check(&record)?;
     let frame = encode(home(), position, &record);
@@ -183,45 +183,6 @@ fn a_promotion_key_is_its_allocation_frame_and_settles_at_most_once() {
             commit: 90
         }
     );
-}
-
-#[test]
-fn reverting_a_merge_undoes_it_and_reverting_the_undo_or_reapplying_restores_it() {
-    let mut ledger = CustodyLedger::default();
-    let made = |commit, kind, origin| {
-        CustodyRecord::Provenance(HomeCommitProvenance {
-            branch: 1,
-            revision: commit,
-            commit,
-            kind,
-            origin,
-        })
-    };
-    use HomeCommitProvenanceKind as Kind;
-    record(&mut ledger, made(10, Kind::Merge, 60)).unwrap();
-    assert_eq!(ledger.occurrence(1, 10), Some(HomeMergeOccurrence::Active));
-    record(&mut ledger, made(11, Kind::Revert, 10)).unwrap();
-    assert_eq!(
-        ledger.occurrence(1, 10),
-        Some(HomeMergeOccurrence::Undone { undo_commit: 11 })
-    );
-    assert_eq!(ledger.undone_merges(1).len(), 1);
-    // Reverting the undo restores the merge.
-    record(&mut ledger, made(12, Kind::Revert, 11)).unwrap();
-    assert_eq!(ledger.occurrence(1, 10), Some(HomeMergeOccurrence::Active));
-    // Undone again, then reapplied under new identities.
-    record(&mut ledger, made(13, Kind::Revert, 10)).unwrap();
-    record(&mut ledger, made(14, Kind::Reapply, 13)).unwrap();
-    assert_eq!(
-        ledger.occurrence(1, 10),
-        Some(HomeMergeOccurrence::Reapplied { reapply_commit: 14 })
-    );
-    assert!(ledger.undone_merges(1).is_empty());
-    // A pick is no merge, and its revert undoes nothing.
-    record(&mut ledger, made(15, Kind::CherryPick, 70)).unwrap();
-    record(&mut ledger, made(16, Kind::Revert, 15)).unwrap();
-    assert_eq!(ledger.occurrence(1, 15), None);
-    assert!(ledger.undone_merges(1).is_empty());
 }
 
 #[test]

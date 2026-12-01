@@ -64,9 +64,14 @@ pub(super) fn resolved_by_source(
     let agent = room.session();
     while let Some(conflict) = session.next_unresolved(&agent).expect("a conflict reads") {
         let side = conflict.take_source().expect("a field takes a side");
-        session.resolve_field(&agent, side).expect("the side is recorded");
+        session
+            .resolve_field(&agent, side)
+            .expect("the side is recorded");
     }
-    let sealed = session.seal(&agent).map_err(|(_, denial)| denial).expect("sealed");
+    let sealed = session
+        .seal(&agent)
+        .map_err(|(_, denial)| denial)
+        .expect("sealed");
     sealed
         .submit_proposal(&agent)
         .map_err(|(_, denial)| denial)
@@ -90,11 +95,13 @@ pub(super) fn approve(
 ) -> Result<ProductRevision, BranchDenial> {
     room.session()
         .branches()
-        .approve_merge(room.main(), proposal.id(), reviewed, at, key(request))
-        .map_err(|(_retained, denial)| denial)
+        .approve_merge(room.main(), proposal, reviewed, at, key(request))
 }
 
-pub(super) fn resumed(room: &Stockroom, proposal: &MergeProposal<StockSchema>) -> ResumedReview<StockSchema> {
+pub(super) fn resumed(
+    room: &Stockroom,
+    proposal: &MergeProposal<StockSchema>,
+) -> ResumedReview<StockSchema> {
     room.session()
         .branches()
         .resume_review(proposal.id())

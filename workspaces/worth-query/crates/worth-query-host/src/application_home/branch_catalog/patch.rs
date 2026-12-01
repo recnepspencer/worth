@@ -146,7 +146,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 };
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = commit.selected_commit().ordinal();
-                self.record_provenance(branch, revision, kind, origin)?;
+                self.record_provenance(branch, revision, kind, origin);
                 PatchOutcome::Applied { revision, patched }
             }
         })

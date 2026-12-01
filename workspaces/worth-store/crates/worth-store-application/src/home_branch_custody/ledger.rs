@@ -1,4 +1,5 @@
 //! The fold of the recorded custody. Records are facts already durable.
+use super::occurrences::{HomeMergeOccurrence, MergeOccurrences};
 use super::record::CustodyRecord;
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind as Kind, HomePromotionEntry,
@@ -9,19 +10,8 @@ use super::HomeBranchCustodyDenial as Denial;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-/// Where one merge into a branch stands.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HomeMergeOccurrence {
-    Active,
-    /// A revert of the merge stands on the branch.
-    Undone {
-        undo_commit: u64,
-    },
-    /// The undo was applied again under new identities.
-    Reapplied {
-        reapply_commit: u64,
-    },
-}
+#[path = "ledger_check.rs"]
+mod check;
 
 #[derive(Default)]
 pub(super) struct CustodyLedger {
@@ -31,11 +21,7 @@ pub(super) struct CustodyLedger {
     requests: HashMap<[u8; 32], HomeReviewId>,
     promotions: HashMap<HomePromotionKey, HomePromotionEntry>,
     promotion_keys: HashMap<u64, HomePromotionKey>,
-    provenance: HashMap<(u64, u64), HomeCommitProvenance>,
-    /// Each undone merge of a branch, by merge commit, and the commit undoing it.
-    undone: BTreeMap<(u64, u64), u64>,
-    undoing: HashMap<(u64, u64), u64>,
-    reapplied: HashMap<(u64, u64), u64>,
+    occurrences: MergeOccurrences,
     audit: Vec<HomeBranchAudit>,
 }
 
@@ -80,148 +66,26 @@ impl CustodyLedger {
     }
 
     pub(super) fn provenance(&self, branch: u64, commit: u64) -> Option<HomeCommitProvenance> {
-        self.provenance.get(&(branch, commit)).copied()
+        self.occurrences.provenance(branch, commit)
     }
 
     pub(super) fn occurrence(&self, branch: u64, merge: u64) -> Option<HomeMergeOccurrence> {
-        let made = self.provenance.get(&(branch, merge))?;
-        if !matches!(made.kind, Kind::Merge | Kind::Promote) {
-            return None;
-        }
-        Some(match self.undone.get(&(branch, merge)) {
-            Some(&undo_commit) => HomeMergeOccurrence::Undone { undo_commit },
-            None => match self.reapplied.get(&(branch, merge)) {
-                Some(&reapply_commit) => HomeMergeOccurrence::Reapplied { reapply_commit },
-                None => HomeMergeOccurrence::Active,
-            },
-        })
+        self.occurrences.occurrence(branch, merge)
     }
 
     /// Every merge of `branch` that stands undone: its provenance and its undo.
     pub(super) fn undone_merges(&self, branch: u64) -> Vec<(HomeCommitProvenance, u64)> {
-        (self.undone.range((branch, 0)..=(branch, u64::MAX)))
-            .filter_map(|(key, undo)| Some((*self.provenance.get(key)?, *undo)))
-            .collect()
+        self.occurrences.undone_merges(branch)
+    }
+
+    /// The revision through which `branch`'s history has been read for what
+    /// made its commits.
+    pub(super) fn reconciled_through(&self, branch: u64) -> u64 {
+        self.occurrences.reconciled_through(branch)
     }
 
     pub(super) fn audit(&self) -> &[HomeBranchAudit] {
         &self.audit
-    }
-
-    /// Refuse a record before it is written. `apply` then cannot refuse it.
-    pub(super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
-        match record {
-            CustodyRecord::ReviewOpened(opening) => {
-                let sealed = opening.sealed.is_some();
-                if !opening.proposer.fits() || sealed != (opening.conflicts == 0) {
-                    return Err(Denial::Malformed);
-                }
-                match self.requests.contains_key(&opening.request_key) {
-                    true => Err(Denial::RequestKeyInUse),
-                    false => Ok(()),
-                }
-            }
-            CustodyRecord::ReviewResolved {
-                review,
-                revision,
-                conflict,
-                ..
-            } => {
-                let entry = self.at(*review, *revision, &[Phase::Open])?;
-                match *conflict < entry.opening.conflicts {
-                    true => Ok(()),
-                    false => Err(Denial::ConflictUnknown),
-                }
-            }
-            CustodyRecord::ReviewSealed {
-                review, revision, ..
-            } => {
-                let entry = self.at(*review, *revision, &[Phase::Open])?;
-                match entry.resolutions.len() == entry.opening.conflicts as usize {
-                    true => Ok(()),
-                    false => Err(Denial::ConflictsRemain),
-                }
-            }
-            CustodyRecord::ReviewSubmitted { review, revision } => {
-                self.at(*review, *revision, &[Phase::Sealed]).map(drop)
-            }
-            CustodyRecord::ReviewCancelled { review, revision } => self
-                .at(
-                    *review,
-                    *revision,
-                    &[Phase::Open, Phase::Sealed, Phase::Proposed],
-                )
-                .map(drop),
-            CustodyRecord::SettlementBegun {
-                review,
-                revision,
-                approver,
-                ..
-            } => match approver.fits() {
-                true => self.at(*review, *revision, &[Phase::Proposed]).map(drop),
-                false => Err(Denial::Malformed),
-            },
-            CustodyRecord::SettlementLanded { review, .. }
-            | CustodyRecord::SettlementVoided { review } => {
-                match self.review(*review)?.phase == Phase::Settling {
-                    true => Ok(()),
-                    false => Err(Denial::Malformed),
-                }
-            }
-            CustodyRecord::PromotionAllocated(intent) => match intent.principal.fits() {
-                true => Ok(()),
-                false => Err(Denial::Malformed),
-            },
-            CustodyRecord::PromotionBegun { promotion } => {
-                self.promoted(*promotion, &[Fate::Allocated])
-            }
-            CustodyRecord::PromotionLanded { promotion, .. } => {
-                self.promoted(*promotion, &[Fate::Settling])
-            }
-            CustodyRecord::PromotionVoided { promotion } => {
-                self.promoted(*promotion, &[Fate::Allocated, Fate::Settling])
-            }
-            CustodyRecord::Provenance(made) => {
-                match self.provenance.contains_key(&(made.branch, made.commit)) {
-                    true => Err(Denial::Malformed),
-                    false => Ok(()),
-                }
-            }
-            CustodyRecord::Audit(audit) => match audit.fits() {
-                true => Ok(()),
-                false => Err(Denial::Malformed),
-            },
-        }
-    }
-
-    /// The review, while it is in one of `phases` at `revision`.
-    fn at(
-        &self,
-        review: HomeReviewId,
-        revision: u64,
-        phases: &[Phase],
-    ) -> Result<&HomeReviewEntry, Denial> {
-        let entry = self.review(review)?;
-        if entry.revision != revision {
-            return Err(Denial::ReviewRevisionMoved {
-                current: entry.revision,
-            });
-        }
-        match phases.contains(&entry.phase) {
-            true => Ok(entry),
-            false => Err(Denial::ReviewPhase(entry.phase)),
-        }
-    }
-
-    fn promoted(&self, promotion: u64, fates: &[Fate]) -> Result<(), Denial> {
-        let key = self
-            .promotion_keys
-            .get(&promotion)
-            .ok_or(Denial::PromotionUnknown)?;
-        match fates.contains(&self.promotion(*key)?.fate) {
-            true => Ok(()),
-            false => Err(Denial::PromotionSettled),
-        }
     }
 
     /// Fold one durable record at the next position.
@@ -293,10 +157,12 @@ impl CustodyLedger {
                 revision,
                 commit,
             } => {
+                let made = self.landed_review(review, revision, commit)?;
                 let entry = self.advance(review, Some(Phase::Settled))?;
                 if let Some(settlement) = entry.settlement.as_mut() {
                     settlement.landed = Some((revision, commit));
                 }
+                self.occurrences.note(made);
             }
             CustodyRecord::SettlementVoided { review } => {
                 self.advance(review, Some(Phase::Proposed))?.settlement = None;
@@ -321,11 +187,22 @@ impl CustodyLedger {
                 promotion,
                 revision,
                 commit,
-            } => self.settle_promotion(promotion, Fate::Settled { revision, commit })?,
+            } => {
+                let made = self.landed_promotion(promotion, revision, commit)?;
+                self.settle_promotion(promotion, Fate::Settled { revision, commit })?;
+                made.into_iter()
+                    .for_each(|made| self.occurrences.note(made));
+            }
+            CustodyRecord::PromotionReleased { promotion } => {
+                self.settle_promotion(promotion, Fate::Allocated)?;
+            }
             CustodyRecord::PromotionVoided { promotion } => {
                 self.settle_promotion(promotion, Fate::NotCommitted)?;
             }
-            CustodyRecord::Provenance(made) => self.note_provenance(made),
+            CustodyRecord::Provenance(made) => self.occurrences.note(made),
+            CustodyRecord::ProvenanceReconciled { branch, revision } => {
+                self.occurrences.reconcile(branch, revision);
+            }
             CustodyRecord::Audit(audit) => self.audit.push(audit),
         }
         self.position = position;
@@ -359,32 +236,42 @@ impl CustodyLedger {
         Ok(())
     }
 
-    /// A revert of a standing merge undoes it, and a revert of that undo, or a
-    /// reapplication of it, restores it.
-    fn note_provenance(&mut self, made: HomeCommitProvenance) {
-        let branch = made.branch;
-        let origin = (branch, made.origin);
-        match made.kind {
-            Kind::Revert => match self.undoing.remove(&origin) {
-                Some(merge) => {
-                    self.undone.remove(&(branch, merge));
-                }
-                None if self.occurrence(branch, made.origin).is_some()
-                    && !self.undone.contains_key(&origin) =>
-                {
-                    self.undone.insert(origin, made.commit);
-                    self.undoing.insert((branch, made.commit), made.origin);
-                }
-                None => {}
-            },
-            Kind::Reapply => {
-                if let Some(merge) = self.undoing.remove(&origin) {
-                    self.undone.remove(&(branch, merge));
-                    self.reapplied.insert((branch, merge), made.commit);
-                }
-            }
-            Kind::Merge | Kind::CherryPick | Kind::Promote => {}
-        }
-        self.provenance.insert((branch, made.commit), made);
+    /// What a landed review's merge commit is: the reviewed source merged into
+    /// the target. It is recorded with the landing, in one record.
+    fn landed_review(
+        &self,
+        review: HomeReviewId,
+        revision: u64,
+        commit: u64,
+    ) -> Result<HomeCommitProvenance, Denial> {
+        let opening = &self.review(review)?.opening;
+        Ok(HomeCommitProvenance {
+            branch: opening.target_branch,
+            revision,
+            commit,
+            kind: Kind::Merge,
+            origin: opening.source_commit,
+        })
+    }
+
+    /// What a landed promotion's commit is, where it made one: a target that
+    /// already held the fork settles where it was, on a commit not its own.
+    fn landed_promotion(
+        &self,
+        promotion: u64,
+        revision: u64,
+        commit: u64,
+    ) -> Result<Option<HomeCommitProvenance>, Denial> {
+        let key = self.promotion_at(promotion)?;
+        let intent = &self.promotion(key)?.intent;
+        Ok(
+            (revision > intent.expected_revision).then_some(HomeCommitProvenance {
+                branch: intent.target_branch,
+                revision,
+                commit,
+                kind: Kind::Promote,
+                origin: intent.fork_commit,
+            }),
+        )
     }
 }

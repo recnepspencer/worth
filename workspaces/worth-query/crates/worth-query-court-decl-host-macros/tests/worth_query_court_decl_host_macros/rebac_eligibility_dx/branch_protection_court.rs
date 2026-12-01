@@ -143,6 +143,19 @@ fn a_protected_root_advances_by_merge_ability_and_stays_advanced_once_it_is_revo
         assert!(approved(&world.session("carol"), "D1"));
         let handed = admin.branches().protection(draft.branch()).unwrap();
         assert_eq!(handed.rules, rules, "the protection follows the root");
+        // Each protection change and advance, and the refused one, is audited.
+        let trail = admin.branches().audit_log(None, 256).unwrap();
+        let did = |operation, subject: &str, refused: bool| {
+            trail.iter().any(|entry| {
+                entry.operation() == Some(operation)
+                    && entry.principal().1 == subject
+                    && entry.refusal_code().is_some() == refused
+            })
+        };
+        use worth_query_host::facade::audit::BranchAuditOperation as Audited;
+        assert!(did(Audited::SetProtection, "admin", false));
+        assert!(did(Audited::FastForward, "admin", false));
+        assert!(did(Audited::FastForward, "bob", true));
         assert_eq!(handed.epoch, 2, "and every earlier decision is void");
 
         revoke(&admin, "admin-site");

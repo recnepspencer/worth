@@ -105,7 +105,7 @@ pub enum BranchDenial {
     /// A merge of this source into the target stands undone. Merging it would
     /// silently keep its changes out; reapply the undone merge instead.
     PreviouslyUndoneMerge {
-        undo_commit: u64,
+        undo_commit: worth_runtime_world::facade::CompositeCommitIdentity,
     },
     /// No merge of this source into the target stands undone.
     NothingUndone,

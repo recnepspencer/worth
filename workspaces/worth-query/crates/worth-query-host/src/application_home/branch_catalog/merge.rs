@@ -17,7 +17,6 @@ use worth_store_application::HomeCommitProvenanceKind;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
-use super::review::MergeOptions;
 use super::{BranchAbility, BranchDenial, CommitId, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -139,32 +138,28 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Apply again the merge of `from` into `into` that a revert undid, while
-    /// `into` is at `expected`. `options` names the undo being reapplied: a
-    /// source whose merge stands undone merges in no other way, since its
-    /// commits are already in the target's history.
+    /// Apply again, under new identities, the merge into `into` that the revert
+    /// `undo_commit` undid, while `into` is at `expected`. A source whose merge
+    /// stands undone merges in no other way: its commits are already in the
+    /// target's history. `PreviouslyUndoneMerge` names the undo to pass.
     pub fn reapply_undone_merge(
         &self,
         into: WorthQueryProductBranch,
-        from: WorthQueryProductBranch,
         expected: ProductRevision,
-        options: MergeOptions,
+        undo_commit: &CommitId,
     ) -> Result<MergeOutcome, BranchDenial> {
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::Merge, label, || {
                 operation.admit_whole()?;
-                let (target, source) = operation.heads(into, from)?;
+                operation.refuse_fork_branch(into)?;
+                let _turn = operation.session.home.environments().lifecycle();
+                operation.recover_pending_on(into.occurrence_ordinal())?;
+                let target = operation.observe(into)?;
                 if target.reference_generation().get() != expected.get() {
                     return Err(BranchDenial::Moved);
                 }
-                match (operation.undone_merge(&target, &source)?, options.reapplied()) {
-                    (Some(reverting), Some(chosen)) if reverting == chosen => {
-                        operation.reapply_undone(&target, reverting)
-                    }
-                    (Some(undo_commit), _) => Err(BranchDenial::PreviouslyUndoneMerge { undo_commit }),
-                    (None, _) => Err(BranchDenial::NothingUndone),
-                }
+                operation.reapply_undone(&target, undo_commit)
             })
         })
     }
@@ -179,6 +174,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<MergeOutcome, BranchDenial> {
         self.admit_whole()?;
         review.check_branches(into, from)?;
+        // One movement of a target at a time: an approval or promotion that
+        // began on it and did not learn its fate is settled first.
+        let _turn = self.session.home.environments().lifecycle();
+        self.recover_pending_on(into.occurrence_ordinal())?;
         let (target, source) = self.heads(into, from)?;
         // Before the target is taken to hold the source already: a reverted
         // merge leaves the source in its history.
@@ -208,7 +207,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let revision = ProductRevision(revision);
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = source.selected_commit().ordinal();
-                self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin)?;
+                self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin);
                 MergeOutcome::Merged { revision, merged }
             }
         })

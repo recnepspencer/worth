@@ -53,8 +53,8 @@ pub use promotion::{PromotionFate, PromotionKey, PromotionSettlement};
 pub use reference::{RefSpec, ResolvedRef};
 pub use review::{
     BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused, FieldResolution,
-    MergeOccurrenceState, MergeOptions, MergeProposal, MergeReviewId, MergeSession, Open,
-    ProposeOutcome, Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, Open, ProposeOutcome,
+    Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};

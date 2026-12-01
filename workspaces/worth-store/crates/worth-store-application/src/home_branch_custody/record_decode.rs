@@ -66,6 +66,13 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
             })
         }
         13 => CustodyRecord::Audit(decode_audit(input)?),
+        14 => CustodyRecord::PromotionReleased {
+            promotion: input.u64()?,
+        },
+        15 => CustodyRecord::ProvenanceReconciled {
+            branch: input.u64()?,
+            revision: input.u64()?,
+        },
         _ => return Err(Denial::Malformed),
     })
 }

@@ -341,6 +341,18 @@
       "type": "∀ {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared granted : List Nat} {equal edited : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.World.oneTip equal = Bool.true → SemanticGit.DiffNonInterference.World.Sound equal → SemanticGit.DiffNonInterference.World.oneTip edited = Bool.false → (∀ (s : Nat), s ∈ declared → ¬s ∈ SemanticGit.DiffNonInterference.World.sourceTouched edited) → SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.admitted → SemanticGit.DiffNonInterference.previewTranscript Option.none policy declared granted equal = SemanticGit.DiffNonInterference.PreviewTranscript.alreadyCurrent ∧ SemanticGit.DiffNonInterference.previewTranscript Option.none policy declared granted edited = SemanticGit.DiffNonInterference.PreviewTranscript.alreadyCurrent"
     },
     {
+      "name": "SemanticGit.DiffNonInterference.reported_resolved_none",
+      "type": "∀ (policy : Nat → SemanticGit.MergeAlgebra.Policy) (declared : List Nat) (w : SemanticGit.DiffNonInterference.World), SemanticGit.DiffNonInterference.reportedResolved (fun (x : Nat) => Option.none) policy declared w = SemanticGit.DiffNonInterference.reported policy declared w"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.resolve_settles_only_both_modified",
+      "type": "∀ (chosen : Option SemanticGit.DiffNonInterference.Side) (outcome : SemanticGit.MergeAlgebra.Outcome), outcome ≠ SemanticGit.MergeAlgebra.Outcome.bothModified → SemanticGit.DiffNonInterference.resolve chosen outcome = outcome"
+    },
+    {
+      "name": "SemanticGit.DiffNonInterference.reported_resolved_alike",
+      "type": "∀ {chosen : Nat → Option SemanticGit.DiffNonInterference.Side} {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared : List Nat} {a b : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.Paired declared a b → SemanticGit.DiffNonInterference.reportedResolved chosen policy declared a = SemanticGit.DiffNonInterference.reportedResolved chosen policy declared b"
+    },
+    {
       "name": "SemanticGit.DiffNonInterference.gate_admits_iff",
       "type": "∀ (declared granted : List Nat), SemanticGit.DiffNonInterference.checkPredeclared declared granted = SemanticGit.DiffNonInterference.Disclosure.admitted ↔ ∀ (s : Nat), s ∈ declared → s ∈ granted"
     },

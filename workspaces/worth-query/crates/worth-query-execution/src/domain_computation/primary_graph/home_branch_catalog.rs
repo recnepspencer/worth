@@ -244,6 +244,51 @@ fn disclose<S>(
     .map_err(|_| Denial::Disclosure)
 }
 
+/// Visit `branch`'s history from its head, along first parents, while `visit`
+/// asks for more, to where the retained history ends or retirement folded it.
+/// More than the lookup bound of commits is `HistoryUnavailable`.
+pub fn walk_branch_history<S: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    execution: &ExecutionRequest<'_, '_>,
+    branch: WorthQueryProductBranch,
+    mut visit: impl FnMut(&ProductBranchObservation) -> Result<bool, Denial>,
+) -> Result<(), Denial> {
+    let port = home_world_ports(application).observation_port();
+    let mut page = port
+        .trace_product_branch_ancestry(execution, branch.occurrence(), Some(LOOKUP_PAGE))
+        .map_err(Denial::Observation)?;
+    let mut read = 0;
+    loop {
+        for index in 0..page.visited_count() {
+            let observed = match port.observe_product_branch_history_entry(&page, index) {
+                Ok(observed) => observed,
+                // Retirement folded the rest of the history away: it ends here.
+                Err(RuntimeWorldServiceDenial::Denied(
+                    RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
+                )) => return Ok(()),
+                Err(cause) => return Err(Denial::Observation(cause)),
+            };
+            if !visit(&observed)? {
+                return Ok(());
+            }
+        }
+        read += page.visited_count();
+        if page.is_complete() || page.visited_count() == 0 {
+            return Ok(());
+        }
+        if read >= LOOKUP_COMMITS.get() {
+            return Err(Denial::HistoryUnavailable);
+        }
+        page = match port.continue_product_branch_ancestry(execution, &page, Some(LOOKUP_PAGE)) {
+            Ok(page) => page,
+            Err(RuntimeWorldServiceDenial::Denied(
+                RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
+            )) => return Ok(()),
+            Err(cause) => return Err(Denial::Observation(cause)),
+        };
+    }
+}
+
 fn find_in_ancestry<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     execution: &ExecutionRequest<'_, '_>,

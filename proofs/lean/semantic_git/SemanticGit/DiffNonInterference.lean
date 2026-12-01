@@ -15,10 +15,12 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:229-265 sha256:8ffa6c4ff5925e56f335bc702efd6736f84e64516975eb493a5077fefbb4feda
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:99-148 sha256:2413b465b5a9854305d8c0da78462e6ccadb0866050a06ff6f09bcf0037dfa83
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/diff.rs:63-74 sha256:655efa89ffc2582f3dcc356481cdd3ac832e9f98ef4058ef8fb46923f7e7e897
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:223-285 sha256:6efdb939a82a6fbe927bf8cf39ff459ecff782cfe608d232c4bdd904c7d8e7ca
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:289-327 sha256:205b56d7ea8ed5fc733eedd44c79f3357ad49754e8d36f912323a1524c7a87e8
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:136-155 sha256:1646677b691e626f5ff09bd4a00f5a24b7968aebf55c7b99d99dd48c3dee9385
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:144-169 sha256:8571b32020e0705f1e6d68743e7531aeae35abcb37da16c5d285b132409a4b57
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:263-327 sha256:bf5fd2a3154370c2dcc9279eb85fe9cd560af7ae36f83cbcc0f79d2b37d35a10
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:331-369 sha256:205b56d7ea8ed5fc733eedd44c79f3357ad49754e8d36f912323a1524c7a87e8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:146-166 sha256:3f243a5f5b0a80319e143f93b62aaec6c9cfa2744bd12e45ca6ca115ad566ea1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:145-170 sha256:8571b32020e0705f1e6d68743e7531aeae35abcb37da16c5d285b132409a4b57
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:172-239 sha256:0586b5fe363a0b7d1724fd5e34683ec8adf0d8aa8d09183d0ef014b0e625de5d
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/resolution.rs:46-77 sha256:1e0cb97a7ff9983a0ad9601f45a27fab235f0db3dd2562f69c46ec7fb70d4041
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/explained.rs:122-130 sha256:980ffc059b515734b1b13919dfdf94c66477c6cc6b7f73cd70de3d82d9df3b30
 
 Models the predeclared scope gate and the visible classification
@@ -33,6 +35,10 @@ reconciled by the proved `reconcileField`, whatever each subject's policy.
   answer is given.
 * `equal_tip_is_hidden_only_edit`: a world whose tips are one commit and a world
   whose source has only hidden edits both answer that there is nothing to do.
+* `reported_resolved_none`, `resolve_settles_only_both_modified`,
+  `reported_resolved_alike`: a scope is shown no resolution, a chosen side decides
+  only a field both heads changed, and a resolved whole preview still reads only
+  the subjects it names.
 * `gate_reads_no_world`: the refusal is a function of the two scopes.
 * `static_refusal_reads_no_world`: what the schema, the programs and the declared
   policies refuse, they refuse of every world alike.
@@ -270,6 +276,55 @@ theorem preview_non_interference {policy : Nat → Policy} {declared : List Nat}
   unfold previewTranscript
   rw [preview_classifies soundA, preview_classifies soundB, reported_alike pair,
     shown_empty_alike pair.source]
+
+/-- Rust `WorthQueryResolvedSide`. -/
+inductive Side where
+  | target
+  | source
+deriving DecidableEq, Repr
+
+/-- Rust `EntityDraft::fields` with `WorthQueryMergeResolutions`: a field both heads
+changed is decided by the side chosen for it; every other outcome stands. -/
+def resolve (chosen : Option Side) : Outcome → Outcome
+  | .bothModified =>
+    match chosen with
+    | some .target => .target
+    | some .source => .source
+    | none => .bothModified
+  | outcome => outcome
+
+/-- What a whole preview reports once `chosen` decided its fields (Rust
+`preview_resolved_merge`). -/
+def reportedResolved (chosen : Nat → Option Side) (policy : Nat → Policy)
+    (declared : List Nat) (w : World) : List Report :=
+  declared.filterMap fun subject =>
+    let sides := w.sides subject
+    let outcome := resolve (chosen subject) (reconcileField sides (policy subject))
+    if isTouched w declared subject && reports sides outcome then some ⟨subject, outcome⟩
+    else none
+
+theorem resolve_none (outcome : Outcome) : resolve none outcome = outcome := by
+  cases outcome <;> rfl
+
+/-- Rust `preview_branch_merge` and `preview_merge_within` pass
+`WorthQueryMergeResolutions::NONE`: a scope is shown no resolution, so it answers
+exactly what `reported` does, and `preview_non_interference` covers it. -/
+theorem reported_resolved_none (policy : Nat → Policy) (declared : List Nat) (w : World) :
+    reportedResolved (fun _ => none) policy declared w = reported policy declared w := by
+  simp only [reportedResolved, reported, resolve_none]
+
+/-- A chosen side settles only a field both heads changed: no refusal and no other
+kind of conflict is ever decided by a resolution. -/
+theorem resolve_settles_only_both_modified (chosen : Option Side) (outcome : Outcome)
+    (other : outcome ≠ .bothModified) : resolve chosen outcome = outcome := by
+  cases outcome <;> simp_all [resolve]
+
+/-- A resolved preview is still a function of the subjects it reads. -/
+theorem reported_resolved_alike {chosen : Nat → Option Side} {policy : Nat → Policy}
+    {declared : List Nat} {a b : World} (pair : Paired declared a b) :
+    reportedResolved chosen policy declared a = reportedResolved chosen policy declared b := by
+  refine filterMap_alike _ _ declared fun s hs => ?_
+  simp only [pair.sides s hs, touched_alike pair hs]
 
 /-- One commit on both heads, and a source with only hidden edits: neither has
 anything to do, and nothing tells them apart. -/

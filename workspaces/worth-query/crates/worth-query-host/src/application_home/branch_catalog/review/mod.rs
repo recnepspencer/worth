@@ -26,6 +26,9 @@
 //!         BranchRequestKey::new("redline-1")?,
 //!     )? {
 //!         ProposeOutcome::AlreadyCurrent { revision } => return Ok(revision),
+//!         ProposeOutcome::Unresolvable(_) | ProposeOutcome::Resumed(_) => {
+//!             return Err(BranchDenial::ConflictNotResolvable)
+//!         }
 //!         ProposeOutcome::Proposed(proposal) => proposal,
 //!         ProposeOutcome::Conflicted(mut session) => {
 //!             while let Some(conflict) = session.next_unresolved(agent)? {
@@ -38,8 +41,7 @@
 //!     let packet = approver.branches().review_packet(proposal.id())?;
 //!     approver
 //!         .branches()
-//!         .approve_merge(main, proposal.id(), packet.digest(), head.revision(), BranchRequestKey::new("settle-1")?)
-//!         .map_err(|(_proposal, denial)| denial)
+//!         .approve_merge(main, &proposal, packet.digest(), head.revision(), BranchRequestKey::new("settle-1")?)
 //! }
 //! ```
 
@@ -49,10 +51,12 @@ mod options;
 mod pinned;
 mod proposal;
 mod provenance;
+mod reconcile;
+mod recovery;
 mod session;
 
 pub use approval::CompleteRefused;
-pub use options::{BranchRequestKey, MergeOptions, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
+pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};
 pub use session::{FieldResolution, MergeSession, Open, Resolved, UnresolvedConflict};

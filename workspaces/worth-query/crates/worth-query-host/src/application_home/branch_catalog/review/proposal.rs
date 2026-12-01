@@ -2,12 +2,13 @@
 
 use std::marker::PhantomData;
 
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::preview_resolved_merge;
 use worth_query_execution::facade::branch_merge::{
+    WorthQueryConflictSubject, WorthQueryMergeConflict, WorthQueryMergePreview,
     WorthQueryMergeResolutions, WorthQueryPreviewOutcome, WorthQueryReviewPacket,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
-use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewOpening, HomeReviewPhase};
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
@@ -50,10 +51,7 @@ impl<Schema: ApplicationSchema + 'static> MergeProposal<Schema> {
         agent: &Session<'_, P>,
     ) -> Result<(), (Self, BranchDenial)> {
         let cancelled = operate(agent, |operation| {
-            operation.admit_reading()?;
-            let at = (self.id, self.revision);
-            operation.custody().cancel(operation.execution, at)?;
-            Ok(())
+            operation.cancel_review((self.id, self.revision))
         });
         cancelled.map_err(|denial| (self, denial))
     }
@@ -67,6 +65,13 @@ pub enum ProposeOutcome<Schema> {
     },
     Proposed(MergeProposal<Schema>),
     Conflicted(MergeSession<Schema, Open>),
+    /// A conflict no side choice settles: a record's life, a relation, a
+    /// workflow, or a field a scope hides. Nothing was recorded; change the
+    /// branches and propose again.
+    Unresolvable(WorthQueryMergePreview),
+    /// Proposing again under a key whose review has moved on since: sealed,
+    /// settled or cancelled.
+    Resumed(ResumedReview<Schema>),
 }
 
 /// A review as its Home holds it now.
@@ -132,31 +137,39 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<ResumedReview<P::Schema>, BranchDenial> {
         operate(self.session, |operation| {
             operation.admit_reading()?;
-            let entry = operation.custody().review(review.0)?;
-            Ok(match entry.phase {
-                HomeReviewPhase::Open => ResumedReview::Open(MergeSession::at(&entry)),
-                HomeReviewPhase::Sealed => ResumedReview::Resolved(MergeSession::at(&entry)),
-                HomeReviewPhase::Proposed | HomeReviewPhase::Settling => {
-                    ResumedReview::Proposed(MergeProposal::at_revision(entry.id, entry.revision))
-                }
-                HomeReviewPhase::Settled => {
-                    let landed = entry.settlement.as_ref().and_then(|settled| settled.landed);
-                    let (revision, _) = landed.ok_or(BranchDenial::ReviewUnreadable)?;
-                    ResumedReview::Settled {
-                        revision: ProductRevision(revision),
-                    }
-                }
-                HomeReviewPhase::Cancelled => ResumedReview::Cancelled,
-            })
+            resumed_of(&operation.custody().review(review.0)?)
         })
     }
 }
 
-fn proposal_outcome<Schema>(entry: &HomeReviewEntry) -> ProposeOutcome<Schema> {
-    match entry.phase {
-        HomeReviewPhase::Open => ProposeOutcome::Conflicted(MergeSession::at(entry)),
-        _ => ProposeOutcome::Proposed(MergeProposal::at_revision(entry.id, entry.revision)),
-    }
+/// A fresh handle on a review at its recorded revision.
+fn resumed_of<Schema>(entry: &HomeReviewEntry) -> Result<ResumedReview<Schema>, BranchDenial> {
+    Ok(match entry.phase {
+        HomeReviewPhase::Open => ResumedReview::Open(MergeSession::at(entry)),
+        HomeReviewPhase::Sealed => ResumedReview::Resolved(MergeSession::at(entry)),
+        HomeReviewPhase::Proposed | HomeReviewPhase::Settling => {
+            ResumedReview::Proposed(MergeProposal::at_revision(entry.id, entry.revision))
+        }
+        HomeReviewPhase::Settled => {
+            let landed = entry.settlement.as_ref().and_then(|settled| settled.landed);
+            let (revision, _) = landed.ok_or(BranchDenial::ReviewUnreadable)?;
+            ResumedReview::Settled {
+                revision: ProductRevision(revision),
+            }
+        }
+        HomeReviewPhase::Cancelled => ResumedReview::Cancelled,
+    })
+}
+
+/// What a review recorded under a proposal's key answers that proposal.
+fn proposal_outcome<Schema>(
+    entry: &HomeReviewEntry,
+) -> Result<ProposeOutcome<Schema>, BranchDenial> {
+    Ok(match resumed_of(entry)? {
+        ResumedReview::Open(session) => ProposeOutcome::Conflicted(session),
+        ResumedReview::Proposed(proposal) => ProposeOutcome::Proposed(proposal),
+        resumed => ProposeOutcome::Resumed(resumed),
+    })
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
@@ -178,8 +191,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.refuse_fork_branch(into)?;
         self.refuse_fork_branch(from)?;
         if target.reference_generation().get() != expected.get() {
-            let current = ProductRevision(target.reference_generation().get());
-            return Err(BranchDenial::ReviewedTargetMoved { current });
+            return Err(BranchDenial::Moved);
         }
         // Before the target is taken to hold the source already: a reverted
         // merge leaves the source in its history.
@@ -198,6 +210,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             }
             WorthQueryPreviewOutcome::Preview(preview) => preview,
         };
+        // A session takes a side of one field at a time; one that could resolve
+        // nothing would stay open until it is cancelled.
+        if !preview.conflicts().iter().all(takes_a_side) {
+            return Ok(ProposeOutcome::Unresolvable(preview));
+        }
         let conflicts = preview.conflicts().len();
         let mut opening = HomeReviewOpening {
             target_branch: target.lifecycle_incarnation().ordinal(),
@@ -223,7 +240,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let id = custody.open_review(self.execution, opening)?;
         let entry = custody.review(id)?;
-        Ok(proposal_outcome(&entry))
+        proposal_outcome(&entry)
     }
 
     /// What a proposal already recorded under its key returns, when it was of
@@ -238,6 +255,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         if named != (entry.opening.target_branch, entry.opening.source_branch) {
             return Err(BranchDenial::RequestKeyReused);
         }
-        Ok(proposal_outcome(entry))
+        proposal_outcome(entry)
+    }
+}
+
+/// Whether choosing a side settles `conflict`: one field of one record the
+/// whole product names.
+fn takes_a_side(conflict: &WorthQueryMergeConflict) -> bool {
+    match conflict.subject() {
+        WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
+        _ => false,
     }
 }

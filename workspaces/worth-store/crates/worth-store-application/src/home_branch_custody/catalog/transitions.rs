@@ -145,7 +145,8 @@ impl HomeBranchCustody {
         self.record(request, landed).map(drop)
     }
 
-    /// The target certainly did not take the promotion. The key's fate is final.
+    /// Withdraw the promotion: nothing of it is committed, and the key's fate is
+    /// final.
     pub fn void_promotion(
         &self,
         request: &ExecutionRequest<'_, '_>,
@@ -154,6 +155,31 @@ impl HomeBranchCustody {
         let promotion = self.promotion(key)?.ordinal;
         self.record(request, CustodyRecord::PromotionVoided { promotion })
             .map(drop)
+    }
+
+    /// The import certainly did not land: the key stays allocated and may settle.
+    pub fn release_promotion(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        key: HomePromotionKey,
+    ) -> Result<(), Denial> {
+        let promotion = self.promotion(key)?.ordinal;
+        self.record(request, CustodyRecord::PromotionReleased { promotion })
+            .map(drop)
+    }
+
+    /// Record that `branch`'s history was read for provenance through `revision`.
+    pub fn mark_reconciled(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        revision: u64,
+    ) -> Result<(), Denial> {
+        self.record(
+            request,
+            CustodyRecord::ProvenanceReconciled { branch, revision },
+        )
+        .map(drop)
     }
 
     pub fn record_provenance(

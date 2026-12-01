@@ -10,19 +10,26 @@ fn two_resumers_of_one_session_cannot_both_resolve_its_conflict() {
     on_each_medium("review-resumers", |room| {
         let side = retitled_apart(&room);
         let mut first = conflicted(propose(&room, room.main(), side, "agent-1"));
-        let ResumedReview::Open(mut second) = room.session().branches().resume_review(first.id()).unwrap() else {
+        let ResumedReview::Open(mut second) =
+            room.session().branches().resume_review(first.id()).unwrap()
+        else {
             panic!("a conflicted review resumes open");
         };
         assert_eq!(first.session_revision(), second.session_revision());
         let agent = room.session();
         let read_by_second = second.next_unresolved(&agent).unwrap().expect("a conflict");
         let read_by_first = first.next_unresolved(&agent).unwrap().expect("a conflict");
-        first.resolve_field(&agent, read_by_first.take_source().unwrap()).unwrap();
+        first
+            .resolve_field(&agent, read_by_first.take_source().unwrap())
+            .unwrap();
         // The second resumer read the conflict at the revision the first moved past.
         let refused = second
             .resolve_field(&agent, read_by_second.take_target().unwrap())
             .unwrap_err();
-        assert!(matches!(refused, BranchDenial::ReviewRevisionMoved { current: 1 }), "{refused:?}");
+        assert!(
+            matches!(refused, BranchDenial::ReviewRevisionMoved { current: 1 }),
+            "{refused:?}"
+        );
         assert!(matches!(
             second.next_unresolved(&agent),
             Err(BranchDenial::ReviewRevisionMoved { current: 1 })
@@ -31,7 +38,8 @@ fn two_resumers_of_one_session_cannot_both_resolve_its_conflict() {
         let id = first.id();
         drop((first, second, agent));
         let room = room.reopened();
-        let ResumedReview::Open(mut resumed) = room.session().branches().resume_review(id).unwrap() else {
+        let ResumedReview::Open(mut resumed) = room.session().branches().resume_review(id).unwrap()
+        else {
             panic!("the review is still open");
         };
         assert!(resumed.next_unresolved(&room.session()).unwrap().is_none());
@@ -54,10 +62,20 @@ fn a_cancel_and_an_approval_of_one_proposal_settle_only_the_first() {
             panic!("a clean proposal resumes proposed");
         };
         let (at, reviewed) = (head(&room, room.main()), digest(&room, &cancelled));
-        cancelled.cancel(&room.session()).map_err(|(_, denial)| denial).unwrap();
+        cancelled
+            .cancel(&room.session())
+            .map_err(|(_, denial)| denial)
+            .unwrap();
         let refused = approve(&room, &approving, reviewed, at, "late").unwrap_err();
-        assert!(matches!(refused, BranchDenial::ReviewCancelled), "{refused:?}");
-        assert_eq!(head(&room, room.main()), at, "a cancelled proposal moves nothing");
+        assert!(
+            matches!(refused, BranchDenial::ReviewCancelled),
+            "{refused:?}"
+        );
+        assert_eq!(
+            head(&room, room.main()),
+            at,
+            "a cancelled proposal moves nothing"
+        );
 
         let approved = proposed(propose(&room, room.main(), side, "approved"));
         let ResumedReview::Proposed(cancelling) = resumed(&room, &approved) else {
@@ -66,7 +84,10 @@ fn a_cancel_and_an_approval_of_one_proposal_settle_only_the_first() {
         let reviewed = digest(&room, &approved);
         approve(&room, &approved, reviewed, at, "first").expect("approved");
         let (_, refused) = cancelling.cancel(&room.session()).unwrap_err();
-        assert!(matches!(refused, BranchDenial::ReviewRevisionMoved { .. }), "{refused:?}");
+        assert!(
+            matches!(refused, BranchDenial::ReviewRevisionMoved { .. }),
+            "{refused:?}"
+        );
         assert_eq!(head(&room, room.main()).get(), at.get() + 1, "settled once");
     });
 }
@@ -79,18 +100,15 @@ fn a_moved_target_keeps_the_proposal_and_a_fresh_proposal_settles() {
         let stale = proposed(propose(&room, room.main(), side, "stale"));
         let (at, reviewed) = (head(&room, room.main()), digest(&room, &stale));
         room.edit(room.main(), "nut", retitle("wing nut"));
-        let (retained, moved) = room
-            .session()
-            .branches()
-            .approve_merge(room.main(), stale.id(), reviewed, at, key("stale-settle"))
-            .err()
-            .expect("the target moved");
+        let moved = approve(&room, &stale, reviewed, at, "stale-settle").unwrap_err();
         let BranchDenial::ReviewedTargetMoved { current } = moved else {
             panic!("the target moved: {moved:?}");
         };
         assert_eq!(current.get(), at.get() + 1);
-        assert_eq!(retained.id(), stale.id(), "the proposal is returned");
-        assert!(matches!(resumed(&room, &retained), ResumedReview::Proposed(_)));
+        assert!(
+            matches!(resumed(&room, &stale), ResumedReview::Proposed(_)),
+            "kept, still proposed"
+        );
         let fresh = match room
             .session()
             .branches()

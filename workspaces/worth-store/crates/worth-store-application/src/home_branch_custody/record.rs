@@ -64,7 +64,16 @@ pub(super) enum CustodyRecord {
     PromotionVoided {
         promotion: u64,
     },
+    /// The import certainly did not land; the key may settle again.
+    PromotionReleased {
+        promotion: u64,
+    },
     Provenance(HomeCommitProvenance),
+    /// The branch's history is read for what made its commits through `revision`.
+    ProvenanceReconciled {
+        branch: u64,
+        revision: u64,
+    },
     Audit(HomeBranchAudit),
 }
 
@@ -139,6 +148,12 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             out.u64(*commit);
         }
         CustodyRecord::PromotionVoided { promotion } => out.promotion(11, *promotion),
+        CustodyRecord::PromotionReleased { promotion } => out.promotion(14, *promotion),
+        CustodyRecord::ProvenanceReconciled { branch, revision } => {
+            out.tag(15);
+            out.u64(*branch);
+            out.u64(*revision);
+        }
         CustodyRecord::Provenance(provenance) => {
             out.tag(12);
             for value in [

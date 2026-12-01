@@ -8,6 +8,7 @@ use worth_query_execution::facade::branch_merge::{
 };
 use worth_store_application::{HomeReviewEntry, HomeReviewId, HomeReviewPhase};
 
+use super::super::audit_trail::{BranchAuditOperation as Operation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::BranchDenial;
 use super::proposal::MergeProposal;
@@ -20,6 +21,9 @@ pub struct Open;
 pub struct Resolved;
 
 /// One merge's durable resolution state, as this handle last saw it.
+///
+/// Reading a session needs the ability to read branches; resolving, sealing,
+/// submitting and cancelling it need the merge ability, and each is audited.
 ///
 /// The session is the Home's: a handle is a view at one session revision.
 /// Every transition names that revision, so of two handles at the same one,
@@ -186,16 +190,13 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
             });
         }
         self.revision = operate(agent, |operation| {
-            operation.admit_reading()?;
-            let at = (self.id, self.revision);
-            let custody = operation.custody();
-            let next = custody.resolve(
-                operation.execution,
-                at,
-                resolution.index,
-                resolution.side.code(),
-            );
-            next.map_err(BranchDenial::from)
+            operation.mutate_review(Operation::ResolveConflict, self.id, || {
+                let at = (self.id, self.revision);
+                let (index, side) = (resolution.index, resolution.side.code());
+                Ok(operation
+                    .custody()
+                    .resolve(operation.execution, at, index, side)?)
+            })
         })?;
         Ok(())
     }
@@ -207,18 +208,19 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         agent: &Session<'_, P>,
     ) -> Result<MergeSession<Schema, Resolved>, (Self, BranchDenial)> {
         let sealed = operate(agent, |operation| {
-            operation.admit_reading()?;
-            let entry = operation.current_review(self.id, self.revision, HomeReviewPhase::Open)?;
-            let heads = operation.pinned_heads(&entry)?;
-            let draft = operation.review_draft(&entry, &heads)?;
-            let packet = draft
-                .packet(&entry, &heads)
-                .ok_or(BranchDenial::ConflictsRemain)?;
-            let at = (self.id, self.revision);
-            let sealed = operation
-                .custody()
-                .seal(operation.execution, at, packet.digest().bytes());
-            sealed.map_err(BranchDenial::from)
+            operation.mutate_review(Operation::SealReview, self.id, || {
+                let phase = HomeReviewPhase::Open;
+                let entry = operation.current_review(self.id, self.revision, phase)?;
+                let heads = operation.pinned_heads(&entry)?;
+                let draft = operation.review_draft(&entry, &heads)?;
+                let packet = draft.packet(&entry, &heads);
+                let digest = packet
+                    .ok_or(BranchDenial::ConflictsRemain)?
+                    .digest()
+                    .bytes();
+                let at = (self.id, self.revision);
+                Ok(operation.custody().seal(operation.execution, at, digest)?)
+            })
         });
         match sealed {
             Ok(revision) => Ok(MergeSession {
@@ -238,9 +240,10 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
         agent: &Session<'_, P>,
     ) -> Result<MergeProposal<Schema>, (Self, BranchDenial)> {
         let submitted = operate(agent, |operation| {
-            operation.admit_reading()?;
-            let at = (self.id, self.revision);
-            Ok(operation.custody().submit(operation.execution, at)?)
+            operation.mutate_review(Operation::SubmitProposal, self.id, || {
+                let at = (self.id, self.revision);
+                Ok(operation.custody().submit(operation.execution, at)?)
+            })
         });
         match submitted {
             Ok(revision) => Ok(MergeProposal::at_revision(self.id, revision)),
@@ -256,16 +259,41 @@ impl<Schema: ApplicationSchema + 'static, State> MergeSession<Schema, State> {
         agent: &Session<'_, P>,
     ) -> Result<(), (Self, BranchDenial)> {
         let cancelled = operate(agent, |operation| {
-            operation.admit_reading()?;
-            let at = (self.id, self.revision);
-            operation.custody().cancel(operation.execution, at)?;
-            Ok(())
+            operation.cancel_review((self.id, self.revision))
         });
         cancelled.map_err(|denial| (self, denial))
     }
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// Change a review as the operation's principal, which needs the merge
+    /// ability, and audit it. Answers the review's revision after it.
+    fn mutate_review(
+        &self,
+        operation: Operation,
+        review: HomeReviewId,
+        change: impl FnOnce() -> Result<u64, BranchDenial>,
+    ) -> Result<u64, BranchDenial> {
+        let mut revision = None;
+        self.audited(operation, BranchLabel::Reviewed(review), || {
+            self.admit_whole()?;
+            revision = Some(change()?);
+            Ok(())
+        })?;
+        revision.ok_or(BranchDenial::ReviewUnreadable)
+    }
+
+    /// End a review at the revision its handle saw.
+    pub(super) fn cancel_review(
+        &self,
+        (review, revision): (HomeReviewId, u64),
+    ) -> Result<(), BranchDenial> {
+        let cancelled = self.mutate_review(Operation::CancelReview, review, || {
+            Ok(self.custody().cancel(self.execution, (review, revision))?)
+        });
+        cancelled.map(drop)
+    }
+
     /// The review at `revision` and in `phase`, as its Home recorded it.
     pub(super) fn current_review(
         &self,

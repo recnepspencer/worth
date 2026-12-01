@@ -1,5 +1,6 @@
 //! One writer over the recorded branch custody.
-use super::ledger::{CustodyLedger, HomeMergeOccurrence};
+use super::ledger::CustodyLedger;
+use super::occurrences::HomeMergeOccurrence;
 use super::record::{self, CustodyRecord, MAXIMUM_FRAME_BYTES};
 use super::record_decode::decode;
 use super::vocabulary::{
@@ -140,6 +141,11 @@ impl HomeBranchCustody {
         self.read(|ledger| Ok(ledger.occurrence(branch, merge)))
     }
 
+    /// The revision through which `branch`'s history was read for provenance.
+    pub fn reconciled_through(&self, branch: u64) -> Result<u64, Denial> {
+        self.read(|ledger| Ok(ledger.reconciled_through(branch)))
+    }
+
     /// Every merge of `branch` that stands undone, and the commit undoing it.
     pub fn undone_merges(&self, branch: u64) -> Result<Vec<(HomeCommitProvenance, u64)>, Denial> {
         self.read(|ledger| Ok(ledger.undone_merges(branch)))
@@ -194,6 +200,10 @@ impl HomeBranchCustody {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
+        // A retry of a record the unresolved write already folded is its success.
+        if state.ledger.holds(&record) {
+            return Ok(state.ledger.position());
+        }
         state.ledger.check(&record)?;
         let position = self.write(request, state, record)?;
         drop(slot);

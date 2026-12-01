@@ -1,7 +1,7 @@
 //! S12: a shared branch undoes a merge by reverting it, and merging the same
 //! source again is refused until the undone merge is reapplied by choice.
 use worth_query_host::facade::branches::{
-    CherryPickParent, CommitId, CommitProvenanceKind, MergeOccurrenceState, MergeOptions,
+    CherryPickParent, CommitId, CommitProvenanceKind, MergeOccurrenceState,
 };
 
 use super::reviewing::*;
@@ -18,73 +18,164 @@ fn head_commit(room: &Stockroom, branch: Branch) -> CommitId {
         .expect("one base")
 }
 
+/// Revert `commit` on `branch` against `parent`, and answer the undo's commit.
+fn revert(
+    room: &Stockroom,
+    branch: Branch,
+    commit: CommitId,
+    parent: CherryPickParent,
+) -> CommitId {
+    let at = head(room, branch);
+    let reverted = room
+        .session()
+        .branches()
+        .revert_commit(branch, at, &RefSpec::Commit(commit), parent)
+        .expect("the commit reverts");
+    assert!(reverted.settled_revision().is_some());
+    head_commit(room, branch)
+}
+
+/// Where the merge `merge` of `branch` stands, by commit ordinals, which name a
+/// commit across reopen.
+fn standing(room: &Stockroom, branch: Branch, merge: CommitId) -> Option<(u8, u64)> {
+    let state = room
+        .session()
+        .branches()
+        .merge_occurrence(branch, &merge)
+        .unwrap();
+    state.map(|state| match state {
+        MergeOccurrenceState::Active => (0, 0),
+        MergeOccurrenceState::Undone { undo_commit } => (1, undo_commit.ordinal()),
+        MergeOccurrenceState::Reapplied { reapply_commit } => (2, reapply_commit.ordinal()),
+    })
+}
+
+/// The side branch merged into main, and the merge commit.
+fn merged_side(room: &Stockroom) -> CommitId {
+    let side = room.cut(room.main(), "side");
+    room.edit(side, "bolt", retitle("side bolt"));
+    room.merged(room.main(), side);
+    head_commit(room, room.main())
+}
+
+fn undone_by(room: &Stockroom) -> CommitId {
+    let refused = room.preview(room.main(), room.branch("side")).unwrap_err();
+    let BranchDenial::PreviouslyUndoneMerge { undo_commit } = refused else {
+        panic!("the source stands undone: {refused:?}");
+    };
+    undo_commit
+}
+
 #[test]
 fn reverting_a_merge_undoes_it_and_only_an_explicit_reapply_brings_it_back() {
     on_each_medium("merge-undo", |room| {
-        let side = room.cut(room.main(), "side");
-        room.edit(side, "bolt", retitle("side bolt"));
-        room.merged(room.main(), side);
+        let merge = merged_side(&room);
         let main = room.main();
-        let merge = head_commit(&room, main);
-        let branches = |room: &Stockroom| {
-            let made = room.session().branches().commit_provenance(main, &merge).unwrap();
-            let state = room.session().branches().merge_occurrence(main, &merge).unwrap();
-            (made.map(|made| made.kind), state)
-        };
-        assert_eq!(branches(&room), (Some(CommitProvenanceKind::Merge), Some(MergeOccurrenceState::Active)));
-
-        let at = head(&room, main);
-        let reverted = room
+        let made = room
             .session()
             .branches()
-            .revert_commit(main, at, &RefSpec::Commit(merge), CherryPickParent::Mainline(0))
-            .expect("the merge reverts");
-        assert!(reverted.settled_revision().is_some());
+            .commit_provenance(main, &merge)
+            .unwrap();
+        assert_eq!(
+            made.map(|made| made.kind),
+            Some(CommitProvenanceKind::Merge)
+        );
+        assert_eq!(standing(&room, main, merge), Some((0, 0)));
+        let undo = revert(&room, main, merge, CherryPickParent::Mainline(0));
         assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");
-        let undo = head_commit(&room, main);
-        let undone = MergeOccurrenceState::Undone {
-            undo_commit: undo.ordinal(),
-        };
         // The undone state outlives the process that recorded it.
         let room = room.reopened();
         let (main, side) = (room.main(), room.branch("side"));
-        assert_eq!(branches(&room).1, Some(undone));
+        assert_eq!(standing(&room, main, merge), Some((1, undo.ordinal())));
+        let undo_commit = undone_by(&room);
+        assert_eq!(undo_commit.ordinal(), undo.ordinal());
+        let refused = room.merge(main, side).unwrap_err();
+        assert!(
+            matches!(refused, BranchDenial::PreviouslyUndoneMerge { .. }),
+            "{refused:?}"
+        );
+        let proposed =
+            room.session()
+                .branches()
+                .propose_merge(main, head(&room, main), side, key("again"));
+        assert!(matches!(
+            proposed,
+            Err(BranchDenial::PreviouslyUndoneMerge { .. })
+        ));
+        assert_eq!(
+            room.item(main, "bolt").unwrap().title,
+            "bolt",
+            "nothing moved"
+        );
 
-        let refused = room.preview(main, side).unwrap_err();
-        let BranchDenial::PreviouslyUndoneMerge { undo_commit } = refused else {
-            panic!("merging again is refused: {refused:?}");
-        };
-        assert_eq!(undo_commit, undo.ordinal());
-        let proposed = room
+        let at = head(&room, main);
+        let reapplied = room
             .session()
             .branches()
-            .propose_merge(main, head(&room, main), side, key("again"));
-        assert!(matches!(proposed, Err(BranchDenial::PreviouslyUndoneMerge { .. })));
-        assert_eq!(room.item(main, "bolt").unwrap().title, "bolt", "nothing moved");
-
-        let previewed = room.preview(main, side);
+            .reapply_undone_merge(main, at, &undo_commit);
         assert!(
-            matches!(previewed, Err(BranchDenial::PreviouslyUndoneMerge { .. })),
-            "a preview does not call an undone merge current: {previewed:?}"
+            matches!(reapplied, Ok(MergeOutcome::Merged { .. })),
+            "{reapplied:?}"
         );
-        let at = head(&room, main);
-        let reapplied = room.session().branches().reapply_undone_merge(
-            main,
-            side,
-            at,
-            MergeOptions::default().reapply_undone_merge(undo_commit),
-        );
-        assert!(matches!(reapplied, Ok(MergeOutcome::Merged { .. })), "{reapplied:?}");
         assert_eq!(room.item(main, "bolt").unwrap().title, "side bolt");
         let reapply = head_commit(&room, main);
-        let made = room.session().branches().commit_provenance(main, &reapply).unwrap();
-        assert_eq!(made.map(|made| made.kind), Some(CommitProvenanceKind::Reapply));
+        let made = room
+            .session()
+            .branches()
+            .commit_provenance(main, &reapply)
+            .unwrap();
         assert_eq!(
-            branches(&room).1,
-            Some(MergeOccurrenceState::Reapplied {
-                reapply_commit: reapply.ordinal()
-            })
+            made.map(|made| (made.kind, made.origin.ordinal())),
+            Some((CommitProvenanceKind::Reapply, undo.ordinal()))
         );
+        assert_eq!(standing(&room, main, merge), Some((2, reapply.ordinal())));
+    });
+}
+
+#[test]
+fn reverting_a_reapplied_merge_undoes_it_again() {
+    on_each_medium("merge-undo-reapplied", |room| {
+        let merge = merged_side(&room);
+        let main = room.main();
+        let undo = revert(&room, main, merge, CherryPickParent::Mainline(0));
+        let at = head(&room, main);
+        room.session()
+            .branches()
+            .reapply_undone_merge(main, at, &undo)
+            .unwrap();
+        let reapply = head_commit(&room, main);
+        let again = revert(&room, main, reapply, CherryPickParent::Single);
+        let room = room.reopened();
+        let main = room.main();
+        assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");
+        assert_eq!(standing(&room, main, merge), Some((1, again.ordinal())));
+        assert_eq!(
+            undone_by(&room).ordinal(),
+            again.ordinal(),
+            "never silently current"
+        );
+    });
+}
+
+#[test]
+fn reverting_the_revert_of_an_undo_undoes_the_merge_again() {
+    on_each_medium("merge-undo-twice", |room| {
+        let merge = merged_side(&room);
+        let main = room.main();
+        let undo = revert(&room, main, merge, CherryPickParent::Mainline(0));
+        let restored = revert(&room, main, undo, CherryPickParent::Single);
+        assert_eq!(room.item(main, "bolt").unwrap().title, "side bolt");
+        assert_eq!(standing(&room, main, merge), Some((0, 0)));
+        assert!(matches!(
+            room.preview(main, room.branch("side")),
+            Ok(PreviewOutcome::AlreadyCurrent)
+        ));
+        let undone = revert(&room, main, restored, CherryPickParent::Single);
+        let room = room.reopened();
+        let main = room.main();
+        assert_eq!(room.item(main, "bolt").unwrap().title, "bolt");
+        assert_eq!(standing(&room, main, merge), Some((1, undone.ordinal())));
+        assert_eq!(undone_by(&room).ordinal(), undone.ordinal());
     });
 }
 
@@ -103,6 +194,10 @@ fn a_personal_undo_is_a_branch_cut_at_an_earlier_revision() {
         let room = room.reopened();
         let (draft, undone) = (room.branch("draft"), room.branch("draft/undo-1"));
         assert_eq!(room.item(undone, "bolt").unwrap().title, "bolt");
-        assert_eq!(room.item(draft, "bolt").unwrap().title, "draft bolt", "redo stays");
+        assert_eq!(
+            room.item(draft, "bolt").unwrap().title,
+            "draft bolt",
+            "redo stays"
+        );
     });
 }

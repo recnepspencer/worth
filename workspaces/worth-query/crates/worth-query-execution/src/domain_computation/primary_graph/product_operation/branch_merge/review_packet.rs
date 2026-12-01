@@ -117,7 +117,7 @@ fn digest(
     changes: &[WorthQuerySemanticChange],
     resolved: &[(u32, WorthQueryResolvedSide)],
 ) -> WorthQueryReviewDigest {
-    let mut out = Canonical(Sha256Digest::default());
+    let mut out = Canonical(Vec::new());
     out.bytes(b"worth.review-packet");
     out.bytes(&WORTH_QUERY_REVIEW_PACKET_VERSION.to_le_bytes());
     for value in [
@@ -131,8 +131,18 @@ fn digest(
     }
     out.count(bases.len());
     bases.iter().for_each(|base| out.u64(base.ordinal()));
-    out.count(changes.len());
-    changes.iter().for_each(|change| out.change(change));
+    // Each change is encoded alone and the encodings are sorted, so the digest
+    // never rests on the order a draft listed them in.
+    let mut encoded: Vec<Vec<u8>> = (changes.iter())
+        .map(|change| {
+            let mut one = Canonical(Vec::new());
+            one.change(change);
+            one.0
+        })
+        .collect();
+    encoded.sort_unstable();
+    out.count(encoded.len());
+    encoded.iter().for_each(|change| out.bytes(change));
     out.count(resolved.len());
     for (index, side) in resolved {
         out.u64(u64::from(*index));
@@ -140,24 +150,27 @@ fn digest(
     }
     // Packets are of whole products only.
     out.tag(0);
-    WorthQueryReviewDigest(out.0.finish())
+    let mut hashed = Sha256Digest::default();
+    hashed.update(&out.0);
+    WorthQueryReviewDigest(hashed.finish())
 }
 
 /// Every part's length precedes it, so no two encodings share bytes.
-struct Canonical(Sha256Digest);
+struct Canonical(Vec<u8>);
 
 impl Canonical {
     fn bytes(&mut self, bytes: &[u8]) {
-        self.0.update(&(bytes.len() as u64).to_le_bytes());
-        self.0.update(bytes);
+        self.0
+            .extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        self.0.extend_from_slice(bytes);
     }
 
     fn tag(&mut self, tag: u8) {
-        self.0.update(&[tag]);
+        self.0.push(tag);
     }
 
     fn u64(&mut self, value: u64) {
-        self.0.update(&value.to_le_bytes());
+        self.0.extend_from_slice(&value.to_le_bytes());
     }
 
     fn count(&mut self, count: usize) {
@@ -208,11 +221,18 @@ impl Canonical {
                 self.tag(0);
                 self.entity(entity);
                 self.tag(record_change(*change));
-                self.count(values.iter().len());
-                for (column, value) in values.iter() {
-                    self.column(column);
-                    self.value(Some(value));
-                }
+                // A record's fields by their columns, whatever order it held them in.
+                let mut fields: Vec<Vec<u8>> = (values.iter())
+                    .map(|(column, value)| {
+                        let mut field = Canonical(Vec::new());
+                        field.column(column);
+                        field.value(Some(value));
+                        field.0
+                    })
+                    .collect();
+                fields.sort_unstable();
+                self.count(fields.len());
+                fields.iter().for_each(|field| self.bytes(field));
             }
             WorthQuerySemanticChange::Field {
                 entity,
