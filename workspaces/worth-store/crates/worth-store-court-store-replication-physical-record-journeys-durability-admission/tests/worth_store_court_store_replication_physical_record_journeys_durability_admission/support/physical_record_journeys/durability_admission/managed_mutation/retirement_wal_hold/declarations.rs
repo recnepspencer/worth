@@ -126,6 +126,41 @@ pub(crate) fn retirement_records(
         .collect()
 }
 
+/// Per-WAL-segment retirement record counts, invariant to reclaiming older
+/// closed segments because each surviving segment is strictly append-only.
+pub(crate) fn retirement_record_counts_by_file(
+    root: &Path,
+) -> std::collections::BTreeMap<String, usize> {
+    wal_names(root)
+        .into_iter()
+        .map(|name| {
+            let count = file_retirement_payloads(std::path::Path::new(&name)).len();
+            (name, count)
+        })
+        .collect()
+}
+
+/// Every retirement record appended after `before`, across both surviving and
+/// newly created WAL segments.
+pub(crate) fn retirement_records_since(
+    root: &Path,
+    before: &std::collections::BTreeMap<String, usize>,
+) -> Vec<worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo>{
+    wal_names(root)
+        .iter()
+        .flat_map(|name| {
+            let already = before.get(name).copied().unwrap_or(0);
+            let records = file_retirement_payloads(std::path::Path::new(name));
+            assert!(
+                records.len() >= already,
+                "surviving WAL segment {name} shrunk from {already} to {} retirement records",
+                records.len()
+            );
+            records.into_iter().skip(already)
+        })
+        .collect()
+}
+
 /// The retired generation a record names: family, source root, id, generation.
 pub(crate) fn retired_artifact(
     record: &worth_store_testkit_store::physical_record_journeys::durability_admission::independent_wal_oracle::retirement_redo::IndependentRetirementRedo,

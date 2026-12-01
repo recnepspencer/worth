@@ -66,7 +66,7 @@ fn unresolved_retirement_survives_wal_rotation_and_checkpoint() {
     let serving = open_existing(&root, wal);
     // Superseded tail generations may still await retirement after reopen.
     // Drain them; none may be the completed held retirement coming back.
-    let recorded = retirement_records(&root).len();
+    let recorded_by_file = retirement_record_counts_by_file(&root);
     for _ in 0..16 {
         match serving.retire_displaced_segment() {
             Ok(()) => {}
@@ -75,7 +75,7 @@ fn unresolved_retirement_survives_wal_rotation_and_checkpoint() {
         }
     }
     assert!(
-        retirement_records(&root)[recorded..]
+        retirement_records_since(&root, &recorded_by_file)
             .iter()
             .all(|record| retired_artifact(record) != held),
         "the completed retirement must not be replayed after reopen"

@@ -17,6 +17,9 @@ pub(super) fn rewritten_root_level(
     drops: &[PersistedRecordIdentity],
     capacity: u16,
 ) -> Result<Option<u16>, CandidateBuildDenial> {
+    if capacity < 2 {
+        return Err(CandidateBuildDenial::Invalid);
+    }
     let (mut count, mut level) = rewritten_refs(topology, root, updates, drops, capacity)?;
     if count == 0 {
         return Ok(None);
@@ -45,8 +48,10 @@ fn rewritten_refs(
         };
         let inserted = updates.iter().filter(|(key, _)| !held(key)).count();
         let removed = drops.iter().filter(|key| held(key)).count();
-        let merged = (entries.len() + inserted)
-            .checked_sub(removed)
+        let merged = entries
+            .len()
+            .checked_add(inserted)
+            .and_then(|total| total.checked_sub(removed))
             .ok_or(CandidateBuildDenial::Invalid)?;
         return Ok((merged.div_ceil(usize::from(capacity)), 0));
     }
