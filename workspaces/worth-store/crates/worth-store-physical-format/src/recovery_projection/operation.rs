@@ -60,45 +60,68 @@ pub struct PersistedBlobSemanticRecordBinding {
     candidate_root_generation: u64,
 }
 
-/// A record append that also advances one root-referenced record anchor to a
-/// record of the same batch, inside the batch's candidate root.
+/// The most anchors one record batch advances in its single root step: one
+/// Home commit unit stages at most this many journal entries.
+pub const MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES: usize = 8;
+
+/// A record append that also advances one or more root-referenced record
+/// anchors, each to a distinct record of the same batch, inside the batch's
+/// one candidate root. The advances commit or vanish together: they are one
+/// WAL member and one root step.
 ///
-/// `released` are the records the replaced value alone reached (its record and
-/// the members the new value does not carry). The candidate root stops routing
-/// them, so recovery treats their older WAL images as historical drops, exactly
-/// as a derived-directory retirement's dropped records.
+/// `released` are the records the replaced values alone reached (their
+/// records and the members the new values do not carry). The candidate root
+/// stops routing them, so recovery treats their older WAL images as
+/// historical drops, exactly as a derived-directory retirement's dropped
+/// records.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersistedRecordAnchorAdvance {
-    advance: RecordAnchorAdvance,
+pub struct PersistedRecordAnchorAdvances {
+    advances: Box<[RecordAnchorAdvance]>,
     candidate_root_generation: u64,
     released: Box<[PersistedRecordIdentity]>,
 }
 
-impl PersistedRecordAnchorAdvance {
-    /// `None` for generation zero, a duplicate released record, or a released
-    /// record that is the advanced record itself.
+impl PersistedRecordAnchorAdvances {
+    /// `None` for no advance, more than
+    /// [`MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES`], a repeated anchor name or
+    /// advanced record, generation zero, a duplicate released record, or a
+    /// released record that one of the advances selects.
     pub fn new(
-        advance: RecordAnchorAdvance,
+        mut advances: Vec<RecordAnchorAdvance>,
         candidate_root_generation: u64,
         mut released: Vec<PersistedRecordIdentity>,
     ) -> Option<Self> {
+        advances.sort_unstable_by_key(|advance| advance.name());
         released.sort_unstable();
-        (candidate_root_generation != 0
-            && released.windows(2).all(|pair| pair[0] != pair[1])
-            && released.binary_search(&advance.record()).is_err())
+        let unique_records = (0..advances.len()).all(|i| {
+            let record = advances[i].record();
+            advances[i + 1..]
+                .iter()
+                .all(|other| other.record() != record)
+                && released.binary_search(&record).is_err()
+        });
+        (!advances.is_empty()
+            && advances.len() <= MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES
+            && candidate_root_generation != 0
+            && advances
+                .windows(2)
+                .all(|pair| pair[0].name() != pair[1].name())
+            && unique_records
+            && released.windows(2).all(|pair| pair[0] != pair[1]))
         .then(|| Self {
-            advance,
+            advances: advances.into_boxed_slice(),
             candidate_root_generation,
             released: released.into_boxed_slice(),
         })
     }
-    pub const fn advance(&self) -> RecordAnchorAdvance {
-        self.advance
+    /// The advances, sorted by unique anchor name.
+    pub fn advances(&self) -> &[RecordAnchorAdvance] {
+        &self.advances
     }
     pub const fn candidate_root_generation(&self) -> u64 {
         self.candidate_root_generation
     }
-    /// Sorted, unique records this advance stops routing.
+    /// Sorted, unique records these advances stop routing.
     pub fn released(&self) -> &[PersistedRecordIdentity] {
         &self.released
     }
@@ -125,7 +148,7 @@ pub enum PersistedPhysicalRecoveryOperation {
     /// A terminal release head left the head tree. The only operation whose
     /// member carries no data record.
     TerminalReleaseHeadRetired(PersistedTerminalReleaseHeadRetirementV1),
-    RecordAnchorAdvanced(PersistedRecordAnchorAdvance),
+    RecordAnchorsAdvanced(PersistedRecordAnchorAdvances),
 }
 
 impl PersistedBlobSemanticRecordBinding {
@@ -165,7 +188,7 @@ impl PersistedPhysicalRecoveryOperation {
                 retirement: Some(retirement),
                 ..
             } => retirement.dropped_records(),
-            Self::RecordAnchorAdvanced(anchored) => anchored.released(),
+            Self::RecordAnchorsAdvanced(anchored) => anchored.released(),
             Self::None
             | Self::SessionDeclared(_)
             | Self::GenerationPublished(_)
@@ -207,7 +230,7 @@ impl PersistedPhysicalRecoveryOperation {
             | Self::DerivedDirectory { .. }
             | Self::ChunkReused(_)
             | Self::DedupeQuarantined(_)
-            | Self::RecordAnchorAdvanced(_) => None,
+            | Self::RecordAnchorsAdvanced(_) => None,
         }
     }
 
@@ -219,16 +242,16 @@ impl PersistedPhysicalRecoveryOperation {
     ) -> bool {
         let binding = match self {
             Self::None => return true,
-            Self::RecordAnchorAdvanced(anchored) => {
-                let record = anchored.advance().record();
-                return records.contains(&record)
-                    && !anchored
-                        .released()
-                        .iter()
-                        .any(|released| records.contains(released))
-                    && placements
-                        .iter()
-                        .any(|placement| placement.record() == record)
+            Self::RecordAnchorsAdvanced(anchored) => {
+                return anchored.advances().iter().all(|advance| {
+                    records.contains(&advance.record())
+                        && placements
+                            .iter()
+                            .any(|placement| placement.record() == advance.record())
+                }) && !anchored
+                    .released()
+                    .iter()
+                    .any(|released| records.contains(released))
                     && source_root_generation.checked_add(1)
                         == Some(anchored.candidate_root_generation());
             }

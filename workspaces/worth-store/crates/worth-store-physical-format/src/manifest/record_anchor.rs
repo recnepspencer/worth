@@ -83,25 +83,48 @@ impl RecordAnchor {
 }
 
 /// One requested anchor movement: from `expected_generation` (zero when the
-/// anchor is absent) to the next generation, selecting `record`.
+/// anchor is absent) to `next_generation`, selecting `record`. An ordered
+/// journal that appends several consecutive entries in one root step moves
+/// its anchor by that many generations at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RecordAnchorAdvance {
     name: RecordAnchorName,
     expected_generation: u64,
+    next_generation: u64,
     record: PersistedRecordIdentity,
     record_payload_sha256: CanonicalDigestId,
 }
 
 impl RecordAnchorAdvance {
+    /// A movement by exactly one generation.
     pub fn new(
         name: RecordAnchorName,
         expected_generation: u64,
         record: PersistedRecordIdentity,
         record_payload_sha256: [u8; 32],
     ) -> Option<Self> {
-        (expected_generation < u64::MAX).then_some(Self {
+        Self::spanning(
             name,
             expected_generation,
+            expected_generation.checked_add(1)?,
+            record,
+            record_payload_sha256,
+        )
+    }
+
+    /// A movement to any later generation. `None` unless
+    /// `expected_generation < next_generation`.
+    pub fn spanning(
+        name: RecordAnchorName,
+        expected_generation: u64,
+        next_generation: u64,
+        record: PersistedRecordIdentity,
+        record_payload_sha256: [u8; 32],
+    ) -> Option<Self> {
+        (expected_generation < next_generation).then_some(Self {
+            name,
+            expected_generation,
+            next_generation,
             record,
             record_payload_sha256: CanonicalDigestId::new(record_payload_sha256),
         })
@@ -113,7 +136,7 @@ impl RecordAnchorAdvance {
         self.expected_generation
     }
     pub const fn next_generation(self) -> u64 {
-        self.expected_generation + 1
+        self.next_generation
     }
     pub const fn record(self) -> PersistedRecordIdentity {
         self.record
@@ -183,6 +206,29 @@ impl RecordAnchorTable {
             *slot = Some(anchor);
         }
         Ok(table)
+    }
+
+    /// Applies every advance of one root step, each against this table's
+    /// current generation of its own (unique) name. One conflict or duplicate
+    /// name refuses all.
+    pub fn advanced_all(
+        self,
+        advances: &[RecordAnchorAdvance],
+    ) -> Result<Self, RecordAnchorAdvanceDenial> {
+        for (i, advance) in advances.iter().enumerate() {
+            if advances[i + 1..]
+                .iter()
+                .any(|other| other.name() == advance.name())
+            {
+                return Err(RecordAnchorAdvanceDenial::GenerationConflict {
+                    expected: advance.expected_generation(),
+                    current: self.generation(advance.name()),
+                });
+            }
+        }
+        advances
+            .iter()
+            .try_fold(self, |table, advance| table.advanced(*advance))
     }
 
     pub(super) fn encode(&self, target: &mut [u8]) {

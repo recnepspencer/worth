@@ -148,9 +148,12 @@ fn plan_member(
         mut root,
         context,
     } = prepared.into_parts();
-    if root
-        .recovery_record_anchor_advance()
-        .is_some_and(|advance| !anchors.insert(advance.name()))
+    // A group member claims every anchor it advances, or none: one already
+    // claimed name refuses the member before any of its names is recorded.
+    let advances = root.recovery_record_anchor_advances();
+    if advances
+        .iter()
+        .any(|advance| anchors.contains(&advance.name()))
     {
         let prepared = PreparedPhysicalMutation::from_planned_parts(PlannedPhysicalMutationParts {
             admission,
@@ -164,6 +167,7 @@ fn plan_member(
             PhysicalWalReservationDenial::RecordAnchorConflict,
         ));
     }
+    anchors.extend(advances.iter().map(|advance| advance.name()));
     let data = match data.bind(lsn_range) {
         Ok(data) => data,
         Err((data, denial)) => {

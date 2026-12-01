@@ -172,6 +172,7 @@ impl PreparedFaultMediaAdmission {
                         &[
                             worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS,
                             worth_store::physical_runtime::RELATIONAL_BRANCH_TRANSITIONS,
+                            worth_store_test_support::harness::physical_residency::COURT_LEDGER,
                         ],
                         &["home", "relational.checkpoint"],
                     )
@@ -228,6 +229,11 @@ pub fn serve(root: &Path, stage: &str) -> ServingPhysicalRuntime {
     let worth_store_recovery_runtime::PhysicalRecoveryOutcome::Recovered(handoff) = outcome else {
         panic!("{stage} did not recover: {outcome:?}");
     };
+    assert_eq!(
+        handoff.publication_expectation().deferred_root_steps(),
+        0,
+        "{stage}: recovery handed off before replaying every WAL-first root step"
+    );
     let seal = handoff
         .into_core()
         .certification_release_media_into_checkpoint_custody()

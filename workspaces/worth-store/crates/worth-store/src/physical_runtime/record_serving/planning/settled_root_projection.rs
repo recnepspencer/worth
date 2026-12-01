@@ -74,9 +74,9 @@ pub(in crate::physical_runtime::record_serving) fn merge_settled_root_projection
             merged.derived_updates.latest_blob_quarantine =
                 projection.derived_updates.latest_blob_quarantine;
         }
-        if projection.derived_updates.record_anchor_advance.is_some() {
-            merged.derived_updates.record_anchor_advance =
-                projection.derived_updates.record_anchor_advance;
+        if !projection.derived_updates.record_anchor_advances.is_empty() {
+            merged.derived_updates.record_anchor_advances =
+                projection.derived_updates.record_anchor_advances;
         }
         if projection.derived_updates.directory.is_some() {
             merged.derived_updates.directory = projection.derived_updates.directory;
@@ -151,7 +151,7 @@ fn validate(
             &mut saw_blob_quarantine_update,
             projection.derived_updates.latest_blob_quarantine.is_some(),
         )?;
-        if projection.derived_updates.record_anchor_advance.is_some()
+        if !projection.derived_updates.record_anchor_advances.is_empty()
             && std::mem::replace(&mut saw_anchor_advance, true)
         {
             return Err(SettledRootProjectionMergeDenial::DuplicateRecordAnchorAdvance);

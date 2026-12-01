@@ -75,8 +75,12 @@ pub(super) fn root_matches(
         )
     };
     let anchors = match projection.operation() {
-        Semantic::RecordAnchorAdvanced(anchored) => {
-            match source.root.record_anchors().advanced(anchored.advance()) {
+        Semantic::RecordAnchorsAdvanced(anchored) => {
+            match source
+                .root
+                .record_anchors()
+                .advanced_all(anchored.advances())
+            {
                 Ok(anchors) => anchors,
                 Err(_) => return false,
             }

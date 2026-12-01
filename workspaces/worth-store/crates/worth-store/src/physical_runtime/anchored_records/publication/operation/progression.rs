@@ -104,20 +104,20 @@ fn submit_next(
         plan.locators = plan.resolution.resolve(&prefix);
         let record = plan.header.encode_record(&plan.locators, &plan.payload);
         plan.record_sha256 = Sha256::digest(&record).into();
-        let append = AnchoredRecordAppend {
+        let append = AnchoredRecordAppend::single(
             record,
-            anchor: plan.name.anchor(),
-            expected_generation: plan.expected_generation,
-            idempotency: super::super::material(
+            plan.name.anchor(),
+            plan.expected_generation,
+            plan.released.clone(),
+            super::super::material(
                 plan.name,
                 shared.identity.generation,
                 plan.record_sha256,
                 shared.identity.runtime.get(),
             ),
-            placement: plan.placement,
-            deadline: plan.deadline,
-            released: plan.released.clone(),
-        }
+            plan.placement,
+            plan.deadline,
+        )
         .into_durable_append()
         .map_err(super::super::door_failure)?;
         let selection = super::admission::FinalSelection {

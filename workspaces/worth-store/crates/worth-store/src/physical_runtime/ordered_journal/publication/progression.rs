@@ -105,7 +105,7 @@ fn submit(
             // Joining identity is not permission to replay its unresolved work.
             let existing=prepared.observe_existing_execution().map(Arc::new);
             let retired={let mut s=shared.state();s.unresolved_duplicate=true;s.existing=existing;(s.input.take(),s.interruption.take())};
-            if let Some(owner)=shared.owner.upgrade(){owner.lock().unwrap_or_else(|p|p.into_inner()).unresolved.insert(shared.source.journal,shared.source.position);}
+            if let Some(owner)=shared.owner.upgrade(){owner.lock().unwrap_or_else(|p|p.into_inner()).mark_unresolved_position(shared.source.journal,shared.source.position);}
             drop(prepared);drop(retired);
             return Err(OrderedJournalOperationFailure::UnresolvedDuplicate);
         }
@@ -136,8 +136,7 @@ fn submit(
                         owner
                             .lock()
                             .unwrap_or_else(|p| p.into_inner())
-                            .unresolved
-                            .insert(shared.source.journal, shared.source.position);
+                            .mark_unresolved_position(shared.source.journal, shared.source.position);
                     }
                     drop(prepared);
                     drop(retired);

@@ -168,7 +168,7 @@ impl RecordPublicationDirector {
                     ))?;
             self.verify_new_quarantine_claim(&batch, current_root.generation(), declaration)?;
         }
-        let anchor = super::record_anchor_planning::PlannedRecordAnchorRequest::capture(&batch)?;
+        let anchor = super::record_anchor_planning::PlannedRecordAnchorRequests::capture(&batch)?;
         if anchor.is_some() && prepared.blob_record_kind().is_some() {
             return Err(RecordAppendError::Denied(
                 RecordAppendDenial::InvalidRecordAnchorAdvance,

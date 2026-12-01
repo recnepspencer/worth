@@ -302,14 +302,39 @@ pub enum OrderedJournalDenial {
 }
 
 /// One short-lock owned publication phase serializes journals and remembers the
-/// position of a publication whose fate is indeterminate until the runtime is
-/// reopened. Other journals stay publishable: an unresolved entry orders only
-/// its own journal.
+/// inclusive position range of any publication whose fate is indeterminate
+/// until the runtime is reopened. Other journals stay publishable: an
+/// unresolved range orders only its own journal.
 #[derive(Debug, Default)]
 pub(in crate::physical_runtime) struct OrderedJournalState {
-    unresolved: BTreeMap<OrderedJournalName, u64>,
+    unresolved: BTreeMap<OrderedJournalName, std::ops::RangeInclusive<u64>>,
     admitting: bool,
+    admitting_done: std::sync::Arc<std::sync::Condvar>,
     active: Option<std::sync::Weak<JournalPublicationShared>>,
+}
+
+impl OrderedJournalState {
+    pub(in crate::physical_runtime) fn mark_unresolved_position(
+        &mut self,
+        journal: OrderedJournalName,
+        position: u64,
+    ) {
+        self.unresolved
+            .entry(journal)
+            .and_modify(|range| {
+                let start = (*range.start()).min(position);
+                let end = (*range.end()).max(position);
+                *range = start..=end;
+            })
+            .or_insert(position..=position);
+    }
+
+    pub(in crate::physical_runtime) fn unresolved_first(
+        &self,
+        journal: OrderedJournalName,
+    ) -> Option<u64> {
+        self.unresolved.get(&journal).map(|range| *range.start())
+    }
 }
 
 /// Borrowed access to one of the home's ordered journals.

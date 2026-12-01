@@ -35,13 +35,13 @@ pub(super) fn validate_blob_semantic_with_header(
     }
     let payload_kind = payload_kind.map(|(kind, _)| kind);
     let binding = match projection.operation() {
-        PersistedPhysicalRecoveryOperation::RecordAnchorAdvanced(anchored) => {
-            let advance = anchored.advance();
-            if bytes.starts_with(b"WRC11IDX")
-                || payload_kind.is_some()
-                || (identity == advance.record()
-                    && advance.record_payload_sha256() != <[u8; 32]>::from(Sha256::digest(bytes)))
-            {
+        PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored) => {
+            // Every advanced record's bytes match the digest its anchor binds.
+            let mismatched = anchored.advances().iter().any(|advance| {
+                identity == advance.record()
+                    && advance.record_payload_sha256() != <[u8; 32]>::from(Sha256::digest(bytes))
+            });
+            if bytes.starts_with(b"WRC11IDX") || payload_kind.is_some() || mismatched {
                 return Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection);
             }
             return Ok(());

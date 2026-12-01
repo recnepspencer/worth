@@ -2,6 +2,7 @@ mod admission;
 mod authority;
 mod authority_binding;
 mod configuration;
+mod continuation;
 mod counters;
 mod integrity_observations;
 mod limits;
@@ -34,8 +35,8 @@ pub use outcome::{
     PhysicalRecoveryOutcome, PhysicalRecoveryPageAdmissionDenial, PhysicalRecoveryPlanningDenial,
     PhysicalRecoveryPublicationIndeterminate, PhysicalRecoveryRefusal, PhysicalRecoveryRefusalKind,
     PhysicalRecoveryReleaseHeadControlDenial, PhysicalRecoveryReleaseHeadReadDenial,
-    PhysicalRecoveryReleaseHeadWalkDenial, PhysicalRecoverySelectedRecordReadDenial,
-    PhysicalRecoverySelectedReleaseHeadDenial,
+    PhysicalRecoveryReleaseHeadWalkDenial, PhysicalRecoveryRootStepContinuationDenial,
+    PhysicalRecoverySelectedRecordReadDenial, PhysicalRecoverySelectedReleaseHeadDenial,
 };
 pub use publication::{
     PhysicalRecoveryPublicationCounters, PhysicalRecoveryPublicationDenial,

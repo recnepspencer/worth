@@ -15,6 +15,7 @@ mod metadata_reservation;
 pub(in crate::physical_runtime) use metadata_reservation::publication_metadata_reservation;
 #[path = "prepared_root_projection/record_anchor.rs"]
 mod record_anchor;
+pub(in crate::physical_runtime) use record_anchor::RecordAnchorAdvanceSet;
 #[path = "prepared_root_projection/record_less.rs"]
 mod record_less;
 #[path = "prepared_root_projection/released_directory_rebinding.rs"]
@@ -84,8 +85,7 @@ pub(in crate::physical_runtime::record_serving) struct DerivedRootUpdates {
         Option<Option<PersistedRecordIdentity>>,
     pub(in crate::physical_runtime::record_serving) released_directory_rebinding:
         Option<crate::physical_runtime::record_serving::PreparedReleasedDirectoryRebinding>,
-    pub(in crate::physical_runtime::record_serving) record_anchor_advance:
-        Option<worth_store_physical_format::RecordAnchorAdvance>,
+    pub(in crate::physical_runtime::record_serving) record_anchor_advances: RecordAnchorAdvanceSet,
 }
 
 impl PreparedPhysicalRootProjection {

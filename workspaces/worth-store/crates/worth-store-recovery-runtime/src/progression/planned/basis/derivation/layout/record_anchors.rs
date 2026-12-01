@@ -16,12 +16,14 @@ pub(super) fn projected_record_anchors(
 ) -> Result<RecordAnchorTable, ExecutionBasisDenial> {
     let mut anchors = selection.root().selected().manifest().record_anchors();
     for projection in &pending.projections {
-        if let Semantic::RecordAnchorAdvanced(anchored) = projection.materialization().operation() {
+        if let Semantic::RecordAnchorsAdvanced(anchored) = projection.materialization().operation()
+        {
             if anchored.candidate_root_generation() != pending.staging_generation {
                 return Err(ExecutionBasisDenial::Invalid);
             }
+            // One member's advances apply together or the replay refuses.
             anchors = anchors
-                .advanced(anchored.advance())
+                .advanced_all(anchored.advances())
                 .map_err(|_| ExecutionBasisDenial::Invalid)?;
         }
     }

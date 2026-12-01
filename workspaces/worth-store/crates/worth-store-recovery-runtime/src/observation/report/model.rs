@@ -20,6 +20,7 @@ pub enum RecoveryReportRefusalCause {
     EntryBindingDrift,
     PersistedStoreAdmission,
     CoordinationUnavailable,
+    RootStepContinuation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,7 +69,7 @@ impl RecoveryReportEnvelope {
                     store: Some(handoff.core().store_identity().bytes()),
                     root_generation: Some(handoff.core().root().generation()),
                     counters: RecoveryReportCounters::new(
-                        handoff.core().recovery_effect_count(),
+                        handoff.recovery_effect_count(),
                         cleanup.actions_completed,
                         cleanup.actions_deferred,
                         handoff.planning_counters().peak_recovery_bytes(),
@@ -153,6 +154,9 @@ fn refusal_cause(kind: &PhysicalRecoveryRefusalKind) -> RecoveryReportRefusalCau
         PhysicalRecoveryRefusalKind::CoordinationAdmission(_)
         | PhysicalRecoveryRefusalKind::CoordinationUnavailable => {
             RecoveryReportRefusalCause::CoordinationUnavailable
+        }
+        PhysicalRecoveryRefusalKind::RootStepContinuation(_) => {
+            RecoveryReportRefusalCause::RootStepContinuation
         }
     }
 }

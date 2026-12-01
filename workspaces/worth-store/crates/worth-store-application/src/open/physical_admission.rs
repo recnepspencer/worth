@@ -261,43 +261,9 @@ pub(crate) struct OpenedPhysicalHome {
 }
 
 pub(crate) fn open(root: &Path, opening: PhysicalOpening) -> Result<OpenedPhysicalHome, Refusal> {
-    let mut prepared = preparation::prepare(root, opening)?;
-    // Recovery publishes one root step per pass. WAL-first commits form a
-    // chain of root steps, so recovery runs again while a pass published a
-    // successor root; the pass that publishes none hands off to serving.
-    for _ in 0..MAXIMUM_RECOVERY_ROOT_STEPS {
-        prepared = match prepared {
-            preparation::PreparedPhysicalHome::Recovered { outcome, opening }
-                if published_root_step(&outcome) =>
-            {
-                drop(outcome);
-                preparation::prepare(root, opening)?
-            }
-            other => return finish(root, other),
-        };
-    }
-    Err(Refusal::new(
-        Stage::Recovery,
-        "recovery did not converge within the WAL-first root-step bound",
-    ))
-}
-
-/// Upper bound on recovery passes; a WAL-first chain is bounded by the
-/// checkpoint backlog far below this.
-const MAXIMUM_RECOVERY_ROOT_STEPS: usize = 1 << 16;
-
-fn published_root_step(outcome: &worth_store_recovery_runtime::PhysicalRecoveryOutcome) -> bool {
-    match outcome {
-        worth_store_recovery_runtime::PhysicalRecoveryOutcome::Recovered(handoff) => {
-            let expectation = handoff.publication_expectation();
-            expectation.staging_generation() > expectation.source_generation()
-                && handoff
-                    .publication_counters()
-                    .root_protocol_replacements_performed
-                    != 0
-        }
-        _ => false,
-    }
+    // Recovery converges every WAL-first root step before it hands off.
+    let prepared = preparation::prepare(root, opening)?;
+    finish(root, prepared)
 }
 
 #[inline(never)]

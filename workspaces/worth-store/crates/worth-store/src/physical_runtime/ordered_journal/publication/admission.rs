@@ -1,8 +1,10 @@
 //! The existing journal tail/codec algorithm, outside short admission locks.
+use super::successor::JournalSuccessor;
 use super::{operation::*, outcome::*, recovery::*, *};
 use std::sync::{Arc, Mutex, Weak};
 use worth_proof::LinearResource;
-use worth_store_physical_format::{RecordAnchor, MAXIMUM_RECORD_ANCHORS};
+
+use worth_store_physical_format::MAXIMUM_RECORD_ANCHORS;
 
 /// One original input waiting for the Home journal writer, including its original
 /// cancellation lineage and input charge. Contention does not dispose it.
@@ -34,15 +36,17 @@ impl OrderedJournalPublicationAdmission {
         }
     }
 }
-struct AdmissionReservation {
-    owner: Arc<Mutex<OrderedJournalState>>,
+pub(super) struct AdmissionReservation {
+    pub(super) owner: Arc<Mutex<OrderedJournalState>>,
 }
 impl Drop for AdmissionReservation {
     fn drop(&mut self) {
-        self.owner
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .admitting = false;
+        let done = {
+            let mut state = self.owner.lock().unwrap_or_else(|p| p.into_inner());
+            state.admitting = false;
+            Arc::clone(&state.admitting_done)
+        };
+        done.notify_all();
     }
 }
 impl OrderedJournal<'_> {
@@ -109,21 +113,28 @@ impl OrderedJournal<'_> {
         }
     }
     /// The active original's physical attempt publishes its own visibility; a
-    /// writer that has not bound one yet is inside its short admission.
-    fn await_active_writer(&self, deadline: std::time::Instant) {
-        let active = self
-            .runtime
-            .ordered_journal_owner()
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .active
-            .as_ref()
-            .and_then(Weak::upgrade);
-        if let Some(active) = active
+    /// writer holding admission notifies `admitting_done` on release.
+    pub(super) fn await_active_writer(&self, deadline: std::time::Instant) {
+        let owner = self.runtime.ordered_journal_owner();
+        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(active) = state.active.as_ref().and_then(Weak::upgrade)
             && active.state().live
         {
+            drop(state);
             active.wait_until(deadline);
+            return;
         }
+        if state.admitting {
+            let now = worth_execution::MonotonicClock::system().now();
+            if let Some(remaining) = deadline.checked_duration_since(now) {
+                let done = Arc::clone(&state.admitting_done);
+                let _ = done
+                    .wait_timeout_while(state, remaining, |s| s.admitting)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            return;
+        }
+        drop(state);
         std::thread::yield_now();
     }
     fn admit_owned(
@@ -137,11 +148,8 @@ impl OrderedJournal<'_> {
         let owner = self.runtime.ordered_journal_owner();
         {
             let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
-            if let Some(position) = state.unresolved.get(&self.name) {
-                return Err(Failure::Unresolved {
-                    position: *position,
-                }
-                .into());
+            if let Some(position) = state.unresolved_first(self.name) {
+                return Err(Failure::Unresolved { position }.into());
             }
             let active = state
                 .active
@@ -171,15 +179,10 @@ impl OrderedJournal<'_> {
             digest,
             bytes: publication.payload.len() as u64,
         };
-        let reader = self.reader().map_err(Failure::Read)?;
-        let head = self.head_anchor(&reader);
-        let head_position = head.map_or(0, RecordAnchor::generation);
-        if publication.position >= 1 && publication.position <= head_position {
-            let entry = self
-                .locate(&reader, publication.position)
-                .map_err(Failure::Read)?;
-            return if entry.payload_sha256() == digest {
-                Ok(OrderedJournalPublicationStart::AlreadyCommitted(
+        let planned = self.plan_successor(publication.position, &publication.payload, digest)?;
+        let (record, expected_generation) = match planned.successor {
+            JournalSuccessor::AlreadyCommitted(entry) => {
+                return Ok(OrderedJournalPublicationStart::AlreadyCommitted(
                     OrderedJournalCommitted {
                         terminal: Arc::new(OrderedJournalPublicationTerminal {
                             source,
@@ -190,49 +193,25 @@ impl OrderedJournal<'_> {
                         }),
                     },
                 ))
-            } else {
-                Err(Failure::PositionConflict(entry).into())
-            };
-        }
-        if Some(publication.position) != head_position.checked_add(1) {
-            return Err(Failure::PositionGap {
-                head: head_position,
-                requested: publication.position,
             }
-            .into());
-        }
-        let anchor_table_full =
-            reader.selected_record_anchors().iter().count() == MAXIMUM_RECORD_ANCHORS;
-        if head.is_none() && anchor_table_full {
+            JournalSuccessor::Next {
+                record,
+                expected_generation,
+                ..
+            } => (record, expected_generation),
+        };
+        if expected_generation == 0 && planned.selected_anchors == MAXIMUM_RECORD_ANCHORS {
             return Err(Failure::AnchorTableFull.into());
         }
-        let head_header = match head {
-            Some(anchor) => Some((
-                read_header(&reader, self, anchor.record()).map_err(Failure::Read)?,
-                anchor.record(),
-            )),
-            None => None,
-        };
-        drop(reader);
-        let header = JournalRecordHeader::successor(
-            self.name,
-            head_header
-                .as_ref()
-                .map(|(header, record)| (header, *record)),
-            &publication.payload,
-        )
-        .filter(|header| header.position == publication.position)
-        .ok_or(Failure::Read(OrderedJournalReadFailure::Damaged))?;
-
-        let plan = AnchoredRecordAppend {
-            record: header.encode_record(&publication.payload),
-            anchor: self.name.anchor(),
-            expected_generation: head_position,
-            idempotency: material(self.name, publication.position, digest),
-            placement: publication.placement,
-            deadline: publication.deadline,
-            released: Arc::from(Vec::new()),
-        };
+        let plan = AnchoredRecordAppend::single(
+            record,
+            self.name.anchor(),
+            expected_generation,
+            Arc::from(Vec::new()),
+            material(self.name, publication.position, digest),
+            publication.placement,
+            publication.deadline,
+        );
         let shared = Arc::new(JournalPublicationShared {
             source,
             owner: Arc::downgrade(&owner),

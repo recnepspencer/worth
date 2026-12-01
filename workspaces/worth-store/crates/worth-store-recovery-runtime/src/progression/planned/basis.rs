@@ -12,7 +12,6 @@ use worth_store_recovery_physics::{
     PhysicalRedoDecisionPrior, PhysicalRedoTarget, PhysicalRedoTargetIdentity,
     PhysicalSourceSelection, ReconciledOperationFates, RecoveryPageObservation,
 };
-
 type SelectedRootTopologyEntry = (
     worth_store_physical_format::ManifestBlockReference,
     worth_store_physical_format::PhysicalRootRoutingBlock,
@@ -202,6 +201,7 @@ pub(crate) struct RecoveryPublicationPlanBody {
     checkpoint: Option<PhysicalCheckpointIdentity>,
     source_generation: u64,
     staging_generation: u64,
+    deferred_root_steps: u64,
     actions: Box<[RecoveryPublicationAction]>,
     plan_identity: [u8; 32],
     root_protocol: worth_store::physical_runtime::RecoveryRootProtocolPublicationPlan,

@@ -114,6 +114,9 @@ fn project_refusal_cause(kind: PhysicalRecoveryRefusalKind) -> ProcessRecoveryRe
         PhysicalRecoveryRefusalKind::CoordinationAdmission(_) => {
             ProcessRecoveryRefusalCause::CoordinationAdmission
         }
+        PhysicalRecoveryRefusalKind::RootStepContinuation(_) => {
+            ProcessRecoveryRefusalCause::RootStepContinuation
+        }
     }
 }
 

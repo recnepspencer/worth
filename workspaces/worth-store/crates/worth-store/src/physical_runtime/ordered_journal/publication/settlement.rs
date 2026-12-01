@@ -124,8 +124,7 @@ impl JournalPublicationShared {
             owner
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .unresolved
-                .insert(self.source.journal, self.source.position);
+                .mark_unresolved_position(self.source.journal, self.source.position);
         }
         let mut s = self.state();
         s.terminal = Some(terminal);
@@ -236,8 +235,7 @@ impl JournalPublicationShared {
             owner
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .unresolved
-                .insert(self.source.journal, self.source.position);
+                .mark_unresolved_position(self.source.journal, self.source.position);
         }
     }
     pub(super) fn wait(&self) {

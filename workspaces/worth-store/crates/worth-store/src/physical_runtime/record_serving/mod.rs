@@ -124,9 +124,11 @@ pub use planning::policy_units::{
 };
 pub use planning::SettledRootProjectionMergeDenial;
 pub(in crate::physical_runtime) use planning::{
-    PreparedPhysicalRootProjection, RejectedSettledRootProjections,
+    PreparedPhysicalRootProjection, RecordAnchorAdvanceSet, RejectedSettledRootProjections,
 };
-pub(in crate::physical_runtime) use publication::anchored_append::AnchoredRecordAppend;
+pub(in crate::physical_runtime) use publication::anchored_append::{
+    AnchoredRecordAdvance, AnchoredRecordAppend,
+};
 pub use publication::append::{RecordAppendDenial, RecordAppendError, RecordPlacementClass};
 pub use publication::append_observation::{RecordAppendObservation, RecordRootPlanningObservation};
 pub use publication::batch::{RecordAppendBatch, RecordAppendBatchBuilder};
