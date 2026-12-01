@@ -15,12 +15,12 @@ use worth_query_declaration::facade::application_schema::fragment::{
     ColumnIdentity, RecordSelection,
 };
 use worth_query_installation::facade::ApplicationSchema;
-use worth_relational::facade::identity::{EntityId, KindId};
+use worth_relational::facade::identity::{EntityId, KindId, RelationId};
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::disclosure::{Projection, WorthQueryAdmittedDisclosure};
 use super::policies::FieldRef;
-use super::records::CommitRecords;
+use super::records::{CommitRecords, EntityState};
 use super::regions::{CommitTouches, MergeRegions, TouchReader, TouchedRecords};
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
@@ -81,8 +81,9 @@ impl WorthQueryTouchedSubjects {
         &self.subjects
     }
 
-    /// Touched records of a kind no reach covers, workflow records among them, or
-    /// whose key is absent. Nobody reaches them.
+    /// Touched records of a kind no reach covers, workflow records among them,
+    /// records whose key is absent, and relations joining any such record.
+    /// Nobody reaches them.
     pub const fn uncovered(&self) -> usize {
         self.uncovered
     }
@@ -200,10 +201,12 @@ impl Covered<'_, '_, '_> {
             let Some(held) = self.relation(*relation)? else {
                 continue;
             };
-            // A relation is reached where every covered record it joins is.
+            // A relation is shown where every covered record it joins is reached,
+            // and landed only where both records it joins are covered: a link to
+            // a record no reach covers changes what lies outside every reach.
             let from = self.note(held.0, &mut found)?;
             let to = self.note(held.1, &mut found)?;
-            if !from && !to {
+            if !from || !to {
                 uncovered += 1;
             }
         }
@@ -242,7 +245,7 @@ impl Covered<'_, '_, '_> {
         Ok(true)
     }
 
-    fn entity(&self, id: EntityId) -> Result<Option<super::records::EntityState>, Denial> {
+    fn entity(&self, id: EntityId) -> Result<Option<EntityState>, Denial> {
         for view in self.views {
             if let Some(held) = view.entity(id)? {
                 return Ok(Some(held));
@@ -251,10 +254,7 @@ impl Covered<'_, '_, '_> {
         Ok(None)
     }
 
-    fn relation(
-        &self,
-        id: worth_relational::facade::identity::RelationId,
-    ) -> Result<Option<(EntityId, EntityId)>, Denial> {
+    fn relation(&self, id: RelationId) -> Result<Option<(EntityId, EntityId)>, Denial> {
         for view in self.views {
             if let Some(held) = view.relation(id)? {
                 return Ok(Some((held.from, held.to)));

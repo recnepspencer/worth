@@ -7,15 +7,15 @@ import RebacPredicates
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:30-56 sha256:3cf97a61f529b5d5b11ecd5860ca61fae80e24ba2fce1d790cc81166b49e483b
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:58-99 sha256:1eb095131cb2aff14b156af6ac16a2ae4377c85306b39a854618fc25bbdf6a3d
 proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:101-127 sha256:14005e13de48720447d42c9356ae44504efe28473e10dd593679bfe038cd9468
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:93-98 sha256:7086370542ce9cdb2bce895b5377ebcd13041139cf986b189bac01756928c1d4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:105-111 sha256:ec4227d29ca6a869f5babbd96cb9a87973d85e7b6e6d4df54b0f4f115b5295d1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:94-99 sha256:7086370542ce9cdb2bce895b5377ebcd13041139cf986b189bac01756928c1d4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/subject_reach.rs:106-112 sha256:ec4227d29ca6a869f5babbd96cb9a87973d85e7b6e6d4df54b0f4f115b5295d1
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/disclosure.rs:186-264 sha256:4b6ff1af2854b166522e960e8f66e0be38fd2dfe6a106f1c377dc13cf9e6ac14
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:114-129 sha256:84eb1e13a33a10e424a5d7529fd950fbfafd4bef5a5ea8d9b36d5ef9462a0583
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:131-149 sha256:90f3e1806f8eeb6934daffb95192d0f480528aafef7643aa90b461e9424a7619
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:d7dd91f37f3bb1c9c649dddc582311ba24b80b521b5e83e9ea71dc29bf5f9c6a
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:93-105 sha256:53d919bbc205b53a962ba5f167ba15dbf009c2ab52e9b9c08caadd13debb87d2
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:119-132 sha256:ef0697cf4aecd7ab5e62933aa327666ac0212c7320df62f1924d07a7effae429
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:136-146 sha256:83b7293d82a03028c45f17257ef430ee443309c53f42d18d5d400dfd644ed2b4
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:94-106 sha256:53d919bbc205b53a962ba5f167ba15dbf009c2ab52e9b9c08caadd13debb87d2
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:120-133 sha256:ef0697cf4aecd7ab5e62933aa327666ac0212c7320df62f1924d07a7effae429
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:137-147 sha256:eac78cf5f39accd3e9e3066acef805000cb3e727e893fa3621b08608c16fa6b1
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:199-250 sha256:d51d8090d3b8ff3e753421cb331f5c583b1189004df742e063ac46136d0e40c8
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/workflows.rs:187-221 sha256:dcbf6dc4430e4487ad986085e363200386c40995a8d57e41e054a2a907e88f99
 

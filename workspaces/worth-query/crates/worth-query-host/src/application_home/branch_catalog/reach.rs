@@ -14,10 +14,11 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
         touched_subjects, WorthQueryAdmittedDisclosure, WorthQueryReachKey,
-        WorthQueryTouchedSubjects, WorthQueryTouchingSides,
+        WorthQueryTouchedSubject, WorthQueryTouchedSubjects, WorthQueryTouchingSides,
     },
     branch_merge::AspectValue,
     eligibility::{WorthQueryAbilityEligibilityDenial, WorthQueryEligibilityQuestion},
+    product::WorthQueryProductBranch,
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequest;
 use worth_runtime_world::facade::ProductBranchObservation;
@@ -136,7 +137,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     pub(super) fn require_reach(
         &self,
         touched: &WorthQueryTouchedSubjects,
-        authority: worth_query_execution::facade::product::WorthQueryProductBranch,
+        authority: WorthQueryProductBranch,
     ) -> Result<(), BranchDenial> {
         let reached = self.reached(touched, authority)?;
         match touched.within_reach(&reached) {
@@ -160,7 +161,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     fn reached(
         &self,
         touched: &WorthQueryTouchedSubjects,
-        authority: worth_query_execution::facade::product::WorthQueryProductBranch,
+        authority: WorthQueryProductBranch,
     ) -> Result<Vec<bool>, BranchDenial> {
         let reaches = self.authorization().reaches();
         let principal = self.session.call_principal();
@@ -168,7 +169,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .session
             .request_as(&principal, self.scope())
             .on_branch(authority);
-        let reach = |subject: &worth_query_execution::facade::application_home_integration::WorthQueryTouchedSubject| {
+        let reach = |subject: &WorthQueryTouchedSubject| {
             (reaches[subject.reach()].ask)(subject.key(), &request, self.phase)
         };
         touched.subjects().iter().map(reach).collect()
