@@ -1,12 +1,12 @@
 // Ordering refusals retain their installed subjects and scopes through the consumer entry.
 pub use mutation::{
-    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
-    WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
-    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
-    WorthQueryEditStageControls,
-    WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
-    WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
-    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
+    AuthoredStageExecutionCause, CaptureEditStages, EditStageList, NoEditStages,
+    WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial,
+    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
+    WorthQueryEditStageControls, WorthQueryEditStageDomainDenial,
+    WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
+    WorthQueryExplicitEditStageKey, WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
+    WorthQuerySharedEditStageKey,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::{
     DeclaredEditDependency, DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle,
@@ -180,8 +180,9 @@ pub use programs::{
 pub use query::{
     WorthQueryApplicationProjectionRetentionRequest, WorthQueryApplicationQueryRequest,
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
-    WorthQueryGovernedHistoryLimits, WorthQueryRetainedGovernedHistory, WorthQueryResolvedHistoryOccurrence, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
-    WorthQueryProjectedValue,
+    WorthQueryGovernedHistoryLimits, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
+    WorthQueryProjectedValue, WorthQueryResolvedHistoryOccurrence,
+    WorthQueryRetainedGovernedHistory,
 };
 pub use query_batch::{
     WorthQueryApplicationQueryBatchDenial, WorthQueryApplicationQueryBatchRequest,

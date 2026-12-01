@@ -108,6 +108,34 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let mut retirements = OwnerCleanupRetirements::default();
         let occurrence = self.branch.occurrence();
+        let runtime = self.application.inner.runtime.product_runtime_ref();
+        let lease = runtime
+            .admit_product_occurrence(occurrence)
+            .map_err(|cause| {
+                use WorthQueryApplicationProductBranchCloseDenial as D;
+                D::Product(WorthQueryProductBranchCloseDenial::Selection(cause))
+            })?;
+        let mut head = lease.observation().clone();
+        drop(lease);
+        if let Some(admitted) = admitted {
+            head = super::super::home_branch_catalog::admit_reference_move(
+                self.application,
+                head,
+                admitted,
+            )
+            .map_err(|denial| match denial {
+                super::super::home_branch_catalog::WorthQueryBranchCatalogDenial::Reference(
+                    worth_runtime_world::facade::RuntimeWorldReferenceDenial::Protection(cause),
+                ) => WorthQueryApplicationProductBranchCloseDenial::Product(
+                    WorthQueryProductBranchCloseDenial::Protection(cause),
+                ),
+                _ => WorthQueryApplicationProductBranchCloseDenial::ApplicationSettlementPending,
+            })?;
+        }
+        let branch_custody =
+            super::branch_merge::lock_branch_obligation_fence(self.application, &head)
+                .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled)?;
+        drop(head);
         let pending_correction = self
             .application
             .inner
@@ -161,34 +189,6 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         {
             return Err(WorthQueryApplicationProductBranchCloseDenial::OutstandingExternalEffect);
         }
-        let runtime = self.application.inner.runtime.product_runtime_ref();
-        let lease = runtime
-            .admit_product_occurrence(occurrence)
-            .map_err(|cause| {
-                use WorthQueryApplicationProductBranchCloseDenial as D;
-                D::Product(WorthQueryProductBranchCloseDenial::Selection(cause))
-            })?;
-        let mut head = lease.observation().clone();
-        drop(lease);
-        if let Some(admitted) = admitted {
-            head = super::super::home_branch_catalog::admit_reference_move(
-                self.application,
-                head,
-                admitted,
-            )
-            .map_err(|denial| match denial {
-                super::super::home_branch_catalog::WorthQueryBranchCatalogDenial::Reference(
-                    worth_runtime_world::facade::RuntimeWorldReferenceDenial::Protection(cause),
-                ) => WorthQueryApplicationProductBranchCloseDenial::Product(
-                    WorthQueryProductBranchCloseDenial::Protection(cause),
-                ),
-                _ => WorthQueryApplicationProductBranchCloseDenial::ApplicationSettlementPending,
-            })?;
-        }
-        let branch_custody =
-            super::branch_merge::lock_branch_obligation_fence(self.application, &head)
-                .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled)?;
-        drop(head);
         let pending = self
             .application
             .inner
@@ -202,6 +202,8 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             )
             .map_err(WorthQueryApplicationProductBranchCloseDenial::Product)?;
         branch_custody.record_retirement();
+        drop(_coordination);
+        drop(_command);
         release_retired_pin();
         self.application
             .inner

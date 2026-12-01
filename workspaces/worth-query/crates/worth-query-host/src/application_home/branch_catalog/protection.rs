@@ -53,9 +53,9 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// from it by first parents, and return the branch it replaced. No commit is
     /// written.
     ///
-    /// The caller needs the Merge ability on the serving branch, protected or
-    /// not: the candidate's own grants serve from then on. A protected serving
-    /// branch hands its protection to the candidate, which keeps its own.
+    /// The caller needs Merge authority and whole-product disclosure. Both
+    /// branches must settle their Query work. The candidate keeps its own
+    /// grants and inherits the serving branch's protection.
     pub fn fast_forward(
         &self,
         candidate: WorthQueryProductBranch,
@@ -100,7 +100,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         candidate: WorthQueryProductBranch,
         revision: ProductRevision,
     ) -> Result<WorthQueryProductBranch, BranchDenial> {
-        self.require(BranchAbility::Merge)?;
+        self.admit_whole()?;
         self.refuse_fork_branch(candidate)?;
         let _root_change = home.lock_root_change();
         let root = self.observe(self.graph.current_world())?;

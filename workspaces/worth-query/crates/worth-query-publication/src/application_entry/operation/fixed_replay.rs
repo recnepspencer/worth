@@ -43,6 +43,12 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
     ) -> FixedAdvance<Schema, Intent, Program, Root, Action> {
+        use super::advance_replay::OriginalReplay;
+        if let Err(cause) = self.description.original.as_ref().expect("readmitted original")
+            .claim_recovery(phase, request.application)
+        {
+            return Advance::Refused { operation: self, denial: Denial::Original(cause) };
+        }
         let result = (|| {
             let (native, staged) = self.description.request_view(request, &self.installed_action).stage();
             let prepared = native.authorize_fixed_source::<Program, Root>(staged, phase, &self.runtime, None)
@@ -57,8 +63,16 @@ where
         })();
         match result {
             Err(denial) => Advance::Refused { operation: self, denial },
-            Ok(receipt) => {
-                if let Some(receipt) = receipt {
+            Ok(OriginalReplay::Unseen) => {
+                if let Err(cause) = self.description.original.as_mut().expect("readmitted original")
+                    .stop_without_effect(phase, request.application)
+                {
+                    return Advance::Refused { operation: self, denial: Denial::Original(cause) };
+                }
+                Advance::Terminal { operation: WorthQueryTerminalFixedOperation::new(self), denial: Denial::NativeTerminal }
+            }
+            Ok(replay) => {
+                if let OriginalReplay::Committed(receipt) = replay {
                     *self.state = FixedState::ReplayRecorded(receipt);
                     self.description.original.as_mut().expect("readmitted original").readmission = false;
                 }

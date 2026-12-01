@@ -34,7 +34,10 @@ fn admit<Schema: ApplicationSchema>(
     super::custody::refused(check_obligation_participant(target_open, source_open))
 }
 
-pub(super) fn lock_admitted<'a, Schema: ApplicationSchema>(
+pub(in crate::domain_computation::primary_graph::product_operation) fn lock_admitted<
+    'a,
+    Schema: ApplicationSchema,
+>(
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     target: &ProductBranchObservation,
     source: &ProductBranchObservation,

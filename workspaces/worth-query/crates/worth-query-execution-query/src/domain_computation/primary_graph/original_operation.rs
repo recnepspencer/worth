@@ -110,6 +110,22 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
             })
     }
 
+    pub fn claim_original_recovery_in_advancement(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        access: &WorthQueryProgramPublicationAccess,
+        owner: &WorthQueryOriginalOperationOwner,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        use WorthQueryOriginalOperationDenial as D;
+        self.admit_original_operation_owner(owner, access)?;
+        let request = phase
+            .checked_execution_request_for(self.product_runtime())
+            .map_err(D::Execution)?;
+        self.original_history()?
+            .claim_original_recovery(&request, owner.identity, &owner.execution_claim)
+            .map_err(D::Obligation)
+    }
+
     pub fn progress_original_operation_in_advancement(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,

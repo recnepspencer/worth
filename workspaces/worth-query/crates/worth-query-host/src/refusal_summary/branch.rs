@@ -52,6 +52,9 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::Close(worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => {
                 say(Conflict, "A query obligation on this branch is still open. Settle it before closing the branch.")
             }
+            Self::FastForward(cause @ worth_query_execution::facade::application_home_integration::WorthQueryRootFastForwardDenial::ObligationUnsettled) => {
+                return say(Conflict, "A query obligation is still open. Settle it on its branch before advancing the serving root.").with_report(cause);
+            }
             Self::Reference(_) | Self::Catalog(_) | Self::FastForward(_) | Self::Close(_) => {
                 say(Conflict, "The branch changed while this ran. Refresh and try again.")
             }

@@ -61,24 +61,3 @@ pub(in crate::query_obligations) fn decode(
         _ => return Err(D::MalformedFrame),
     })
 }
-
-// The version-two Publication description is a compact MessagePack struct.
-// Its third field is the original World occurrence. Ignore the action data.
-pub(in crate::query_obligations) fn legacy_occurrence(description: &[u8]) -> Option<u64> {
-    use serde::de::IgnoredAny;
-    type Description = (
-        IgnoredAny,
-        IgnoredAny,
-        u64,
-        IgnoredAny,
-        IgnoredAny,
-        IgnoredAny,
-        IgnoredAny,
-        IgnoredAny,
-        IgnoredAny,
-        IgnoredAny,
-    );
-    rmp_serde::from_slice::<Description>(description)
-        .ok()
-        .map(|description| description.2)
-}

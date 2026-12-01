@@ -139,13 +139,10 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
-        if matches!(
-            &*self.state, State::NotPerformed(WorthQueryApplicationMutationOutcome::DomainDenied(_)),
-        ) && let Some(original) = &mut self.description.original
-            && let Err(cause) = original.mark(
-                phase, request.application,
-                worth_query_execution::publication_boundary::original_operation::QueryOriginalOperationPosition::StoppedNoEffect,
-            )
+        if matches!(&*self.state, State::NotPerformed(outcome)
+            if super::super::close::terminal_without_effect(outcome))
+            && let Some(original) = &mut self.description.original
+            && let Err(cause) = original.stop_without_effect(phase, request.application)
         {
             return Advance::Refused { operation: self, denial: Denial::Original(cause) };
         }

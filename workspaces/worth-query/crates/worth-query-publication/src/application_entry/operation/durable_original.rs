@@ -4,13 +4,14 @@ use worth_query_execution::publication_boundary::original_operation::{
     QueryOriginalOperationData, QueryOriginalOperationPosition, WorthQueryOriginalOperationDenial,
     WorthQueryOriginalOperationOwner, WorthQueryOriginalSourceData,
 };
-mod readmission;
 mod fork_settlement;
-pub use fork_settlement::{
-    open_expired_fork_settlement, WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
-    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
-};
+mod readmission;
 pub(super) use fork_settlement::settlement_report;
+pub use fork_settlement::{
+    open_expired_fork_settlement, WorthQueryExpiredForkOriginal,
+    WorthQueryExpiredForkOriginalAdvance, WorthQueryExpiredForkOriginalClose,
+    WorthQueryExpiredForkOriginalSettlement,
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct RecordedDescription<Key, Conditions> {
@@ -57,6 +58,32 @@ pub(super) struct OriginalCustody {
     pub action: worth_query_declaration::facade::application_program::ApplicationActionDeclaration,
 }
 impl OriginalCustody {
+    pub(super) fn claim_recovery<S: ApplicationSchema>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        runtime: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        runtime.claim_original_recovery_in_advancement(
+            phase,
+            &worth_query_execution::publication_boundary::program_publication_access(),
+            &self.owner,
+        )
+    }
+
+    pub(super) fn stop_without_effect<S: ApplicationSchema>(
+        &mut self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        runtime: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<S>,
+    ) -> Result<(), WorthQueryOriginalOperationDenial> {
+        self.mark(
+            phase,
+            runtime,
+            QueryOriginalOperationPosition::StoppedNoEffect,
+        )?;
+        self.readmission = false;
+        Ok(())
+    }
+
     pub fn mark<S: ApplicationSchema>(
         &mut self,
         phase: &WorthQueryAdvancementPhase<'_>,

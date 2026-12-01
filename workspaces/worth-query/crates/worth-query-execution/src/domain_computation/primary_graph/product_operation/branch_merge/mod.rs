@@ -23,7 +23,7 @@ mod entities;
 mod entity_draft;
 mod explained;
 mod intents;
-mod obligation_custody;
+pub(super) mod obligation_custody;
 mod opened_sides;
 mod outcome;
 mod patch_edge;

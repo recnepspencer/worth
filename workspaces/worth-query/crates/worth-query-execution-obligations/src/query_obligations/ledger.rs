@@ -278,25 +278,21 @@ impl QueryObligationLedger {
     pub fn has_open_branch_obligations(
         &self,
         branch: DurableProductBranchIncarnation,
-        name: &str,
         pending: Option<&QueryObligationFrame>,
         run_released: impl Fn(&QueryManagedRunObligation) -> bool,
     ) -> bool {
-        self.branch_custody
-            .is_open(branch, name, pending, |identity| {
-                self.runs.get(&identity).is_some_and(&run_released)
-            })
+        self.branch_custody.is_open(branch, pending, |identity| {
+            self.runs.get(&identity).is_some_and(&run_released)
+        })
     }
 
     pub fn owns_original_operation(
         &self,
         identity: ProgramSupportObligationIdentity,
         branch: DurableProductBranchIncarnation,
-        name: &str,
         pending: Option<&QueryObligationFrame>,
     ) -> bool {
-        self.branch_custody
-            .owns_original(identity, branch, name, pending)
+        self.branch_custody.owns_original(identity, branch, pending)
     }
 
     fn validate(
@@ -379,7 +375,7 @@ impl QueryObligationLedger {
     }
 }
 
-mod program_support;
 #[cfg(test)]
 #[path = "ledger/accepted_output_tests.rs"]
 mod accepted_output_tests;
+mod program_support;

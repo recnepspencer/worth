@@ -150,13 +150,10 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
     ) -> FixedAdvance<Schema, Intent, Program, Root, Action> {
-        if matches!(
-            &*self.state, FixedState::NotPerformed(WorthQueryApplicationMutationOutcome::DomainDenied(_)),
-        ) && let Some(original) = &mut self.description.original
-            && let Err(cause) = original.mark(
-                phase, request.application,
-                worth_query_execution::publication_boundary::original_operation::QueryOriginalOperationPosition::StoppedNoEffect,
-            )
+        if matches!(&*self.state, FixedState::NotPerformed(outcome)
+            if super::close::terminal_without_effect(outcome))
+            && let Some(original) = &mut self.description.original
+            && let Err(cause) = original.stop_without_effect(phase, request.application)
         {
             return Advance::Refused { operation: self, denial: Denial::Original(cause) };
         }

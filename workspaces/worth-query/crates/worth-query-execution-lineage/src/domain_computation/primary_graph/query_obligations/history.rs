@@ -68,10 +68,8 @@ pub struct QueryObligationState {
     pending_output_discharges: std::collections::BTreeSet<std::num::NonZeroU64>,
     retired_branches: std::collections::BTreeSet<u64>,
     demand_lifecycles: BTreeMap<std::num::NonZeroU64, u64>,
-    original_execution_claims: BTreeMap<
-        worth_foundational::facade::ProgramSupportObligationIdentity,
-        std::sync::Weak<()>,
-    >,
+    original_execution_claims:
+        BTreeMap<worth_foundational::facade::ProgramSupportObligationIdentity, std::sync::Weak<()>>,
     pub entries: BTreeMap<ApplicationProgramRevision, SupportEntryState>,
     pub journal: Option<QueryObligationJournalState>,
     pub cold_adoption_summary: QueryColdAdoptionReadmissionSummary,

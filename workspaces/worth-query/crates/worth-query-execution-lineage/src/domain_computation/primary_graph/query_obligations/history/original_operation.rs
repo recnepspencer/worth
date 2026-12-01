@@ -59,7 +59,6 @@ impl QueryObligationHistory {
         request: &ExecutionRequest<'_, '_>,
         identity: ProgramSupportObligationIdentity,
         branch: DurableProductBranchIncarnation,
-        name: &str,
     ) -> Result<QueryOriginalOperationObligation, QueryObligationDenial> {
         let medium = self
             .medium
@@ -72,7 +71,7 @@ impl QueryObligationHistory {
         let owned = self.state().journal.as_ref().is_some_and(|journal| {
             journal
                 .ledger
-                .owns_original_operation(identity, branch, name, journal.pending.as_ref())
+                .owns_original_operation(identity, branch, journal.pending.as_ref())
         });
         if !owned {
             return Err(QueryObligationDenial::UnknownObligation);
@@ -119,6 +118,39 @@ impl QueryObligationHistory {
             self.state().original_execution_claims.remove(&identity);
         }
         Ok(withdrawable)
+    }
+
+    /// Own classification of the original's native fate before observing its key.
+    pub fn claim_original_recovery(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        identity: ProgramSupportObligationIdentity,
+        claim: &Arc<()>,
+    ) -> Result<(), QueryObligationDenial> {
+        use QueryOriginalOperationPosition::{Resolving, StoppedNoEffect};
+        let medium = self
+            .medium
+            .get()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        let driver = self.lock_publication()?;
+        driver.finish_pending(medium.as_ref(), request)?;
+        let mut state = self.state();
+        let current = state.original_position(identity)?;
+        match state.active_original_execution_claim(identity) {
+            Some(owner)
+                if Arc::ptr_eq(&owner, claim)
+                    && matches!(current, Some(Resolving | StoppedNoEffect)) =>
+            {
+                Ok(())
+            }
+            None if current == Some(Resolving) => {
+                state
+                    .original_execution_claims
+                    .insert(identity, Arc::downgrade(claim));
+                Ok(())
+            }
+            _ => Err(QueryObligationDenial::ObligationSubjectMismatch),
+        }
     }
 
     pub fn progress_original_operation(
@@ -208,8 +240,13 @@ impl QueryObligationState {
             // The same owner can withdraw after its interrupted claim append
             // commits. It held Initial locally and could not enter the handler.
             (Some(Resolving), None) if same && expected == Initial => {}
+            (Some(Initial), Some(Initial)) if same => {}
+            (Some(Initial), None) if same && expected == Resolving => {}
             _ => return Err(QueryObligationDenial::ObligationSubjectMismatch),
         }
         Ok(current)
     }
 }
+
+#[cfg(test)]
+mod tests;

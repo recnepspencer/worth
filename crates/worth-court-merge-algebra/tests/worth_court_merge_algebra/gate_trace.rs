@@ -8,8 +8,8 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use worth_merge_algebra::custody_gate::{
-    check_obligation_participant, check_effect_rewind, check_outbound_dispatch_settled, check_program_epoch, CustodyVerdict,
-    ProgramEpoch,
+    check_effect_rewind, check_obligation_participant, check_outbound_dispatch_settled,
+    check_program_epoch, CustodyVerdict, ProgramEpoch,
 };
 use worth_merge_algebra::rebac_merge_gate::{
     check_subject_reach, detect_grant_mutation, unreached_subjects, GrantStanding, SubjectReach,
@@ -100,7 +100,11 @@ fn custody_lines(trace: &mut String, seen: &mut BTreeSet<&'static str>) {
         for source_open in [false, true] {
             let verdict = custody(check_obligation_participant(target_open, source_open));
             seen.insert(verdict);
-            writeln!(trace, "{{\"obligations\":[{target_open},{source_open}],\"verdict\":\"{verdict}\"}}").unwrap();
+            writeln!(
+                trace,
+                "{{\"obligations\":[{target_open},{source_open}],\"verdict\":\"{verdict}\"}}"
+            )
+            .unwrap();
         }
     }
 }

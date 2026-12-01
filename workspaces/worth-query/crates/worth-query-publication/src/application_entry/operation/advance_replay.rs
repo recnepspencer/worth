@@ -121,6 +121,12 @@ where
     Ok(())
 }
 
+pub(super) enum OriginalReplay {
+    Pending,
+    Unseen,
+    Committed(WorthQueryRecoveredApplicationCommitReceipt),
+}
+
 pub(super) fn readmit_original(
     retained: &mut Option<WorthQueryProductUnpublishedRecovery>,
     recovered: &mut Option<WorthQueryManagedApplicationRecoveryPerformed>,
@@ -130,7 +136,7 @@ pub(super) fn readmit_original(
         WorthQueryApplicationRecoveryRequestDenial,
     >,
     recover: impl FnOnce(&WorthQueryProductUnpublishedRecovery) -> Result<Recovery, RecoveryDenial>,
-) -> Result<Option<WorthQueryRecoveredApplicationCommitReceipt>, Denial> {
+) -> Result<OriginalReplay, Denial> {
     if retained.is_none() {
         match read().map_err(Denial::Recovery)?.into_resolution() {
             Resolution::ProductUnpublished(partial) => *retained = Some(partial.into_recovery()),
@@ -143,9 +149,9 @@ pub(super) fn readmit_original(
                 {
                     return Err(Denial::RecoveryCarrierUnavailable);
                 }
-                return Ok(Some(receipt));
+                return Ok(OriginalReplay::Committed(receipt));
             }
-            Resolution::Unseen => return Err(original_unavailable()),
+            Resolution::Unseen => return Ok(OriginalReplay::Unseen),
             Resolution::ReleasedOriginal(original) => {
                 return Err(Denial::Recovery(
                     WorthQueryApplicationRecoveryRequestDenial::ReleasedOriginal(original),
@@ -173,7 +179,7 @@ pub(super) fn readmit_original(
         }
         Recovery::NoEffect => return Err(original_unavailable()),
     }
-    Ok(None)
+    Ok(OriginalReplay::Pending)
 }
 
 fn original_unavailable() -> Denial {

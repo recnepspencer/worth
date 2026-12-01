@@ -192,7 +192,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
                 .application_branch_commit_lane_for_occurrence(occurrence)
         });
         let _first = lanes[0].enter();
-        let _second = lanes[1].enter();
+        let _second = (occurrences[0] != occurrences[1]).then(|| lanes[1].enter());
         let candidate = application
             .inner
             .runtime

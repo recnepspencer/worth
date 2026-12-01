@@ -58,8 +58,8 @@ mod dry_run;
 mod environments;
 mod fork;
 mod maintenance;
-mod original_recovery;
 mod memory;
+mod original_recovery;
 mod session_branches;
 mod spec;
 mod typestate;
@@ -72,15 +72,15 @@ pub use dry_run::{
     DryRunOutcome, MigrationDryRunReport, MigrationPlan, MigrationPlanDigest, RosteredSuccessor,
 };
 pub use fork::{Fork, ForkSession};
-pub use worth_query_publication::facade::host_integration::{
-    WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
-    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
-};
 pub use maintenance::ForkMaintenance;
 pub use session_branches::SessionBranches;
 pub use spec::{BranchLease, ForkOrigin, ForkSpec, LiveForkPrincipalPolicy};
 pub use typestate::{DryRunOnly, ForkPosture, Live, Promotable, Sandboxed};
 pub use worth_foundational::facade::{EnvironmentPosture, ForkPrincipalPolicy, OutboundPosture};
 pub use worth_query_execution::facade::application_home_integration::WorthQueryBranchOutboundEffect;
+pub use worth_query_publication::facade::host_integration::{
+    WorthQueryExpiredForkOriginal, WorthQueryExpiredForkOriginalAdvance,
+    WorthQueryExpiredForkOriginalClose, WorthQueryExpiredForkOriginalSettlement,
+};
 
 pub(crate) use environments::EnvironmentForks;

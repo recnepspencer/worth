@@ -97,9 +97,27 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         Ok(Fork::from_parts(view, custody))
     }
 
-    /// End the leases that are over and release the forks that have drained.
+    /// End elapsed leases and release drained forks with whole-product disclosure.
     pub fn maintain_forks(&self) -> Result<ForkMaintenance, ForkDenial> {
-        self.settled(|settlement| settlement.maintain())
+        use crate::application_home::branch_catalog::{BranchAbility, BranchDenial};
+        let session = self.session;
+        let principal = session.call_principal();
+        if principal.is_expired() {
+            return Err(ForkDenial::AuthenticationExpired);
+        }
+        let authorization = P::branch_authorization().ok_or(ForkDenial::Origin(
+            BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
+        ))?;
+        let scope = session.fresh_scope();
+        self.settled_in(&scope, |settlement| {
+            let request = session
+                .request_as(&principal, &scope)
+                .on_branch(settlement.graph.current_world());
+            authorization
+                .require(BranchAbility::ReadBranches, &request, settlement.phase)
+                .map_err(ForkDenial::Origin)?;
+            settlement.maintain()
+        })
     }
 
     /// An open fork of the Session's principal, checked by `check`.

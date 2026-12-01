@@ -108,9 +108,16 @@ where
         settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
     ) -> WorthQueryExpiredForkOriginalClose<Self> {
         match settlement.close_request_for(operation.owner.original_identity()) {
-            Ok(request) => operation.owner.close(request)
+            Ok(request) => operation
+                .owner
+                .close(request)
                 .map(WorthQueryExpiredForkOriginal::new)
-                .map_err(|(owner, cause)| (WorthQueryExpiredForkOriginal::new(owner), settlement_report(&cause))),
+                .map_err(|(owner, cause)| {
+                    (
+                        WorthQueryExpiredForkOriginal::new(owner),
+                        settlement_report(&cause),
+                    )
+                }),
             Err(cause) => Err((operation, settlement_report(&cause))),
         }
     }
@@ -224,9 +231,16 @@ where
         settlement: &WorthQueryExpiredForkOriginalSettlement<'_, S>,
     ) -> WorthQueryExpiredForkOriginalClose<Self> {
         match settlement.close_request_for(operation.owner.original_identity()) {
-            Ok(request) => operation.owner.close(request)
+            Ok(request) => operation
+                .owner
+                .close(request)
                 .map(WorthQueryExpiredForkOriginal::new)
-                .map_err(|(owner, cause)| (WorthQueryExpiredForkOriginal::new(owner), settlement_report(&cause))),
+                .map_err(|(owner, cause)| {
+                    (
+                        WorthQueryExpiredForkOriginal::new(owner),
+                        settlement_report(&cause),
+                    )
+                }),
             Err(cause) => Err((operation, settlement_report(&cause))),
         }
     }

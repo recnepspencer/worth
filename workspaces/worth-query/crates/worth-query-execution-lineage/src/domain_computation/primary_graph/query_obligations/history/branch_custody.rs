@@ -15,11 +15,9 @@ impl QueryObligationHistory {
         };
         let occurrence =
             DurableProductBranchIncarnation::from_recorded(owner, occurrence.ordinal());
-        let name = branch.branch_identity().name().as_str();
         self.state().journal.as_ref().is_some_and(|journal| {
             journal.ledger.has_open_branch_obligations(
                 occurrence,
-                name,
                 journal.pending.as_ref(),
                 run_released,
             )

@@ -190,7 +190,7 @@ fn a_protected_root_advances_by_merge_ability_and_stays_advanced_once_it_is_revo
 }
 
 #[test]
-fn fast_forward_requires_merge_on_an_unprotected_root() {
+fn fast_forward_requires_read_and_merge_on_an_unprotected_root() {
     on_each_medium("unprotected-forward", |world| {
         let draft = cut(&world, "draft");
         let admin = world.session("admin");
@@ -199,15 +199,22 @@ fn fast_forward_requires_merge_on_an_unprotected_root() {
         assert_eq!(unprotected.rules, BranchProtection::protected());
         assert!(matches!(
             world
-                .session("bob")
+                .session("jade")
                 .branches()
                 .fast_forward(draft.branch(), draft.revision()),
             Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
         ));
+        assert!(matches!(
+            world
+                .session("ines")
+                .branches()
+                .fast_forward(draft.branch(), draft.revision()),
+            Err(BranchDenial::AbilityDenied(BranchAbility::ReadBranches))
+        ));
         let stale = admin.branches().observe(root).unwrap().revision();
         assert!(
             matches!(
-                world.session("bob").branches().fast_forward(root, stale),
+                world.session("jade").branches().fast_forward(root, stale),
                 Err(BranchDenial::AbilityDenied(BranchAbility::Merge))
             ),
             "the ability is asked before anything about the candidate"

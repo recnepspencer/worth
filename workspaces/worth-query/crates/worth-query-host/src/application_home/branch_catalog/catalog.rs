@@ -190,8 +190,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
-    /// Delete a branch. Its protection is judged where it ends, so no other
-    /// path around it exists.
+    /// Delete a branch with delete authority and whole-product disclosure.
+    /// The branch must satisfy retirement protection and settle its Query work.
     pub fn delete_branch(&self, name: &BranchName) -> Result<(), BranchDenial> {
         operate(self.session, |operation| {
             operation.audited(

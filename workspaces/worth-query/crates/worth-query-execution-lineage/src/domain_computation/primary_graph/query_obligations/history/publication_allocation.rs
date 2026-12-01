@@ -21,10 +21,7 @@ impl QueryObligationJournalState {
             ended_incarnation: None,
         }
     }
-    pub fn from_cold_fold(
-        ledger: QueryObligationLedger,
-        ended: QueryEndedIncarnation,
-    ) -> Self {
+    pub fn from_cold_fold(ledger: QueryObligationLedger, ended: QueryEndedIncarnation) -> Self {
         Self {
             ended_incarnation: Some(ended),
             ..Self::from_ledger(ledger)

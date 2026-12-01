@@ -30,6 +30,16 @@ mod domain_computation_primary_graph_original_operation {
         ) -> Result<(), WorthQueryOriginalOperationDenial> {
             self.inner.admit_original_operation_owner(owner, __arg1)
         }
+        pub fn claim_original_recovery_in_advancement(
+            &self,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
+            owner: &WorthQueryOriginalOperationOwner,
+        ) -> Result<(), WorthQueryOriginalOperationDenial> {
+            self.inner
+                .claim_original_recovery_in_advancement(phase, access, owner)
+        }
+
         pub fn progress_original_operation_in_advancement(
             &self,
             phase: &WorthQueryAdvancementPhase<'_>,
@@ -38,8 +48,9 @@ mod domain_computation_primary_graph_original_operation {
             expected: QueryOriginalOperationPosition,
             position: Option<QueryOriginalOperationPosition>,
         ) -> Result<(), WorthQueryOriginalOperationDenial> {
-            self.inner
-                .progress_original_operation_in_advancement(phase, access, owner, expected, position)
+            self.inner.progress_original_operation_in_advancement(
+                phase, access, owner, expected, position,
+            )
         }
     }
 }

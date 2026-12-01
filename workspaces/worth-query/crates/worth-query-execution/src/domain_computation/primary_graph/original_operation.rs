@@ -104,12 +104,7 @@ impl<S: ApplicationSchema, P> WorthQueryProgramApplicationRuntime<S, P> {
         let recorded = durable_branch(observed.lifecycle_incarnation())?;
         let row = self
             .original_history()?
-            .original_operation(
-                &request,
-                identity,
-                recorded,
-                observed.branch_identity().name().as_str(),
-            )
+            .original_operation(&request, identity, recorded)
             .map_err(|cause| match cause {
                 QueryObligationDenial::UnknownObligation => D::OwnershipMaterialUnavailable,
                 QueryObligationDenial::ForeignHome => D::ForeignHome,

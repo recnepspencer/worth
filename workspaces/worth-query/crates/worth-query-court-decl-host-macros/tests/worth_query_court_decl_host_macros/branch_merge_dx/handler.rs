@@ -28,6 +28,7 @@ impl OperationHandler<StockSchema, EditStockBinding> for StockEditor {
         input: &EditStock,
         reader: &mut Reader<'_, '_, '_>,
     ) -> Result<Decision, Failure> {
+        super::obligation_court::interrupted_original::cut_before_stock_decision(input);
         if matches!(&input.edit, Edit::Retitle(title) if title.is_empty()) {
             return Err(HandlerFailure::domain_refusal(
                 "stockroom.title.empty",
