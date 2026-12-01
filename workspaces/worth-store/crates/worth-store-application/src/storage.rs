@@ -2,8 +2,9 @@
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 pub use worth_store::physical_runtime::{
     BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
-    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalIntegrityScrubCancellation,
-    PhysicalIntegrityScrubRequestDenial, PhysicalReclaimBudget, PhysicalReclaimPass,
+    ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
+    PhysicalBlobFacade, PhysicalIntegrityScrubCancellation, PhysicalIntegrityScrubRequestDenial,
+    PhysicalReclaimBudget, PhysicalReclaimPass,
 };
 
 pub struct ApplicationHomeStorage<'home> {
@@ -31,6 +32,14 @@ impl<'home> ApplicationHomeStorage<'home> {
     /// Borrow the Store's bounded blob ingest and selected-read facade.
     pub fn blobs(&self) -> Result<PhysicalBlobFacade<'home>, BlobFacadeDenial> {
         self.context.serving.blobs()
+    }
+
+    /// Read-only causal counters of the Store media this Home serves:
+    /// files created, full and barrier file flushes, directory flushes,
+    /// replacements and per-role bytes. The observer grants no authority and
+    /// stays readable after the Home closes, so close cost is observable too.
+    pub fn media_counter_observer(&self) -> MediaCounterObserver {
+        self.context.serving.media_counter_observer()
     }
 
     /// Retains the exact selected Native, Signal, World, and branch frontier.

@@ -28,7 +28,8 @@ pub(super) struct MediaCounterCells {
     ownership_acquisitions: AtomicU64,
     ownership_contentions: AtomicU64,
     ownership_releases: AtomicU64,
-    file_syncs: AtomicU64,
+    full_syncs: AtomicU64,
+    barrier_syncs: AtomicU64,
     directory_syncs: AtomicU64,
     replacements: AtomicU64,
     deletions: AtomicU64,
@@ -189,8 +190,15 @@ impl MediaCounterCells {
         increment(&self.ownership_releases, 1);
     }
 
-    pub(super) fn file_sync(&self) {
-        increment(&self.file_syncs, 1);
+    /// One completed file synchronization, classified by its flush strength.
+    pub(super) fn file_sync(&self, strength: super::SyncStrength) {
+        increment(
+            match strength {
+                super::SyncStrength::Full => &self.full_syncs,
+                super::SyncStrength::Barrier => &self.barrier_syncs,
+            },
+            1,
+        );
     }
 
     pub(super) fn directory_sync(&self) {
@@ -236,6 +244,8 @@ impl MediaCounterCells {
             .fault_match_state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let full_syncs = load(&self.full_syncs);
+        let barrier_syncs = load(&self.barrier_syncs);
         let mut snapshot = MediaCounterSnapshot {
             attempted_operations: load(&self.attempted_operations),
             completed_operations: load(&self.completed_operations),
@@ -253,7 +263,9 @@ impl MediaCounterCells {
             ownership_acquisitions: load(&self.ownership_acquisitions),
             ownership_contentions: load(&self.ownership_contentions),
             ownership_releases: load(&self.ownership_releases),
-            file_syncs: load(&self.file_syncs),
+            file_syncs: full_syncs.saturating_add(barrier_syncs),
+            full_syncs,
+            barrier_syncs,
             directory_syncs: load(&self.directory_syncs),
             replacements: load(&self.replacements),
             deletions: load(&self.deletions),

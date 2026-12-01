@@ -5,6 +5,10 @@ pub enum BackendCapabilityKind {
     Mmap,
     AsyncIo,
     Fsync,
+    /// An ordering-only file flush weaker than [`Self::Fsync`]
+    /// (`F_BARRIERFSYNC`). Supported only where the platform offers one;
+    /// elsewhere `SyncStrength::Barrier` falls back to a durable flush.
+    BarrierFsync,
     DirectorySync,
     DurableRename,
     SecureFrameIo,

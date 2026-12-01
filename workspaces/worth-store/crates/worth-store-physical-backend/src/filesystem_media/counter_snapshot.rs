@@ -27,6 +27,8 @@ pub struct MediaCounterSnapshot {
     pub(super) ownership_contentions: u64,
     pub(super) ownership_releases: u64,
     pub(super) file_syncs: u64,
+    pub(super) full_syncs: u64,
+    pub(super) barrier_syncs: u64,
     pub(super) directory_syncs: u64,
     pub(super) replacements: u64,
     pub(super) deletions: u64,
@@ -87,6 +89,8 @@ impl MediaCounterSnapshot {
         ownership_contentions,
         ownership_releases,
         file_syncs,
+        full_syncs,
+        barrier_syncs,
         directory_syncs,
         replacements,
         deletions,
@@ -214,6 +218,13 @@ impl MediaCounterSnapshot {
         self.attempts_for(MediaOperationRole::PositionedWrite)
     }
 
+    /// Files this media created: completed `CreateNew` operations on both the
+    /// namespace handle path and the artifact tree path. `file_creates` counts
+    /// only handle-accounted opens.
+    pub const fn created_files(self) -> u64 {
+        self.completed_operations_for(MediaOperationRole::CreateNew)
+    }
+
     pub const fn append_attempts(self) -> u64 {
         self.attempts_for(MediaOperationRole::Append)
     }
@@ -241,6 +252,8 @@ impl MediaCounterSnapshot {
             self.ownership_contentions,
             self.ownership_releases,
             self.file_syncs,
+            self.full_syncs,
+            self.barrier_syncs,
             self.directory_syncs,
             self.replacements,
             self.deletions,

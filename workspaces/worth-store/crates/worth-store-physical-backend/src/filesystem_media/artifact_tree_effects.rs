@@ -237,13 +237,16 @@ fn synchronize_file_with_attempt(
         attempt.denied();
         return Err(denied(&error));
     }
-    match super::os_synchronization::synchronize_state(file) {
+    match super::os_synchronization::synchronize_state(file, super::SyncStrength::Full) {
         Ok(()) if attempt.effect_observation_is_indeterminate() => {
             attempt.indeterminate(0);
             Err(indeterminate())
         }
         Ok(()) => {
-            owner.boundary().counters().file_sync();
+            owner
+                .boundary()
+                .counters()
+                .file_sync(super::SyncStrength::Full);
             attempt.completed(0);
             Ok(())
         }

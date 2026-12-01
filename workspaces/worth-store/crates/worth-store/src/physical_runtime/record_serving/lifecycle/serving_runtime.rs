@@ -257,6 +257,17 @@ impl ServingPhysicalRuntime {
             .counters()
     }
 
+    /// Retained read-only access to this runtime's causal media counters.
+    /// It carries no handle or authority and keeps observing the same media
+    /// through checkpoint and close.
+    pub fn media_counter_observer(&self) -> worth_store_physical_backend::MediaCounterObserver {
+        self.parts
+            .work_runtime
+            .executor
+            .record_serving_media()
+            .counter_observer()
+    }
+
     pub fn physical_recovery_journal_counters(
         &self,
     ) -> crate::physical_runtime::PhysicalRecoveryJournalCounters {
@@ -343,25 +354,13 @@ impl ServingPhysicalRuntime {
 
     pub fn observer(&self) -> PhysicalRecordObserver {
         let (lifecycle, lease) = self.parts.core.media_observation_parts();
+        let serving_media = self.parts.work_runtime.executor.record_serving_media();
         let media = PhysicalMediaObserver::for_record_serving(
             self.runtime_identity(),
             self.store_identity(),
-            self.parts
-                .work_runtime
-                .executor
-                .record_serving_media()
-                .mutation_owner(),
-            self.parts
-                .work_runtime
-                .executor
-                .record_serving_media()
-                .profile()
-                .clone(),
-            self.parts
-                .work_runtime
-                .executor
-                .record_serving_media()
-                .counter_observer(),
+            serving_media.mutation_owner(),
+            serving_media.profile().clone(),
+            serving_media.counter_observer(),
             lifecycle,
             lease,
         );

@@ -39,7 +39,7 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
             ));
         };
         let _file_sequence = self.mutation_guard();
-        match super::os_synchronization::synchronize_data(self.file()) {
+        match super::os_synchronization::synchronize_data(self.file(), super::SyncStrength::Full) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
                 FileDataSynchronizationOutcome::Failed(unobserved(
@@ -52,7 +52,10 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
                 ))
             }
             Ok(()) => {
-                self.owner().boundary().counters().file_sync();
+                self.owner()
+                    .boundary()
+                    .counters()
+                    .file_sync(super::SyncStrength::Full);
                 attempt.completed(0);
                 FileDataSynchronizationOutcome::Synchronized(FileDataSynchronization {
                     operation,
@@ -106,7 +109,7 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
             ));
         };
         let _file_sequence = self.mutation_guard();
-        match super::os_synchronization::synchronize_state(self.file()) {
+        match super::os_synchronization::synchronize_state(self.file(), super::SyncStrength::Full) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
                 FileStateSynchronizationOutcome::Failed(unobserved(
@@ -119,7 +122,10 @@ impl NamespaceFileHandle<'_, super::MutableFileAccess> {
                 ))
             }
             Ok(()) => {
-                self.owner().boundary().counters().file_sync();
+                self.owner()
+                    .boundary()
+                    .counters()
+                    .file_sync(super::SyncStrength::Full);
                 attempt.completed(0);
                 FileStateSynchronizationOutcome::Synchronized(FileStateSynchronization {
                     operation,

@@ -22,6 +22,7 @@ mod operation_outcome;
 #[cfg(feature = "recovery-runtime-owner")]
 mod resident_read;
 mod root_qualification;
+mod sync_strength;
 // Included to run the build script's own unit tests; the entry points only
 // the build script calls are unused in this target.
 #[allow(dead_code)]

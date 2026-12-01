@@ -207,6 +207,7 @@ impl BackendMediaAssumptionSet {
             BackendCapabilityKind::Fsync => {
                 Self::FSYNC_DURABILITY | Self::FDATASYNC_DURABILITY | Self::FLUSH_ORDERING
             }
+            BackendCapabilityKind::BarrierFsync => Self::FLUSH_ORDERING,
             BackendCapabilityKind::DirectorySync => Self::DIRECTORY_SYNC | Self::FLUSH_ORDERING,
             BackendCapabilityKind::DurableRename => {
                 Self::DURABLE_RENAME | Self::DIRECTORY_SYNC | Self::FLUSH_ORDERING

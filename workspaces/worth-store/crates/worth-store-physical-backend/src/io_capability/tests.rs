@@ -146,6 +146,7 @@ fn every_platform_claim_denies_all_non_current_postures() {
         BackendCapabilityKind::Mmap,
         BackendCapabilityKind::AsyncIo,
         BackendCapabilityKind::Fsync,
+        BackendCapabilityKind::BarrierFsync,
         BackendCapabilityKind::DirectorySync,
         BackendCapabilityKind::DurableRename,
         BackendCapabilityKind::SecureFrameIo,
@@ -329,12 +330,13 @@ fn all_media_assumptions() -> BackendMediaAssumptionSet {
         .with_fdatasync_durability()
 }
 
-const fn platform_claim_kinds() -> [BackendCapabilityKind; 7] {
+const fn platform_claim_kinds() -> [BackendCapabilityKind; 8] {
     [
         BackendCapabilityKind::DirectIo,
         BackendCapabilityKind::Mmap,
         BackendCapabilityKind::AsyncIo,
         BackendCapabilityKind::Fsync,
+        BackendCapabilityKind::BarrierFsync,
         BackendCapabilityKind::DirectorySync,
         BackendCapabilityKind::DurableRename,
         BackendCapabilityKind::SecureFrameIo,
@@ -351,6 +353,7 @@ fn missing_media_assumptions_for(kind: BackendCapabilityKind) -> BackendMediaAss
         }
         BackendCapabilityKind::AsyncIo => BackendMediaAssumptionSet::platform_file_defaults(),
         BackendCapabilityKind::Fsync => BackendMediaAssumptionSet::empty().with_flush_ordering(),
+        BackendCapabilityKind::BarrierFsync => BackendMediaAssumptionSet::empty(),
         BackendCapabilityKind::DirectorySync => {
             BackendMediaAssumptionSet::empty().with_flush_ordering()
         }

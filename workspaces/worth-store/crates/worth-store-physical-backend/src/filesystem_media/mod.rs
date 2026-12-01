@@ -179,6 +179,7 @@ pub use operation_contract::{
     MediaHandleRequirement, MediaObservationAudience, MediaOperationContract, MediaOperationRole,
     MediaPartialEffect, MediaRetryRule, MediaSynchronizationMeaning, MediaTransferCardinality,
 };
+pub use os_synchronization::SyncStrength;
 pub use outcome::{
     CompletedMediaEffect, MediaAttemptedEffect, MediaEffectStatus, MediaEstablishedBoundary,
     MediaOperationFailure, MediaOperationFailureKind, MediaOperationOutcome, MediaOperationResult,

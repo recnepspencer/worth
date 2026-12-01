@@ -86,6 +86,14 @@ const COUNTERS: &[CounterProjection] = &[
     ),
     ("store.media.sync.file", MediaCounterSnapshot::file_syncs),
     (
+        "store.media.sync.file.full",
+        MediaCounterSnapshot::full_syncs,
+    ),
+    (
+        "store.media.sync.file.barrier",
+        MediaCounterSnapshot::barrier_syncs,
+    ),
+    (
         "store.media.sync.directory",
         MediaCounterSnapshot::directory_syncs,
     ),
