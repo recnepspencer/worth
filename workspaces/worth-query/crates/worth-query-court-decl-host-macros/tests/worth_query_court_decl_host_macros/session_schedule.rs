@@ -326,6 +326,8 @@ worth_query_application_program! {
 }
 #[path = "session_schedule_fork.rs"]
 mod fork;
+#[path = "session_schedule_merge.rs"]
+mod merge;
 
 fn owner() -> LocalPrincipal {
     let identity = WorthQueryExternalPrincipalIdentity::new(LocalIssuer, "owner").unwrap();

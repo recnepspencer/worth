@@ -1,27 +1,39 @@
 //! A fork can read its records while its shared Signal clock stays fenced.
 use super::*;
 use worth_query_host::facade::{
+    branches::BranchAuthorization,
     eligibility::WorthQueryEligibilityQuestion,
     forks::{ForkAuthorization, ForkSpec},
     SessionScheduleDenial,
 };
 
+/// The fixture's owner forks the Home and governs its branches.
 impl InstallableProgram for Program {
     type Schema = Schema;
 
     fn fork_authorization() -> Option<ForkAuthorization<Schema>> {
-        Some(ForkAuthorization::forking(
-            WorthQueryEligibilityQuestion::new(
-                Context,
-                ApplicationAbilityRef::<Schema, FireAuthorization, Rule>::from_schema_identifiers(
-                    "RunFixtureOperations",
-                    Rule::reference().name(),
-                ),
-                RuleIdentity::id(),
-                "hub".to_owned(),
-            ),
-        ))
+        Some(ForkAuthorization::forking(operates()))
     }
+
+    fn branch_authorization() -> Option<BranchAuthorization<Schema>> {
+        Some(
+            BranchAuthorization::reading(operates())
+                .creating(operates())
+                .merging(operates()),
+        )
+    }
+}
+
+fn operates() -> WorthQueryEligibilityQuestion<Schema, Context, FireAuthorization, Id> {
+    WorthQueryEligibilityQuestion::new(
+        Context,
+        ApplicationAbilityRef::<Schema, FireAuthorization, Rule>::from_schema_identifiers(
+            "RunFixtureOperations",
+            Rule::reference().name(),
+        ),
+        RuleIdentity::id(),
+        "hub".to_owned(),
+    )
 }
 
 #[test]
