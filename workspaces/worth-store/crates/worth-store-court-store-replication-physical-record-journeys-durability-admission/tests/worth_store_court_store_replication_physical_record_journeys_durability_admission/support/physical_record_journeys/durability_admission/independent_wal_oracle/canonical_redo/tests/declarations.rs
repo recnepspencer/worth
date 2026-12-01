@@ -19,8 +19,9 @@ pub(crate) fn projection(domain: &[u8], source_copy: bool, operation: Option<&[u
     }
     bytes.extend_from_slice(&1_u64.to_le_bytes());
     write_field(&mut bytes, b"placement");
-    bytes.extend_from_slice(&0_u64.to_le_bytes());
-    bytes.extend_from_slice(&0_u64.to_le_bytes());
+    bytes.extend_from_slice(&0_u64.to_le_bytes()); // segment updates
+    bytes.extend_from_slice(&0_u64.to_le_bytes()); // segment removals (v17)
+    bytes.extend_from_slice(&0_u64.to_le_bytes()); // manifests
     if let Some(operation) = operation {
         write_field(&mut bytes, operation);
     }

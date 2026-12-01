@@ -27,7 +27,7 @@ pub use {crate::physical_record_journeys::durability_admission::independent_wal_
 // Exact encoded size of the two-member `second-a`/`second-b` group with
 // the current recovery projection; the independent file oracle checks it.
 // Each member includes the fixed domain and seven-byte route metadata.
-pub const SEGMENT_BYTES: u64 = 35_304;
+pub const SEGMENT_BYTES: u64 = 35_320;
 
 pub fn wal_policy(inventory: u32) -> PhysicalWalPolicy {
     worth_store::physical_runtime::PhysicalWalPolicy::segmented(

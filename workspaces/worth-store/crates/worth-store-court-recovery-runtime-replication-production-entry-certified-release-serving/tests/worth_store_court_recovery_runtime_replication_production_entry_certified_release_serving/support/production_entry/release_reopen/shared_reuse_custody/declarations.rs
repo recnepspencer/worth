@@ -212,13 +212,34 @@ pub(crate) fn release(
     published: PublishedBlobGeneration,
     marker: IndexedThroughBlobPublication,
 ) -> BlobReclaimReceipt {
-    serving
+    let mut receipt = serving
         .blobs()
         .unwrap()
         .reclaim(release_request(serving, placement, published, marker))
         .expect("selected release admitted")
         .wait()
-        .expect("selected release completed")
+        .expect("selected release completed");
+    // The release's initial retirement work also services the shared FIFO,
+    // which holds superseded segment generations ahead of these extents.
+    // Continue only that awaiting work; a typed pending denial stays visible.
+    let budget = worth_store::physical_runtime::BlobReclaimRetirementBudget::new(
+        std::num::NonZeroU32::new(64).unwrap(),
+        worth_store::physical_runtime::PhysicalMutationDeadline::after_milliseconds(30_000)
+            .unwrap(),
+    );
+    for _ in 0..8 {
+        if receipt.retirement()
+            != worth_store::physical_runtime::BlobReclaimRetirement::AwaitingRetirement
+        {
+            break;
+        }
+        serving
+            .blobs()
+            .unwrap()
+            .continue_reclaim_retirement(&mut receipt, budget)
+            .expect("continue the release's own retirement");
+    }
+    receipt
 }
 
 pub(crate) fn release_request(

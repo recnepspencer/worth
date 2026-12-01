@@ -158,6 +158,7 @@ fn durable_branch_creation_native_and_signal_forks_survive_graceful_reopen() {
         .clone();
     let both_signal_id = both_moved.basis().signal_basis().branch_id();
     let both_commit_ordinal = both_moved.selected_commit().ordinal();
+    let both_generation = both_moved.reference_generation().get();
 
     drop((root, native_only, signal_only, both_moved));
     super::world_occurrence_readmission::close(fixture.home, &execution);
@@ -202,7 +203,8 @@ fn durable_branch_creation_native_and_signal_forks_survive_graceful_reopen() {
         reopened_both.basis().signal_basis().branch_id(),
         both_signal_id
     );
-    assert_eq!(reopened_both.reference_generation().get(), 1);
+    // Reopen preserves the reference exactly as the last publication left it.
+    assert_eq!(reopened_both.reference_generation().get(), both_generation);
     assert_eq!(
         reopened_both.selected_commit().ordinal(),
         both_commit_ordinal

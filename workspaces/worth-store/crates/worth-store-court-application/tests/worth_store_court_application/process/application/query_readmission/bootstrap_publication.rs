@@ -152,11 +152,8 @@ pub(super) fn prepared(
             let (budgets, clock, policy, execution, _conditionals) = query.home_world_resources();
             let definition = ApplicationHomeWorldDefinition::new(
                 bridge,
-                "primary-application-source",
-                budgets,
-                clock,
-                policy,
-                execution,
+                // The Query Home graph role (worth-query-host opening/fresh.rs).
+                "primary", budgets, clock, policy, execution,
             );
             let source = prepare_query_home_source(home.share(), definition, &request)
                 .unwrap_or_else(|refused| panic!("actual source: {:?}", refused.reason()));
@@ -333,18 +330,8 @@ fn memory_multibatch_bootstrap_publishes_the_same_completion_basis_as_directory(
         assert_eq!(result.receipt().inspect().basis().version(), 4);
         assert_eq!(runtime.runtime().publication().principal_binding_count(), 2);
     }
-    let refused = home
-        .close(&execution)
-        .err()
-        .expect("Memory Home retains its existing lifecycle refusal");
-    assert_eq!(
-        refused.detail(),
-        "memory Home World lifecycle has not been readmitted"
-    );
-    let home = refused
-        .resume()
-        .unwrap_or_else(|_| panic!("same actual Memory owner remains resumable"));
     assert!(!home.is_directory());
-    // Explicit unbudgeted disposal proves no Memory Home close completion.
-    drop(home);
+    // A Memory Home retires its World and Query owners on close (#558).
+    home.close(&execution)
+        .unwrap_or_else(|refused| panic!("Memory Home close: {}", refused.detail()));
 }

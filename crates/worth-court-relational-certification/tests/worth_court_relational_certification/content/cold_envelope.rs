@@ -118,8 +118,17 @@ fn content_cold_envelope_preserves_a_literal_version_refusal_without_poisoning_h
     backing.insert_selected_frame(&execution, new_member, &bytes);
     let physical = RelationalCanonicalCommitArtifact::from_untrusted_bytes(bytes.clone()).unwrap();
     assert_eq!(physical.position(), older_position);
+    // Since CHK24 the older index row lives in a content-addressed commit
+    // index page member; the manifest names only that page and the inline
+    // selected head. Reseal the page around the new digest and repoint it.
+    let (old_page, page) = resealed_index_page(&checkpoint, previous_digest, digest);
+    let new_page = RelationalDurableMemberLocator {
+        sha256: Sha256::digest(&page).into(),
+        length: page.len() as u64,
+    };
+    backing.insert_member(&execution, new_page, &page);
     let mut manifest = checkpoint.bytes().to_vec();
-    replace_index_digest(&mut manifest, previous_digest, digest);
+    replace_member_locator(&mut manifest, old_page, new_page);
     replace_member_locator(&mut manifest, old_member, new_member);
     let source = Arc::new(backing);
     let target = reopen(&execution, &checkpoint, manifest, source.clone());
@@ -277,10 +286,15 @@ fn content_cold_history_is_unavailable_while_a_genuine_dangling_reference_is_mis
     );
 }
 
-// Test-side MessagePack framing of the specific index field, not its decoder.
-fn replace_index_digest(bytes: &mut Vec<u8>, old: [u8; 32], new: [u8; 32]) {
+// Test-side MessagePack framing of the positional index digest, not its
+// decoder: the one new checkpoint page whose row carries the old digest.
+fn resealed_index_page(
+    checkpoint: &RelationalNativeCheckpoint,
+    old: [u8; 32],
+    new: [u8; 32],
+) -> (RelationalDurableMemberLocator, Vec<u8>) {
     fn encoded(digest: [u8; 32]) -> Vec<u8> {
-        let mut word = b"\xaepayload_digest\xdc\x00\x20".to_vec();
+        let mut word = b"\xdc\x00\x20".to_vec();
         for byte in digest {
             if byte >= 128 {
                 word.push(0xcc);
@@ -290,15 +304,26 @@ fn replace_index_digest(bytes: &mut Vec<u8>, old: [u8; 32], new: [u8; 32]) {
         word
     }
     let old = encoded(old);
-    let positions: Vec<_> = bytes
-        .windows(old.len())
-        .enumerate()
-        .filter_map(|(at, word)| (word == old).then_some(at))
+    let pages: Vec<_> = checkpoint
+        .members()
+        .iter()
+        .filter_map(|member| match member {
+            RelationalCheckpointMember::New { locator, bytes } => {
+                let at = bytes.windows(old.len()).position(|word| word == old)?;
+                Some((*locator, bytes.to_vec(), at))
+            }
+            RelationalCheckpointMember::Carried { .. } => None,
+        })
         .collect();
-    let [at] = positions.as_slice() else {
-        panic!("one original canonical index digest, got {positions:?}")
+    let [(locator, page, at)] = pages.as_slice() else {
+        panic!(
+            "one commit index page holds the older row, got {}",
+            pages.len()
+        )
     };
-    bytes.splice(*at..*at + old.len(), encoded(new));
+    let mut page = page.clone();
+    page.splice(*at..*at + old.len(), encoded(new));
+    (*locator, page)
 }
 
 // Rewrite only this physical DATA locator, leaving all other wire values intact.

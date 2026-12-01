@@ -175,13 +175,15 @@ fn content_stored_authoritative_field_byte_corruption_refuses_at_physical_integr
         }
         field.push(byte);
     }
+    // Since REG9 current rows live in head page members (kind tag 2), not in
+    // the head summary (tag 0).
     let (locator, member) = checkpoint
         .members()
         .iter()
         .find_map(|member| match member {
             RelationalCheckpointMember::New { locator, bytes }
                 if bytes.starts_with(b"WORTH-REL-REG10\n")
-                    && bytes.get(b"WORTH-REL-REG10\n".len() + 38) == Some(&0)
+                    && bytes.get(b"WORTH-REL-REG10\n".len() + 38) == Some(&2)
                     && bytes.windows(field.len()).any(|word| word == field) =>
             {
                 Some((*locator, bytes))

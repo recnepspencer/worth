@@ -83,6 +83,15 @@ impl<Schema: ApplicationSchemaComposition, Program>
             HomeWorldAttachmentCustody::Program(refused) => refused.cause.to_string(),
         }
     }
+
+    /// The typed installation denial when attachment refused before program
+    /// assembly; `detail` is only the redacted report summary.
+    pub fn installation_denial(&self) -> Option<&WorthQueryPrimaryGraphInstallationDenial> {
+        match &*self.custody {
+            HomeWorldAttachmentCustody::Prepared { cause, .. } => Some(cause),
+            HomeWorldAttachmentCustody::Program(_) => None,
+        }
+    }
 }
 
 impl<Schema, Program> PreparedHomeQueryRuntime<Schema, Program>

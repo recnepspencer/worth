@@ -32,6 +32,15 @@ fn unresolved_retirement_survives_wal_rotation_and_checkpoint() {
     );
     let holders = retirement_wal_files(&root);
     assert!(!holders.is_empty());
+    let [held] = retirement_records(&root)
+        .iter()
+        .map(retired_artifact)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("only the stopped retirement has durable records")
+    };
     checkpoint(&serving);
     let after = wal_names(&root);
     assert!(
@@ -55,6 +64,22 @@ fn unresolved_retirement_survives_wal_rotation_and_checkpoint() {
     );
     serving.close();
     let serving = open_existing(&root, wal);
+    // Superseded tail generations may still await retirement after reopen.
+    // Drain them; none may be the completed held retirement coming back.
+    let recorded_by_file = retirement_record_counts_by_file(&root);
+    for _ in 0..16 {
+        match serving.retire_displaced_segment() {
+            Ok(()) => {}
+            Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent) => break,
+            Err(denial) => panic!("a remaining displaced generation retires: {denial:?}"),
+        }
+    }
+    assert!(
+        retirement_records_since(&root, &recorded_by_file)
+            .iter()
+            .all(|record| retired_artifact(record) != held),
+        "the completed retirement must not be replayed after reopen"
+    );
     assert_eq!(
         serving.retire_displaced_segment(),
         Err(worth_store::physical_runtime::PhysicalRetirementDenial::Absent)

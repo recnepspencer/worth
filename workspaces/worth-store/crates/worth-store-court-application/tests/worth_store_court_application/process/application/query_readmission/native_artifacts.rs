@@ -298,12 +298,15 @@ fn another_actual_home_world_basis_cannot_attach_to_this_existing_source() {
             )
             .err()
             .expect("a genuine foreign Native observation is not this source's basis");
+        // detail() is the redacted report summary (#564); the cause is typed.
+        let denial = refused
+            .installation_denial()
+            .expect("a foreign basis refuses before program assembly");
         assert!(
-            refused
-                .detail()
+            denial
+                .subject()
                 .contains("Home completion selected basis denied:"),
-            "{}",
-            refused.detail()
+            "{denial:?}"
         );
         drop(refused);
         drop(query_a);

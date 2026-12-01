@@ -1,7 +1,6 @@
 //! A bounded real WAL prefix for the recovery cleanup interruption fixture.
 pub(crate) use std::num::NonZeroU64;
 pub(crate) use worth_proof::TransitionOutcome;
-pub(crate) use worth_store_application::ReadmittedApplicationHome;
 pub(crate) use {
     worth_store::physical_runtime::PhysicalMutationDeadline,
     worth_store::physical_runtime::PhysicalMutationIdempotencyMaterial,
@@ -12,7 +11,7 @@ pub(crate) use {
 };
 
 pub(crate) fn cover_segments_at_next_checkpoint(
-    home: &ReadmittedApplicationHome,
+    home: &crate::process_kill::child::WorldHome,
     limit: NonZeroU64,
 ) {
     // All four anchors belong to the home. Append unanchored records through

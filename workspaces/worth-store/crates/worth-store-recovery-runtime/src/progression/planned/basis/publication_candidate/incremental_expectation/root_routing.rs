@@ -9,6 +9,8 @@ use crate::progression::planned::basis::RecoveryBaseImagePlan;
 use crate::progression::planned::PlanningResidentAllowance;
 
 mod capacity_transition;
+mod shape;
+use shape::{assign, lookup, rewritten_root_level};
 
 type Update = (PersistedRecordIdentity, CurrentPhysicalRecordPlacement);
 type IndexedBlock<'a> = ((u64, u64), &'a PhysicalRootRoutingBlock);
@@ -23,7 +25,21 @@ pub(super) fn derive(
     if final_inventory.capacity != selected.node_capacity() {
         return capacity_transition::derive(matcher, base, final_inventory, allowance);
     }
-    let (topology, updates) = indexed_source_and_updates(base, final_inventory, allowance)?;
+    let (topology, updates, drops) = indexed_source_and_updates(base, final_inventory, allowance)?;
+    // The publishing root step keeps a path-copied tree only at the packed
+    // height for its final record count; otherwise it rebuilds packed.
+    if let Some(root) = selected.routing_root() {
+        let packed = worth_store_physical_format::required_tree_level(
+            final_inventory.placements.len() as u64,
+            final_inventory.capacity,
+        );
+        if rewritten_root_level(&topology, root, &updates, &drops, final_inventory.capacity)?
+            != packed
+        {
+            release_indexed(allowance, topology, updates, drops)?;
+            return capacity_transition::derive(matcher, base, final_inventory, allowance);
+        }
+    }
     let mut planner = Planner {
         matcher,
         allowance,
@@ -34,7 +50,7 @@ pub(super) fn derive(
         next_block: selected.next_block(),
     };
     let mut roots = match selected.routing_root() {
-        Some(root) => planner.rewrite(root, &updates)?,
+        Some(root) => planner.rewrite(root, &updates, &drops)?,
         None => {
             let mut entries = planner
                 .allowance
@@ -59,19 +75,34 @@ pub(super) fn derive(
     drop(roots);
     planner.allowance.release(root_bytes);
     let next_block = planner.next_block;
-    let topology_bytes = PlanningResidentAllowance::vector_bytes(&topology)?;
-    let updates_bytes = PlanningResidentAllowance::vector_bytes(&updates)?;
-    drop((topology, updates));
-    allowance.release(topology_bytes);
-    allowance.release(updates_bytes);
+    release_indexed(allowance, topology, updates, drops)?;
     Ok((root, next_block))
 }
+
+fn release_indexed(
+    allowance: &mut PlanningResidentAllowance,
+    topology: Vec<IndexedBlock<'_>>,
+    updates: Vec<Update>,
+    drops: Vec<PersistedRecordIdentity>,
+) -> Result<(), CandidateBuildDenial> {
+    let bytes = PlanningResidentAllowance::vector_bytes(&topology)?
+        .checked_add(PlanningResidentAllowance::vector_bytes(&updates)?)
+        .and_then(|bytes| bytes.checked_add(PlanningResidentAllowance::vector_bytes(&drops).ok()?))
+        .ok_or(CandidateBuildDenial::Invalid)?;
+    drop((topology, updates, drops));
+    allowance.release(bytes);
+    Ok(())
+}
+
+/// The selected routes the final inventory no longer holds: records a
+/// replayed step dropped or released, which the successor stops routing.
+type Drops = Vec<PersistedRecordIdentity>;
 
 fn indexed_source_and_updates<'a>(
     base: &'a RecoveryBaseImagePlan,
     final_inventory: &inventory::FinalInventory,
     allowance: &mut PlanningResidentAllowance,
-) -> Result<(Vec<IndexedBlock<'a>>, Vec<Update>), CandidateBuildDenial> {
+) -> Result<(Vec<IndexedBlock<'a>>, Vec<Update>, Drops), CandidateBuildDenial> {
     let mut topology =
         allowance.reserve::<IndexedBlock<'a>>(base.selected_root_topology().len())?;
     let selected_count = base
@@ -105,10 +136,26 @@ fn indexed_source_and_updates<'a>(
             updates.push((key, *entry));
         }
     }
+    let dropped = selected
+        .iter()
+        .filter(|(record, _)| {
+            final_inventory
+                .placements
+                .binary_search_by_key(record, |placement| placement.record())
+                .is_err()
+        })
+        .count();
+    let mut drops = allowance.reserve::<PersistedRecordIdentity>(dropped)?;
+    drops.extend(selected.iter().map(|(record, _)| *record).filter(|record| {
+        final_inventory
+            .placements
+            .binary_search_by_key(record, |placement| placement.record())
+            .is_err()
+    }));
     let bytes = PlanningResidentAllowance::vector_bytes(&selected)?;
     drop(selected);
     allowance.release(bytes);
-    Ok((topology, updates))
+    Ok((topology, updates, drops))
 }
 
 struct Planner<'a, 'observed, 'topology> {
@@ -126,13 +173,9 @@ impl Planner<'_, '_, '_> {
         &mut self,
         reference: ManifestBlockReference,
         updates: &[Update],
+        drops: &[PersistedRecordIdentity],
     ) -> Result<Vec<ManifestBlockReference>, CandidateBuildDenial> {
-        let key = (reference.generation(), reference.block());
-        let index = self
-            .topology
-            .binary_search_by_key(&key, |(key, _)| *key)
-            .map_err(|_| CandidateBuildDenial::Invalid)?;
-        let block = self.topology[index].1;
+        let block = lookup(self.topology, reference)?;
         if let Some(entries) = block.entries() {
             let count = entries
                 .len()
@@ -141,7 +184,7 @@ impl Planner<'_, '_, '_> {
             let mut merged = self
                 .allowance
                 .reserve::<CurrentPhysicalRecordPlacement>(count)?;
-            merge_entries(entries, updates, &mut merged);
+            merge_entries(entries, updates, drops, &mut merged);
             let roots = self.write_leaves(&merged)?;
             let bytes = PlanningResidentAllowance::vector_bytes(&merged)?;
             drop(merged);
@@ -152,26 +195,18 @@ impl Planner<'_, '_, '_> {
         let mut rewritten = self
             .allowance
             .reserve::<ManifestBlockReference>(children.len())?;
-        let mut start = 0;
-        for (index, child) in children.iter().enumerate() {
-            let end = if index + 1 == children.len() {
-                updates.len()
-            } else {
-                start + updates[start..].partition_point(|(key, _)| *key <= child.last())
-            };
-            let child_updates = &updates[start..end];
-            if child_updates.is_empty() {
+        for (child, child_updates, child_drops) in assign(children, updates, drops) {
+            if child_updates.is_empty() && child_drops.is_empty() {
                 self.allowance.grow(&mut rewritten, 1)?;
                 rewritten.push(*child);
             } else {
-                let child_roots = self.rewrite(*child, child_updates)?;
+                let child_roots = self.rewrite(*child, child_updates, child_drops)?;
                 self.allowance.grow(&mut rewritten, child_roots.len())?;
                 rewritten.extend_from_slice(&child_roots);
                 let bytes = PlanningResidentAllowance::vector_bytes(&child_roots)?;
                 drop(child_roots);
                 self.allowance.release(bytes);
             }
-            start = end;
         }
         let roots = self.write_branches(&rewritten)?;
         let bytes = PlanningResidentAllowance::vector_bytes(&rewritten)?;
@@ -277,12 +312,16 @@ impl Planner<'_, '_, '_> {
 fn merge_entries(
     entries: &[CurrentPhysicalRecordPlacement],
     updates: &[Update],
+    drops: &[PersistedRecordIdentity],
     merged: &mut Vec<CurrentPhysicalRecordPlacement>,
 ) {
     let mut existing = 0;
     let mut update = 0;
     while existing < entries.len() || update < updates.len() {
         match (entries.get(existing), updates.get(update)) {
+            (Some(old), _) if drops.binary_search(&old.record()).is_ok() => {
+                existing += 1;
+            }
             (Some(old), Some((key, _))) if old.record() < *key => {
                 merged.push(*old);
                 existing += 1;

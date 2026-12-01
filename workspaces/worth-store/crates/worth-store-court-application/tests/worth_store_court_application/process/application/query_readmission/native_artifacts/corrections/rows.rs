@@ -48,6 +48,8 @@ impl Row {
 fn text(value: impl Into<String>) -> AspectValue {
     AspectValue::String(value.into().into())
 }
+/// The program's own writer: the canonical member text of a primary source.
+const MEMBER: &str = "primary";
 fn selector(value: &Published) -> AspectValue {
     let owner = value.world.owner_identity().durable().unwrap();
     let home = owner
@@ -57,7 +59,7 @@ fn selector(value: &Published) -> AspectValue {
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
     text(format!(
-        "home-v1:{home}:{}:{}:{}:{}:{}",
+        "home-v1:{home}:{}:{}:{}:{}:{}:{MEMBER}",
         owner.slot().get(),
         value.world.ordinal(),
         value.native.branch_id.0.len(),
@@ -119,6 +121,8 @@ fn fields(row: &Row, ordinal: usize) -> BTreeMap<String, AspectValue> {
                 format!("{prefix}-commit"),
                 AspectValue::UInt64(source.native.commit_id.0),
             );
+            // Since #380 each coordinate names its authored member.
+            fields.insert(format!("{prefix}-member"), text(MEMBER));
         }
     }
     if row.selected.is_none() {

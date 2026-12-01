@@ -125,12 +125,14 @@ fn ordinary_store_mutation_reopens_as_a_nonempty_effect_free_plan() {
     );
     let cost = planned.plan_cost();
     assert_eq!(cost.redo_targets(), 2);
-    assert_eq!(cost.redo_bytes(), 34_315);
+    // Each v17 recovery projection carries a segment-removal sequence.
+    assert_eq!(cost.redo_bytes(), 34_331);
     assert_eq!(cost.distinct_targets(), 2);
     assert_eq!(cost.operation_bindings(), 3);
     assert_eq!(cost.observation_reads(), 7);
-    // Includes the 368-byte source-root manifest the checkpoint binds.
-    assert_eq!(cost.observation_bytes(), 73_993);
+    // Includes the 368-byte source-root manifest the checkpoint binds, and
+    // each of the three observed projections' segment-removal sequence.
+    assert_eq!(cost.observation_bytes(), 74_017);
     assert_eq!(cost.staging_bytes(), 3_276_800);
     assert_eq!(cost.dirty_frames(), 1);
     let counters = planned.planning_counters();
@@ -196,7 +198,9 @@ fn ordinary_store_mutation_reopens_as_a_nonempty_effect_free_plan() {
     payloads.sort_unstable();
     assert_eq!(payloads, [14, 16, 23]);
     assert_eq!(base.segment_updates().len(), 1);
-    let routing = base.segment_updates()[0].update();
+    let routing = base.segment_updates()[0]
+        .update()
+        .expect("an ordinary mutation sets segment routing; it removes none");
     assert_eq!(routing.page_generation(), 3);
     assert_eq!(routing.data_generation(), 3);
     assert_eq!(routing.frame_index(), 0);
