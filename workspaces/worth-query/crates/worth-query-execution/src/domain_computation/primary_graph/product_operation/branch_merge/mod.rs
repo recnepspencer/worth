@@ -11,6 +11,7 @@ mod commit_patch;
 mod conflict;
 mod correspondence;
 mod counters;
+mod custody;
 mod declared_policies;
 mod denial;
 mod describe;
@@ -250,7 +251,7 @@ fn publish_decided<Schema: ApplicationSchema>(
     admitted: &AdmittedReferenceMove,
     proposal: ValidatedRelationalProposal,
 ) -> Result<u64, Denial> {
-    let program = selected_program(application, phase, &head)?;
+    let program = custody::selected_program(application, phase, &head)?;
     let decided = admit_reference_move(application, head, admitted)?;
     let mut binding = application
         .inner
@@ -260,7 +261,7 @@ fn publish_decided<Schema: ApplicationSchema>(
     if let Some(program) = &program {
         binding
             .retain_selected_program_source(program)
-            .map_err(|_| Denial::ProgramMismatch)?;
+            .map_err(|_| Denial::ProgramVersionMismatch)?;
     }
     let execution =
         phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
@@ -288,15 +289,21 @@ fn decide<Schema: ApplicationSchema>(
     if layout.declares_persistent_names() {
         return Err(Denial::NamingMergeNotYetAdmitted);
     }
-    let program = |observed| selected_program(application, phase, observed);
-    if program(target)? != program(source)? {
-        return Err(Denial::ProgramMismatch);
+    let merges = patch.is_none();
+    let program = |observed| custody::selected_program(application, phase, observed);
+    custody::admit_programs(&program(target)?, &program(source)?)?;
+    // Whether the source has an effect in flight depends on all it ran, so only a
+    // caller shown the whole product is told.
+    if merges && shown.is_whole() {
+        let source_occurrence = source.lifecycle_incarnation();
+        custody::admit_settled_dispatches(
+            provider.has_outstanding_dispatch_for_branch(source_occurrence),
+        )?;
     }
     let policies = policies.install(&layout)?;
     // What the schema and programs refuse is refused before the heads are compared:
     // to a caller shown part of the product, whether they are one commit is not
     // theirs to learn.
-    let merges = patch.is_none();
     if merges && target.selected_commit() == source.selected_commit() {
         return Ok(Decided::AlreadyCurrent);
     }
@@ -374,27 +381,5 @@ impl DraftBasis<'_> {
                 Ok(Decided::Conflicted(preview))
             }
         }
-    }
-}
-
-/// The program a branch runs, where the Home rosters its programs.
-fn selected_program<Schema: ApplicationSchema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    phase: &WorthQueryAdvancementPhase<'_>,
-    observed: &ProductBranchObservation,
-) -> Result<
-    Option<crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspection>,
-    Denial,
-> {
-    use crate::domain_computation::primary_graph::WorthQuerySelectedProgramInspectionDenial as Inspection;
-    let branch = home_product_branch(observed.lifecycle_incarnation());
-    let selected = application
-        .on_branch(branch)
-        .select(phase)
-        .map_err(|_| Denial::Moved)?;
-    match selected.inspect_selected_program() {
-        Ok(program) => Ok(Some(program)),
-        Err(Inspection::ProgramSupportUnavailable) => Ok(None),
-        Err(_) => Err(Denial::RecordUnreadable),
     }
 }

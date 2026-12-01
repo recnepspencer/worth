@@ -12,7 +12,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_com
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/disclosure.rs:186-264 sha256:4b6ff1af2854b166522e960e8f66e0be38fd2dfe6a106f1c377dc13cf9e6ac14
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:114-129 sha256:84eb1e13a33a10e424a5d7529fd950fbfafd4bef5a5ea8d9b36d5ef9462a0583
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:131-149 sha256:90f3e1806f8eeb6934daffb95192d0f480528aafef7643aa90b461e9424a7619
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:128-165 sha256:d8632fe44b47a3d98d54b6f8ca5e15996a2a50b9af5cf3a1b210216b714d6a53
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:130-172 sha256:d7dd91f37f3bb1c9c649dddc582311ba24b80b521b5e83e9ea71dc29bf5f9c6a
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:93-105 sha256:53d919bbc205b53a962ba5f167ba15dbf009c2ab52e9b9c08caadd13debb87d2
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:119-132 sha256:ef0697cf4aecd7ab5e62933aa327666ac0212c7320df62f1924d07a7effae429
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:136-146 sha256:83b7293d82a03028c45f17257ef430ee443309c53f42d18d5d400dfd644ed2b4

@@ -569,6 +569,20 @@ An approval whose authorizing grant the other side revoked or changed since a ba
 conflicts as `RebacGrantStale`: the decision would land under authority that no
 longer stands where it lands.
 
+### What a branch's own custody keeps from a merge
+
+- A merge, a pick and a revert need both branches on one program at one revision. A
+  branch on another is refused with `ProgramVersionMismatch` until it adopts the
+  target's program.
+- A merge of a source with an outbound dispatch or inbound completion in flight is
+  refused with `ExternalDispatchUnsettled`, as a running workflow step is. Its records
+  would otherwise reach the target while what they sent is unsettled where it was
+  sent from. Only a caller shown the whole product is told.
+- `revert_commit` of a commit that sent an external effect is refused with
+  `ExternalEffectCannotRewind`: what was sent is answered by a forward compensating
+  action, never by a commit that pretends it did not happen. A pick of it sends
+  nothing and is admitted.
+
 ### Branch-local application programs
 
 Each product occurrence carries one owner-admitted application-program

@@ -84,6 +84,8 @@ pub(super) struct TouchedRecords {
     pub(super) relations: BTreeSet<RelationId>,
     pub(super) workflow_entities: BTreeSet<EntityId>,
     pub(super) workflow_relations: BTreeSet<RelationId>,
+    /// Some commit recorded an outbound effect it sent.
+    pub(super) sends_external_effect: bool,
 }
 
 /// One record a touch is of.
@@ -157,6 +159,11 @@ impl TouchedRecords {
             (Owner::Workflow, TouchedRecord::Relation(id, _)) => {
                 self.workflow_relations.insert(id);
             }
+            (Owner::BranchCustody, TouchedRecord::Entity(_, kind))
+                if layout.sends_external_effect(kind) =>
+            {
+                self.sends_external_effect = true;
+            }
             // The merge's own commit recomputes the one. The other is the branch's
             // that holds it, and no other's.
             (Owner::RecomputedIndex | Owner::BranchCustody, _) => {}
@@ -185,6 +192,7 @@ impl TouchedRecords {
         self.relations.extend(&other.relations);
         self.workflow_entities.extend(&other.workflow_entities);
         self.workflow_relations.extend(&other.workflow_relations);
+        self.sends_external_effect |= other.sends_external_effect;
     }
 }
 

@@ -42,8 +42,15 @@ pub enum WorthQueryBranchMergeDenial {
         /// Absent where the change is of the workflow's definitions.
         subject: Option<WorthQueryMergedEntity>,
     },
-    /// The two branches run different programs.
-    ProgramMismatch,
+    /// The two branches run different programs, or different revisions of one.
+    /// The source adopts the target's program before it is merged.
+    ProgramVersionMismatch,
+    /// The source has an outbound dispatch or inbound completion still in flight.
+    /// It settles on the source, and the branch can be merged after.
+    ExternalDispatchUnsettled,
+    /// The commit to revert sent an external effect, which no commit takes back.
+    /// A forward compensating action answers it.
+    ExternalEffectCannotRewind,
     /// A policy names a column the installed schema does not have.
     PolicyColumnNotInstalled {
         entity: String,
@@ -210,7 +217,9 @@ worth_query_admission::query_denial_report!(
         Self::WorkflowOperationUnsettled { .. } => (code "query.execution.branch_merge.workflow_operation_unsettled", Conflict),
         Self::WorkflowApprovalUnperformed { .. } => (code "query.execution.branch_merge.workflow_approval_unperformed", Conflict),
         Self::WorkflowHistoryCannotRewind { .. } => (code "query.execution.branch_merge.workflow_history_cannot_rewind", InvalidInput),
-        Self::ProgramMismatch => (code "query.execution.branch_merge.program_mismatch", InvalidInput),
+        Self::ProgramVersionMismatch => (code "query.execution.branch_merge.program_version_mismatch", InvalidInput),
+        Self::ExternalDispatchUnsettled => (code "query.execution.branch_merge.external_dispatch_unsettled", Conflict),
+        Self::ExternalEffectCannotRewind => (code "query.execution.branch_merge.external_effect_cannot_rewind", InvalidInput),
         Self::PolicyColumnNotInstalled { .. } => (code "query.execution.branch_merge.policy_column_not_installed", InvalidInput),
         Self::PolicyRelationNotInstalled { .. } => (code "query.execution.branch_merge.policy_relation_not_installed", InvalidInput),
         Self::CounterColumnNotInteger { .. } => (code "query.execution.branch_merge.counter_column_not_integer", InvalidInput),

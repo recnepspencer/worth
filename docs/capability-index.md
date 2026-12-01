@@ -164,7 +164,13 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   it, and a column that named it by value conflicts.
 - A schema that declares persistent names is refused with
   `NamingMergeNotYetAdmitted`, and a side whose producers derived application
-  records with `DerivedOutputMergeNotYetAdmitted`. Both branches run one program.
+  records with `DerivedOutputMergeNotYetAdmitted`. Both branches run one program at
+  one revision: a branch on another is refused with `ProgramVersionMismatch` until it
+  adopts the target's.
+- A source with an outbound dispatch or inbound completion still in flight is refused
+  with `ExternalDispatchUnsettled` until the effect settles where it was sent. A
+  commit that sent an external effect is never reverted (`ExternalEffectCannotRewind`);
+  a forward compensating action answers it.
 - An instance with an approval whose operation has not run is refused with
   `WorkflowApprovalUnperformed`. The operation runs where it was approved, or the
   instance is cancelled, and the branch is merged after.

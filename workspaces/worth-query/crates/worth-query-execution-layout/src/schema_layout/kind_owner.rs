@@ -46,6 +46,12 @@ impl super::WorthQueryPrimaryGraphLayout {
             .then_some(PrimaryGraphKindOwner::BranchCustody)
     }
 
+    /// Whether records of `kind` are the outbound effects a branch's commits send:
+    /// a commit that holds one dispatched something no later commit takes back.
+    pub fn sends_external_effect(&self, kind: KindId) -> bool {
+        kind == self.provider_dispatch_outbox.entity_kind
+    }
+
     /// The owner of a relation kind. `None` is a kind this layout never lowered.
     pub fn relation_kind_owner(&self, kind: KindId) -> Option<PrimaryGraphKindOwner> {
         if self.is_application_relation_kind(kind) {

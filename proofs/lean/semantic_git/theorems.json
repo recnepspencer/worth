@@ -507,6 +507,30 @@
     {
       "name": "SemanticGit.RebacMergeSoundness.skipped_reach_filter_leaks",
       "type": "SemanticGit.RebacMergeSoundness.reachDiffTranscript [0, 1] [0, 1] (fun (s : Nat) => s == 0) [(0, 4)] SemanticGit.RebacMergeSoundness.reachedOnly = SemanticGit.RebacMergeSoundness.reachDiffTranscript [0, 1] [0, 1] (fun (s : Nat) => s == 0) [(0, 4)] SemanticGit.RebacMergeSoundness.unreachedEdit ∧ SemanticGit.DiffNonInterference.diffTranscript [0, 1] [0, 1] [(0, 4)] SemanticGit.RebacMergeSoundness.reachedOnly ≠ SemanticGit.DiffNonInterference.diffTranscript [0, 1] [0, 1] [(0, 4)] SemanticGit.RebacMergeSoundness.unreachedEdit"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.cross_program_merge_refused_without_transition",
+      "type": "∀ {Program : Type} [inst : DecidableEq Program] (target source : Option Program), SemanticGit.PlatformCustodySoundness.admitPrograms target source = SemanticGit.PlatformCustodySoundness.Verdict.admitted ↔ target = source"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.unsettled_dispatch_never_carries",
+      "type": "∀ {Program : Type} [inst : DecidableEq Program] (program : Option Program), SemanticGit.PlatformCustodySoundness.merge Bool.true program program Bool.true = SemanticGit.PlatformCustodySoundness.Landing.refused SemanticGit.PlatformCustodySoundness.Verdict.externalDispatchUnsettled ∧ SemanticGit.PlatformCustodySoundness.merge Bool.true program program Bool.false = SemanticGit.PlatformCustodySoundness.Landing.carried"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.cross_program_never_carries",
+      "type": "∀ {Program : Type} [inst : DecidableEq Program] {target source : Option Program}, target ≠ source → ∀ (whole inFlight : Bool), SemanticGit.PlatformCustodySoundness.merge whole target source inFlight ≠ SemanticGit.PlatformCustodySoundness.Landing.carried"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.custody_refusal_reaches_no_scoped_caller",
+      "type": "∀ {Program : Type} [inst : DecidableEq Program] (target source : Option Program), SemanticGit.PlatformCustodySoundness.merge Bool.false target source Bool.true = SemanticGit.PlatformCustodySoundness.merge Bool.false target source Bool.false"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.external_effect_cannot_rewind",
+      "type": "SemanticGit.PlatformCustodySoundness.checkEffectRewind Bool.true Bool.true = SemanticGit.PlatformCustodySoundness.Verdict.externalEffectCannotRewind ∧ SemanticGit.PlatformCustodySoundness.checkEffectRewind Bool.false Bool.true = SemanticGit.PlatformCustodySoundness.Verdict.admitted ∧ ∀ (reverting : Bool), SemanticGit.PlatformCustodySoundness.checkEffectRewind reverting Bool.false = SemanticGit.PlatformCustodySoundness.Verdict.admitted"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.skipped_dispatch_gate_carries",
+      "type": "SemanticGit.PlatformCustodySoundness.skippingGate (Option.some 0) (Option.some 0) Bool.true = SemanticGit.PlatformCustodySoundness.Landing.carried ∧ SemanticGit.PlatformCustodySoundness.merge Bool.true (Option.some 0) (Option.some 0) Bool.true ≠ SemanticGit.PlatformCustodySoundness.Landing.carried"
     }
   ]
 }

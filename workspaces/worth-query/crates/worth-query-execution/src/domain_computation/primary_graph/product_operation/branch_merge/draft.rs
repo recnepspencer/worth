@@ -3,9 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use worth_execution::ExecutionRequest;
+use worth_merge_algebra::custody_gate::{check_effect_rewind, CustodyVerdict};
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalRuntime;
-use worth_runtime_world::facade::{ProductBranchObservation, RetainedCommitRange};
+use worth_runtime_world::facade::{PatchDirection, ProductBranchObservation, RetainedCommitRange};
 
 use super::change::WorthQuerySemanticChange;
 use super::conflict::{
@@ -85,6 +86,13 @@ impl<'a> DraftBasis<'a> {
         let history = HistoricalRecords::new(self.runtime, self.execution, self.shown);
         let mut touches = CommitTouches::default();
         let touched = self.touched(&mut touches)?;
+        if let Some(edge) = &self.patch {
+            let reverting = matches!(edge.direction, PatchDirection::Compensate);
+            let sent = touched.patched.sends_external_effect;
+            if check_effect_rewind(reverting, sent) != CustodyVerdict::Admitted {
+                return Err(Denial::ExternalEffectCannotRewind);
+            }
+        }
         // A patch changes what its edge touched. A merge changes what either
         // side did.
         let mut subjects = touched.patched.clone();
