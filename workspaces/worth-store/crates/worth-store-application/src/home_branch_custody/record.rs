@@ -55,6 +55,7 @@ pub(super) enum CustodyRecord {
     PromotionAllocated(HomePromotionIntent),
     PromotionBegun {
         promotion: u64,
+        promoter: HomeCustodyPrincipal,
     },
     PromotionLanded {
         promotion: u64,
@@ -137,7 +138,13 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             out.tag(8);
             encode_intent(intent, &mut out);
         }
-        CustodyRecord::PromotionBegun { promotion } => out.promotion(9, *promotion),
+        CustodyRecord::PromotionBegun {
+            promotion,
+            promoter,
+        } => {
+            out.promotion(9, *promotion);
+            out.principal(promoter);
+        }
         CustodyRecord::PromotionLanded {
             promotion,
             revision,

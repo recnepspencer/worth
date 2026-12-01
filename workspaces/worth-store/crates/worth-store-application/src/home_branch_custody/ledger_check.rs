@@ -79,9 +79,13 @@ impl CustodyLedger {
                 true => Ok(()),
                 false => Err(Denial::Malformed),
             },
-            CustodyRecord::PromotionBegun { promotion } => {
-                self.promoted(*promotion, &[Fate::Allocated])
-            }
+            CustodyRecord::PromotionBegun {
+                promotion,
+                promoter,
+            } => match promoter.fits() {
+                true => self.promoted(*promotion, &[Fate::Allocated]),
+                false => Err(Denial::Malformed),
+            },
             CustodyRecord::PromotionLanded {
                 promotion,
                 revision,

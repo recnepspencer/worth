@@ -4,11 +4,13 @@
 //! commit merged, picked or reverted, and of what, is history's to tell. The
 //! custody records it as each settles; a record lost to a crash or an
 //! unresolved write is read back here, before a branch's merges are classified,
-//! so a lost record never hides an undone merge. History retirement folded
-//! away, or older than the lookup bound, is not read.
+//! so a lost record never hides an undone merge. History is read back to
+//! where it was read before; a branch whose unread history is longer than the
+//! lookup bound cannot be classified, and its merges refuse with
+//! `HistoryUnavailable` rather than answer without it.
 
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, walk_branch_history, WorthQueryBranchCatalogDenial,
+    home_product_branch, walk_branch_history,
 };
 use worth_runtime_world::facade::{PatchDirection, ProductBranchObservation};
 use worth_store_application::{HomeCommitProvenance, HomeCommitProvenanceKind as Kind};
@@ -46,12 +48,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 Ok(true)
             },
         );
-        match walked {
-            // Past the lookup bound, the newest commits are what is read: a
-            // record older than that, lost and never read, stays lost.
-            Ok(()) | Err(WorthQueryBranchCatalogDenial::HistoryUnavailable) => {}
-            Err(cause) => return Err(cause.into()),
-        }
+        // A walk that did not reach what was read before records nothing and
+        // moves nothing: a revert folded before the merge it undid would be
+        // lost, and a mark past a gap would hide whatever the gap holds.
+        walked?;
         // Oldest first: a revert is folded after what it reverts.
         for made in found.into_iter().rev() {
             custody.record_provenance(self.execution, made)?;

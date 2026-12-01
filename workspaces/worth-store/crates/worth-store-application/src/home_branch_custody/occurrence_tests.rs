@@ -125,13 +125,27 @@ fn a_promotion_records_its_merge_with_its_landing_and_a_release_keeps_the_key() 
     };
     let promotion = record(&mut ledger, CustodyRecord::PromotionAllocated(intent)).unwrap();
     let key = ledger.promotion_at(promotion).unwrap();
-    record(&mut ledger, CustodyRecord::PromotionBegun { promotion }).unwrap();
+    record(
+        &mut ledger,
+        CustodyRecord::PromotionBegun {
+            promotion,
+            promoter: principal(),
+        },
+    )
+    .unwrap();
     record(&mut ledger, CustodyRecord::PromotionReleased { promotion }).unwrap();
     assert_eq!(
         ledger.promotion(key).unwrap().fate,
         HomePromotionFate::Allocated
     );
-    record(&mut ledger, CustodyRecord::PromotionBegun { promotion }).unwrap();
+    record(
+        &mut ledger,
+        CustodyRecord::PromotionBegun {
+            promotion,
+            promoter: principal(),
+        },
+    )
+    .unwrap();
     // History read the merge before the promotion's record named it.
     record(&mut ledger, made(5, Kind::Merge, 80)).unwrap();
     let landed = CustodyRecord::PromotionLanded {
@@ -141,6 +155,8 @@ fn a_promotion_records_its_merge_with_its_landing_and_a_release_keeps_the_key() 
     };
     record(&mut ledger, landed.clone()).unwrap();
     assert_eq!(ledger.provenance(1, 5).unwrap().kind, Kind::Promote);
+    // A recovery audits the import under who began it, not who allocated the key.
+    assert_eq!(ledger.promotion(key).unwrap().promoter, Some(principal()));
     assert!(ledger.holds(&landed));
     record(&mut ledger, made(6, Kind::Revert, 5)).unwrap();
     assert_eq!(

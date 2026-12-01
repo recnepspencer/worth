@@ -177,11 +177,19 @@ impl CustodyLedger {
                     key,
                     intent,
                     fate,
+                    promoter: None,
                 };
                 self.promotions.insert(key, entry);
             }
-            CustodyRecord::PromotionBegun { promotion } => {
+            CustodyRecord::PromotionBegun {
+                promotion,
+                promoter,
+            } => {
                 self.settle_promotion(promotion, Fate::Settling)?;
+                let key = self.promotion_at(promotion)?;
+                if let Some(entry) = self.promotions.get_mut(&key) {
+                    entry.promoter = Some(promoter);
+                }
             }
             CustodyRecord::PromotionLanded {
                 promotion,

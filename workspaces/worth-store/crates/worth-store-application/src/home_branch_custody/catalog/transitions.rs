@@ -120,14 +120,20 @@ impl HomeBranchCustody {
         self.read(|ledger| ledger.promotion_at(position))
     }
 
+    /// Record that `promoter` is about to import the promotion. Its fate is
+    /// the target's to tell until it lands or is released.
     pub fn begin_promotion(
         &self,
         request: &ExecutionRequest<'_, '_>,
         key: HomePromotionKey,
+        promoter: HomeCustodyPrincipal,
     ) -> Result<(), Denial> {
         let promotion = self.promotion(key)?.ordinal;
-        self.record(request, CustodyRecord::PromotionBegun { promotion })
-            .map(drop)
+        let begun = CustodyRecord::PromotionBegun {
+            promotion,
+            promoter,
+        };
+        self.record(request, begun).map(drop)
     }
 
     pub fn land_promotion(

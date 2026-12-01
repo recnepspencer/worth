@@ -159,7 +159,14 @@ fn a_promotion_key_is_its_allocation_frame_and_settles_at_most_once() {
             &CustodyRecord::PromotionAllocated(intent)
         ))
     );
-    record(&mut ledger, CustodyRecord::PromotionBegun { promotion }).unwrap();
+    record(
+        &mut ledger,
+        CustodyRecord::PromotionBegun {
+            promotion,
+            promoter: principal(),
+        },
+    )
+    .unwrap();
     let landed = CustodyRecord::PromotionLanded {
         promotion,
         revision: 5,

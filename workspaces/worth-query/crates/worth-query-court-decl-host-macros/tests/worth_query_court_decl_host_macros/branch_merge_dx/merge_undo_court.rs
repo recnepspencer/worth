@@ -201,3 +201,21 @@ fn a_personal_undo_is_a_branch_cut_at_an_earlier_revision() {
         );
     });
 }
+
+/// What made each commit is read back from history before a branch's merges
+/// are classified. Thousands of ordinary commits since an undo neither hide it
+/// nor keep the branch from being classified: retirement folds them into the
+/// history the walk reads, so it still reaches what was read before.
+#[test]
+fn an_undone_merge_stays_undone_past_thousands_of_ordinary_commits() {
+    in_memory(|room| {
+        let merge = merged_side(&room);
+        let main = room.main();
+        let undo = revert(&room, main, merge, CherryPickParent::Mainline(0));
+        for _ in 0..4100 {
+            room.edit(main, "nut", Edit::Receive(1));
+        }
+        assert_eq!(undone_by(&room).ordinal(), undo.ordinal());
+        assert_eq!(standing(&room, main, merge), Some((1, undo.ordinal())));
+    });
+}

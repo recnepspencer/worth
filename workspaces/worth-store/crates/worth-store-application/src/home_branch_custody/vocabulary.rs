@@ -140,6 +140,8 @@ pub struct HomePromotionEntry {
     pub key: HomePromotionKey,
     pub intent: Arc<HomePromotionIntent>,
     pub fate: HomePromotionFate,
+    /// Who began its latest import.
+    pub promoter: Option<HomeCustodyPrincipal>,
 }
 
 /// What made a commit, beside a direct write.

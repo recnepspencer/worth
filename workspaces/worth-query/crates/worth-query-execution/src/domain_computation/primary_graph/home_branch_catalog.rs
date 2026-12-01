@@ -245,8 +245,9 @@ fn disclose<S>(
 }
 
 /// Visit `branch`'s history from its head, along first parents, while `visit`
-/// asks for more, to where the retained history ends or retirement folded it.
-/// More than the lookup bound of commits is `HistoryUnavailable`.
+/// asks for more, to the branch's first commit. A walk that stops short of
+/// both, past the lookup bound of commits or at a commit it cannot read, is
+/// `HistoryUnavailable`: it never answers as if it had read what it did not.
 pub fn walk_branch_history<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     execution: &ExecutionRequest<'_, '_>,
@@ -262,10 +263,11 @@ pub fn walk_branch_history<S: ApplicationSchema>(
         for index in 0..page.visited_count() {
             let observed = match port.observe_product_branch_history_entry(&page, index) {
                 Ok(observed) => observed,
-                // Retirement folded the rest of the history away: it ends here.
+                // A visited commit that cannot be read leaves a gap: the walk
+                // did not read the branch to where it asked.
                 Err(RuntimeWorldServiceDenial::Denied(
                     RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
-                )) => return Ok(()),
+                )) => return Err(Denial::HistoryUnavailable),
                 Err(cause) => return Err(Denial::Observation(cause)),
             };
             if !visit(&observed)? {
@@ -281,6 +283,9 @@ pub fn walk_branch_history<S: ApplicationSchema>(
         }
         page = match port.continue_product_branch_ancestry(execution, &page, Some(LOOKUP_PAGE)) {
             Ok(page) => page,
+            // No parent to continue from: the walk passed the branch's first
+            // commit, and read all of its history. Retired commits were spliced
+            // into the walk and counted, not skipped.
             Err(RuntimeWorldServiceDenial::Denied(
                 RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
             )) => return Ok(()),

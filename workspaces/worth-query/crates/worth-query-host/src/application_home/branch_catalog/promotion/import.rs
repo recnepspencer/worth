@@ -94,7 +94,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let key = entry.key;
         let draft = [entry.intent.fork_commit.to_le_bytes(), *b"promote\0"];
         let admitted = self.decide(target, ReferenceMoveKind::Merge, draft.as_flattened())?;
-        self.custody().begin_promotion(self.execution, key)?;
+        let promoter = self.custody_principal();
+        self.custody()
+            .begin_promotion(self.execution, key, promoter)?;
         let resolutions = WorthQueryMergeResolutions::default();
         let merged = merge_branch(
             self.graph,

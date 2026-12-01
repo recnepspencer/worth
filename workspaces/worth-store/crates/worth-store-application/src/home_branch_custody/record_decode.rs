@@ -45,6 +45,7 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {
             promotion: input.u64()?,
+            promoter: input.principal()?,
         },
         10 => CustodyRecord::PromotionLanded {
             promotion: input.u64()?,
