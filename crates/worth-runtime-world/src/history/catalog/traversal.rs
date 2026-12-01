@@ -19,6 +19,8 @@ pub struct CompositeHistoryTraversal {
     generations: Vec<usize>,
     next: Option<(CompositeCommitIdentity, usize)>,
     stopped_at_retired: bool,
+    /// The commit it stopped at is fenced by a retirement still in flight.
+    stopped_at_retiring: bool,
     _protections: Vec<CompositeHistoryProtectionObligation>,
     _catalog: CompositeHistoryCatalog,
 }
@@ -45,6 +47,18 @@ impl CompositeHistoryTraversal {
                 .iter()
                 .enumerate()
                 .any(|(index, generations)| *generations != index)
+    }
+
+    /// Whether the page stopped at a commit a retirement still in flight has
+    /// fenced. What lies past it has not been read and may yet be read.
+    pub fn stopped_at_retiring(&self) -> bool {
+        self.stopped_at_retiring
+    }
+
+    /// Whether the page stopped at a commit retirement already removed: the
+    /// ancestry ends there, for every reader.
+    pub fn stopped_at_retired_base(&self) -> bool {
+        self.stopped_at_retired && !self.stopped_at_retiring && self.next.is_some()
     }
 
     pub(crate) fn shared_commit(&self, index: usize) -> Option<Arc<CompositeRuntimeWorldCommit>> {
@@ -106,6 +120,7 @@ impl CompositeHistoryCatalog {
         let mut generations = Vec::with_capacity(capacity);
         let mut next = Some((start.clone(), 0));
         let mut stopped_at_retired = false;
+        let mut stopped_at_retiring = false;
         while maximum_commits.is_none_or(|maximum| commits.len() < maximum.get()) {
             control.check_live()?;
             let Some((current, distance)) = next.take() else {
@@ -117,6 +132,7 @@ impl CompositeHistoryCatalog {
             }
             if state.retiring.contains(&current) {
                 stopped_at_retired = true;
+                stopped_at_retiring = true;
                 next = Some((current, distance));
                 break;
             }
@@ -147,6 +163,7 @@ impl CompositeHistoryCatalog {
             generations,
             next,
             stopped_at_retired,
+            stopped_at_retiring,
             _protections: protections,
             _catalog: self.clone(),
         })

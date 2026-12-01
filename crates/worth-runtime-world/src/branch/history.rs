@@ -62,6 +62,18 @@ impl ProductBranchHistoryTraversal {
         self.remaining_branch_commits == 0 || self.traversal.is_complete()
     }
 
+    /// Whether the page stopped short of the branch's start at a commit a
+    /// retirement still in flight has fenced: the rest is not yet readable.
+    pub fn stops_at_retiring_history(&self) -> bool {
+        !self.is_complete() && self.traversal.stopped_at_retiring()
+    }
+
+    /// Whether the page stopped short of the branch's start at a commit
+    /// retirement already removed: the branch's retained history ends there.
+    pub fn stops_at_retired_base(&self) -> bool {
+        !self.is_complete() && self.traversal.stopped_at_retired_base()
+    }
+
     pub fn next_parent(&self) -> Option<&CompositeCommitIdentity> {
         (!self.is_complete())
             .then(|| self.traversal.next_parent())

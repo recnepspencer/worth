@@ -245,8 +245,9 @@ fn disclose<S>(
 }
 
 /// Visit `branch`'s history from its head, along first parents, while `visit`
-/// asks for more, to the branch's first commit. A walk that stops short of
-/// both, past the lookup bound of commits or at a commit it cannot read, is
+/// asks for more, to the branch's first commit or the base retirement removed.
+/// A walk that stops short of those, past the lookup bound, at a commit a
+/// retirement in flight fences, or at one it cannot read, is
 /// `HistoryUnavailable`: it never answers as if it had read what it did not.
 pub fn walk_branch_history<S: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
@@ -278,17 +279,25 @@ pub fn walk_branch_history<S: ApplicationSchema>(
         if page.is_complete() || page.visited_count() == 0 {
             return Ok(());
         }
+        // A retirement still in flight fences what lies past it: unread, and
+        // perhaps still readable later. The walk did not reach its end.
+        if page.stops_at_retiring_history() {
+            return Err(Denial::HistoryUnavailable);
+        }
+        // Retirement already removed the base: retained history ends here.
+        if page.stops_at_retired_base() {
+            return Ok(());
+        }
         if read >= LOOKUP_COMMITS.get() {
             return Err(Denial::HistoryUnavailable);
         }
+        // A parent that was readable when the page ended and is not now was
+        // fenced since: what lies past it was not read.
         page = match port.continue_product_branch_ancestry(execution, &page, Some(LOOKUP_PAGE)) {
             Ok(page) => page,
-            // No parent to continue from: the walk passed the branch's first
-            // commit, and read all of its history. Retired commits were spliced
-            // into the walk and counted, not skipped.
             Err(RuntimeWorldServiceDenial::Denied(
                 RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
-            )) => return Ok(()),
+            )) => return Err(Denial::HistoryUnavailable),
             Err(cause) => return Err(Denial::Observation(cause)),
         };
     }
@@ -318,9 +327,15 @@ fn find_in_ancestry<S: ApplicationSchema>(
         if page.is_complete() || page.visited_count() == 0 || read >= LOOKUP_COMMITS.get() {
             return Err(Denial::HistoryUnavailable);
         }
-        page = port
-            .continue_product_branch_ancestry(execution, &page, Some(LOOKUP_PAGE))
-            .map_err(Denial::Observation)?;
+        // A parent retirement removed, or one a retirement in flight fences,
+        // is history this lookup cannot read.
+        page = match port.continue_product_branch_ancestry(execution, &page, Some(LOOKUP_PAGE)) {
+            Ok(page) => page,
+            Err(RuntimeWorldServiceDenial::Denied(
+                RuntimeWorldBranchAdmissionDenial::HistoryEntryUnavailable,
+            )) => return Err(Denial::HistoryUnavailable),
+            Err(cause) => return Err(Denial::Observation(cause)),
+        };
     }
 }
 
