@@ -1,0 +1,193 @@
+{
+  "imports": [
+    "LazyColdReopen",
+    "LazyColdReopen.TimeM",
+    "LazyColdReopen.Model",
+    "LazyColdReopen.Runtime",
+    "LazyColdReopen.PinBridge",
+    "LazyColdReopen.CacheLemmas",
+    "LazyColdReopen.Equivalence",
+    "LazyColdReopen.WalCheckpointLemmas",
+    "LazyColdReopen.ReadEvictSafety",
+    "LazyColdReopen.CheckpointSafety",
+    "LazyColdReopen.TraceSafety",
+    "LazyColdReopen.Counterexamples",
+    "LazyColdReopen.OpenCost",
+    "LazyColdReopen.DirectoryTree"
+  ],
+  "allowed_axioms": [],
+  "theorems": [
+    {
+      "name": "LazyColdReopen.root_integrity_fail_closed",
+      "type": "∀ (cap : Nat) (disk : LazyColdReopen.DiskHome), disk.rootCorrupt = true → LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.corruptRoot ∧ LazyColdReopen.eagerOpen disk = LazyColdReopen.OpenResult.corruptRoot"
+    },
+    {
+      "name": "LazyColdReopen.wal_corrupt_middle_fail_closed",
+      "type": "∀ (cap : Nat) (disk : LazyColdReopen.DiskHome), disk.rootCorrupt = false → LazyColdReopen.sanitizeWal disk.walTail = none → LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.corruptWal ∧ LazyColdReopen.eagerOpen disk = LazyColdReopen.OpenResult.corruptWal"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpen_torn_terminal_tail_eq_prefix",
+      "type": "∀ (cap : Nat) (disk : LazyColdReopen.DiskHome) (pre : List LazyColdReopen.WalFrame) (f : LazyColdReopen.WalFrame), LazyColdReopen.allClean pre = true → f.status = LazyColdReopen.FrameStatus.torn → LazyColdReopen.lazyOpen cap { disk with walTail := pre ++ [f] } = LazyColdReopen.lazyOpen cap { disk with walTail := pre }"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpen_agrees_with_eager",
+      "type": "∀ (cap : Nat) (disk : LazyColdReopen.DiskHome), (disk.rootCorrupt = true → LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.corruptRoot ∧ LazyColdReopen.eagerOpen disk = LazyColdReopen.OpenResult.corruptRoot) ∧ (disk.rootCorrupt = false → LazyColdReopen.sanitizeWal disk.walTail = none → LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.corruptWal ∧ LazyColdReopen.eagerOpen disk = LazyColdReopen.OpenResult.corruptWal) ∧ (disk.rootCorrupt = false → ∀ validWal, LazyColdReopen.sanitizeWal disk.walTail = some validWal → ∃ rt er, LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.ok rt ∧ LazyColdReopen.eagerOpen disk = LazyColdReopen.OpenResult.ok er ∧ rt.openColdFaults = 0 ∧ rt.boundRootEpoch = er.rootEpoch ∧ rt.resident.length ≤ cap ∧ (∀ k, (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.eagerRead er k) ∧ (1 ≤ cap → ∀ k, (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.eagerRead er k))"
+    },
+    {
+      "name": "LazyColdReopen.cold_page_corruption_fail_closed",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime}, LazyColdReopen.WellFormed rt → ∀ (k : Nat) (p : LazyColdReopen.ColdPage), LazyColdReopen.lookupAssoc rt.hotOverlay k = none → LazyColdReopen.lookupCold rt.disk.currentColdPages k = some p → p.corrupt = true → LazyColdReopen.lazyRead rt k = (rt, LazyColdReopen.ReadResult.corruptColdPage)"
+    },
+    {
+      "name": "LazyColdReopen.tombstone_blocks_cold_fallthrough",
+      "type": "∀ (rt : LazyColdReopen.LazyRuntime) (k : Nat), LazyColdReopen.lookupAssoc rt.hotOverlay k = some none → LazyColdReopen.lazyRead rt k = (rt, LazyColdReopen.ReadResult.missing)"
+    },
+    {
+      "name": "LazyColdReopen.dirty_hot_never_evicted",
+      "type": "∀ (rt : LazyColdReopen.LazyRuntime) (k : Nat) (ck : LazyColdReopen.CacheKey) (flag : Bool), (LazyColdReopen.lazyEvictLru rt).hotOverlay = rt.hotOverlay ∧ (LazyColdReopen.lazySetPinned rt ck flag).hotOverlay = rt.hotOverlay ∧ (LazyColdReopen.lazyRead rt k).1.hotOverlay = rt.hotOverlay"
+    },
+    {
+      "name": "LazyColdReopen.lazyRead_equiv_modulo_refusal",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → ∀ (k : Nat), (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.eagerRead er k"
+    },
+    {
+      "name": "LazyColdReopen.lazyRead_progress_when_budget_allows",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → LazyColdReopen.pinnedCount rt.resident + 1 ≤ rt.cap → ∀ (k : Nat), (LazyColdReopen.lazyRead rt k).2 ≠ LazyColdReopen.ReadResult.budgetRefused ∧ (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.eagerRead er k"
+    },
+    {
+      "name": "LazyColdReopen.evictOneUnpinnedLru_preserves_pinned",
+      "type": "∀ (xs trimmed : List LazyColdReopen.CacheEntry), LazyColdReopen.evictOneUnpinnedLru xs = some trimmed → ∀ e ∈ xs, e.pinned = true → e ∈ trimmed"
+    },
+    {
+      "name": "LazyColdReopen.fault_evict_preserves_semantics",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → ∀ (k : Nat), LazyColdReopen.Lockstep (LazyColdReopen.lazyRead rt k).1 er ∧ LazyColdReopen.Lockstep (LazyColdReopen.lazyEvictLru rt) er ∧ (∀ q, (LazyColdReopen.lazyRead (LazyColdReopen.lazyRead rt k).1 q).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead (LazyColdReopen.lazyRead rt k).1 q).2 = LazyColdReopen.eagerRead er q) ∧ (∀ q, (LazyColdReopen.lazyRead (LazyColdReopen.lazyEvictLru rt) q).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead (LazyColdReopen.lazyEvictLru rt) q).2 = LazyColdReopen.eagerRead er q)"
+    },
+    {
+      "name": "LazyColdReopen.reFault_after_eviction_exact",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → ∀ (k : Nat), LazyColdReopen.pinnedCount rt.resident + 1 ≤ rt.cap → LazyColdReopen.pinnedCount (LazyColdReopen.lazyEvictLru (LazyColdReopen.lazyRead rt k).1).resident + 1 ≤ rt.cap → let rt1 := (LazyColdReopen.lazyRead rt k).1; let rt2 := LazyColdReopen.lazyEvictLru rt1; (LazyColdReopen.lazyRead rt2 k).2 = (LazyColdReopen.lazyRead rt k).2 ∧ (LazyColdReopen.lazyRead rt2 k).2 = LazyColdReopen.eagerRead er k"
+    },
+    {
+      "name": "LazyColdReopen.publishRoot_preserves_all_values",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → ∀ (k : Nat), LazyColdReopen.eagerRead (LazyColdReopen.eagerPublishRoot er) k = LazyColdReopen.eagerRead er k"
+    },
+    {
+      "name": "LazyColdReopen.trace_preserves_equivalence_and_cap",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime} {er : LazyColdReopen.EagerRuntime}, LazyColdReopen.Lockstep rt er → ∀ (ops : List LazyColdReopen.TraceOp), LazyColdReopen.Lockstep (LazyColdReopen.lazyRun rt ops) (LazyColdReopen.eagerRun er ops) ∧ (LazyColdReopen.lazyRun rt ops).resident.length ≤ (LazyColdReopen.lazyRun rt ops).cap ∧ ∀ k, (LazyColdReopen.lazyRead (LazyColdReopen.lazyRun rt ops) k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead (LazyColdReopen.lazyRun rt ops) k).2 = LazyColdReopen.eagerRead (LazyColdReopen.eagerRun er ops) k"
+    },
+    {
+      "name": "LazyColdReopen.resident_cap_invariant",
+      "type": "∀ (cap : Nat) (disk : LazyColdReopen.DiskHome) (ops : List LazyColdReopen.TraceOp), LazyColdReopen.DiskValid disk → ∃ rt, LazyColdReopen.lazyOpen cap disk = LazyColdReopen.OpenResult.ok rt ∧ (LazyColdReopen.lazyRun rt ops).resident.length ≤ cap ∧ (LazyColdReopen.lazyRun rt ops).openColdFaults = 0"
+    },
+    {
+      "name": "LazyColdReopen.total_residency_bounded",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime}, LazyColdReopen.WellFormed rt → ∀ (wMax : Nat), rt.disk.walTail.length ≤ wMax → rt.resident.length + rt.hotOverlay.length ≤ rt.cap + wMax"
+    },
+    {
+      "name": "LazyColdReopen.open_acquires_bound_root_pin",
+      "type": "∀ (pins : StoreM4.PinSafety.PinTable) (pinId : Nat) (rt : LazyColdReopen.LazyRuntime) (r : Nat), r = rt.boundRootEpoch ∨ StoreM4.PinSafety.PinTable.reachableRoot pins r → StoreM4.PinSafety.PinTable.reachableRoot (LazyColdReopen.openWithPin pins pinId rt).pins r"
+    },
+    {
+      "name": "LazyColdReopen.bound_root_never_reclaimed_by_gc",
+      "type": "∀ (pr : LazyColdReopen.PinnedLazyRuntime) (reclaimSet : Nat → Prop), LazyColdReopen.BoundRootPinned pr → (∀ r, reclaimSet r → ¬ StoreM4.PinSafety.PinTable.reachableRoot pr.pins r) → ¬ reclaimSet pr.rt.boundRootEpoch"
+    },
+    {
+      "name": "LazyColdReopen.gc_preserves_bound_root_cold_pages",
+      "type": "∀ (pr : LazyColdReopen.PinnedLazyRuntime) (reclaimPred : Nat → Bool), LazyColdReopen.BoundRootPinned pr → pr.rt.boundRootEpoch = pr.rt.disk.rootEpoch → (∀ r, reclaimPred r = true → ¬ StoreM4.PinSafety.PinTable.reachableRoot pr.pins r) → LazyColdReopen.lookupAssoc (LazyColdReopen.gcReclaimColdRoots pr.rt.disk.coldRoots reclaimPred) pr.rt.boundRootEpoch = LazyColdReopen.lookupAssoc pr.rt.disk.coldRoots pr.rt.boundRootEpoch"
+    },
+    {
+      "name": "LazyColdReopen.reader_loan_blocks_expiry_reclamation",
+      "type": "∀ (pins : StoreM4.PinSafety.PinTable) (targetId : Nat) (e : StoreM4.PinSafety.PinEntry) (reclaimSet : Nat → Prop), e ∈ pins → e.protectsRoot → (e.id = targetId → e.activeReaderLoans > 0) → (∀ r, reclaimSet r → ¬ StoreM4.PinSafety.PinTable.reachableRoot (StoreM4.PinSafety.PinTable.expireById pins targetId) r) → ¬ reclaimSet e.root"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_reclaim_bound_root_loses_cold_page",
+      "type": "let d : LazyColdReopen.DiskHome := { rootEpoch := 1, coveredWalLsn := 0, nextEpochAlloc := 2, nextWalLsn := 1, rootCorrupt := false, coldRoots := [(1, [{ pageId := 7, val := 42, corrupt := false }])], staged := none, branchCount := 1, checkpointHistory := [], walTail := [] }; ∃ rt er, LazyColdReopen.lazyOpen 2 d = LazyColdReopen.OpenResult.ok rt ∧ LazyColdReopen.eagerOpen d = LazyColdReopen.OpenResult.ok er ∧ let rtBad := LazyColdReopen.gcReclaimRuntime rt (fun ep => ep == 1); (LazyColdReopen.lazyRead rtBad 7).2 = LazyColdReopen.ReadResult.missing ∧ LazyColdReopen.eagerRead er 7 = LazyColdReopen.ReadResult.found 42 ∧ (LazyColdReopen.lazyRead rtBad 7).2 ≠ LazyColdReopen.eagerRead er 7"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_skip_wal_replay_breaks_equivalence",
+      "type": "∃ rt er, LazyColdReopen.lazyOpenSkipWal 2 LazyColdReopen.sampleWalDisk = LazyColdReopen.OpenResult.ok rt ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleWalDisk = LazyColdReopen.OpenResult.ok er ∧ (LazyColdReopen.lazyRead rt 1).2 = LazyColdReopen.ReadResult.found 10 ∧ LazyColdReopen.eagerRead er 1 = LazyColdReopen.ReadResult.found 99 ∧ (LazyColdReopen.lazyRead rt 1).2 ≠ LazyColdReopen.eagerRead er 1"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_skip_root_check_breaks_fail_closed",
+      "type": "(∃ rt, LazyColdReopen.lazyOpenSkipRootCheck 2 LazyColdReopen.sampleCorruptRootDisk = LazyColdReopen.OpenResult.ok rt) ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleCorruptRootDisk = LazyColdReopen.OpenResult.corruptRoot"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_accept_corrupt_wal_middle_breaks_fail_closed",
+      "type": "(∃ rt, LazyColdReopen.lazyOpenAcceptCorruptMiddle 2 LazyColdReopen.sampleCorruptWalMiddleDisk = LazyColdReopen.OpenResult.ok rt) ∧ LazyColdReopen.lazyOpen 2 LazyColdReopen.sampleCorruptWalMiddleDisk = LazyColdReopen.OpenResult.corruptWal ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleCorruptWalMiddleDisk = LazyColdReopen.OpenResult.corruptWal"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_apply_torn_terminal_frame_breaks_equivalence",
+      "type": "∃ rtBad er, LazyColdReopen.lazyOpenApplyTornTerminal 2 LazyColdReopen.sampleTornTerminalDisk = LazyColdReopen.OpenResult.ok rtBad ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleTornTerminalDisk = LazyColdReopen.OpenResult.ok er ∧ (LazyColdReopen.lazyRead rtBad 1).2 = LazyColdReopen.ReadResult.found 999 ∧ LazyColdReopen.eagerRead er 1 = LazyColdReopen.ReadResult.found 50 ∧ (LazyColdReopen.lazyRead rtBad 1).2 ≠ LazyColdReopen.eagerRead er 1"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_refuse_torn_terminal_tail_drops_valid_prefix",
+      "type": "LazyColdReopen.lazyOpenRefuseTornTerminal 2 LazyColdReopen.sampleTornTerminalDisk = LazyColdReopen.OpenResult.corruptWal ∧ (∃ rt, LazyColdReopen.lazyOpen 2 LazyColdReopen.sampleTornTerminalDisk = LazyColdReopen.OpenResult.ok rt ∧ (LazyColdReopen.lazyRead rt 1).2 = LazyColdReopen.ReadResult.found 50)"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_drop_tombstone_resurrects_row",
+      "type": "∃ rt er, LazyColdReopen.lazyOpen 2 LazyColdReopen.sampleTombstoneDisk = LazyColdReopen.OpenResult.ok rt ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleTombstoneDisk = LazyColdReopen.OpenResult.ok er ∧ LazyColdReopen.lazyReadDropTombstone rt 1 = LazyColdReopen.ReadResult.found 10 ∧ LazyColdReopen.eagerRead er 1 = LazyColdReopen.ReadResult.missing ∧ LazyColdReopen.lazyReadDropTombstone rt 1 ≠ LazyColdReopen.eagerRead er 1"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_evict_dirty_hot_breaks_equivalence",
+      "type": "∃ rt er, LazyColdReopen.lazyOpen 2 LazyColdReopen.sampleWalDisk = LazyColdReopen.OpenResult.ok rt ∧ LazyColdReopen.eagerOpen LazyColdReopen.sampleWalDisk = LazyColdReopen.OpenResult.ok er ∧ (LazyColdReopen.lazyRead (LazyColdReopen.evictDirtyHotMutant rt) 1).2 = LazyColdReopen.ReadResult.found 10 ∧ LazyColdReopen.eagerRead er 1 = LazyColdReopen.ReadResult.found 99 ∧ (LazyColdReopen.lazyRead (LazyColdReopen.evictDirtyHotMutant rt) 1).2 ≠ LazyColdReopen.eagerRead er 1"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_unversioned_cache_key_serves_stale_after_publish",
+      "type": "let baseDisk : LazyColdReopen.DiskHome := { rootEpoch := 1, coveredWalLsn := 0, nextEpochAlloc := 2, nextWalLsn := 1, rootCorrupt := false, coldRoots := [(1, [{ pageId := 1, val := 10, corrupt := false }])], staged := none, branchCount := 1, checkpointHistory := [], walTail := [] }; ∃ rt0 er0, LazyColdReopen.lazyOpen 2 baseDisk = LazyColdReopen.OpenResult.ok rt0 ∧ LazyColdReopen.eagerOpen baseDisk = LazyColdReopen.OpenResult.ok er0 ∧ let rt1 := (LazyColdReopen.lazyRead rt0 1).1; let rt2 := LazyColdReopen.lazyPublishRoot (LazyColdReopen.lazyWriteColdPages (LazyColdReopen.lazyMutate rt1 1 (LazyColdReopen.WalOp.put 77))); let er2 := LazyColdReopen.eagerPublishRoot (LazyColdReopen.eagerWriteColdPages (LazyColdReopen.eagerMutate er0 1 (LazyColdReopen.WalOp.put 77))); LazyColdReopen.lazyReadUnversionedCache rt2 1 = LazyColdReopen.ReadResult.found 10 ∧ (LazyColdReopen.lazyRead rt2 1).2 = LazyColdReopen.ReadResult.found 77 ∧ LazyColdReopen.eagerRead er2 1 = LazyColdReopen.ReadResult.found 77 ∧ LazyColdReopen.lazyReadUnversionedCache rt2 1 ≠ LazyColdReopen.eagerRead er2 1"
+    },
+    {
+      "name": "LazyColdReopen.counterexample_unbounded_cache_exceeds_cap",
+      "type": "let baseDisk : LazyColdReopen.DiskHome := { rootEpoch := 1, coveredWalLsn := 0, nextEpochAlloc := 2, nextWalLsn := 1, rootCorrupt := false, coldRoots := [(1, [{ pageId := 1, val := 10, corrupt := false }, { pageId := 2, val := 20, corrupt := false }])], staged := none, branchCount := 1, checkpointHistory := [], walTail := [] }; ∃ rt0, LazyColdReopen.lazyOpen 1 baseDisk = LazyColdReopen.OpenResult.ok rt0 ∧ let rtBad := LazyColdReopen.admitUnboundedMutant (LazyColdReopen.admitUnboundedMutant rt0 1 10) 2 20; rtBad.cap = 1 ∧ rtBad.resident.length = 2 ∧ ¬ (rtBad.resident.length ≤ rtBad.cap)"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpenTimed_val_eq_lazyOpen",
+      "type": "∀ (cap : Nat) (faultCost : LazyColdReopen.WalFrame → Nat) (disk : LazyColdReopen.DiskHome), (LazyColdReopen.lazyOpenTimed cap faultCost disk).val = LazyColdReopen.lazyOpen cap disk"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpen_steps_bound",
+      "type": "∀ (cap : Nat) (faultCost : LazyColdReopen.WalFrame → Nat) (disk : LazyColdReopen.DiskHome), (LazyColdReopen.lazyOpenTimed cap faultCost disk).steps ≤ 1 + disk.branchCount + disk.walTail.length + match LazyColdReopen.sanitizeWal disk.walTail with | none => 0 | some validWal => (LazyColdReopen.uncoveredWal disk.coveredWalLsn validWal).length + LazyColdReopen.tailFaultCost faultCost (LazyColdReopen.uncoveredWal disk.coveredWalLsn validWal)"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpen_clean_checkpoint_cost",
+      "type": "∀ (cap : Nat) (faultCost : LazyColdReopen.WalFrame → Nat) (disk : LazyColdReopen.DiskHome), disk.rootCorrupt = false → disk.walTail = [] → (LazyColdReopen.lazyOpenTimed cap faultCost disk).steps = 1 + disk.branchCount ∧ LazyColdReopen.tailFaultCost faultCost (LazyColdReopen.uncoveredWal disk.coveredWalLsn disk.walTail) = 0"
+    },
+    {
+      "name": "LazyColdReopen.lazyOpen_steps_independent_of_cold_rows_and_history",
+      "type": "∀ (cap : Nat) (faultCost : LazyColdReopen.WalFrame → Nat) (d1 d2 : LazyColdReopen.DiskHome), d1.rootCorrupt = false → d2.rootCorrupt = false → d1.branchCount = d2.branchCount → d1.coveredWalLsn = d2.coveredWalLsn → d1.walTail = d2.walTail → (LazyColdReopen.lazyOpenTimed cap faultCost d1).steps = (LazyColdReopen.lazyOpenTimed cap faultCost d2).steps"
+    },
+    {
+      "name": "LazyColdReopen.eagerOpen_steps_linear_in_cold_rows",
+      "type": "∀ (disk : LazyColdReopen.DiskHome), disk.rootCorrupt = false → LazyColdReopen.allClean disk.walTail = true → (LazyColdReopen.eagerOpenTimed disk).steps = 1 + disk.branchCount + disk.walTail.length + disk.currentColdPages.length + (LazyColdReopen.uncoveredWal disk.coveredWalLsn disk.walTail).length"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.faultRead_steps_le_height",
+      "type": "∀ (t : LazyColdReopen.DirectoryTree) (k : Nat), (LazyColdReopen.DirectoryTree.faultRead t k).steps ≤ t.height"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.faultRead_steps_le_maxDepth",
+      "type": "∀ (t : LazyColdReopen.DirectoryTree) (k : Nat), t.height ≤ LazyColdReopen.MAX_DIRECTORY_DEPTH → (LazyColdReopen.DirectoryTree.faultRead t k).steps ≤ LazyColdReopen.MAX_DIRECTORY_DEPTH"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.firstPointRead_steps_le_height",
+      "type": "∀ (hotOverlay : List (Nat × Option Nat)) (t : LazyColdReopen.DirectoryTree) (k : Nat), (LazyColdReopen.DirectoryTree.firstPointReadTimed hotOverlay t k).steps ≤ 1 + t.height"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.firstPointRead_hot_hit_zero_cold_faults",
+      "type": "∀ (hotOverlay : List (Nat × Option Nat)) (t : LazyColdReopen.DirectoryTree) (k : Nat) (optV : Option Nat), LazyColdReopen.lookupAssoc hotOverlay k = some optV → (LazyColdReopen.DirectoryTree.firstPointReadTimed hotOverlay t k).steps = 1"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.uniformDepth_fanout2_height_le_log2",
+      "type": "∀ (t : LazyColdReopen.DirectoryTree), t.UniformFanout2 → t.height ≤ Nat.log2 t.leafCount + 1"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.firstPointRead_log_bound",
+      "type": "∀ (hotOverlay : List (Nat × Option Nat)) (t : LazyColdReopen.DirectoryTree) (k : Nat), t.UniformFanout2 → (LazyColdReopen.DirectoryTree.firstPointReadTimed hotOverlay t k).steps ≤ Nat.log2 t.leafCount + 2"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.faultRead_matches_coldReadResult",
+      "type": "∀ (t : LazyColdReopen.DirectoryTree) (k : Nat), t.Canonical → (LazyColdReopen.DirectoryTree.faultRead t k).val = LazyColdReopen.coldReadResult t.allPages k"
+    },
+    {
+      "name": "LazyColdReopen.DirectoryTree.lazyRead_matches_directoryTree",
+      "type": "∀ {rt : LazyColdReopen.LazyRuntime}, LazyColdReopen.WellFormed rt → ∀ (t : LazyColdReopen.DirectoryTree), t.Canonical → rt.disk.currentColdPages = t.allPages → ∀ (k : Nat), (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead rt k).2 = (LazyColdReopen.DirectoryTree.firstPointReadTimed rt.hotOverlay t k).val"
+    }
+  ]
+}
