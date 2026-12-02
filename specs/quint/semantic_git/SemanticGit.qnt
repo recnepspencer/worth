@@ -14,7 +14,8 @@
  *   - PublishMergeCommit (`Publish`): one Store commit carries the World
  *     `MergeParents`, the Relational receipt, the protection permit and epoch, the
  *     ReBAC, custody and program checks, the causal recomputation and footprint
- *     delta, the terminal session state, the audit event, the naming lineage and the
+ *     delta, the terminal session state, the audit event, the naming lineage
+ *     (`PersistentNaming` stages it at BeginCommit and publishes it at the seal) and the
  *     ProductRef gesture (`MainRef` Fork at BeginCommit, StageIntegrate at the WAL
  *     barrier, FlushIntegrate at the seal). Between main and eco it also prepares
  *     WorkflowMerge at BeginCommit and publishes it at the seal.
@@ -32,8 +33,9 @@
  *     resolves its in-flight commit to either side of the indeterminate barrier and
  *     every owner applies or drops its staged effects with that one choice; reopen
  *     drops volatile state (reader loans, resumer views, the derived naming index,
- *     dry-run staging, the prepared workflow merge), restarts both ProductRefs and
- *     rebuilds the naming index from the lineage it reads back.
+ *     dry-run staging, the prepared workflow merge, the staged lineage), restarts both
+ *     ProductRefs, replays PersistentNaming's log and rebuilds the naming index from
+ *     the lineage it reads back.
  *
  * EraseAndMerge and Inv 19 are forward compatibility: WORTH has no record erasure
  * yet, so nothing here erases.
@@ -53,6 +55,8 @@ module SemanticGit {
     CHECKS_PROGRESS = true, CHECKS_PLACES = true, KEEPS_STAMPS = true,
     COMPARES_VALUES = true, REFUSES_UNPERFORMED = true) as Workflow
     from "../workflow_merge/WorkflowMerge"
+  import PersistentNaming(NAMES = Set("n"), ROOT_NAME = "n", MAX_EVENTS = 16) as Naming
+    from "../persistent_naming/PersistentNaming"
 
   pure val SHARED = Set("main", "eco")
   pure val RESUMERS = Set("r1", "r2")
@@ -127,7 +131,12 @@ module SemanticGit {
     lease: str,
     sandboxed: bool,
     inherited: bool,
+    // What its origin granted: the live production grant and the parent fork's
+    // ceiling when it was forked, and the production grant it read.
     ceiling: bool,
+    grantedAt: int,
+    // A write admitted while the live ceiling did not reach it.
+    overreach: bool,
     discarded: bool,
     delta: int,
   }
@@ -158,6 +167,8 @@ module SemanticGit {
     times: List[int],
     audit: int,
     answered: int,
+    // Lineage events main's name has published (`PersistentNaming`'s log length).
+    lineage: int,
   }
   type Packet = { made: bool, target: int, source: int, epoch: int, digest: int }
   // A request's whole effect, staged in one Store commit.
@@ -256,6 +267,14 @@ module SemanticGit {
 
   type Merge = { ok: bool, why: str, commit: Commit }
 
+  // `reject_emergency_elevation`: a transfer onto main refuses when any commit it
+  // brings holds an emergency elevation, as rebac_merge_gate.rs and
+  // RebacMergeSoundness.lean refuse an incoming edge that carries one. The tip
+  // alone is not enough: an elevation reverted on its branch still rides in the
+  // range a fast-forward or merge publishes.
+  pure def carriesElevation(g: Git, t: int, s: int): bool =
+    at(g, s).anc.exclude(at(g, t).anc).exists(c => at(g, c).elevated == 1)
+
   // Everything a merge decides about its records, before workflows.
   pure def reconcile(g: Git, into: str, t: int, s: int, id: int, rel: int): Merge = {
     val T = at(g, t)
@@ -318,7 +337,7 @@ module SemanticGit {
       else if (orphaning and MUTANT != "M18a") "ModifyDelete"
       else if (stale and MUTANT != "M14c") "RebacGrantStale"
       else if (not(fieldsOk)) "BothModified"
-      else if (into == "main" and merged.elevated == 1 and MUTANT != "M14b") "EmergencyElevationRefused"
+      else if (into == "main" and carriesElevation(g, t, s) and MUTANT != "M14b") "EmergencyElevationRefused"
       else "Merged"
     { ok: why == "Merged", why: why, commit: merged }
   }
@@ -482,7 +501,7 @@ module SemanticGit {
     else if (guardedMain(g, into) and not(reviewed)) answer(g, "ReviewRequired")
     else if (at(g, s.source).fp.contains(t)
       or (MUTANT == "M8" and at(g, s.source).anc.contains(t))) {
-      if (into == "main" and at(g, s.source).elevated == 1 and MUTANT != "M14b")
+      if (into == "main" and carriesElevation(g, t, s.source) and MUTANT != "M14b")
         answer(g, "EmergencyElevationRefused")
       else {
       val done = { ...g, sessions: g.sessions.set(into,
@@ -543,7 +562,9 @@ module SemanticGit {
     val why =
       if (back and X.effect == 1) "ExternalEffectCannotRewind"
       else if (not(clean)) "PatchConflict"
-      else if (b == "main" and c.elevated == 1 and MUTANT != "M14b") "EmergencyElevationRefused"
+      // The patched edge carries an elevation on either side of it.
+      else if (b == "main" and (X.elevated == 1 or P.elevated == 1) and MUTANT != "M14b")
+        "EmergencyElevationRefused"
       else "Committed"
     { ok: why == "Committed", why: why, commit: c }
   }
@@ -619,17 +640,32 @@ module SemanticGit {
   pure def descendants(g: Git, f: int): Set[int] =
     g.forks.keys().filter(d => d != f and forkChain(g, d).contains(f))
 
+  // What a principal may do in fork `f` (production for 0) now: never more than
+  // the live Home grants, nor than any fork of its chain was granted at its origin.
+  pure def liveCeiling(g: Git, f: int): bool = and {
+    tip(g, "main").grant == 1,
+    forkChain(g, f).forall(x => x == 0 or g.forks.get(x).ceiling),
+  }
+
   pure def forkAnswer(g: Git, parent: int, sandboxed: bool): Answer = {
     val f = g.forks.keys().size() + 1
-    val ceiling = parent == 0 or g.forks.get(parent).ceiling
+    // A mutant grants every fork the full ceiling, whatever its origin holds.
+    val ceiling = MUTANT == "ForkCeilingUnbound" or liveCeiling(g, parent)
     val fork = { parent: parent, at: g.refs.get("main"), lease: "Active", sandboxed: sandboxed,
-      inherited: tip(g, "main").dispatching == 1, ceiling: ceiling, discarded: false,
-      delta: 0 }
+      inherited: tip(g, "main").dispatching == 1, ceiling: ceiling,
+      grantedAt: tip(g, "main").grant, overreach: false, discarded: false, delta: 0 }
     answer({ ...g, forks: g.forks.put(f, fork), segments: g.segments.union(Set(f)) }, "Forked")
   }
 
-  pure def forkWriteAnswer(g: Git, f: int): Answer =
-    answer({ ...g, forks: g.forks.set(f, { ...g.forks.get(f), delta: -1 }) }, "ForkWritten")
+  // A fork write is judged against the live ceiling. A mutant reads only the
+  // ceiling the fork was granted at its origin, missing a later revocation.
+  pure def forkWriteAnswer(g: Git, f: int): Answer = {
+    val admitted =
+      if (MUTANT == "ForkCeilingIgnoresLiveGrant") g.forks.get(f).ceiling else liveCeiling(g, f)
+    if (not(admitted)) answer(g, "ForkCeilingExceeded")
+    else answer({ ...g, forks: g.forks.set(f, { ...g.forks.get(f), delta: -1,
+      overreach: not(liveCeiling(g, f)) }) }, "ForkWritten")
+  }
 
   // Fork maintenance ends an elapsed lease: the fork admits no new reader.
   pure def expireAnswer(g: Git, f: int, nested: bool): Answer =
@@ -796,6 +832,7 @@ module SemanticGit {
     times: [],
     audit: 0,
     answered: 0,
+    lineage: 1,
   }
 
   action workflowUnchanged = all {
@@ -812,10 +849,11 @@ module SemanticGit {
 
   action othersUnchanged = all {
     Store::unchanged, MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged,
+    Naming::unchanged,
   }
 
   action init = all {
-    Store::init, MainRef::init, WorkspaceRef::init, Workflow::init,
+    Store::init, MainRef::init, WorkspaceRef::init, Workflow::init, Naming::init,
     git' = GENESIS,
     staged' = [],
     outcome' = "none",
@@ -831,13 +869,27 @@ module SemanticGit {
   // Whether the Home can take a request: open, and no commit in flight.
   val ready: bool = and { Store::Idle, staged == [] }
 
+  // The lineage events a change of main's name publishes: its end, its return on a
+  // fresh generation, or an amendment re-minted on one.
+  pure def lineageOf(before: Commit, after: Commit, gen: int): List[Naming::Event] =
+    if (before.nameLive == 1 and after.nameLive == 0) [Naming::retire("n")]
+    else if (before.nameLive == 0 and after.nameLive == 1) [Naming::restore("n", gen)]
+    else if (after.nameLive == 1 and before.nameValue != after.nameValue) [Naming::preserve("n", gen)]
+    else []
+
   // BeginCommit: the request's effect is staged under the commit lease. A ProductRef
-  // it moves forks the head it expects, and a merge between main and eco prepares
-  // WorkflowMerge on what the participant holds.
-  action begin(ans: Answer): bool = all {
+  // it moves forks the head it expects, a merge between main and eco prepares
+  // WorkflowMerge on what the participant holds, and the naming lineage of main's
+  // name rides in the same commit.
+  action begin(answered: Answer): bool = {
+    val evs = lineageOf(tip(git, "main"), tip(answered.git, "main"), Naming::nextGen)
+    val ans = { ...answered, git: { ...answered.git, lineage: answered.git.lineage + evs.length() } }
+    all {
     ready,
     nextId(ans.git) <= MAX_COMMITS,
     Store::BeginCommit,
+    // A mutant appends the lineage to the log before the Store commit is durable.
+    if (MUTANT == "SplitsNamingLineage") Naming::Commit(evs) else Naming::Stage(evs),
     // A mutant makes the ProductRef durable before the Store commit is.
     if (ans.moves.contains("main")) (if (MUTANT == "SplitsPublication") MainRef::Advance else MainRef::Fork)
     else MainRef::unchanged,
@@ -845,6 +897,7 @@ module SemanticGit {
     if (ans.workflow == "merge") Workflow::PrepareMerge(ans.into, ans.from) else workflowUnchanged,
     staged' = [ans],
     git' = git,
+    }
   }
 
   def workflowClean(ans: Answer): bool =
@@ -870,7 +923,7 @@ module SemanticGit {
     if (WorkspaceRef::fork != WorkspaceRef::NONE and not(WorkspaceRef::Integrating))
       WorkspaceRef::StageIntegrate
     else WorkspaceRef::unchanged,
-    workflowUnchanged,
+    workflowUnchanged, Naming::unchanged,
     git' = git, staged' = staged,
     volatileUnchanged,
   }
@@ -883,6 +936,7 @@ module SemanticGit {
       staged' = [],
       if (MainRef::Integrating) MainRef::FlushIntegrate else MainRef::unchanged,
       if (WorkspaceRef::Integrating) WorkspaceRef::FlushIntegrate else WorkspaceRef::unchanged,
+      Naming::Publish,
       if (ans.workflow == "merge") Workflow::PublishMerge
       else if (ans.workflow == "fork") Workflow::Fork
       else workflowUnchanged,
@@ -902,7 +956,7 @@ module SemanticGit {
 
   action Crash: bool = all {
     Store::CrashKill,
-    MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged,
+    MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged, Naming::unchanged,
     git' = git, staged' = staged,
     outcome' = "Crashed",
     reached' = reached.union(
@@ -914,7 +968,7 @@ module SemanticGit {
 
   action BeginRecover: bool = all {
     Store::BeginRecover,
-    MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged,
+    MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged, Naming::unchanged,
     git' = git, staged' = staged, volatileUnchanged,
   }
 
@@ -929,6 +983,7 @@ module SemanticGit {
       else all {
         git' = git, staged' = [],
         MainRef::unchanged, WorkspaceRef::unchanged, workflowUnchanged, volatileUnchanged,
+        Naming::Drop,
       },
     }
   }
@@ -941,7 +996,7 @@ module SemanticGit {
       git.forks.get(f).sandboxed and git.forks.get(f).inherited and not(git.forks.get(f).discarded))
     all {
       Store::FinishRecover,
-      MainRef::Restart, WorkspaceRef::Restart, Workflow::CrashAndReopen,
+      MainRef::Restart, WorkspaceRef::Restart, Workflow::CrashAndReopen, Naming::Reopen,
       git' = git, staged' = staged,
       outcome' = "Reopened",
       seen' = Map(),
@@ -1051,7 +1106,7 @@ module SemanticGit {
 
   action ForkWrite(f: int): bool = all {
     git.forks.keys().contains(f),
-    git.forks.get(f).lease == "Active", git.forks.get(f).ceiling, git.forks.get(f).delta == 0,
+    git.forks.get(f).lease == "Active", git.forks.get(f).delta == 0,
     request(git, forkWriteAnswer(git, f)),
   }
 
@@ -1170,7 +1225,7 @@ module SemanticGit {
     ready,
     Workflow::prepared == [],
     git' = git, staged' = staged, Store::unchanged, MainRef::unchanged, WorkspaceRef::unchanged,
-    volatileUnchanged,
+    Naming::unchanged, volatileUnchanged,
     any {
       { nondet b = oneOf(Workflow::BRANCHES) Workflow::Enroll(b, "d1") },
       { nondet b = oneOf(Workflow::BRANCHES) nondet id = oneOf(1.to(Workflow::MAXIMUM_REVISION))
@@ -1227,6 +1282,24 @@ module SemanticGit {
     BeginRecover,
     { nondet r = oneOf(Store::Resolutions) nondet w = oneOf(Set(0, 1, 2)) Resolve(r, w) },
     Reopen,
+  }
+
+  // A Home that only edits, cuts eco and merges. `quint run --step=mergeStep`
+  // reaches the merge witnesses (criss-cross merges and conflicts, causal
+  // recomputation, the shared projection, the cross-program, revocation and
+  // elevation refusals) that `step`'s other requests dilute to almost nothing.
+  action mergeStep = any {
+    { nondet b = oneOf(SHARED)
+      nondet c = oneOf(Set("a", "b", "h", "revoke", "elevate", "upgrade", "other"))
+      nondet v = oneOf(Set(1, 2))
+      Edit(b, c, v) },
+    CreateBranch,
+    // Two resumers, so two merges can cross.
+    { nondet who = oneOf(RESUMERS) nondet into = oneOf(SHARED) nondet from = oneOf(SHARED)
+      Propose(who, into, from) },
+    { nondet who = oneOf(RESUMERS) nondet into = oneOf(SHARED) Step(who, into, "publish") },
+    Flush,
+    Seal(0),
   }
 
   // Scripted Homes ----------------------------------------------------------
@@ -1289,6 +1362,14 @@ module SemanticGit {
   run elevation: bool = eco
     .then(req(Edit("eco", "elevate", 0))).then(req(Edit("main", "h", 1)))
     .then(merge("r1", "main", "eco"))
+  // eco elevates and reverts it; main has not moved, so publishing eco would be a
+  // fast-forward whose range still holds the elevation.
+  run elevationReverted: bool = eco
+    .then(req(Edit("eco", "elevate", 0))).then(req(Revert("eco", 1)))
+  run elevationRevertedThenFastForwarded: bool = elevationReverted.then(merge("r1", "main", "eco"))
+  // The same range merged after main moves.
+  run elevationRevertedThenMerged: bool = elevationReverted
+    .then(req(Edit("main", "h", 1))).then(merge("r1", "main", "eco"))
   run grantRevoked: bool = eco
     .then(req(Edit("eco", "b", 1))).then(req(Edit("main", "revoke", 0)))
     .then(merge("r1", "main", "eco"))
@@ -1341,6 +1422,16 @@ module SemanticGit {
     .then(req(Propose("r1", "main", "eco"))).then(req(Step("r1", "main", "publish")))
 
   run hiddenEdit(f: str): bool = eco.then(req(Edit("eco", f, 1)))
+  // A hidden edit beside a shown one.
+  run hiddenBesideShown: bool = hiddenEdit("h").then(req(Edit("eco", "a", 1)))
+
+  // The production grant is revoked after a fork was granted under it, and before
+  // one is forked.
+  run forkThenRevoked: bool = init.then(req(ForkEnvironment(0, false)))
+    .then(req(Edit("main", "revoke", 0))).then(req(ForkWrite(1)))
+  run revokedThenForked: bool = init.then(req(Edit("main", "revoke", 0)))
+    .then(req(ForkEnvironment(0, false))).then(req(ForkEnvironment(1, false)))
+  run revokedThenForkWritten: bool = revokedThenForked.then(req(ForkWrite(2)))
   run tamperedArchive: bool = eco
     .then(req(Edit("eco", "a", 1))).then(req(Edit("eco", "h", 1))).then(req(Edit("main", "b", 1)))
     .then(ExportArchive).then(TamperArchive(1)).then(req(ImportArchive))
@@ -1350,6 +1441,14 @@ module SemanticGit {
   // A merge whose ProductRef gesture a crash cuts before the seal.
   run cutMerge: bool = init.then(Edit("main", "a", 1)).then(Flush).then(Crash).then(BeginRecover)
     .then(ResolveDropped).then(Reopen)
+  // A split of main's name a crash cuts at the WAL barrier, and one recovery applies.
+  run cutSplit: bool = init.then(Edit("main", "split", 0)).then(Flush).then(Crash).then(BeginRecover)
+    .then(ResolveDropped).then(Reopen)
+  run recoveredSplit: bool = init.then(Edit("main", "split", 0)).then(Flush).then(Crash)
+    .then(BeginRecover).then(ResolveApplied).then(Reopen)
+  // A merge that brings eco's amendment of the name onto main re-mints it.
+  run amendedAndMerged: bool = eco.then(req(Edit("eco", "amend", 0))).then(req(Edit("main", "a", 1)))
+    .then(merge("r1", "main", "eco"))
 
   // Invariants --------------------------------------------------------------
   //
@@ -1527,25 +1626,61 @@ module SemanticGit {
   // Inv 15: what the restricted principal sees of a merge does not depend on what
   // it may not see. `a` is visible; `b` is a denied ReBAC subject; `h` lies outside
   // the predeclared scope.
-  pure def transcript(t: Commit, s: Commit, current: bool): Set[str] =
-    Set(if (current) "AlreadyCurrent" else if (MUTANT == "M6b" and t.h != s.h) "DisclosureInsufficient" else "Preview")
-      .union(if (t.a != s.a) Set("a") else Set())
-      .union(if (MUTANT == "M6a" and t.h != s.h) Set("Withheld") else Set())
-      .union(if (MUTANT == "M14a" and t.b != s.b) Set("b") else Set())
+  //
+  // `scopedAnswer` is what the Home answers `preview_merge_within`: it reads the
+  // whole Home, raw ancestry and hidden fields included. `disclosed` is what the
+  // answer may depend on, computed from the visible projection alone: the visible
+  // values of both tips and of the bases. Two worlds alike in that projection, one
+  // whose source tip equals the target's (AlreadyCurrent) and one whose source
+  // made only hidden edits, must answer alike, so the Home's answer must equal the
+  // one `disclosed` gives (S16).
+  type Visible = { t: int, s: int, bases: Set[int] }
 
-  pure def blind(c: Commit): Commit = { ...c, b: 0, h: 0 }
+  pure def visibleOf(g: Git, t: int, s: int): Visible =
+    { t: at(g, t).a, s: at(g, s).a, bases: mergeBases(g, t, s).map(x => at(g, x).a) }
+
+  // Nothing visible to bring is AlreadyCurrent; otherwise the visible rows.
+  pure def disclosed(v: Visible): Set[str] =
+    if (v.bases == Set(v.s)) Set("AlreadyCurrent")
+    else Set("Preview").union(if (v.t != v.s) Set("a") else Set())
+
+  pure def scopedAnswer(g: Git, t: int, s: int): Set[str] = {
+    val T = at(g, t)
+    val S = at(g, s)
+    val bases = mergeBases(g, t, s)
+    val hiddenScope = changedSince(g, T, "h", bases) or changedSince(g, S, "h", bases)
+    val hiddenSubject = changedSince(g, T, "b", bases) or changedSince(g, S, "b", bases)
+    // Whether the source brings anything the caller is shown. A mutant answers
+    // from the raw tips, so a source with only hidden edits is not current.
+    val current =
+      if (MUTANT == "CurrentByRawTips") T.anc.contains(s)
+      else T.anc.contains(s) or not(changedSince(g, S, "a", bases))
+    Set(if (current) "AlreadyCurrent"
+        else if (MUTANT == "M6b" and hiddenScope) "DisclosureInsufficient" else "Preview")
+      .union(if (not(current) and T.a != S.a) Set("a") else Set())
+      .union(if (MUTANT == "M6a" and hiddenScope) Set("Withheld") else Set())
+      .union(if (MUTANT == "M14a" and hiddenSubject) Set("b") else Set())
+  }
 
   val DiffNonInterference: bool = SHARED.forall(into => SHARED.forall(from =>
     (live(git, into) and live(git, from)) implies {
-      val t = tip(git, into)
-      val s = tip(git, from)
-      val current = t.anc.contains(git.refs.get(from))
-      transcript(t, s, current) == transcript(blind(t), blind(s), current)
+      val t = git.refs.get(into)
+      val s = git.refs.get(from)
+      scopedAnswer(git, t, s) == disclosed(visibleOf(git, t, s))
     }))
 
-  val ForkGrantCeiling: bool = git.forks.keys().forall(f =>
-    (git.forks.get(f).ceiling and git.forks.get(f).parent != 0)
-      implies git.forks.get(git.forks.get(f).parent).ceiling)
+  // What a principal may do in a fork is never more than its origin granted, the
+  // live Home grants now, and its parent fork may do: a fork's ceiling is granted
+  // only under the live production grant and its parent's ceiling, and no write is
+  // admitted beyond the ceiling as it stands when the write is made.
+  val ForkGrantCeiling: bool = git.forks.keys().forall(f => {
+    val fk = git.forks.get(f)
+    and {
+      fk.ceiling implies (fk.grantedAt == 1
+        and (fk.parent == 0 or git.forks.get(fk.parent).ceiling)),
+      not(fk.overreach),
+    }
+  })
 
   // Inv 16: a shared branch's history only grows along its first parents; the
   // personal ProductRef's redo tree holds its head; the naming index is the fold
@@ -1576,10 +1711,11 @@ module SemanticGit {
   val ExternalEffectCannotRewind: bool = commitIds.forall(r =>
     at(git, r).path == "revert" implies at(git, at(git, r).reverts).effect == 0)
 
-  // Inv 17: an emergency elevation never reaches main, and no merge carries an
-  // edit made under a grant the target revoked.
+  // Inv 17: an emergency elevation never reaches main: no commit of main's
+  // history holds one, its first-parent chain or any range a merge brought in.
+  // And no merge carries an edit made under a grant the target revoked.
   val EmergencyElevationNeverPersists: bool =
-    tip(git, "main").fp.forall(c => at(git, c).elevated == 0)
+    tip(git, "main").anc.forall(c => has(git, c) implies at(git, c).elevated == 0)
 
   val ConcurrentGrantRevocationConflicts: bool = merges.forall(c => {
     val C = at(git, c)
@@ -1620,6 +1756,17 @@ module SemanticGit {
     git.audit == git.answered,
   }
 
+  // What PersistentNaming holds of main's name: its log length and its holder.
+  val namingLog: int = Naming::events.length()
+  val nameHolder: Naming::Holder = Naming::live.get("n")
+
+  // The naming lineage the Store's root records is the log PersistentNaming holds:
+  // as many events, ending in main's name live exactly when main's tip holds it.
+  val NamingLineageAtomic: bool = and {
+    Naming::events.length() == git.lineage,
+    Naming::live.get("n").alive == (tip(git, "main").nameLive == 1),
+  }
+
   // Composition: every owner's effect of a commit reached its Store commit, so
   // after any crash the owners agree. ProductRevision counts every movement.
   val PublicationAtomic: bool = (not(Store::crashed) and staged == []) implies and {
@@ -1628,9 +1775,12 @@ module SemanticGit {
     WorkspaceRef::durable == git.wsRevision,
     Store::durableHead == git.answered,
     Workflow::cut == git.refs.keys().contains("eco"),
+    NamingLineageAtomic,
   }
 
-  val owners: bool = and { Store::inv, MainRef::inv, WorkspaceRef::inv, Workflow::inv }
+  val owners: bool = and {
+    Store::inv, MainRef::inv, WorkspaceRef::inv, Workflow::inv, Naming::inv,
+  }
 
   val inv: bool = and {
     TypeOK, WorldParentsValid, ReceiptParentsValid, NoDanglingParent, ProjectionFaithful,
@@ -1675,6 +1825,8 @@ module SemanticGit {
   val CausalRecomputed: bool = reached.contains("causalRecompute")
   // 8. A merge refused across program versions.
   val CrossProgramRefused: bool = reached.contains("ProgramVersionMismatch")
+  // A fork write refused once the live grant no longer reaches it.
+  val ForkCeilingContracted: bool = reached.contains("ForkCeilingExceeded")
   // SemanticGitWitnessSharedProjection.tla: two World parents select one Relational
   // commit, and the merge records it once.
   val SharedProjection: bool = merges.exists(c => {
@@ -1717,6 +1869,23 @@ module SemanticGitSound {
   run promotionImportsBeforeSettlingTest = promotionDiscarded.expect(and {
     outcome == "Discarded", tip(git, "main").parents[1] == 1 })
   run hiddenEditsLeaveTranscriptTest = hiddenEdit("h").then(req(Edit("eco", "b", 1))).expect(DiffNonInterference)
+  // S16(b): eco holds only hidden edits, so the caller is answered as if its tip
+  // were main's, and the owner is not.
+  run hiddenOnlyEditIsAlreadyCurrentTest = hiddenEdit("h").expect(and {
+    scopedAnswer(git, git.refs.get("main"), git.refs.get("eco")) == Set("AlreadyCurrent"),
+    not(tip(git, "main").anc.contains(git.refs.get("eco"))),
+    DiffNonInterference })
+  run hiddenBesideShownPreviewsTest = hiddenBesideShown.expect(and {
+    scopedAnswer(git, git.refs.get("main"), git.refs.get("eco")) == Set("Preview", "a"),
+    DiffNonInterference })
+  run forkWriteBeyondRevokedGrantRefusedTest = forkThenRevoked.expect(and {
+    ForkCeilingContracted, outcome == "ForkCeilingExceeded", git.forks.get(1).delta == 0,
+    git.forks.get(1).ceiling })
+  run forkUnderRevokedGrantHasNoCeilingTest = revokedThenForkWritten.expect(and {
+    outcome == "ForkCeilingExceeded", not(git.forks.get(1).ceiling),
+    not(git.forks.get(2).ceiling), git.forks.get(2).delta == 0 })
+  run forkWriteWithinCeilingTest = promotion.expect(and {
+    outcome == "ForkWritten", git.forks.get(1).delta == -1 })
   run directWriteRefusedTest = directWrite.expect(outcome == "DirectWriteForbidden")
   run protectedPickRefusedTest = protectedPick.expect(outcome == "ProtectedBranch")
   run protectedRevertRefusedTest = protectedRevert.expect(outcome == "ProtectedBranch")
@@ -1733,6 +1902,10 @@ module SemanticGitSound {
     tip(git, "main").counter == 0, tip(git, "main").events.size() == 2 })
   run grantRevokedConflictTest = grantRevoked.expect(outcome == "RebacGrantStale")
   run elevationRefusedTest = elevation.expect(outcome == "EmergencyElevationRefused")
+  run elevationRevertedThenFastForwardedTest = elevationRevertedThenFastForwarded.expect(and {
+    outcome == "EmergencyElevationRefused", git.refs.get("main") == 0, tip(git, "eco").elevated == 0 })
+  run elevationRevertedThenMergedTest = elevationRevertedThenMerged.expect(and {
+    outcome == "EmergencyElevationRefused", tip(git, "main").parents.length() == 1 })
   run armSwitchedOffTest = armSwitched.expect(and { outcome == "Merged", tip(git, "main").arm == 0 })
   run unsettledDispatchRefusedTest = unsettledDispatch.expect(outcome == "ExternalDispatchUnsettled")
   run modifyDeleteConflictTest = modifyDelete.expect(outcome == "ModifyDelete")
@@ -1742,4 +1915,12 @@ module SemanticGitSound {
   run approveAfterCancelRefusedTest = races.expect(session(git, "main").state == "Cancelled")
   run cutMergeLeavesOwnersAgreedTest = cutMerge.expect(and {
     PublicationAtomic, git.mainRevision == 0, tip(git, "main").a == 0 })
+  run cutSplitLeavesLineageAgreedTest = cutSplit.expect(and {
+    PublicationAtomic, namingLog == 1, nameHolder.alive })
+  run recoveredSplitPublishesLineageTest = recoveredSplit.expect(and {
+    PublicationAtomic, outcome == "Reopened", namingLog == 2,
+    not(nameHolder.alive), tip(git, "main").nameLive == 0 })
+  run mergedAmendmentRemintsNameTest = amendedAndMerged.expect(and {
+    outcome == "Merged", PublicationAtomic, namingLog == 2,
+    nameHolder.gen == 2, tip(git, "main").nameValue == 1 })
 }

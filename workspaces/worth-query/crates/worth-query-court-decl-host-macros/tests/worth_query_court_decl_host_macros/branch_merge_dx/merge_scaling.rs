@@ -59,11 +59,14 @@ fn a_merge_reads_and_walks_the_same_beside_ten_times_the_history_or_the_records(
                 (base.changes, base.records_read, base.commits_walked),
                 "the walk stops at the base and reads only what changed"
             );
-            // Ten times the work would allocate ten times as much. A Directory
-            // Home's allocations also follow its background I/O.
-            let (calls, bytes) = (grown.allocated.0 * 4, grown.allocated.1 * 4);
-            let flat = calls <= base.allocated.0 * 5 && bytes <= base.allocated.1 * 5;
-            assert!(directory || flat, "{grown:?} beside {base:?}");
+            // Ten times the work would allocate ten times as much. What the
+            // deciding thread allocates stays within a tenth of the base on
+            // either medium: a Directory Home's custody check reads its
+            // obligation ledger in place, and no copy of it grows with the work
+            // the Home has done.
+            let (calls, bytes) = (grown.allocated.0 * 10, grown.allocated.1 * 10);
+            let flat = calls <= base.allocated.0 * 11 && bytes <= base.allocated.1 * 11;
+            assert!(flat, "directory {directory}: {grown:?} beside {base:?}");
         }
     }
 }

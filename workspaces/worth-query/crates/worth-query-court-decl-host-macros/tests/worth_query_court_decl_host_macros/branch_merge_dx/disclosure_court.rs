@@ -1,23 +1,23 @@
 //! S16: a caller shown part of the product cannot tell apart two worlds that
-//! differ only in the rest.
+//! differ only in the rest, on each medium.
 //!
 //! Each pair of worlds is one stockroom edited alike, where the second also has
 //! edits of what counsel is not shown. Everything counsel can ask is written down
-//! in both and compared byte for byte.
+//! in both and compared byte for byte. Refusals of a scope beyond the grant are
+//! in `disclosure_scope_court`.
 use worth_query_host::facade::branches::{
-    BranchAbility, CherryPickOptions, CherryPickParent, ConflictKind, DisclosureScope, RefSpec,
-    SemanticChange, SemanticDiff,
+    ConflictKind, DisclosureScope, RefSpec, SemanticChange, SemanticDiff,
 };
 
 use super::program::reviewable;
 use super::*;
 
-fn reference(name: &str) -> RefSpec {
+pub(super) fn reference(name: &str) -> RefSpec {
     RefSpec::Branch(named(name))
 }
 
 /// Two worlds that differ only in what counsel is not shown.
-type Pair = [Stockroom; 2];
+pub(super) type Pair = [Stockroom; 2];
 
 /// Build both worlds at `paths`. `hidden` edits only the second, before and after
 /// the edits they share.
@@ -44,8 +44,16 @@ fn worlds(
     })
 }
 
-fn in_memory_worlds(shown: impl Fn(&Stockroom), hidden: impl Fn(&Stockroom)) -> Pair {
-    worlds([None, None], shown, hidden)
+/// Run `court` on a pair of Memory worlds, then on a pair of Directory worlds.
+pub(super) fn on_each_medium_worlds(
+    label: &str,
+    shown: impl Fn(&Stockroom),
+    hidden: impl Fn(&Stockroom),
+    court: impl Fn(&Pair),
+) {
+    court(&worlds([None, None], &shown, &hidden));
+    let paths = ["alike", "hidden"].map(|world| Some(home_path(&format!("{label}-{world}"))));
+    court(&worlds(paths, &shown, &hidden));
 }
 
 fn title(title: &str) -> Edit {
@@ -53,7 +61,7 @@ fn title(title: &str) -> Edit {
 }
 
 /// Changes of everything counsel is shown, on both branches.
-fn shown_edits(room: &Stockroom) {
+pub(super) fn shown_edits(room: &Stockroom) {
     let (target, source) = (room.branch("target"), room.branch("source"));
     room.edit(target, "bolt", Edit::Receive(-5));
     room.edit(target, "nut", title("wing nut"));
@@ -72,7 +80,7 @@ fn shown_edits(room: &Stockroom) {
 
 /// Edits of one branch that counsel is not shown: columns of shown records, edges
 /// of hidden relations, and the births those take.
-fn hidden_edits(room: &Stockroom, branch: &str) {
+pub(super) fn hidden_edits(room: &Stockroom, branch: &str) {
     static ROUND: AtomicU64 = AtomicU64::new(0);
     let round = ROUND.fetch_add(1, Ordering::Relaxed);
     let branch = room.branch(branch);
@@ -105,7 +113,7 @@ fn diffed(diff: Result<SemanticDiff, BranchDenial>) -> String {
 }
 
 /// Everything counsel can ask of the branches, and every answer.
-fn transcript(room: &Stockroom, scope: &DisclosureScope<StockSchema>) -> String {
+pub(super) fn transcript(room: &Stockroom, scope: &DisclosureScope<StockSchema>) -> String {
     let session = room.session_of("counsel");
     let branches = session.branches();
     let mut written = String::new();
@@ -128,7 +136,7 @@ fn transcript(room: &Stockroom, scope: &DisclosureScope<StockSchema>) -> String 
 
 /// Each side against its base, both ways round, a branch against itself, and a
 /// branch no shown edit moved against its base.
-const ASKED: [(&str, &str); 6] = [
+pub(super) const ASKED: [(&str, &str); 6] = [
     ("base", "source"),
     ("target", "source"),
     ("source", "target"),
@@ -148,7 +156,7 @@ fn same_transcript([alike, hidden]: &Pair) -> String {
     seen
 }
 
-fn preview(room: &Stockroom, into: &str, from: &str) -> PreviewOutcome {
+pub(super) fn preview(room: &Stockroom, into: &str, from: &str) -> PreviewOutcome {
     let session = room.session_of("counsel");
     let preview =
         session
@@ -202,7 +210,12 @@ fn hide_everywhere(room: &Stockroom) {
 
 #[test]
 fn hidden_edits_change_no_answer() {
-    hidden_edits_are_not_seen(&in_memory_worlds(shown_edits, hide_everywhere));
+    on_each_medium_worlds(
+        "disclosed-live",
+        shown_edits,
+        hide_everywhere,
+        hidden_edits_are_not_seen,
+    );
 }
 
 #[test]
@@ -215,7 +228,7 @@ fn hidden_edits_change_no_answer_of_a_reopened_home() {
 /// Edits that conflict, or would be refused outright, are as hidden as any other.
 #[test]
 fn a_hidden_conflict_or_refusal_changes_no_answer() {
-    let pair = in_memory_worlds(shown_edits, |room| {
+    let hidden = |room: &Stockroom| {
         for (branch, shelf) in [("target", "T"), ("source", "S")] {
             let branch = room.branch(branch);
             room.edit(branch, "nut", Edit::Reshelve(shelf.to_owned()));
@@ -224,16 +237,25 @@ fn a_hidden_conflict_or_refusal_changes_no_answer() {
         }
         let cut = Edit::Unrestrict("cold".to_owned());
         room.edit(room.branch("source"), "bolt", cut);
+    };
+    on_each_medium_worlds("hidden-conflict", shown_edits, hidden, |pair| {
+        same_transcript(pair);
     });
-    same_transcript(&pair);
 }
 
 /// Of two bases, which is first follows from the order of commits, hidden ones
 /// among them.
 #[test]
 fn a_counter_of_a_criss_cross_says_nothing_of_the_order_of_its_bases() {
+    for directory in [false, true] {
+        criss_cross_bases_are_not_seen(directory);
+    }
+}
+
+fn criss_cross_bases_are_not_seen(directory: bool) {
     let pair = [false, true].map(|differs| {
-        let room = Stockroom::open(None, 0);
+        let path = directory.then(|| home_path(&format!("criss-cross-{differs}")));
+        let room = Stockroom::open(path, 0);
         let [target, source] = ["target", "source"].map(|name| room.cut(room.main(), name));
         room.edit(target, "bolt", Edit::Receive(-3));
         room.edit(source, "bolt", Edit::Receive(-5));
@@ -272,128 +294,37 @@ fn a_counter_of_a_criss_cross_says_nothing_of_the_order_of_its_bases() {
 /// holds.
 #[test]
 fn a_rule_of_the_whole_product_is_not_judged_for_part_of_it() {
-    let pair = in_memory_worlds(
-        |room| {
-            for branch in ["target", "source"] {
-                room.edit(room.branch(branch), "bolt", Edit::Receive(-80));
-            }
-        },
-        |room| hidden_edits(room, "source"),
-    );
-    same_transcript(&pair);
-    let PreviewOutcome::Preview(shown) = preview(&pair[1], "target", "source") else {
-        panic!("the counts merge");
+    let shown = |room: &Stockroom| {
+        for branch in ["target", "source"] {
+            room.edit(room.branch(branch), "bolt", Edit::Receive(-80));
+        }
     };
-    assert!(shown.scope_filtered() && shown.conflicts().is_empty());
+    let hidden = |room: &Stockroom| hidden_edits(room, "source");
+    on_each_medium_worlds("whole-rule", shown, hidden, |pair| {
+        same_transcript(pair);
+        let PreviewOutcome::Preview(shown) = preview(&pair[1], "target", "source") else {
+            panic!("the counts merge");
+        };
+        assert!(shown.scope_filtered() && shown.conflicts().is_empty());
+    });
 }
 
 /// What is shown still conflicts, and a hidden edit beside it hides none of it.
 #[test]
 fn a_shown_conflict_is_reported_alike() {
-    let pair = in_memory_worlds(
-        |room| {
-            room.edit(room.branch("target"), "bolt", title("long bolt"));
-            room.edit(room.branch("source"), "bolt", title("hex bolt"));
-        },
-        |room| hidden_edits(room, "source"),
-    );
-    same_transcript(&pair);
-    let PreviewOutcome::Preview(shown) = preview(&pair[1], "target", "source") else {
-        panic!("the titles differ");
+    let shown = |room: &Stockroom| {
+        room.edit(room.branch("target"), "bolt", title("long bolt"));
+        room.edit(room.branch("source"), "bolt", title("hex bolt"));
     };
-    let [conflict] = shown.conflicts() else {
-        panic!("one title conflicts: {shown:?}");
-    };
-    assert_eq!(conflict.kind(), ConflictKind::BothModified);
-}
-
-/// M6b: a scope beyond the grant is refused alike, whether or not anything hidden
-/// changed, and before anything is looked up.
-#[test]
-fn a_scope_beyond_the_grant_is_refused_alike_and_before_any_read() {
-    let pair = in_memory_worlds(shown_edits, |room| hidden_edits(room, "source"));
-    let wider = || reviewable().column(ItemFacts::shelf());
-    let pinned = DisclosureScope::new().relation(Pinned::reference());
-    for scope in [&wider(), &pinned] {
-        let [seen, other] = pair.each_ref().map(|room| transcript(room, scope));
-        assert_eq!(seen, other);
-        let refused = seen.matches("DisclosureInsufficient").count();
-        assert_eq!(refused, 2 * ASKED.len(), "{seen}");
-    }
-    for room in &pair {
-        let session = room.session_of("counsel");
-        let missing = reference("no-such-branch");
-        let refused = session.branches().diff_within(&wider(), &missing, &missing);
-        assert!(
-            matches!(refused, Err(BranchDenial::DisclosureInsufficient)),
-            "the scope is judged before the branch is looked for: {refused:?}"
-        );
-    }
-}
-
-/// Part of the product is enough to look at, and the whole is needed to settle:
-/// nothing moves, whichever way it is asked.
-#[test]
-fn settling_needs_the_whole_product() {
-    let pair = in_memory_worlds(shown_edits, |room| hidden_edits(room, "source"));
-    for room in &pair {
-        let source = room.kept_head("source");
-        let (target, from) = (room.branch("target"), room.branch("source"));
-        let at = room.revision(target);
-        let session = room.session_of("counsel");
-        let branches = session.branches();
-        let (commit, parent) = (reference("source"), CherryPickParent::Single);
-        let options = CherryPickOptions::default();
-        let Ok(PreviewOutcome::Preview(whole)) = room.preview(target, from) else {
-            panic!("the owner previews the merge");
+    let hidden = |room: &Stockroom| hidden_edits(room, "source");
+    on_each_medium_worlds("shown-conflict", shown, hidden, |pair| {
+        same_transcript(pair);
+        let PreviewOutcome::Preview(shown) = preview(&pair[1], "target", "source") else {
+            panic!("the titles differ");
         };
-        for refused in [
-            branches
-                .merge(target, from, whole.review().unwrap())
-                .map(drop),
-            branches
-                .cherry_pick(target, at, &commit, parent, options)
-                .map(drop),
-            branches
-                .revert_commit(target, at, &commit, parent)
-                .map(drop),
-        ] {
-            assert!(
-                matches!(
-                    refused,
-                    Err(BranchDenial::AbilityDenied(BranchAbility::ReadBranches))
-                ),
-                "{refused:?}"
-            );
-        }
-        let by_commit = branches.diff_within(&reviewable(), &source.commit, &source.commit);
-        assert!(
-            matches!(by_commit, Err(BranchDenial::HistoryNotDisclosed)),
-            "{by_commit:?}"
-        );
-        assert_eq!(room.revision(target), at, "nothing moved");
-    }
-}
-
-/// A column is read with the keys its record corresponds by, and a relation with
-/// the records it joins, so a scope that names neither still needs both granted.
-#[test]
-fn a_scope_needs_what_reading_it_reads() {
-    in_memory(|room| {
-        for name in ["base", "target", "source"] {
-            room.cut(room.main(), name);
-        }
-        shown_edits(&room);
-        let session = room.session_of("counsel");
-        let branches = session.branches();
-        let (from, to) = (reference("base"), reference("source"));
-        let titles = DisclosureScope::new().column(ItemFacts::title());
-        let diff = branches.diff_within(&titles, &from, &to).expect("granted");
-        let shown = format!("{:?}", diff.changes());
-        assert!(shown.contains("hex bolt") && !shown.contains("OnHand"));
-        let labels = DisclosureScope::new().relation(Labelled::reference());
-        let diff = branches.diff_within(&labels, &from, &to).expect("granted");
-        assert!(format!("{:?}", diff.changes()).contains("cold"));
-        assert!(diff.records_read().is_none() && diff.commits_walked().is_none());
+        let [conflict] = shown.conflicts() else {
+            panic!("one title conflicts: {shown:?}");
+        };
+        assert_eq!(conflict.kind(), ConflictKind::BothModified);
     });
 }

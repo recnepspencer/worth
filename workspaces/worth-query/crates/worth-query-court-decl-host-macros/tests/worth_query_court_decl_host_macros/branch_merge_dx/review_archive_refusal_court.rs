@@ -1,7 +1,8 @@
 //! S24 / M19: an archive that was altered, sealed for another program, or
-//! forged by its source is refused whole, audited, and leaves nothing behind.
+//! forged by its source is refused whole, audited, and leaves nothing behind, on
+//! each medium.
 use worth_query_host::facade::audit::BranchAuditOperation;
-use worth_query_host::facade::branches::{MergeDenial, ReviewArchiveDigest};
+use worth_query_host::facade::branches::{MergeDenial, ReviewArchive, ReviewArchiveDigest};
 
 use super::archive_transport::{resealed, sections};
 use super::review_archive_court::{audited, import, offline_review, SharedOrigin};
@@ -40,14 +41,42 @@ fn refuses_whole(room: &Stockroom, bytes: &[u8], digest: ReviewArchiveDigest) ->
     refused
 }
 
+/// A Home holding the history an offline review stands on but not the review's
+/// branch, and the review's archive. On Directory it is a restored copy of the
+/// source Home; on Memory the source itself, once the review is cancelled and
+/// its branch deleted.
+fn importer(directory: bool, label: &str) -> (Stockroom, ReviewArchive) {
+    if directory {
+        let room = Stockroom::open(Some(home_path(label)), 0);
+        room.edit(room.main(), "bolt", retitle("shared bolt"));
+        let (origin, path) = SharedOrigin::save(room);
+        let source = Stockroom::open(Some(path), 0);
+        let (archive, _) = offline_review(&source);
+        return (origin.restore(source), archive);
+    }
+    let room = Stockroom::open(None, 0);
+    room.edit(room.main(), "bolt", retitle("shared bolt"));
+    let (archive, proposal) = offline_review(&room);
+    proposal
+        .cancel(&room.session())
+        .map_err(|(_, denial)| denial)
+        .expect("the review is cancelled");
+    room.session()
+        .branches()
+        .delete_branch(&named("offline"))
+        .expect("its branch is deleted");
+    (room, archive)
+}
+
 #[test]
 fn tampered_wrong_epoch_and_forged_archives_are_refused_without_effect() {
-    let room = Stockroom::open(Some(home_path("archive-refusals")), 0);
-    room.edit(room.main(), "bolt", retitle("shared bolt"));
-    let (origin, path) = SharedOrigin::save(room);
-    let source = Stockroom::open(Some(path), 0);
-    let (archive, _) = offline_review(&source);
-    let target = origin.restore(source);
+    for directory in [false, true] {
+        refused_without_effect(directory);
+    }
+}
+
+fn refused_without_effect(directory: bool) {
+    let (target, archive) = importer(directory, "archive-refusals");
     let (packet, delta) = sections(&archive);
 
     // One bit in transit.
@@ -135,17 +164,37 @@ fn tampered_wrong_epoch_and_forged_archives_are_refused_without_effect() {
 
 #[test]
 fn a_moved_target_refuses_the_archive_and_keeps_its_own_history() {
-    let room = Stockroom::open(Some(home_path("archive-moved-target")), 0);
-    room.edit(room.main(), "bolt", retitle("shared bolt"));
-    let (origin, path) = SharedOrigin::save(room);
-    let source = Stockroom::open(Some(path), 0);
-    let (archive, _) = offline_review(&source);
-    let target = origin.restore(source);
-    target.edit(target.main(), "nut", retitle("wing nut"));
-    let refused = refuses_whole(&target, archive.bytes(), archive.digest());
-    assert!(
-        matches!(refused, BranchDenial::ReviewedTargetMoved { .. }),
-        "{refused:?}"
-    );
-    assert_eq!(target.item(target.main(), "nut").unwrap().title, "wing nut");
+    for directory in [false, true] {
+        let (target, archive) = importer(directory, "archive-moved-target");
+        target.edit(target.main(), "nut", retitle("wing nut"));
+        let refused = refuses_whole(&target, archive.bytes(), archive.digest());
+        assert!(
+            matches!(refused, BranchDenial::ReviewedTargetMoved { .. }),
+            "{refused:?}"
+        );
+        assert_eq!(target.item(target.main(), "nut").unwrap().title, "wing nut");
+    }
+}
+
+/// S4: a Home whose history shares no commit with the archive's source has no
+/// frontier to stand the archive on. The empty intersection refuses it whole,
+/// as a missing frontier, on each medium.
+#[test]
+fn an_archive_from_a_home_with_no_shared_history_is_refused_whole() {
+    for directory in [false, true] {
+        let path = |label: &str| directory.then(|| home_path(label));
+        let source = Stockroom::open(path("archive-disjoint-source"), 0);
+        source.edit(source.main(), "bolt", retitle("shared bolt"));
+        let (archive, _) = offline_review(&source);
+        let unrelated = Stockroom::open(path("archive-disjoint-target"), 0);
+        unrelated.edit(unrelated.main(), "bolt", retitle("shared bolt"));
+        let refused = refuses_whole(&unrelated, archive.bytes(), archive.digest());
+        assert!(
+            matches!(
+                refused,
+                BranchDenial::Merge(MergeDenial::ReviewArchiveFrontierMissing)
+            ),
+            "directory {directory}: {refused:?}"
+        );
+    }
 }

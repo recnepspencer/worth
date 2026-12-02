@@ -63,15 +63,20 @@ impl QueryObligationJournalState {
     }
     /// The admitted ledger with the leading staged frames `committed` proves
     /// durable folded on, in journal order: an observation of durable rows
-    /// only. The first frame not proven committed ends the fold.
+    /// only. The first frame not proven committed ends the fold. With no
+    /// committed staged frame the admitted ledger is borrowed, so an
+    /// observation costs nothing in the size of what the ledger holds.
     pub fn durable_ledger(
         &self,
         committed: impl Fn(&QueryObligationFrame) -> bool,
-    ) -> QueryObligationLedger {
-        let mut durable = self.ledger.clone();
+    ) -> std::borrow::Cow<'_, QueryObligationLedger> {
+        let mut durable = std::borrow::Cow::Borrowed(&self.ledger);
         for frame in &self.staged {
+            if !committed(frame) {
+                break;
+            }
             // Readmission validates before it applies anything.
-            if !committed(frame) || durable.readmit(frame.clone()).is_err() {
+            if durable.to_mut().readmit(frame.clone()).is_err() {
                 break;
             }
         }

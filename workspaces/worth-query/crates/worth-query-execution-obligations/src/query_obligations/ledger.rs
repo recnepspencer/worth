@@ -13,7 +13,10 @@ pub struct QueryObligationLedger {
     pub(super) cold_fence: Option<u64>,
     pub(super) cleanup: managed_cleanup::fold::ManagedCleanupFold,
     pub(super) conditional: BTreeMap<[u8; 32], QueryConditionalDecision>,
-    pub(super) runs: BTreeMap<
+    /// Every managed run the Home still holds, which grows with its work. A
+    /// persistent map, so an observation that folds staged frames onto a copy
+    /// of the ledger shares it instead of copying it.
+    pub(super) runs: im::OrdMap<
         worth_foundational::facade::ManagedRunObligationIdentity,
         QueryManagedRunObligation,
     >,
@@ -42,7 +45,7 @@ impl QueryObligationLedger {
             cold_fence: None,
             cleanup: managed_cleanup::fold::ManagedCleanupFold::default(),
             conditional: BTreeMap::new(),
-            runs: BTreeMap::new(),
+            runs: im::OrdMap::new(),
             owned_async: BTreeMap::new(),
             resources: BTreeMap::new(),
             adoption: adoption::fold::AdoptionFold::default(),

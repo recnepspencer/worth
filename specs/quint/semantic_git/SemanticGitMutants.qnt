@@ -62,6 +62,13 @@ module M6aWithholdsByData {
 // M6b: the preview gated on the data-dependent footprint, not the predeclared scope.
 module M6bGatesOnFootprint {
   import SemanticGit(MUTANT = "M6b", MAX_COMMITS = 8).* from "./SemanticGit"
+  run killedTest = hiddenBesideShown.expect(not(DiffNonInterference))
+}
+
+// S16(b): currentness decided from the raw tips, so a source holding only hidden
+// edits previews where one equal to the target is AlreadyCurrent.
+module CurrentByRawTips {
+  import SemanticGit(MUTANT = "CurrentByRawTips", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = hiddenEdit("h").expect(not(DiffNonInterference))
 }
 
@@ -145,10 +152,27 @@ module M14aSkipsSubjectFilter {
   run killedTest = hiddenEdit("b").expect(not(DiffNonInterference))
 }
 
+// A fork write judged by the ceiling the fork was granted, not the live one: a
+// revocation after the fork does not reach it. Loses ForkGrantCeiling.
+module ForkCeilingIgnoresLiveGrant {
+  import SemanticGit(MUTANT = "ForkCeilingIgnoresLiveGrant", MAX_COMMITS = 8).* from "./SemanticGit"
+  run killedTest = forkThenRevoked.expect(and {
+    outcome == "ForkWritten", not(ForkGrantCeiling) })
+}
+
+// A fork granted the full ceiling whatever the live grant and its parent hold.
+module ForkCeilingUnbound {
+  import SemanticGit(MUTANT = "ForkCeilingUnbound", MAX_COMMITS = 8).* from "./SemanticGit"
+  run killedTest = revokedThenForked.expect(not(ForkGrantCeiling))
+}
+
 // M14b: an EmergencyElevation grant persists onto main.
 module M14bPersistsElevation {
   import SemanticGit(MUTANT = "M14b", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = elevation.expect(not(EmergencyElevationNeverPersists))
+  // A reverted elevation fast-forwarded onto main.
+  run killedByFastForwardTest = elevationRevertedThenFastForwarded.expect(
+    not(EmergencyElevationNeverPersists))
 }
 
 // M14c: a concurrent grant revocation is ignored.
@@ -225,4 +249,12 @@ module SkipsSessionRevisionCas {
 module SplitsPublication {
   import SemanticGit(MUTANT = "SplitsPublication", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = cutMerge.expect(not(PublicationAtomic))
+}
+
+// Main's naming lineage appended to the log before the Store commit that carries
+// it is durable: a crash at the WAL barrier leaves a lineage event the Home's root
+// never published. Loses PublicationAtomic (NamingLineageAtomic).
+module SplitsNamingLineage {
+  import SemanticGit(MUTANT = "SplitsNamingLineage", MAX_COMMITS = 8).* from "./SemanticGit"
+  run killedTest = cutSplit.expect(and { not(PublicationAtomic), not(NamingLineageAtomic) })
 }

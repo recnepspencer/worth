@@ -5,6 +5,7 @@ mod cherry_pick_court;
 mod created_apart_court;
 mod diff_court;
 mod disclosure_court;
+mod disclosure_scope_court;
 mod explained_court;
 mod field_policy_court;
 mod governance_court;

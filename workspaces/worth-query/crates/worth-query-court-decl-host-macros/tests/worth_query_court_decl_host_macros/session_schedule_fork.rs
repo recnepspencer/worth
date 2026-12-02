@@ -1,4 +1,5 @@
-//! A fork can read its records while its shared Signal clock stays fenced.
+//! S22: a fork can read its records while its shared Signal clock stays fenced,
+//! so a sandbox never fires a recurring rule, on each medium.
 use super::*;
 use worth_query_host::facade::{
     branches::BranchAuthorization,
@@ -38,10 +39,22 @@ fn operates() -> WorthQueryEligibilityQuestion<Schema, Context, FireAuthorizatio
 
 #[test]
 fn a_fork_cannot_advance_the_shared_signal_clock() {
+    use worth_query_host::facade::WorthQueryApplicationHome as ApplicationHome;
     let clock = WorthQueryAdmissionClock::system();
-    let home =
-        worth_query_host::facade::WorthQueryApplicationHome::open_memory(config(&clock)).unwrap();
-    let production = home.local_session(owner(), &clock).unwrap();
+    fenced(
+        ApplicationHome::open_memory(config(&clock)).unwrap(),
+        &clock,
+    );
+    let directory = TestDirectory::new("fork-signal");
+    let home = ApplicationHome::open_directory(directory.path(), config(&clock));
+    fenced(home.expect("the Directory Home opens"), &clock);
+}
+
+fn fenced(
+    home: worth_query_host::facade::WorthQueryApplicationHome<Schema, Program>,
+    clock: &WorthQueryAdmissionClock,
+) {
+    let production = home.local_session(owner(), clock).unwrap();
     let scope = production.fresh_scope();
     let principal = production.current_principal();
     let sandbox = production

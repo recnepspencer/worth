@@ -23,17 +23,22 @@ personal workspace are each a `ProductRefDurability.qnt` (a port of
 `specs/tla/host_custody/ProductRefDurability.tla`) integrated by gesture across
 those barriers; WorkflowMerge (`specs/quint/workflow_merge/WorkflowMerge.qnt`) is
 imported as it is and prepared and published with each merge between main and
-eco; the Persistent Naming 7B lineage fold is the naming slice
-(`LineageReplayExact`). The TLA+ owner models stay the authority for the parts of
+eco; and `PersistentNaming.qnt` (`specs/quint/persistent_naming/`, a port of the
+publish and replay slice of `specs/tla/persistent_naming/PersistentNaming.tla`)
+stages main's naming lineage with the commit, publishes it at the seal, drops it
+when recovery drops the commit and replays it on reopen. `PublicationAtomic`
+holds all five owners to one Store commit, its naming conjunct being
+`NamingLineageAtomic`. The Persistent Naming 7B lineage fold is checked by
+`LineageReplayExact`. The TLA+ owner models stay the authority for the parts of
 their protocols no Semantic Git shared action binds.
 
 | Shared action (§9.4) | Quint actions | Bound owners |
 |---|---|---|
-| `PublishMergeCommit` | `Step(_, _, "publish")` across `Flush`, `Seal` | Store commit, `MainRef` gesture, WorkflowMerge prepare/publish, naming fold, audit |
+| `PublishMergeCommit` | `Step(_, _, "publish")` across `Flush`, `Seal` | Store commit, `MainRef` gesture, WorkflowMerge prepare/publish, `PersistentNaming` stage/publish, naming fold, audit |
 | `PublishForkPin`, `ExpireForkLease` | `ForkEnvironment`, `ExpireForkLease`, `DiscardFork`, `Reclaim`, `OpenLoan`, `CloseLoan` | Store commit and segment custody |
 | `ImportAndPromoteFork`, `ExportImportArchive` | `Promote`, `RecoverPromotion`, `ExportArchive`, `TamperArchive`, `ImportArchive` | Store commit carrying import, settlement and PromotionKey fate |
 | `RetireBranchRef` | `Retire` | Store commit, protection epoch and `forbid_delete` |
-| `CrashAndReopen` | `Crash`, `BeginRecover`, `Resolve(resolved, _)`, `Reopen` | every owner: one recovery choice applies or drops the staged commit everywhere |
+| `CrashAndReopen` | `Crash`, `BeginRecover`, `Resolve(resolved, _)`, `Reopen` | every owner: one recovery choice applies or drops the staged commit everywhere; `PersistentNaming` drops or publishes the staged lineage and replays its log on reopen |
 | `EraseAndMerge` | none | forward compatibility: WORTH has no record erasure, so Inv 19, S21 and M16 have nothing to bind |
 
 ## Checking it
