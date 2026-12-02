@@ -98,7 +98,7 @@ fn the_schema_catalog_names_every_declared_law_policy_and_contract_in_order() {
             .write_fields
             .iter()
             .any(|written| written.contains("OnHand")));
-        assert_eq!(edit.creates_entities, ["Item"]);
+        assert_eq!(edit.creates_entities, ["Item", "Movement"]);
 
         let authorization = &catalog.authorization;
         assert!(
