@@ -193,6 +193,12 @@ where
                 self.withheld = None;
                 Ok(self.current.as_deref())
             }
+            Outcome::ReferenceMoved(read) => {
+                self.last_notification = None;
+                self.current = Some(read.into_rows());
+                self.withheld = None;
+                Ok(self.current.as_deref())
+            }
             Outcome::Overflow {
                 missed_commit_batches,
             } => {
@@ -379,7 +385,8 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
         let principal = self.session.call_principal();
         let request = self.session.request_as(&principal, &scope);
         let query_req = self.session.limit_query(request.query(intent.clone()));
-        let (initial, watch) = self.session
+        let (initial, watch) = self
+            .session
             .with_funded_advancement(&scope, |phase| {
                 query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(
                     &phase,

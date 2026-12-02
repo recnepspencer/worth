@@ -1,7 +1,9 @@
 //! Managed openings join the existing publication partition, never a second fence.
 pub mod custody;
 use super::*;
-use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
+use worth_runtime_world::facade::{
+    CompositeCommitIdentity, ProductBranchObservation, ProductBranchReferenceGeneration,
+};
 
 pub struct WorthQueryLivePredicatePreparation {
     state: Arc<Mutex<WorthQueryLiveDeliverySourceState>>,
@@ -21,12 +23,14 @@ pub struct WorthQueryLivePredicateSubscription {
 #[derive(PartialEq, Eq)]
 struct Stamp {
     completed_commit: Option<CompositeCommitIdentity>,
+    generation: ProductBranchReferenceGeneration,
     resync_epoch: u64,
 }
 impl Stamp {
     fn of(partition: &WorthQueryLiveProductPartition) -> Self {
         Self {
             completed_commit: partition.last_product_commit.clone(),
+            generation: partition.last_product_generation,
             resync_epoch: partition.resync_epoch,
         }
     }
@@ -51,7 +55,9 @@ impl WorthQueryLiveDeliverySource {
             if partition.retired || partition.opening_count != 0 || partition.reservation_live {
                 return Err("managed predicate preparation cannot join this partition".into());
             }
-            if partition.last_product_commit.as_ref() != Some(observation.selected_commit()) {
+            if partition.last_product_generation != observation.reference_generation()
+                || partition.last_product_commit.as_ref() != Some(observation.selected_commit())
+            {
                 return Err("managed predicate preparation has a stale World image".into());
             }
             partition
@@ -125,7 +131,9 @@ impl WorthQueryLiveDeliverySource {
             if partition.retired || partition.preparation_count != 0 || partition.reservation_live {
                 return Err("managed opening cannot read an image being prepared".into());
             }
-            if partition.last_product_commit.as_ref() != Some(observation.selected_commit()) {
+            if partition.last_product_generation != observation.reference_generation()
+                || partition.last_product_commit.as_ref() != Some(observation.selected_commit())
+            {
                 return Err("managed opening has a stale World image".into());
             }
             partition
@@ -180,6 +188,7 @@ impl WorthQueryLiveDeliverySource {
             || partition.preparation_count != 0
             || partition.reservation_live
             || Stamp::of(partition) != subscription.stamp
+            || partition.last_product_generation != observation.reference_generation()
             || partition.last_product_commit.as_ref() != Some(observation.selected_commit())
         {
             return Err("managed opening lost its selected-image join".into());
@@ -225,6 +234,7 @@ impl WorthQueryLiveDeliverySource {
             .ok_or("managed watch partition is unavailable")?;
         if partition.retired
             || partition.resync_epoch != subscription.stamp.resync_epoch
+            || partition.last_product_generation != current.reference_generation()
             || partition.last_product_commit.as_ref() != Some(current.selected_commit())
         {
             return Err("managed watch requires resynchronization".into());

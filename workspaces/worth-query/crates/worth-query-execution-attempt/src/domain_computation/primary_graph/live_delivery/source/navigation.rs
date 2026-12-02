@@ -25,12 +25,6 @@ impl WorthQueryLiveDeliverySource {
         assert!(observation.reference_generation().get() > partition.last_product_generation.get());
         partition.last_product_commit = Some(observation.selected_commit().clone());
         partition.last_product_generation = observation.reference_generation();
-        // The selected root can change any installed predicate's results.
-        if let Some(epoch) = partition.resync_epoch.checked_add(1) {
-            partition.resync_epoch = epoch;
-        } else {
-            partition.retired = true;
-        }
         if partition.subscriber_count == 0 || closed {
             return Default::default();
         }

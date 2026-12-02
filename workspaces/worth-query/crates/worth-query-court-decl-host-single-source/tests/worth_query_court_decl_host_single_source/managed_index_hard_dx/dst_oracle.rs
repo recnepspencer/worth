@@ -154,6 +154,7 @@ pub fn q3(b: QueryBox3D) -> FindRoutesInBox3D {
 fn outcome_label<Q>(outcome: &WorthQueryManagedIndexWatchOutcome<Q, AssetRow>) -> &'static str {
     match outcome {
         WorthQueryManagedIndexWatchOutcome::Delivered(_) => "Delivered",
+        WorthQueryManagedIndexWatchOutcome::ReferenceMoved(_) => "ReferenceMoved",
         WorthQueryManagedIndexWatchOutcome::Pending => "Pending",
         WorthQueryManagedIndexWatchOutcome::Closed => "Closed",
         WorthQueryManagedIndexWatchOutcome::Overflow { .. } => "Overflow",

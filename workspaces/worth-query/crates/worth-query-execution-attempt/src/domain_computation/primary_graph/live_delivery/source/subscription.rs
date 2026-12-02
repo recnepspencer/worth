@@ -31,11 +31,12 @@ impl PublicationSelection {
         Self {
             scope: PublicationScope::Predicate(slot),
             selects: Box::new(move |batch| {
-                batch
-                    .batch()
-                    .predicate
-                    .as_ref()
-                    .is_some_and(|notices| notices.contains(slot))
+                let batch = batch.batch();
+                batch.publication().is_none()
+                    || batch
+                        .predicate
+                        .as_ref()
+                        .is_some_and(|notices| notices.contains(slot))
             }),
         }
     }
