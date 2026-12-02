@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::runtime_time::WorthQueryRuntimeClock;
 use worth_foundational::facade::RecoveryClaimDisposition;
-use worth_runtime_world::facade::CompositeCommitIdentity;
+use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchIncarnation};
 
 /// Authoritative commit identity claimed exactly once for recovery minting.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -64,7 +64,7 @@ struct RecoveryRegistryState {
     /// its claim back. Only `register_once` adds; every exit path removes.
     claims_by_slot: HashMap<WorthQueryRecoveryRegistrySlot, WorthQueryRecoveryMintClaim>,
     terminal_by_claim: HashMap<WorthQueryRecoveryMintClaim, RecoveryClaimDisposition>,
-    live: BTreeMap<WorthQueryRecoveryRegistrySlot, ()>,
+    live: BTreeMap<WorthQueryRecoveryRegistrySlot, Option<ProductBranchIncarnation>>,
     durable: HashMap<
         WorthQueryRecoveryRegistrySlot,
         worth_query_execution_contracts::facade::QueryRecordedRecoveryClaim,
@@ -106,6 +106,7 @@ pub struct WorthQueryRecoveryHandleRegistry {
     runtime_authority: WorthQueryRuntimeAuthorityIdentity,
     clock: Arc<WorthQueryRuntimeClock>,
     state: Mutex<RecoveryRegistryState>,
+    minting: Mutex<()>,
     journal: std::sync::Weak<dyn crate::ports::RecoveryDispatchJournalPort>,
 }
 
@@ -130,6 +131,7 @@ impl WorthQueryRecoveryHandleRegistry {
             clock,
             journal,
             state: Mutex::new(RecoveryRegistryState::new()),
+            minting: Mutex::new(()),
         }
     }
 
@@ -144,10 +146,26 @@ impl WorthQueryRecoveryHandleRegistry {
         &self.clock
     }
 
+    /// Serialize new claims with branch transfer. Terminal transitions may drain
+    /// concurrently because they can only remove a reason to refuse.
+    pub fn lock_minting(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.minting.lock().expect("recovery minting lock")
+    }
+
+    pub fn has_live_claim_on(&self, branch: ProductBranchIncarnation) -> bool {
+        self.state
+            .lock()
+            .expect("recovery registry lock")
+            .live
+            .values()
+            .any(|held| *held == Some(branch))
+    }
+
     /// Atomically claim one commit and register its sole recovery resource.
     pub fn register_once(
         &self,
         claim: WorthQueryRecoveryMintClaim,
+        branch: Option<ProductBranchIncarnation>,
     ) -> Result<WorthQueryRecoveryRegistrySlot, WorthQueryRecoveryMintAlreadyClaimed> {
         let mut state = self.state.lock().expect("recovery registry lock");
         if !state.claimed_commits.insert(claim.clone()) {
@@ -156,7 +174,7 @@ impl WorthQueryRecoveryHandleRegistry {
         let slot = WorthQueryRecoveryRegistrySlot(state.next_slot);
         state.next_slot = state.next_slot.saturating_add(1);
         state.claims_by_slot.insert(slot, claim);
-        state.live.insert(slot, ());
+        state.live.insert(slot, branch);
         Ok(slot)
     }
 

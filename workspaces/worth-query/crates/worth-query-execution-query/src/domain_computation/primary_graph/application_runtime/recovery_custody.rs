@@ -31,12 +31,20 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
             .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
+        let _minting = self.runtime.recovery_handles.lock_minting();
         self.settle_recovery_custody(&execution)?;
         if !self.runtime.dispatch_journal.is_durable() {
             return self
                 .runtime
                 .recovery_handles
-                .register_once(claim)
+                .register_once(
+                    claim,
+                    Some(
+                        binding
+                            .committed_product_publication()
+                            .product_incarnation(),
+                    ),
+                )
                 .map_err(|_| Denial::new(Kind::RecoveryAlreadyMinted));
         }
         let publication = binding.committed_product_publication();
@@ -106,6 +114,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         QueryRecoveryClaim {
                             original,
                             attempt,
+                            branch_ordinal: publication.product_incarnation().ordinal(),
                             material_pin: pin,
                             expires_at_unix_ms: binding
                                 .expires_at_unix_ms()

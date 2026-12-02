@@ -30,7 +30,13 @@ fn resolve_installed_touch(
                 scope.contract().key().clone(),
             ))
         }
-        WorthQueryOperationTouchScope::InitializeRelationField(scope) => {
+        WorthQueryOperationTouchScope::InitializeRelationField(field)
+        | WorthQueryOperationTouchScope::WriteRelationField(field) => {
+            let initialized = matches!(
+                scope,
+                WorthQueryOperationTouchScope::InitializeRelationField(_)
+            );
+            let scope = field;
             let relation = scope.relation();
             resolve_relation_touch(layout, relation, true)?;
             if layout.relation_aspect_contract(relation.relation(), scope.contract().key().as_str())
@@ -49,10 +55,12 @@ fn resolve_installed_touch(
             if locator.field_path() != scope.field_path() {
                 return Err(());
             }
-            Ok(ResolvedApplicationTouch::InitializeRelationField(
-                layout.relation(relation.relation()).ok_or(())?.kind,
-                locator.clone(),
-            ))
+            let kind = layout.relation(relation.relation()).ok_or(())?.kind;
+            Ok(if initialized {
+                ResolvedApplicationTouch::InitializeRelationField(kind, locator.clone())
+            } else {
+                ResolvedApplicationTouch::WriteRelationField(kind, locator.clone())
+            })
         }
         WorthQueryOperationTouchScope::CreateEntity(scope) => layout
             .entity_kind(scope.entity())

@@ -102,6 +102,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> Result<WorthQueryProductBranch, BranchDenial> {
         self.admit_whole()?;
         self.refuse_fork_branch(candidate)?;
+        let _turn = self.session.home.environments().lifecycle();
         let _root_change = home.lock_root_change();
         let root = self.observe(self.graph.current_world())?;
         let target = self.observe(candidate)?;

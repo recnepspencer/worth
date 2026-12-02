@@ -12,8 +12,20 @@ pub(super) fn hash_touch_scope(hasher: &mut impl Sink, scope: &WorthQueryOperati
                 aspect.canonical_contract_material(),
             );
         }
-        WorthQueryOperationTouchScope::InitializeRelationField(field) => {
-            hash_text_field(hasher, "touch-scope", "initialize-relation-field");
+        WorthQueryOperationTouchScope::InitializeRelationField(field)
+        | WorthQueryOperationTouchScope::WriteRelationField(field) => {
+            hash_text_field(
+                hasher,
+                "touch-scope",
+                if matches!(
+                    scope,
+                    WorthQueryOperationTouchScope::InitializeRelationField(_)
+                ) {
+                    "initialize-relation-field"
+                } else {
+                    "write-relation-field"
+                },
+            );
             let relation = field.relation();
             hash_binding(hasher, relation.schema());
             hash_text_field(hasher, "touch-relation", relation.relation());

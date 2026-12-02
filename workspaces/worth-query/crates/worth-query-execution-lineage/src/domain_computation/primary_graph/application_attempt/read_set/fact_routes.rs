@@ -5,7 +5,9 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::Fac
 use std::collections::BTreeMap;
 use std::{mem::size_of, sync::Arc};
 use worth_execution::ExecutionMemoryReservation;
-use worth_foundational::facade::{prepare_aspect_value_identity_basis, AspectFieldLocator, AspectKey};
+use worth_foundational::facade::{
+    prepare_aspect_value_identity_basis, AspectFieldLocator, AspectKey,
+};
 use worth_relational::facade::identity::{EntityId, RelationId};
 
 pub mod complete_sources;
@@ -17,6 +19,7 @@ pub struct FactRoutes {
     entities: BTreeMap<EntityId, usize>,
     complete_entities: BTreeMap<EntityId, usize>,
     relations: BTreeMap<RelationId, usize>,
+    relation_fields: BTreeMap<RelationId, BTreeMap<AspectFieldLocator, usize>>,
     _memory: Option<ExecutionMemoryReservation>,
 }
 
@@ -77,6 +80,7 @@ impl FactRoutes {
             entities: BTreeMap::new(),
             complete_entities: BTreeMap::new(),
             relations: BTreeMap::new(),
+            relation_fields: BTreeMap::new(),
             _memory: memory,
         };
         for (ordinal, fact) in facts.enumerate() {
@@ -117,6 +121,14 @@ impl FactRoutes {
                         routes.relations.entry(*id).or_insert(ordinal);
                     }
                 }
+                Fact::RelationFieldRevision(observed) => {
+                    routes
+                        .relation_fields
+                        .entry(observed.edge.relation_id)
+                        .or_default()
+                        .entry(observed.locator.clone())
+                        .or_insert(ordinal);
+                }
                 Fact::Adjacency { relations, .. } => {
                     for relation in relations {
                         routes
@@ -141,6 +153,9 @@ impl FactRoutes {
     }
     pub fn walk_entity(&self, id: EntityId) -> bool {
         self.complete_entities.contains_key(&id)
+    }
+    pub fn relation_field(&self, id: RelationId, locator: &AspectFieldLocator) -> Option<usize> {
+        self.relation_fields.get(&id)?.get(locator).copied()
     }
     pub fn relation(&self, id: RelationId) -> Option<usize> {
         self.relations.get(&id).copied()
@@ -193,6 +208,9 @@ impl FactRoutes {
                     ..
                 }),
             ) => a == b,
+            (Some(Fact::RelationFieldRevision(a)), Some(Fact::RelationFieldRevision(b))) => {
+                a.edge.relation_id == b.edge.relation_id && a.locator == b.locator
+            }
             (
                 Some(Fact::Adjacency { relations: a, .. }),
                 Some(Fact::Adjacency { relations: b, .. }),
@@ -233,6 +251,7 @@ impl FactRoutes {
                     | Fact::ComponentSelection { .. }
                     | Fact::Aggregate { .. }
                     | Fact::Relation { .. }
+                    | Fact::RelationFieldRevision(_)
                     | Fact::Adjacency { .. }
                     | Fact::IndexedEntitySelection { .. },
                 ),
@@ -247,6 +266,7 @@ impl FactRoutes {
                     | Fact::StructuralWalk { .. }
                     | Fact::ComponentSelection { .. }
                     | Fact::Aggregate { .. }
+                    | Fact::RelationFieldRevision(_)
                     | Fact::Adjacency { .. }
                     | Fact::IndexedEntitySelection { .. },
                 ),

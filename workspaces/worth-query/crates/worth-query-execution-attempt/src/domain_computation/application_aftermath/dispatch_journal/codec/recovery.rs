@@ -14,6 +14,7 @@ pub(super) fn encode(output: &mut Vec<u8>, record: &QueryRecoveryRecord) {
                 claim.original.owner().slot().get(),
                 claim.original.ordinal(),
                 claim.attempt.ordinal(),
+                claim.branch_ordinal,
                 claim.expires_at_unix_ms,
                 claim.material_pin.acquire_position().get(),
             ] {
@@ -49,11 +50,13 @@ pub(super) fn decode(
             let original = DurableCompositeCommitIdentity::from_recorded(owner, reader.number()?);
             let attempt =
                 DurableCompositePublicationAttemptIdentity::from_recorded(owner, reader.number()?);
+            let branch_ordinal = reader.number()?;
             let expires_at_unix_ms = reader.number()?;
             let position = std::num::NonZeroU64::new(reader.number()?).ok_or(MalformedFrame)?;
             QueryRecoveryRecord::Claim(QueryRecoveryClaim {
                 original,
                 attempt,
+                branch_ordinal,
                 expires_at_unix_ms,
                 material_pin: CorrectionMaterialPinIdentity::from_recorded(home, position),
             })

@@ -2,12 +2,16 @@ use crate::domain_computation::primary_graph::application_checkpoint::facts::Fac
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_foundational::facade::{AspectFieldLocator, AspectValue};
+use worth_foundational::facade::{
+    AspectFieldLocator, AspectValue, PortableAspectFieldSet, PortableAspectPatchOperation,
+    PortableRecordAspectPatch,
+};
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::transactions::{
-    AspectFieldPatch, AspectMutationMode, CreateIntent, CreatedEntityRef, DeleteEntityIntent,
-    DeleteRelationIntent, EntityMutationIntent, EntityReference, EntitySpec, FieldAuthoringPatch,
-    MutationIntent, RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
+    ApplyRelationAspectPatchIntent, AspectFieldPatch, AspectMutationMode, CreateIntent,
+    CreatedEntityRef, DeleteEntityIntent, DeleteRelationIntent, EntityMutationIntent,
+    EntityReference, EntitySpec, FieldAuthoringPatch, MutationIntent, RelationMutationIntent,
+    RelationSpec, UpdateEntityFieldsIntent,
 };
 
 use super::{
@@ -148,6 +152,37 @@ pub(super) fn lower_provider_effect(
                 fields,
             },
         ),
+        WorthQueryApplicationRealizedEffect::WriteRelationField(write) => {
+            let [field] = write.observed.locator.field_path().fields() else {
+                return Err(progression_denial());
+            };
+            let mut identity = String::new();
+            write
+                .observed
+                .write_locator(&mut identity)
+                .map_err(|_| progression_denial())?;
+            mutation(
+                vec![effect_step(WorthQueryProvisionalEffectAction::Replace {
+                    target_identity: identity.into(),
+                })?],
+                MutationIntent::Relation(RelationMutationIntent::ApplyAspectPatch(
+                    ApplyRelationAspectPatchIntent {
+                        relation_id: write.observed.edge.relation_id,
+                        aspect_patch: PortableRecordAspectPatch::new([
+                            PortableAspectPatchOperation::PatchFields {
+                                basis: write.contract,
+                                selected_fields: vec![field.clone()],
+                                field_sets: vec![PortableAspectFieldSet::new(
+                                    field.clone(),
+                                    write.value,
+                                )],
+                                field_clears: Vec::new(),
+                            },
+                        ]),
+                    },
+                )),
+            )
+        }
         WorthQueryApplicationRealizedEffect::DeleteRelation { relation_id } => {
             lower_delete_relation(facts, relation_id)
         }

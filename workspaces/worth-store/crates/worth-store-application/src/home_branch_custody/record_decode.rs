@@ -8,6 +8,7 @@ use super::vocabulary::{
 use super::HomeBranchCustodyDenial as Denial;
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
+use worth_runtime_world::facade::PinId;
 
 pub(super) fn decode(
     home: HomeIdentity,
@@ -40,7 +41,10 @@ pub(super) fn decode(
 fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
     let tag = input.byte()?;
     Ok(match tag {
-        0 => CustodyRecord::ReviewOpened(decode_opening(input)?),
+        0 => CustodyRecord::ReviewOpened {
+            frontier_pin: PinId::from_retention_owner(input.u64()?),
+            opening: decode_opening(input)?,
+        },
         1..=7 => decode_review(tag, input)?,
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {

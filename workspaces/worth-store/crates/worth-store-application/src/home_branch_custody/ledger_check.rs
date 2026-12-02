@@ -15,9 +15,15 @@ impl CustodyLedger {
     /// Refuse a record before it is written. `apply` then cannot refuse it.
     pub(in super::super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
         match record {
-            CustodyRecord::ReviewOpened(opening) => {
+            CustodyRecord::ReviewOpened {
+                opening,
+                frontier_pin,
+            } => {
                 let sealed = opening.sealed.is_some();
-                if !opening.proposer.fits() || sealed != (opening.conflicts == 0) {
+                if !opening.proposer.fits()
+                    || sealed != (opening.conflicts == 0)
+                    || self.review_pins.contains(frontier_pin)
+                {
                     return Err(Denial::Malformed);
                 }
                 match self.requests.contains_key(&opening.request_key) {
@@ -145,6 +151,12 @@ impl CustodyLedger {
     /// Whether `record` is already folded, exactly as it would fold now.
     pub(in super::super) fn holds(&self, record: &CustodyRecord) -> bool {
         match record {
+            CustodyRecord::ReviewCancelled { review, revision } => {
+                self.review(*review).is_ok_and(|entry| {
+                    entry.phase == Phase::Cancelled
+                        && revision.checked_add(1) == Some(entry.revision)
+                })
+            }
             CustodyRecord::SettlementLanded {
                 review,
                 revision,

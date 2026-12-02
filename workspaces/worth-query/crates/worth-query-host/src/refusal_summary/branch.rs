@@ -22,6 +22,7 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
         use Category::*;
         match self {
             Self::Merge(cause)
+            | Self::FastForward(FastForwardDenial::Custody(cause))
             | Self::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(cause))) => {
                 return cause.user_summary();
             }
@@ -137,6 +138,26 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
             Self::ProgramVersionMismatch => say(
                 Unsupported,
                 "These branches run different versions of the app. Upgrade the branch first.",
+            ),
+            Self::AftermathUnsettled => say(
+                Conflict,
+                "Settle the application recovery on its branch before continuing.",
+            ),
+            Self::AftermathCustodyUnavailable => say(
+                Unavailable,
+                "The application recovery state couldn't be checked. Try again.",
+            ),
+            Self::AftermathCannotRewind => say(
+                Validation,
+                "This commit recorded application aftermath. Follow it up on its branch.",
+            ),
+            Self::WorkspaceGestureUnsettled => say(
+                Conflict,
+                "Finish or cancel the workspace gesture before combining these branches.",
+            ),
+            Self::WorkspaceGestureCustodyUnavailable => say(
+                Unavailable,
+                "The workspace gestures couldn't be checked. Try again.",
             ),
             Self::ExternalDispatchUnsettled => say(
                 Conflict,

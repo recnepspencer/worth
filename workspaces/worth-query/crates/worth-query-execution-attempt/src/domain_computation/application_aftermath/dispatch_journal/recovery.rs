@@ -10,6 +10,7 @@ pub use worth_query_execution_contracts::facade::{
 #[derive(Clone, Debug, Default)]
 pub(super) struct QueryRecoveryLedger {
     claims: BTreeMap<DurableCompositeCommitIdentity, QueryRecordedRecoveryClaim>,
+    open_by_branch: BTreeMap<u64, usize>,
     by_identity: BTreeMap<DurableRecoveryClaimIdentity, DurableCompositeCommitIdentity>,
 }
 impl QueryRecoveryLedger {
@@ -64,19 +65,31 @@ impl QueryRecoveryLedger {
                     self.by_identity.remove(&prior.identity);
                 }
                 self.by_identity.insert(identity, claim.original);
+                *self.open_by_branch.entry(claim.branch_ordinal).or_default() += 1;
             }
             QueryRecoveryRecord::Disposition { claim, terminal } => {
                 let original = self
                     .by_identity
                     .get(&claim)
                     .expect("validated original claim");
-                self.claims
-                    .get_mut(original)
-                    .expect("validated original")
-                    .terminal = Some(terminal);
+                let current = self.claims.get_mut(original).expect("validated original");
+                current.terminal = Some(terminal);
+                let branch = current.claim.branch_ordinal;
+                let count = self
+                    .open_by_branch
+                    .get_mut(&branch)
+                    .expect("the claim was open");
+                *count -= 1;
+                if *count == 0 {
+                    self.open_by_branch.remove(&branch);
+                }
             }
         }
     }
+    pub(super) fn open_on(&self, branch: u64) -> bool {
+        self.open_by_branch.contains_key(&branch)
+    }
+
     pub(super) fn claim(
         &self,
         original: &DurableCompositeCommitIdentity,

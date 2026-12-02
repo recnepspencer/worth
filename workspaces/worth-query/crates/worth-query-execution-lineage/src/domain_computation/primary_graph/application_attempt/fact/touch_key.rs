@@ -97,7 +97,8 @@ pub fn touch_probe(touch: &Touch) -> TouchProbe {
         Touch::CreateEntity { kind } => TouchProbe::Keys(vec![Kind(*kind), AnyKindPresence]),
         Touch::LinkRelation { kind }
         | Touch::UnlinkRelation { kind }
-        | Touch::InitializeRelationField { kind, .. } => TouchProbe::Keys(vec![Relation(*kind)]),
+        | Touch::InitializeRelationField { kind, .. }
+        | Touch::WriteRelationField { kind, .. } => TouchProbe::Keys(vec![Relation(*kind)]),
         Touch::DeleteEntity { .. }
         | Touch::UnrepresentableEntityMutation { .. }
         | Touch::UnrepresentableRelationMutation { .. } => TouchProbe::Everything,

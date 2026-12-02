@@ -58,4 +58,31 @@ where
             value,
         )
     }
+
+    /// Set a field read from the existing edge by this operation's decision.
+    pub fn write_relation_field<Relation, From, To, Field>(
+        &mut self,
+        target: &worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryInvariantRelation<Schema, Relation, From, To>,
+        field: Field,
+        value: ApplicationEncodedScalarValue<Field::Binding>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial>
+    where
+        Relation: OperationReads<Binding::Operation>,
+        Field: worth_query_declaration::facade::application_schema::fragment::RelationSelection<
+            Entity = Relation,
+            From = From,
+            To = To,
+        >,
+        Field::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<
+            Binding::Operation,
+        >,
+    {
+        self.candidate.write_relation_field(
+            self.execution,
+            self.value_bindings,
+            target,
+            field,
+            value,
+        )
+    }
 }

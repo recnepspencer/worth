@@ -21,6 +21,20 @@ impl WorthQueryDispatchJournal {
             driver,
         })
     }
+
+    /// Whether `branch` has a recovery claim no terminal disposition closed.
+    pub fn recovery_claim_open_on(&self, branch: u64) -> Result<bool, QueryDispatchJournalDenial> {
+        self.installed_medium()?;
+        let state = self.state();
+        let state = state
+            .as_ref()
+            .ok_or(QueryDispatchJournalDenial::JournalUnavailable)?;
+        if state.pending.is_some() {
+            return Err(QueryDispatchJournalDenial::PublicationPending);
+        }
+        Ok(state.ledger.recovery.open_on(branch))
+    }
+
     pub fn recorded_recovery_claim(
         &self,
         original: &DurableCompositeCommitIdentity,

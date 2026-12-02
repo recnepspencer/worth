@@ -18,6 +18,7 @@ mod exclusive_aspects;
 pub mod field_write;
 pub mod initialization;
 pub mod relation;
+mod relation_field_write;
 pub mod relation_initialization;
 pub mod retirement;
 pub mod selection;

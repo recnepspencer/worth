@@ -123,7 +123,8 @@ fn read_intersects_touch(
         }
         (
             WorthQueryOperationGraphReadScope::Relation(read),
-            WorthQueryOperationTouchScope::InitializeRelationField(touch),
+            WorthQueryOperationTouchScope::InitializeRelationField(touch)
+            | WorthQueryOperationTouchScope::WriteRelationField(touch),
         ) => {
             let relation = touch.relation();
             read.schema() == relation.schema()
@@ -230,7 +231,7 @@ fn query_intersects_touch(
                             && read.to() == write.to()
                     }))
         }
-        Touch::InitializeRelationField(write) => {
+        Touch::InitializeRelationField(write) | Touch::WriteRelationField(write) => {
             write.relation().schema() == schema
                 && (query.has_extended_read_scope()
                     || query

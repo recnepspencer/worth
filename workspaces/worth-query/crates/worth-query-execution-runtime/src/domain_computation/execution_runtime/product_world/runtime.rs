@@ -12,6 +12,7 @@ use super::{
 #[derive(Debug)]
 pub struct WorthQueryProductRootIdentity {
     pub(super) environments: std::sync::OnceLock<Arc<dyn super::EnvironmentGovernance>>,
+    workspace_gestures: std::sync::Mutex<()>,
     /// Decides, for this runtime's World, who may move a protected reference.
     pub(super) reference_moves: std::sync::OnceLock<worth_proof::InstalledReferenceMoveOwner>,
 }
@@ -124,6 +125,7 @@ impl WorthQueryProductRuntime {
                 default_occurrence,
                 root_identity: Arc::new(WorthQueryProductRootIdentity {
                     environments: std::sync::OnceLock::new(),
+                    workspace_gestures: std::sync::Mutex::new(()),
                     reference_moves: std::sync::OnceLock::new(),
                 }),
                 commit_pulse: super::commit_pulse::WorthQueryCommitPulse::new(),
@@ -137,6 +139,16 @@ impl WorthQueryProductRuntime {
     /// and commit wake-ups. It records no commit.
     pub fn commit_pulse(&self) -> super::commit_pulse::WorthQueryCommitPulse {
         self.fields().commit_pulse.clone()
+    }
+
+    /// Serialize publishing gesture forks with branch transfers that inspect them.
+    #[doc(hidden)]
+    pub fn workspace_gesture_turn(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.fields()
+            .root_identity
+            .workspace_gestures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn owns_branch_selector(&self, branch: crate::basis::WorthQueryProductBranch) -> bool {

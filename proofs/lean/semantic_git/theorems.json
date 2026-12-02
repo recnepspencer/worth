@@ -549,6 +549,14 @@
       "type": "∀ (targetOpen sourceOpen : Bool), SemanticGit.PlatformCustodySoundness.checkObligationParticipant targetOpen sourceOpen = SemanticGit.PlatformCustodySoundness.Verdict.admitted ↔ targetOpen = false ∧ sourceOpen = false"
     },
     {
+      "name": "SemanticGit.PlatformCustodySoundness.unsettled_aftermath_never_transfers",
+      "type": "∀ (targetOpen sourceOpen : Bool), SemanticGit.PlatformCustodySoundness.checkAftermathSettled targetOpen sourceOpen = SemanticGit.PlatformCustodySoundness.Verdict.admitted ↔ targetOpen = false ∧ sourceOpen = false"
+    },
+    {
+      "name": "SemanticGit.PlatformCustodySoundness.committed_aftermath_cannot_rewind",
+      "type": "∀ (reverting committed : Bool), SemanticGit.PlatformCustodySoundness.checkAftermathRewind reverting committed = SemanticGit.PlatformCustodySoundness.Verdict.aftermathCannotRewind ↔ reverting = true ∧ committed = true"
+    },
+    {
       "name": "SemanticGit.PlatformCustodySoundness.scoped_obligation_noninterference",
       "type": "∀ (target source otherTarget otherSource : Bool), SemanticGit.PlatformCustodySoundness.previewAdmitted false target source = SemanticGit.PlatformCustodySoundness.previewAdmitted false otherTarget otherSource"
     },

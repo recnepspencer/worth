@@ -5,9 +5,10 @@ use super::vocabulary::{
 };
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
+use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 1;
+pub(super) const VERSION: u16 = 2;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
@@ -17,7 +18,11 @@ pub(super) const MAXIMUM_FRAME_BYTES: u64 =
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum CustodyRecord {
-    ReviewOpened(HomeReviewOpening),
+    ReviewOpened {
+        opening: HomeReviewOpening,
+        /// What keeps the history the review reads until it settles.
+        frontier_pin: PinId,
+    },
     ReviewResolved {
         review: HomeReviewId,
         revision: u64,
@@ -89,8 +94,12 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
     out.bytes(&home.bytes());
     out.u64(position);
     match record {
-        CustodyRecord::ReviewOpened(opening) => {
+        CustodyRecord::ReviewOpened {
+            opening,
+            frontier_pin,
+        } => {
             out.tag(0);
+            out.u64(frontier_pin.ordinal());
             encode_opening(opening, &mut out);
         }
         CustodyRecord::ReviewResolved {

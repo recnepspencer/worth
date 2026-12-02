@@ -36,6 +36,13 @@ pub enum ApplicationOperationProgramTarget {
         aspect: String,
         field: String,
     },
+    WriteRelationField {
+        relation: String,
+        from: String,
+        to: String,
+        aspect: String,
+        field: String,
+    },
     Unlink {
         relation: String,
         from: String,

@@ -76,55 +76,19 @@ impl EffectCore<'_> {
                 WorthQueryApplicationAttemptDenialKind::ConflictingEffectStep,
             ));
         }
-        let scope_denied = |cause: worth_execution::WorkCeilingDenial| {
-            WorthQueryApplicationAttemptDenial::relational_read_stopped(cause.into(), field.field())
-        };
-        let mut initialized = None;
-        let outcome = original.run_native_with_checkpoint(|context| {
-            initialized = Some((|| {
-                context
-                    .poll()
-                    .map_err(|cause| scope_denied(WorkCeilingDenial::Stopped(cause)))?;
-                bindings
-                    .relation_field_admitted(
-                        field.entity(),
-                        field.aspect(),
-                        field.field(),
-                        &mut |_, _| context.poll(),
-                    )
-                    .map_err(|cause| match cause {
-                        AdmittedFieldBindingStop::Admission(cause) => {
-                            scope_denied(WorkCeilingDenial::Stopped(cause))
-                        }
-                        AdmittedFieldBindingStop::AccountingOverflow => failed(
-                            WorthQueryApplicationAttemptDenialKind::CandidateCapacityExceeded,
-                        ),
-                    })?
-                    .filter(|binding| matches_binding(binding))
-                    .ok_or_else(|| {
-                        failed(WorthQueryApplicationAttemptDenialKind::InvalidEffectValue)
-                    })?;
-                self.admit_program_target(&Target::InitializeRelationField {
-                    relation: field.entity().to_owned(),
-                    from: endpoints.0.to_owned(),
-                    to: endpoints.1.to_owned(),
-                    aspect: field.aspect().to_owned(),
-                    field: field.field().to_owned(),
-                })?;
-                context
-                    .poll()
-                    .map_err(|cause| scope_denied(WorkCeilingDenial::Stopped(cause)))
-            })());
-        });
-        match (outcome, initialized) {
-            (Ok(_), Some(result)) => result,
-            (
-                Err(WorkCeilingDenial::Stopped(worth_execution::MapKernelStop::NestedStopped)),
-                Some(Err(cause)),
-            ) => Err(cause),
-            (Err(cause), _) => Err(scope_denied(cause)),
-            (Ok(_), None) => unreachable!("completed initializer callback"),
-        }?;
+        self.admit_relation_field(
+            original,
+            bindings,
+            field,
+            matches_binding,
+            &Target::InitializeRelationField {
+                relation: field.entity().to_owned(),
+                from: endpoints.0.to_owned(),
+                to: endpoints.1.to_owned(),
+                aspect: field.aspect().to_owned(),
+                field: field.field().to_owned(),
+            },
+        )?;
         // Finish the original request handoff before installing the field value.
         let locator = self
             .layout
@@ -139,5 +103,60 @@ impl EffectCore<'_> {
         };
         fields.insert(locator, value);
         Ok(())
+    }
+
+    pub(super) fn admit_relation_field(
+        &self,
+        original: ExecutionRequest<'_, '_>,
+        bindings: &WorthQueryInstalledApplicationValueBindingCatalog,
+        field: ColumnIdentity,
+        matches_binding: fn(&WorthQueryInstalledApplicationValueBinding) -> bool,
+        target: &Target,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        let target_field = field.field();
+        let failed = |kind| denial(kind, target_field);
+        let scope_denied = |cause: worth_execution::WorkCeilingDenial| {
+            WorthQueryApplicationAttemptDenial::relational_read_stopped(cause.into(), target_field)
+        };
+        let mut initialized = None;
+        let outcome = original.run_native_with_checkpoint(|context| {
+            initialized = Some((|| {
+                context
+                    .poll()
+                    .map_err(|cause| scope_denied(WorkCeilingDenial::Stopped(cause)))?;
+                bindings
+                    .relation_field_admitted(
+                        field.entity(),
+                        field.aspect(),
+                        target_field,
+                        &mut |_, _| context.poll(),
+                    )
+                    .map_err(|cause| match cause {
+                        AdmittedFieldBindingStop::Admission(cause) => {
+                            scope_denied(WorkCeilingDenial::Stopped(cause))
+                        }
+                        AdmittedFieldBindingStop::AccountingOverflow => failed(
+                            WorthQueryApplicationAttemptDenialKind::CandidateCapacityExceeded,
+                        ),
+                    })?
+                    .filter(|binding| matches_binding(binding))
+                    .ok_or_else(|| {
+                        failed(WorthQueryApplicationAttemptDenialKind::InvalidEffectValue)
+                    })?;
+                self.admit_program_target(target)?;
+                context
+                    .poll()
+                    .map_err(|cause| scope_denied(WorkCeilingDenial::Stopped(cause)))
+            })());
+        });
+        match (outcome, initialized) {
+            (Ok(_), Some(result)) => result,
+            (
+                Err(WorkCeilingDenial::Stopped(worth_execution::MapKernelStop::NestedStopped)),
+                Some(Err(cause)),
+            ) => Err(cause),
+            (Err(cause), _) => Err(scope_denied(cause)),
+            (Ok(_), None) => unreachable!("completed initializer callback"),
+        }
     }
 }

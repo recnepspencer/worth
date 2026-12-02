@@ -9,10 +9,12 @@ use super::vocabulary::{
 };
 use super::HomeBranchCustodyDenial as Denial;
 use crate::query_journal::{ApplicationQueryJournal, QueryJournalPublicationOutcome as Physical};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
+use worth_runtime_world::facade::PinId;
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
 /// Every review, promotion, provenance and audit record of one Home. A
@@ -20,6 +22,7 @@ use worth_store::physical_runtime::ServingPhysicalRuntime;
 /// while it is open.
 pub struct HomeBranchCustody {
     home: HomeIdentity,
+    pub(crate) review_frontiers: crate::home_retention::review::ReviewFrontierOwner,
     journal: Option<ApplicationQueryJournal>,
     state: Mutex<Option<CustodyState>>,
     recorded: Condvar,
@@ -30,8 +33,10 @@ struct CustodyState {
     ledger: CustodyLedger,
     /// The one record whose physical fate its request did not learn.
     unresolved: Option<CustodyRecord>,
+    review_pin_releases: BTreeSet<PinId>,
 }
 
+mod review_frontiers;
 mod transitions;
 
 impl std::fmt::Debug for HomeBranchCustody {
@@ -43,20 +48,26 @@ impl std::fmt::Debug for HomeBranchCustody {
 }
 
 impl HomeBranchCustody {
-    pub(crate) fn directory(serving: &Arc<ServingPhysicalRuntime>, home: HomeIdentity) -> Self {
+    pub(crate) fn directory(
+        serving: &Arc<ServingPhysicalRuntime>,
+        home: HomeIdentity,
+        forks: Arc<crate::HomeForkCatalog>,
+    ) -> Self {
         let journal = ApplicationQueryJournal::new(serving, super::HOME_BRANCH_CUSTODY_JOURNAL);
         Self {
             home,
             journal: Some(journal),
+            review_frontiers: crate::home_retention::review::ReviewFrontierOwner::Directory(forks),
             state: Mutex::new(None),
             recorded: Condvar::new(),
         }
     }
 
-    pub fn memory(home: HomeIdentity) -> Self {
+    pub fn memory(home: HomeIdentity, retention: crate::VolatileHomeRetention) -> Self {
         Self {
             home,
             journal: None,
+            review_frontiers: crate::home_retention::review::ReviewFrontierOwner::Memory(retention),
             state: Mutex::new(Some(CustodyState::default())),
             recorded: Condvar::new(),
         }
@@ -83,7 +94,7 @@ impl HomeBranchCustody {
         journal.admit_prefix(ledger.position(), ledger.digest(), request)?;
         *slot = Some(CustodyState {
             ledger,
-            unresolved: None,
+            ..CustodyState::default()
         });
         Ok(())
     }
@@ -206,6 +217,7 @@ impl HomeBranchCustody {
         }
         state.ledger.check(&record)?;
         let position = self.write(request, state, record)?;
+        self.drain_review_frontiers(state);
         drop(slot);
         self.recorded.notify_all();
         Ok(position)
@@ -217,11 +229,24 @@ impl HomeBranchCustody {
         state: &mut CustodyState,
     ) -> Result<(), Denial> {
         if let Some(earlier) = state.unresolved.take() {
+            let frontier = match &earlier {
+                CustodyRecord::ReviewOpened { frontier_pin, .. } => Some(*frontier_pin),
+                _ => None,
+            };
             match self.write(request, state, earlier) {
-                Ok(_) | Err(Denial::RecordNotWritten) => {}
-                Err(cause) => return Err(cause),
+                Ok(_) => {}
+                Err(cause) => {
+                    if state.unresolved.is_none() {
+                        state.review_pin_releases.extend(frontier);
+                    }
+                    if !matches!(cause, Denial::RecordNotWritten) {
+                        self.drain_review_frontiers(state);
+                        return Err(cause);
+                    }
+                }
             }
         }
+        self.drain_review_frontiers(state);
         Ok(())
     }
 
@@ -245,7 +270,15 @@ impl HomeBranchCustody {
                 Err(cause) => return Err(cause),
             }
         }
+        let released = match &record {
+            CustodyRecord::ReviewCancelled { review, .. }
+            | CustodyRecord::SettlementLanded { review, .. } => {
+                Some(state.ledger.review(*review)?.frontier_pin)
+            }
+            _ => None,
+        };
         (state.ledger).apply(position, record::digest(&frame), record)?;
+        state.review_pin_releases.extend(released);
         Ok(position)
     }
 

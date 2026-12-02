@@ -182,6 +182,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         key: &BranchRequestKey,
     ) -> Result<ProposeOutcome<P::Schema>, BranchDenial> {
         self.admit_reading()?;
+        let environments = self.session.home.environments();
+        let _turn = environments.lifecycle();
         let request_key = self.request_digest(b"propose", key);
         let custody = self.custody();
         if let Some(entry) = custody.requested_review(&request_key)? {
@@ -264,6 +266,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
 fn takes_a_side(conflict: &WorthQueryMergeConflict) -> bool {
     match conflict.subject() {
         WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
+        WorthQueryConflictSubject::RelationField { relation, .. } => relation.is_some(),
         WorthQueryConflictSubject::Naming { .. } => true,
         _ => false,
     }

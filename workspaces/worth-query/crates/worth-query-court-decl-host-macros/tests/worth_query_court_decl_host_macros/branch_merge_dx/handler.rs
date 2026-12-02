@@ -2,7 +2,8 @@
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationEntityKey,
-    WorthQueryInvariantMutationTarget as Target, WorthQueryOperationBodyDenial as Denial,
+    WorthQueryInvariantMutationTarget as Target, WorthQueryInvariantRelation,
+    WorthQueryOperationBodyDenial as Denial,
 };
 
 use super::schema::*;
@@ -16,6 +17,7 @@ type Failure = HandlerFailure<Denial>;
 pub struct Decision {
     item: Option<Target<StockSchema, Item>>,
     label: Option<Target<StockSchema, Label>>,
+    pin: Option<WorthQueryInvariantRelation<StockSchema, Pinned, Item, Label>>,
     on_hand: i64,
     balance: i64,
 }
@@ -56,6 +58,7 @@ fn decide(
     let mut decision = Decision {
         item: None,
         label: None,
+        pin: None,
         on_hand: 0,
         balance: 0,
     };
@@ -93,6 +96,30 @@ fn decide(
     }
     if let Some(label) = input.edit.label() {
         let label = reader.resolve_entity(LabelFacts::label_text(), label.to_owned())?;
+        decision.pin = match &input.edit {
+            Edit::PinWeight(..) | Edit::PinTally(..) | Edit::PinCaption(..) => {
+                let edge = reader
+                    .relations_from(Pinned::reference(), &item)
+                    .map_err(HandlerExecutionDenial::new)?
+                    .into_iter()
+                    .find(|edge| edge.to() == &label)
+                    .expect("the edit names a pin on the item");
+                match &input.edit {
+                    Edit::PinWeight(..) => {
+                        reader.relation_field(&edge, pin_weight())?;
+                    }
+                    Edit::PinTally(..) => {
+                        reader.relation_field(&edge, pin_tally())?;
+                    }
+                    Edit::PinCaption(..) => {
+                        reader.relation_field(&edge, pin_caption())?;
+                    }
+                    _ => unreachable!(),
+                }
+                Some(edge)
+            }
+            _ => None,
+        };
         decision.label = Some(reader.mutation_target(&label)?);
     }
     decision.item = Some(reader.mutation_target(&item)?);
@@ -149,7 +176,22 @@ fn build(
             let (pinned, label) = (Pinned::reference(), label.unwrap());
             let pin = writer.link_for_initialization(pinned, edge(), &item, label)?;
             let weight = ApplicationEncodedScalarValue::try_new(*weight).expect("a weight encodes");
-            writer.initialize_relation_field(&pin, pin_weight(), weight)
+            writer.initialize_relation_field(&pin, pin_weight(), weight)?;
+            let caption =
+                ApplicationEncodedScalarValue::try_new(String::new()).expect("a caption encodes");
+            writer.initialize_relation_field(&pin, pin_caption(), caption)
+        }
+        Edit::PinWeight(_, weight) => {
+            let value = ApplicationEncodedScalarValue::try_new(*weight).unwrap();
+            writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_weight(), value)
+        }
+        Edit::PinTally(_, tally) => {
+            let value = ApplicationEncodedScalarValue::try_new(*tally).unwrap();
+            writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_tally(), value)
+        }
+        Edit::PinCaption(_, caption) => {
+            let value = ApplicationEncodedScalarValue::try_new(caption.clone()).unwrap();
+            writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_caption(), value)
         }
         Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
     }
@@ -172,6 +214,9 @@ impl Edit {
             | Self::Restrict(label)
             | Self::Unrestrict(label)
             | Self::Pin(label, _)
+            | Self::PinWeight(label, _)
+            | Self::PinTally(label, _)
+            | Self::PinCaption(label, _)
             | Self::Unpin(label) => Some(label),
             _ => None,
         }

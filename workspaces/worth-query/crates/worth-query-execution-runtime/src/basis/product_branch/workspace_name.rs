@@ -9,6 +9,11 @@ impl WorthQueryWorkspaceBranchName {
     const PREFIX: &str = "query-gesture-.";
     const MAXIMUM_LABEL: usize = 64;
 
+    /// The reserved name family owned by workspace gestures.
+    pub fn is_reserved(name: &str) -> bool {
+        name.starts_with(Self::PREFIX)
+    }
+
     pub const fn gesture() -> Self {
         Self
     }
@@ -22,16 +27,25 @@ impl WorthQueryWorkspaceBranchName {
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b' ' | b'_' | b'-'))
     }
 
-    pub(super) fn with_ordinal(&self, ordinal: u64) -> String {
-        format!("{}{ordinal}", Self::PREFIX)
+    pub(super) fn with_ordinals(&self, parent: u64, fork: u64) -> String {
+        format!("{}{parent:x}.{fork:x}", Self::PREFIX)
     }
 
-    /// The ordinal of a gesture fork's World name.
+    /// The occurrence of the fork encoded in a workspace name.
     pub fn parse(name: &str) -> Option<u64> {
-        let ordinal = name.strip_prefix(Self::PREFIX)?;
-        if ordinal.is_empty() || !ordinal.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        ordinal.parse().ok()
+        Self::ordinals(name).map(|(_, fork)| fork)
+    }
+
+    /// The source occurrence recorded in the name of a gesture fork.
+    pub fn parent_ordinal(name: &str) -> Option<u64> {
+        Self::ordinals(name).map(|(parent, _)| parent)
+    }
+
+    fn ordinals(name: &str) -> Option<(u64, u64)> {
+        let (parent, fork) = name.strip_prefix(Self::PREFIX)?.split_once('.')?;
+        Some((
+            u64::from_str_radix(parent, 16).ok()?,
+            u64::from_str_radix(fork, 16).ok()?,
+        ))
     }
 }

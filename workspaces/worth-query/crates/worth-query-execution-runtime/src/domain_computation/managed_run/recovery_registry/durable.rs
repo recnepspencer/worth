@@ -23,7 +23,7 @@ impl WorthQueryRecoveryHandleRegistry {
         let slot = WorthQueryRecoveryRegistrySlot(state.next_slot);
         state.next_slot = state.next_slot.saturating_add(1);
         state.claims_by_slot.insert(slot, claim);
-        state.live.insert(slot, ());
+        state.live.insert(slot, None);
         state.durable.insert(slot, recorded);
         Ok(slot)
     }

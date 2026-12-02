@@ -65,10 +65,20 @@ impl ClosureIndex<'_> {
             ApplicationOperationProgramTarget::Emit { effect } => {
                 self.effects.contains(effect.as_str())
             }
-            ApplicationOperationProgramTarget::InitializeRelationField { relation, from, to, aspect, field } => self.members.iter().any(|member| matches!(member,
+            ApplicationOperationProgramTarget::InitializeRelationField { relation, from, to, aspect, field }
+            | ApplicationOperationProgramTarget::WriteRelationField { relation, from, to, aspect, field } => self.members.iter().any(|member| matches!(member,
                 ApplicationSchemaMember::RelationAspect { definition }
-                if { let parts = definition.parts(); parts.relation == *relation && parts.from == *from && parts.to == *to && parts.aspect == *aspect && parts.fields.iter().any(|value| value.field == *field) }
-            )) && self.members.iter().any(|member| matches!(member, ApplicationSchemaMember::OperationProgram { operation: candidate, target: ApplicationOperationProgramTarget::Link { relation: installed, from: source, to: destination } } if candidate == operation && installed == relation && source == from && destination == to)),
+                if { let parts = definition.parts(); parts.relation == *relation && parts.from == *from && parts.to == *to && parts.aspect == *aspect && parts.fields.iter().any(|value| value.field == *field && (value.writable || matches!(target, ApplicationOperationProgramTarget::InitializeRelationField { .. }))) }
+            )) && match target {
+                ApplicationOperationProgramTarget::InitializeRelationField { .. } => self.members.iter().any(|member| matches!(member,
+                    ApplicationSchemaMember::OperationProgram { operation: candidate, target: ApplicationOperationProgramTarget::Link { relation: installed, from: source, to: destination } }
+                    if candidate == operation && installed == relation && source == from && destination == to
+                )),
+                _ => self.members.iter().any(|member| matches!(member,
+                    ApplicationSchemaMember::OperationDecisionRead { operation: candidate, target: ApplicationOperationDecisionReadTarget::Relation { relation: installed, from: source, to: destination } }
+                    if candidate == operation && installed == relation && source == from && destination == to
+                )),
+            },
         }
     }
 

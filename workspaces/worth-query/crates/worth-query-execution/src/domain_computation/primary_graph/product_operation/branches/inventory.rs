@@ -9,7 +9,8 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
-    ObservedProductBranches, ProductBranchInventoryDenial, RuntimeWorldServiceDenial,
+    InstalledProductBranches, ObservedProductBranches, ProductBranchInventoryDenial,
+    RuntimeWorldServiceDenial,
 };
 /// Retains the actual request-funded World observations for this membership cut.
 /// Concurrently moving branches need ordinary selection before domain work.
@@ -79,25 +80,49 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<WorthQueryProductBranch>, WorthQueryProductBranchInventoryDenial> {
+        let installed = self.installed(execution)?;
+        Ok(unsettled_gestures(&installed)
+            .map(|(fork, _)| fork)
+            .collect())
+    }
+
+    pub(in crate::domain_computation::primary_graph::product_operation) fn has_unsettled_gesture_on(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        branches: [u64; 2],
+    ) -> Result<bool, WorthQueryProductBranchInventoryDenial> {
+        let installed = self.installed(execution)?;
+        Ok(unsettled_gestures(&installed).any(|(fork, parent)| {
+            branches.contains(&parent) || branches.contains(&fork.occurrence().ordinal())
+        }))
+    }
+
+    fn installed(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<InstalledProductBranches, WorthQueryProductBranchInventoryDenial> {
         use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
-        let runtime = self.application.inner.runtime.product_runtime_ref();
-        let installed = runtime
+        self.application
+            .inner
+            .runtime
+            .product_runtime_ref()
             .owner_ref()
             .observation_port()
             .installed_product_branches(execution)
-            .map_err(WorthQueryProductBranchInventoryDenial::World)?;
-        Ok(installed
-            .branches()
-            .iter()
-            .filter(|branch| {
-                !branch.served_as_root()
-                    && !branch.is_archived()
-                    && WorthQueryWorkspaceBranchName::parse(
-                        branch.branch_identity().name().as_str(),
-                    )
-                    .is_some()
-            })
-            .map(|branch| WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation()))
-            .collect())
+            .map_err(WorthQueryProductBranchInventoryDenial::World)
     }
+}
+
+fn unsettled_gestures(
+    installed: &InstalledProductBranches,
+) -> impl Iterator<Item = (WorthQueryProductBranch, u64)> + '_ {
+    installed.branches().iter().filter_map(|branch| {
+        if branch.served_as_root() || branch.is_archived() {
+            return None;
+        }
+        let name = branch.branch_identity().name().as_str();
+        let parent = WorthQueryWorkspaceBranchName::parent_ordinal(name)?;
+        let fork = WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation());
+        Some((fork, parent))
+    })
 }

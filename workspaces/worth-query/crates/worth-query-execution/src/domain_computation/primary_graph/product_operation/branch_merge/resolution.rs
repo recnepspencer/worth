@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use worth_foundational::facade::AspectFieldLocator;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::lineage::PersistentNameKey;
+use worth_relational::facade::transactions::RecordRef;
 
 use super::conflict::{WorthQueryConflictSubject as Subject, WorthQueryMergeConflict};
 
@@ -64,7 +65,7 @@ pub struct WorthQueryUnresolvableConflict;
 /// of stays a conflict.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorthQueryMergeResolutions {
-    fields: BTreeMap<(EntityId, AspectFieldLocator), WorthQueryResolvedSide>,
+    fields: BTreeMap<(RecordRef, AspectFieldLocator), WorthQueryResolvedSide>,
     names: BTreeMap<PersistentNameKey, WorthQueryNamingResolutionPosture>,
 }
 
@@ -80,10 +81,14 @@ impl WorthQueryMergeResolutions {
         conflict: &WorthQueryMergeConflict,
         side: WorthQueryResolvedSide,
     ) -> Result<(), WorthQueryUnresolvableConflict> {
-        let Subject::Field { entity, column } = conflict.subject() else {
-            return Err(WorthQueryUnresolvableConflict);
+        let (identity, column) = match conflict.subject() {
+            Subject::Field { entity, column } => (entity.identity().map(RecordRef::Entity), column),
+            Subject::RelationField {
+                relation, column, ..
+            } => (relation.map(RecordRef::Relation), column),
+            _ => return Err(WorthQueryUnresolvableConflict),
         };
-        let identity = entity.identity().ok_or(WorthQueryUnresolvableConflict)?;
+        let identity = identity.ok_or(WorthQueryUnresolvableConflict)?;
         self.fields
             .insert((identity, column.locator().clone()), side);
         Ok(())
@@ -117,6 +122,14 @@ impl WorthQueryMergeResolutions {
         entity: EntityId,
         locator: &AspectFieldLocator,
     ) -> Option<WorthQueryResolvedSide> {
-        self.fields.get(&(entity, locator.clone())).copied()
+        self.record_field(RecordRef::Entity(entity), locator)
+    }
+
+    pub(super) fn record_field(
+        &self,
+        record: RecordRef,
+        locator: &AspectFieldLocator,
+    ) -> Option<WorthQueryResolvedSide> {
+        self.fields.get(&(record, locator.clone())).copied()
     }
 }

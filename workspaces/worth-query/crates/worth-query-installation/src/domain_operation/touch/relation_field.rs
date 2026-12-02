@@ -5,7 +5,7 @@ use worth_foundational::facade::{AspectContract, CanonicalBasisReadyArtifact, Ca
 
 /// Installed create-only field scope, retaining the actual native relation contract.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryOperationRelationFieldInitializationScope {
+pub struct WorthQueryOperationRelationFieldTouchScope {
     relation: WorthQueryOperationRelationTouchScope,
     contract: AspectContract,
     canonical_contract_basis: Arc<CanonicalBasisReadyArtifact>,
@@ -13,7 +13,7 @@ pub struct WorthQueryOperationRelationFieldInitializationScope {
     field_path: CanonicalFieldPath,
 }
 
-impl WorthQueryOperationRelationFieldInitializationScope {
+impl WorthQueryOperationRelationFieldTouchScope {
     pub(crate) fn new(
         relation: WorthQueryOperationRelationTouchScope,
         installed: &WorthQueryInstalledApplicationAspectContract,

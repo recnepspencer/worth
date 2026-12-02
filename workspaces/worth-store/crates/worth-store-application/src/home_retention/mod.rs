@@ -8,6 +8,7 @@
 mod loan;
 mod payload;
 mod request;
+pub(crate) mod review;
 pub mod volatile;
 
 pub use loan::HomeFrontierLoan;
@@ -132,8 +133,8 @@ pub fn certification_set_m4_omit_product_map_root(omit: bool) {
     M4_OMIT_PRODUCT_MAP_ROOT.with(|c| c.set(omit));
 }
 
-impl RuntimeWorldRetentionPort for DurableHomeRetention {
-    fn capture_and_pin_frontier(
+impl DurableHomeRetention {
+    pub(crate) fn capture_owned_frontier(
         &self,
         spec: PinSpec,
     ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
@@ -163,12 +164,53 @@ impl RuntimeWorldRetentionPort for DurableHomeRetention {
         ))
     }
 
-    fn expire_lease(&self, pin: PinId) -> Result<LeaseTransition, RetentionPortDenial> {
+    pub(crate) fn expire_owned_frontier(
+        &self,
+        pin: PinId,
+    ) -> Result<LeaseTransition, RetentionPortDenial> {
         let state = self
             .pins()?
             .expire(root_pin(pin), Self::write()?)
             .map_err(denial)?;
         Ok(LeaseTransition::new(pin, lease_state(state)))
+    }
+
+    fn scope_of(
+        &self,
+        pin: PinId,
+    ) -> Result<Option<worth_runtime_world::facade::PinScope>, RetentionPortDenial> {
+        self.pins()?
+            .payload(root_pin(pin))
+            .map(|bytes| {
+                payload::decode(&bytes)
+                    .map(|record| record.scope)
+                    .ok_or(RetentionPortDenial::CorruptManifest)
+            })
+            .transpose()
+    }
+}
+
+impl RuntimeWorldRetentionPort for DurableHomeRetention {
+    fn capture_and_pin_frontier(
+        &self,
+        spec: PinSpec,
+    ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
+        review::require_caller_scope(spec.scope)?;
+        if let Some(parent) = spec.parent_pin {
+            let scope = self
+                .scope_of(parent)?
+                .ok_or(RetentionPortDenial::ParentPinNotActive)?;
+            review::require_caller_scope(scope)?;
+        }
+        self.capture_owned_frontier(spec)
+    }
+
+    fn expire_lease(&self, pin: PinId) -> Result<LeaseTransition, RetentionPortDenial> {
+        let scope = self
+            .scope_of(pin)?
+            .ok_or(RetentionPortDenial::PinNotFound)?;
+        review::require_caller_scope(scope)?;
+        self.expire_owned_frontier(pin)
     }
 
     fn lease_state(&self, pin: PinId) -> Option<LeaseState> {
@@ -235,7 +277,7 @@ impl FrontierPinCustody for DurableFrontierCustody {
 
     fn release(&self) {
         // A refused or unresolved drop keeps the pin protecting its roots.
-        let _ = self.retention.expire_lease(self.pin);
+        let _ = self.retention.expire_owned_frontier(self.pin);
     }
 }
 

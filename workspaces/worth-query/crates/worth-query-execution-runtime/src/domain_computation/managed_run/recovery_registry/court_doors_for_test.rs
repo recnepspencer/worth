@@ -33,7 +33,6 @@ impl WorthQueryRecoveryHandleRegistry {
     }
 }
 
-
 impl WorthQueryRecoveryMintClaim {
     #[doc(hidden)]
     pub fn new_for_test(
@@ -50,7 +49,7 @@ impl WorthQueryRecoveryHandleRegistry {
         &self,
         claim: WorthQueryRecoveryMintClaim,
     ) -> Result<WorthQueryRecoveryRegistrySlot, WorthQueryRecoveryMintAlreadyClaimed> {
-        Self::register_once(self, claim)
+        Self::register_once(self, claim, None)
     }
 }
 

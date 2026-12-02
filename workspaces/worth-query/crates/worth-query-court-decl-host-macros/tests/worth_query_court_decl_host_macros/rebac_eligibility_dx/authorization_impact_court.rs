@@ -29,6 +29,7 @@ fn moved(impact: &AuthorizationImpact) -> Vec<(String, Vec<String>)> {
             entity.kind().unwrap_or("?").to_owned()
         }
         SemanticChange::Workflow { workflow, .. } => workflow.clone(),
+        SemanticChange::RelationField { kind, .. } => kind.clone(),
         SemanticChange::Naming { .. } => panic!("naming has no authorization rule"),
     };
     let mut moved: Vec<_> = (impact.changes().iter())

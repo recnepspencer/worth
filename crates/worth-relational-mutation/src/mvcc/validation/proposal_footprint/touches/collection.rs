@@ -72,6 +72,29 @@ impl<'p> TouchCollection<'p, '_> {
         basis: &PortableAspectContractBasis,
         field: &FieldKey,
     ) {
+        self.selected_patch_field(kind, basis, field, |kind, locator| {
+            ValidatedMutationTouch::WriteEntityField { kind, locator }
+        });
+    }
+
+    pub fn selected_relation_field(
+        &mut self,
+        kind: KindId,
+        basis: &PortableAspectContractBasis,
+        field: &FieldKey,
+    ) {
+        self.selected_patch_field(kind, basis, field, |kind, locator| {
+            ValidatedMutationTouch::WriteRelationField { kind, locator }
+        });
+    }
+
+    fn selected_patch_field(
+        &mut self,
+        kind: KindId,
+        basis: &PortableAspectContractBasis,
+        field: &FieldKey,
+        touch: fn(KindId, AspectFieldLocator) -> ValidatedMutationTouch,
+    ) {
         let bytes = basis
             .key()
             .owned_allocation_capacity_bytes()
@@ -89,9 +112,7 @@ impl<'p> TouchCollection<'p, '_> {
                     basis.key().clone(),
                     CanonicalFieldPath::single(field.clone()),
                 );
-            backing
-                .touches
-                .push(ValidatedMutationTouch::WriteEntityField { kind, locator });
+            backing.touches.push(touch(kind, locator));
         }
     }
     pub fn initialized_relation_field(&mut self, kind: KindId, locator: &AspectFieldLocator) {

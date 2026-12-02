@@ -219,6 +219,7 @@ pub fn admit_home(
         let branch_custody = Arc::new(crate::home_branch_custody::HomeBranchCustody::directory(
             &recovered.serving,
             descriptor.identity,
+            Arc::clone(&forks),
         ));
         let mut context = HomeContext {
             forks,

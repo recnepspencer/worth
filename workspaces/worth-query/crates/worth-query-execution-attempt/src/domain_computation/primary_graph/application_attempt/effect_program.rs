@@ -22,6 +22,7 @@ pub mod output_correspondence {
 }
 pub mod persistent_names;
 pub mod relation_effects;
+mod relation_field_write;
 pub mod relation_initialization;
 pub mod same_commit_names;
 pub mod savepoint;

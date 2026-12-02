@@ -9,6 +9,7 @@ use crate::domain_computation::primary_graph::home_branch_catalog::{
 #[derive(Debug)]
 pub enum WorthQueryRootFastForwardDenial {
     ObligationUnsettled,
+    Custody(super::super::super::branch_merge::WorthQueryBranchMergeDenial),
     Source(WorthQueryProductBranchAdmissionDenial),
     Decision(WorthQueryBranchCatalogDenial),
     Adoption(WorthQueryExpectedProductBranchAdoptionDenial),
@@ -19,6 +20,7 @@ worth_query_admission::query_denial_report!(
     "query.host.root_fast_forward", "The Home's root could not be advanced.",
     match {
         Self::ObligationUnsettled => (code "query.host.root_fast_forward.obligation_unsettled", Conflict),
+        Self::Custody(cause) => (from cause),
         Self::Source(cause) => (from cause),
         Self::Decision(cause) => (from cause),
         Self::Adoption(cause) => (from cause),
@@ -52,6 +54,28 @@ pub fn fast_forward_product_root<S: ApplicationSchema>(
         .product_runtime_ref()
         .admit_product_occurrence(candidate.occurrence())
         .map_err(Denial::Source)?;
+    let execution = phase
+        .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+        .map_err(|cause| Denial::Custody(cause.into()))?;
+    let _gesture = super::super::super::branch_merge::custody::lock_settled_gestures(
+        application,
+        &execution,
+        &expected,
+        candidate_lease.observation(),
+    )
+    .map_err(Denial::Custody)?;
+    let provider = application.inner.runtime.primary_provider_ref();
+    let in_flight = [expected.lifecycle_incarnation(), candidate.occurrence()]
+        .into_iter()
+        .any(|branch| provider.has_outstanding_dispatch_for_branch(branch));
+    super::super::super::branch_merge::custody::admit_settled_dispatches(in_flight)
+        .map_err(Denial::Custody)?;
+    let _aftermath = super::super::super::branch_merge::custody::lock_settled_aftermath(
+        application,
+        &expected,
+        candidate_lease.observation(),
+    )
+    .map_err(Denial::Custody)?;
     let _custody = super::super::super::branch_merge::obligation_custody::lock_admitted(
         application,
         &expected,

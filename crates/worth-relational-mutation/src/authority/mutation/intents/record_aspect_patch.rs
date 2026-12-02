@@ -16,7 +16,9 @@ use crate::contracts::transactions::data::outcomes::conflict_class::ConflictClas
 
 use super::super::outcomes::MutationAspectPatch;
 pub mod controlled;
-pub(crate) use controlled::{readmit_candidate, readmit_original_portable, MutationPatchDenial};
+pub(crate) use controlled::{
+    readmit_candidate, readmit_original_relation_patch, MutationPatchDenial,
+};
 
 /// Existing ordinary portable input: its independent copy remains unqualified.
 pub(crate) fn readmit(

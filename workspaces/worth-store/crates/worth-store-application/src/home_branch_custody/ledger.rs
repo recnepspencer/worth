@@ -7,8 +7,9 @@ use super::vocabulary::{
     HomeReviewPhase as Phase, HomeReviewSettlement,
 };
 use super::HomeBranchCustodyDenial as Denial;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
+use worth_runtime_world::facade::PinId;
 
 #[path = "ledger_check.rs"]
 mod check;
@@ -18,6 +19,7 @@ pub(super) struct CustodyLedger {
     position: u64,
     digest: [u8; 32],
     reviews: HashMap<HomeReviewId, HomeReviewEntry>,
+    review_pins: BTreeSet<PinId>,
     requests: HashMap<[u8; 32], HomeReviewId>,
     promotions: HashMap<HomePromotionKey, HomePromotionEntry>,
     promotion_keys: HashMap<u64, HomePromotionKey>,
@@ -36,6 +38,10 @@ impl CustodyLedger {
 
     pub(super) fn review(&self, id: HomeReviewId) -> Result<&HomeReviewEntry, Denial> {
         self.reviews.get(&id).ok_or(Denial::ReviewUnknown)
+    }
+
+    pub(super) fn active_review_pins(&self) -> &BTreeSet<PinId> {
+        &self.review_pins
     }
 
     pub(super) fn requested(&self, key: &[u8; 32]) -> Option<&HomeReviewEntry> {
@@ -100,8 +106,12 @@ impl CustodyLedger {
         }
         self.check(&record)?;
         match record {
-            CustodyRecord::ReviewOpened(opening) => {
+            CustodyRecord::ReviewOpened {
+                opening,
+                frontier_pin,
+            } => {
                 let id = HomeReviewId(position);
+                self.review_pins.insert(frontier_pin);
                 self.requests.insert(opening.request_key, id);
                 let phase = match opening.sealed {
                     Some(_) => Phase::Proposed,
@@ -115,6 +125,7 @@ impl CustodyLedger {
                     digest: opening.sealed,
                     settlement: None,
                     opening: Arc::new(opening),
+                    frontier_pin,
                 };
                 self.reviews.insert(id, entry);
             }
@@ -226,6 +237,9 @@ impl CustodyLedger {
         let entry = self.reviews.get_mut(&review).ok_or(Denial::ReviewUnknown)?;
         entry.revision = entry.revision.checked_add(1).ok_or(Denial::Malformed)?;
         if let Some(phase) = phase {
+            if matches!(phase, Phase::Settled | Phase::Cancelled) {
+                self.review_pins.remove(&entry.frontier_pin);
+            }
             entry.phase = phase;
         }
         Ok(entry)

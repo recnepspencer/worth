@@ -177,6 +177,8 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
             source_program_resolver,
         } = self;
         let occurrence = source.branch().occurrence();
+        let _gesture_turn =
+            matches!(name, Some(ForkName::Workspace(_))).then(|| runtime.workspace_gesture_turn());
         let run = || -> Result<
             (WorthQueryProductBranch, super::WorthQueryProductBranchLease),
             WorthQueryProductBranchCreateError,
@@ -193,11 +195,18 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                     .map_err(WorthQueryProductBranchCreationDenial::World)
                     .map_err(WorthQueryProductBranchCreateError::Creation)?,
             };
-            // ordinal is u64: this fixed ASCII prefix, at most 20 decimal digits,
+            // Both ordinals are u64. The ASCII prefix, bounded hexadecimal digits,
             // and the fixed component suffixes fit both native name grammars/bounds.
             let product_name = match &name {
-                Some(ForkName::Workspace(name)) => name.with_ordinal(ordinal),
-                Some(ForkName::Declared(name) | ForkName::Reusable(name)) => name.clone(),
+                Some(ForkName::Workspace(name)) => name.with_ordinals(occurrence.ordinal(), ordinal),
+                Some(ForkName::Declared(name) | ForkName::Reusable(name)) => {
+                    if super::WorthQueryWorkspaceBranchName::is_reserved(name) {
+                        return Err(WorthQueryProductBranchCreateError::Creation(
+                            WorthQueryProductBranchCreationDenial::ReservedWorkspaceName,
+                        ));
+                    }
+                    name.clone()
+                }
                 None => format!("query-product-{ordinal}"),
             };
             let component_name = match &name {

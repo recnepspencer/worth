@@ -59,6 +59,7 @@ enum ResolvedApplicationTouch {
     WriteEntityField(KindId, AspectFieldLocator),
     LinkRelation(KindId),
     InitializeRelationField(KindId, AspectFieldLocator),
+    WriteRelationField(KindId, AspectFieldLocator),
     UnlinkRelation(KindId),
     RemoveEntityAspect(KindId, worth_foundational::facade::AspectKey),
 }
@@ -209,6 +210,11 @@ fn validated_application_touch(
                 ResolvedApplicationTouch::InitializeRelationField(*kind, locator.clone()),
             )
         }
+        ValidatedMutationTouch::WriteRelationField { kind, locator } => application_relation_touch(
+            layout,
+            *kind,
+            ResolvedApplicationTouch::WriteRelationField(*kind, locator.clone()),
+        ),
         ValidatedMutationTouch::UnlinkRelation { kind } => application_relation_touch(
             layout,
             *kind,

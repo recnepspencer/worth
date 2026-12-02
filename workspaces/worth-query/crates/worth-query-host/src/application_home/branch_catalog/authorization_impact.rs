@@ -101,6 +101,12 @@ impl Impacts<'_> {
             }
             WorthQuerySemanticChange::Relation {
                 relation, from, to, ..
+            }
+            | WorthQuerySemanticChange::RelationField {
+                kind: relation,
+                from,
+                to,
+                ..
             } => {
                 for kind in [from.kind(), to.kind()].into_iter().flatten() {
                     let impact = self.impact(kind);

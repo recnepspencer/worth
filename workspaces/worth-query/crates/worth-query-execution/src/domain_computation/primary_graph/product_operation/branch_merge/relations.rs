@@ -91,10 +91,6 @@ pub(super) fn reconcile_relation(sides: &RelationSides) -> RelationOutcome {
 fn against(sides: &RelationSides, base: Option<&RelationState>) -> RelationOutcome {
     match (base, &sides.target, &sides.source) {
         (base, Some(target), Some(source)) => {
-            // A payload is written once, at birth.
-            if target.fields != source.fields {
-                return RelationOutcome::Conflict(Kind::BothModified);
-            }
             let ends = |state: &RelationState| ends_image(state.from, state.to);
             let images = state_images(base.map(ends), Some(ends(target)), Some(ends(source)));
             match reconcile_field(MergePolicy::FailOnConflict, &images) {

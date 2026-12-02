@@ -139,11 +139,25 @@ pub struct LabelRow {
 #[worth_query(bindings = Codecs, aspect = PinFacts)]
 pub struct PinRow {
     pub weight: u64,
+    pub caption: String,
+    /// A counter an edge may not hold yet.
+    pub tally: Option<u64>,
 }
 
-pub type PinWeight = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
+pub type Weight = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
+pub type Caption = RelationFieldSelection<Records, Item, Pinned, PinFacts, String>;
 
-pub fn pin_weight() -> PinWeight {
+pub fn pin_caption() -> Caption {
+    select_relation_field(Records, Item, Pinned, PinFacts, "Caption")
+}
+
+pub type Tally = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
+
+pub fn pin_tally() -> Tally {
+    select_relation_field(Records, Item, Pinned, PinFacts, "Tally")
+}
+
+pub fn pin_weight() -> Weight {
     select_relation_field(Records, Item, Pinned, PinFacts, "Weight")
 }
 
@@ -228,6 +242,32 @@ pub struct ReadPins {
     pub sku: String,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
+#[worth_query(schema = StockSchema, root = Label, namespace = STOCK)]
+pub struct PinPayload {
+    #[worth_query(relation_field = Weight)]
+    pub weight: u64,
+    #[worth_query(relation_field = Caption)]
+    pub caption: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
+#[worth_query(schema = StockSchema, root = Item, namespace = STOCK, member)]
+pub struct ItemPins {
+    #[worth_query(relation = Pinned, nested = PinPayload)]
+    pub pins: Vec<PinPayload>,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = ItemPins, root = Item, scope = Sku, limits = 16,
+)]
+pub struct ReadPinPayloads {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
 /// One edit of the stockroom, as data.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Edit {
@@ -250,6 +290,9 @@ pub enum Edit {
     Restrict(String),
     Unrestrict(String),
     Pin(String, u64),
+    PinWeight(String, u64),
+    PinTally(String, u64),
+    PinCaption(String, String),
     Unpin(String),
 }
 
@@ -286,3 +329,6 @@ pub struct EditStock {
 
 impl OperationWrites<EditStockOp> for Title {}
 impl OperationWrites<EditStockOp> for OnHand {}
+
+impl OperationWrites<EditStockOp> for Weight {}
+impl OperationWrites<EditStockOp> for Caption {}

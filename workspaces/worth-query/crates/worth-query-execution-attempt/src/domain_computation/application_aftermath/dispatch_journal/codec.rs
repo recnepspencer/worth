@@ -3,7 +3,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::num::NonZeroU64;
 use worth_foundational::facade::BoundaryProtocolVersion;
-const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(1);
+const VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
 const MAGIC: &[u8; 8] = b"WQDSP001";
 pub(super) const FRAME_ENVELOPE_BYTES: u64 = 8 + 4 + 16 + 8 + 32 + 8 + 32;
 pub mod inbound;

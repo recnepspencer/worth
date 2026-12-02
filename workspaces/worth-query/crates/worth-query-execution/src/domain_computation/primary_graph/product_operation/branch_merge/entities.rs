@@ -2,24 +2,16 @@
 //! share.
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_foundational::facade::AspectValue;
-use worth_merge_algebra::reconciler::{
-    check_all_bases_agree, history_accounts_for, reconcile_field, ComparatorVerdict,
-    CustomPolicyLaws, FieldOutcome, FieldSides, MergePolicy,
-};
-use worth_merge_algebra::SignedDelta;
+use worth_merge_algebra::reconciler::{check_all_bases_agree, FieldOutcome};
 use worth_relational::facade::identity::EntityId;
-use worth_relational::facade::transactions::canonical_aspect_value_bytes;
-use worth_runtime_world::facade::RetainedCommitRange;
 
 use super::conflict::WorthQueryConflictKind as Kind;
-use super::counters::{count, ledger, ranked, CounterLedger};
+use super::counters::CounterRecords;
 use super::explained::WorthQueryCounterTerms;
+use super::field_merge::FieldMerge;
 use super::intents::Birth;
-use super::patch_edge::PatchEdge;
-use super::policies::{ColumnPolicy, FieldRef, InstalledMergePolicies, WorthQueryComparedValues};
-use super::records::{EntityState, HistoricalRecords};
-use super::regions::{CommitTouches, MergeRegions};
+use super::policies::{FieldRef, InstalledMergePolicies, WorthQueryComparedValues};
+use super::records::EntityState;
 use super::WorthQueryBranchMergeDenial as Denial;
 
 /// One record on both heads and at each base, under the identities each names
@@ -53,11 +45,7 @@ pub(super) enum AgreedOutcome {
 
 pub(super) struct EntityMerge<'a> {
     pub(super) policies: &'a InstalledMergePolicies,
-    pub(super) history: &'a HistoricalRecords<'a>,
-    pub(super) regions: &'a MergeRegions,
-    pub(super) touches: &'a CommitTouches,
-    /// The edge applied, where the draft is not a merge.
-    pub(super) patch: Option<PatchEdge<'a>>,
+    pub(super) fields: FieldMerge<'a>,
 }
 
 impl EntityMerge<'_> {
@@ -94,144 +82,35 @@ impl EntityMerge<'_> {
         target: &EntityState,
         source: &EntityState,
     ) -> Result<BTreeMap<FieldRef, FieldOutcome>, Denial> {
-        // Every base's fields, so each base answers for the same ones.
-        let held: BTreeSet<&FieldRef> = [Some(target), Some(source)]
-            .into_iter()
-            .chain(sides.bases.iter().map(Option::as_ref))
-            .flatten()
-            .flat_map(|state| state.fields.keys())
-            .collect();
+        let held = super::field_merge::field_keys(
+            &target.fields,
+            &source.fields,
+            sides.bases.iter().flatten().map(|state| &state.fields),
+        );
         held.into_iter()
             .map(|field| {
                 let policy = self.policies.column(target.kind, field);
-                let before = at_base.and_then(|state| state.fields.get(field));
-                let compared = WorthQueryComparedValues {
-                    base: before,
+                let values = WorthQueryComparedValues {
+                    base: at_base.and_then(|state| state.fields.get(field)),
                     target: target.fields.get(field),
                     source: source.fields.get(field),
                 };
-                let mut images = images(compared, policy);
-                if let Some(counter) = policy.counter {
-                    (images.minimum, images.maximum) = counter.range();
-                }
-                let outcome = match self.patch {
-                    Some(edge) => {
-                        let added = match policy.policy {
-                            MergePolicy::MonotonicCounter => {
-                                self.events(sides, edge.range(), field)?
-                            }
-                            _ => CounterLedger::new(),
-                        };
-                        edge.field(policy.policy, &images, compared, added)?
-                    }
-                    None => {
-                        if policy.policy == MergePolicy::MonotonicCounter {
-                            self.count_events(sides, base, field, compared, &mut images)?;
-                        }
-                        reconcile_field(policy.policy, &images)
-                    }
-                };
+                let named = CounterRecords::Entities([sides.target_id, sides.source_id]);
+                let outcome = self.fields.reconcile(policy, base, field, values, named)?;
                 Ok((field.clone(), outcome))
             })
             .collect()
     }
 
-    fn events(
-        &self,
-        sides: &EntitySides,
-        range: &RetainedCommitRange,
-        field: &FieldRef,
-    ) -> Result<CounterLedger, Denial> {
-        let named = BTreeSet::from([sides.target_id, sides.source_id]);
-        ledger(self.history, range, self.touches, &named, field)
-    }
-
-    /// What each side added to a counter since the first base, or what the edge of
-    /// a patch did.
     pub(super) fn counter_terms(
         &self,
         sides: &EntitySides,
         field: &FieldRef,
     ) -> Result<WorthQueryCounterTerms, Denial> {
-        let (target, source) = match self.patch {
-            Some(edge) => (
-                CounterLedger::new(),
-                self.events(sides, edge.range(), field)?,
-            ),
-            None => (
-                self.events(sides, &self.regions.target_ranges()[0], field)?,
-                self.events(sides, &self.regions.source_ranges()[0], field)?,
-            ),
-        };
-        Ok(WorthQueryCounterTerms::of(&target, &source))
-    }
-
-    /// Give a counter the events each side added, and refuse where they do not
-    /// account for every unit it changed by.
-    fn count_events(
-        &self,
-        sides: &EntitySides,
-        base: usize,
-        field: &FieldRef,
-        compared: WorthQueryComparedValues<'_>,
-        images: &mut FieldSides,
-    ) -> Result<(), Denial> {
-        images.base_count = count(compared.base)?;
-        let target = self.events(sides, &self.regions.target_ranges()[base], field)?;
-        let source = self.events(sides, &self.regions.source_ranges()[base], field)?;
-        (images.target_events, images.source_events) = ranked(&target, &source);
-        let accounted = history_accounts_for(
-            images.base_count,
-            &images.target_events,
-            count(compared.target)?,
-        ) && history_accounts_for(
-            images.base_count,
-            &images.source_events,
-            count(compared.source)?,
-        );
-        if accounted {
-            Ok(())
-        } else {
-            Err(Denial::HistoryUnavailable)
-        }
-    }
-}
-
-fn images(compared: WorthQueryComparedValues<'_>, policy: ColumnPolicy) -> FieldSides {
-    let image = |value: Option<&AspectValue>| value.map(canonical_aspect_value_bytes);
-    let (base, target, source) = (
-        image(compared.base),
-        image(compared.target),
-        image(compared.source),
-    );
-    let asked = match policy.policy {
-        MergePolicy::Custom(CustomPolicyLaws::TargetBiased) => true,
-        // A symmetric comparator decides only what the values do not.
-        MergePolicy::Custom(CustomPolicyLaws::Symmetric) => {
-            target != source && target != base && source != base
-        }
-        _ => false,
-    };
-    let decide = |target, source| match policy.comparator.filter(|_| asked) {
-        None => ComparatorVerdict::Conflict,
-        Some((_, comparator)) => comparator(WorthQueryComparedValues {
-            base: compared.base,
-            target,
-            source,
-        }),
-    };
-    FieldSides {
-        base,
-        target,
-        source,
-        base_count: SignedDelta::ZERO,
-        target_events: Vec::new(),
-        source_events: Vec::new(),
-        minimum: SignedDelta::ZERO,
-        maximum: SignedDelta::ZERO,
-        tags: Vec::new(),
-        verdict: decide(compared.target, compared.source),
-        exchanged_verdict: decide(compared.source, compared.target),
+        self.fields.counter_terms(
+            CounterRecords::Entities([sides.target_id, sides.source_id]),
+            field,
+        )
     }
 }
 

@@ -11,6 +11,7 @@ impl WorthQueryConflictKind {
     pub const fn code(self) -> &'static str {
         match self {
             Self::BothModified => "both_modified",
+            Self::ValueConflict => "value_conflict",
             Self::ConcurrentAddRemove => "concurrent_add_remove",
             Self::ModifyDelete => "modify_delete",
             Self::DeleteModify => "delete_modify",
@@ -30,6 +31,7 @@ impl fmt::Display for WorthQueryConflictKind {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::BothModified => "both sides changed it",
+            Self::ValueConflict => "both sides changed this relation field",
             Self::ConcurrentAddRemove => "one side added it and the other removed it",
             Self::ModifyDelete => "the target changed what the source removed",
             Self::DeleteModify => "the target removed what the source changed",

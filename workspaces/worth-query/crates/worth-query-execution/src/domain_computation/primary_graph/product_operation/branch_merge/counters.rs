@@ -4,11 +4,12 @@ use std::collections::BTreeSet;
 use worth_foundational::facade::AspectValue;
 use worth_merge_algebra::reconciler::{counter_delta, CounterEvent};
 use worth_merge_algebra::SignedDelta;
-use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::identity::{EntityId, RelationId};
+use worth_relational::facade::transactions::RecordRef;
 use worth_runtime_world::facade::{EventId, RetainedCommitRange, RetainedRangeCommit};
 
 use super::policies::{CounterType, FieldRef};
-use super::records::{EntityState, Fields, HistoricalRecords};
+use super::records::{Fields, HistoricalRecords};
 use super::regions::{CommitTouches, TouchedRecords};
 use super::WorthQueryBranchMergeDenial as Denial;
 
@@ -68,69 +69,91 @@ pub(super) fn count(value: Option<&AspectValue>) -> Result<SignedDelta, Denial> 
 /// One counter's events, each with its origin.
 pub(super) type CounterLedger = Vec<(EventId, SignedDelta)>;
 
-/// What the commits of one range added to a counter of a record, under every
-/// identity the record is `named` by.
-///
-/// A merge and a pick carry other commits' events and author none, so the events
-/// are read from the commits they came from. A commit whose predecessors were
-/// spliced out of history authored their net change, which is what their weights
-/// fold to.
+/// An entity can be known by two identities across creation correspondence.
+#[derive(Clone, Copy)]
+pub(super) enum CounterRecords {
+    Entities([EntityId; 2]),
+    Relation(RelationId),
+}
+
+impl CounterRecords {
+    fn touched(self, touched: &TouchedRecords) -> impl Iterator<Item = (RecordRef, usize)> {
+        let records = match self {
+            Self::Entities([first, second]) => [
+                Some(RecordRef::Entity(first)),
+                (second != first).then_some(RecordRef::Entity(second)),
+            ],
+            Self::Relation(id) => [Some(RecordRef::Relation(id)), None],
+        };
+        records.into_iter().flatten().filter_map(|record| {
+            let index = match &record {
+                RecordRef::Entity(id) if touched.entities.contains(id) => {
+                    touched.entities.range(..*id).count()
+                }
+                RecordRef::Relation(id) if touched.relations.contains(id) => {
+                    touched.entities.len() + touched.relations.range(..*id).count()
+                }
+                _ => return None,
+            };
+            Some((record, index))
+        })
+    }
+}
+
+/// What the origins of one range added to the record's counter. An interior
+/// spliced out by World contributes to its successor's net change.
 pub(super) fn ledger(
     history: &HistoricalRecords<'_>,
     range: &RetainedCommitRange,
     touches: &CommitTouches,
-    named: &BTreeSet<EntityId>,
+    named: CounterRecords,
     field: &FieldRef,
 ) -> Result<CounterLedger, Denial> {
     let mut events = Vec::new();
     for commit in range.origins() {
-        let touched = touches.of(commit);
-        for entity in named.intersection(&touched.entities) {
-            let authored = event(history, commit, touched, *entity, field)?;
-            events.extend(authored);
+        for (record, index) in named.touched(touches.of(commit)) {
+            events.extend(event(history, commit, record, index, field)?);
         }
     }
     Ok(events)
 }
 
-/// What one commit added to a record's counter, where it did.
 fn event(
     history: &HistoricalRecords<'_>,
     commit: &RetainedRangeCommit,
-    touched: &TouchedRecords,
-    entity: EntityId,
+    record: RecordRef,
+    index: usize,
     field: &FieldRef,
 ) -> Result<Option<(EventId, SignedDelta)>, Denial> {
-    let held = |state: Option<&EntityState>| count(state.and_then(|state| state.fields.get(field)));
-    let Some(after) = history.entity(commit.commit(), entity)? else {
+    let read = |commit| -> Result<Option<Fields>, Denial> {
+        match record {
+            RecordRef::Entity(id) => Ok(history.entity(commit, id)?.map(|state| state.fields)),
+            RecordRef::Relation(id) => Ok(history.relation(commit, id)?.map(|state| state.fields)),
+        }
+    };
+    let held = |fields: Option<&Fields>| count(fields.and_then(|fields| fields.get(field)));
+    let Some(after) = read(commit.commit())? else {
         return Ok(None);
     };
-    let before = history.entity(commit.mainline(), entity)?;
+    let before = read(commit.mainline())?;
     let weight = counter_delta(held(before.as_ref())?, held(Some(&after))?)
         .ok_or(Denial::HistoryUnavailable)?;
     if weight.is_zero() {
         return Ok(None);
     }
-    let held_before = before.as_ref().map(|state| &state.fields);
-    let fields: BTreeSet<_> = held_before
-        .into_iter()
-        .chain([&after.fields])
+    let fields = before
+        .iter()
+        .chain([&after])
         .flat_map(Fields::keys)
         .collect();
-    let op_index = op_index(&fields, &touched.entities, entity, field)?;
+    let op_index = op_index(&fields, index, field)?;
     Ok(Some((commit.event(op_index), weight)))
 }
 
 /// A delta's place among what its commit wrote: records in identity order, and
 /// a record's fields in declaration order.
-fn op_index(
-    fields: &BTreeSet<&FieldRef>,
-    entities: &BTreeSet<EntityId>,
-    entity: EntityId,
-    field: &FieldRef,
-) -> Result<u32, Denial> {
+fn op_index(fields: &BTreeSet<&FieldRef>, record: usize, field: &FieldRef) -> Result<u32, Denial> {
     const FIELDS_PER_RECORD: usize = 1 << 10;
-    let record = entities.range(..entity).count();
     let place = fields.iter().position(|held| *held == field);
     place
         .filter(|place| *place < FIELDS_PER_RECORD)

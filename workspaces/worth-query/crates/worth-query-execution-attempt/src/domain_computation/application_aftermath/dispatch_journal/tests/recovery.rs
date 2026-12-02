@@ -9,6 +9,7 @@ fn claim() -> QueryRecoveryClaim {
     let owner =
         DurableWorldOwnerIdentity::from_recorded(home(1), WorldOwnerSlotIdentity::from_recorded(2));
     QueryRecoveryClaim {
+        branch_ordinal: 1,
         original: DurableCompositeCommitIdentity::from_recorded(owner, 7),
         attempt: DurableCompositePublicationAttemptIdentity::from_recorded(owner, 8),
         expires_at_unix_ms: 987_654,
@@ -139,4 +140,36 @@ fn zero_based_world_ordinals_roundtrip_without_becoming_dispatch_positions() {
     let recorded = ledger.recovery.claim(&original.original).unwrap();
     assert_eq!(recorded.claim, original);
     assert_eq!(recorded.identity.position().get(), 1);
+}
+
+#[test]
+fn a_claim_is_open_on_its_own_branch_until_its_disposition_is_readmitted() {
+    let original = claim();
+    let mut ledger = QueryDispatchLedger::empty(home(1));
+    let mut generations = QueryDispatchPublicationGenerations::from_journal(&ledger);
+    let frame = ledger
+        .prepare(
+            QueryDispatchRecordIntent::Recovery(QueryRecoveryRecord::Claim(original)),
+            &mut generations,
+        )
+        .unwrap();
+    let decoded =
+        QueryDispatchFrame::readmit(frame.bytes(), QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES).unwrap();
+    ledger.readmit(decoded).unwrap();
+    assert!(ledger.recovery.open_on(1));
+    assert!(!ledger.recovery.open_on(2));
+
+    let claim = ledger.recovery.claim(&original.original).unwrap().identity;
+    let terminal = QueryRecoveryRecord::Disposition {
+        claim,
+        terminal: Terminal::Disposed,
+    };
+    let frame = ledger
+        .prepare(
+            QueryDispatchRecordIntent::Recovery(terminal),
+            &mut generations,
+        )
+        .unwrap();
+    ledger.readmit(frame).unwrap();
+    assert!(!ledger.recovery.open_on(1));
 }

@@ -37,7 +37,7 @@ pub use worth_proof::QueryDispatchCloseCustody;
 #[cfg(test)]
 mod tests;
 
-pub const QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES: u64 = 149;
+pub const QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES: u64 = 157;
 
 pub use worth_foundational::facade::ExternalEffectNoEffectCause;
 

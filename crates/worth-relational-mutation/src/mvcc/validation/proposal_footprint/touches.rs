@@ -45,6 +45,10 @@ pub enum ValidatedMutationTouch {
         kind: KindId,
         locator: AspectFieldLocator,
     },
+    WriteRelationField {
+        kind: KindId,
+        locator: AspectFieldLocator,
+    },
     UnlinkRelation {
         kind: KindId,
     },
@@ -73,6 +77,7 @@ impl ValidatedMutationTouch {
             | Self::WriteEntityField { kind, .. }
             | Self::LinkRelation { kind }
             | Self::InitializeRelationField { kind, .. }
+            | Self::WriteRelationField { kind, .. }
             | Self::UnlinkRelation { kind }
             | Self::UnrepresentableEntityMutation { kind }
             | Self::RevalidateEntity { kind }

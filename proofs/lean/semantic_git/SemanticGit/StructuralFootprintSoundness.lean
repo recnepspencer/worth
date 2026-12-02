@@ -3,9 +3,9 @@
 
 proof-mirror: crates/worth-merge-algebra/src/structural_merge.rs:14-16 sha256:82a31d89c3e419db9e422efd2d28346a8b8c62be21cd6d509044b92bf5cc172b
 proof-mirror: crates/worth-merge-algebra/src/structural_merge.rs:41-55 sha256:56c51b9086df69385bd2d03d4fbd812821864dae3e0b3aaa2e66f78bbeb9b457
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/relation_draft.rs:194-217 sha256:9474ea3738003023d9867a92744fd117e96974dba25d3004d99d48e379547fff
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/relation_draft.rs:257-280 sha256:9474ea3738003023d9867a92744fd117e96974dba25d3004d99d48e379547fff
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/intents.rs:174-196 sha256:5e3dd8a0daafd57d7909c74ba87f8a7995c61d55a0767c30691fe4802853aeb4
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/intents.rs:220-225 sha256:068f2af8267d55964154ad0502456d410407f6910a2fad3cdf5d6bf35a59d7cd
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/intents.rs:233-238 sha256:068f2af8267d55964154ad0502456d410407f6910a2fad3cdf5d6bf35a59d7cd
 proof-mirror: crates/worth-relational-mutation/src/mvcc/transaction/owned_cascade.rs:125-158 sha256:b7f02bc8e9e73369f0fcdf4ea127b18cb223ad4685ec6d58235132224cf43d9d
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement.rs:90-121 sha256:4168c96f7ffc4b3e35c3006bfdbe5262ec9097ed1dc3b3011925addc8de00f29
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement.rs:227-255 sha256:e9652d2b5f8cf65d56fc7561f18a5faf88daa820b66aceae2fef137cc794425a
@@ -16,7 +16,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-declaration/src/applicat
 proof-mirror: crates/worth-relational-mutation/src/validation/engine/evaluator/relation_cardinality/minimum.rs:43-86 sha256:a3f4bf89e32e1becd46caac66c0d8ba34e49979883538135bec490e13c5d4b59
 proof-mirror: crates/worth-relational-mutation/src/validation/engine/evaluator/relation_cardinality/maximum.rs:39-77 sha256:36bc333aeb306bb2759d774d39e3798959be1009294280d95f736af1b9dd5b9f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/derived_view/registry/predicate/preparation.rs:58-73 sha256:b45068aaea0c1f287874746f84e8365977476f9969a7ba4933ac424e26185f7b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/entity_draft.rs:303-309 sha256:2a0ed6c62faa207acd3f1f88deb9d22e2efead19c5c34d88971ea10a8dea1ba7
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/field_merge.rs:199-206 sha256:73ed7280297880add2361048c22cdc07127c0e6b48ac9f105814478505dc8f41
 
 The structural gate retains an edge only when both identities are retained.
 The transfer's explicit cascade check refuses an incumbent child outside its

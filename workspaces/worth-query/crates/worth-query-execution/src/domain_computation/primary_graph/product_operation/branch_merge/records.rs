@@ -151,7 +151,13 @@ impl<'a> CommitRecords<'a> {
                     kind,
                     from: metadata.source,
                     to: metadata.target,
-                    fields: fields(state, |_| true),
+                    // Relation disclosure grants adjacency. Payload columns
+                    // require whole-product disclosure.
+                    fields: if self.shown.is_whole() {
+                        fields(state, |_| true)
+                    } else {
+                        Fields::new()
+                    },
                 }))
             })
             .map_err(|_| Denial::RecordUnreadable)?

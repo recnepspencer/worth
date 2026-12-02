@@ -1,9 +1,7 @@
 //! The entities of one merge, as every base agreed they change.
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_foundational::facade::AspectValue;
 use worth_merge_algebra::reconciler::FieldOutcome;
-use worth_merge_algebra::structural_merge::{compute_merge_footprint_delta, FootprintDelta};
 use worth_relational::facade::identity::EntityId;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
@@ -11,7 +9,6 @@ use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
     WorthQueryMergedEntity,
 };
-use super::counters::count;
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
 use super::entities::{AgreedOutcome, EntityMerge, EntityOutcome, EntitySides};
@@ -19,6 +16,7 @@ use super::explained::{
     base_values, values, WorthQueryAppliedPolicy, WorthQueryConflictValues,
     WorthQueryMergeDecision, WorthQueryRecordValues,
 };
+use super::field_merge::{merged_value, take_field, MergedField};
 use super::intents::Birth;
 use super::policies::{ColumnPolicy, FieldRef};
 use super::records::{referenced, EntityState};
@@ -210,7 +208,13 @@ impl EntityDraft<'_, '_, '_> {
                     Err((Kind::CreateCreateIdentity, false))
                 }
                 FieldOutcome::BothModified => Err((Kind::BothModified, false)),
-                decided => Ok(self.merged_value((target, source), &field, decided)?),
+                decided => Ok(merged_value(
+                    self.basis.policies.column(target.kind, &field),
+                    &field,
+                    target.fields.get(&field),
+                    source.fields.get(&field),
+                    decided,
+                )?),
             };
             let subject = Subject::Field {
                 entity: named.clone(),
@@ -254,56 +258,5 @@ impl EntityDraft<'_, '_, '_> {
         }
         self.draft.intents.update_entity(target, &changed);
         Ok(())
-    }
-
-    fn merged_value(
-        &self,
-        (target, source): (&EntityState, &EntityState),
-        field: &FieldRef,
-        outcome: FieldOutcome,
-    ) -> Result<MergedField, Denial> {
-        let policy = self.basis.policies.column(target.kind, field);
-        match outcome {
-            FieldOutcome::Target => Ok(MergedField::Unchanged),
-            FieldOutcome::Source => Ok(take_field(
-                target.fields.get(field),
-                source.fields.get(field),
-            )),
-            FieldOutcome::Count(merged) if count(target.fields.get(field))? == merged => {
-                Ok(MergedField::Unchanged)
-            }
-            FieldOutcome::Count(merged) => {
-                let value = policy.counter.and_then(|counter| counter.value(merged));
-                let value = value.ok_or(Denial::RecordUnreadable)?;
-                Ok(MergedField::Set(Some(value)))
-            }
-            FieldOutcome::CounterOutOfRange => Err(Denial::CounterOverflow {
-                field: field.field.as_str().to_owned(),
-            }),
-            FieldOutcome::HistoryUnavailable => Err(Denial::HistoryUnavailable),
-            FieldOutcome::AsymmetricComparator => {
-                let (policy, _) = policy.comparator.expect("a comparator answered");
-                Err(Denial::AsymmetricComparator { policy })
-            }
-            FieldOutcome::BothModified
-            | FieldOutcome::Members(_)
-            | FieldOutcome::ConcurrentAddRemove
-            | FieldOutcome::SetRemovalForbidden => {
-                unreachable!("a conflict is reported above, and a column is never a set")
-            }
-        }
-    }
-}
-
-enum MergedField {
-    Unchanged,
-    Set(Option<AspectValue>),
-}
-
-fn take_field(before: Option<&AspectValue>, after: Option<&AspectValue>) -> MergedField {
-    match compute_merge_footprint_delta(before.is_some(), after.is_some(), before == after) {
-        FootprintDelta::Unchanged => MergedField::Unchanged,
-        FootprintDelta::Removed => MergedField::Set(None),
-        FootprintDelta::Inserted | FootprintDelta::Replaced => MergedField::Set(after.cloned()),
     }
 }

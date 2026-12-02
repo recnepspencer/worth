@@ -75,6 +75,24 @@ fn change(change: &Change) -> Place {
             decision.as_ref().map(member).unwrap_or_default(),
         ]
         .concat(),
+        Change::RelationField {
+            kind,
+            from,
+            to,
+            column: field,
+            before,
+            after,
+            decision,
+            ..
+        } => [
+            vec![vec![5], text(kind)],
+            entity(from),
+            entity(to),
+            column(field),
+            vec![value(before.as_ref()), value(after.as_ref())],
+            decision.as_ref().map(decided).unwrap_or_default(),
+        ]
+        .concat(),
         Change::Naming { name, .. } => vec![vec![4], name.digest().to_vec()],
         Change::Workflow {
             workflow,
@@ -99,6 +117,19 @@ fn conflict(conflict: &WorthQueryMergeConflict) -> Place {
         Subject::Relation { kind, from, to, .. } => {
             [vec![vec![2], text(kind)], entity(from), entity(to)].concat()
         }
+        Subject::RelationField {
+            kind,
+            from,
+            to,
+            column: field,
+            ..
+        } => [
+            vec![vec![8], text(kind)],
+            entity(from),
+            entity(to),
+            column(field),
+        ]
+        .concat(),
         Subject::Invariant { .. } => vec![vec![3]],
         Subject::Workflow { workflow, subject } => [
             vec![vec![6], text(workflow)],

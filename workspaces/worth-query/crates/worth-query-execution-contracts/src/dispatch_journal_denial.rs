@@ -10,6 +10,7 @@ use worth_foundational::facade::{
 pub struct QueryRecoveryClaim {
     pub original: DurableCompositeCommitIdentity,
     pub attempt: DurableCompositePublicationAttemptIdentity,
+    pub branch_ordinal: u64,
     pub expires_at_unix_ms: u64,
     pub material_pin: CorrectionMaterialPinIdentity,
 }

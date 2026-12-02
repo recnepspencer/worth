@@ -146,10 +146,12 @@ impl<Schema> UnresolvedConflict<Schema> {
     }
 
     fn keep(self, side: WorthQueryResolvedSide) -> Result<FieldResolution<Schema>, BranchDenial> {
-        let WorthQueryConflictSubject::Field { entity, .. } = self.conflict.subject() else {
-            return Err(BranchDenial::ConflictNotResolvable);
+        let resolvable = match self.conflict.subject() {
+            WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
+            WorthQueryConflictSubject::RelationField { relation, .. } => relation.is_some(),
+            _ => false,
         };
-        if entity.identity().is_none() {
+        if !resolvable {
             return Err(BranchDenial::ConflictNotResolvable);
         }
         Ok(FieldResolution {
@@ -348,8 +350,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         (review, revision): (HomeReviewId, u64),
     ) -> Result<(), BranchDenial> {
+        let environments = self.session.home.environments();
+        let _turn = environments.lifecycle();
         let cancelled = self.mutate_review(Operation::CancelReview, review, || {
-            Ok(self.custody().cancel(self.execution, (review, revision))?)
+            self.custody()
+                .cancel(self.execution, (review, revision))
+                .map_err(BranchDenial::from)
         });
         cancelled.map(drop)
     }

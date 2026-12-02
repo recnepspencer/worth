@@ -272,6 +272,30 @@ impl Canonical {
                 self.entity(to);
                 self.tag(record_change(*change));
             }
+            WorthQuerySemanticChange::RelationField {
+                relation,
+                kind,
+                from,
+                to,
+                column,
+                before,
+                after,
+                ..
+            } => {
+                self.tag(5);
+                self.tag(u8::from(relation.is_some()));
+                if let Some(id) = relation {
+                    self.u64(u64::from(id.partition_id.0));
+                    self.u64(id.local_slot_value());
+                    self.u64(u64::from(id.generation_value()));
+                }
+                self.bytes(kind.as_bytes());
+                self.entity(from);
+                self.entity(to);
+                self.column(column);
+                self.value(before.as_ref());
+                self.value(after.as_ref());
+            }
             WorthQuerySemanticChange::Naming { name, change } => {
                 use super::change::WorthQueryNamingChange as Naming;
                 self.tag(4);

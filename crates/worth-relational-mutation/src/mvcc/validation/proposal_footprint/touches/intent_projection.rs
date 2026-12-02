@@ -1,3 +1,4 @@
+use super::super::patch_loci::{authored_patch_loci, AuthoredPatchLocus};
 use super::{
     ValidatedMutationTouch, ValidatedMutationTouchProjectionError,
     ValidatedMutationTouchProjectionWork,
@@ -8,7 +9,6 @@ use crate::contracts::transactions::data::aspect_field_patch::AspectFieldPatch;
 use crate::contracts::transactions::data::intents::mutation_intent::{
     CreateIntent, EntityMutationIntent, MutationIntent, RelationMutationIntent,
 };
-use super::super::patch_loci::{AuthoredPatchLocus, authored_patch_loci};
 use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
 pub(super) fn project_intent(
     intent: &MutationIntent,
@@ -166,7 +166,18 @@ fn project_relation(
         }
         RelationMutationIntent::ApplyAspectPatch(spec) => {
             let kind = relation_kind(state, spec.relation_id, work)?;
-            touches.insert(ValidatedMutationTouch::UnrepresentableRelationMutation { kind });
+            for locus in authored_patch_loci(&spec.aspect_patch) {
+                if touches.failure.is_some() {
+                    break;
+                }
+                match locus {
+                    AuthoredPatchLocus::Field { basis, field } => {
+                        touches.selected_relation_field(kind, basis, field)
+                    }
+                    AuthoredPatchLocus::Whole(_) => touches
+                        .insert(ValidatedMutationTouch::UnrepresentableRelationMutation { kind }),
+                }
+            }
         }
         RelationMutationIntent::Revalidate(spec) => {
             let kind = relation_kind(state, spec.relation_id, work)?;
@@ -203,7 +214,9 @@ pub(super) fn project_entity_aspect_patch(
             break;
         }
         match locus {
-            AuthoredPatchLocus::Field { basis, field } => touches.selected_field(kind, basis, field),
+            AuthoredPatchLocus::Field { basis, field } => {
+                touches.selected_field(kind, basis, field)
+            }
             AuthoredPatchLocus::Whole(_) => {
                 touches.insert(ValidatedMutationTouch::UnrepresentableEntityMutation { kind });
             }

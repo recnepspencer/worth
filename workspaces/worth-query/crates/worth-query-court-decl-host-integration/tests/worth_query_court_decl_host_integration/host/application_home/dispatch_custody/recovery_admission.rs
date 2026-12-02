@@ -6,6 +6,7 @@ use worth_query_testkit_host::facade::host::dispatch_home::recoverable::{
     RecoverableNotice, RecoverableNoticeIntent,
 };
 use worth_query_testkit_host::facade::host::dispatch_home::schema::Account;
+mod branch_transfer;
 mod fixture;
 use fixture::*;
 mod lifecycle;

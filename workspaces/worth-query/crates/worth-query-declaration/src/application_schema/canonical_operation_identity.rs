@@ -39,11 +39,25 @@ pub(super) fn append_operation_target(
             to,
             aspect,
             field,
+        }
+        | ApplicationOperationProgramTarget::WriteRelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
         } => {
             append_relation_target(
                 basis,
                 prefix,
-                "initialize-relation-field",
+                if matches!(
+                    target,
+                    ApplicationOperationProgramTarget::InitializeRelationField { .. }
+                ) {
+                    "initialize-relation-field"
+                } else {
+                    "write-relation-field"
+                },
                 relation,
                 from,
                 to,
