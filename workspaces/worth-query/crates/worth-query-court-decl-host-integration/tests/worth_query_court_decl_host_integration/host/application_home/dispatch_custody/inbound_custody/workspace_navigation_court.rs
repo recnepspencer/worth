@@ -25,11 +25,12 @@ fn workspace_navigation_refuses_sent_effects_and_unsettled_aftermath() {
         let session = owner(&home, &scope);
         let branch = session.branch();
         let at = session.branches().observe(branch).unwrap().revision();
-        let twin = session.branches().create_branch(
-            branch,
-            &worth_query_host::facade::branches::BranchName::new("lawful").unwrap(),
-            at,
-        ).unwrap().branch();
+        let twin_name = worth_query_host::facade::branches::BranchName::new("lawful").unwrap();
+        let twin = session
+            .branches()
+            .create_branch(branch, &twin_name, at)
+            .unwrap()
+            .branch();
 
         super::super::notify_in(&home, &scope, 8700, 19);
         assert_eq!(rail.contacts().len(), 1);
@@ -43,11 +44,17 @@ fn workspace_navigation_refuses_sent_effects_and_unsettled_aftermath() {
         let twin = owner(&home, &scope).on_branch(twin);
         let steps = twin.undo();
         let head = steps.cursor().unwrap().head;
-        assert_eq!(steps.undo(head).unwrap().current_head.generation(), head.generation() + 1);
+        let moved = steps.undo(head).unwrap();
+        assert_eq!(moved.current_head.generation(), head.generation() + 1);
+        steps.redo(moved.current_head).unwrap();
         assert_eq!(rail.contacts().len(), 2, "navigation contacts no provider");
         drop(twin);
+        session.branches().delete_branch(&twin_name).unwrap();
         drop(session);
-        assert_eq!(receive(&home, &route, &route.message(&owners, &effect, 87)), Ok(Posture::Performed));
+        assert_eq!(
+            receive(&home, &route, &route.message(&owners, &effect, 87)),
+            Ok(Posture::Performed)
+        );
         close(home, &execution);
     }
 }

@@ -10,9 +10,9 @@ retirement (`retire_judged`, `begin_durable_retirement`) and a protection
 change (`begin_protection_change`) all judge there. Readmission after a crash
 (`restore_readmitted`) replays a recorded movement and never judges again.
 
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:86-106 sha256:75363aaa5d6185506a0c611f6d0ac7d40bc80756c32c5f4c4de1976cbf13947f
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:142-187 sha256:15c861f684216a994c7de793e4fd34df8d1980891009b5ae89631721af9a8364
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:102-160 sha256:04736e61aad871b9edc770314d272526fb57feb43e782a1666229e1920bf4165
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:118-140 sha256:fd1a8db58d075f17e2f73503d2876eb157140d10ead1c1252f9c8156f1398ee5
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:176-223 sha256:ffc9cc5c3fa2cf87940b4ade3895e02d2ff6e69d06fb8f6ddab4a826df9e20ff
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:112-182 sha256:099727dc2a99527ba77fa351589c045d5befbbe00caef4692f66c1a13e44eef5
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/publication.rs:22-79 sha256:b80263b8ff25ee5047dc4ec33d83087daea92c1b23e37177dd45fd0e27abeaad

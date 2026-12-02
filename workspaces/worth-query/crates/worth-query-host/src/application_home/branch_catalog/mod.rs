@@ -115,3 +115,5 @@ pub use worth_runtime_world::facade::{
 };
 
 pub(crate) use tags::tagged_branch;
+
+pub(crate) use custody::release_superseded_redo_tip;

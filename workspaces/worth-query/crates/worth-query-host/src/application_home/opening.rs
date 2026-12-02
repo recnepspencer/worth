@@ -63,4 +63,5 @@ pub(super) mod initialization;
 mod memory;
 mod memory_retention;
 pub(super) mod preparation;
+mod redo_custody;
 pub(super) mod service;

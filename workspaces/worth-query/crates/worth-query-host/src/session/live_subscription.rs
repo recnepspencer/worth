@@ -302,6 +302,12 @@ where
                 self.withheld = None;
                 Ok(self.current.as_ref().map(|s| s.rows()))
             }
+            Outcome::ReferenceMoved(snapshot) => {
+                self.set_publication(None);
+                self.current = Some(snapshot);
+                self.withheld = None;
+                Ok(self.current.as_ref().map(|s| s.rows()))
+            }
             other => {
                 self.invalidate();
                 Err(match other {
@@ -316,7 +322,9 @@ where
                     Outcome::DeadlineExceeded => Denial::DeadlineExceeded,
                     Outcome::Closed => Denial::Closed,
                     Outcome::Unavailable => Denial::Unavailable,
-                    Outcome::Pending | Outcome::Delivered(_) => unreachable!(),
+                    Outcome::Pending | Outcome::Delivered(_) | Outcome::ReferenceMoved(_) => {
+                        unreachable!()
+                    }
                 })
             }
         }

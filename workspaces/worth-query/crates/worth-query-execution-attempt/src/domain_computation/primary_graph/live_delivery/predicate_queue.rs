@@ -52,9 +52,12 @@ impl WorthQueryLivePredicateQueue {
         &WorthQueryCommittedProductPublication,
         PredicateNoticeDisposition,
     )> {
-        self.pending
-            .as_ref()
-            .map(|pending| (&pending.batch.batch().publication, pending.disposition))
+        self.pending.as_ref().and_then(|pending| {
+            Some((
+                pending.batch.batch().publication.as_ref()?,
+                pending.disposition,
+            ))
+        })
     }
     pub fn fill(
         &mut self,

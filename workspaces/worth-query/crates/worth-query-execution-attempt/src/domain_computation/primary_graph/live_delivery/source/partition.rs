@@ -14,6 +14,7 @@ impl WorthQueryLiveProductPartition {
         Self {
             windows: BridgeLivePublicationGroup::default(),
             last_product_commit: Some(observation.selected_commit().clone()),
+            last_product_generation: observation.reference_generation(),
             subscriber_count: 0,
             reservation_live: false,
             retired: false,

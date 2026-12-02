@@ -85,7 +85,7 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
         let cause = self.pending.front()?;
         let batch = self.active_batch.as_ref()?.delivery.batch();
         let payload = batch.emissions.get(cause.emission)?.payload_ref(effect)?;
-        Some((&batch.publication, &batch.product, payload))
+        Some((batch.publication.as_ref()?, &batch.product, payload))
     }
 
     pub fn acknowledge_front(

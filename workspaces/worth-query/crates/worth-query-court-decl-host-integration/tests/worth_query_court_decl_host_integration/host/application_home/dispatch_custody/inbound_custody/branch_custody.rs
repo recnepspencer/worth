@@ -21,7 +21,12 @@ pub(super) fn owner<'home>(home: &'home Home, scope: &WorthQueryRequestScope) ->
 }
 
 /// An inbound-capable notice committed, and sent, on `branch`.
-pub(super) fn emit_on(home: &Home, branch: Branch, key: u64, scope: &WorthQueryRequestScope) -> Effect {
+pub(super) fn emit_on(
+    home: &Home,
+    branch: Branch,
+    key: u64,
+    scope: &WorthQueryRequestScope,
+) -> Effect {
     let outcome = owner(home, scope)
         .on_branch(branch)
         .request(scope)

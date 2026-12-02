@@ -66,6 +66,22 @@ fn is_pre_submission_occupied<D, R>(outcome: &WorthQueryApplicationMutationOutco
     )
 }
 
+fn clear_superseded_redo<S: ApplicationSchema, P, D, R>(
+    session: &WorthQueryHostSession<'_, S, P>,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
+    outcome: &WorthQueryApplicationMutationOutcome<D, R>,
+) {
+    if let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = outcome {
+        let publication = receipt.committed_product_publication();
+        crate::application_home::branch_catalog::release_superseded_redo_tip(
+            session.home.environments(),
+            request,
+            publication.product_incarnation().ordinal(),
+            publication.composite_commit().ordinal(),
+        );
+    }
+}
+
 pub(super) mod automatic;
 impl<Schema, Program> WorthQueryHostSession<'_, Schema, Program>
 where
@@ -110,6 +126,11 @@ where
                 ExecutionAllocationPolicy::Execution(&lease),
             )
             .map_err(WorthQuerySessionRunDenial::Request)?;
+        clear_superseded_redo(
+            self,
+            &worth_execution::ExecutionRequest::leased(&lease),
+            &outcome,
+        );
         map_mutation_outcome(outcome)
     }
 
@@ -202,6 +223,7 @@ where
                             ) {
                                 continue;
                             }
+                            clear_superseded_redo(self, &worth_execution::ExecutionRequest::leased(&lease), &committed);
                             return map_mutation_outcome(committed);
                         }
                     }
@@ -264,6 +286,11 @@ where
                 ExecutionAllocationPolicy::Execution(&lease),
             )
             .map_err(WorthQuerySessionRunDenial::Request)?;
+        clear_superseded_redo(
+            self,
+            &worth_execution::ExecutionRequest::leased(&lease),
+            &outcome,
+        );
         map_mutation_outcome(outcome)
     }
 }

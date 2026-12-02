@@ -29,7 +29,10 @@ fn an_open_obligation_refuses_undo_and_redo_until_it_settles() {
             .idempotency_owned(9_001)
             .map_err(|(_, _, cause)| cause)
             .unwrap()
-            .retain_durable_operation::<StockProgram, EditStockAction>(&request, desk.home.runtime())
+            .retain_durable_operation::<StockProgram, EditStockAction>(
+                &request,
+                desk.home.runtime(),
+            )
             .map_err(|(_, cause)| cause)
             .expect("the workspace holds an open obligation");
 
@@ -50,7 +53,8 @@ fn an_open_obligation_refuses_undo_and_redo_until_it_settles() {
             );
             let told = denial.user_summary();
             assert!(
-                told.code().is_some_and(|code| code.starts_with("query.host.undo")),
+                told.code()
+                    .is_some_and(|code| code.starts_with("query.host.undo")),
                 "{told:?}"
             );
             assert!(denial.user_message().contains("still running"), "{told:?}");
@@ -68,6 +72,10 @@ fn an_open_obligation_refuses_undo_and_redo_until_it_settles() {
         assert_eq!(desk.on_hand("bolt"), 108);
         desk.undone();
         desk.undone();
-        assert_eq!(desk.on_hand("bolt"), 105, "the settled workspace steps again");
+        assert_eq!(
+            desk.on_hand("bolt"),
+            105,
+            "the settled workspace steps again"
+        );
     });
 }

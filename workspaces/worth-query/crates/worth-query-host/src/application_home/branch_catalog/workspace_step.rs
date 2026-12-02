@@ -129,7 +129,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         way: StepWay,
     ) -> Result<UndoMoveOutcome, UndoDenial> {
         let Some((actual, moved, tip)) = self.move_head(expected, way, None)? else {
-            return Err(UndoDenial::Unavailable("query.host.undo.stopped".to_owned()));
+            return Err(UndoDenial::Unavailable(
+                "query.host.undo.stopped".to_owned(),
+            ));
         };
         let branch = moved.lifecycle_incarnation().ordinal();
         if way == StepWay::Redo && tip.is_some_and(|tip| tip.tip_commit == ordinal(&moved)) {
@@ -269,10 +271,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let Some(tip) = self.custody().redo_tip(branch).map_err(unavailable)? else {
             return Ok(None);
         };
-        let leads =
-            tip.tip_commit > ordinal(head) && self.step_target(head, tip.tip_commit).is_ok();
-        if leads {
-            return Ok(Some(tip));
+        if tip.tip_commit > ordinal(head) {
+            match observe_workspace_step(self.graph, self.phase, head, tip.tip_commit) {
+                Ok(_) => return Ok(Some(tip)),
+                Err(WorthQueryWorkspaceStepDenial::Target(RuntimeWorldServiceDenial::Denied(
+                    CompositeMergeBaseDenial::EmptyIntersection,
+                ))) => {}
+                Err(refused) => return Err(denial::from_step(&refused)),
+            }
         }
         self.custody()
             .release_redo_tip(self.execution, branch)

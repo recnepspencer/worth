@@ -5,6 +5,9 @@
 //! workspace's undo window retains share almost every leaf.
 use super::reference;
 use crate::durability::authority::checkpoint_complete::roots::CapturedRoots;
+use crate::durability::data::checkpoint_roots::shared_regions::{
+    shared_region_table, SharedRegionTable,
+};
 use crate::durability::data::RelationalCheckpointManifest;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial;
 use serde::{
@@ -14,9 +17,6 @@ use serde::{
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 use worth_foundational::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
-use crate::durability::data::checkpoint_roots::shared_regions::{
-    shared_region_table, SharedRegionTable,
-};
 
 pub(in crate::internal_port::durability::authority::checkpoint_complete) fn encode(
     manifest: &RelationalCheckpointManifest,
@@ -109,7 +109,7 @@ struct Empty<'a> {
     schema: CanonicalDigestId,
 }
 
-/// Join authenticated projections to the SAME CHK18 directory. The manifest's
+/// Join authenticated projections to the same CHK28 directory. The manifest's
 /// serialized canonical leaf is not used to authenticate these meanings.
 pub(in crate::internal_port::durability) fn validate_manifest(
     roots: &[u8],

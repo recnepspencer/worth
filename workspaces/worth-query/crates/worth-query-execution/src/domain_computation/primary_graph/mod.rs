@@ -145,6 +145,7 @@ pub(in crate::domain_computation) use schema_layout::WorthQueryPrimaryGraphLayou
 pub(crate) mod inline_type_budget;
 pub use application_output_demand::WorthQueryOutputDiscoveryRecipe;
 pub use original_operation::{
+    QueryLocalOperationHold,
     WorthQueryOriginalOperationDenial, WorthQueryOriginalOperationOwner,
 };
 pub(crate) use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::advancement::WorthQueryAdvancementDenialCommitExt;

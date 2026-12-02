@@ -67,4 +67,3 @@ fn a_directory_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
     let long = step_work(1_000, Some(home_path("scaling-1000")));
     costs_the_same("Directory", short, long);
 }
-

@@ -39,10 +39,7 @@ impl WorthQueryLiveDeliverySource {
             .expect("an active reservation retains its product partition");
         assert!(partition.reservation_live);
         assert!(
-            partition
-                .last_product_commit
-                .as_ref()
-                .is_none_or(|last| publication.composite_commit() > last),
+            publication.product_generation().get() > partition.last_product_generation.get(),
             "application product publication causality is not strictly ordered"
         );
         let observation = publication
@@ -58,6 +55,7 @@ impl WorthQueryLiveDeliverySource {
             publication.composite_commit()
         );
         partition.last_product_commit = Some(publication.composite_commit().clone());
+        partition.last_product_generation = publication.product_generation();
         if resync {
             if let Some(epoch) = partition.resync_epoch.checked_add(1) {
                 partition.resync_epoch = epoch;
@@ -90,7 +88,7 @@ impl WorthQueryLiveDeliverySource {
             .expect("active reservation owns a batch slot");
         slot.batch
             .set(WorthQueryLiveCommitBatch {
-                publication,
+                publication: Some(publication),
                 product: crate::basis::WorthQueryProductObservationLease::from_observation(
                     observation,
                 ),

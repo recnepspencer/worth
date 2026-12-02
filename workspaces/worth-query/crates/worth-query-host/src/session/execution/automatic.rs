@@ -146,6 +146,7 @@ where
                             ) {
                                 continue;
                             }
+                            clear_superseded_redo(self, &worth_execution::ExecutionRequest::leased(&lease), &committed);
                             return Ok(committed);
                         }
                     }

@@ -46,8 +46,11 @@ fn home_path(label: &str) -> PathBuf {
 
 /// A request funded for a checkpoint or a reclamation pass.
 fn with_execution<T>(body: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>) -> T) -> T {
+    let memory = worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits::default()
+        .maintenance_memory_bytes()
+        .get();
     let serial = worth_execution::SerialRequest::from_memory(
-        worth_execution::SerialMemoryBudget::new(Some(64 << 20)),
+        worth_execution::SerialMemoryBudget::new(Some(memory)),
         worth_execution::CancellationSource::new().token(),
         None,
     );

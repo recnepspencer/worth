@@ -17,6 +17,7 @@ pub mod cold_release;
 pub mod conditional_decision;
 pub use conditional_decision::QueryConditionalRetryAdmission;
 pub mod interpretation_membership;
+pub mod local_operation;
 pub mod managed_run;
 pub mod original_operation;
 pub mod original_readmission;
@@ -68,6 +69,7 @@ pub struct SupportEntryState {
 pub struct QueryObligationState {
     pending_output_discharges: std::collections::BTreeSet<std::num::NonZeroU64>,
     retired_branches: std::collections::BTreeSet<u64>,
+    local_operations: BTreeMap<u64, usize>,
     demand_lifecycles: BTreeMap<std::num::NonZeroU64, u64>,
     original_execution_claims:
         BTreeMap<worth_foundational::facade::ProgramSupportObligationIdentity, std::sync::Weak<()>>,
@@ -106,6 +108,7 @@ impl QueryObligationHistory {
             state: Arc::new(Mutex::new(QueryObligationState {
                 pending_output_discharges: Default::default(),
                 retired_branches: Default::default(),
+                local_operations: Default::default(),
                 demand_lifecycles: Default::default(),
                 original_execution_claims: Default::default(),
                 entries,

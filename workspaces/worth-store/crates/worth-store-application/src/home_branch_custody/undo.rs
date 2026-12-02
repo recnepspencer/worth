@@ -80,6 +80,10 @@ impl UndoCustody {
         self.redo_tips.get(&branch).copied()
     }
 
+    fn tips(&self) -> impl Iterator<Item = (u64, HomeRedoTip)> + '_ {
+        self.redo_tips.iter().map(|(&branch, &tip)| (branch, tip))
+    }
+
     pub(super) fn pins(&self) -> impl Iterator<Item = PinId> + '_ {
         self.redo_tips.values().map(|tip| tip.frontier_pin)
     }
@@ -156,6 +160,15 @@ impl HomeBranchCustody {
     /// The tip `branch` can redo to, while it is rewound.
     pub fn redo_tip(&self, branch: u64) -> Result<Option<HomeRedoTip>, Denial> {
         self.read(|ledger| Ok(ledger.undo().redo_tip(branch)))
+    }
+
+    /// Active redo pins to reconcile with World during Home readmission.
+    pub fn recorded_redo_tips(&self) -> Result<Vec<(u64, HomeRedoTip)>, Denial> {
+        self.read(|ledger| {
+            let mut tips: Vec<_> = ledger.undo().tips().collect();
+            tips.sort_unstable_by_key(|(branch, _)| *branch);
+            Ok(tips)
+        })
     }
 
     /// Pin the history through `tip_commit` before `branch` first moves off it.

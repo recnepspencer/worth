@@ -17,7 +17,10 @@ impl QueryObligationHistory {
     ) -> bool {
         let occurrence = branch.lifecycle_incarnation();
         let Some(owner) = occurrence.owner_identity().durable() else {
-            return false;
+            return self
+                .state()
+                .local_operations
+                .contains_key(&occurrence.ordinal());
         };
         let occurrence =
             DurableProductBranchIncarnation::from_recorded(owner, occurrence.ordinal());

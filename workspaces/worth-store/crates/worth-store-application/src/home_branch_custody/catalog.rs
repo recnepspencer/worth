@@ -236,6 +236,30 @@ impl HomeBranchCustody {
         Ok(position)
     }
 
+    /// An authored successor supersedes an earlier redo tip on the same branch.
+    pub fn release_superseded_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        committed: u64,
+    ) -> Result<(), Denial> {
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        if state
+            .ledger
+            .undo()
+            .redo_tip(branch)
+            .is_some_and(|tip| tip.tip_commit < committed)
+        {
+            self.write(request, state, CustodyRecord::RedoTipReleased { branch })?;
+            self.drain_review_frontiers(state);
+            drop(slot);
+            self.recorded.notify_all();
+        }
+        Ok(())
+    }
+
     fn settle_unresolved(
         &self,
         request: &ExecutionRequest<'_, '_>,

@@ -11,7 +11,7 @@ use worth_query_execution_runtime::facade::ports::{
     ProductObservationLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
 };
 use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
-use worth_runtime_world::facade::CompositeCommitIdentity;
+use worth_runtime_world::facade::ProductBranchReferenceGeneration;
 
 use super::super::outcome::WorthQueryApplicationLiveOverflow;
 use super::{
@@ -111,7 +111,7 @@ where
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
     ) -> Result<
-        CompositeCommitIdentity,
+        ProductBranchReferenceGeneration,
         WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
     > {
         let current_branch = runtime
@@ -128,7 +128,7 @@ where
                 },
             );
         }
-        let watermark = current_branch.observation().selected_commit().clone();
+        let watermark = current_branch.observation().reference_generation();
         self.admit_current_authority(runtime, execution, current_branch.read_lease(), principal)?;
         Ok(watermark)
     }
@@ -141,7 +141,7 @@ where
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
-        watermark: &mut CompositeCommitIdentity,
+        watermark: &mut ProductBranchReferenceGeneration,
     ) -> Result<bool, WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>> {
         let current_branch = runtime
             .runtime
@@ -157,13 +157,12 @@ where
                 },
             );
         }
-        let current_commit = current_branch.observation().selected_commit();
-        if current_commit == watermark {
+        let current_generation = current_branch.observation().reference_generation();
+        if current_generation == *watermark {
             return Ok(false);
         }
-        let next_watermark = current_commit.clone();
         self.admit_current_authority(runtime, execution, current_branch.read_lease(), principal)?;
-        *watermark = next_watermark;
+        *watermark = current_generation;
         Ok(true)
     }
 
@@ -245,7 +244,7 @@ where
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         request: &WorthQueryRequestScope,
-        mut watermark: CompositeCommitIdentity,
+        mut watermark: ProductBranchReferenceGeneration,
         mut observer: O,
     ) -> WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
         let mut recheck_attempts = 0_usize;
@@ -261,7 +260,7 @@ where
                     .runtime
                     .primary_provider
                     .live_delivery_ref()
-                    .poll_funded_bounded(execution, subscription, &watermark)
+                    .poll_funded_bounded(execution, subscription, watermark)
             };
             let poll = match poll_result {
                 Ok(poll) => poll,
@@ -331,33 +330,34 @@ where
                 }
             };
             let batch = batch_cell.batch();
-            let publication = if batch_cell.has_coalesced_deliveries() {
-                None
-            } else {
-                batch
-                    .publication()
-                    .original_movement()
-                    .and_then(|movement| movement.component_results().relational_commit_result())
-            };
-            let status = match self.verify_batch_footprint(
-                runtime,
-                execution,
-                batch.product(),
-                request,
-                publication,
-            ) {
-                Ok(status) => status,
-                Err(outcome) => return outcome,
-            };
-            if !status.delivers_under(self.controls.observation()) {
-                self.acknowledge(&batch_cell);
-                continue;
+            if let Some(publication) = batch.publication() {
+                let commit = if batch_cell.has_coalesced_deliveries() {
+                    None
+                } else {
+                    publication.original_movement().and_then(|movement| {
+                        movement.component_results().relational_commit_result()
+                    })
+                };
+                let status = match self.verify_batch_footprint(
+                    runtime,
+                    execution,
+                    batch.product(),
+                    request,
+                    commit,
+                ) {
+                    Ok(status) => status,
+                    Err(outcome) => return outcome,
+                };
+                if !status.delivers_under(self.controls.observation()) {
+                    self.acknowledge(&batch_cell);
+                    continue;
+                }
             }
             return self.refresh_and_deliver(
                 runtime,
                 execution,
                 principal,
-                batch.publication().clone(),
+                batch.publication().cloned(),
                 batch.product().retained_clone(),
                 &batch_cell,
                 watermark,

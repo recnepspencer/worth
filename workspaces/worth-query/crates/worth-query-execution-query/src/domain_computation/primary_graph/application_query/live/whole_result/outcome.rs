@@ -130,11 +130,13 @@ impl<Query, QueryResult> WorthQueryApplicationWholeResultLiveUpdate<Query, Query
 
 /// The result of one `next` call on a whole-result live subscription.
 ///
-/// `Delivered` and `Pending` leave the subscription open. Every other outcome
+/// `Delivered`, `ReferenceMoved` and `Pending` leave the subscription open. Every other outcome
 /// ends it fail-closed.
 pub enum WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
     /// A fresh complete result after an observed fact was invalidated.
     Delivered(WorthQueryApplicationWholeResultLiveUpdate<Query, QueryResult>),
+    /// A retained commit was selected by moving the reference. No commit was authored.
+    ReferenceMoved(WorthQueryApplicationWholeResultLiveSnapshot<Query, QueryResult>),
     /// No unseen commit invalidated any observed fact; call `next` again later.
     Pending,
     /// The commit batch ring overflowed and batches were missed.
@@ -190,6 +192,9 @@ impl<Query, QueryResult: std::fmt::Debug> std::fmt::Debug
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Delivered(u) => f.debug_tuple("Delivered").field(u).finish(),
+            Self::ReferenceMoved(snapshot) => {
+                f.debug_tuple("ReferenceMoved").field(snapshot).finish()
+            }
             Self::Pending => f.write_str("Pending"),
             Self::Overflow(o) => f.debug_tuple("Overflow").field(o).finish(),
             Self::AuthorizationDenied(d) => f.debug_tuple("AuthorizationDenied").field(d).finish(),

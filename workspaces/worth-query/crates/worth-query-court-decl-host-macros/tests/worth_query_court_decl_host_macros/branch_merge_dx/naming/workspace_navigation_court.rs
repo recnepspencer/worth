@@ -23,7 +23,10 @@ fn workspace_navigation_reselects_persistent_names_and_audits_the_moves() {
         let audit = session.branches().audit_log(None, 64).unwrap();
         for (operation, revision) in [
             (BranchAuditOperation::Undo, back.current_head.generation()),
-            (BranchAuditOperation::Redo, forward.current_head.generation()),
+            (
+                BranchAuditOperation::Redo,
+                forward.current_head.generation(),
+            ),
         ] {
             assert!(audit.iter().any(|entry| {
                 entry.operation() == Some(operation)

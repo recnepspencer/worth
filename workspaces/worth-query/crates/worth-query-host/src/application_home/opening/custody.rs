@@ -50,6 +50,7 @@ pub(super) fn readmit<Schema: ApplicationSchemaComposition, Program: 'static>(
                 .readmit_review_frontiers(&request)
                 .map_err(HomeCustodyReadmissionDenial::BranchCustody)
         })
+        .and_then(|()| super::redo_custody::reconcile(&home, &request))
         .and_then(|()| {
             query
                 .install_environments(std::sync::Arc::clone(environments) as _)

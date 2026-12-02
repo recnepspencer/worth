@@ -20,6 +20,7 @@ fn protect(f: &Fixture, request: &ExecutionRequest<'_, '_>, target: &ProductBran
             merge: false,
             bound_review: false,
             administer: true,
+            distinct_approver: false,
         },
     });
     let target = port.admit_reference_move(target.clone(), &decided).unwrap();

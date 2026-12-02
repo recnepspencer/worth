@@ -6,12 +6,12 @@
 //! commit; a shared or protected branch refuses and is reversed with
 //! `session.branches().revert_commit`. Preserve an experiment or name a
 //! checkpoint with `session.branches().create_branch` or `tag_frontier`.
+/// Certification door; callers are recorded in
+/// `tools/boundary-check/config/control-callers.txt`.
+#[doc(hidden)]
+pub use crate::session::undo::WorkspaceStepCutForTest;
 pub use crate::session::undo::{
     LabeledSession, OwnedLabeledSession, OwnedSessionUndo, SessionUndo, UndoCursor, UndoDenial,
     UndoHeadToken, UndoMoveOutcome, UndoRewindBarrier, UndoWatch, UndoWatchEvent,
     WorkspaceUndoMode,
 };
-/// Certification door; callers are recorded in
-/// `tools/boundary-check/config/control-callers.txt`.
-#[doc(hidden)]
-pub use crate::session::undo::WorkspaceStepCutForTest;

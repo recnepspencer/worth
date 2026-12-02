@@ -103,6 +103,11 @@ fn a_new_edit_from_an_undone_head_forgets_the_undone_steps() {
         assert_eq!(desk.pins(), unpinned + 1);
 
         desk.labelled("Adjust", "bolt", Edit::Receive(-3));
+        assert_eq!(
+            desk.pins(),
+            unpinned,
+            "the authored commit released the old tip"
+        );
         let diverged = desk.cursor();
         assert!(!diverged.can_redo, "{diverged:?}");
         assert_eq!(label(&diverged), Some("Adjust"));

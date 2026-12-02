@@ -8,6 +8,7 @@
 //! commit that sent an external effect or holds committed aftermath. Every
 //! fence is held until the step is installed, and the step then signals the
 //! product's publication pulse, as adopting a root does.
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
@@ -89,12 +90,22 @@ pub fn step_workspace<Schema: ApplicationSchema>(
     let execution = phase
         .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
         .map_err(|cause| Denial::Custody(cause.into()))?;
+    let live = application
+        .inner
+        .runtime
+        .primary_provider_ref()
+        .live_delivery_ref();
+    let delivery = live
+        .reserve(&execution, head)
+        .map_err(|cause| Denial::Custody(cause.into()))?;
     let moved = home_world_ports(application)
         .branch_port()
         .navigate_product_branch(&execution, head, target)
         .map_err(Denial::Navigation)?;
     crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();
+    let wakes = live.enqueue_navigation(delivery, moved.clone());
     drop(custody);
+    wakes.wake();
     Ok(moved)
 }
 

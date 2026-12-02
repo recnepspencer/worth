@@ -6,12 +6,8 @@ use worth_query_host::facade::undo::WorkspaceStepCutForTest as Cut;
 
 use super::*;
 
-type Snapshot<'session, 'home> = worth_query_host::facade::WorthQuerySessionSnapshot<
-    'session,
-    'home,
-    StockSchema,
-    StockProgram,
->;
+type Snapshot<'session, 'home> =
+    worth_query_host::facade::WorthQuerySessionSnapshot<'session, 'home, StockSchema, StockProgram>;
 
 /// Three labelled edits on a Directory desk: `bolt` holds 101, 103, 107.
 fn three_edits() -> Desk {
@@ -37,9 +33,17 @@ fn a_crash_after_the_tip_is_pinned_leaves_the_head_and_releases_the_pin() {
     assert_eq!(desk.pins(), unpinned + 1, "the tip is pinned");
 
     let desk = desk.crashed();
-    assert_eq!(desk.pins(), unpinned + 1, "the pin outlives the crash");
+    assert_eq!(
+        desk.pins(),
+        unpinned,
+        "reopen releases the redundant pin before any cursor read"
+    );
     let reopened = desk.cursor();
-    assert_eq!(reopened.head.generation(), tip.head.generation(), "the head never moved");
+    assert_eq!(
+        reopened.head.generation(),
+        tip.head.generation(),
+        "the head never moved"
+    );
     assert_eq!(desk.on_hand("bolt"), 107);
     assert!(!reopened.can_redo, "{reopened:?}");
     assert_eq!(desk.pins(), unpinned, "the redundant pin is released");
@@ -81,7 +85,10 @@ fn a_crash_mid_redo_stack_keeps_every_step_to_the_tip() {
     desk.compact();
     let desk = desk.crashed();
     assert_eq!(desk.on_hand("bolt"), 101);
-    assert_eq!(desk.cursor().next_redo_label.as_deref(), Some("Receive two"));
+    assert_eq!(
+        desk.cursor().next_redo_label.as_deref(),
+        Some("Receive two")
+    );
     desk.redone();
     desk.redone();
     assert_eq!(desk.on_hand("bolt"), 107);
@@ -104,7 +111,11 @@ fn a_reader_holding_an_abandoned_tip_keeps_reading_it_until_released() {
     desk.undone();
     desk.labelled("Adjust", "bolt", Edit::Receive(-3));
     assert_eq!(desk.on_hand("bolt"), 100);
-    assert_eq!(desk.pins(), unpinned, "the diverging edit released the tip's pin");
+    assert_eq!(
+        desk.pins(),
+        unpinned,
+        "the diverging edit released the tip's pin"
+    );
     assert_eq!(read(&held), 107, "the reader still holds the tip");
     desk.compact();
     assert_eq!(read(&held), 107, "reclamation spares what a reader holds");
@@ -115,4 +126,29 @@ fn a_reader_holding_an_abandoned_tip_keeps_reading_it_until_released() {
     assert_eq!(desk.on_hand("bolt"), 100);
     assert_eq!(desk.pins(), unpinned);
     assert_eq!(label(&desk.cursor()), Some("Adjust"));
+}
+
+#[test]
+fn a_volatile_home_reconciles_interrupted_steps_without_losing_the_head() {
+    let desk = Desk::open(None);
+    desk.labelled("Receive one", "bolt", Edit::Receive(1));
+    desk.labelled("Receive two", "bolt", Edit::Receive(2));
+    let unpinned = desk.pins();
+    let session = desk.session();
+    let steps = session.undo();
+    let original = steps.cursor().unwrap().head;
+    steps
+        .step_to_cut_for_test(original, Cut::AfterRedoTipPinned)
+        .unwrap();
+    assert_eq!(desk.pins(), unpinned + 1);
+    assert_eq!(steps.cursor().unwrap().head, original);
+    assert_eq!(desk.pins(), unpinned);
+    let moved = steps.undo(original).unwrap();
+    steps
+        .step_to_cut_for_test(moved.current_head, Cut::BeforeRedoTipRelease)
+        .unwrap();
+    assert_eq!(desk.pins(), unpinned + 1);
+    assert!(!steps.cursor().unwrap().can_redo);
+    assert_eq!(desk.pins(), unpinned);
+    assert_eq!(desk.on_hand("bolt"), 103);
 }

@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use worth_runtime_bridge::facade::BridgeLivePublicationGroup;
 
 pub mod custody;
+mod navigation;
 pub mod partition;
 pub mod predicate;
 pub mod publication;
@@ -84,6 +85,7 @@ pub struct WorthQueryLiveDeliverySourceState {
 pub struct WorthQueryLiveProductPartition {
     windows: BridgeLivePublicationGroup<LiveWindowKey, WorthQueryLiveCommitBatchCell>,
     last_product_commit: Option<worth_runtime_world::facade::CompositeCommitIdentity>,
+    last_product_generation: worth_runtime_world::facade::ProductBranchReferenceGeneration,
     subscriber_count: usize,
     reservation_live: bool,
     retired: bool,
@@ -94,7 +96,7 @@ pub struct WorthQueryLiveProductPartition {
 }
 
 pub struct WorthQueryLiveCommitBatch {
-    pub(super) publication: WorthQueryCommittedProductPublication,
+    pub(super) publication: Option<WorthQueryCommittedProductPublication>,
     pub(super) product: crate::basis::WorthQueryProductObservationLease,
     pub(super) emissions: Vec<WorthQueryApplicationEmission>,
     pub(super) _emission_memory: Option<worth_execution::ExecutionMemoryReservation>,
@@ -102,8 +104,8 @@ pub struct WorthQueryLiveCommitBatch {
 }
 
 impl WorthQueryLiveCommitBatch {
-    pub const fn publication(&self) -> &WorthQueryCommittedProductPublication {
-        &self.publication
+    pub fn publication(&self) -> Option<&WorthQueryCommittedProductPublication> {
+        self.publication.as_ref()
     }
 
     pub const fn product(&self) -> &crate::basis::WorthQueryProductObservationLease {
@@ -248,7 +250,7 @@ impl WorthQueryLiveDeliverySource {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         subscription: &WorthQueryLiveSubscription,
-        authority_watermark: &worth_runtime_world::facade::CompositeCommitIdentity,
+        authority_watermark: worth_runtime_world::facade::ProductBranchReferenceGeneration,
     ) -> Result<WorthQueryLiveBoundedPoll, WorthQueryLiveAdmissionDenial> {
         if !Arc::ptr_eq(&self.state, &subscription.state) {
             return Ok(WorthQueryLiveBoundedPoll::Closed);
@@ -265,11 +267,7 @@ impl WorthQueryLiveDeliverySource {
                 WorthQueryLiveBoundedPoll::Pending
             });
         };
-        if partition
-            .last_product_commit
-            .as_ref()
-            .is_some_and(|last| last > authority_watermark)
-        {
+        if partition.last_product_generation.get() > authority_watermark.get() {
             return Ok(WorthQueryLiveBoundedPoll::HeadAdvanced);
         }
         // Publication advances the partition watermark under this same gate
@@ -301,7 +299,10 @@ impl WorthQueryLiveDeliverySource {
             partition.retired = true;
             partition.is_unowned()
         });
-        let dispatch = state.partitions.get(&key).map(|partition| partition.windows.dispatch());
+        let dispatch = state
+            .partitions
+            .get(&key)
+            .map(|partition| partition.windows.dispatch());
         let retired = remove.then(|| state.remove_partition(&key));
         drop(state);
         if let Some(dispatch) = dispatch {

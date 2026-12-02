@@ -234,6 +234,17 @@ pub enum HomeCustodyReadmissionDenial {
     Forks(worth_store_application::HomeForkDenial),
     /// The Home's recorded reviews, promotions and branch audit could not be read.
     BranchCustody(worth_store_application::HomeBranchCustodyDenial),
+    WorkspaceRedoInventory(
+        worth_runtime_world::facade::RuntimeWorldServiceDenial<
+            worth_runtime_world::facade::ProductBranchInventoryDenial,
+        >,
+    ),
+    WorkspaceRedoProtection(worth_runtime_world::facade::RuntimeWorldReferenceDenial),
+    WorkspaceRedoTarget(
+        worth_runtime_world::facade::RuntimeWorldServiceDenial<
+            worth_runtime_world::facade::CompositeMergeBaseDenial,
+        >,
+    ),
     ForkGovernanceAlreadyInstalled,
 }
 
@@ -360,41 +371,12 @@ worth_query_admission::query_denial_report!(
         Self::DispatchJournal(_) => (Unavailable),
         Self::Forks(cause) => (from cause),
         Self::BranchCustody(cause) => (from cause),
+        Self::WorkspaceRedoInventory(cause) => (from cause),
+        Self::WorkspaceRedoProtection(cause) => (from cause),
+        Self::WorkspaceRedoTarget(cause) => (from cause),
         Self::ForkGovernanceAlreadyInstalled => (Conflict),
     }
 );
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::error::Error;
-    use worth_execution::report::{DenialClass, DiagnosticDetail, ReportProjection};
-    use worth_query_execution::facade::primary_graph::{
-        WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryProviderSessionControlStopKind,
-    };
-
-    #[test]
-    fn home_preparation_preserves_cancelled_installation_and_redacts_the_subject() {
-        let subject = "private installed graph identity";
-        let graph = WorthQueryPrimaryGraphInstallationDenial::new(
-            WorthQueryPrimaryGraphInstallationDenialKind::ExecutionControlStopped {
-                kind: WorthQueryProviderSessionControlStopKind::Cancelled,
-            },
-            subject,
-        );
-        let denial = WorthQueryApplicationPreparationDenial::Contributions(graph);
-        let cause = denial.source().unwrap();
-        assert_eq!(
-            cause
-                .downcast_ref::<WorthQueryPrimaryGraphInstallationDenial>()
-                .unwrap()
-                .subject(),
-            subject,
-        );
-        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
-        assert_eq!(report.denial_class(), DenialClass::Cancelled);
-        assert_eq!(report.summary(), "Operation denied.");
-        assert!(!report.to_canonical_json().contains(subject));
-        assert!(!denial.to_string().contains(subject));
-    }
-}
+mod tests;
