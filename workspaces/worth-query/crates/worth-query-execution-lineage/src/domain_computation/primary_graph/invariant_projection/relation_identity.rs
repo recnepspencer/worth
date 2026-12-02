@@ -60,3 +60,27 @@ impl<S, R, F, T> PartialEq for WorthQueryInvariantRelation<S, R, F, T> {
 }
 impl<S, R, F, T> Eq for WorthQueryInvariantRelation<S, R, F, T> {}
 mod court_doors_for_test;
+
+pub(super) type RawInvariantRelation = WorthQueryInvariantRelation<(), (), (), ()>;
+
+#[inline(always)]
+pub(super) fn type_relations<S, R, F, T>(
+    relations: Vec<RawInvariantRelation>,
+) -> Vec<WorthQueryInvariantRelation<S, R, F, T>> {
+    relations
+        .into_iter()
+        .map(RawInvariantRelation::into_typed)
+        .collect()
+}
+
+impl RawInvariantRelation {
+    #[inline(always)]
+    fn into_typed<S, R, F, T>(self) -> WorthQueryInvariantRelation<S, R, F, T> {
+        WorthQueryInvariantRelation {
+            relation_id: self.relation_id,
+            from: self.from.into_typed(),
+            to: self.to.into_typed(),
+            _relation: PhantomData,
+        }
+    }
+}

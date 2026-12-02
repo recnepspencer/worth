@@ -141,6 +141,7 @@ impl<Schema: ApplicationSchema, Operation>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
 {
     /// Issues an admitted operation target. Opaque decision reads carry no target authority.
+    #[inline(always)]
     pub fn mutation_target<Entity>(
         &self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -148,16 +149,19 @@ impl<Schema: ApplicationSchema, Operation>
         WorthQueryInvariantMutationTarget<Schema, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        if self.opaque_read_only {
-            return Err(
-                WorthQueryInvariantProjectionTraversalDenial::mutation_target_unavailable(
-                    identity.entity_name(),
-                ),
-            );
-        }
-        self.admitted_mutation_target(identity)
+        Ok(super::mutation_target::projection_target(
+            identity.native_identity(),
+            &self.reader.native,
+            self.reader.authority_identity,
+            self.runtime_authority,
+            self.binding_identity,
+            self.admission_identity,
+            self.opaque_read_only,
+        )?
+        .into_typed())
     }
 
+    #[inline(always)]
     pub(super) fn admitted_mutation_target<Entity>(
         &self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -165,16 +169,14 @@ impl<Schema: ApplicationSchema, Operation>
         WorthQueryInvariantMutationTarget<Schema, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        Ok(super::mutation_target::target(
+        Ok(super::mutation_target::projection_target(
             identity.native_identity(),
+            &self.reader.native,
             self.reader.authority_identity,
-            self.reader
-                .native
-                .candidate_identity()
-                .map(|id| id.qualification()),
             self.runtime_authority,
             self.binding_identity,
             self.admission_identity,
+            false,
         )?
         .into_typed())
     }

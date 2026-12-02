@@ -12,8 +12,10 @@ use worth_query_installation::facade::{
 
 use worth_relational::facade::identity::EntityId;
 
+use super::super::relation_identity::type_relations;
 use super::decision_reads::DecisionReadOutcome;
 use super::WorthQueryApplicationOperationInvariantProjectionReader;
+use worth_query_declaration::facade::application_schema::RelationDirection;
 pub mod indexed_selection;
 pub use indexed_selection::resolution_denial;
 pub mod prepared_selection;
@@ -47,6 +49,7 @@ impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
 where
     Schema: ApplicationSchema,
 {
+    #[inline(always)]
     pub fn require_decision_entity<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -58,6 +61,7 @@ where
         self.require_named_decision_entity(identity, entity.name())
     }
 
+    #[inline(always)]
     pub(super) fn require_named_decision_entity<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -87,6 +91,7 @@ where
         Ok(self.reader.field(identity, field))
     }
 
+    #[inline(always)]
     pub fn decision_relations_from<Relation, From, To>(
         &mut self,
 
@@ -99,18 +104,17 @@ where
     where
         Relation: OperationReads<Operation>,
     {
-        let _execution = self.reader.execution;
-        let target = relation_target(&relation);
-        self.admit_decision_target(&target)
-            .map_err(|denial| decision_traversal_denial(&denial))?;
-        self.recorded_adjacency(
-            &target,
-            from.entity_id,
-            WorthQueryApplicationAdjacencyDirection::Outgoing,
-            |reader| reader.relations_from(relation, from),
-        )
+        Ok(type_relations(native_decision::decision_relations(
+            self.reader.native_read(),
+            self.admitted_contracts.as_deref(),
+            self.decision_facts,
+            (relation.name(), relation.from(), relation.to()),
+            from.native_identity(),
+            RelationDirection::Forward,
+        )?))
     }
 
+    #[inline(always)]
     pub fn decision_relations_to<Relation, From, To>(
         &mut self,
 
@@ -123,16 +127,14 @@ where
     where
         Relation: OperationReads<Operation>,
     {
-        let _execution = self.reader.execution;
-        let target = relation_target(&relation);
-        self.admit_decision_target(&target)
-            .map_err(|denial| decision_traversal_denial(&denial))?;
-        self.recorded_adjacency(
-            &target,
-            to.entity_id,
-            WorthQueryApplicationAdjacencyDirection::Incoming,
-            |reader| reader.relations_to(relation, to),
-        )
+        Ok(type_relations(native_decision::decision_relations(
+            self.reader.native_read(),
+            self.admitted_contracts.as_deref(),
+            self.decision_facts,
+            (relation.name(), relation.from(), relation.to()),
+            to.native_identity(),
+            RelationDirection::Reverse,
+        )?))
     }
 
     /// Runs one adjacency read and records its fact whatever the read
@@ -152,7 +154,7 @@ where
         let relations = read(self.reader);
         record_adjacency(
             self.decision_facts,
-            target,
+            target_relation_name(target),
             anchor,
             direction,
             self.reader
@@ -190,11 +192,7 @@ where
     where
         Relation: OperationReads<Operation>,
     {
-        let target = ApplicationOperationDecisionReadTarget::Relation {
-            relation: relation.name().to_string(),
-            from: relation.from().to_string(),
-            to: relation.to().to_string(),
-        };
+        let target = relation_target(relation.name(), relation.from(), relation.to());
         self.admit_decision_target(&target)?;
         if !self.reader.identity_is_local(from, relation.from())
             || !self.reader.identity_is_local(to, relation.to())
@@ -244,20 +242,11 @@ impl<Schema: ApplicationSchema, Operation>
     }
 }
 
-fn relation_target<Schema, Relation, From, To>(
-    relation: &ApplicationRelationRef<Schema, Relation, From, To>,
-) -> ApplicationOperationDecisionReadTarget {
+fn relation_target(name: &str, from: &str, to: &str) -> ApplicationOperationDecisionReadTarget {
     ApplicationOperationDecisionReadTarget::Relation {
-        relation: relation.name().to_string(),
-        from: relation.from().to_string(),
-        to: relation.to().to_string(),
-    }
-}
-
-fn target_relation_name(target: &ApplicationOperationDecisionReadTarget) -> String {
-    match target {
-        ApplicationOperationDecisionReadTarget::Relation { relation, .. } => relation.clone(),
-        _ => unreachable!("relation_target always constructs a relation target"),
+        relation: name.to_owned(),
+        from: from.to_owned(),
+        to: to.to_owned(),
     }
 }
 
@@ -272,7 +261,7 @@ fn decision_traversal_denial(
 
 fn record_adjacency(
     facts: &mut super::DecisionReads,
-    target: &ApplicationOperationDecisionReadTarget,
+    relation: &str,
     anchor: EntityId,
     direction: WorthQueryApplicationAdjacencyDirection,
     maximum_work_units: usize,
@@ -280,7 +269,7 @@ fn record_adjacency(
 ) {
     facts.record(
         WorthQueryApplicationFactKey::Adjacency {
-            relation: target_relation_name(target),
+            relation: relation.to_owned(),
             anchor,
             direction,
             maximum_work_units,
@@ -291,4 +280,11 @@ fn record_adjacency(
             DecisionReadOutcome::Failed
         },
     );
+}
+
+fn target_relation_name(target: &ApplicationOperationDecisionReadTarget) -> &str {
+    match target {
+        ApplicationOperationDecisionReadTarget::Relation { relation, .. } => relation,
+        _ => unreachable!("recorded adjacency requires a relation target"),
+    }
 }

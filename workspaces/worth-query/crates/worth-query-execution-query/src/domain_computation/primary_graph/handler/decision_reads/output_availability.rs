@@ -1,5 +1,6 @@
 //! The original reader loan carries a non-driving output dependency.
 use super::*;
+use crate::domain_computation::primary_graph::invariant_projection::operation_reader::output_availability::output_availability;
 use crate::domain_computation::primary_graph::{
     application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily},
     invariant_projection::WorthQueryObservedOutputAvailability,
@@ -35,14 +36,8 @@ where
         Producer: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Binding::Operation> + 'static,
         <Demand::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Entity: OperationReads<Binding::Operation>,
 {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            crate::domain_computation::primary_graph::invariant_projection::operation_reader::output_availability::output_availability(
-            reader.reader,
-            reader.source_query,
-            producer,
-            demand,
-        )
-        .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        output_availability(self.reader, self.source_query, producer, demand)
+            .map_err(HandlerExecutionDenial::new)
     }
 }

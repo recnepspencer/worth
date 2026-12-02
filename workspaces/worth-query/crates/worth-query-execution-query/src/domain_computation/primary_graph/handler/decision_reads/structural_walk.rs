@@ -15,10 +15,8 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_walk(relation, direction, root),
-        )
+        let _execution = super::traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_walk(relation, direction, root)
     }
     /// Read and record complete reachability within the supplied limits.
     /// Exhaustion refuses the decision with the limiting bound.
@@ -32,14 +30,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| {
-                reader
-                    .reader
-                    .decision_bounded_relation_walk(relation, direction, root, limits)
-            },
-        )
+        let _execution = super::traversal_execution(self.execution(), relation.name())?;
+        self.reader
+            .decision_bounded_relation_walk(relation, direction, root, limits)
     }
     /// Read one complete multi-root structural dependency.
     pub fn closure<Relation: OperationReads<Binding::Operation>, Entity>(
@@ -51,10 +44,8 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_closure(relation, direction, roots),
-        )
+        let _execution = super::traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_closure(relation, direction, roots)
     }
     /// Read forward reachability, retaining the complete walk that answers it.
     pub fn reaches<Relation: OperationReads<Binding::Operation>, Entity>(
@@ -63,9 +54,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         from: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
         to: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<bool, WorthQueryInvariantProjectionTraversalDenial> {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_reaches(relation, from, to),
-        )
+        let _execution = super::traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_reaches(relation, from, to)
     }
 }

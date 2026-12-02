@@ -243,3 +243,33 @@ pub fn admit_target(
         ))
     }
 }
+
+/// Admit and record a complete adjacency read, including a failed read.
+pub(super) fn decision_relations(
+    mut reader: super::super::super::native_read::NativeRead<'_, '_>,
+    contracts: Option<&Contracts>,
+    facts: &mut super::super::DecisionReads,
+    (name, source, destination): (&str, &str, &str),
+    anchor: NativeIdentity<'_>,
+    direction: RelationDirection,
+) -> Result<
+    Vec<super::super::super::relation_identity::RawInvariantRelation>,
+    WorthQueryInvariantProjectionTraversalDenial,
+> {
+    let target = relation_target(name, source, destination);
+    admit_target(contracts, &target).map_err(|denial| decision_traversal_denial(&denial))?;
+    let before = *reader.budget;
+    let relations = reader.collect_relations(name, source, destination, anchor, direction);
+    record_adjacency(
+        facts,
+        name,
+        anchor.entity_id,
+        match direction {
+            RelationDirection::Forward => WorthQueryApplicationAdjacencyDirection::Outgoing,
+            RelationDirection::Reverse => WorthQueryApplicationAdjacencyDirection::Incoming,
+        },
+        reader.budget.adjacency_recomparison_limit_since(before),
+        relations.is_ok(),
+    );
+    relations
+}

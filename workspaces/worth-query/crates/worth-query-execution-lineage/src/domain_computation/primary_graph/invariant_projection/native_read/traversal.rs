@@ -1,4 +1,5 @@
 //! Concrete native adjacency acquisition and endpoint validation.
+use super::super::relation_identity::RawInvariantRelation;
 use super::super::traversal::{endpoint_unavailable, foreign, work_budget_exceeded};
 use super::*;
 use worth_query_declaration::facade::application_schema::RelationDirection;
@@ -8,6 +9,33 @@ use worth_relational::facade::{
     storage::RecordLifecycleState,
 };
 impl NativeRead<'_, '_> {
+    pub(in crate::domain_computation::primary_graph::invariant_projection) fn collect_relations(
+        &mut self,
+        name: &str,
+        source: &str,
+        destination: &str,
+        anchor: NativeIdentity<'_>,
+        direction: RelationDirection,
+    ) -> Result<Vec<RawInvariantRelation>, WorthQueryInvariantProjectionTraversalDenial> {
+        let mut relations = Vec::new();
+        self.relations(
+            name,
+            source,
+            destination,
+            anchor,
+            direction,
+            &mut |relation_id, from, to| {
+                relations.push(RawInvariantRelation {
+                    relation_id,
+                    from,
+                    to,
+                    _relation: PhantomData,
+                });
+            },
+        )?;
+        Ok(relations)
+    }
+
     pub fn relations(
         &mut self,
         name: &str,

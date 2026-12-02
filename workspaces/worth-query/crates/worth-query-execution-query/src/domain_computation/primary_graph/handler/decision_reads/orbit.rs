@@ -15,10 +15,8 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionOrbit<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_orbit(relation, member),
-        )
+        let _execution = super::traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_orbit(relation, member)
     }
     /// Select the persistent name through a complete tracked orbit read.
     pub fn orbit_of<Relation: OperationReads<Binding::Operation>, Entity>(
