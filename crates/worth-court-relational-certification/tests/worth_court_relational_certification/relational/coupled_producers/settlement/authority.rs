@@ -102,24 +102,11 @@ fn a_settlement_admits_no_writer_for_an_unnamed_source() {
     let execution = &ExecutionRequest::serial(&host);
     let settled = Settled::new(execution);
     let before = settled.world.basis();
-    // The merge carries both records in, but its coupling names only the
-    // first and `source`: the second's Birth has no current owner to refuse
-    // it, so only the named-source guard does.
-    let named = [settled.carried[0], settled.world.source];
-    let unnamed = Writer::Birth {
-        source: settled.carried[1],
-        key: "output-b",
-        dependency: [8; 32],
-    };
-    for (sources, writer) in [
-        (&named[..], unnamed),
-        (&settled.sources()[..], Writer::PreserveUnrelated),
-    ] {
-        let error = settled
-            .settle_named(execution, sources, vec![writer])
-            .unwrap_err();
-        require_refusal(error, Cause::ExtraCoupledOwner);
-    }
+    // The body's complete roster still grants no producer on the untouched carrier.
+    let error = settled
+        .settle(execution, vec![Writer::PreserveUnrelated])
+        .unwrap_err();
+    require_refusal(error, Cause::ExtraCoupledOwner);
     assert_eq!(settled.world.basis(), before);
     let empty = settled.world.runtime.readmit_settlement_coupled_owners(
         execution,

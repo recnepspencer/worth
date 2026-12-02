@@ -26,7 +26,8 @@ pub use relational_commit::{FactlessCurrentness, OwnEffectOnReads, RebaseVerific
 pub use relational_commit::{
     WorthQueryMutationWorkCommitSeal, WorthQueryPreparedSettlementCommit,
     WorthQueryPrimaryGraphCommittedApplication, WorthQueryPublishedSettlement,
-    WorthQueryReservedSettlementCommit, WorthQuerySettlementPublicationDenial,
+    WorthQueryReservedSettlementCommit, WorthQuerySettlementCompletion,
+    WorthQuerySettlementPublicationDenial,
 };
 
 pub(super) struct WorthQueryPreparedApplicationCommit {

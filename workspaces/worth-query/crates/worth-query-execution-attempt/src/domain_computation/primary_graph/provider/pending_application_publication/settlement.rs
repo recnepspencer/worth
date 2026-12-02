@@ -139,7 +139,7 @@ pub(super) fn finish_settlement(
     member_settlements: &[Arc<
         crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     >],
-) -> CompositeCommitIdentity {
+) {
     let PendingPublicationRoot::Settlement(root) =
         std::mem::replace(&mut pending.root, PendingPublicationRoot::Settled)
     else {
@@ -149,6 +149,7 @@ pub(super) fn finish_settlement(
         product_publication,
         before_observation,
         causality_delivery,
+        completion,
     } = *root;
     pending.release_before(runtime);
     let publication =
@@ -188,5 +189,10 @@ pub(super) fn finish_settlement(
             member_settlements.iter().map(Arc::as_ref),
         );
     }
-    settled
+    completion.complete(
+        crate::domain_computation::primary_graph::provider::WorthQueryPublishedSettlement {
+            publication,
+            committed: Arc::clone(&pending.committed),
+        },
+    );
 }

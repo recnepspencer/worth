@@ -27,8 +27,8 @@ pub enum CanonicalCoupledAuthoredSources {
     /// The distinct sources written by the settlement body, in ascending order.
     Settlement {
         sources: Vec<crate::identity::data::EntityId>,
-        /// Ascending positions in the decoded commit body that carry the
-        /// settlement's source-changing commands.
+        /// Ascending positions of every authored command in the commit.
+        /// Replay independently checks the partition against the output roster.
         body_commands: Vec<u64>,
     },
 }

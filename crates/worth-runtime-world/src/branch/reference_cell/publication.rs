@@ -131,7 +131,8 @@ impl ProductBranchReferenceCell {
             after: successor_snapshot.clone(),
             _retention_transfer: successor_receipt,
         };
-        let publication = publication.map(|record| record.stage(&movement));
+        let publication =
+            publication.map(|record| record.stage(&movement, expected.move_decision().copied()));
         if permit.is_some_and(WorldProductMovementPermit::refuse_head_movement) {
             return Err(ProductBranchReferenceLoss {
                 denial: ProductBranchReferenceCellDenial::ControlledInterruption,

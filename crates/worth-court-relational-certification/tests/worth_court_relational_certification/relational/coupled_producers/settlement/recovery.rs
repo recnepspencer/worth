@@ -35,6 +35,84 @@ fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
     assert_current(execution, &settled, &reopened, &installed, commit);
 }
 
+#[test]
+fn replay_refuses_a_resealed_omission_of_an_authored_write_without_a_producer() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let medium = TestDurableMedium::new();
+    let world = World::with_durable_medium(execution, medium.attachment());
+    let settled = Settled::from_world(execution, world);
+    let proposal = settled
+        .settle(
+            execution,
+            atomic::writers(&settled).into_iter().take(2).collect(),
+        )
+        .unwrap();
+    let result = settled.world.publish(execution, proposal);
+    let commit = result.semantic_result().receipt().commit_id;
+    assert_eq!(
+        result
+            .required_output_publications(&settled.world.installed, execution)
+            .count(),
+        2
+    );
+    release_test_commit_snapshot(&settled.world.runtime, &result);
+    let (_, _, coverage) = reopen(execution, &settled, &medium);
+    assert!(coverage.replayed_tail_commits > 0);
+
+    let original = medium
+        .committed_artifacts()
+        .unwrap()
+        .into_iter()
+        .find(|artifact| artifact.commit_id() == commit)
+        .unwrap();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(original.as_bytes());
+    for name in ["sources", "body_commands"] {
+        let wire = &bytes[66..];
+        let canonical = crate::messagepack_value_spans::field(wire, "canonical");
+        let event =
+            crate::messagepack_value_spans::field(canonical, "coupled_authored_publication");
+        let settlement = crate::messagepack_value_spans::field(
+            crate::messagepack_value_spans::field(event, "sources"),
+            "Settlement",
+        );
+        let field = crate::messagepack_value_spans::field(settlement, name);
+        let replacement = if name == "sources" {
+            let mut values: Vec<EntityId> = rmp_serde::from_slice(field).unwrap();
+            values.remove(values.binary_search(&settled.world.source).unwrap());
+            rmp_serde::to_vec_named(&values).unwrap()
+        } else {
+            let mut values: Vec<u64> = rmp_serde::from_slice(field).unwrap();
+            // Decode the real plan to find the omitted authored command by its target.
+            let plan = crate::messagepack_value_spans::field(canonical, "merged_plan");
+            let intents = crate::messagepack_value_spans::field(plan, "merged_intents");
+            let intents: Vec<MutationIntent> = rmp_serde::from_slice(intents).unwrap();
+            let position = intents
+                .iter()
+                .position(|intent| {
+                    matches!(intent,
+                        MutationIntent::Entity(EntityMutationIntent::UpdateFields(change))
+                            if change.entity_id == settled.world.source
+                    )
+                })
+                .unwrap() as u64;
+            values.remove(values.binary_search(&position).unwrap());
+            rmp_serde::to_vec_named(&values).unwrap()
+        };
+        let offset = field.as_ptr() as usize - bytes.as_ptr() as usize;
+        let end = offset + field.len();
+        bytes.splice(offset..end, replacement);
+    }
+    assert_resealed_refused(
+        execution,
+        &settled,
+        &medium,
+        original,
+        bytes,
+        "settlement command partition omits",
+    );
+}
+
 fn reopen(
     execution: &ExecutionRequest<'_, '_>,
     settled: &Settled,
@@ -159,7 +237,6 @@ fn assert_resealed_untouched_source_refused(
     commit: worth_relational::facade::history::CommitId,
 ) {
     use crate::messagepack_value_spans::field;
-    use worth_relational::facade::durability::RelationalCanonicalCommitArtifact as Artifact;
     let original = medium
         .committed_artifacts()
         .unwrap()
@@ -180,6 +257,25 @@ fn assert_resealed_untouched_source_refused(
     let start = roster.as_ptr() as usize - bytes.as_ptr() as usize;
     let end = start + roster.len();
     bytes.splice(start..end, rmp_serde::to_vec_named(&sources).unwrap());
+    assert_resealed_refused(
+        execution,
+        settled,
+        medium,
+        original,
+        bytes,
+        "settlement source roster differs",
+    );
+}
+
+fn assert_resealed_refused(
+    execution: &ExecutionRequest<'_, '_>,
+    settled: &Settled,
+    medium: &std::sync::Arc<TestDurableMedium>,
+    original: worth_relational::facade::durability::RelationalCanonicalCommitArtifact,
+    mut bytes: Vec<u8>,
+    expected: &str,
+) {
+    use worth_relational::facade::durability::RelationalCanonicalCommitArtifact as Artifact;
     crate::canonical_commit_frame::reseal(&mut bytes);
     Artifact::readmit(&bytes, execution).expect("the changed header is structurally valid");
     medium.replace_artifact(Artifact::from_untrusted_bytes(bytes).unwrap());
@@ -205,9 +301,6 @@ fn assert_resealed_untouched_source_refused(
         .durability_recovery()
         .recover(execution, plan)
         .unwrap_err();
-    assert!(
-        format!("{refusal:?}").contains("settlement source roster differs"),
-        "{refusal:?}"
-    );
+    assert!(format!("{refusal:?}").contains(expected), "{refusal:?}");
     medium.replace_artifact(original);
 }

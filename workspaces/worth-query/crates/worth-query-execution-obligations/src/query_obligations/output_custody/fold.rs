@@ -108,6 +108,27 @@ impl OutputCustodyFold {
         self.prepared_settlements.remove(&commit);
     }
 
+    pub(in crate::query_obligations) fn validate_settlement_discharge(
+        &self,
+        commit: DurableCompositeCommitIdentity,
+        home: HomeIdentity,
+    ) -> Result<(), Denial> {
+        if commit.owner().home() != home {
+            return Err(Denial::ForeignHome);
+        }
+        self.prepared_settlements
+            .contains_key(&commit)
+            .then_some(())
+            .ok_or(Denial::UnknownObligation)
+    }
+
+    pub(in crate::query_obligations) fn discharge_settlement(
+        &mut self,
+        commit: DurableCompositeCommitIdentity,
+    ) {
+        self.prepared_settlements.remove(&commit);
+    }
+
     pub fn count(&self, revision: &CanonicalDigestId) -> usize {
         self.sources
             .values()

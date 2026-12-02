@@ -4,6 +4,8 @@
 //! World commit, runs final read-support qualification and lineage reservation
 //! pre-effect, settles every member atomically via pending publication custody,
 //! and flushes durable accepted-output records on Directory Homes.
+mod court_doors_for_test;
+
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::{
@@ -26,9 +28,7 @@ use crate::domain_computation::execution_runtime::product_world::publication_den
     WorthQueryProductPublicationDenial as PublicationDenial,
     WorthQueryProductPublicationOutcome as PublicationOutcome,
 };
-use crate::domain_computation::execution_runtime::product_world::{
-    WorthQueryProductPublicationBinding, WorthQueryReservedProductPublicationReceipt,
-};
+use crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
 use crate::domain_computation::primary_graph::product_operation::generated_materialization::durable_publication::{
     advance_open, execute_durable, OpenedAttempt,
 };
@@ -108,11 +108,15 @@ pub fn settlement_merge_publication_binding<Schema: ApplicationSchema>(
 pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     binding: &WorthQueryProductPublicationBinding,
+    coordination: &worth_query_execution_attempt::facade::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     candidate: WorthQuerySettlementCoupledCandidate,
     predicate: Option<PredicatePreparationOwner>,
     scope: &WorthQueryRequestScope,
     execution: ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryPublishedSettlement, WorthQueryCoupledSettlementFailure> {
+    if !coordination.admits(binding.observation()) {
+        return Err(Denial::NotAdmissible.into());
+    }
     let provider = application.inner.runtime.primary_provider_ref();
     let allocation = execution.allocation_policy();
     let (proposal, prepared) = WorthQueryPreparedSettlementCommit::prepare(
@@ -120,15 +124,6 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
     )
     .map_err(map_settlement_denial)?;
 
-    let reserve_receipt = |handle| {
-        WorthQueryReservedProductPublicationReceipt::new(
-            binding.root_identity(),
-            handle,
-            true,
-            false,
-            false,
-        )
-    };
     let qualify = |proposal| {
         let candidate = provider
             .graph_ref()
@@ -146,9 +141,8 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
         let ready = binding
             .prepare_relational_candidate(candidate, scope, true)
             .map_err(publication_refusal)?;
-        let receipt = reserve_receipt(ready.unpublished_recovery_handle());
         let reserved = qualified
-            .prepare_lineage(provider, ready.planned_successor(), receipt)
+            .prepare_lineage(provider, ready.planned_successor(), binding)
             .map_err(map_settlement_denial)?;
         (
             ready.execute(execution).map_err(publication_refusal)?,
@@ -162,9 +156,8 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
             .bind_unsubmitted_query_proposal(proposal)
             .map_err(|_| Denial::NotAdmissible)?;
         let (candidate, qualified) = qualify(proposal)?;
-        let receipt = reserve_receipt(pending.unpublished_recovery_handle());
         let reserved = qualified
-            .prepare_lineage(provider, &pending.planned_successor(), receipt)
+            .prepare_lineage(provider, &pending.planned_successor(), binding)
             .map_err(map_settlement_denial)?;
         let rows = reserved
             .prepare_durable_group(&execution, &pending.reserved_commit_identity())
@@ -217,11 +210,10 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
 
     match outcome {
         PublicationOutcome::Performed(performed) => {
-            let mut retired = PredicatePreparationRetirement::default();
-            let published = reserved
-                .finish_performed(&execution, provider, performed, &mut retired)
-                .map_err(map_settlement_denial)?;
-            drop(retired);
+            let published = PredicatePreparationRetirement::in_branch(coordination, |retired| {
+                reserved.finish_performed(&execution, provider, performed, retired)
+            })
+            .map_err(map_settlement_denial)?;
             let _ = application.inner.flush_pending_coupled_outputs(&execution);
             Ok(published)
         }
@@ -244,7 +236,7 @@ fn map_settlement_denial(
     match denial {
         WorthQuerySettlementPublicationDenial::PreEffect(_)
         | WorthQuerySettlementPublicationDenial::Stopped(_) => Denial::NotAdmissible.into(),
-        WorthQuerySettlementPublicationDenial::PendingRecovery(_)
+        WorthQuerySettlementPublicationDenial::PendingRecovery { .. }
         | WorthQuerySettlementPublicationDenial::ForeignPerformed(_) => {
             WorthQueryCoupledSettlementFailure::PendingRecovery(denial)
         }

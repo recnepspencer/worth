@@ -83,11 +83,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                 if let Some(native) = effects.native_effect()
                     && is_generated_materialization_original(
                         execution,
-                        application
-                            .inner
-                            .runtime
-                            .primary_provider_ref()
-                            .graph_ref(),
+                        application.inner.runtime.primary_provider_ref().graph_ref(),
                         native.subject().position(),
                         native.semantic_result(),
                     )?
@@ -132,30 +128,30 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
                 )
                 .map_err(Denial::ReleasedSource)?;
             for original in page.rows() {
-                if let Some(support) = application.installed_program_support()
-                    && support
-                        .lifecycle()
+                if let Some(support) = application.installed_program_support() {
+                    let lifecycle = support.lifecycle();
+                    lifecycle
+                        .discharge_prepared_settlement_outputs(execution, original)
+                        .map_err(Denial::ProgramSupport)?;
+                    if lifecycle
                         .is_released_adoption_original(original)
                         .map_err(|_| Denial::UnclassifiedWorldCustody)?
-                {
-                    continue;
+                    {
+                        continue;
+                    }
                 }
                 if original.native_receipt().is_none() {
                     continue;
                 }
-                if let (Some(position), Some(semantic)) =
-                    (original.native_position(), original.native_semantic_result())
-                    && is_generated_materialization_original(
-                        execution,
-                        application
-                            .inner
-                            .runtime
-                            .primary_provider_ref()
-                            .graph_ref(),
-                        position,
-                        semantic,
-                    )?
-                {
+                if let (Some(position), Some(semantic)) = (
+                    original.native_position(),
+                    original.native_semantic_result(),
+                ) && is_generated_materialization_original(
+                    execution,
+                    application.inner.runtime.primary_provider_ref().graph_ref(),
+                    position,
+                    semantic,
+                )? {
                     // Released generated materialization original has no
                     // application idempotency key.
                     continue;

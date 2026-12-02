@@ -35,6 +35,14 @@ pub(crate) fn prepare_coupled_candidate(
         .as_ref()
         .cloned()
         .expect("the ordinary merger carried the authored prefix");
+    if let Some(sources) = binding.owners.source().settlement_sources() {
+        super::settlement_roster::validate(
+            execution,
+            binding.owners.before(),
+            authored_commands.plan(),
+            sources,
+        )?;
+    }
     let owned_symbols = std::mem::replace(symbols, round.services.symbols.begin_pending_meanings());
     let mut mutation =
         crate::authority::commit::phases::applied_mutation::ordinary_apply::apply_authored_prefix(

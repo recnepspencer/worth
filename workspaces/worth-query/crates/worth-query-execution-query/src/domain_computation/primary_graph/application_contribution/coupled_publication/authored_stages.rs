@@ -253,7 +253,13 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             if let Err(cause) = writer
                 .capture
                 .executor
-                .complete(prepared, execution, &context, unpublished)
+                .complete(
+                    prepared,
+                    execution,
+                    &context,
+                    self.coordination,
+                    unpublished,
+                )
                 .landed()
             {
                 match (failure.take(), cause) {

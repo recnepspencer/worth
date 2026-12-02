@@ -4,7 +4,6 @@ use super::super::publication;
 use super::*;
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use crate::domain_computation::primary_graph::provider::pending_application_publication::WorthQueryPendingApplicationPublication;
-use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 
 impl WorthQueryReservedSettlementCommit {
@@ -30,10 +29,11 @@ impl WorthQueryReservedSettlementCommit {
             })
         else {
             return Err(WorthQuerySettlementPublicationDenial::ForeignPerformed(
-                performed,
+                Box::new((self, performed)),
             ));
         };
         let receipt = self.receipt.fill(performed.consume(), None);
+        let completion = self.completion;
         let next_basis = receipt
             .publication()
             .commit()
@@ -73,6 +73,7 @@ impl WorthQueryReservedSettlementCommit {
                 receipt.clone(),
                 prepared.before_observation,
                 prepared.delivery,
+                completion.clone(),
             );
             pending.retain_members(prepared.members, prepared.group_emissions);
             let result = provider.install_and_publish_application(
@@ -89,10 +90,14 @@ impl WorthQueryReservedSettlementCommit {
             );
             result
         });
-        publication_result.map_err(WorthQuerySettlementPublicationDenial::PendingRecovery)?;
-        Ok(WorthQueryPublishedSettlement {
-            publication: WorthQueryCommittedProductPublication::from_receipt(receipt),
-            committed,
-        })
+        publication_result.map_err(|cause| {
+            WorthQuerySettlementPublicationDenial::PendingRecovery {
+                cause,
+                completion: completion.clone(),
+            }
+        })?;
+        Ok(completion
+            .take()
+            .expect("successful cutover completes the settlement receipt"))
     }
 }

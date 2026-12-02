@@ -108,6 +108,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                     self.phase,
                     self.application,
                     prepared,
+                    self.coordination,
                     unpublished,
                 )
             } else {

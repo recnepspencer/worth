@@ -141,6 +141,7 @@ pub(in crate::domain_computation::primary_graph) trait AuthoredEditStageExecutor
         writer: CommitPreparedCoupledWriter<'_>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> WorthQueryApplicationCommitOutcome;
 }

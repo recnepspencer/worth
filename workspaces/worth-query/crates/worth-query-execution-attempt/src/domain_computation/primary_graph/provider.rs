@@ -107,7 +107,7 @@ use super::WorthQueryPrimaryGraphIntegrationHandle;
 pub use application_attempt_state::{
     WorthQueryPreparedSettlementCommit, WorthQueryPrimaryGraphCommittedApplication,
     WorthQueryPublishedSettlement, WorthQueryReservedSettlementCommit,
-    WorthQuerySettlementPublicationDenial,
+    WorthQuerySettlementCompletion, WorthQuerySettlementPublicationDenial,
 };
 pub use application_attempt_work::WorthQueryApplicationAttemptWorkSnapshot;
 pub use application_decision_fact::ApplicationFactTable;

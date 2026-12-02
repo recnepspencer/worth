@@ -82,6 +82,14 @@ impl<'a> MoveAuthority<'a> {
         &self,
         source: &ProductBranchObservation,
     ) -> (AdmittedSettlementCoupling, ProductBranchObservation) {
+        self.admit_with_digest(source, [1; 32])
+    }
+
+    pub(super) fn admit_with_digest(
+        &self,
+        source: &ProductBranchObservation,
+        draft_digest: [u8; 32],
+    ) -> (AdmittedSettlementCoupling, ProductBranchObservation) {
         let ports = home_world_ports(&self.world.application);
         let scope = ports
             .branch_port()
@@ -91,7 +99,7 @@ impl<'a> MoveAuthority<'a> {
         // that the publisher also compares the actual source parent.
         let admitted = self.owner.admit_move(ReferenceMoveDecision {
             scope,
-            draft_digest: [1; 32],
+            draft_digest,
             principal: [2; 32],
             abilities: ReferenceMoveAbilities {
                 merge: true,
@@ -135,9 +143,12 @@ fn a_settlement_refuses_a_different_admitted_source_before_publishing() {
             let transaction = deletion(&world, &execution, account);
             let candidate =
                 admitted_candidate(&world, &execution, transaction, coupling, &admitted);
+            let lane = provider(&world).application_branch_commit_lane(&moves.target);
+            let coordination = lane.enter();
             let result = publish_settlement_coupled(
                 application,
                 &binding,
+                &coordination,
                 candidate,
                 None,
                 &scope,
@@ -157,7 +168,13 @@ fn a_settlement_refuses_a_different_admitted_source_before_publishing() {
 }
 
 #[test]
-fn a_settlement_resumed_after_snapshot_refusal_wakes_its_subscriber() {
+fn settlement_wakes_after_releasing_the_branch_on_immediate_cutover_and_recovery() {
+    for resume in [false, true] {
+        assert_settlement_wake_and_receipt(resume);
+    }
+}
+
+fn assert_settlement_wake_and_receipt(resume: bool) {
     let clock = WorthQueryAdmissionClock::system();
     let world = installed_authorization_world(true, clock.clone());
     let account = account(&world);
@@ -181,7 +198,34 @@ fn a_settlement_resumed_after_snapshot_refusal_wakes_its_subscriber() {
         )
         .unwrap();
     let before = wake.generation();
-    application
+    let lane = provider.application_branch_commit_lane(&moves.target);
+    struct Reenter {
+        try_enter: Box<dyn Fn() -> bool + Send + Sync>,
+        woken: std::sync::atomic::AtomicBool,
+    }
+    impl std::task::Wake for Reenter {
+        fn wake(self: Arc<Self>) {
+            assert!(
+                (self.try_enter)(),
+                "subscriber can enter the same branch lane"
+            );
+            self.woken.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+    let reenter = Arc::new(Reenter {
+        try_enter: Box::new({
+            let lane = lane.clone();
+            move || lane.try_enter().is_some()
+        }),
+        woken: false.into(),
+    });
+    let waker = std::task::Waker::from(reenter.clone());
+    let mut waiting = std::pin::pin!(wake.changed_since(before));
+    assert!(waiting
+        .as_mut()
+        .poll(&mut std::task::Context::from_waker(&waker))
+        .is_pending());
+    let result = application
         .with_host_advancement(|phase| {
             let execution = phase
                 .checked_execution_request_for(application.product_runtime())
@@ -193,45 +237,72 @@ fn a_settlement_resumed_after_snapshot_refusal_wakes_its_subscriber() {
             let transaction = deletion(&world, &execution, account);
             let candidate =
                 admitted_candidate(&world, &execution, transaction, coupling, &admitted);
-            world.faults.fail_next_post_commit_snapshot();
+            if resume {
+                world.faults.fail_next_post_commit_snapshot();
+            }
+            let lane = provider.application_branch_commit_lane(&moves.target);
+            let coordination = lane.enter();
             let result = publish_settlement_coupled(
                 application,
                 &binding,
+                &coordination,
                 candidate,
                 None,
                 &scope,
                 execution,
             );
-            assert!(matches!(
-                result,
-                Err(WorthQueryCoupledSettlementFailure::PendingRecovery(_))
-            ));
+            assert_eq!(wake.generation(), before);
+            assert!(!reenter.woken.load(std::sync::atomic::Ordering::SeqCst));
+            result
         })
         .unwrap();
-    assert_eq!(wake.generation(), before);
-    application
-        .with_host_advancement(|phase| {
-            let execution = phase
-                .checked_execution_request_for(application.product_runtime())
-                .unwrap();
-            provider
-                .settle_before_product_retirement(
-                    &execution,
-                    moves.target.lifecycle_incarnation(),
-                    &mut Default::default(),
-                )
-                .unwrap();
-        })
-        .unwrap();
+    let receipt = if resume {
+        let Err(WorthQueryCoupledSettlementFailure::PendingRecovery(
+            worth_query_execution_query::facade::domain_computation::primary_graph::provider::WorthQuerySettlementPublicationDenial::PendingRecovery { completion, .. }
+        )) = result else {
+            panic!("World performed and Query retained pending cutover");
+        };
+        assert_eq!(wake.generation(), before);
+        assert!(completion.take().is_none());
+        application
+            .with_host_advancement(|phase| {
+                let execution = phase
+                    .checked_execution_request_for(application.product_runtime())
+                    .unwrap();
+                let coordination = lane.enter();
+                provider
+                    .resume_pending_on_branch(&execution, &moves.target, &coordination)
+                    .unwrap();
+                assert_eq!(wake.generation(), before);
+                assert!(!reenter.woken.load(std::sync::atomic::Ordering::SeqCst));
+            })
+            .unwrap();
+        let receipt = completion
+            .take()
+            .expect("the original caller collects its settlement");
+        assert!(completion.take().is_none());
+        receipt
+    } else {
+        result.unwrap()
+    };
+    assert!(reenter.woken.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(wake.generation(), before + 1);
     let after = home_world_ports(application)
         .observation_port()
         .observe_root_product_branch()
         .unwrap();
     assert_ne!(after.selected_commit(), moves.target.selected_commit());
+    assert_eq!(
+        receipt.publication.composite_commit(),
+        after.selected_commit()
+    );
+    assert_eq!(
+        Some(receipt.committed.semantic_result().receipt().commit_id),
+        after.basis().relational_basis().observation().commit_id()
+    );
 }
 
-fn admitted_candidate(
+pub(super) fn admitted_candidate(
     world: &AuthorizationWorld,
     execution: &ExecutionRequest<'_, '_>,
     transaction: worth_relational::facade::mvcc::BranchBoundRelationalTransaction,

@@ -112,3 +112,35 @@ fn a_settlement_group_is_prepared_and_accepted_as_complete_journal_frames() {
     assert_eq!(ledger.output.accepted.len(), 2);
     assert!(ledger.output.prepared_settlements.is_empty());
 }
+
+#[test]
+fn a_replayed_discharge_removes_only_its_prepared_settlement() {
+    let home = HomeIdentity::from_observed_bytes([0x11; 16]).unwrap();
+    let owner =
+        DurableWorldOwnerIdentity::from_recorded(home, WorldOwnerSlotIdentity::from_recorded(1));
+    let mut ledger = QueryObligationLedger::empty(home);
+    let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
+    let released = accepted_row(owner, 1, b"released");
+    let unresolved = accepted_row(owner, 2, b"unresolved");
+    for row in [&released, &unresolved] {
+        let frame = ledger
+            .prepare(
+                QueryObligationRecord::PreparedSettlementOutputs(vec![row.clone()]),
+                &mut generations,
+            )
+            .unwrap();
+        ledger.readmit(frame).unwrap();
+    }
+    let discharge = QueryObligationRecord::DischargedSettlementOutputs(released.commit);
+    let frame = ledger.prepare(discharge.clone(), &mut generations).unwrap();
+    ledger
+        .readmit(QueryObligationFrame::readmit(frame.bytes()).unwrap())
+        .unwrap();
+    assert!(ledger.prepare(discharge, &mut generations).is_err());
+    assert_eq!(ledger.output.prepared_settlements.len(), 1);
+    assert_eq!(
+        ledger.output.prepared_settlements[&unresolved.commit],
+        [unresolved]
+    );
+    assert!(ledger.output.accepted.is_empty());
+}

@@ -134,39 +134,8 @@ impl PredicatePreparationOwner {
     }
 }
 
-/// Carries retired predicate custody and subscriber notifications out of publication gates.
-#[must_use]
-#[derive(Default)]
-pub struct PredicatePreparationRetirement {
-    owner: Option<PredicatePreparationOwner>,
-    wakes: worth_runtime_bridge::facade::BridgeLivePublicationWakes,
-}
-
-impl PredicatePreparationRetirement {
-    pub(crate) fn retain_wakes(
-        &mut self,
-        wakes: worth_runtime_bridge::facade::BridgeLivePublicationWakes,
-    ) {
-        self.wakes.extend(wakes);
-    }
-
-    pub fn retire(&mut self, owner: &mut Option<PredicatePreparationOwner>) {
-        if owner.is_some() {
-            assert!(
-                self.owner.is_none(),
-                "one operation retires one actual predicate preparation"
-            );
-            self.owner = owner.take();
-        }
-    }
-}
-
-impl Drop for PredicatePreparationRetirement {
-    fn drop(&mut self) {
-        drop(self.owner.take());
-        std::mem::take(&mut self.wakes).wake();
-    }
-}
+mod predicate_retirement;
+pub use predicate_retirement::PredicatePreparationRetirement;
 
 pub trait PredicatePreparationFactoryPort: ManagedIndexSourceContextFactory + Send + Sync {
     fn as_context_factory(&self) -> &dyn ManagedIndexSourceContextFactory;

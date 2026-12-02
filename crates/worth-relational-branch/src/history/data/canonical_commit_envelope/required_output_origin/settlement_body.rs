@@ -11,7 +11,7 @@ use worth_relational_contracts::internal_port::transactions::data::primitives::{
 
 /// A source-qualifying part of a command. Field composition with a coupled
 /// writer can alter the command's payload while these loci stay fixed.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum SettlementTouch {
     Entity(EntityId),
     PriorEndpoints(RelationId),
@@ -84,45 +84,45 @@ fn endpoint(reference: &EntityReference, record: &mut impl FnMut(SettlementTouch
     }
 }
 
-/// Identify the final commands that account for the authored body's source
-/// writes. An index qualifies only if all of its source contributions belong
-/// to the body. Check coverage before installing the attribution.
-pub fn attribute(
-    context: &mut worth_execution::MapKernelContext<'_, '_>,
-    authored: &[MutationIntent],
-    committed: &[MutationIntent],
-) -> Result<Vec<u64>, super::TransactionCommitError> {
-    let mut expected = BTreeSet::new();
-    for intent in authored {
-        charge(context, intent)?;
-        command_touches(intent, |touch| {
-            expected.insert(touch);
-        });
-    }
-    let mut accounted = BTreeSet::new();
-    let mut positions = Vec::new();
-    for (position, intent) in committed.iter().enumerate() {
-        charge(context, intent)?;
-        let mut contributes = false;
-        let mut foreign = false;
-        command_touches(intent, |touch| {
-            contributes = true;
-            foreign |= !expected.contains(&touch);
-        });
-        if contributes && !foreign {
-            command_touches(intent, |touch| {
-                accounted.insert(touch);
-            });
-            positions.push(position as u64);
+/// Resolve the source roster from authored commands and exact predecessor endpoints.
+pub fn sources<E>(
+    intents: impl IntoIterator<Item = SettlementTouch>,
+    mut prior_endpoints: impl FnMut(RelationId) -> Result<[EntityId; 2], E>,
+) -> Result<BTreeSet<EntityId>, E> {
+    let mut sources = BTreeSet::new();
+    let mut relations = BTreeSet::new();
+    for touch in intents {
+        match touch {
+            SettlementTouch::Entity(entity) => {
+                sources.insert(entity);
+            }
+            SettlementTouch::PriorEndpoints(relation) => {
+                relations.insert(relation);
+            }
         }
     }
-    if accounted != expected {
-        return Err(worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
-            "canonical settlement commands do not account for the authored source writes",
-        ));
+    for relation in relations {
+        sources.extend(prior_endpoints(relation)?);
     }
-    Ok(positions)
+    Ok(sources)
 }
+
+pub fn touches<'a>(
+    context: &mut worth_execution::MapKernelContext<'_, '_>,
+    intents: impl IntoIterator<Item = &'a MutationIntent>,
+) -> Result<BTreeSet<SettlementTouch>, super::TransactionCommitError> {
+    let mut touches = BTreeSet::new();
+    for intent in intents {
+        charge(context, intent)?;
+        command_touches(intent, |touch| {
+            touches.insert(touch);
+        });
+    }
+    Ok(touches)
+}
+
+mod partition;
+pub use partition::authored_positions;
 
 fn charge(
     context: &mut worth_execution::MapKernelContext<'_, '_>,
@@ -140,4 +140,46 @@ fn charge(
 
 pub fn command_at(intents: &[MutationIntent], position: u64) -> Option<&MutationIntent> {
     intents.get(usize::try_from(position).ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_relational_contracts::internal_port::identity::data::primitives::{
+        KindId, PartitionId,
+    };
+    use worth_relational_contracts::internal_port::symbols::data::client_key::ClientKey;
+    use worth_relational_contracts::internal_port::transactions::data::intents::mutation_intent::UpdateRelationEndpointsIntent;
+    use worth_relational_contracts::internal_port::transactions::data::primitives::CreatedEntityRef;
+
+    #[test]
+    fn a_retarget_itself_names_the_carried_endpoint() {
+        let region = PartitionId::main();
+        let relation = RelationId::new(region, 1, 1);
+        let existing = EntityId::new(region, 2, 1);
+        let carried = EntityId::new(region, 3, 1);
+        let command =
+            MutationIntent::Relation(Relation::UpdateEndpoints(UpdateRelationEndpointsIntent {
+                relation_id: relation,
+                kind_id: KindId(2),
+                source: EntityReference::Existing(existing),
+                target: EntityReference::Created(CreatedEntityRef {
+                    partition_id: region,
+                    kind_id: KindId(1),
+                    client_key: ClientKey::carried(&RecordRef::Entity(carried)),
+                }),
+            }));
+        let mut touched = BTreeSet::new();
+        command_touches(&command, |touch| {
+            touched.insert(touch);
+        });
+        assert_eq!(
+            touched,
+            BTreeSet::from([
+                SettlementTouch::Entity(existing),
+                SettlementTouch::Entity(carried),
+                SettlementTouch::PriorEndpoints(relation),
+            ])
+        );
+    }
 }

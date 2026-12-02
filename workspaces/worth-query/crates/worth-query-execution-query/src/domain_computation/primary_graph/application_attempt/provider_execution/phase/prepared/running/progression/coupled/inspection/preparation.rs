@@ -106,6 +106,7 @@ impl CommitPreparedCoupledWriter<'_> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> WorthQueryApplicationCommitOutcome
     where
@@ -129,6 +130,7 @@ impl CommitPreparedCoupledWriter<'_> {
                     &custody.original_completion,
                     session,
                     &product,
+                    coordination,
                     unpublished,
                 ).map(crate::domain_computation::WorthQueryProviderCommitCompletion::Committed)
                 })

@@ -32,13 +32,21 @@ fn directory_reopens_settlement_outputs_from_wal_and_checkpoint() {
     }
 
     let directory = tempfile::tempdir().unwrap();
-    let (commit, scope) = run_crashing_publisher(directory.path());
-    let meaning = meaning(scope);
+    let (commit, scopes) = run_crashing_publisher(directory.path());
     let selected = Arc::new(Selected::default());
     let serving = reopen_store(directory.path());
     let source = StoreColdSource::new(serving.clone());
     let producer = recover(execution, &serving, &source, &selected, &schema, false);
-    assert_output(execution, &producer.0, &producer.1, commit, &meaning);
+    for (scope, anchor) in scopes {
+        assert_output(
+            execution,
+            &producer.0,
+            &producer.1,
+            commit,
+            anchor,
+            &meaning(scope),
+        );
+    }
     checkpoint(execution, &serving, &source, &selected, &producer.0);
     drop(producer);
     drop(source);
@@ -47,7 +55,16 @@ fn directory_reopens_settlement_outputs_from_wal_and_checkpoint() {
     let serving = reopen_store(directory.path());
     let source = StoreColdSource::new(serving.clone());
     let (reopened, installed) = recover(execution, &serving, &source, &selected, &schema, true);
-    assert_output(execution, &reopened, &installed, commit, &meaning);
+    for (scope, anchor) in scopes {
+        assert_output(
+            execution,
+            &reopened,
+            &installed,
+            commit,
+            anchor,
+            &meaning(scope),
+        );
+    }
 }
 
 fn crash_after_settlement(
@@ -60,20 +77,23 @@ fn crash_after_settlement(
     let selected = Arc::new(Selected::default());
     let mut runtime = runtime(&serving, &source, &selected, schema);
     let (owner, installed) = issue(install(&mut runtime));
-    let (commit, scope) = publish(execution, &runtime, &owner, &installed);
-    println!(
-        "settlement-coordinate {} {} {}",
-        commit.0,
-        scope.local_slot_value(),
-        scope.generation_value()
-    );
+    let (commit, scopes) = publish(execution, &runtime, &owner, &installed);
+    println!("settlement-coordinate {}", commit.0);
+    for (scope, anchor) in scopes {
+        println!(
+            "settlement-scope {} {} {}",
+            scope.local_slot_value(),
+            scope.generation_value(),
+            anchor.0
+        );
+    }
     use std::io::Write as _;
     std::io::stdout().flush().unwrap();
     // No close, checkpoint, or Rust destructor runs in the publishing process.
     std::process::exit(CRASHED_AFTER_SETTLEMENT);
 }
 
-fn run_crashing_publisher(directory: &std::path::Path) -> (CommitId, EntityId) {
+fn run_crashing_publisher(directory: &std::path::Path) -> (CommitId, [(EntityId, CommitId); 3]) {
     let (_, module) = module_path!().split_once("::").unwrap();
     let court = format!("{module}::directory_reopens_settlement_outputs_from_wal_and_checkpoint");
     let child = std::process::Command::new(std::env::current_exe().unwrap())
@@ -93,15 +113,37 @@ fn run_crashing_publisher(directory: &std::path::Path) -> (CommitId, EntityId) {
         .lines()
         .find_map(|line| line.strip_prefix("settlement-coordinate "))
         .expect("publisher issued the settlement coordinate before exiting");
-    let mut parts = coordinate.split_whitespace();
-    let commit = CommitId(parts.next().unwrap().parse().unwrap());
-    let slot = parts.next().unwrap().parse().unwrap();
-    let generation = parts.next().unwrap().parse().unwrap();
-    assert!(parts.next().is_none());
-    (commit, EntityId::new(PartitionId::main(), slot, generation))
+    let scopes: Vec<_> = stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("settlement-scope "))
+        .map(|line| {
+            let mut parts = line.split_whitespace();
+            let slot = parts.next().unwrap().parse().unwrap();
+            let generation = parts.next().unwrap().parse().unwrap();
+            let anchor = CommitId(parts.next().unwrap().parse().unwrap());
+            assert!(parts.next().is_none());
+            (EntityId::new(PartitionId::main(), slot, generation), anchor)
+        })
+        .collect();
+    (
+        CommitId(coordinate.parse().unwrap()),
+        scopes.try_into().unwrap(),
+    )
 }
 
 fn schema() -> RelationalSchemaRegistry {
+    use worth_foundational::facade::{aspects, AspectBinding, AspectIdentity, ScalarAspectType};
+    use worth_relational::facade::schema::DeclaredAspectContractBinding;
+    let field = worth_foundational::facade::FieldKey::new("name").unwrap();
+    let name = DeclaredAspectContractBinding {
+        binding: AspectBinding::EntityField { field },
+        contract: aspects()
+            .contract()
+            .for_key(worth_foundational::facade::AspectKey::new("name").unwrap())
+            .identified_by(AspectIdentity(1))
+            .at_revision(aspects().vocabulary().revision(1))
+            .scalar(ScalarAspectType::String),
+    };
     let id = SchemaId("settlement-recovery".into());
     let version = SchemaVersionId(1);
     let registry = RelationalSchemaRegistry::new()
@@ -110,7 +152,7 @@ fn schema() -> RelationalSchemaRegistry {
             kind_name: "settlement-record".into(),
             schema_id: id.clone(),
             schema_version_id: version,
-            aspect_contract_declarations: KindAspectContractDeclarations::new(Vec::new()),
+            aspect_contract_declarations: KindAspectContractDeclarations::new(vec![name]),
         })
         .unwrap();
     register_current_publication_storage(registry, &id, version).unwrap()
@@ -246,6 +288,7 @@ fn assert_output(
     runtime: &RelationalRuntime,
     installed: &RelationalInstalledApplicationPublicationAuthority,
     commit: CommitId,
+    anchor: CommitId,
     meaning: &RequiredOutputPublicationMeaning,
 ) {
     let (_, basis) = runtime
@@ -256,6 +299,6 @@ fn assert_output(
         .readmit_current_owned_output_successor(execution, installed, &basis, PRODUCER, meaning)
         .unwrap()
         .expect("the originally settled output is current");
-    assert_eq!(current.authority().publication_coordinate().0, commit.0);
+    assert_eq!(current.authority().publication_coordinate().0, anchor.0);
     assert_eq!(current.members().count(), 1);
 }

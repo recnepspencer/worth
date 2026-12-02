@@ -68,6 +68,7 @@ impl WorldPendingOpenAttempt {
         super::PlannedProductReferenceSuccessor::from_expected(
             self.original.identity.clone(),
             self.original.resolved.expected(),
+            self.unpublished_recovery_handle(),
         )
     }
     pub fn reserved_commit_identity(&self) -> crate::identity::CompositeCommitIdentity {

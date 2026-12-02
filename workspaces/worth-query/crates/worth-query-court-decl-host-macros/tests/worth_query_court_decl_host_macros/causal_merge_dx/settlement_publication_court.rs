@@ -1,6 +1,7 @@
 //! Exercise Query's settlement publisher with the installed Part producer.
 use super::*;
 mod refusing_support;
+mod released_preparation;
 use crate::causal_merge_dx::measure::FootprintDemand;
 use crate::causal_merge_dx::program::{MeasurePart, PART_IDS};
 use worth_proof::{ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind};
@@ -9,7 +10,7 @@ use worth_query_decl::facade::{
     application_schema::fragment::RecordSelection,
 };
 use worth_query_execution::facade::application_home_integration::{
-    admit_reference_move, home_branch_observation, publish_settlement_coupled,
+    admit_reference_move, home_branch_observation, home_world_ports, publish_settlement_coupled,
     reference_move_scope, settlement_merge_publication_binding, WorthQueryCoupledSettlementFailure,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -31,6 +32,8 @@ use worth_relational::facade::{mvcc::RelationalTransactionIntent, transactions a
 enum Cutover {
     Complete,
     Interrupt,
+    Resume,
+    StopAfterPreparation,
     RefuseSupport,
 }
 
@@ -119,15 +122,42 @@ fn settle(workshop: &Workshop, cutover: Cutover) {
             WorthQuerySettlementCoupling::Coupled(candidate) => candidate,
             _ => panic!("the authored settlement writes producer scopes"),
         };
-        if cutover == Cutover::Interrupt {
+        if cutover == Cutover::StopAfterPreparation {
+            let pending = application.prepare_settlement_world_open_for_test(&execution, &binding, &scope).unwrap();
+            let prepared = released_preparation::journal_group(
+                &execution, provider, &binding, candidate, pending, inner,
+            );
+            assert_eq!(prepared, PART_IDS.len());
+            let originals = home_world_ports(application).inspection_port()
+                .observe_program_activation_history(&execution).unwrap();
+            assert!(originals.original_states().any(|original| {
+                original.fate() == worth_foundational::facade::WorldOriginalFate::Open
+            }));
+            assert_eq!(prepared_group_count(workshop), 1);
+            std::process::exit(74);
+        }
+        if matches!(cutover, Cutover::Interrupt | Cutover::Resume) {
             provider.fail_next_post_commit_snapshot_for_test();
         }
-        let result = publish_settlement_coupled(application, &binding, candidate, None, &scope, execution);
+        let result = publish_settlement_coupled(application, &binding, &coordination, candidate, None, &scope, execution);
         if cutover == Cutover::Interrupt {
             assert!(matches!(result, Err(WorthQueryCoupledSettlementFailure::PendingRecovery(_))));
             // Simulate abrupt loss after the actual World movement, before a
             // single accepted-output record can have been flushed.
             std::process::exit(73);
+        }
+        if cutover == Cutover::Resume {
+            use worth_query_execution_attempt::facade::primary_graph::provider::WorthQuerySettlementPublicationDenial;
+            let Err(WorthQueryCoupledSettlementFailure::PendingRecovery(
+                WorthQuerySettlementPublicationDenial::PendingRecovery { completion, .. }
+            )) = result else { panic!("World performed and Query retained pending cutover"); };
+            assert!(completion.take().is_none());
+            assembly.settle_settlement_writers(&execution, None, None).unwrap();
+            let receipt = completion.take().expect("member recovery completed the original settlement");
+            let after = home_branch_observation(application, session.branch()).unwrap();
+            assert_eq!(receipt.publication.composite_commit(), after.selected_commit());
+            assert!(completion.take().is_none());
+            return;
         }
         if cutover == Cutover::RefuseSupport {
             assert!(matches!(result, Err(WorthQueryCoupledSettlementFailure::Refused(_))));
@@ -184,6 +214,27 @@ fn a_directory_reopen_recovers_every_member_after_cutover_is_interrupted() {
     assert_current(&reopened);
     reopened.close();
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn a_member_can_resume_pending_settlement_and_deliver_the_root_receipt() {
+    let path = temp_home("atomic-coupled-resume");
+    let workshop = Workshop::open(Some(&path));
+    settle(&workshop, Cutover::Resume);
+    assert_current(&workshop);
+    workshop.close();
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+fn prepared_group_count(workshop: &Workshop) -> usize {
+    let application = workshop.home.runtime().runtime();
+    let (inner, _) = application.settlement_assembly_runtime_for_test();
+    inner
+        .installed_program_support()
+        .unwrap()
+        .lifecycle()
+        .prepared_settlement_outputs()
+        .len()
 }
 
 fn assert_current(workshop: &Workshop) {

@@ -44,8 +44,7 @@ pub(super) fn readmit<Schema: ApplicationSchema + 'static>(
     for mut group in groups {
         let first = group.first().ok_or(Denial::MalformedFrame)?;
         let Some(original) = originals.recorded_entry(first.commit) else {
-            // The acknowledged open might have refused or been interrupted
-            // before publishing a product occurrence.
+            // The released-original pass discharges this group only when World proves release.
             continue;
         };
         let historical = original.incarnation();

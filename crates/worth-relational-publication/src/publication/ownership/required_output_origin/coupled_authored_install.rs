@@ -78,7 +78,7 @@ pub(super) fn install(
             basis.owner_inner().root.schema_authority().registry(),
             context,
         )?;
-        let sources = super::coupled_source::install(
+        let mut sources = super::coupled_source::install(
             envelope,
             execution,
             runtime,
@@ -160,6 +160,13 @@ pub(super) fn install(
                 retirement: (*envelope.owner_producer_cascade_retirement_mut()).take(),
                 participation,
             });
+        }
+        if let coupled_authored::CanonicalCoupledAuthoredSources::Settlement {
+            body_commands, ..
+        } = &mut sources
+        {
+            use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body;
+            *body_commands = settlement_body::authored_positions(envelope, &participants, context)?;
         }
         let event = CanonicalCoupledAuthoredPublication {
             _decoded_memory: source_memory,

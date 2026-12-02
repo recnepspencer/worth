@@ -94,27 +94,32 @@ fn admitted_merge(
     moves.fork_and_admit(execution, "side")
 }
 
-/// A settlement body on main that writes nothing yet.
-pub(super) fn body(
+pub(super) fn with_native<T>(
     world: &AuthorizationWorld,
     execution: &ExecutionRequest<'_, '_>,
-) -> BranchBoundRelationalTransaction {
+    run: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime) -> T,
+) -> T {
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .expect("the world installs its primary graph");
     graph
         .integration_handle_for_test()
-        .with_runtime(execution, |runtime| {
-            let (_, basis) = runtime
-                .observe_branch(&runtime.main_branch_identity())
-                .unwrap();
-            runtime
-                .begin_branch_transaction(
-                    &basis,
-                    RelationalTransactionIntent::carrying_identities(),
-                )
-                .unwrap()
-        })
+        .with_runtime(execution, run)
+}
+
+/// A settlement body on main that writes nothing yet.
+pub(super) fn body(
+    world: &AuthorizationWorld,
+    execution: &ExecutionRequest<'_, '_>,
+) -> BranchBoundRelationalTransaction {
+    with_native(world, execution, |runtime| {
+        let (_, basis) = runtime
+            .observe_branch(&runtime.main_branch_identity())
+            .unwrap();
+        runtime
+            .begin_branch_transaction(&basis, RelationalTransactionIntent::carrying_identities())
+            .unwrap()
+    })
 }
 
 #[test]

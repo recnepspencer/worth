@@ -6,7 +6,8 @@ pub mod evidence_seal;
 pub use commit_execution::ManagedUnpublishedAttempt;
 pub use commit_execution::{
     WorthQueryPreparedSettlementCommit, WorthQueryPublishedSettlement,
-    WorthQueryReservedSettlementCommit, WorthQuerySettlementPublicationDenial,
+    WorthQueryReservedSettlementCommit, WorthQuerySettlementCompletion,
+    WorthQuerySettlementPublicationDenial,
 };
 
 pub use commit_execution::WorthQueryPrimaryGraphCommittedApplication;

@@ -81,46 +81,45 @@ impl RecordedOutputPublication {
         >,
     ) -> Result<(), crate::durability::data::RelationalRecoveryStop> {
         use crate::durability::data::{DurabilityError, RecoveryFailureClass, RelationalRecoveryStop};
-        use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body::{
-            SettlementTouch, command_at, command_touches,
+        use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body;
+        let Some(event) = &self.coupled else {
+            return Ok(());
         };
-        let Some(CanonicalCoupledAuthoredSources::Settlement {
+        let CanonicalCoupledAuthoredSources::Settlement {
             sources,
             body_commands,
-        }) = self.coupled.as_ref().map(|event| &event.sources)
+        } = &event.sources
         else {
             return Ok(());
         };
-        let corrupt = || {
+        let touched = request
+            .run_native_with_checkpoint(|context| {
+                let positions = settlement_body::authored_positions(body, &event.participants, context)?;
+                if &positions != body_commands {
+                    return Err(worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                        "canonical settlement command partition omits or misattributes a body command",
+                    ));
+                }
+                let intents = &body.merged_plan.merged_intents;
+                settlement_body::touches(context, positions.iter().map(|&position| &intents[position as usize]))
+            })
+            .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?
+            .0
+            .map_err(|cause| {
+                let detail = format!("invalid canonical settlement command partition: {cause:?}");
+                super::commit_stop::replay_commit_stop(cause, detail)
+            })?;
+        let roster = || {
             DurabilityError::new(
                 RecoveryFailureClass::ReplayFailure,
                 "settlement source roster differs from the canonical body's writes",
             )
         };
-        let mut touched = std::collections::BTreeSet::new();
-        for &position in body_commands {
-            request
-                .consult()
-                .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
-            let command =
-                command_at(&body.merged_plan.merged_intents, position).ok_or_else(corrupt)?;
-            command_touches(command, |touch| {
-                touched.insert(touch);
-            });
-        }
-        let mut expected = std::collections::BTreeSet::new();
-        for touch in touched {
-            match touch {
-                SettlementTouch::Entity(entity) => {
-                    expected.insert(entity);
-                }
-                SettlementTouch::PriorEndpoints(relation) => {
-                    expected.extend(prior_endpoints(relation)?.ok_or_else(corrupt)?);
-                }
-            }
-        }
+        let expected = settlement_body::sources(touched, |relation| {
+            prior_endpoints(relation)?.ok_or_else(|| RelationalRecoveryStop::from(roster()))
+        })?;
         if !expected.into_iter().eq(sources.iter().copied()) {
-            return Err(corrupt().into());
+            return Err(roster().into());
         }
         Ok(())
     }

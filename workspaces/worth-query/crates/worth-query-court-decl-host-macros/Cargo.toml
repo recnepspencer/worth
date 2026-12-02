@@ -17,6 +17,8 @@ worth-query-execution = { path = "../worth-query-execution" }
 worth-query-execution-query.workspace = true
 worth-query-execution-attempt.workspace = true
 worth-query-execution-lineage.workspace = true
+worth-query-execution-runtime.workspace = true
+worth-runtime-world = { path = "../../../../crates/worth-runtime-world" }
 worth-proof = { path = "../../../../crates/worth-proof" }
 worth-query-installation = { path = "../worth-query-installation" }
 worth-query-host = { path = "../worth-query-host" }

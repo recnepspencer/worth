@@ -27,6 +27,7 @@ pub(super) struct PendingApplicationRoot {
 }
 
 pub(super) struct PendingSettlementRoot {
+    pub(super) completion: crate::domain_computation::primary_graph::provider::WorthQuerySettlementCompletion,
     pub(super) product_publication:
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
     pub(super) before_observation: worth_runtime_world::facade::ProductBranchObservation,
@@ -99,6 +100,7 @@ impl WorthQueryPendingApplicationPublication {
         product_publication: crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
         before_observation: worth_runtime_world::facade::ProductBranchObservation,
         causality_delivery: crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
+        completion: crate::domain_computation::primary_graph::provider::WorthQuerySettlementCompletion,
     ) -> Self {
         let product_incarnation = product_publication
             .publication()
@@ -117,6 +119,7 @@ impl WorthQueryPendingApplicationPublication {
                 product_publication,
                 before_observation,
                 causality_delivery,
+                completion,
             })),
         }
     }

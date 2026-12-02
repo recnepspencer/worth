@@ -128,6 +128,7 @@ impl QueryObligationLedger {
             QueryObligationRecord::AcceptedOutput(_)
             | QueryObligationRecord::AcceptedOutputGroup(_)
             | QueryObligationRecord::PreparedSettlementOutputs(_)
+            | QueryObligationRecord::DischargedSettlementOutputs(_)
             | QueryObligationRecord::ColdRelease(_)
             | QueryObligationRecord::Resource(_)
             | QueryObligationRecord::OwnedAsync(_)
@@ -256,6 +257,9 @@ impl QueryObligationLedger {
             QueryObligationRecord::AcceptedOutputGroup(rows) => {
                 self.output.apply_accepted_group(rows);
             }
+            QueryObligationRecord::DischargedSettlementOutputs(commit) => {
+                self.output.discharge_settlement(commit);
+            }
             QueryObligationRecord::PreparedSettlementOutputs(rows) => {
                 self.output
                     .prepared_settlements
@@ -340,6 +344,9 @@ impl QueryObligationLedger {
             QueryObligationRecord::AcceptedOutputGroup(rows) => {
                 self.output.validate_accepted_group(rows, self.home)
             }
+            QueryObligationRecord::DischargedSettlementOutputs(commit) => self
+                .output
+                .validate_settlement_discharge(*commit, self.home),
             QueryObligationRecord::PreparedSettlementOutputs(rows) => {
                 self.output.validate_accepted(rows, self.home)
             }

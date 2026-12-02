@@ -107,6 +107,51 @@ impl QueryObligationHistory {
         )
     }
 
+    /// Clear recovery custody after World proves the original was released.
+    pub fn discharge_prepared_settlement_outputs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        original: &worth_runtime_world::facade::WorldReleasedOriginal,
+    ) -> Result<(), QueryObligationDenial> {
+        let Some(commit) = original.reserved_commit_identity().and_then(|commit| {
+            Some(
+                worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
+                    commit.owner_identity().durable()?,
+                    commit.ordinal(),
+                ),
+            )
+        }) else {
+            return Ok(());
+        };
+        let is_prepared = || {
+            self.state().journal.as_ref().is_some_and(|journal| {
+                ledger_inspect::output(&journal.ledger)
+                    .prepared_settlements
+                    .contains_key(&commit)
+            })
+        };
+        if !is_prepared() {
+            return Ok(());
+        }
+        let medium = self
+            .medium
+            .get()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        let driver = self.lock_publication()?;
+        match driver.finish_pending(medium.as_ref(), request) {
+            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
+            Err(cause) => return Err(cause),
+        }
+        if is_prepared() {
+            driver.publish(
+                medium.as_ref(),
+                QueryObligationRecord::DischargedSettlementOutputs(commit),
+                request,
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn prepared_settlement_outputs(&self) -> Vec<Vec<QueryAcceptedOutputRecord>> {
         self.state()
             .journal

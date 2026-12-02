@@ -22,11 +22,18 @@ impl SettlementMove {
         binding.selected_commit() == &self.target
             && binding.settlement_merge_source(&self.decision) == Some(&self.source)
     }
+    pub(in super::super) fn matches_planned(
+        &self,
+        planned: &worth_runtime_world::facade::PlannedProductReferenceSuccessor,
+    ) -> bool {
+        planned.matches_settlement(&self.decision, &self.target, &self.source)
+    }
     pub(in super::super) fn matches_performed(
         &self,
         performed: &worth_runtime_world::facade::PerformedCompositePublication,
     ) -> bool {
-        performed.old_product_head().selected_commit() == &self.target
+        performed.reference_move_decision() == Some(&self.decision)
+            && performed.old_product_head().selected_commit() == &self.target
             && performed.commit().parent().merged_source() == Some(&self.source)
     }
 }

@@ -5,3 +5,4 @@ mod coupling;
 mod sources;
 
 mod publication;
+mod staged_publication;

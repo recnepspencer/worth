@@ -1,6 +1,5 @@
-//! A carried source and its output enter the one settlement publication.
+//! Two carried sources publish outputs beside an authored edit of a third source.
 use super::*;
-use std::cell::Cell;
 use std::ops::ControlFlow;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_proof::{
@@ -18,7 +17,10 @@ use worth_relational::facade::{
         RequiredOutputRolePosture, RequiredOutputRoleTarget,
     },
     symbols::ClientKey,
-    transactions::{CreatedEntityRef, EntityReference},
+    transactions::{
+        AspectFieldPatch, CreatedEntityRef, EntityMutationIntent, EntityReference,
+        UpdateEntityFieldsIntent,
+    },
 };
 
 pub(super) fn publish(
@@ -26,31 +28,98 @@ pub(super) fn publish(
     runtime: &RelationalRuntime,
     owner: &InstalledApplicationPublicationOwner,
     installed: &RelationalInstalledApplicationPublicationAuthority,
-) -> (CommitId, EntityId) {
+) -> (CommitId, [(EntityId, CommitId); 3]) {
     let main = runtime.main_branch_identity();
-    create_on(execution, runtime, &BranchId("main".into()), "main-source");
+    let edited = create_on(execution, runtime, &BranchId("main".into()), "main-source");
+    let prior = {
+        let (_, before) = runtime.observe_branch(&main).unwrap();
+        let key = "previous-output";
+        let publication = output(
+            execution,
+            runtime,
+            &before,
+            owner,
+            installed,
+            &meaning(edited),
+            key,
+        );
+        let mut tx = runtime
+            .begin_branch_transaction(&before, RelationalTransactionIntent::ordinary())
+            .unwrap();
+        tx.push_batch(create(ClientKey::raw(key)), execution.allocation_policy())
+            .unwrap();
+        let proposal = tx
+            .validate(execution, runtime)
+            .unwrap()
+            .bind_required_output_publication(installed, publication)
+            .unwrap();
+        let candidate = runtime
+            .prepare_validated_proposal(execution, proposal)
+            .unwrap();
+        let RelationalPublicationOutcome::Performed(performed) = runtime
+            .publication_port()
+            .compare_and_publish(execution, candidate)
+        else {
+            panic!("publish the edited source's original output")
+        };
+        let result = runtime.settle_performed_publication(performed).unwrap();
+        let prior = result.semantic_result().receipt().commit_id;
+        runtime
+            .snapshots()
+            .release_snapshot(&result.snapshot)
+            .unwrap();
+        prior
+    };
     let side = BranchId("side".into());
     let (_, fork) = runtime
         .observe_fork_source(&BranchId("main".into()))
         .unwrap();
     runtime.fork_branch(execution, side.clone(), fork).unwrap();
-    let entity = create_on(execution, runtime, &side, "carried-source");
+    let carried = ["carried-a", "carried-b"].map(|key| create_on(execution, runtime, &side, key));
 
     let (_, basis) = runtime.observe_branch(&main).unwrap();
-    let meaning = meaning(entity);
-    let assembly = Writer(Cell::new(Some(output(
-        execution, runtime, &basis, owner, installed, &meaning,
-    ))));
+    let assembly = Writer(std::cell::RefCell::new(
+        carried
+            .into_iter()
+            .zip(["output-a", "output-b"])
+            .map(|(entity, key)| {
+                (
+                    output(
+                        execution,
+                        runtime,
+                        &basis,
+                        owner,
+                        installed,
+                        &meaning(entity),
+                        key,
+                    ),
+                    key,
+                )
+            })
+            .collect(),
+    ));
     let mut tx = runtime
         .begin_branch_transaction(&basis, RelationalTransactionIntent::carrying_identities())
         .unwrap();
-    tx.push_batch(
-        create(ClientKey::carried(&RecordRef::Entity(entity))),
-        execution.allocation_policy(),
-    )
-    .unwrap();
+    for entity in carried {
+        tx.push_batch(
+            create(ClientKey::carried(&RecordRef::Entity(entity))),
+            execution.allocation_policy(),
+        )
+        .unwrap();
+    }
+    let update = WorkerIntentBatch::new("settlement-edit").push(MutationIntent::Entity(
+        EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent::new(
+            edited,
+            name_fields("merged"),
+        )),
+    ));
+    tx.push_batch(update, execution.allocation_policy())
+        .unwrap();
+    let mut sources = [carried[0], carried[1], edited];
+    sources.sort_unstable();
     let owners = runtime
-        .readmit_settlement_coupled_owners(execution, installed, &basis, &[entity])
+        .readmit_settlement_coupled_owners(execution, installed, &basis, &sources)
         .unwrap();
     let tx = tx
         .bind_settlement_coupled_producers(installed, owners, coupling(owner))
@@ -74,14 +143,21 @@ pub(super) fn publish(
     let result = runtime.settle_performed_publication(performed).unwrap();
     assert_eq!(
         result.publication().coupled_settlement_sources(),
-        Some([entity].as_slice())
+        Some(sources.as_slice())
     );
     let coordinate = result.semantic_result().receipt().commit_id;
     runtime
         .snapshots()
         .release_snapshot(&result.snapshot)
         .unwrap();
-    (coordinate, entity)
+    (
+        coordinate,
+        [
+            (carried[0], coordinate),
+            (carried[1], coordinate),
+            (edited, prior),
+        ],
+    )
 }
 
 pub(super) fn meaning(source_scope: EntityId) -> RequiredOutputPublicationMeaning {
@@ -130,6 +206,7 @@ fn output(
     owner: &InstalledApplicationPublicationOwner,
     installed: &RelationalInstalledApplicationPublicationAuthority,
     meaning: &RequiredOutputPublicationMeaning,
+    key: &str,
 ) -> RequiredOutputPublication {
     let absence = runtime
         .readmit_required_output_route_absence(execution, installed, basis, meaning)
@@ -146,13 +223,13 @@ fn output(
             target: EntityReference::Created(CreatedEntityRef {
                 partition_id: PartitionId::main(),
                 kind_id: KindId(1),
-                client_key: ClientKey::raw("producer-output"),
+                client_key: ClientKey::raw(key),
             }),
         }],
     }
 }
 
-struct Writer(Cell<Option<RequiredOutputPublication>>);
+struct Writer(std::cell::RefCell<Vec<(RequiredOutputPublication, &'static str)>>);
 
 impl RelationalAuthoredCoupledProducerAssembly for Writer {
     fn assemble(
@@ -160,14 +237,28 @@ impl RelationalAuthoredCoupledProducerAssembly for Writer {
         execution: &ExecutionRequest<'_, '_>,
         candidate: &mut RelationalAuthoredCoupledCandidate<'_>,
     ) -> Result<ControlFlow<()>, RelationalCoupledAssemblyFailure> {
-        candidate.append_publication(
-            execution,
-            RelationalCoupledProducerPosture::Publication(self.0.take().unwrap()),
-            &RelationalContentAttachments::default(),
-            vec![create(ClientKey::raw("producer-output"))],
-        )?;
+        for (output, key) in self.0.take() {
+            candidate.append_publication(
+                execution,
+                RelationalCoupledProducerPosture::Publication(output),
+                &RelationalContentAttachments::default(),
+                vec![create(ClientKey::raw(key))],
+            )?;
+        }
         Ok(ControlFlow::Continue(()))
     }
+}
+
+fn name_fields(value: &str) -> AspectFieldPatch {
+    use worth_foundational::facade::{
+        AspectFieldLocator, AspectKey, AspectValue, CanonicalFieldPath, FieldKey, LocatorAuthority,
+    };
+    let name = AspectFieldLocator::new(
+        LocatorAuthority::Planned,
+        AspectKey::new("name").unwrap(),
+        CanonicalFieldPath::single(FieldKey::new("name").unwrap()),
+    );
+    AspectFieldPatch::from_locator(name, AspectValue::String(value.into()))
 }
 
 fn create(key: ClientKey) -> WorkerIntentBatch {
@@ -176,7 +267,7 @@ fn create(key: ClientKey) -> WorkerIntentBatch {
             partition_id: PartitionId::main(),
             kind_id: KindId(1),
             client_key: key,
-            fields: Default::default(),
+            fields: name_fields("initial"),
         },
     )))
 }

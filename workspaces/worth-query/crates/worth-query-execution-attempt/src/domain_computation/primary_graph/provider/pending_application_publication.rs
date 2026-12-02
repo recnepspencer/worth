@@ -9,7 +9,6 @@ use std::sync::Arc;
 use crate::domain_computation::primary_graph::application_query::derived_view::{
     PredicatePreparationOwner, PredicatePreparationRetirement,
 };
-use worth_runtime_world::facade::CompositeCommitIdentity;
 
 pub mod aftermath;
 pub mod registry;
@@ -86,6 +85,30 @@ impl WorthQueryPrimaryGraphProvider {
         self.resume_pending_application_publication(execution, runtime, occurrence, retired)
     }
 
+    /// Resume under the caller's branch coordination and defer subscriber callbacks to its release.
+    pub fn resume_pending_on_branch(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        observation: &worth_runtime_world::facade::ProductBranchObservation,
+        coordination: &super::WorthQueryApplicationBranchCommitCoordination<'_>,
+    ) -> Result<(), WorthQueryProviderSessionFailure> {
+        if !coordination.admits(observation) {
+            return Err(failure(
+                "pending publication requires its own branch coordination",
+            ));
+        }
+        PredicatePreparationRetirement::in_branch(coordination, |retired| {
+            self.graph.with_runtime(execution, |runtime| {
+                self.resume_pending_application_publication(
+                    execution,
+                    runtime,
+                    observation.lifecycle_incarnation(),
+                    retired,
+                )
+            })
+        })
+    }
+
     pub fn resume_pending_application_publication(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -110,10 +133,10 @@ impl WorthQueryPrimaryGraphProvider {
                 if pending.is_settled() {
                     retired.retire(&mut pending.predicate);
                 }
-                result.map(|world| (world, Arc::clone(&pending.committed)))
+                result.map(|()| Arc::clone(&pending.committed))
             })
             .map_err(failure)?;
-        let (_, committed) = result?;
+        let committed = result?;
         slot.complete();
         self.pending_application_publications
             .lock()
@@ -130,7 +153,7 @@ fn resume(
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     pending: &mut WorthQueryPendingApplicationPublication,
     retired: &mut PredicatePreparationRetirement,
-) -> Result<CompositeCommitIdentity, WorthQueryProviderSessionFailure> {
+) -> Result<(), WorthQueryProviderSessionFailure> {
     let commit_id = pending.committed.envelope().commit.commit_id;
     if provider.take_failed_post_commit_snapshot() {
         return Err(snapshot_capacity_failure(
@@ -163,7 +186,7 @@ fn publish_with_snapshot(
     after: &worth_relational::facade::snapshots::SnapshotHandle,
     commit_id: worth_relational::facade::history::CommitId,
     retired: &mut PredicatePreparationRetirement,
-) -> Result<CompositeCommitIdentity, WorthQueryProviderSessionFailure> {
+) -> Result<(), WorthQueryProviderSessionFailure> {
     if pending.next_basis.observation().commit_id() != Some(commit_id) {
         return Err(failure(
             "application commit basis does not select the published commit",
@@ -246,13 +269,8 @@ fn publish_with_snapshot(
         original_completion.complete(completed);
     }
     if is_settlement {
-        return Ok(settlement::finish_settlement(
-            provider,
-            runtime,
-            pending,
-            retired,
-            &member_settlements,
-        ));
+        settlement::finish_settlement(provider, runtime, pending, retired, &member_settlements);
+        return Ok(());
     }
     let (completed, original_completion) = settlement::finish_writer(
         execution, provider, runtime, pending, after, commit_id, true,
@@ -286,7 +304,7 @@ fn publish_with_snapshot(
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .record(indexed);
-    Ok(settled)
+    Ok(())
 }
 
 fn prepare_writer(

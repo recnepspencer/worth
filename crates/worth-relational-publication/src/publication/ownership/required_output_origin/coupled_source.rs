@@ -122,11 +122,7 @@ pub(super) fn install(
         }),
         CoupledSource::Settlement { sources } => Ok(Sources::Settlement {
             sources: sources.clone(),
-            body_commands: worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body::attribute(
-                context,
-                &group.authored_commands.plan().merged_intents,
-                &envelope.merged_plan.merged_intents,
-            )?,
+            body_commands: Vec::new(),
         }),
         CoupledSource::Restoration { plan, .. }
         | CoupledSource::MemberEditRestoration { plan, .. } => {
@@ -259,4 +255,52 @@ fn require_authored_sources(
         }
     }
     super::retirement_effects::require(envelope, execution, basis, anchors.into_iter(), context)
+}
+
+type AuthoredPlan = worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::OwnedNormalizedPlan;
+
+pub(crate) fn authored_plan(
+    admission: Option<
+        &crate::mvcc::publication::application_publication::RequiredOutputPublicationAdmission,
+    >,
+) -> Option<Arc<AuthoredPlan>> {
+    use crate::mvcc::publication::application_publication::RequiredOutputPublication::CoupledAuthored;
+    match &admission?.publication {
+        CoupledAuthored { group } if group.binding.owners.source.settlement_sources().is_some() => {
+            Some(Arc::clone(&group.authored_commands))
+        }
+        _ => None,
+    }
+}
+
+/// After the ownership fence qualifies all writer effects, verify that replay's
+/// partition accounts for the exact authored source loci.
+pub(crate) fn validate_body(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    envelope: &CanonicalCommitEnvelopeBody,
+    authored: Option<&worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::OwnedNormalizedPlan>,
+) -> Result<(), TransactionCommitError> {
+    use coupled_authored::CanonicalCoupledAuthoredSources::Settlement;
+    use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body;
+    let Some(authored) = authored else {
+        return Ok(());
+    };
+    let Some(Settlement { body_commands, .. }) = envelope
+        .owner_coupled_authored_publication()
+        .as_ref()
+        .map(|event| &event.sources)
+    else {
+        return Ok(());
+    };
+    execution.run_native_with_checkpoint(|context| {
+        let intents = &envelope.merged_plan.merged_intents;
+        let canonical = settlement_body::touches(context, body_commands.iter().map(|&position| &intents[position as usize]))?;
+        let authored = settlement_body::touches(context, &authored.plan().merged_intents)?;
+        if canonical != authored {
+            return Err(contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                "canonical settlement command partition differs from the authored source writes",
+            ));
+        }
+        Ok(())
+    }).map_err(origin_request)?.0
 }

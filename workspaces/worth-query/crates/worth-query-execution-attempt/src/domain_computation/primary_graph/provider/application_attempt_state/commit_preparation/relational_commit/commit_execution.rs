@@ -39,7 +39,8 @@ pub use publication::WorthQueryPrimaryGraphCommittedApplication;
 pub mod settlement_publication;
 pub use settlement_publication::{
     WorthQueryPreparedSettlementCommit, WorthQueryPublishedSettlement,
-    WorthQueryReservedSettlementCommit, WorthQuerySettlementPublicationDenial,
+    WorthQueryReservedSettlementCommit, WorthQuerySettlementCompletion,
+    WorthQuerySettlementPublicationDenial,
 };
 
 use super::super::WorthQueryPreparedApplicationCommit;

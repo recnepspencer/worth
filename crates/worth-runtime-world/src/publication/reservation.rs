@@ -1,6 +1,5 @@
 use crate::branch::ProductBranchObservation;
 use crate::identity::CompositePublicationAttemptIdentity;
-use crate::identity::{ProductBranchIncarnation, ProductBranchReferenceGeneration};
 use crate::lifecycle::RuntimeWorldInstant;
 
 use super::{
@@ -27,47 +26,9 @@ pub enum CompositeAttemptCancellationPosture {
     CancellationObserved,
 }
 
-/// The successor address reserved by this exact World attempt. It describes
-/// where a performed product movement will land; it cannot perform one.
-#[derive(Debug, Clone)]
-pub struct PlannedProductReferenceSuccessor {
-    attempt: CompositePublicationAttemptIdentity,
-    occurrence: ProductBranchIncarnation,
-    generation: ProductBranchReferenceGeneration,
-}
-
-impl PlannedProductReferenceSuccessor {
-    pub(super) fn from_expected(
-        attempt: CompositePublicationAttemptIdentity,
-        expected: &ProductBranchObservation,
-    ) -> Self {
-        Self {
-            attempt,
-            occurrence: expected.lifecycle_incarnation(),
-            generation: expected
-                .reference_generation()
-                .advance()
-                .expect("World validates successor generation before reservation"),
-        }
-    }
-
-    pub fn attempt_identity(&self) -> &CompositePublicationAttemptIdentity {
-        &self.attempt
-    }
-
-    pub fn occurrence(&self) -> ProductBranchIncarnation {
-        self.occurrence
-    }
-
-    pub fn generation(&self) -> ProductBranchReferenceGeneration {
-        self.generation
-    }
-
-    pub fn matches_performed_head(&self, head: &ProductBranchObservation) -> bool {
-        self.occurrence == head.lifecycle_incarnation()
-            && self.generation == head.reference_generation()
-    }
-}
+#[path = "reservation/planned_successor.rs"]
+mod planned_successor;
+pub use planned_successor::PlannedProductReferenceSuccessor;
 
 /// Reserved, attempt-affine state between lowering and owner execution. All
 /// capacity fields are live owner-issued reservations; no copied limit can
@@ -185,8 +146,11 @@ impl ReservedCompositePublicationAttempt {
         custody: super::ActiveAttemptCustody,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Self {
-        let planned_successor =
-            PlannedProductReferenceSuccessor::from_expected(identity.clone(), &expected_head);
+        let planned_successor = PlannedProductReferenceSuccessor::from_expected(
+            identity.clone(),
+            &expected_head,
+            custody.unpublished_recovery_handle(),
+        );
         let progress = custody.progress();
         Self {
             identity,

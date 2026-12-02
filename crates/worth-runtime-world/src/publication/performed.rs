@@ -61,6 +61,11 @@ impl PerformedCompositePublication {
         }
     }
 
+    /// Decision admitted for this performed reference movement.
+    pub fn reference_move_decision(&self) -> Option<&worth_proof::ReferenceMoveDecision> {
+        self.facts().decision.as_ref()
+    }
+
     pub fn old_product_head(&self) -> &ProductBranchReferenceSnapshot {
         self.facts().movement.before()
     }

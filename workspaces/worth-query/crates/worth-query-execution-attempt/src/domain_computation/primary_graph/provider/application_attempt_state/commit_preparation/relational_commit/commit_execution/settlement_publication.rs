@@ -46,12 +46,6 @@ use crate::domain_computation::{
     WorthQueryProviderSessionProtocolStage,
 };
 
-/// Outcome of publishing a settlement-coupled commit.
-pub struct WorthQueryPublishedSettlement {
-    pub publication: WorthQueryCommittedProductPublication,
-    pub committed: Arc<CommitResult>,
-}
-
 /// Typed denial from settlement-coupled preparation or post-commit cutover.
 #[derive(Debug)]
 pub enum WorthQuerySettlementPublicationDenial {
@@ -61,9 +55,17 @@ pub enum WorthQuerySettlementPublicationDenial {
     Stopped(WorthQueryProviderSessionCommitStop),
     /// World committed the merge, and post-commit publication paused in pending
     /// custody (`resume_pending_application_publication` completes it).
-    PendingRecovery(WorthQueryProviderSessionFailure),
+    PendingRecovery {
+        cause: WorthQueryProviderSessionFailure,
+        completion: WorthQuerySettlementCompletion,
+    },
     /// The World delivery does not belong to this reserved Relational candidate.
-    ForeignPerformed(PerformedCompositePublication),
+    ForeignPerformed(
+        Box<(
+            WorthQueryReservedSettlementCommit,
+            PerformedCompositePublication,
+        )>,
+    ),
 }
 
 /// Pre-effect custody for a settlement-coupled commit: extracted producer
@@ -99,10 +101,22 @@ pub struct WorthQueryReservedSettlementCommit {
     qualified: WorthQueryQualifiedSettlementCommit,
     planned: PlannedProductReferenceSuccessor,
     receipt: WorthQueryReservedProductPublicationReceipt,
+    completion: WorthQuerySettlementCompletion,
+}
+
+impl std::fmt::Debug for WorthQueryReservedSettlementCommit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryReservedSettlementCommit")
+            .field("commit", &self.qualified.commit)
+            .finish_non_exhaustive()
+    }
 }
 
 mod checkpoint_seed;
 mod completion;
+mod receipt;
+pub use receipt::{WorthQueryPublishedSettlement, WorthQuerySettlementCompletion};
 
 impl WorthQueryPreparedSettlementCommit {
     /// Extract all registered coupled producer members atomically and reserve
@@ -270,8 +284,24 @@ impl WorthQueryQualifiedSettlementCommit {
         mut self,
         provider: &WorthQueryPrimaryGraphProvider,
         planned: &PlannedProductReferenceSuccessor,
-        receipt: WorthQueryReservedProductPublicationReceipt,
+        binding: &WorthQueryProductPublicationBinding,
     ) -> Result<WorthQueryReservedSettlementCommit, WorthQuerySettlementPublicationDenial> {
+        if !self.prepared.movement.matches_planned(planned)
+            || !self.prepared.movement.matches(binding.observation())
+        {
+            return Err(WorthQuerySettlementPublicationDenial::PreEffect(
+                pre_effect_failure(
+                    "settlement lineage requires the exact admitted World reservation",
+                ),
+            ));
+        }
+        let receipt = WorthQueryReservedProductPublicationReceipt::new(
+            binding.root_identity(),
+            planned.recovery_handle().clone(),
+            true,
+            false,
+            false,
+        );
         coupled::prepare_lineage(provider, &mut self.prepared.members, planned).map_err(|denial| {
             use crate::domain_computation::provider_session::CommitDeferredPrimaryExt;
             WorthQuerySettlementPublicationDenial::Stopped(
@@ -287,6 +317,7 @@ impl WorthQueryQualifiedSettlementCommit {
             qualified: self,
             planned: planned.clone(),
             receipt,
+            completion: WorthQuerySettlementCompletion::default(),
         })
     }
 }

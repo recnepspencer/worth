@@ -266,6 +266,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                     self.phase,
                     self.application,
                     prepared,
+                    self.coordination,
                     unpublished,
                 )
             } else {
@@ -343,8 +344,7 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
             return Ok(ControlFlow::Break(()));
         }
         self.broke.set(false);
-        // Every round, including a cold-symbol retry, starts at the prefix;
-        // no position survives from an abandoned candidate.
+        // Each round starts at the prefix with fresh positions.
         self.owe_at(0);
         if !self.abort_writers(execution) {
             self.broke.set(true);

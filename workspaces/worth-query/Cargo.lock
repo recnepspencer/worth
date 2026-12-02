@@ -1638,9 +1638,11 @@ dependencies = [
  "worth-query-execution-attempt",
  "worth-query-execution-lineage",
  "worth-query-execution-query",
+ "worth-query-execution-runtime",
  "worth-query-host",
  "worth-query-installation",
  "worth-relational",
+ "worth-runtime-world",
 ]
 
 [[package]]

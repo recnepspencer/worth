@@ -93,6 +93,7 @@ pub enum QueryObligationRecord {
     AcceptedOutput(QueryAcceptedOutputRecord),
     AcceptedOutputGroup(Vec<QueryAcceptedOutputRecord>),
     PreparedSettlementOutputs(Vec<QueryAcceptedOutputRecord>),
+    DischargedSettlementOutputs(worth_foundational::facade::DurableCompositeCommitIdentity),
     ColdRelease(QueryColdRelease),
 }
 impl From<QueryColdRelease> for QueryObligationRecord {
