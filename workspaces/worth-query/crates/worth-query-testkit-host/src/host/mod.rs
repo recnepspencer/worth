@@ -17,6 +17,8 @@ pub mod canonical_graph_progression;
 pub mod charged_bytes_derive;
 #[path = "support/checkpoint_capture.rs"]
 pub mod checkpoint_capture;
+#[path = "support/commit_cost.rs"]
+pub mod commit_cost;
 #[allow(dead_code, unused_imports)]
 #[path = "conditional_authoring_surface.rs"]
 pub mod conditional_authoring_surface;

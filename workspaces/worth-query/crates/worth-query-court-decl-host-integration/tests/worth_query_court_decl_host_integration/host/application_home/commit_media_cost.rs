@@ -5,40 +5,15 @@
 //! Home commit unit: one WAL member and exactly the WAL flush its declared
 //! `StoreCommitDurability` names. It creates no file, flushes no directory
 //! and replaces nothing; checkpoint alone writes data and root files.
+use super::commit_cost_probe::MediaCost;
 use super::pending_support::{balance, scope, set};
 use super::*;
 use fixture::{schema::HomeIdentitySchema, HomeProgram};
 use worth_query_host::facade::{
     application_entry::WorthQueryApplicationMutationOutcome,
-    storage::{MediaCounterObserver, MediaCounterSnapshot, StoreCommitDurability},
+    storage::{MediaCounterObserver, StoreCommitDurability},
     WorthQueryApplicationHome,
 };
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct MediaCost {
-    pub(super) files_created: u64,
-    pub(super) full_syncs: u64,
-    pub(super) barrier_syncs: u64,
-    pub(super) directory_syncs: u64,
-    pub(super) replacements: u64,
-    pub(super) writes: u64,
-}
-
-impl MediaCost {
-    pub(super) fn between(before: MediaCounterSnapshot, after: MediaCounterSnapshot) -> Self {
-        let writes = |snapshot: MediaCounterSnapshot| {
-            snapshot.positioned_write_attempts() + snapshot.append_attempts()
-        };
-        Self {
-            files_created: after.created_files() - before.created_files(),
-            full_syncs: after.full_syncs() - before.full_syncs(),
-            barrier_syncs: after.barrier_syncs() - before.barrier_syncs(),
-            directory_syncs: after.directory_syncs() - before.directory_syncs(),
-            replacements: after.replacements() - before.replacements(),
-            writes: writes(after) - writes(before),
-        }
-    }
-}
 
 pub(super) fn open(
     durability: StoreCommitDurability,

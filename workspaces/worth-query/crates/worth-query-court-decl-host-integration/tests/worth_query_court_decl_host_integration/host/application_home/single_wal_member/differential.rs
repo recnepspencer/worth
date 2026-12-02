@@ -5,7 +5,7 @@
 //! member per entry. Their callers observe the same results and commit ids,
 //! their journals hold the same entries at the same positions, and both
 //! reopen to the same state answering old keys with the original commits.
-use super::super::commit_media_cost::MediaCost;
+use super::super::commit_cost_probe::MediaCost;
 use super::super::pending_support::{balance, scope, set};
 use super::*;
 

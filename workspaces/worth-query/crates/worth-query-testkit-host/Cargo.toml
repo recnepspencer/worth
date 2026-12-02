@@ -13,6 +13,8 @@ doctest = false
 
 [dependencies]
 serde.workspace = true
+serde_json = "1"
+tracking-allocator = { version = "0.4", default-features = false }
 worth-query-admission = { path = "../worth-query-admission" }
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
@@ -22,6 +24,14 @@ worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-execution = { path = "../worth-query-execution" }
 worth-query-host = { workspace = true }
 worth-relational = { path = "../../../../crates/worth-relational" }
+
+# Opt-in `--release` WORTH side of scripts/bench_sqlite_parity.py; skipped by
+# default test and edit runs (`--all-targets` clippy/check still lints it).
+[[bin]]
+name = "worth_sqlite_parity_probe"
+path = "src/bin/worth_sqlite_parity_probe/main.rs"
+test = false
+doctest = false
 
 [lints]
 workspace = true

@@ -1601,6 +1601,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "tracking-allocator",
  "worth-dst",
  "worth-execution",
  "worth-foundational",
@@ -2482,6 +2483,8 @@ name = "worth-query-testkit-host"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
+ "tracking-allocator",
  "worth-execution",
  "worth-foundational",
  "worth-harness",
