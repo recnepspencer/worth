@@ -34,4 +34,22 @@ impl RelationalRuntime {
             |id| self.history.performed_envelope_residency(id),
         )
     }
+
+    /// The retained export of a successor this runtime just published: its
+    /// live journal entry describes it without reading the frame back. Any
+    /// subject the live entry does not prove takes the full export above.
+    pub(crate) fn export_live_published_component(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+    ) -> Result<RecordedRelationalComponentReference, Refusal> {
+        super::published_export::export_live_published_component(
+            execution,
+            basis,
+            self.runtime_instance_id(),
+            &self.history,
+            self.durability.checkpoint_selection(),
+            |id| self.history.performed_envelope_residency(id),
+        )
+    }
 }

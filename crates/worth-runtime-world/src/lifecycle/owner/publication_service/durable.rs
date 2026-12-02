@@ -106,7 +106,7 @@ where
             .state
             .relational_services()
             .basis_port()
-            .export_recorded_retained_component(execution, &original_basis)
+            .export_live_published_component(execution, &original_basis)
         {
             Ok(recorded) => recorded,
             Err(cause) => return Err(Denial::Native(cause)),

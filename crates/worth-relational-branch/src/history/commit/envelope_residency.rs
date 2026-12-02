@@ -4,6 +4,7 @@ pub mod authored_writes;
 pub mod selected_checkpoint;
 pub use selected_checkpoint::RetiredCanonicalPlacement;
 pub mod demand;
+pub mod live_publication;
 pub mod original_frame_digest;
 pub mod recovered_position;
 pub mod source_readmission;

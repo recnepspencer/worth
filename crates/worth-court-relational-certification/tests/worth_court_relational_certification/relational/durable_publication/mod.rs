@@ -12,6 +12,7 @@ mod home_readmission_metadata;
 mod index_catalog;
 mod initial_schema_recovery;
 mod lineage_frontiers;
+mod live_published_component;
 mod native_checkpoint_capture_owners;
 mod prepared_home_schema;
 mod recorded_basis;
