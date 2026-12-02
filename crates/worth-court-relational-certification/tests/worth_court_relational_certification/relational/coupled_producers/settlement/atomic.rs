@@ -181,3 +181,32 @@ fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
         settled.unrelated.authority().publication_coordinate()
     );
 }
+
+#[test]
+fn a_settlement_naming_only_carried_sources_publishes_their_outputs() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let settled = Settled::new(execution);
+    // Neither named source is live at main's head: no current owner exists.
+    let carried = settled.carried;
+    let proposal = settled
+        .settle_named(
+            execution,
+            &carried,
+            writers(&settled).into_iter().take(2).collect(),
+        )
+        .unwrap();
+    assert_eq!(proposal.coupled_participants().count(), 2);
+    let result = settled.world.publish(execution, proposal);
+    let commit = result.semantic_result().receipt().commit_id;
+    release_test_commit_snapshot(&settled.world.runtime, &result);
+    for source in carried {
+        let current = settled.current(execution, source).unwrap();
+        assert_eq!(current.authority().publication_coordinate().0, commit.0);
+    }
+    let edited = settled.current(execution, settled.world.source).unwrap();
+    assert!(
+        edited.same_origin(&settled.prior),
+        "an unnamed source keeps its output"
+    );
+}

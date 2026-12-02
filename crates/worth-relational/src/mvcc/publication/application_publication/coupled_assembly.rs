@@ -297,6 +297,8 @@ impl BranchBoundRelationalTransaction {
             || owners.before() != &self.basis
             || self.intent.materialization_mode().is_some()
             || owners.source().settlement_sources().is_some()
+            // An identity-carrying commit couples only under its settlement.
+            || self.intent.carries_identities()
             || retirement_admission
                 .as_ref()
                 .map_or(!owners.retirements().is_empty(), |admission| {

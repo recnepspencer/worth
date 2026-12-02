@@ -86,7 +86,7 @@ impl RelationalAuthoredCoupledProducerAssembly for Producers<'_> {
     }
 }
 
-fn birth(
+pub(super) fn birth(
     settled: &Settled,
     execution: &ExecutionRequest<'_, '_>,
     owner: &worth_proof::InstalledApplicationPublicationOwner,
@@ -113,7 +113,7 @@ fn birth(
     })
 }
 
-fn preserve(
+pub(super) fn preserve(
     world: &World,
     prior: &RelationalRequiredOutputPublication,
     dependency: [u8; 32],

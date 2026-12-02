@@ -52,7 +52,7 @@ fn a_settlement_binding_refuses_every_unauthorized_combination() {
             .bind_settlement_coupled_producers(
                 &world.installed,
                 settled.owners(execution, &sources),
-                &foreign,
+                foreign,
             ),
     );
 
@@ -64,7 +64,7 @@ fn a_settlement_binding_refuses_every_unauthorized_combination() {
     refused_bind(ordinary.bind_settlement_coupled_producers(
         &world.installed,
         settled.owners(execution, &sources),
-        &settled.coupling(),
+        settled.coupling(),
     ));
 
     // Edit custody presented as a settlement, and settlement custody bound
@@ -76,13 +76,23 @@ fn a_settlement_binding_refuses_every_unauthorized_combination() {
     refused_bind(
         settled
             .merging(execution)
-            .bind_settlement_coupled_producers(&world.installed, edit, &settled.coupling()),
+            .bind_settlement_coupled_producers(&world.installed, edit, settled.coupling()),
     );
     refused_bind(settled.merging(execution).bind_authored_coupled_producers(
         &world.installed,
         settled.owners(execution, &sources),
         None,
     ));
+    // Settlement custody admits no later authored stage.
+    assert!(world
+        .runtime
+        .readmit_later_authored_stage_owners(
+            execution,
+            &world.installed,
+            settled.owners(execution, &settled.carried),
+            &[world.source],
+        )
+        .is_err());
     assert_eq!(world.basis(), before);
 }
 
@@ -118,4 +128,76 @@ fn a_settlement_admits_no_writer_for_an_unnamed_source() {
         &[],
     );
     assert!(empty.is_err(), "a settlement names at least one source");
+}
+
+#[test]
+fn an_identity_carrying_commit_binds_no_producer_without_its_coupling() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let settled = Settled::new(execution);
+    let world = &settled.world;
+    let before = world.basis();
+    let edit = || {
+        world
+            .runtime
+            .readmit_edit_coupled_owners(execution, &world.installed, &before, world.source)
+            .unwrap()
+    };
+    // Edit custody binds an ordinary edit, but not the settlement's commit.
+    let mut ordinary = begin_main_transaction(&world.runtime);
+    ordinary
+        .push_batch(update(world.source, "edit"), execution.allocation_policy())
+        .unwrap();
+    assert!(ordinary
+        .bind_authored_coupled_producers(&world.installed, edit(), None)
+        .is_ok());
+    refused_bind(settled.merging(execution).bind_authored_coupled_producers(
+        &world.installed,
+        edit(),
+        None,
+    ));
+
+    // Nor does a single producer's publication bind to the validated commit.
+    let publications = || {
+        let birth = producers::birth(
+            &settled,
+            execution,
+            &world.owner,
+            settled.carried[0],
+            "output-a",
+            [7; 32],
+        );
+        let (preserve, _) = producers::preserve(world, &settled.prior, [9; 32]);
+        [birth, preserve].map(|posture| match posture {
+            RelationalCoupledProducerPosture::Publication(publication) => publication,
+            _ => unreachable!("a producer publication"),
+        })
+    };
+    for publication in publications() {
+        let mut ordinary = begin_main_transaction(&world.runtime);
+        ordinary
+            .push_batch(update(world.source, "edit"), execution.allocation_policy())
+            .unwrap();
+        assert!(ordinary
+            .validate(execution, &world.runtime)
+            .unwrap()
+            .bind_required_output_publication(&world.installed, publication)
+            .is_ok());
+    }
+    for publication in publications() {
+        let refused = settled
+            .merging(execution)
+            .validate(execution, &world.runtime)
+            .unwrap()
+            .bind_required_output_publication(&world.installed, publication);
+        let Err(TransactionCommitError::Publication { error, .. }) = refused else {
+            panic!("an identity-carrying commit binds no output without its coupling")
+        };
+        assert!(
+            error.detail.contains("settlement coupling"),
+            "{}",
+            error.detail
+        );
+    }
+    assert_eq!(world.basis(), before);
 }

@@ -19,6 +19,8 @@ mod fields_port;
 pub use fields_port::RelationalAuthoredCoupledOwnersFieldsPort;
 pub mod member_edit;
 pub mod settlement;
+#[cfg(test)]
+mod source_roster_tests;
 pub mod stages;
 
 // Request-local correspondence only. It never admits a retirement or publication.
@@ -110,6 +112,14 @@ impl CoupledSource {
                 | Self::MemberEditRestoration { .. }
                 | Self::Settlement { .. }
         )
+    }
+    /// How many edited sources this prefix contributes to the consumed source
+    /// roster: every named source of a settlement, the one source of an edit.
+    pub fn edit_source_count(&self) -> usize {
+        match self {
+            Self::Settlement { sources } => sources.len(),
+            _ => usize::from(self.is_edit()),
+        }
     }
     /// The sources a settlement named; `None` for an authored source.
     pub fn settlement_sources(&self) -> Option<&[EntityId]> {

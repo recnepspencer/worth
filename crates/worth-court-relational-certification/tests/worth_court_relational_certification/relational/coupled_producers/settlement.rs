@@ -130,7 +130,7 @@ impl Settled {
         let bound = self.merging(execution).bind_settlement_coupled_producers(
             &self.world.installed,
             owners,
-            &self.coupling(),
+            self.coupling(),
         )?;
         let assembly = Producers {
             settled: self,
