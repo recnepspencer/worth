@@ -152,6 +152,7 @@ impl WorthQueryPrimaryGraphProvider {
             &candidates,
             product,
             crate::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose::Execute,
+            &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default(),
         )
     }
 
@@ -291,7 +292,8 @@ fn pending_publication_denial(
         | Kind::IndexGenerationIdentityExhausted
         | Kind::ProviderIdentityMismatch
         | Kind::SessionProtocolUnsupported
-        | Kind::ProviderRejected | Kind::RelationalPreEffect(_)
+        | Kind::ProviderRejected
+        | Kind::RelationalPreEffect(_)
         | Kind::ProviderPanicked
         | Kind::TokenNotMintedForPlan
         | Kind::EmptyPhysicalSessionIdentity

@@ -36,6 +36,53 @@ fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
 }
 
 #[test]
+fn a_producer_revalidation_stays_outside_the_authored_wal_body() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let medium = TestDurableMedium::new();
+    let world = World::with_durable_medium(execution, medium.attachment());
+    let settled = Settled::from_world(execution, world);
+    let mut writers = atomic::writers(&settled);
+    writers[0] = Writer::BirthRevalidating {
+        source: settled.carried[0],
+        key: "output-a",
+        target: settled.world.carrier,
+    };
+    let result = settled
+        .world
+        .publish(execution, settled.settle(execution, writers).unwrap());
+    let commit = result.semantic_result().receipt().commit_id;
+    release_test_commit_snapshot(&settled.world.runtime, &result);
+
+    let original = medium
+        .committed_artifacts()
+        .unwrap()
+        .into_iter()
+        .find(|artifact| artifact.commit_id() == commit)
+        .unwrap();
+    let bytes = crate::canonical_commit_frame::logical_frame(original.as_bytes());
+    use crate::messagepack_value_spans::field;
+    let canonical = field(&bytes[66..], "canonical");
+    let event = field(canonical, "coupled_authored_publication");
+    let settlement = field(field(event, "sources"), "Settlement");
+    let positions: Vec<u64> = rmp_serde::from_slice(field(settlement, "body_commands")).unwrap();
+    let intents: Vec<MutationIntent> =
+        rmp_serde::from_slice(field(field(canonical, "merged_plan"), "merged_intents")).unwrap();
+    let revalidation = intents
+        .iter()
+        .position(|intent| {
+            matches!(intent, MutationIntent::Entity(EntityMutationIntent::Revalidate(check))
+            if check.entity_id == settled.world.carrier)
+        })
+        .expect("the producer's revalidation is in the WAL") as u64;
+    assert!(!positions.contains(&revalidation));
+
+    let (reopened, installed, coverage) = reopen(execution, &settled, &medium);
+    assert!(coverage.replayed_tail_commits > 0);
+    assert_current(execution, &settled, &reopened, &installed, commit);
+}
+
+#[test]
 fn replay_refuses_a_resealed_omission_of_an_authored_write_without_a_producer() {
     let host = request();
     let execution = &ExecutionRequest::serial(&host);

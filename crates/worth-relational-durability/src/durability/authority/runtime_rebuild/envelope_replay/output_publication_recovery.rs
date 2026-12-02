@@ -94,7 +94,18 @@ impl RecordedOutputPublication {
         };
         let touched = request
             .run_native_with_checkpoint(|context| {
-                let positions = settlement_body::authored_positions(body, &event.participants, context)?;
+                // Live admission checked these read commands against their
+                // writers. Replay independently rederives the write partition.
+                let mut recorded = body_commands.iter().copied().peekable();
+                let positions = settlement_body::authored_positions(
+                    body,
+                    &event.participants,
+                    |position, _| {
+                        while recorded.next_if(|&earlier| earlier < position).is_some() {}
+                        Ok(recorded.next_if_eq(&position).is_some())
+                    },
+                    context,
+                )?;
                 if &positions != body_commands {
                     return Err(worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
                         "canonical settlement command partition omits or misattributes a body command",

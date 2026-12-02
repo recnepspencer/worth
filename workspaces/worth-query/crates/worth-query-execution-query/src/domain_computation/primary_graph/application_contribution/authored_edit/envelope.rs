@@ -1,6 +1,7 @@
 //! Whole-envelope inspection stays governed by every real nominal admission.
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use super::*;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
@@ -128,16 +129,19 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
         &mut bindings,
         &mut |bindings| {
             let candidates = EnvelopeCandidates::new(bindings).map_err(Denial::from_provider)?;
-            application
-                .runtime
-                .primary_provider
-                .resolve_envelope_idempotency_at_product(
-                    &execution,
-                    &candidates,
-                    &product.publication_binding(),
-                    purpose,
-                )
-                .map_err(Denial::from_provider)
+            PredicatePreparationRetirement::in_branch(&coordination, |retired| {
+                application
+                    .runtime
+                    .primary_provider
+                    .resolve_envelope_idempotency_at_product(
+                        &execution,
+                        &candidates,
+                        &product.publication_binding(),
+                        purpose,
+                        retired,
+                    )
+                    .map_err(Denial::from_provider)
+            })
         },
     )?;
     if matches!(resolution, Resolution::Absent) {

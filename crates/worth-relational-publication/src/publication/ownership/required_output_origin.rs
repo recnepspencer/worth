@@ -14,5 +14,6 @@ pub mod members;
 pub mod relation_installation;
 pub mod retention_budget;
 mod retirement_effects;
+mod settlement_commands;
 pub mod source_scope_ownership;
 pub use branch::history::data::canonical_commit_envelope::required_output_origin::*;

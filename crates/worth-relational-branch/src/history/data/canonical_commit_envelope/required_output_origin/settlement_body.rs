@@ -122,7 +122,7 @@ pub fn touches<'a>(
 }
 
 mod partition;
-pub use partition::authored_positions;
+pub use partition::{authored_positions, revalidation_target};
 
 fn charge(
     context: &mut worth_execution::MapKernelContext<'_, '_>,

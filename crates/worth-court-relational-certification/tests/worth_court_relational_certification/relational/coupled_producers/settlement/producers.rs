@@ -9,6 +9,12 @@ pub(super) enum Writer {
         key: &'static str,
         dependency: [u8; 32],
     },
+    /// Birth plus a validation demand on a record outside this owned output.
+    BirthRevalidating {
+        source: EntityId,
+        key: &'static str,
+        target: EntityId,
+    },
     /// Preserve `prior`, the output of the settlement's edited source.
     Preserve { dependency: [u8; 32] },
     /// Preserve `unrelated`, whose source the settlement does not name.
@@ -47,6 +53,18 @@ impl RelationalAuthoredCoupledProducerAssembly for Producers<'_> {
                 } => (
                     birth(settled, execution, &world.owner, *source, key, *dependency),
                     create(key),
+                ),
+                Writer::BirthRevalidating {
+                    source,
+                    key,
+                    target,
+                } => (
+                    birth(settled, execution, &world.owner, *source, key, [7; 32]),
+                    create(key).push(MutationIntent::Entity(EntityMutationIntent::Revalidate(
+                        worth_relational::facade::transactions::RevalidateEntityIntent {
+                            entity_id: *target,
+                        },
+                    ))),
                 ),
                 Writer::ForeignBirth { source, key } => {
                     let foreign = worth_proof::InstalledApplicationPublicationOwner::fresh();

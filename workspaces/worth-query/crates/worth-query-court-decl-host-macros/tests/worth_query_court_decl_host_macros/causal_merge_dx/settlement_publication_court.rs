@@ -4,16 +4,30 @@ mod refusing_support;
 mod released_preparation;
 use crate::causal_merge_dx::measure::FootprintDemand;
 use crate::causal_merge_dx::program::{MeasurePart, PART_IDS};
+use crate::causal_merge_dx::sizing::Widen;
+use std::{
+    future::Future,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    task::{Context, Wake, Waker},
+};
 use worth_proof::{ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind};
 use worth_query_decl::facade::{
-    application_program::ApplicationConnectionIdentity,
+    application_program::{ApplicationConnectionIdentity, ApplicationNoOutputGraph},
     application_schema::fragment::RecordSelection,
 };
 use worth_query_execution::facade::application_home_integration::{
     admit_reference_move, home_branch_observation, home_world_ports, publish_settlement_coupled,
     reference_move_scope, settlement_merge_publication_binding, WorthQueryCoupledSettlementFailure,
 };
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_attempt::facade::{
+    ports::PrimaryGraphProviderInternalPort as _,
+    primary_graph::provider::{
+        WorthQuerySettlementCompletion, WorthQuerySettlementPublicationDenial,
+    },
+};
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::{
     ports::ApplicationRuntimeCoreInternalPort as _,
@@ -26,6 +40,9 @@ use worth_query_execution_query::facade::{
     },
 };
 use worth_query_host::facade::branches::BranchName;
+use worth_query_host::facade::{
+    application_entry::WorthQueryEditEnvelopeOutcome, primary_graph::BridgeLiveSubscriptionWake,
+};
 use worth_relational::facade::{mvcc::RelationalTransactionIntent, transactions as native};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -33,11 +50,19 @@ enum Cutover {
     Complete,
     Interrupt,
     Resume,
+    Pause,
     StopAfterPreparation,
     RefuseSupport,
 }
 
 fn settle(workshop: &Workshop, cutover: Cutover) {
+    assert!(perform_settlement(workshop, cutover).is_none());
+}
+
+fn perform_settlement(
+    workshop: &Workshop,
+    cutover: Cutover,
+) -> Option<WorthQuerySettlementCompletion> {
     let session = workshop.session();
     let scope = session.fresh_scope();
     let target = session.branch();
@@ -136,7 +161,7 @@ fn settle(workshop: &Workshop, cutover: Cutover) {
             assert_eq!(prepared_group_count(workshop), 1);
             std::process::exit(74);
         }
-        if matches!(cutover, Cutover::Interrupt | Cutover::Resume) {
+        if matches!(cutover, Cutover::Interrupt | Cutover::Resume | Cutover::Pause) {
             provider.fail_next_post_commit_snapshot_for_test();
         }
         let result = publish_settlement_coupled(application, &binding, &coordination, candidate, None, &scope, execution);
@@ -146,29 +171,32 @@ fn settle(workshop: &Workshop, cutover: Cutover) {
             // single accepted-output record can have been flushed.
             std::process::exit(73);
         }
-        if cutover == Cutover::Resume {
-            use worth_query_execution_attempt::facade::primary_graph::provider::WorthQuerySettlementPublicationDenial;
+        if matches!(cutover, Cutover::Resume | Cutover::Pause) {
             let Err(WorthQueryCoupledSettlementFailure::PendingRecovery(
                 WorthQuerySettlementPublicationDenial::PendingRecovery { completion, .. }
             )) = result else { panic!("World performed and Query retained pending cutover"); };
             assert!(completion.take().is_none());
+            if cutover == Cutover::Pause {
+                return Some(completion);
+            }
             assembly.settle_settlement_writers(&execution, None, None).unwrap();
             let receipt = completion.take().expect("member recovery completed the original settlement");
             let after = home_branch_observation(application, session.branch()).unwrap();
             assert_eq!(receipt.publication.composite_commit(), after.selected_commit());
             assert!(completion.take().is_none());
-            return;
+            return None;
         }
         if cutover == Cutover::RefuseSupport {
             assert!(matches!(result, Err(WorthQueryCoupledSettlementFailure::Refused(_))));
             assembly.settle_settlement_writers(&execution, None, None).unwrap();
             let after = home_branch_observation(application, session.branch()).unwrap();
             assert_eq!(after.selected_commit(), target.selected_commit());
-            return;
+            return None;
         }
         let published = result.unwrap();
         assembly.settle_settlement_writers(&execution, Some(&published.publication), None).unwrap();
-    }).unwrap();
+        None
+    }).unwrap()
 }
 
 #[test]
@@ -249,4 +277,91 @@ fn assert_current(workshop: &Workshop) {
             "member {part} is already current"
         );
     }
+}
+
+struct Reenter {
+    enter: Box<dyn Fn() -> bool + Send + Sync>,
+    woken: AtomicBool,
+}
+
+impl Wake for Reenter {
+    fn wake(self: Arc<Self>) {
+        assert!(
+            (self.enter)(),
+            "the subscriber can enter the same branch lane synchronously"
+        );
+        self.woken.store(true, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn an_authored_edit_resumes_settlement_and_wakes_after_releasing_the_branch() {
+    let workshop = Workshop::open(None);
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let session = workshop.session().with_live_wake(wake.clone());
+    let watched = PART_IDS[0];
+    let edited = PART_IDS[1];
+    let edit = || {
+        session.batch().ordered_runtime_stages(1_u64, |draft| {
+            draft.push_stage::<ApplicationNoOutputGraph, _>(Widen {
+                part: edited,
+                width: 9,
+            });
+        })
+    };
+    assert!(matches!(
+        edit(),
+        Ok(WorthQueryEditEnvelopeOutcome::Committed(_))
+    ));
+    let subscription = session.subscribe(ReadPart { part: watched }).unwrap();
+    let generation = wake.generation();
+    let application = workshop.home.runtime().runtime();
+    let target = home_branch_observation(application, session.branch()).unwrap();
+    let (_, runtime) = application.settlement_assembly_runtime_for_test();
+    let lane = runtime
+        .primary_provider_ref()
+        .application_branch_commit_lane(&target);
+    let reenter = Arc::new(Reenter {
+        enter: Box::new(move || lane.try_enter().is_some()),
+        woken: false.into(),
+    });
+    let waker = Waker::from(reenter.clone());
+    let mut waiting = std::pin::pin!(wake.changed_since(generation));
+    assert!(waiting
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending());
+
+    let completion = perform_settlement(&workshop, Cutover::Pause).unwrap();
+    assert_eq!(wake.generation(), generation);
+    assert!(!reenter.woken.load(Ordering::SeqCst));
+    let settled = home_branch_observation(application, session.branch()).unwrap();
+    assert_ne!(settled.selected_commit(), target.selected_commit());
+
+    // Execute-mode replay enters authored-envelope resolution but generates
+    // no second publication. The only subscriber wake is the settlement's.
+    let replayed = edit();
+    assert!(
+        matches!(
+            replayed,
+            Ok(WorthQueryEditEnvelopeOutcome::AlreadyCommitted(_)
+                | WorthQueryEditEnvelopeOutcome::RecoveredCommitted(_))
+        ),
+        "{replayed:?}"
+    );
+    assert!(reenter.woken.load(Ordering::SeqCst));
+    assert_eq!(
+        completion.take().unwrap().publication.composite_commit(),
+        settled.selected_commit()
+    );
+    assert_eq!(part(&session, watched).width, 7);
+    assert_eq!(
+        home_branch_observation(application, session.branch())
+            .unwrap()
+            .selected_commit(),
+        settled.selected_commit()
+    );
+    assert_eq!(part(&session, edited).width, 7);
+    drop((subscription, target, settled));
+    workshop.close();
 }
