@@ -3,10 +3,9 @@ use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
     NoApplicationMutationSource,
 };
-use worth_store_application::HomeUndoStepLabel;
 
 use super::UndoDenial;
-use crate::application_home::branch_catalog::record_step_label;
+use crate::application_home::branch_catalog::{record_step_label, HomeUndoStepLabel};
 use crate::program::InstallableProgram;
 use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryOwnedSession,

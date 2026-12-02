@@ -195,7 +195,7 @@ impl ManagedDerivedViewRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = state.source_branches.get(context.branch_id()) {
             let slot = &entry.slot;
-            if let Some(cell) = slot.admitted() {
+            if let Some(cell) = slot.selected_for_preflight(context) {
                 return cell.reserve_preflight(context).map(Some);
             }
             if let Some(cell) = slot.pending_for_preflight(context)? {

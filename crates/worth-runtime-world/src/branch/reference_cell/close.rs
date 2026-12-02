@@ -41,9 +41,7 @@ impl ProductBranchReferenceCell {
             | super::ProductMovementPhase::RetirementRecoveryRequired => {}
         }
         if let Some(protection) = image.protection.as_mut() {
-            protection
-                .try_retire_components_for_close()
-                .map_err(|_| crate::lifecycle::RuntimeWorldCloseDenial::CleanupRequired)?;
+            while !protection.advance_component_close(request)? {}
             request
                 .check_live()
                 .map_err(crate::lifecycle::RuntimeWorldCloseDenial::Stopped)?;

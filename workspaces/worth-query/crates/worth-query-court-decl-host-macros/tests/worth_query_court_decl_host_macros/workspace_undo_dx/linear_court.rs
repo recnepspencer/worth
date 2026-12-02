@@ -74,11 +74,8 @@ fn a_linear_history_undoes_and_redoes_across_compaction() {
     });
 }
 
-/// Blocked: a Directory Home whose workspace took any step refuses to close
-/// (`WorldOwnerRetirement(Close(CleanupRequired))`), so cold reopen of an
-/// undone workspace cannot run yet.
+/// A Directory Home closes while undone and reopens with its redo stack.
 #[test]
-#[ignore = "blocked: World close custody after a workspace step"]
 fn a_linear_history_redoes_across_compaction_and_reopen_while_undone() {
     on_each_medium("linear-undone", |desk| {
         three_edits(&desk);
@@ -96,11 +93,8 @@ fn a_linear_history_redoes_across_compaction_and_reopen_while_undone() {
     });
 }
 
-/// Blocked: Relational navigation leaves the branch's managed-source
-/// companion cell at the undone head, so the next commit's preflight refuses
-/// (`CompanionPreflight(SelectedSourceMismatch)`).
+/// A commit from an undone head releases the old tip and undoes onto its base.
 #[test]
-#[ignore = "blocked: Relational companion cells do not move with a navigated head"]
 fn a_new_edit_from_an_undone_head_forgets_the_undone_steps() {
     on_each_medium("diverge", |desk| {
         let unpinned = desk.pins();

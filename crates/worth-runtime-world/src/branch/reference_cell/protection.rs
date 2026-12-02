@@ -1,4 +1,6 @@
 use crate::history::ProductHeadHistoryProtectionObligation;
+use crate::lifecycle::RuntimeWorldCloseDenial;
+use crate::retention::component_obligation::RetiringHistoryComponents;
 use crate::retention::{
     ProductHeadRetentionObligation, ProductHeadRetentionTransfer, RetentionTransferReceipt,
 };
@@ -14,6 +16,8 @@ pub(crate) struct ProductBranchHeadProtection {
     product_head: ProductHeadRetentionObligation,
     product_head_history: ProductHeadHistoryProtectionObligation,
     transfer_receipt: Option<RetentionTransferReceipt>,
+    /// Final component leases close took from the head, still retiring.
+    closing: Option<RetiringHistoryComponents>,
 }
 
 impl std::fmt::Debug for ProductBranchHeadProtection {
@@ -61,8 +65,21 @@ pub(crate) enum ProductBranchHeadProtectionDenial {
 }
 
 impl ProductBranchHeadProtection {
-    pub(super) fn try_retire_components_for_close(&mut self) -> Result<(), ()> {
-        self.product_head.try_retire_shared_for_close()
+    /// Retire the head's component claims, and any final lease only this
+    /// head held, a step at a time; `Ok(true)` once nothing is left.
+    pub(super) fn advance_component_close(
+        &mut self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<bool, RuntimeWorldCloseDenial> {
+        if self.closing.is_none() {
+            let retiring = self
+                .product_head
+                .try_begin_close_retirement()
+                .map_err(|()| RuntimeWorldCloseDenial::CleanupRequired)?;
+            self.closing = Some(retiring);
+        }
+        let closing = self.closing.as_mut().expect("close retirement begun");
+        closing.advance(request)
     }
     pub(super) fn try_retire_history_for_close(&mut self) -> Result<(), ()> {
         self.product_head_history.try_retire_for_close()
@@ -81,6 +98,7 @@ impl ProductBranchHeadProtection {
             product_head,
             product_head_history,
             transfer_receipt: Some(transfer_receipt),
+            closing: None,
         };
         match protection.validate() {
             Ok(()) => Ok(protection),
@@ -101,6 +119,7 @@ impl ProductBranchHeadProtection {
             product_head,
             product_head_history,
             transfer_receipt: None,
+            closing: None,
         };
         match protection.validate() {
             Ok(()) => Ok(protection),

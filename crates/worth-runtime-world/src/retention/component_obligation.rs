@@ -111,6 +111,12 @@ pub(super) trait RetentionControlSurface: Send + Sync {
         signal: &ComponentBasisPinClaim,
     ) -> Result<RetiringHistoryComponents, ()>;
 
+    fn try_take_head_pair_for_close(
+        &self,
+        relational: &ComponentBasisPinClaim,
+        signal: &ComponentBasisPinClaim,
+    ) -> Result<RetiringHistoryComponents, ()>;
+
     fn fork_history_pair(
         &self,
         relational: &ComponentBasisPinClaim,

@@ -10,7 +10,9 @@ use worth_query_execution::facade::application_home_integration::{
 use worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution::facade::product::WorthQueryProductBranchReadIdentity;
 use worth_runtime_world::facade::CompositeCommitIdentity;
-use worth_store_application::{HomeBranchCustody, HomeUndoStep, HomeUndoStepLabel};
+/// A step label is validated by the Home's branch custody, its one owner.
+pub(crate) use worth_store_application::HomeUndoStepLabel;
+use worth_store_application::{HomeBranchCustody, HomeUndoStep};
 
 use crate::application_home::{fresh_preview_scope, WorthQueryApplicationHome};
 use crate::program::InstallableProgram;

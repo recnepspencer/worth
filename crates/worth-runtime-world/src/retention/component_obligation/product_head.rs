@@ -30,21 +30,25 @@ impl std::fmt::Debug for ProductHeadRetentionObligation {
 }
 
 impl ProductHeadRetentionObligation {
-    pub(crate) fn try_retire_shared_for_close(&mut self) -> Result<(), ()> {
+    /// Retire both claims at close. A published head shares its leases with
+    /// its history slot, which retires them; the returned retirement is then
+    /// empty. A navigated head is the only holder of the Relational head its
+    /// step moved to, so that final lease leaves with the retirement.
+    pub(crate) fn try_begin_close_retirement(
+        &mut self,
+    ) -> Result<super::RetiringHistoryComponents, ()> {
         let (Some(relational), Some(signal)) = (&self.relational.claim, &self.signal.claim) else {
             assert!(self.relational.claim.is_none() && self.signal.claim.is_none());
-            return Ok(());
+            return Ok(super::RetiringHistoryComponents::new(None, None));
         };
-        relational.control.try_retire_shared_pair(
-            ComponentClaimKind::ProductBranchHead,
-            relational,
-            signal,
-        )?;
-        // Claims contain only metadata and a control handle; the actual owner
-        // leases remain in the same registry and the populated history slot.
+        let retiring = relational
+            .control
+            .try_take_head_pair_for_close(relational, signal)?;
+        // Claims contain only metadata and a control handle; a lease still
+        // shared stays in the registry and the populated history slot.
         self.relational.claim = None;
         self.signal.claim = None;
-        Ok(())
+        Ok(retiring)
     }
 
     pub(crate) fn owner_issued(pair: IssuedComponentPinPair) -> Self {

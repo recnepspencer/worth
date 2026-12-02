@@ -6,9 +6,7 @@ use worth_runtime_world::facade::ProductBranchObservation;
 use super::{barrier_of, ordinal};
 use crate::application_home::branch_catalog::decision::BranchOperation;
 use crate::program::InstallableProgram;
-use crate::session::undo::{
-    UndoCursor, UndoDenial, UndoHeadToken, UndoRewindBarrier, WorkspaceUndoMode,
-};
+use crate::session::{UndoCursor, UndoDenial, UndoHeadToken, UndoRewindBarrier, WorkspaceUndoMode};
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     pub(super) fn undo_cursor(&self) -> Result<UndoCursor, UndoDenial> {
@@ -25,7 +23,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let mode = self.workspace_mode(head)?;
         let current_label = self.step_label(ordinal(head))?;
         let shared = mode == WorkspaceUndoMode::SharedReadOnly;
-        let undo = if shared {
+        let back = if shared {
             None
         } else {
             self.undo_target(head)?
@@ -35,11 +33,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         } else {
             self.reconciled_redo_tip(head)?
         };
-        let redo = match tip {
+        let forward = match tip {
             Some(tip) => Some(self.redo_target(head, tip.tip_commit)?),
             None => None,
         };
-        let undo_blocked = match (&undo, shared) {
+        let undo_blocked = match (&back, shared) {
             (_, true) => Some(UndoRewindBarrier::SharedOrProtectedBranch),
             (Some(target), false) => admit_workspace_step(self.graph, self.phase, head, target)
                 .err()
@@ -48,11 +46,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         };
         Ok(UndoCursor {
             head: UndoHeadToken::of(head),
-            next_undo_label: undo.as_ref().and(current_label.clone()),
+            next_undo_label: back.as_ref().and(current_label.clone()),
             current_label,
-            can_undo: undo.is_some(),
-            can_redo: redo.is_some(),
-            next_redo_label: match &redo {
+            can_undo: back.is_some(),
+            can_redo: forward.is_some(),
+            next_redo_label: match &forward {
                 Some(next) => self.step_label(ordinal(next))?,
                 None => None,
             },

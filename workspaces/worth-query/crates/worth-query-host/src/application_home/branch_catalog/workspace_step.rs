@@ -18,15 +18,15 @@ use worth_store_application::{HomeBranchAudit, HomeRedoTip};
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
 use crate::program::InstallableProgram;
-use crate::session::undo::{
-    denial, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome, UndoRewindBarrier,
-    WorkspaceUndoMode,
-};
 use crate::session::WorthQueryHostSession;
+use crate::session::{
+    step_denial as denial, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome,
+    UndoRewindBarrier, WorkspaceUndoMode,
+};
 
 mod cursor;
 mod labels;
-pub(crate) use labels::{record_adopted_group, record_step_label};
+pub(crate) use labels::{record_adopted_group, record_step_label, HomeUndoStepLabel};
 
 /// Which way a step moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
