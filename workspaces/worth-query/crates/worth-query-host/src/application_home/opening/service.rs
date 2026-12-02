@@ -116,6 +116,7 @@ pub(in crate::application_home) fn finish_service<
         durable_historical_bases: std::sync::OnceLock::new(),
         memory_historical_bases: std::sync::OnceLock::new(),
         retained_branch_custody: std::sync::Mutex::new(retained_branch_custody),
+        branch_authorization: std::sync::OnceLock::new(),
     });
     observation.arrive_for_test(
         ApplicationHomeOpeningStage::ServiceHandoff,

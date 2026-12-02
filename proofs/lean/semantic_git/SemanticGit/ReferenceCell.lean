@@ -10,9 +10,9 @@ retirement (`retire_judged`, `begin_durable_retirement`) and a protection
 change (`begin_protection_change`) all judge there. Readmission after a crash
 (`restore_readmitted`) replays a recorded movement and never judges again.
 
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:73-91 sha256:5c5355d5b9f950e7e3165f2a7dd0966102762af4d9890f806a9882126daf0b72
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:127-170 sha256:3f4d02fdff6d8cb5e26b0d4b69682b634c18544358a94ba57f64b6b273e758ad
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:96-152 sha256:a3a2b16375608531f7c43678dab9271b8e4bd297a6c3fb45f24c915b84ecaa02
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:86-106 sha256:75363aaa5d6185506a0c611f6d0ac7d40bc80756c32c5f4c4de1976cbf13947f
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:142-187 sha256:15c861f684216a994c7de793e4fd34df8d1980891009b5ae89631721af9a8364
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:102-160 sha256:04736e61aad871b9edc770314d272526fb57feb43e782a1666229e1920bf4165
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/publication.rs:22-79 sha256:b80263b8ff25ee5047dc4ec33d83087daea92c1b23e37177dd45fd0e27abeaad
@@ -35,19 +35,21 @@ structure Rules where
   forbidDelete : Bool
   requireMergeAbility : Bool
   requireBoundReview : Bool
+  requireDistinctApprover : Bool
   deriving DecidableEq, Repr
 
 def Rules.ofBits (bits : Nat) : Rules :=
-  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3⟩
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4⟩
 
 structure Abilities where
   merge : Bool
   boundReview : Bool
   administer : Bool
+  distinctApprover : Bool
   deriving DecidableEq, Repr
 
 def Abilities.ofBits (bits : Nat) : Abilities :=
-  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2⟩
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3⟩
 
 /-- What a decision was made for. -/
 structure Scope where
@@ -66,7 +68,7 @@ structure Decision where
 
 /-- The abilities a move carries: none without a decision. -/
 def abilitiesOf : Option Decision → Abilities
-  | none => ⟨false, false, false⟩
+  | none => ⟨false, false, false, false⟩
   | some decision => decision.abilities
 
 /-- `MovedReference`: the reference as the gate finds it under its lock. -/
@@ -80,7 +82,7 @@ structure Moved where
 
 inductive Denial where
   | immutableTag | directWriteForbidden | deleteForbidden | mergeAbilityRequired
-  | boundReviewRequired | administerAbilityRequired | permitMismatch
+  | boundReviewRequired | distinctApproverRequired | administerAbilityRequired | permitMismatch
   | staleProtectionEpoch | staleAuthority
   deriving DecidableEq, Repr
 
@@ -105,6 +107,8 @@ def checkRules (rules : Rules) (abilities : Abilities) : MoveKind → Except Den
     if (rules.forbidDirectWrites || rules.requireMergeAbility) && !abilities.merge then
       .error .mergeAbilityRequired
     else if rules.requireBoundReview && !abilities.boundReview then .error .boundReviewRequired
+    else if rules.requireDistinctApprover && !abilities.distinctApprover then
+      .error .distinctApproverRequired
     else .ok ()
   | .administer => if !abilities.administer then .error .administerAbilityRequired else .ok ()
 
@@ -225,11 +229,12 @@ theorem checkRules_merging (rules : Rules) (abilities : Abilities) (kind : MoveK
     (merging : kind = .merge ∨ kind = .fastForward)
     (admitted : checkRules rules abilities kind = .ok ()) :
     ((rules.forbidDirectWrites || rules.requireMergeAbility) = true → abilities.merge = true) ∧
-      (rules.requireBoundReview = true → abilities.boundReview = true) := by
-  obtain ⟨a, b, c, d⟩ := rules
-  obtain ⟨m, br, ad⟩ := abilities
-  rcases merging with rfl | rfl <;> cases a <;> cases b <;> cases c <;> cases d <;>
-    cases m <;> cases br <;> simp_all [checkRules]
+      (rules.requireBoundReview = true → abilities.boundReview = true) ∧
+      (rules.requireDistinctApprover = true → abilities.distinctApprover = true) := by
+  obtain ⟨a, b, c, d, e⟩ := rules
+  obtain ⟨m, br, ad, da⟩ := abilities
+  rcases merging with rfl | rfl <;> cases a <;> cases b <;> cases c <;> cases d <;> cases e <;>
+    cases m <;> cases br <;> cases da <;> simp_all [checkRules]
 
 /-- A protected merge or fast-forward needs the abilities its rules name, and a
 move without a decision carries none. -/
@@ -238,7 +243,9 @@ theorem merge_needs_its_abilities (reference : Moved) (kind : MoveKind) (decisio
     (admitted : verifyMovePermit reference kind decision serving = .ok ()) :
     ((reference.rules.forbidDirectWrites || reference.rules.requireMergeAbility) = true →
         (abilitiesOf decision).merge = true) ∧
-      (reference.rules.requireBoundReview = true → (abilitiesOf decision).boundReview = true) := by
+      (reference.rules.requireBoundReview = true → (abilitiesOf decision).boundReview = true) ∧
+      (reference.rules.requireDistinctApprover = true →
+        (abilitiesOf decision).distinctApprover = true) := by
   unfold verifyMovePermit at admitted
   by_cases t : reference.tagged <;> simp [t] at admitted
   cases s : checkScope reference kind serving decision with
@@ -337,6 +344,17 @@ theorem reviewed_merge_publishes :
         .ok { reviewProtected with revision := 5, head := 10 } ∧
       reviewProtected.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 1⟩) servingAuthority 10
           9 = .error (.protection .boundReviewRequired) := by
+  decide
+
+/-- Dual control: a branch that requires a distinct approver refuses a reviewed
+merge its proposer approved, and admits the same merge approved by another. -/
+def dualControlled : Cell := ⟨1, 4, 9, Rules.ofBits 25, 2, false, false⟩
+
+theorem self_approved_merge_is_refused :
+    dualControlled.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 3⟩) servingAuthority 10
+        9 = .error (.protection .distinctApproverRequired) ∧
+      dualControlled.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 11⟩) servingAuthority 10
+          9 = .ok { dualControlled with revision := 5, head := 10 } := by
   decide
 
 end SemanticGit.ReferenceCell

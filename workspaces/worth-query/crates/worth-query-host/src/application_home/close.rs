@@ -205,7 +205,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 ));
             }
         };
-        let (query, directory, mut state) = ServingHomeState::take(inner);
+        let (query, directory, authorization, mut state) = ServingHomeState::take(inner);
         let admission = if directory.is_some() {
             query.prepare_home_retirement(request)
         } else {
@@ -214,7 +214,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         let query = match admission {
             Ok(query) => query,
             Err((query, cause)) => {
-                let home = state.resume(query, directory);
+                let home = state.resume(query, directory, authorization);
                 aliases.restore(&home.inner);
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                     CloseCustody::QueryAdmission {
@@ -232,7 +232,8 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 .map_err(ApplicationHomeCloseDenial::World),
         };
         if let Err(cause) = sealed {
-            let home = state.resume(query.resume(), directory.map(ErasedDirectoryHome::new));
+            let directory = directory.map(ErasedDirectoryHome::new);
+            let home = state.resume(query.resume(), directory, authorization);
             aliases.restore(&home.inner);
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                 CloseCustody::WorldAdmission {

@@ -26,6 +26,7 @@ use worth_query_host::facade::{
 
 use super::handler::StockEditor;
 use super::invariant::{self, NonNegativeStock};
+use super::item_ledger::{self, ItemLedger};
 use super::occurrence_reading_court::{ItemTitle, ItemTitleRead};
 use super::schema::*;
 
@@ -98,7 +99,7 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
         schema: ApplicationSchemaDeclarationBuilder<StockSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<StockSchema> {
         let schema = <Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema);
-        invariant::declare(schema)
+        item_ledger::declare(invariant::declare(schema))
             .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_caption())
             .operation_write_relation_field(EditStockOp::reference(), pin_weight())
@@ -132,7 +133,8 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         <Actions as WorthQueryFeatureDefinition<StockSchema>>::configure(runtime, setup)?;
         setup.reading(ItemTitleRead::reference(), ItemTitle)?;
-        invariant::install(setup)
+        invariant::install(setup)?;
+        item_ledger::install(setup)
     }
 }
 
@@ -144,7 +146,13 @@ worth_query_application_program! {
                 ApplicationLocalRuleRef<StockSchema, StockFeature, NonNegativeStock>,
                 ApplicationCommitBoundary,
             >,
-            ApplicationRuleLeaf,
+            ApplicationRuleList<
+                ApplicationRuleAt<
+                    ApplicationLocalRuleRef<StockSchema, StockFeature, ItemLedger>,
+                    ApplicationCommitBoundary,
+                >,
+                ApplicationRuleLeaf,
+            >,
         >,
         contribution: StockContribution {
             identity: "branch-merge.dx.contribution.v1",

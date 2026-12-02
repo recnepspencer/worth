@@ -27,7 +27,7 @@ pub struct StockSchema;
     fragment,
     name = "branch_merge_dx",
     bindings = Codecs,
-    members(Owner, Mapping, Item, Label)
+    members(Owner, Mapping, Item, Label, Movement)
 )]
 pub struct Records;
 
@@ -66,9 +66,27 @@ pub struct Item;
 #[worth_query(entity, aspects(LabelFacts), reference(StockSchema, Records))]
 pub struct Label;
 
+/// One receipt or issue of an item: its stock is the sum of its movements.
+#[derive(Clone, Copy, WorthQuerySchema)]
+#[worth_query(
+    entity,
+    aspects(MovementFacts),
+    relations(Moves),
+    reference(StockSchema, Records)
+)]
+pub struct Movement;
+
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Mapping, reference(StockSchema, Records))]
 pub struct MappingOwner;
+
+/// The item a movement moves.
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    to = Item, from = Movement, reference(StockSchema, Records),
+    cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
+)]
+pub struct Moves;
 
 /// A set with tombstones.
 #[derive(WorthQueryRelation)]
@@ -133,6 +151,15 @@ pub struct ItemRow {
 pub struct LabelRow {
     #[worth_query(equality, unique, read_only)]
     pub label_text: String,
+}
+
+#[derive(WorthQueryRecord)]
+#[worth_query(bindings = Codecs, aspect = MovementFacts, fragment = Records, entity = Movement, legacy_aliases)]
+pub struct MovementRow {
+    #[worth_query(equality, unique, read_only)]
+    pub movement_id: String,
+    /// Received is positive, issued negative.
+    pub quantity: i64,
 }
 
 #[derive(WorthQueryRecord)]
@@ -294,6 +321,8 @@ pub enum Edit {
     PinTally(String, u64),
     PinCaption(String, String),
     Unpin(String),
+    /// Record a movement of the item, keyed by the edit's `by`.
+    Move(i64),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
@@ -304,19 +333,21 @@ pub enum Edit {
     delivery = StockEdited, result = UnitApplicationValueBinding,
     decision = super::handler::Decision, program, principal_only,
     access(
-        read_entities: [Item, Label];
+        read_entities: [Item, Label, Movement];
         read_fields: [
             ItemFacts::sku(), ItemFacts::title(), ItemFacts::shelf(), ItemFacts::on_hand(),
-            ItemFacts::notes(), ItemFacts::balance(), LabelFacts::label_text()
+            ItemFacts::notes(), ItemFacts::balance(), LabelFacts::label_text(),
+            MovementFacts::movement_id(), MovementFacts::quantity()
         ];
-        read_relations: [Labelled, Restricted, Pinned];
+        read_relations: [Labelled, Restricted, Pinned, Moves];
         writes: [
             ItemFacts::sku(), ItemFacts::barcode(), ItemFacts::title(), ItemFacts::shelf(),
-            ItemFacts::on_hand(), ItemFacts::notes(), ItemFacts::balance()
+            ItemFacts::on_hand(), ItemFacts::notes(), ItemFacts::balance(),
+            MovementFacts::movement_id(), MovementFacts::quantity()
         ];
-        creates: [Item];
+        creates: [Item, Movement];
         deletes: [Item];
-        links: [Labelled, Restricted, Pinned];
+        links: [Labelled, Restricted, Pinned, Moves];
         unlinks: [Labelled, Restricted, Pinned];
     )
 )]

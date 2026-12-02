@@ -3,7 +3,10 @@ use std::fmt;
 
 use worth_foundational::facade::AspectValue;
 
-use super::conflict::{WorthQueryConflictKind, WorthQueryMergedColumn, WorthQueryMergedEntity};
+use super::conflict::{
+    WorthQueryConflictKind, WorthQueryConflictSubject, WorthQueryMergedColumn,
+    WorthQueryMergedEntity,
+};
 use super::explained::WorthQueryAppliedPolicy;
 
 impl WorthQueryConflictKind {
@@ -23,6 +26,23 @@ impl WorthQueryConflictKind {
             Self::WorkflowEvidenceStale => "workflow_evidence_stale",
             Self::RebacGrantStale => "rebac_grant_stale",
             Self::WorkflowDiverged => "workflow_diverged",
+        }
+    }
+}
+
+impl WorthQueryConflictSubject {
+    /// A code that does not change with the subject's name.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Field { .. } => "field",
+            Self::Relation { .. } => "relation",
+            Self::RelationField { .. } => "relation_field",
+            Self::EntityLifecycle { .. } => "entity_lifecycle",
+            Self::Invariant { .. } => "invariant",
+            Self::Workflow { .. } => "workflow",
+            Self::WorkflowEvidence { .. } => "workflow_evidence",
+            Self::Naming { .. } => "naming",
+            Self::Capability { .. } => "capability",
         }
     }
 }
@@ -102,3 +122,7 @@ impl fmt::Display for WorthQueryMergedEntity {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "readable_subject_code_tests.rs"]
+mod subject_code_tests;

@@ -213,6 +213,10 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 Conflict,
                 "The branch changed while this ran. Refresh and try again.",
             ),
+            Self::Protected(worth_runtime_world::facade::BranchProtectionDenial::DistinctApproverRequired) => say(
+                PermissionDenied,
+                "Someone other than whoever proposed this merge must approve it.",
+            ),
             Self::Protected(_) => say(
                 PermissionDenied,
                 "This branch is protected against that change.",

@@ -35,7 +35,8 @@ installed rule APIs through `worth_query_host::facade::application_invariants`.
 | Bind the installed schema once | `setup.invariant(marker, execution_point, resolver_callback)`; `resolver.typed_field(..)` and `resolver.typed_relation(..)` |
 | Prepare the read scope | `WorthQueryApplicationInvariantRule::prepare_scope` or its checked counterpart; `planner.proposed()`, `planner.committed()`, `planner.reads()` |
 | Evaluate that scope | `evaluate` or `evaluate_checked`; `context.proposed()`, `context.committed()`, `context.reads()` |
-| Read through a typed view | `touched_entities`, `field`, `relations_from`, `relations_to`, `walk`, `reaches`, `closure`, `reobserve_entity`; entity and relation handles retain their native identity and view affinity |
+| Read through a typed view | `touched_entities`, `field`, `relations_from`, `relations_to`, `walk`, `reaches`, `closure`, `reobserve_entity`, `summarize_exclusive_incoming`; entity and relation handles retain their native identity and view affinity |
+| Sum a field over incoming relations | `resolver.typed_incoming_sum(relation, field)` once, then `view.summarize_exclusive_incoming(&sum, &target)` in preparation and evaluation; it reads the target's incoming relations and each source's own, and refuses as an operation's sum does |
 | Inspect a normal query result | `rows.receipt().inspect().read_work().reads()`; the lower host query receipt also exposes `receipt.reads()` |
 | Inspect a snapshot projection | `WorthQueryCompletedInvariantProjection::work()` or `into_parts()` |
 

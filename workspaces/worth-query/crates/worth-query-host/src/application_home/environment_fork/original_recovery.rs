@@ -85,9 +85,13 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .map(home_product_branch)
                 .ok_or(ForkDenial::ForkExpired)?;
             let request = self.session.request_as(principal, scope).on_branch(branch);
-            let authorization = P::branch_authorization().ok_or(ForkDenial::Origin(
-                BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
-            ))?;
+            let authorization =
+                self.session
+                    .home
+                    .branch_authorization()
+                    .ok_or(ForkDenial::Origin(BranchDenial::AbilityNotDeclared(
+                        BranchAbility::ReadBranches,
+                    )))?;
             authorization
                 .require(BranchAbility::ReadBranches, &request, settlement.phase)
                 .map_err(ForkDenial::Origin)?;

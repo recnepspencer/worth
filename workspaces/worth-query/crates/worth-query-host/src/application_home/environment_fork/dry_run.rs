@@ -162,7 +162,10 @@ where
             return Err((None, ForkDenial::MigrationUnsettled));
         }
         match self.dry_run(auth, plan) {
-            Ok((view, report)) => Ok((Fork::from_parts(view, self.custody), report)),
+            Ok((view, report)) => {
+                let fork = Fork::from_parts(view, self.custody, self.branch_authorization);
+                Ok((fork, report))
+            }
             Err(ForkDenial::MigrationUnsettled) => Err((None, ForkDenial::MigrationUnsettled)),
             Err(denial) => Err((Some(self), denial)),
         }

@@ -195,6 +195,14 @@ fn build(
             writer.write_relation_field(&pin, pin_caption(), value)
         }
         Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
+        Edit::Move(quantity) => {
+            let id = format!("{}-{}", input.sku, input.by);
+            let key = WorthQueryApplicationEntityKey::new(id.clone()).expect("a movement key");
+            let movement = writer.create_entity(Movement::reference(), key)?;
+            writer.initialize_field(&movement, MovementFacts::movement_id(), id)?;
+            writer.initialize_field(&movement, MovementFacts::quantity(), *quantity)?;
+            writer.link(Moves::reference(), edge(), &movement, &item)
+        }
     }
 }
 

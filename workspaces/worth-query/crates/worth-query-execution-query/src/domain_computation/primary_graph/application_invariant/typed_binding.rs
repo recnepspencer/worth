@@ -68,6 +68,15 @@ pub struct WorthQueryApplicationInvariantFieldBinding<Schema, Entity, Value> {
     pub(crate) _marker: PhantomData<fn() -> (Schema, Entity)>,
 }
 
+/// A signed source field summed over the sources each related, exactly once, to
+/// one target through a relation: what an operation reader's
+/// `summarize_exclusive_incoming` reads, bound for a commit-boundary invariant.
+pub struct WorthQueryApplicationInvariantIncomingSumBinding<Schema, Relation, From, To, Value> {
+    pub(crate) relation: WorthQueryApplicationInvariantRelationBinding<Schema, Relation, From, To>,
+    pub(crate) field: WorthQueryApplicationInvariantFieldBinding<Schema, From, Value>,
+    pub(crate) decode_sum: fn(i64) -> Result<Value, ApplicationValueDecodeDenial>,
+}
+
 /// Installed relation access for one exact application schema binding.
 pub struct WorthQueryApplicationInvariantRelationBinding<Schema, Relation, From, To> {
     pub(crate) binding_identity: ApplicationSchemaBindingIdentity,

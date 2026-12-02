@@ -211,6 +211,17 @@ pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> QmsHome {
         .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
 }
 
+/// Opens the Home at `path`, or in memory, installed for `site`: its branches
+/// are governed by that site's roles in place of the program's own site.
+pub fn open_for_site(path: Option<&Path>, clock: &WorthQueryAdmissionClock, site: &str) -> QmsHome {
+    let config = config(clock).with_branch_authorization(branches_of(site));
+    match path {
+        None => WorthQueryApplicationHome::open_memory(config),
+        Some(path) => WorthQueryApplicationHome::open_directory(path, config),
+    }
+    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+}
+
 /// Opens the Home at `path`, or in memory, on a trusted clock the court moves.
 pub fn open_at(
     path: Option<&Path>,
@@ -243,28 +254,33 @@ impl InstallableProgram for QmsProgram {
     type Schema = QmsSchema;
 
     fn fork_authorization() -> Option<ForkAuthorization<QmsSchema>> {
+        let manages = || on(SITE, ManageOperators::reference());
         Some(ForkAuthorization::forking(manages()).impersonating(manages()))
     }
 
     fn branch_authorization() -> Option<BranchAuthorization<QmsSchema>> {
-        Some(
-            BranchAuthorization::reading(asks(AuditBranches::reference()))
-                .creating(manages())
-                .deleting(manages())
-                .tagging(manages())
-                .merging(asks(MergeBranches::reference()))
-                .administering(manages())
-                .disclosing(documents(), asks(ReadDocuments::reference()))
-                .reaching(DocumentFacts::document_id(), |document| {
-                    WorthQueryEligibilityQuestion::new(
-                        Qms,
-                        ReviewDocuments::reference(),
-                        DocumentFacts::document_id(),
-                        document,
-                    )
-                }),
-        )
+        Some(branches_of(SITE))
     }
+}
+
+/// The abilities that govern the branches of a Home installed for `site`.
+pub fn branches_of(site: &str) -> BranchAuthorization<QmsSchema> {
+    let manages = || on(site, ManageOperators::reference());
+    BranchAuthorization::reading(on(site, AuditBranches::reference()))
+        .creating(manages())
+        .deleting(manages())
+        .tagging(manages())
+        .merging(on(site, MergeBranches::reference()))
+        .administering(manages())
+        .disclosing(documents(), on(site, ReadDocuments::reference()))
+        .reaching(DocumentFacts::document_id(), |document| {
+            WorthQueryEligibilityQuestion::new(
+                Qms,
+                ReviewDocuments::reference(),
+                DocumentFacts::document_id(),
+                document,
+            )
+        })
 }
 
 /// Which documents exist, and whether each is approved.
@@ -275,18 +291,15 @@ pub fn documents() -> DisclosureScope<QmsSchema> {
         .column(DocumentFacts::approved())
 }
 
-fn manages() -> WorthQueryEligibilityQuestion<QmsSchema, Qms, ManageOperators, SiteId> {
-    asks(ManageOperators::reference())
-}
-
-fn asks<Ability>(
+fn on<Ability>(
+    site: &str,
     ability: worth_query_decl::facade::application_schema::ApplicationAbilityRef<
         QmsSchema,
         Ability,
         Site,
     >,
 ) -> WorthQueryEligibilityQuestion<QmsSchema, Qms, Ability, SiteId> {
-    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), SITE.to_owned())
+    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), site.to_owned())
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

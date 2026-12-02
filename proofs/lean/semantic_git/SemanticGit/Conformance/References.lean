@@ -25,6 +25,7 @@ def verdictWord : Except Denial Unit → String
   | .error .deleteForbidden => "delete_forbidden"
   | .error .mergeAbilityRequired => "merge_ability_required"
   | .error .boundReviewRequired => "bound_review_required"
+  | .error .distinctApproverRequired => "distinct_approver_required"
   | .error .administerAbilityRequired => "administer_ability_required"
   | .error .permitMismatch => "permit_mismatch"
   | .error .staleProtectionEpoch => "stale_protection_epoch"
@@ -113,7 +114,8 @@ def check (dir : String) : IO (Except String Nat) := do
   return do
     let verdicts ← protection.mapM checkProtection
     for word in ["admitted", "direct_write_forbidden", "delete_forbidden",
-        "merge_ability_required", "bound_review_required", "administer_ability_required",
+        "merge_ability_required", "bound_review_required", "distinct_approver_required",
+        "administer_ability_required",
         "permit_mismatch", "stale_protection_epoch", "stale_authority"] do
       if !verdicts.contains word then throw s!"no protection verdict was {word}"
     let adopted ← adoptions.mapM checkAdoption

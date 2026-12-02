@@ -21,6 +21,7 @@ const ALL: ReferenceMoveAbilities = ReferenceMoveAbilities {
     merge: true,
     bound_review: true,
     administer: true,
+    distinct_approver: true,
 };
 
 fn abilities(bits: u8) -> ReferenceMoveAbilities {
@@ -28,6 +29,7 @@ fn abilities(bits: u8) -> ReferenceMoveAbilities {
         merge: bits & 1 != 0,
         bound_review: bits & 2 != 0,
         administer: bits & 4 != 0,
+        distinct_approver: bits & 8 != 0,
     }
 }
 
@@ -40,6 +42,7 @@ fn verdict<T>(result: &Result<T, BranchProtectionDenial>) -> &'static str {
         Err(Denial::DeleteForbidden) => "delete_forbidden",
         Err(Denial::MergeAbilityRequired) => "merge_ability_required",
         Err(Denial::BoundReviewRequired) => "bound_review_required",
+        Err(Denial::DistinctApproverRequired) => "distinct_approver_required",
         Err(Denial::AdministerAbilityRequired) => "administer_ability_required",
         Err(Denial::PermitMismatch) => "permit_mismatch",
         Err(Denial::StaleProtectionEpoch) => "stale_protection_epoch",
@@ -54,7 +57,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
     let request = ExecutionRequest::serial(&funding);
     let world = Governed::new();
     let mut trace = String::new();
-    for bits in 0..16u8 {
+    for bits in 0..32u8 {
         let rules = BranchProtection::from_bits(bits).unwrap();
         let mut line = |kind: &str, abilities: u8, scope: &str, result: &str| {
             writeln!(
@@ -69,7 +72,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         let branch = world.court.observe(&created);
         let root = world.court.observe(&world.root);
         for (kind, name) in KINDS {
-            for held in 0..8u8 {
+            for held in 0..16u8 {
                 let decided = world.decide(&branch, &root, kind, abilities(held));
                 line(
                     name,
@@ -83,7 +86,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         let decided = world.decide(&branch, &root, ReferenceMoveKind::Merge, ALL);
         line(
             "merge",
-            7,
+            15,
             "other_reference",
             verdict(&world.admit(&root, &decided)),
         );
@@ -91,7 +94,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         world.publish(&root).unwrap();
         line(
             "merge",
-            7,
+            15,
             "stale_authority",
             verdict(&world.admit(&branch, &decided)),
         );
@@ -102,7 +105,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         let branch = world.court.observe(&branch);
         line(
             "merge",
-            7,
+            15,
             "stale_epoch",
             verdict(&world.admit(&branch, &decided)),
         );
@@ -125,6 +128,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         "delete_forbidden",
         "merge_ability_required",
         "bound_review_required",
+        "distinct_approver_required",
         "administer_ability_required",
         "permit_mismatch",
         "stale_protection_epoch",

@@ -29,6 +29,7 @@ use super::environments::EnvironmentForks;
 use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
 use super::{AuthContext, ForkAbility, ForkDenial, ForkPrincipalPolicy};
+use crate::application_home::branch_catalog::BranchAuthorization;
 use crate::application_home::owned_holds::EnvironmentForkCloseLease;
 use crate::background::commit_watch::CommitWatchRegistry;
 use crate::program::{InstallableProgram, Session};
@@ -98,6 +99,8 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     pub(super) runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,
     pub(super) custody: ForkCustody,
+    /// The abilities its Home's configuration installed for its branches.
+    pub(super) branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
     kind: PhantomData<fn() -> (Posture, Promotion)>,
 }
 
@@ -124,9 +127,13 @@ impl<P: InstallableProgram> ForkSession<'_, P> {
         if principal.is_expired() {
             return Err(ForkDenial::AuthenticationExpired);
         }
-        let authorization = P::branch_authorization().ok_or(ForkDenial::Origin(
-            BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
-        ))?;
+        let authorization = self
+            .session
+            .home
+            .branch_authorization()
+            .ok_or(ForkDenial::Origin(BranchDenial::AbilityNotDeclared(
+                BranchAbility::ReadBranches,
+            )))?;
         let scope = self.session.fresh_scope();
         let request = self.session.request_as(&principal, &scope);
         self.session.with_funded_advancement(&scope, |phase| {
@@ -223,10 +230,12 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
     pub(super) fn from_parts(
         runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,
         custody: ForkCustody,
+        branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
     ) -> Self {
         Self {
             runtime,
             custody,
+            branch_authorization,
             kind: PhantomData,
         }
     }
@@ -284,6 +293,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                 self.custody.close_lease.owner(),
                 &self.custody.commit_watch,
                 &self.custody.environments,
+                self.branch_authorization.as_ref(),
             ),
             principal,
             scope,

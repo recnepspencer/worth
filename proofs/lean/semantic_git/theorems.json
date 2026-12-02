@@ -698,11 +698,11 @@
     },
     {
       "name": "SemanticGit.ReferenceCell.checkRules_merging",
-      "type": "∀ (rules : SemanticGit.ReferenceCell.Rules) (abilities : SemanticGit.ReferenceCell.Abilities) (kind : SemanticGit.ReferenceCell.MoveKind), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.checkRules rules abilities kind = Except.ok () → ((rules.forbidDirectWrites || rules.requireMergeAbility) = Bool.true → abilities.merge = Bool.true) ∧ (rules.requireBoundReview = Bool.true → abilities.boundReview = Bool.true)"
+      "type": "∀ (rules : SemanticGit.ReferenceCell.Rules) (abilities : SemanticGit.ReferenceCell.Abilities) (kind : SemanticGit.ReferenceCell.MoveKind), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.checkRules rules abilities kind = Except.ok () → ((rules.forbidDirectWrites || rules.requireMergeAbility) = Bool.true → abilities.merge = Bool.true) ∧ (rules.requireBoundReview = Bool.true → abilities.boundReview = Bool.true) ∧ (rules.requireDistinctApprover = Bool.true → abilities.distinctApprover = Bool.true)"
     },
     {
       "name": "SemanticGit.ReferenceCell.merge_needs_its_abilities",
-      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.verifyMovePermit reference kind decision serving = Except.ok () → ((reference.rules.forbidDirectWrites || reference.rules.requireMergeAbility) = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).merge = Bool.true) ∧ (reference.rules.requireBoundReview = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).boundReview = Bool.true)"
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.verifyMovePermit reference kind decision serving = Except.ok () → ((reference.rules.forbidDirectWrites || reference.rules.requireMergeAbility) = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).merge = Bool.true) ∧ (reference.rules.requireBoundReview = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).boundReview = Bool.true) ∧ (reference.rules.requireDistinctApprover = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).distinctApprover = Bool.true)"
     },
     {
       "name": "SemanticGit.ReferenceCell.protection_change_voids_decisions",
@@ -739,6 +739,10 @@
     {
       "name": "SemanticGit.ReferenceCell.reviewed_merge_publishes",
       "type": "SemanticGit.ReferenceCell.reviewProtected.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 3 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.ok (have __src := SemanticGit.ReferenceCell.reviewProtected; { incarnation := __src.incarnation, revision := 5, head := 10, rules := __src.rules, epoch := __src.epoch, tagged := __src.tagged, retired := __src.retired }) ∧ SemanticGit.ReferenceCell.reviewProtected.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 1 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.error (SemanticGit.ReferenceCell.CellDenial.protection SemanticGit.ReferenceCell.Denial.boundReviewRequired)"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.self_approved_merge_is_refused",
+      "type": "SemanticGit.ReferenceCell.dualControlled.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 3 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.error (SemanticGit.ReferenceCell.CellDenial.protection SemanticGit.ReferenceCell.Denial.distinctApproverRequired) ∧ SemanticGit.ReferenceCell.dualControlled.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 11 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.ok (have __src := SemanticGit.ReferenceCell.dualControlled; { incarnation := __src.incarnation, revision := 5, head := 10, rules := __src.rules, epoch := __src.epoch, tagged := __src.tagged, retired := __src.retired })"
     },
     {
       "name": "SemanticGit.SessionDurableCompletesOnce.at_admits",
