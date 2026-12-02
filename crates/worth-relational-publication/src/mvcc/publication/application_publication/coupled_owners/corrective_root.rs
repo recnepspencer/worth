@@ -40,7 +40,9 @@ impl AuthoredPublicationReads<'_> {
             || owners.corrective_root.is_some()
             || matches!(
                 owners.source,
-                CoupledSource::Retirement { .. } | CoupledSource::MemberEditRetirement { .. }
+                CoupledSource::Retirement { .. }
+                    | CoupledSource::MemberEditRetirement { .. }
+                    | CoupledSource::Settlement { .. }
             )
         {
             return Err(refuse());

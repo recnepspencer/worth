@@ -16,7 +16,6 @@ use worth_execution::{ExecutionResourceLease, MapKernelContext};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::coupled_authored::{CanonicalCoupledAuthoredPublication, CanonicalCoupledParticipant, CanonicalCoupledParticipation};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn install(
     envelope: &mut CanonicalCommitEnvelopeBody,
@@ -63,7 +62,7 @@ pub(super) fn install(
         let source_count = group
             .stages
             .len()
-            .saturating_add(usize::from(group.binding.owners.source.is_edit()));
+            .saturating_add(group.binding.owners.source.edit_source_count());
         let source_memory = worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::reserve_copy(
             execution,
             worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::slots::<contracts::identity::data::record_ids::EntityId>(
