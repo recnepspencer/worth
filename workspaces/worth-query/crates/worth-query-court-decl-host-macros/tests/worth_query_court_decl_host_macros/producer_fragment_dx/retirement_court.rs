@@ -1,7 +1,9 @@
 //! Authored retirement is exercised through Host on both media and after a crash.
 use std::{cell::Cell, path::PathBuf, process::Command};
+use worth_foundational::facade::AspectValue;
 use worth_query_host::facade::{
-    application_entry::WorthQueryApplicationRequestQueryDenial, WorthQuerySessionRunDenial,
+    application_entry::WorthQueryApplicationRequestQueryDenial,
+    primary_graph::WorthQueryKeyedEntityRefusal, WorthQuerySessionRunDenial,
     DEFAULT_HOST_EXECUTION_POLICY,
 };
 use worth_relational::facade::publication::AuthoredRetirementRefusal;
@@ -93,24 +95,27 @@ fn retire(sketches: &Sketches) {
 
 fn assert_retired(sketches: &Sketches) {
     let session = sketches.session();
-    let source = session.query(ReadSketch { sketch: SKETCH });
-    assert!(
-        matches!(
-            source,
-            Err(WorthQueryApplicationRequestQueryDenial::ScopeResolution(_))
-        ),
-        "{source:?}"
-    );
+    let source = session
+        .query(ReadSketch { sketch: SKETCH })
+        .expect_err("the source key is gone");
     // This lookup starts at the outline's own index. An unlinked but live
     // producer output would still be found.
-    let output = session.query(ReadOutlineByKey { sketch: SKETCH });
-    assert!(
-        matches!(
-            output,
-            Err(WorthQueryApplicationRequestQueryDenial::ScopeResolution(_))
-        ),
-        "{output:?}"
-    );
+    let output = session
+        .query(ReadOutlineByKey { sketch: SKETCH })
+        .expect_err("the output key is gone");
+    for (denial, entity, field) in [(source, "Sketch", "Id"), (output, "Outline", "Sketch")] {
+        let WorthQueryApplicationRequestQueryDenial::ScopeResolution(denial) = denial else {
+            panic!("expected the retired {entity} key to stop resolving: {denial:?}");
+        };
+        assert_eq!(
+            denial.keyed_entity(),
+            Some(&WorthQueryKeyedEntityRefusal::not_found(
+                entity,
+                field,
+                Some(AspectValue::UInt64(SKETCH)),
+            ))
+        );
+    }
 }
 
 #[test]
