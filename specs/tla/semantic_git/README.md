@@ -58,7 +58,27 @@ Quint 0.31 with its Apalache 0.51.1 server:
 `SemanticGitSound`'s runs drive a Home into each of the eight non-vacuity
 witnesses and every scenario a mutant breaks, checking every invariant after
 every barrier; each module of `SemanticGitMutants.qnt` turns one rule off and its
-run reaches the invariant that falls.
+run reaches the invariant that falls. Uniform random runs over `step` rarely
+reach the merge witnesses; `--step=mergeStep` (edits, cuts and merges only)
+reaches all of them:
+
+    quint run specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound --invariant=inv \
+      --step=mergeStep --max-samples=10000 --max-steps=60 \
+      --witnesses=CrissCrossMerged CrissCrossConflicted RebacMergeRefused CausalRecomputed \
+      CrossProgramRefused SharedProjection
+
+The composed model is too large for Apalache. `SemanticGitVerify.qnt` composes
+the same five owners over a compact root (a staged answer, not a staged copy of
+the Home; commits in a map over a fixed range of ids) and is checked
+exhaustively to eight steps, one slice of its requests at a time (merge, review,
+fork), every slice with all five owners and every crash and recovery:
+
+    quint verify specs/quint/semantic_git/SemanticGitVerify.qnt --main=SemanticGitVerify<Slice> \
+      --invariant=inv --max-steps=8
+    python3 tools/quint/run_quint.py refute specs/quint/semantic_git/SemanticGitVerify.qnt \
+      <VerifyMutant> <Invariant> --verify <N>
+    quint verify specs/quint/persistent_naming/PersistentNaming.qnt \
+      --main=PersistentNamingChecked --invariant=inv --max-steps=6
 
 Owner-emitted traces of real Homes on both media:
 

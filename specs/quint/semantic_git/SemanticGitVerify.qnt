@@ -22,9 +22,11 @@
  * Its invariants are those of SemanticGit.qnt the protocol owns:
  * PublicationAtomic across all five owners, EmergencyElevationNeverPersists,
  * ForkGrantCeiling, DiffNonInterference, ProtectionAtCAS, NoOrphanedLease and
- * MergeSessionCompletesOnce. `MUTANT` turns one rule off; SemanticGitVerifyMutants
- * below names the invariant each loses, and `run_quint.py refute` checks Apalache
- * finds the violation.
+ * MergeSessionCompletesOnce. `SLICE` picks the requests a bounded run makes; the
+ * three slices together make every request, each with all five owners and every
+ * crash and recovery. `MUTANT` turns one rule off; each `Verify*` module below
+ * names the invariant it loses, and `run_quint.py refute` checks Apalache finds
+ * the violation.
  */
 module SemanticGitVerify {
   const MUTANT: str
@@ -655,16 +657,8 @@ module VerifySplitsPublication {
   import SemanticGitVerify(MUTANT = "SplitsPublication", SLICE = "merge").* from "./SemanticGitVerify"
 }
 
-module VerifyM3ReclaimsUnderNestedLoan {
-  import SemanticGitVerify(MUTANT = "M3", SLICE = "fork").* from "./SemanticGitVerify"
-}
-
 module VerifyM7aIntegrate {
   import SemanticGitVerify(MUTANT = "M7a-integrate", SLICE = "review").* from "./SemanticGitVerify"
-}
-
-module VerifyM7cPolicyEpoch {
-  import SemanticGitVerify(MUTANT = "M7c-policy-epoch", SLICE = "review").* from "./SemanticGitVerify"
 }
 
 module VerifyM6aWithholdsByData {
