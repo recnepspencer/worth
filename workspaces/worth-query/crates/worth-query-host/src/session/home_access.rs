@@ -39,7 +39,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             commit_watch: &home.commit_watch,
             environments: &home.environments,
             home: Some(home),
-            installed_branch_authorization: home.branch_authorization.get(),
+            installed_branch_authorization: home.branch_authorization.as_ref(),
         }
     }
 

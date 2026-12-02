@@ -5,7 +5,7 @@ pub(super) fn finish_existing_home<Schema, Program>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     home: UnsharedReadmittedApplicationHome,
     query: PreparedHomeNativeMeaning<Schema, Program>,
-    checkpoint_limits: ApplicationHomeCheckpointLimits,
+    (checkpoint_limits, branch_authorization): HomeServing<Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
@@ -28,7 +28,7 @@ where
         phase,
         query,
         home,
-        checkpoint_limits,
+        (checkpoint_limits, branch_authorization),
         WorthQueryHomeOpenDisposition::Opened,
         observation,
     )
@@ -52,8 +52,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let (native, authority, outcome) = match home.recovered_query_finalization_parts() {
         Ok(parts) => parts,
         Err(cause) => {
@@ -96,8 +96,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
     let bridge = match query.home_bridge_definition() {
         Ok(bridge) => bridge,
@@ -194,8 +194,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
     let mut home = home;
     let maintenance = match super::super::maintenance::prepare(&home, checkpoint_limits, &request) {

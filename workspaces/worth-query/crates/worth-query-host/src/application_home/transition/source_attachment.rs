@@ -1,10 +1,7 @@
 //! Attach B to the original Source and World after its real binding.
 use super::super::{
     opening,
-    refusal::{
-        WorthQueryApplicationHomeOpenRefused as OldRefused,
-        OpenFailure as OldPhase,
-    },
+    refusal::{OpenFailure as OldPhase, WorthQueryApplicationHomeOpenRefused as OldRefused},
     runtime::*,
 };
 use worth_query_declaration::facade::{application_program::*, application_schema::*};
@@ -13,7 +10,7 @@ use worth_query_execution::facade::{
     application_home_integration::ReadmittedExistingHomeNativeMeaning,
     application_installation::WorthQueryApplicationProgramRoots,
 };
-use worth_store_application::{ApplicationHomeCheckpointLimits, ApplicationHomeOpeningObservation};
+use worth_store_application::ApplicationHomeOpeningObservation;
 pub(super) struct BoundHomeProgramTransition<B: ApplicationSchemaComposition, BP> {
     pub(super) after: ReadmittedExistingHomeNativeMeaning<B, BP>,
     pub(super) home: DirectoryHome,
@@ -29,7 +26,7 @@ where
     pub(super) fn attach(
         self,
         phase: &WorthQueryBootstrapAdvancementPhase<'_>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
+        (checkpoint_limits, branch_authorization): HomeServing<B>,
         observation: ApplicationHomeOpeningObservation,
     ) -> Result<WorthQueryApplicationHome<B, BP>, OldRefused<B, BP>> {
         let Self {
@@ -87,7 +84,7 @@ where
             phase,
             query,
             home,
-            checkpoint_limits,
+            (checkpoint_limits, branch_authorization),
             super::super::runtime::WorthQueryHomeOpenDisposition::Opened,
             observation,
         )

@@ -4,17 +4,23 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::facade::application_program::ApplicationProgramAuthoring;
+use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*,
-    application_installation::ApplicationBuildIdentity,
+    application_contribution::with_bootstrap_advancement,
+    application_installation::{
+        ApplicationBuildIdentity, WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster,
+    },
     branches::{BranchAuthorization, DisclosureScope},
     domain::WorthQueryInstalledApplicationSchema,
     eligibility::WorthQueryEligibilityQuestion,
     forks::ForkAuthorization,
     primary_graph::*,
     runtime::time::ControlledTime,
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
+    WorthQueryApplicationHomeRequest, WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_POLICY,
 };
 use worth_query_host::InstallableProgram;
 
@@ -220,6 +226,44 @@ pub fn open_for_site(path: Option<&Path>, clock: &WorthQueryAdmissionClock, site
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
     .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+}
+
+/// Opens the Home at `path`, or in memory, from a complete Host request
+/// installed for `site`, as an application that composes its own request does.
+pub fn open_request_for_site(
+    path: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+    site: &str,
+) -> QmsHome {
+    let declaration = QmsSchema::declaration().unwrap();
+    let program = ApplicationProgramAuthoring::<QmsSchema, QmsProgram>::begin()
+        .with_schema(&declaration)
+        .validated_program()
+        .unwrap();
+    let limits = WorthQueryApplicationLimits::bounded_serial(clock.clone())
+        .with_execution_policy(DEFAULT_HOST_EXECUTION_POLICY)
+        .install()
+        .unwrap();
+    let location = match path {
+        None => WorthQueryApplicationHomeLocation::MemoryOnly,
+        Some(path) => WorthQueryApplicationHomeLocation::Directory(path.to_owned()),
+    };
+    let request = WorthQueryApplicationHomeRequest::new(
+        location,
+        program,
+        WorthQueryApplicationProgramRoster::new(),
+        declaration,
+        (runtime(),),
+        build(),
+        limits,
+        |_, graph, installed| seed(graph, installed),
+    )
+    .with_branch_authorization(branches_of(site));
+    with_bootstrap_advancement(DEFAULT_HOST_EXECUTION_POLICY, |phase| {
+        request.open_in_advancement(&phase)
+    })
+    .expect("bootstrap advancement opens")
+    .unwrap_or_else(|denial| panic!("QMS Home opens from its request: {denial}"))
 }
 
 /// Opens the Home at `path`, or in memory, on a trusted clock the court moves.

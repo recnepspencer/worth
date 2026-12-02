@@ -57,7 +57,7 @@ impl BranchProtection {
     }
 
     /// Merging or fast-forwarding needs a draft whose bound review a principal
-    /// other than its proposer approved: dual control.
+    /// that authored none of it approved: dual control.
     pub const fn require_distinct_approver(mut self) -> Self {
         self.require_distinct_approver = true;
         self
@@ -214,7 +214,7 @@ crate::denial_report::world_denial_report!(BranchProtectionDenial, "branch_prote
     ),
     Self::DistinctApproverRequired => (
         "distinct_approver_required",
-        "The branch's protection requires a review approved by someone other than its proposer.",
+        "The branch's protection requires a review approved by someone who authored none of it.",
         (Authorization, Reauthorize)
     ),
     Self::AdministerAbilityRequired => (

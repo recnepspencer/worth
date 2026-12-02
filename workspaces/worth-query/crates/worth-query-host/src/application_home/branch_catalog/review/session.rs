@@ -172,10 +172,9 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
         self.revision = operate(agent, |operation| {
             operation.mutate_review(Operation::ResolveConflict, self.id, || {
                 let at = (self.id, self.revision);
-                let side = side.code();
-                Ok(operation
-                    .custody()
-                    .resolve(operation.execution, at, index, side)?)
+                let choice = (index, side.code());
+                let author = operation.custody_principal();
+                Ok((operation.custody()).resolve(operation.execution, at, choice, author)?)
             })
         })?;
         Ok(())
@@ -202,7 +201,8 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {
                     .digest()
                     .bytes();
                 let at = (self.id, self.revision);
-                Ok(operation.custody().seal(operation.execution, at, digest)?)
+                let author = operation.custody_principal();
+                Ok((operation.custody()).seal(operation.execution, at, digest, author)?)
             })
         });
         match sealed {
@@ -229,7 +229,8 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
         let submitted = operate(agent, |operation| {
             operation.mutate_review(Operation::SubmitProposal, self.id, || {
                 let at = (self.id, self.revision);
-                Ok(operation.custody().submit(operation.execution, at)?)
+                let author = operation.custody_principal();
+                Ok((operation.custody()).submit(operation.execution, at, author)?)
             })
         });
         match submitted {

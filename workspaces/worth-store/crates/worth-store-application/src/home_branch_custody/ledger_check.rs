@@ -44,26 +44,38 @@ impl CustodyLedger {
                 review,
                 revision,
                 conflict,
+                author,
                 ..
             } => {
                 let entry = self.at(*review, *revision, &[Phase::Open])?;
-                match *conflict < entry.opening.conflicts {
-                    true => Ok(()),
-                    false => Err(Denial::ConflictUnknown),
+                match (author.fits(), *conflict < entry.opening.conflicts) {
+                    (false, _) => Err(Denial::Malformed),
+                    (true, true) => Ok(()),
+                    (true, false) => Err(Denial::ConflictUnknown),
                 }
             }
             CustodyRecord::ReviewSealed {
-                review, revision, ..
+                review,
+                revision,
+                author,
+                ..
             } => {
                 let entry = self.at(*review, *revision, &[Phase::Open])?;
-                match entry.resolutions.len() == entry.opening.conflicts as usize {
-                    true => Ok(()),
-                    false => Err(Denial::ConflictsRemain),
+                let resolved = entry.resolutions.len() == entry.opening.conflicts as usize;
+                match (author.fits(), resolved) {
+                    (false, _) => Err(Denial::Malformed),
+                    (true, true) => Ok(()),
+                    (true, false) => Err(Denial::ConflictsRemain),
                 }
             }
-            CustodyRecord::ReviewSubmitted { review, revision } => {
-                self.at(*review, *revision, &[Phase::Sealed]).map(drop)
-            }
+            CustodyRecord::ReviewSubmitted {
+                review,
+                revision,
+                author,
+            } => match author.fits() {
+                true => self.at(*review, *revision, &[Phase::Sealed]).map(drop),
+                false => Err(Denial::Malformed),
+            },
             CustodyRecord::ReviewCancelled { review, revision } => self
                 .at(
                     *review,

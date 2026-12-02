@@ -154,7 +154,6 @@ where
             .validated_program()
             .map_err(Denial::ProgramValidation)?;
         let limits = config.prepare_limits().map_err(Denial::Limits)?;
-        let branch_authorization = config.branch_authorization.take();
         let admission_clock = limits.admission_clock().clone();
         let mut request = WorthQueryApplicationHomeRequest::new(
             location,
@@ -168,6 +167,9 @@ where
         )
         .with_checkpoint_limits(config.checkpoint_limits)
         .with_commit_durability(config.commit_durability);
+        if let Some(authorization) = config.branch_authorization {
+            request = request.with_branch_authorization(authorization);
+        }
         let source = config
             .authorization_time_source
             .unwrap_or_else(|| WorthQueryRuntimeClock::from_admission_clock(admission_clock));
@@ -184,11 +186,6 @@ where
             home.graph_runtime()
                 .install_external_effect_transport(transport)
                 .expect("a Home this call just opened carries no transport yet");
-        }
-        if let Some(authorization) = branch_authorization {
-            // Opening serves any program, so nothing asked for the program's
-            // own abilities before the installed ones are set.
-            let _unasked = (home.branch_authorization).set(std::sync::Arc::new(authorization));
         }
         Ok(home)
     }

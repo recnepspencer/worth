@@ -1,6 +1,7 @@
 //! One branch operation under its principal, and the decisions it makes.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
 use worth_foundational::Sha256Digest;
 use worth_proof::{
@@ -155,21 +156,22 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 
     /// Decide the merge of a draft whose review digest an approver presented,
-    /// and that the operation checked is the draft's own. `proposer` is who
-    /// proposed the review: the approver is distinct only where it is not.
+    /// and that the operation checked is the draft's own. `authors` are who
+    /// proposed the review, resolved its conflicts, sealed or submitted it: the
+    /// approver is distinct only where it is none of them.
     pub(super) fn decide_reviewed(
         &self,
         target: &ProductBranchObservation,
-        (digest, proposer): (&[u8; 32], &HomeCustodyPrincipal),
+        (digest, authors): (&[u8; 32], &BTreeSet<HomeCustodyPrincipal>),
         merged: &MergeAuthority,
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
-        let distinct_approver = *proposer != self.custody_principal();
+        let distinct_approver = !authors.contains(&self.custody_principal());
         let review = Some(distinct_approver);
         self.decide_bound(target, ReferenceMoveKind::Merge, digest, (review, merged))
     }
 
     /// `review` is absent where no review is bound to the draft, and otherwise
-    /// says whether its approver is someone other than its proposer.
+    /// says whether its approver authored none of it.
     fn decide_bound(
         &self,
         target: &ProductBranchObservation,

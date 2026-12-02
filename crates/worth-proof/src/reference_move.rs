@@ -38,7 +38,8 @@ pub struct ReferenceMoveAbilities {
     /// The draft is the one a bound review packet was approved for.
     pub bound_review: bool,
     pub administer: bool,
-    /// The bound review was approved by a principal other than its proposer.
+    /// The bound review was approved by a principal that authored none of it:
+    /// not its proposer, nor whoever resolved, sealed or submitted it.
     pub distinct_approver: bool,
 }
 

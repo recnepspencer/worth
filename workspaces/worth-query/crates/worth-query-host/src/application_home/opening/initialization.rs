@@ -15,15 +15,18 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let preparation::DirectoryOpening {
         query,
         home,
         checkpoint_limits,
         initial_state,
         observation,
+        branch_authorization,
     } = opening;
+    // Exactly one origin below consumes it.
+    let mut branch_authorization = Some(branch_authorization);
     let request = phase.execution_request();
     // Existing/Consumed origin never invokes the callback. Keep Query out
     // of its closure's ownership until Store has actually admitted it.
@@ -40,7 +43,7 @@ where
                 .take()
                 .expect("the one admitted recipe consumes Query once"),
             initial_state,
-            checkpoint_limits,
+            (checkpoint_limits, branch_authorization.take().flatten()),
             observation.clone(),
         ));
     });
@@ -52,7 +55,7 @@ where
                     phase,
                     home.into_home(),
                     query.take().expect("existing origin retained Query"),
-                    checkpoint_limits,
+                    (checkpoint_limits, branch_authorization.take().flatten()),
                     observation,
                 )
             }

@@ -42,6 +42,7 @@ pub struct WorthQueryApplicationHomeRequest<
         Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
     pub(super) authorization_time_source:
         Option<worth_query_execution::facade::primary_graph::WorthQueryRuntimeClock>,
+    pub(super) branch_authorization: super::runtime::InstalledBranchAuthorization<Schema>,
     pub(super) initial_state: Box<
         dyn FnOnce(
                 &WorthQueryBootstrapAdvancementPhase<'_>,
@@ -85,6 +86,7 @@ where
             commit_durability: Default::default(),
             opening_control: None,
             authorization_time_source: None,
+            branch_authorization: None,
             initial_state: Box::new(initial_state),
         }
     }
@@ -122,6 +124,19 @@ where
         control: worth_store_application::ApplicationHomeOpeningControlForTest,
     ) -> Self {
         self.opening_control = Some(control);
+        self
+    }
+
+    /// Governs this Home's branches and tags by `authorization` in place of the
+    /// program's `InstallableProgram::branch_authorization`: every session of
+    /// the opened Home, owned, borrowed or on one of its forks, asks it for
+    /// branch abilities. A configurable program binds them to the tenant,
+    /// institution or site this Home is installed for.
+    pub fn with_branch_authorization(
+        mut self,
+        authorization: super::branch_catalog::BranchAuthorization<Schema>,
+    ) -> Self {
+        self.branch_authorization = Some(std::sync::Arc::new(authorization));
         self
     }
 

@@ -12,7 +12,7 @@ pub(super) fn finish_new_home<Schema, Program>(
         (),
         worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial,
     >,
-    checkpoint_limits: ApplicationHomeCheckpointLimits,
+    serving: HomeServing<Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
@@ -24,8 +24,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let (mut query, home) = prepare_source(phase, home, query, &observation)?;
     // Only the user initializer is caught by this borrowed Query operation;
     // the actual Home and Query bootstrap remain outside its unwind boundary.
@@ -43,7 +43,7 @@ where
             cause,
         }));
     }
-    finish_world(phase, query, home, checkpoint_limits, observation)
+    finish_world(phase, query, home, serving, observation)
 }
 
 #[inline(never)]
@@ -86,8 +86,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
     let (native, admission) = match home.fresh_query_finalization_parts() {
         Ok(parts) => parts,
@@ -162,8 +162,8 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
     let signal = match readmit_query_signal(source, builder, &mut bindings, &request) {
         Ok(signal) => signal,
@@ -211,7 +211,7 @@ fn finish_world<Schema, Program>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     query: PreparedHomeQueryRuntime<Schema, Program>,
     mut home: DirectoryHome,
-    checkpoint_limits: ApplicationHomeCheckpointLimits,
+    serving: HomeServing<Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
@@ -223,10 +223,10 @@ where
     Program::Outputs:
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
-    use WorthQueryApplicationHomeOpenRefused as Refused;
     use OpenFailure as Phase;
+    use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
-    let maintenance = match super::super::maintenance::prepare(&home, checkpoint_limits, &request) {
+    let maintenance = match super::super::maintenance::prepare(&home, serving.0, &request) {
         Ok(operation) => operation,
         Err(cause) => {
             return Err(Refused::from_phase(Phase::CheckpointMaintenance {
@@ -263,7 +263,7 @@ where
         phase,
         query,
         home,
-        checkpoint_limits,
+        serving,
         WorthQueryHomeOpenDisposition::Created,
         observation,
     )

@@ -62,6 +62,7 @@ where
             commit_durability: self.commit_durability,
             opening_control: self.opening_control,
             authorization_time_source: self.authorization_time_source,
+            branch_authorization: self.branch_authorization,
             initial_state: self.initial_state,
         }
     }

@@ -104,9 +104,9 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
     /// target at `expected`. It settles under the caller's own merge ability, as
     /// every change of a session does; reach admits no session: a principal that
     /// stands on reach approves another's proposal with `approve_merge`. Its
-    /// approver is its proposer, so a target whose protection requires a
-    /// distinct approver refuses it: another principal approves with
-    /// `approve_merge`.
+    /// approver submitted it, and so authored it, so a target whose protection
+    /// requires a distinct approver refuses it: a principal that authored none
+    /// of the review approves with `approve_merge`.
     pub fn complete<P: InstallableProgram<Schema = Schema>>(
         self,
         agent: &Session<'_, P>,
@@ -200,7 +200,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         // Every record the source touched is admitted again under the approver's
         // own authority: the merge ability, or reach over each of them.
         let authority = self.merge_authority(&heads.target, &heads.source)?;
-        let review = (&reviewed.bytes(), &entry.opening.proposer);
+        let review = (&reviewed.bytes(), &entry.authors);
         let admitted = self.decide_reviewed(&heads.target, review, &authority)?;
         let approver = self.custody_principal();
         let at = (entry.id, entry.revision);

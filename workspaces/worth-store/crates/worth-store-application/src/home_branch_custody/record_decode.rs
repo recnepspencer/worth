@@ -100,13 +100,19 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
             revision,
             conflict: u32::from_le_bytes(input.array()?),
             choice: input.byte()?,
+            author: input.principal()?,
         },
         2 => CustodyRecord::ReviewSealed {
             review,
             revision,
             digest: input.array()?,
+            author: input.principal()?,
         },
-        3 => CustodyRecord::ReviewSubmitted { review, revision },
+        3 => CustodyRecord::ReviewSubmitted {
+            review,
+            revision,
+            author: input.principal()?,
+        },
         4 => CustodyRecord::ReviewCancelled { review, revision },
         5 => CustodyRecord::SettlementBegun {
             review,

@@ -82,6 +82,7 @@ fn review_step(
                     revision,
                     conflict,
                     choice,
+                    author: principal(),
                 },
             )
         }
@@ -93,12 +94,17 @@ fn review_step(
                     review,
                     revision,
                     digest: [digest; 32],
+                    author: principal(),
                 },
             )
         }
         3 => (
             format!(r#"["submit",{revision}]"#),
-            CustodyRecord::ReviewSubmitted { review, revision },
+            CustodyRecord::ReviewSubmitted {
+                review,
+                revision,
+                author: principal(),
+            },
         ),
         4 => (
             format!(r#"["cancel",{revision}]"#),

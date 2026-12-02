@@ -68,7 +68,7 @@ where
                 durable_historical_bases: std::sync::OnceLock::new(),
                 memory_historical_bases: std::sync::OnceLock::new(),
                 retained_branch_custody: std::sync::Mutex::default(),
-                branch_authorization: std::sync::OnceLock::new(),
+                branch_authorization: request.branch_authorization,
             })
         })
         .map_err(|cause| Refused::from_phase(Phase::Preparation(cause)))

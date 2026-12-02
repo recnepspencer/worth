@@ -127,10 +127,13 @@ where
         self
     }
 
-    /// Governs this installation's branches, tags and forks by `authorization`
-    /// in place of the program's `InstallableProgram::branch_authorization`. A
-    /// configurable program binds its abilities to the tenant, institution or
-    /// site this Home is installed for.
+    /// Governs this installation's named branches, tags and their protection
+    /// by `authorization` in place of the program's
+    /// `InstallableProgram::branch_authorization`, in every session of the Home:
+    /// borrowed, owned or on one of its forks. A configurable program binds its
+    /// branch abilities to the tenant, institution or site this Home is
+    /// installed for. Forking itself stays governed by
+    /// `InstallableProgram::fork_authorization`.
     pub fn with_branch_authorization(
         mut self,
         authorization: super::branch_catalog::BranchAuthorization<Schema>,

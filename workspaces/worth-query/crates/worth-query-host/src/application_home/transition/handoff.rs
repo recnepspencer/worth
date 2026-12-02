@@ -6,8 +6,7 @@ use worth_query_execution::facade::{
     application_contribution::*, application_home_integration::*, application_installation::*,
 };
 use worth_store_application::{
-    ApplicationHomeCheckpointLimits, ApplicationHomeOpeningObservation,
-    UnsharedReadmittedApplicationHome,
+    ApplicationHomeOpeningObservation, UnsharedReadmittedApplicationHome,
 };
 #[inline(never)]
 pub(super) fn transition<A, AP, B, BP, Author>(
@@ -20,7 +19,7 @@ pub(super) fn transition<A, AP, B, BP, Author>(
     workflow_dispositions: Option<
         worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions,
     >,
-    checkpoint_limits: ApplicationHomeCheckpointLimits,
+    serving: super::super::runtime::HomeServing<B>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<B, BP>,
@@ -45,6 +44,6 @@ where
     let planned = prepared.plan(phase, author, resources, workflow_dispositions.as_ref())?;
     let bound = planned.perform(phase)?;
     bound
-        .attach(phase, checkpoint_limits, observation)
+        .attach(phase, serving, observation)
         .map_err(WorthQueryHomeProgramTransitionOpenRefused::successor)
 }

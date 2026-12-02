@@ -59,6 +59,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         revision,
         conflict: 0,
         choice,
+        author: principal(),
     };
     // Two resumers saw revision 0. The first records; the second is refused.
     record(&mut ledger, resolve(0, 1)).unwrap();
@@ -73,6 +74,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         review,
         revision,
         digest: [3; 32],
+        author: principal(),
     };
     assert!(matches!(
         record(&mut ledger, seal(1)),
@@ -83,6 +85,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         revision: 1,
         conflict: 1,
         choice: 0,
+        author: HomeCustodyPrincipal::new("issuer".to_owned(), "resolver".to_owned()),
     };
     record(&mut ledger, second).unwrap();
     record(&mut ledger, seal(2)).unwrap();
@@ -91,12 +94,19 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
         (sealed.phase, sealed.digest),
         (HomeReviewPhase::Sealed, Some([3; 32]))
     );
+    // Its authors are its proposer and whoever resolved or sealed it.
+    let resolver = HomeCustodyPrincipal::new("issuer".to_owned(), "resolver".to_owned());
+    assert_eq!(
+        sealed.authors,
+        std::collections::BTreeSet::from([principal(), resolver])
+    );
     // A sealed draft takes no further resolution.
     let late = CustodyRecord::ReviewResolved {
         review,
         revision: 3,
         conflict: 0,
         choice: 0,
+        author: principal(),
     };
     assert!(matches!(
         record(&mut ledger, late),
