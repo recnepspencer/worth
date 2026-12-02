@@ -212,4 +212,6 @@ mod retry_custody;
 
 mod succession;
 
+mod owned_publication_replay;
+
 mod settlement;

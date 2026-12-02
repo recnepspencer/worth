@@ -61,22 +61,15 @@ fn kept_dropped_and_new_keys_commit_the_one_round_answer() {
 
 #[test]
 fn a_successor_round_replays_its_plan_allocations_like_the_one_round_answer() {
-    let refusal = |rounds_: &[(&[&str], &str)]| {
-        let run = rounds(false, rounds_);
-        let stop = run
+    // Every plan and ownership-completion allocation replays with history
+    // parity, for the chain and for its one-round answer.
+    for rounds_ in [
+        &[(&["a", "b"][..], "1"), (&["a", "c"], "2")][..],
+        &[(&["a", "c"], "2")],
+    ] {
+        rounds(false, rounds_)
             .world
             .replay(&ExecutionRequest::serial(&request()))
-            .expect_err("#393");
-        let detail = format!("{stop:?}");
-        detail[detail.find("denial: ").unwrap()..]
-            .split(" }")
-            .next()
-            .unwrap()
-            .to_owned()
-    };
-    assert_eq!(
-        refusal(&[(&["a", "b"], "1"), (&["a", "c"], "2")]),
-        refusal(&[(&["a", "c"], "2")]),
-        "every plan allocation replays; only ownership completion remains (#393)"
-    );
+            .unwrap_or_else(|stop| panic!("WAL replay with history parity: {stop:?}"));
+    }
 }

@@ -134,13 +134,17 @@ fn a_capture_resolves_held_names_and_reads_the_records_on_either_store() {
         assert_eq!(captured(), Vec::<Vec<Answer>>::new(), "{store}: reused");
         assert_eq!(runs(&world), 1);
 
-        // A reopened Home may capture again, and reads the same records. It
-        // restores a checkpoint: replaying a captured producer's envelope
-        // from the Journal alone refuses `ReplayEvidenceRemaining` on this
-        // base, with or without name reads.
+        // A crashed Home reopens from its Journal alone: it replays both
+        // captured producer envelopes, whose owned output publication
+        // allocated current-ownership records, to the exact state. It may
+        // capture again, and reads the same records through the same names.
         if store == "directory" {
-            world.checkpoint();
+            let state = |world: &AnchoredWorld| {
+                ["body", "tool", TOUCHED].map(|key| world.member_value(key))
+            };
+            let before = (state(&world), runs(&world));
             world.crash_and_reopen();
+            assert_eq!((state(&world), runs(&world)), before, "the replayed state");
             touch(&world, 3);
             let reopened = captured();
             assert!(

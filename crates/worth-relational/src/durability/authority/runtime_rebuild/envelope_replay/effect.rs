@@ -147,6 +147,11 @@ pub(super) fn replay_ordinary_commit(
         Some(mode) => options.with_materialization_mode(mode),
         None => options,
     };
+    // Replay holds no application authority; it re-admits what the commit recorded.
+    let options = match crate::durability::RecordedOutputPublication::recorded_by(envelope) {
+        Some(recorded) => options.with_recorded_output_publication(recorded),
+        None => options,
+    };
     let mut txn = restored
         .begin_branch_transaction_with_owner_inputs(options)
         .map_err(|error| {

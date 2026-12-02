@@ -34,7 +34,9 @@ pub(crate) fn collect(census: &mut contracts::inline_type_sizes::census::Census)
             contracts::identity::data::record_ids::RelationId,
             contracts::identity::data::primitives::LineageId,
         )>>("relation_lineages");
-        owner.field::<worth_relational_branch::internal_port::snapshots::data::SnapshotHandle>("reserved_snapshot");
+        owner.field::<worth_relational_branch::internal_port::snapshots::data::SnapshotHandle>(
+            "reserved_snapshot",
+        );
         owner.field::<Vec<contracts::transactions::data::primitives::RecordRef>>("changed_records");
         owner.field::<VersionId>("version_id");
         owner.field::<Option<VersionId>>("previous_branch_head_version");
@@ -58,14 +60,15 @@ pub(crate) fn collect(census: &mut contracts::inline_type_sizes::census::Census)
             contracts::identity::data::record_ids::RelationId,
             contracts::identity::data::primitives::LineageId,
         )>>("relation_lineages");
-        owner.field::<worth_relational_branch::internal_port::snapshots::data::SnapshotHandle>("reserved_snapshot");
+        owner.field::<worth_relational_branch::internal_port::snapshots::data::SnapshotHandle>(
+            "reserved_snapshot",
+        );
         owner.field::<Vec<contracts::transactions::data::primitives::RecordRef>>("changed_records");
         owner.field::<VersionId>("version_id");
         owner.field::<Option<VersionId>>("previous_branch_head_version");
         owner.field::<CommitId>("commit_id");
         owner.field::<RelationalCommitReceipt>("commit_reference");
         owner.field::<BranchId>("branch_id");
-
     }
     {
         let mut owner = census.owner::<PreparePublicationPhaseInput<'static>>("crates/worth-relational/src/authority/commit/pipeline/publication_execution/preparation/input.rs", "PreparePublicationPhaseInput", 128 * 1024);
@@ -80,6 +83,9 @@ pub(crate) fn collect(census: &mut contracts::inline_type_sizes::census::Census)
         owner.field::<&'static worth_relational_mutation::internal_port::validation::candidate_source::interpretation::NativeManagedSourceInterpretation>("source_interpretation");
         owner.field::<Option<Arc<worth_relational_durability::internal_port::durability::authority::recovery::codec_transition::publication_custody::RecoveredCodecPublicationCustody>>>(
             "recovered_codec_publication_custody",
+        );
+        owner.field::<Option<Arc<worth_relational_durability::internal_port::durability::authority::runtime_rebuild::envelope_replay::output_publication_recovery::RecordedOutputPublication>>>(
+            "recorded_output_publication",
         );
         owner.field::<Option<
             crate::mvcc::publication::application_publication::RequiredOutputPublicationAdmission,

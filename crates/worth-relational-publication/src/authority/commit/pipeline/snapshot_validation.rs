@@ -28,6 +28,12 @@ impl SnapshotValidatedCommitExecution {
             .recovered_codec_publication_custody()
             .is_some()
     }
+    pub(super) fn has_recorded_output_publication(&self) -> bool {
+        self.admitted
+            .validation_input()
+            .recorded_output_publication()
+            .is_some()
+    }
     #[allow(clippy::type_complexity)]
     pub(super) fn into_parts(
         self,

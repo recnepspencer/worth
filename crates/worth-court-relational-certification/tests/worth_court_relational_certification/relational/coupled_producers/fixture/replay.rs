@@ -38,6 +38,21 @@ impl World {
         &self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<RelationalRuntime, RelationalRecoveryStop> {
+        self.replay_installed(execution).map(|(cold, _)| cold)
+    }
+
+    /// [`Self::replay`], with the recovered runtime's readmitted publication
+    /// authority, owning the same source scopes as this world's.
+    pub fn replay_installed(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        (
+            RelationalRuntime,
+            RelationalInstalledApplicationPublicationAuthority,
+        ),
+        RelationalRecoveryStop,
+    > {
         let plan = self.runtime.durability().recovery_plan(
             execution,
             RecoveryVerificationMode::NormalRecoveryVerification,
@@ -50,11 +65,17 @@ impl World {
             )
             .build()
             .unwrap();
-        cold.prepare_initial_schema_installation()
+        let receipt = cold
+            .prepare_initial_schema_installation()
             .unwrap()
             .install(RelationalSchemaRegistry::new())
             .unwrap();
         cold.durability_recovery().recover(execution, plan)?;
-        Ok(cold)
+        let receipt = cold
+            .readmit_recovered_initial_schema_installation(receipt)
+            .unwrap();
+        let (_, installed) = receipt.issue_application_publication_owner();
+        let installed = installed.with_source_scope_owned_producers([("owned".into(), KindId(1))]);
+        Ok((cold, installed))
     }
 }

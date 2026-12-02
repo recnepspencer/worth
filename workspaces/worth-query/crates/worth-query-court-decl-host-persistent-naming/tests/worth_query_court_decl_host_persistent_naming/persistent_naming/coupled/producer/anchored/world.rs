@@ -4,7 +4,7 @@
 //! operations only while this world installs (`installing`), so every other
 //! program is unchanged.
 use super::*;
-use crate::persistent_naming::world::home::{checkpoint, location, open_program};
+use crate::persistent_naming::world::home::{location, open_program};
 use std::cell::Cell;
 use std::path::PathBuf;
 use worth_query_host::facade::{WorthQueryApplicationHome, WorthQueryApplicationHomeLocation};
@@ -110,11 +110,6 @@ impl AnchoredWorld {
 
     pub fn request(&self) -> WorthQueryApplicationRequest<'_, '_, '_, Schema> {
         self.host().request(&self.principal, &self.scope)
-    }
-
-    /// Captures a checkpoint now, so a later reopen restores it plus the tail.
-    pub fn checkpoint(&self) {
-        checkpoint(self.home.as_ref().expect("the Home is open"));
     }
 
     /// Crashes the Directory Home (drops it still owned) and reopens the

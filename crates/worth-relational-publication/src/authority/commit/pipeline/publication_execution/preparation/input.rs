@@ -20,6 +20,9 @@ pub(in crate::internal_port::authority::commit::pipeline::publication_execution)
         &'a worth_relational_mutation::internal_port::validation::candidate_source::interpretation::NativeManagedSourceInterpretation,
     pub(in crate::internal_port::authority::commit::pipeline::publication_execution) recovered_codec_publication_custody:
         Option<Arc<worth_relational_durability::internal_port::durability::authority::recovery::codec_transition::publication_custody::RecoveredCodecPublicationCustody>>,
+    /// Tail replay's recorded publication, never present beside a live admission.
+    pub(in crate::internal_port::authority::commit::pipeline::publication_execution) recorded_output_publication:
+        Option<Arc<worth_relational_durability::internal_port::durability::authority::runtime_rebuild::envelope_replay::output_publication_recovery::RecordedOutputPublication>>,
     pub(in crate::internal_port::authority::commit::pipeline::publication_execution) required_output_publication: Option<crate::mvcc::publication::application_publication::RequiredOutputPublicationAdmission>,
     pub(in crate::internal_port::authority::commit::pipeline::publication_execution) required_output_materialization:
         Option<Arc<worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_materialization::CanonicalRequiredOutputMaterialization>>,

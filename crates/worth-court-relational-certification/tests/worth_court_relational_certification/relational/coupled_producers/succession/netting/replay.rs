@@ -76,22 +76,10 @@ fn coupled_creates_sorting_out_of_member_order_replay_with_parity() {
     publish_and_replay(&world, execution, proposal);
 }
 
-/// The typed refusal a WAL replay of `world`'s history stops with.
-fn replay_refusal(world: &World, execution: &ExecutionRequest<'_, '_>) -> String {
-    let stop = world
-        .replay(execution)
-        .expect_err("an owned route's ownership completion is not replayed");
-    let detail = format!("{stop:?}");
-    let start = detail.find("denial: ").expect("a record allocation denial");
-    detail[start..].split(" }").next().unwrap().to_owned()
-}
-
 /// C-15b: a #119 chain beside an authored stage that allocates between its
-/// rounds; the chain's relation create sorts after the stage's entity. Tail
-/// replay of an owned route's ownership completion is a separate durability
-/// gap, #393 (its storage allocations are never replayed), so the oracle is the one
-/// -round answer's replay: every plan allocation replays in canonical order
-/// and both stop at the same ownership-completion residue.
+/// rounds; the chain's relation create sorts after the stage's entity. Every
+/// plan allocation, and the owned route's ownership-completion allocations,
+/// replay in canonical order with history parity, for one round and for two.
 #[test]
 fn a_successor_chain_beside_an_allocating_stage_replays_its_plan_allocations() {
     let host = request();
@@ -132,14 +120,8 @@ fn a_successor_chain_beside_an_allocating_stage_replays_its_plan_allocations() {
                 }),
             )
             .unwrap();
-        let result = world.publish(execution, proposal);
-        release_test_commit_snapshot(&world.runtime, &result);
-        replay_refusal(&world, execution)
+        publish_and_replay(&world, execution, proposal);
     };
-    let expected = run(&["2"]);
-    assert!(
-        expected.starts_with("denial: ReplayEvidenceRemaining"),
-        "{expected}"
-    );
-    assert_eq!(run(&["1", "2"]), expected);
+    run(&["2"]);
+    run(&["1", "2"]);
 }

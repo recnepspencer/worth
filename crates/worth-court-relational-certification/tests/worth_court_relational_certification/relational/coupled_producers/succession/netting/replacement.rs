@@ -51,18 +51,12 @@ fn replace(entity: EntityId, partition_id: PartitionId) -> WorkerIntentBatch {
     )))
 }
 
-/// The denial a WAL replay of the world's history stops with: only the
-/// owned route's ownership completion, as for the one-round answer (#393).
-fn replay_stop(world: &World) -> String {
-    let stop = world
+/// A WAL replay of the world's whole history, including the owned route's
+/// ownership completion, recovers with history parity.
+fn replays(world: &World) {
+    world
         .replay(&ExecutionRequest::serial(&request()))
-        .expect_err("#393");
-    let detail = format!("{stop:?}");
-    detail[detail.find("denial: ").unwrap()..]
-        .split(" }")
-        .next()
-        .unwrap()
-        .to_owned()
+        .unwrap_or_else(|stop| panic!("WAL replay with history parity: {stop:?}"));
 }
 
 /// What a later member does with the replacement round 1 allocated.
@@ -158,7 +152,8 @@ fn a_round_omitting_its_chains_replacement_restores_the_entity() {
         "the spare keeps its committed record"
     );
     assert!(!live(&chain.world, replacement), "never published");
-    assert_eq!(replay_stop(&chain.world), replay_stop(&one.world));
+    replays(&chain.world);
+    replays(&one.world);
 }
 
 /// (b) Repeated: round 2's replacement reuses round 1's identity (M-ID) and
@@ -181,7 +176,8 @@ fn a_round_repeating_its_chains_replacement_keeps_its_identity() {
         )),
         states(&cold::facts(&one.world.runtime, execution, &[replacement])),
     );
-    assert_eq!(replay_stop(&chain.world), replay_stop(&one.world));
+    replays(&chain.world);
+    replays(&one.world);
 }
 
 /// A later member naming the cancelled replacement refuses: the round with
