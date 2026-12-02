@@ -51,8 +51,10 @@ impl ServingPhysicalRuntime {
             .segment_byte_limit()
             .get()
             .get();
-        u64::from(self.record_access_policy().append_byte_limit().get())
-            .min(segment / crate::physical_runtime::anchored_records::publication::WAL_SEGMENT_SHARE_DIVISOR)
+        u64::from(self.record_access_policy().append_byte_limit().get()).min(
+            segment
+                / crate::physical_runtime::anchored_records::publication::WAL_SEGMENT_SHARE_DIVISOR,
+        )
     }
 
     fn fits(&self, (entries, journals, bytes): (usize, usize, u64)) -> bool {
@@ -180,9 +182,7 @@ impl ServingPhysicalRuntime {
                     detail: refusal.detail,
                 });
             }
-            Some(Ok(entries)) => {
-                self.position_followers(&staged, (journal, &publication), entries)
-            }
+            Some(Ok(entries)) => self.position_followers(&staged, (journal, &publication), entries),
             None => Ok(Vec::new()),
         };
         let followers = match followers {
@@ -361,9 +361,12 @@ impl ServingPhysicalRuntime {
             }) if record_bytes <= self.ordered_journal_batch_bytes() => {
                 Ok(bundle.execute_planned(append, &receipts, interruption))
             }
-            Ok(PlannedBundle::Append { .. }) => {
+            Ok(PlannedBundle::Append { record_bytes, .. }) => {
                 let failure = Failure::Batch(
-                    crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded,
+                    crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded {
+                        required_bytes: record_bytes,
+                        maximum_bytes: self.ordered_journal_batch_bytes(),
+                    },
                 );
                 Err((bundle.into_entries(), failure))
             }

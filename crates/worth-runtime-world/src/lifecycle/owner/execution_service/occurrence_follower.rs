@@ -38,6 +38,28 @@ struct FollowerState {
     flight: Option<FollowerFlightClaim>,
 }
 
+/// Detaches the thread-bound follower if the Relational leg unwinds before
+/// [`Self::reclaim`] runs.
+pub(super) struct BundledOccurrenceFollowerGuard {
+    follower: Option<Arc<BundledOccurrenceFollower>>,
+}
+
+impl BundledOccurrenceFollowerGuard {
+    pub(super) fn reclaim(mut self, custody: &mut ActiveAttemptCustody) {
+        if let Some(follower) = self.follower.take() {
+            follower.reclaim(custody);
+        }
+    }
+}
+
+impl Drop for BundledOccurrenceFollowerGuard {
+    fn drop(&mut self) {
+        if let Some(follower) = self.follower.take() {
+            follower.binding.detach_occurrence_follower();
+        }
+    }
+}
+
 impl BundledOccurrenceFollower {
     /// Lends the attempt's occurrence and offers it to this thread's next
     /// canonical commit. `None` leaves the attempt untouched.
@@ -46,7 +68,7 @@ impl BundledOccurrenceFollower {
         cell: ProductBranchReferenceCell,
         expected: ProductBranchObservation,
         custody: &mut ActiveAttemptCustody,
-    ) -> Option<Arc<Self>> {
+    ) -> Option<BundledOccurrenceFollowerGuard> {
         let occurrence = custody.lend_occurrence()?;
         let follower = Arc::new(Self {
             binding,
@@ -61,7 +83,9 @@ impl BundledOccurrenceFollower {
             .binding
             .attach_occurrence_follower(follower.clone())
         {
-            return Some(follower);
+            return Some(BundledOccurrenceFollowerGuard {
+                follower: Some(follower),
+            });
         }
         let occurrence = follower.state().occurrence.take();
         custody.return_occurrence(occurrence, None, None);

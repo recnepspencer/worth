@@ -161,9 +161,9 @@ impl OrderedJournalStagedTicket {
         match last {
             Some(index) if Arc::ptr_eq(&state.staged[index].cell, &self.cell) => {
                 let entry = state.staged.remove(index);
-                drop(state);
                 *entry.cell.lock().unwrap_or_else(|p| p.into_inner()) =
                     OrderedJournalStagedFate::Withdrawn;
+                drop(state);
                 true
             }
             _ => false,

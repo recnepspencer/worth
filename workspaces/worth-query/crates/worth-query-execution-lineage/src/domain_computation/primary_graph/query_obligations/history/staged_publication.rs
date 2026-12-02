@@ -124,9 +124,9 @@ impl QueryObligationPublication<'_> {
                 self.cutover(frame, proof, medium, true)
             }
             QueryObligationPublicationOutcome::ProvenNoEffect(proof) => {
-                self.drop_staged(&frame, true);
                 Self::admit_subject(proof.subject(), medium, &frame)?;
                 medium.acknowledge_no_effect(proof)?;
+                self.drop_staged(&frame, true);
                 Err(QueryObligationDenial::PublicationNoEffect)
             }
             QueryObligationPublicationOutcome::Refused(QueryObligationDenial::PrefixMismatch) => {

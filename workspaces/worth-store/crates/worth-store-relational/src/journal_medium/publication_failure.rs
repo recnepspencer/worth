@@ -88,6 +88,8 @@ pub(super) fn bundle(failure: Bundle) -> Fate<Medium> {
         Bundle::ProvenNoEffect(fate) => no_effect(settled(&fate)),
         Bundle::Indeterminate(fate) => unresolved(Medium::caused_by(Stop::Storage, fate.stage())),
         Bundle::UnresolvedDuplicate | Bundle::CompletedWithoutRecords => unresolved(Stop::Storage),
+        // A failure this build does not know cannot be proven harmless.
+        _ => unresolved(Stop::Storage),
     }
 }
 

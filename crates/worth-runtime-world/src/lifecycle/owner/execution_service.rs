@@ -301,7 +301,7 @@ where
         &self,
         attempt: &mut ReservedCompositePublicationAttempt,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Option<std::sync::Arc<occurrence_follower::BundledOccurrenceFollower>> {
+    ) -> Option<occurrence_follower::BundledOccurrenceFollowerGuard> {
         use crate::durability::WorldOpenComponentIntent as Intent;
         use crate::publication::RelationalComponentPlanPosture as Posture;
         if !matches!(

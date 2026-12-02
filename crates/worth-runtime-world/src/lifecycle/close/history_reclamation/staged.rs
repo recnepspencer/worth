@@ -198,7 +198,17 @@ where
                     },
                 )
             }
-            Err(_) => Err(pending),
+            // Direct fallback publication ended indeterminate or requires
+            // recovery evidence: the record may already be durable in the WAL,
+            // so its commits must stay fenced instead of returning to the
+            // ordinary path where a later cancellation/error could release them.
+            Err(Stop::Unresolved | Stop::EvidenceRequired) => {
+                drop(slot);
+                pending.fence_indeterminate_and_release_suffix(commits);
+                Ok(Vec::new())
+            }
+            // Subject was never submitted: ordinary retirement handles it.
+            Err(Stop::Refused(_) | Stop::BlockedByPriorBarrier { .. } | Stop::Busy) => Err(pending),
         }
     }
 
