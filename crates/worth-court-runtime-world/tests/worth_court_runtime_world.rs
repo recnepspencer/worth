@@ -25,3 +25,6 @@ pub(crate) mod test_execution_policy;
 
 #[path = "worth_court_runtime_world/supported_programs/mod.rs"]
 mod supported_programs;
+
+#[path = "../../../specs/quint/semantic_git/trace_rows.rs"]
+mod semantic_git_trace_rows;

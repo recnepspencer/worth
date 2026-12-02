@@ -200,11 +200,13 @@ module M15bKeepsGhostArm {
 module M17aSkipsProgramVersion {
   import SemanticGit(MUTANT = "M17a", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = crossProgram.expect(not(ProgramEpochAndCustodySoundness))
+  run fastForwardKilledTest = crossProgramFastForward.expect(not(ProgramEpochAndCustodySoundness))
 }
 
 module M17bCarriesUnsettledDispatch {
   import SemanticGit(MUTANT = "M17b", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = unsettledDispatch.expect(not(ProgramEpochAndCustodySoundness))
+  run fastForwardKilledTest = unsettledDispatchFastForward.expect(not(ProgramEpochAndCustodySoundness))
 }
 
 // M18: a structural child orphaned by ModifyDelete, and a merge that skips the
@@ -259,4 +261,12 @@ module SplitsPublication {
 module SplitsNamingLineage {
   import SemanticGit(MUTANT = "SplitsNamingLineage", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = cutSplit.expect(and { not(PublicationAtomic), not(NamingLineageAtomic) })
+}
+
+module OmitsPreserve {
+  import SemanticGit(MUTANT = "OmitsPreserve", MAX_COMMITS = 8).* from "./SemanticGit"
+  run killedTest = indexLoss.expect(and {
+    tip(git, "main").nameValue == 1, nameIndex.get("main") == { live: 1, value: 0 },
+    not(LineageReplayExact),
+  })
 }

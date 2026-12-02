@@ -81,7 +81,7 @@ module SemanticGitVerify {
     lease: str,
     ceiling: bool,
     grantedAt: int,
-    overreach: bool,
+    writeGrants: Set[int],
   }
   // What the Store's sealed root holds.
   type Git = {
@@ -115,7 +115,7 @@ module SemanticGitVerify {
   pure val ROOT: Commit = { p0: NOBODY, p1: NOBODY, anc: Set(0), a: 0, b: 0, h: 0,
     elevated: 0, nameLive: 1, grant: 1 }
   pure val NOFORK: Fork = { made: false, parent: 0, lease: "Expired", ceiling: false,
-    grantedAt: 0, overreach: false }
+    grantedAt: 0, writeGrants: Set() }
   pure val GENESIS: Git = {
     commits: 0.to(IDS - 1).mapBy(_ => ROOT),
     count: 1, main: 0, eco: 0, protected: false, epoch: 0, moves: Set(),
@@ -232,7 +232,9 @@ module SemanticGitVerify {
 
   // The `session_revision` compare-and-swap a resumer's step takes.
   pure def fresh(g: Git, rev: int): bool =
-    g.session.state != "None" and (rev == g.session.rev or MUTANT == "CAS")
+    (Set("Open", "Approved").contains(g.session.state)
+      or (MUTANT == "PublishClosedSession" and g.session.state == "Cancelled"))
+      and (rev == g.session.rev or MUTANT == "CAS")
 
   pure def advanced(g: Git, state: str): Git = { ...g, session: { ...g.session,
     rev: g.session.rev + 1, state: state,
@@ -272,24 +274,25 @@ module SemanticGitVerify {
   pure def descendants(g: Git, f: int): Set[int] =
     FORKS.filter(d => g.forks.get(d).made and d != f and chain(g, d).contains(f))
 
-  pure def liveCeiling(g: Git, f: int): bool = and {
-    tip(g, "main").grant == 1,
-    chain(g, f).forall(x => x == 0 or g.forks.get(x).ceiling),
-  }
+  pure def forkCeilings(g: Git, f: int): bool =
+    chain(g, f).forall(x => x == 0 or g.forks.get(x).ceiling)
 
   pure def forkAnswer(g: Git, f: int, parent: int): Answer = {
-    val ceiling = MUTANT == "ForkCeilingUnbound" or liveCeiling(g, parent)
+    val ceiling = MUTANT == "ForkCeilingUnbound" or (tip(g, "main").grant == 1 and forkCeilings(g, parent))
     answer({ ...g, forks: g.forks.set(f, { made: true, parent: parent, lease: "Active",
-      ceiling: ceiling, grantedAt: tip(g, "main").grant, overreach: false }),
+      ceiling: ceiling, grantedAt: tip(g, "main").grant, writeGrants: Set() }),
       segments: g.segments.union(Set(f)) }, "Forked")
   }
 
   pure def forkWriteAnswer(g: Git, f: int): Answer = {
-    val admitted = if (MUTANT == "ForkCeilingIgnoresLiveGrant") g.forks.get(f).ceiling
-      else liveCeiling(g, f)
+    val grant = tip(g, "main").grant
+    val admitted = forkCeilings(g, f) and (grant == 1 or MUTANT == "ForkCeilingIgnoresLiveGrant")
     if (not(admitted)) answer(g, "ForkCeilingExceeded")
-    else answer({ ...g, forks: g.forks.set(f, { ...g.forks.get(f),
-      overreach: not(liveCeiling(g, f)) }) }, "ForkWritten")
+    else {
+      val fk = g.forks.get(f)
+      answer({ ...g, forks: g.forks.set(f, { ...fk, writeGrants: fk.writeGrants.union(Set(grant)) }) },
+        "ForkWritten")
+    }
   }
 
   pure def setLease(g: Git, f: int, lease: str): Git =
@@ -563,7 +566,9 @@ module SemanticGitVerify {
     val fk = git.forks.get(f)
     fk.made implies and {
       fk.ceiling implies (fk.grantedAt == 1 and (fk.parent == 0 or git.forks.get(fk.parent).ceiling)),
-      not(fk.overreach),
+      fk.writeGrants.subseteq(Set(1)),
+      fk.writeGrants != Set() implies (fk.ceiling
+        and (fk.parent == 0 or git.forks.get(fk.parent).ceiling)),
     }
   })
 
@@ -638,6 +643,9 @@ module SemanticGitVerify {
   run hiddenOnlyEdit: bool = init.then(edit("eco", "h"))
   run cancelledThenPublished: bool = init.then(edit("eco", "a"))
     .then(req(request(proposeAnswer(git)))).then(req(request(stepAnswer(git, "cancel", 1))))
+    .then(req(request(publishAnswer(git, 2))))
+  run staleOpenSessionPublish: bool = init.then(edit("eco", "a"))
+    .then(req(request(proposeAnswer(git)))).then(req(request(stepAnswer(git, "approve", 1))))
     .then(req(request(publishAnswer(git, 1))))
   run cutSplit: bool = init.then(request(editAnswer(git, "main", "split"))).then(Flush).then(Crash)
     .then(BeginRecover).then(Resolve(Store::durableHead)).then(Reopen)
@@ -653,7 +661,10 @@ module SemanticGitVerifySound {
   run hiddenOnlyEditIsAlreadyCurrentTest = hiddenOnlyEdit.expect(and {
     scopedAnswer(git, git.main, git.eco) == Set("AlreadyCurrent"), inv })
   run cancelledSessionNeverCompletesTest = cancelledThenPublished.expect(and {
-    outcome == "StaleSession", git.session.completions == 0, inv })
+    outcome == "StaleSession", git.session.rev == 2, git.session.cancelled,
+    git.session.completions == 0, inv })
+  run staleOpenSessionCannotPublishTest = staleOpenSessionPublish.expect(and {
+    outcome == "StaleSession", git.session.state == "Approved", git.session.completions == 0, inv })
   run cutSplitLeavesOwnersAgreedTest = cutSplit.expect(and { PublicationAtomic, inv })
 }
 
@@ -673,9 +684,8 @@ module SemanticGitVerifyFork {
 
 // Each module turns one rule off; `run_quint.py refute` checks `quint verify`
 // finds the named invariant violated, and its run reaches the violation.
-// VerifySkipsSessionRevisionCas is the exception: its violation needs four
-// sealed requests (twelve steps), past the bounded checks, so only its run
-// kills it.
+// The session mutants need four sealed requests (twelve steps) and are
+// exercised by their deterministic runs.
 module VerifyM14bPersistsElevation {
   import SemanticGitVerify(MUTANT = "M14b", SLICE = "merge").* from "./SemanticGitVerify"
   run killedTest = elevationRevertedThenFastForwarded.expect(not(EmergencyElevationNeverPersists))
@@ -693,6 +703,12 @@ module VerifyCurrentByRawTips {
 
 module VerifySkipsSessionRevisionCas {
   import SemanticGitVerify(MUTANT = "CAS", SLICE = "review").* from "./SemanticGitVerify"
+  run killedTest = staleOpenSessionPublish.expect(and {
+    outcome == "FastForwarded", git.session.completions == 1 })
+}
+
+module VerifyAllowsCancelledSessionPublication {
+  import SemanticGitVerify(MUTANT = "PublishClosedSession", SLICE = "review").* from "./SemanticGitVerify"
   run killedTest = cancelledThenPublished.expect(not(MergeSessionCompletesOnce))
 }
 

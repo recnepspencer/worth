@@ -4,14 +4,13 @@
  * replays the ITF traces the semantic_git_trace courts of
  * worth-query-court-decl-host-macros write under `WORTH_DST_TRACE_DIR`.
  *
- * A request the Home answered is three states: the request as the model's
- * BeginCommit, the WAL barrier, and the seal that delivers the reply. A Directory
- * Home closed and opened again is Crash, BeginRecover, the recovery that drops
- * nothing in flight, and Reopen. A state observes what the Home answered and what
- * it then held: an empty reply or map observes nothing.
+ * Flush and Seal are logical markers emitted after a settled Home call.
+ * Reopen records a clean Directory close and open with no request in flight.
+ * Read observations replay without staging or publishing a Store commit.
  *
- * The Home's fields map onto the model's: an item's shelf is `a`, its title `b`,
- * and its quantity on hand, less the hundred it was seeded with, `counter`.
+ * The stockroom history traces encode shelf as `a`, title as `b`, and quantity
+ * on hand minus its seeded hundred as `counter`. Scoped projections encode
+ * the shown field in `a` and hidden fields in `h`.
  */
 module SemanticGitTrace {
   import SemanticGit(MUTANT = "none", MAX_COMMITS = 32).* from "./SemanticGit"
@@ -29,9 +28,20 @@ module SemanticGitTrace {
     b: str -> int,
     counter: str -> int,
     leases: int -> str,
+    sample: int,
   }
 
+  // Select across the full attested prefix, including ties, before checking
+  // whether the selected frontier is current or pinned by the court.
+  pure def atTime(times: List[int], wall: int): int =
+    times.indices().fold(0, (best, i) =>
+      if (times[i] <= wall and i + 1 > best) i + 1 else best)
+
   action start: bool = init
+
+  action observe: bool = all {
+    ready, git' = git, staged' = staged, othersUnchanged, volatileUnchanged,
+  }
 
   action replay(s: State): bool = any {
     all { s.took == "CreateBranch", CreateBranch },
@@ -52,17 +62,41 @@ module SemanticGitTrace {
     all { s.took == "DiscardFork", DiscardFork(s.id) },
     all { s.took == "Promote", Promote(s.id, s.value) },
     all { s.took == "RecoverPromotion", RecoverPromotion(s.value) },
+    all { s.took == "ExportArchive", ExportArchive },
+    all { s.took == "ReceiveForeignArchive", ReceiveForeignArchive },
+    all { s.took == "TamperArchive", TamperArchive(s.id) },
+    all { s.took == "ImportArchive", ImportArchive },
+    all { Set("ScopedPreview", "ScopedImpact", "ProgramPreview", "AtTime").contains(s.took), observe },
     all { s.took == "Flush", Flush },
-    all { s.took == "Seal", Seal(0) },
+    all { s.took == "Seal", Seal(s.value) },
     all { s.took == "Crash", Crash },
     all { s.took == "BeginRecover", BeginRecover },
     all { s.took == "ResolveDropped", ResolveDropped },
     all { s.took == "Reopen", Reopen },
   }
 
+  def observation(s: State): bool =
+    if (s.took == "AtTime") {
+      val seq = atTime(git.times, s.value)
+      // id is the relevant pin installed by the court, or zero when absent.
+      val reply = if (seq == 0) "NoFrontierBeforeTime"
+        else if (seq == git.times.length() or seq == s.id) "Frontier" else "HistoryUnavailable"
+      s.reply == reply and s.sample == seq
+    } else if (s.took == "ScopedPreview" or s.took == "ScopedImpact") {
+      val disclosed = scopedAnswer(git, git.refs.get(s.branch), git.refs.get(s.other))
+      val reply = if (s.change == "outsideGrant") "DisclosureInsufficient"
+        else if (s.took == "ScopedImpact") "ScopedImpact"
+        else if (disclosed.contains("AlreadyCurrent")) "AlreadyCurrent" else "Preview"
+      val visible = if (s.change != "outsideGrant" and disclosed.contains("a")) 1 else 0
+      s.reply == reply and s.sample == visible
+    } else if (s.took == "ProgramPreview") {
+      s.reply == custodyRefusal(tip(git, s.branch), tip(git, s.other))
+      and s.reply != ""
+    } else s.reply == "" or outcome == s.reply
+
   def matches(s: State): bool = and {
     inv,
-    s.reply == "" or outcome == s.reply,
+    observation(s),
     s.a.keys().forall(b => tip(git, b).a == s.a.get(b)),
     s.b.keys().forall(b => tip(git, b).b == s.b.get(b)),
     s.counter.keys().forall(b => tip(git, b).counter == s.counter.get(b)),

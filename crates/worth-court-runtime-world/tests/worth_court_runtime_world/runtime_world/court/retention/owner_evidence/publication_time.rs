@@ -1,5 +1,6 @@
 //! A durable World's publication index lives in its occurrences: the reopened
 //! Home answers each time exactly as the Home that published did.
+use super::super::frontier_trace::FrontierTrace;
 use super::*;
 use std::time::Duration;
 use worth_foundational::time::{AttestedTime, ClockSourceIdentity, TimeSourceEpoch};
@@ -124,12 +125,16 @@ fn frontiers_at_one_time_answer_the_last_of_them_through_a_reboot() {
             .world
             .frontier_at_time(&request, second(seconds))
     };
+    let mut trace = FrontierTrace::new();
     clock.advance(Duration::from_secs(10));
     journey.advance(&request, root, 2);
+    trace.publish(10);
     for _ in 0..2 {
         let before = head(&journey);
         journey.advance(&request, before, 2);
+        trace.publish(10);
     }
+    trace.read(10, 0, at(&journey, 10));
     let tied = at(&journey, 10).expect("the newest of the tie answers");
     assert_eq!(tied.sequence(), 3);
     assert_eq!(
@@ -140,9 +145,14 @@ fn frontiers_at_one_time_answer_the_last_of_them_through_a_reboot() {
     clock.advance(Duration::from_secs(10));
     let before = head(&journey);
     journey.advance(&request, before, 2);
+    trace.publish(20);
     clock.step_wall_back(Duration::from_secs(15));
     let before = head(&journey);
     journey.advance(&request, before, 2);
+    trace.publish(5);
+    for seconds in [5, 10, 19, 20] {
+        trace.read(seconds, 0, at(&journey, seconds as u64));
+    }
     let unretained = Err(FrontierAtTimeDenial::AsOf(
         AsOfTimeDenial::HistoryUnavailable { sequence: 3 },
     ));
@@ -163,5 +173,16 @@ fn frontiers_at_one_time_answer_the_last_of_them_through_a_reboot() {
     clock.reboot_epoch();
     let reopened = journey.fixture.reopen(&request);
     assert_eq!(answers(&reopened.world, &request), live);
+    trace.reopen();
+    for seconds in [5, 10, 19, 20] {
+        trace.read(
+            seconds,
+            0,
+            reopened
+                .world
+                .frontier_at_time(&request, second(seconds as u64)),
+        );
+    }
+    trace.write("attested_time_journal");
     reopened.finish(&request);
 }

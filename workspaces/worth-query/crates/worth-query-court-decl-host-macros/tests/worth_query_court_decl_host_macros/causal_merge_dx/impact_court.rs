@@ -4,6 +4,8 @@ use worth_query_host::facade::branches::{
     BranchName, DisclosureScope, MergeImpact, MergeImpactQuery, RefSpec,
 };
 
+use crate::semantic_git_trace::{answered, observed, only, run, Held, Took};
+
 use super::schema::{Part, PartRow, PartSchema, ReadFootprint, ReadPart};
 use super::sizing::{Deepen, Widen};
 use super::*;
@@ -43,7 +45,7 @@ fn depths() -> DisclosureScope<PartSchema> {
 }
 
 #[test]
-fn a_hidden_edit_changes_nothing_of_a_scoped_merge_impact() {
+fn scoped_impact_trace_keeps_hidden_width_out_of_the_footprint_causes() {
     for directory in [false, true] {
         let (shown, paired) = paired_impacts(directory, "depths", &depths());
         assert_eq!(shown, paired);
@@ -52,6 +54,9 @@ fn a_hidden_edit_changes_nothing_of_a_scoped_merge_impact() {
         assert_eq!(names, ["part-footprint", "read_part", "read_footprint"]);
         let footprints = &shown.impacted()[2];
         assert_eq!(footprints.through(), ["part-footprint"]);
+        let medium = if directory { "directory" } else { "memory" };
+        record_impact(medium, false, &shown);
+        record_impact(medium, true, &paired);
     }
 }
 
@@ -82,4 +87,28 @@ fn paired_impacts(
         impact
     };
     (world(false), world(true))
+}
+
+fn record_impact(medium: &str, hidden: bool, impact: &MergeImpact) {
+    run(&format!("scoped_impact_{medium}_{hidden}"), 7, |trace| {
+        answered(trace, only("CreateBranch"), Held::reply("Created"));
+        answered(trace, Took::edit("eco", "a", 7), Held::reply("Committed"));
+        if hidden {
+            answered(trace, Took::edit("eco", "h", 9), Held::reply("Committed"));
+        }
+        observed(
+            trace,
+            Took {
+                took: "ScopedImpact",
+                branch: "main",
+                other: "eco",
+                ..Took::default()
+            },
+            Held {
+                reply: "ScopedImpact",
+                sample: impact.impacted()[0].changes().len() as i64,
+                ..Held::default()
+            },
+        );
+    });
 }

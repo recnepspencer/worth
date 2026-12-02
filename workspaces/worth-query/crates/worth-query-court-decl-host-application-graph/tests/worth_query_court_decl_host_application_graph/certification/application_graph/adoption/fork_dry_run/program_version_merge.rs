@@ -1,6 +1,7 @@
 //! S22 and M17a: branches running different programs are refused a merge, both
 //! ways and before anything moves, until both run the same one.
 use super::*;
+use crate::semantic_git_trace_rows::{only, row, settled, write, Held, Took};
 use worth_query_host::facade::{
     application_entry::WorthQueryBranchAdoptionPublicationOutcome as Adoption,
     branches::{BranchDenial, BranchName, MergeDenial, MergeOutcome, PreviewOutcome},
@@ -39,22 +40,21 @@ fn refused_as_mismatch(
     world: &World,
     into: WorthQueryProductBranch,
     from: WorthQueryProductBranch,
-) {
+) -> Held {
     let refused = world
         .branches(|branches| branches.preview_merge(into, from))
         .err()
         .expect("branches on two programs are refused");
-    assert!(
-        matches!(
-            refused,
-            BranchDenial::Merge(MergeDenial::ProgramVersionMismatch)
-        ),
-        "{refused:?}"
-    );
     assert_eq!(
         refused.user_summary().code(),
         Some("query.execution.branch_merge.program_version_mismatch"),
     );
+    match refused {
+        BranchDenial::Merge(MergeDenial::ProgramVersionMismatch) => {
+            Held::reply("ProgramVersionMismatch")
+        }
+        other => panic!("program mismatch: {other:?}"),
+    }
 }
 
 #[test]
@@ -76,8 +76,9 @@ fn branches_on_two_programs_merge_only_once_both_run_the_same_one() {
         adopt_successor(&world, main);
         let at = world.branches(|branches| branches.observe(main).unwrap().revision());
 
-        refused_as_mismatch(&world, main, side);
-        refused_as_mismatch(&world, side, main);
+        let into_main = refused_as_mismatch(&world, main, side);
+        let into_side = refused_as_mismatch(&world, side, main);
+        record_mismatches(world.path.is_some(), into_main, into_side);
         assert_eq!(
             world.branches(|branches| branches.observe(main).unwrap().revision()),
             at,
@@ -106,4 +107,32 @@ fn branches_on_two_programs_merge_only_once_both_run_the_same_one() {
         let world = world.reopened(true);
         assert_eq!(world.read(world.main()), P1_ONLY);
     });
+}
+
+fn record_mismatches(directory: bool, into_main: Held, into_side: Held) {
+    let mut trace = vec![row(only("init"), &Held::default())];
+    settled(&mut trace, only("CreateBranch"), 0, &Held::reply("Created"));
+    for (branch, change) in [("eco", "a"), ("main", "upgrade")] {
+        settled(
+            &mut trace,
+            Took::edit(branch, change, 1),
+            0,
+            &Held::reply("Committed"),
+        );
+    }
+    for (branch, other, held) in [("main", "eco", into_main), ("eco", "main", into_side)] {
+        trace.push(row(
+            Took {
+                branch,
+                other,
+                ..only("ProgramPreview")
+            },
+            &held,
+        ));
+    }
+    let medium = if directory { "directory" } else { "memory" };
+    write(
+        &format!("program_mismatch_{medium}"),
+        &trace.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
 }

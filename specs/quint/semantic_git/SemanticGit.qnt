@@ -73,6 +73,7 @@ module SemanticGit {
   // What a movement was judged by: the protection epoch and the heads a review or
   // packet bound.
   type Permit = { epoch: int, target: int, source: int }
+  type Transfer = { target: int, source: int }
   type Commit = {
     parents: List[int],
     // Every ancestor, itself included, and its first-parent chain.
@@ -147,6 +148,7 @@ module SemanticGit {
   type Git = {
     commits: int -> Commit,
     receipts: int -> List[int],
+    fastForwards: Set[Transfer],
     refs: str -> int,
     held: str -> Set[int],
     undone: str -> Set[int],
@@ -173,7 +175,7 @@ module SemanticGit {
     // Lineage events main's name has published (`PersistentNaming`'s log length).
     lineage: int,
   }
-  type Packet = { made: bool, target: int, source: int, epoch: int, digest: int }
+  type Packet = { sharedFrontier: bool, made: bool, target: int, source: int, epoch: int, digest: int }
   // A request's whole effect, staged in one Store commit.
   type Answer = {
     git: Git,
@@ -205,7 +207,7 @@ module SemanticGit {
   // Pure reading ------------------------------------------------------------
 
   pure val NOPERMIT: Permit = { epoch: -1, target: -1, source: -1 }
-  pure val NOPACKET: Packet = { made: false, target: -1, source: -1, epoch: -1, digest: -1 }
+  pure val NOPACKET: Packet = { sharedFrontier: false, made: false, target: -1, source: -1, epoch: -1, digest: -1 }
   pure val LOST: NameView = { live: -1, value: -1 }
 
   pure def has(g: Git, c: int): bool = g.commits.keys().contains(c)
@@ -216,9 +218,15 @@ module SemanticGit {
   pure def nextRelational(g: Git): int = g.receipts.keys().size()
   pure def sum(es: Set[Event]): int = es.fold(0, (total, e) => total + e.weight)
   pure def scan(c: Commit): int = (if (c.a > 0) 1 else 0) + (if (c.b > 0) 1 else 0)
-  pure def view(c: Commit): NameView = { live: c.nameLive, value: c.nameValue }
+  pure def view(c: Commit): NameView =
+    { live: c.nameLive, value: if (c.nameLive == 1) c.nameValue else 0 }
   pure def folds(g: Git): str -> NameView =
     g.refs.keys().mapBy(b => view(g.commits.get(g.refs.get(b))))
+  pure def replayNames(g: Git, events: List[Naming::Event]): str -> NameView = {
+    val holder = Naming::replay(events).get("n")
+    folds(g).set("main", { live: if (holder.alive) 1 else 0,
+      value: if (holder.alive) holder.value else 0 })
+  }
   pure def digestOf(target: int, source: int, epoch: int): int =
     target * 256 + source * 16 + epoch
   pure def minimum(s: Set[int]): int = s.fold(1000, (m, x) => if (x < m) x else m)
@@ -279,6 +287,12 @@ module SemanticGit {
     at(g, s).anc.exclude(at(g, t).anc).exists(c => at(g, c).elevated == 1)
 
   // Everything a merge decides about its records, before workflows.
+  pure def custodyRefusal(target: Commit, source: Commit): str =
+    if (target.program != source.program and MUTANT != "M17a") "ProgramVersionMismatch"
+    else if ((target.dispatching == 1 or source.dispatching == 1) and MUTANT != "M17b")
+      "ExternalDispatchUnsettled"
+    else ""
+
   pure def reconcile(g: Git, into: str, t: int, s: int, id: int, rel: int): Merge = {
     val T = at(g, t)
     val S = at(g, s)
@@ -334,9 +348,7 @@ module SemanticGit {
       digest: 0,
     }
     val why =
-      if (T.program != S.program and MUTANT != "M17a") "ProgramVersionMismatch"
-      else if (S.dispatching == 1 and T.dispatching == 0 and MUTANT != "M17b") "ExternalDispatchUnsettled"
-      else if (naming and MUTANT != "M12a") "NamingConflict"
+      if (naming and MUTANT != "M12a") "NamingConflict"
       else if (orphaning and MUTANT != "M18a") "ModifyDelete"
       else if (stale and MUTANT != "M14c") "RebacGrantStale"
       else if (not(fieldsOk)) "BothModified"
@@ -399,12 +411,13 @@ module SemanticGit {
   // or a lifecycle change of a record.
   pure def edited(g: Git, b: str, change: str, value: int, id: int): Commit = {
     val c = child(g, b, id)
-    val shipment = { origin: id, key: value, weight: -1, of: NOBODY }
+    val movement = { origin: id, key: value, weight: if (change == "ship") -1 else value, of: NOBODY }
     derive(
       if (change == "a") { ...c, a: value }
       else if (change == "b") { ...c, b: value }
       else if (change == "h") { ...c, h: value }
-      else if (change == "ship") { ...c, events: c.events.union(Set(shipment)), own: Set(shipment) }
+      else if (change == "ship" or change == "receive")
+        { ...c, events: c.events.union(Set(movement)), own: Set(movement) }
       else if (change == "split") { ...c, nameLive: 0 }
       else if (change == "amend") { ...c, nameValue: c.nameValue + 1 }
       else if (change == "delete") { ...c, owner: 0, child: -1 }
@@ -496,8 +509,10 @@ module SemanticGit {
       and ((s.approval.target == s.target and s.approval.source == s.source)
         or MUTANT == "M7c-review-digest")
     val permit = if (s.approved) s.approval else NOPERMIT
+    val custody = custodyRefusal(at(g, t), at(g, s.source))
     if (t != s.target) answer(g, "Moved")
     else if (undone and MUTANT != "AncestryBeforeUndone") answer(g, "PreviouslyUndoneMerge")
+    else if (custody != "") answer(g, custody)
     else if (at(g, t).anc.contains(s.source))
       { ...answer(g, "AlreadyCurrent"),
         tags: if (undone) Set("AlreadyCurrent", "AlreadyCurrentAfterUndo") else Set("AlreadyCurrent") }
@@ -507,11 +522,13 @@ module SemanticGit {
       if (into == "main" and carriesElevation(g, t, s.source) and MUTANT != "M14b")
         answer(g, "EmergencyElevationRefused")
       else {
-      val done = { ...g, sessions: g.sessions.set(into,
-        { ...s, rev: s.rev + 1, state: "Completed", completions: s.completions + 1 }) }
-      { ...answer(move(done, into, s.source, true), "FastForwarded"),
-        into: into, from: s.from, moves: if (into == "main") Set("main") else Set(),
-        workflow: "merge", tags: Set("FastForwarded") }
+        val done = { ...g,
+          sessions: g.sessions.set(into,
+            { ...s, rev: s.rev + 1, state: "Completed", completions: s.completions + 1 }),
+          fastForwards: g.fastForwards.union(Set({ target: t, source: s.source })) }
+        { ...answer(move(done, into, s.source, true), "FastForwarded"),
+          into: into, from: s.from, moves: if (into == "main") Set("main") else Set(),
+          workflow: "merge", tags: Set("FastForwarded") }
       }
     } else {
       val rel = nextRelational(g)
@@ -788,7 +805,10 @@ module SemanticGit {
     val verified = p.digest == digestOf(p.target, p.source, p.epoch) and p.epoch == g.epoch
     val t = g.refs.get("main")
     if (not(verified) and MUTANT != "M19a") answer(g, "ArchiveRejected")
+    else if (not(p.sharedFrontier)) answer(g, "ReviewArchiveFrontierMissing")
     else if (t != p.target) answer(g, "Moved")
+    else if (custodyRefusal(at(g, t), at(g, p.source)) != "")
+      answer(g, custodyRefusal(at(g, t), at(g, p.source)))
     else if (at(g, t).anc.contains(p.source)) answer(g, "AlreadyCurrent")
     else {
       val id = nextId(g)
@@ -817,6 +837,7 @@ module SemanticGit {
   pure val GENESIS: Git = {
     commits: Map(0 -> ROOT),
     receipts: Map(0 -> []),
+    fastForwards: Set(),
     refs: Map("main" -> 0),
     held: Map("main" -> Set(0)),
     undone: Map("main" -> Set()),
@@ -881,8 +902,10 @@ module SemanticGit {
   // fresh generation, or an amendment re-minted on one.
   pure def lineageOf(before: Commit, after: Commit, gen: int): List[Naming::Event] =
     if (before.nameLive == 1 and after.nameLive == 0) [Naming::retire("n")]
-    else if (before.nameLive == 0 and after.nameLive == 1) [Naming::restore("n", gen)]
-    else if (after.nameLive == 1 and before.nameValue != after.nameValue) [Naming::preserve("n", gen)]
+    else if (before.nameLive == 0 and after.nameLive == 1)
+      [{ ...Naming::restore("n", gen), value: after.nameValue }]
+    else if (after.nameLive == 1 and before.nameValue != after.nameValue and MUTANT != "OmitsPreserve")
+      [{ ...Naming::preserve("n", gen), value: after.nameValue }]
     else []
 
   // BeginCommit: the request's effect is staged under the commit lease. A ProductRef
@@ -1009,7 +1032,7 @@ module SemanticGit {
       outcome' = "Reopened",
       seen' = Map(),
       loans' = loans.keys().mapBy(_ => 0),
-      nameIndex' = if (MUTANT == "M12b") git.indexCheckpoint else folds(git),
+      nameIndex' = if (MUTANT == "M12b") git.indexCheckpoint else replayNames(git, Naming::events),
       staging' = false,
       bundle' = bundle,
       provider' = provider.union(if (MUTANT == "M4" and sandboxDispatch) Set("sandbox") else Set()),
@@ -1200,7 +1223,18 @@ module SemanticGit {
     ready, live(git, "eco"),
     val t = git.refs.get("main")
     val s = git.refs.get("eco")
-    bundle' = { made: true, target: t, source: s, epoch: git.epoch, digest: digestOf(t, s, git.epoch) },
+    bundle' = { sharedFrontier: true, made: true, target: t, source: s, epoch: git.epoch, digest: digestOf(t, s, git.epoch) },
+    git' = git, staged' = staged, othersUnchanged,
+    outcome' = outcome, seen' = seen, loans' = loans, nameIndex' = nameIndex, staging' = staging,
+    provider' = provider, reached' = reached,
+  }
+
+  // Receive a valid packet from an unrelated Home. Its commit identifiers
+  // have no meaning in the receiving Home, even if their ordinals coincide.
+  action ReceiveForeignArchive: bool = all {
+    ready,
+    bundle' = { sharedFrontier: false, made: true, target: 0, source: 0,
+      epoch: git.epoch, digest: digestOf(0, 0, git.epoch) },
     git' = git, staged' = staged, othersUnchanged,
     outcome' = outcome, seen' = seen, loans' = loans, nameIndex' = nameIndex, staging' = staging,
     provider' = provider, reached' = reached,
@@ -1400,6 +1434,10 @@ module SemanticGit {
     .then(req(Edit("eco", "upgrade", 0))).then(req(Edit("main", "a", 1))).then(merge("r1", "main", "eco"))
   run unsettledDispatch: bool = eco
     .then(req(Edit("eco", "a", 1))).then(req(Edit("main", "stage", 0))).then(merge("r1", "eco", "main"))
+  run crossProgramFastForward: bool = eco
+    .then(req(Edit("eco", "upgrade", 0))).then(merge("r1", "main", "eco"))
+  run unsettledDispatchFastForward: bool = eco
+    .then(req(Edit("main", "stage", 0))).then(merge("r1", "eco", "main"))
   run sharedProjection: bool = eco
     .then(req(Edit("main", "other", 0))).then(req(Edit("eco", "other", 0))).then(merge("r1", "main", "eco"))
 
@@ -1748,12 +1786,17 @@ module SemanticGit {
   })
 
   // Inv 20: no merge crosses program versions or carries an unsettled dispatch.
-  val ProgramEpochAndCustodySoundness: bool = merges.forall(c => {
-    val C = at(git, c)
-    val T = at(git, C.parents[0])
-    val S = at(git, C.parents[1])
-    T.program == S.program and not(S.dispatching == 1 and T.dispatching == 0)
-  })
+  val ProgramEpochAndCustodySoundness: bool = {
+    val published = git.fastForwards.union(merges.map(c => {
+      val ps = at(git, c).parents
+      { target: ps[0], source: ps[1] }
+    }))
+    published.forall(p => {
+      val T = at(git, p.target)
+      val S = at(git, p.source)
+      T.program == S.program and T.dispatching == 0 and S.dispatching == 0
+    })
+  }
 
   // Inv 21: no structural child outlives its parent; every maintained footprint
   // matches a full scan.
@@ -1874,6 +1917,10 @@ module SemanticGitSound {
     CausalRecomputed, tip(git, "main").derived == 2, git.footprint.get("main") == 2 })
   run crossProgramRefusedTest = crossProgram.expect(and {
     CrossProgramRefused, outcome == "ProgramVersionMismatch" })
+  run crossProgramFastForwardRefusedTest = crossProgramFastForward.expect(and {
+    outcome == "ProgramVersionMismatch", git.refs.get("main") == 0, inv })
+  run unsettledDispatchFastForwardRefusedTest = unsettledDispatchFastForward.expect(and {
+    outcome == "ExternalDispatchUnsettled", git.refs.get("eco") == 0, inv })
   run sharedProjectionTest = sharedProjection.expect(SharedProjection)
 
   // What the sound Home answers where each mutant goes wrong.

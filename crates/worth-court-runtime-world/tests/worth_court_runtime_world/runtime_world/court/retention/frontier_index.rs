@@ -273,10 +273,14 @@ fn a_memory_world_answers_a_tie_by_its_last_frontier_and_never_an_older_one() {
     let answer = |seconds| court.world.frontier_at_time(&request, second(seconds));
 
     let root = court.bootstrap();
+    let mut trace = super::frontier_trace::FrontierTrace::new();
     let first = court.publish_cargo(&root, "5");
+    trace.publish(10);
     let once = court.observe(&root);
     let second_published = court.publish_cargo(&once, "6");
+    trace.publish(10);
     let tied = court.observe(&once);
+    trace.read(10, 0, answer(10));
     let answered = answer(10).expect("the newest of the tie answers");
     assert_eq!(answered.sequence(), 2);
     assert_eq!(
@@ -286,8 +290,10 @@ fn a_memory_world_answers_a_tie_by_its_last_frontier_and_never_an_older_one() {
 
     time.advance(Duration::from_secs(10));
     let third = court.publish_cargo(&tied, "7");
+    trace.publish(20);
     let later = court.observe(&tied);
     pins.0.lock().unwrap().insert(1);
+    trace.read(10, 1, answer(10));
     assert_eq!(
         answer(10),
         Err(FrontierAtTimeDenial::AsOf(
@@ -296,6 +302,7 @@ fn a_memory_world_answers_a_tie_by_its_last_frontier_and_never_an_older_one() {
         "the pinned older frontier never stands in"
     );
     pins.0.lock().unwrap().insert(2);
+    trace.read(15, 2, answer(15));
     let pinned = answer(15).expect("the pinned tie answers again");
     assert_eq!(
         pinned.root().commit_ordinal(),
@@ -304,7 +311,11 @@ fn a_memory_world_answers_a_tie_by_its_last_frontier_and_never_an_older_one() {
 
     time.step_wall_back(Duration::from_secs(15));
     let fourth = court.publish_cargo(&later, "8");
+    trace.publish(5);
     let newest = court.observe(&later);
+    trace.read(20, 2, answer(20));
+    trace.read(5, 0, answer(5));
+    trace.write("attested_time_memory");
     let latched = answer(20).expect("the newest frontier answers");
     assert_eq!(latched.sequence(), 4);
     assert_eq!(latched.effective_time(), second(20).unix_nanos());

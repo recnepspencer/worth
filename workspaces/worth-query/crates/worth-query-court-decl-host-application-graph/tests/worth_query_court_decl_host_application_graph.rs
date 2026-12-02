@@ -10,3 +10,6 @@ mod cost;
 mod oracle;
 #[path = "worth_query_court_decl_host_application_graph/process/mod.rs"]
 mod process;
+
+#[path = "../../../../../specs/quint/semantic_git/trace_rows.rs"]
+mod semantic_git_trace_rows;

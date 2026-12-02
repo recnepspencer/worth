@@ -45,7 +45,7 @@ fn refuses_whole(room: &Stockroom, bytes: &[u8], digest: ReviewArchiveDigest) ->
 /// branch, and the review's archive. On Directory it is a restored copy of the
 /// source Home; on Memory the source itself, once the review is cancelled and
 /// its branch deleted.
-fn importer(directory: bool, label: &str) -> (Stockroom, ReviewArchive) {
+pub(super) fn importer(directory: bool, label: &str) -> (Stockroom, ReviewArchive) {
     if directory {
         let room = Stockroom::open(Some(home_path(label)), 0);
         room.edit(room.main(), "bolt", retitle("shared bolt"));

@@ -166,4 +166,5 @@ mod durable_siblings;
 
 mod frontier_index;
 mod frontier_port;
+mod frontier_trace;
 mod management;

@@ -94,7 +94,7 @@ pub(super) fn import(
 }
 
 /// Import, review and approve; answers the review digest it was approved under.
-fn approve_imported(
+pub(super) fn approve_imported(
     room: &Stockroom,
     archive: &ReviewArchive,
 ) -> worth_query_host::facade::branches::ReviewDigest {

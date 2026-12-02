@@ -22,12 +22,12 @@ module PersistentNaming {
   const ROOT_NAME: str
   const MAX_EVENTS: int
 
-  type Holder = { alive: bool, gen: int }
+  type Holder = { alive: bool, gen: int, value: int }
   // One lineage event. `target` is the name a single-name event acts on, the
   // parent a Split ends, and the name a MergeKeep ends (`keeper` stays).
-  type Event = { kind: str, target: str, keeper: str, c1: str, c2: str, gen: int }
+  type Event = { kind: str, target: str, keeper: str, c1: str, c2: str, gen: int, value: int }
 
-  pure val EMPTY: Holder = { alive: false, gen: 0 }
+  pure val EMPTY: Holder = { alive: false, gen: 0, value: 0 }
   pure val NOEVENTS: List[Event] = []
 
   // The durable canonical log.
@@ -44,11 +44,11 @@ module PersistentNaming {
   // One event applied to a name state.
   pure def applyEvent(state: str -> Holder, e: Event): str -> Holder =
     if (Set("Create", "Preserve", "Restore").contains(e.kind))
-      state.set(e.target, { alive: true, gen: e.gen })
+      state.set(e.target, { alive: true, gen: e.gen, value: e.value })
     else if (e.kind == "Split")
       state.set(e.target, ended(state.get(e.target)))
-        .set(e.c1, { alive: true, gen: e.gen })
-        .set(e.c2, { alive: true, gen: e.gen + 1 })
+        .set(e.c1, { alive: true, gen: e.gen, value: 0 })
+        .set(e.c2, { alive: true, gen: e.gen + 1, value: 0 })
     else if (e.kind == "MergeKeep" or e.kind == "Retire")
       state.set(e.target, ended(state.get(e.target)))
     else state
@@ -74,14 +74,14 @@ module PersistentNaming {
       or (e.kind == "Split" and (e.c1 == n or e.c2 == n)))
 
   // Events a commit issues, from the next free generation.
-  pure def create(n: str, gen: int): Event = { kind: "Create", target: n, keeper: "", c1: "", c2: "", gen: gen }
-  pure def preserve(n: str, gen: int): Event = { kind: "Preserve", target: n, keeper: "", c1: "", c2: "", gen: gen }
-  pure def restore(n: str, gen: int): Event = { kind: "Restore", target: n, keeper: "", c1: "", c2: "", gen: gen }
-  pure def retire(n: str): Event = { kind: "Retire", target: n, keeper: "", c1: "", c2: "", gen: 0 }
+  pure def create(n: str, gen: int): Event = { kind: "Create", target: n, keeper: "", c1: "", c2: "", gen: gen, value: 0 }
+  pure def preserve(n: str, gen: int): Event = { kind: "Preserve", target: n, keeper: "", c1: "", c2: "", gen: gen, value: 0 }
+  pure def restore(n: str, gen: int): Event = { kind: "Restore", target: n, keeper: "", c1: "", c2: "", gen: gen, value: 0 }
+  pure def retire(n: str): Event = { kind: "Retire", target: n, keeper: "", c1: "", c2: "", gen: 0, value: 0 }
   pure def split(n: str, c1: str, c2: str, gen: int): Event =
-    { kind: "Split", target: n, keeper: "", c1: c1, c2: c2, gen: gen }
+    { kind: "Split", target: n, keeper: "", c1: c1, c2: c2, gen: gen, value: 0 }
   pure def mergeKeep(keeper: str, other: str): Event =
-    { kind: "MergeKeep", target: other, keeper: keeper, c1: "", c2: "", gen: 0 }
+    { kind: "MergeKeep", target: other, keeper: keeper, c1: "", c2: "", gen: 0, value: 0 }
 
   // Generations the staged events need.
   pure def width(log: List[Event]): int =

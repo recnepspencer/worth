@@ -46,10 +46,12 @@ their protocols no Semantic Git shared action binds.
 Quint 0.31 with its Apalache 0.51.1 server:
 
     quint typecheck specs/quint/semantic_git/SemanticGit.qnt
-    quint test specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound --max-samples=1
+    quint test specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound \
+      --max-samples=1 --backend=typescript
     quint run specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound --invariant=inv \
       --max-samples=200000 --max-steps=40
-    quint test specs/quint/semantic_git/SemanticGitMutants.qnt --main=<Mutant> --max-samples=1
+    quint test specs/quint/semantic_git/SemanticGitMutants.qnt --main=<Mutant> \
+      --max-samples=1 --backend=typescript
     quint verify specs/quint/semantic_git/StoreDurability.qnt --main=StoreDurabilityChecked \
       --invariant=inv --max-steps=10
     quint verify specs/quint/semantic_git/ProductRefDurability.qnt \
@@ -96,11 +98,35 @@ forker's grant while the acting principal and the child forker retain theirs.
     python3 tools/quint/run_quint.py refute specs/quint/semantic_git/SemanticGitVerify.qnt \
       <VerifyMutant> <Invariant> --verify <N>
 
-Owner-emitted traces of real Homes on both media:
+Owner-emitted ITF traces cover branch histories and forks, S4/S24 archive
+frontier refusal, checksum refusal and import followed by approval, S14b
+attested prefix selection under ties, rollback and retention, S16 scoped
+preview and disclosure refusal, S20 scoped impact and S22 cross-program preview
+refusals. The archive settlement trace combines import and approval into one
+model request. World clock traces observe the owner directly in Memory and in
+the durable journal fixture, including its reopen.
 
-    WORTH_DST_TRACE_DIR=<dir> cargo test --manifest-path workspaces/worth-query/Cargo.toml \
+    export WORTH_DST_TRACE_DIR=<dir>
+    cargo test --manifest-path workspaces/worth-query/Cargo.toml \
       -p worth-query-court-decl-host-macros --test worth_query_court_decl_host_macros -- _trace
+    WORTH_IMPLEMENTATION_BUILD_ID=00000000-0000-4000-8000-000000000001 \
+      cargo test --manifest-path workspaces/worth-query/Cargo.toml \
+      -p worth-query-court-decl-host-application-graph --test worth_query_court_decl_host_application_graph \
+      -- program_version_merge
+    cargo test -p worth-court-runtime-world --test worth_court_runtime_world -- frontier_index
+    cargo test -p worth-court-runtime-world --test worth_court_runtime_world -- publication_time
     python3 tools/quint/run_quint.py trace specs/quint/semantic_git/SemanticGitTrace.qnt <dir>/*.itf.json
+
+The ITF emitter writes logical `Flush` and `Seal` markers **after** the runtime
+call returns. Replay checks that the model explains the completed reply and
+observed state. Its recovery rows model an idle close and reopen. Quint's
+symbolic crash transitions exercise the modeled barriers. Physical evidence
+for mid-barrier interruption requires a separate crash-cut test that kills
+the writer at the actual durability boundary and inspects recovery in a new
+process. The Store [extent-release crash court](../../../workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/adversarial/cumulative_oracle/store_m4_dst/s7_extent_crash.rs)
+kills a child paused at a physical cut. The Query [durable retry court](../../../workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/process/host/durable_retry/child_reexecution.rs)
+exercises a lost reply after publication with a real process kill. The full
+Semantic Git S10 process-kill matrix remains open.
 
 The Rust S20 courts cover producer recomputation and scoped impact on both
 media. Conditional arm retirement remains a model and kernel obligation.
