@@ -42,6 +42,14 @@ impl RelationalWorldEffectCoordinates {
 pub enum RelationalWorldSourceDescription {
     Recorded(RecordedRelationalComponentReference),
     Published(RelationalWorldEffectCoordinates),
+    /// A step World journaled from the state `prior` describes to the commit
+    /// `selected` names, before Relational moved. It resolves to the branch
+    /// state recovery holds right after that step, or to `prior` when the
+    /// branch never took it; World then completes the step.
+    Navigated {
+        prior: Box<RelationalWorldSourceDescription>,
+        selected: Box<RelationalWorldSourceDescription>,
+    },
 }
 #[derive(Debug)]
 pub struct RelationalWorldOriginalDescription {

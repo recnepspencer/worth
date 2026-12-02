@@ -2,7 +2,6 @@
 use super::*;
 use crate::durability::canonical_commit_artifact::journal_source_read::readmit_journal_commit;
 use contracts::history::data::coordinates::CommitId;
-use worth_relational_branch::internal_port::branch::recorded_basis::RecordedRelationalComponentReferenceOwnerPort as _;
 use worth_relational_branch::internal_port::branch::recorded_basis::RecordedRelationalComponentTarget as Target;
 use worth_relational_branch::internal_port::branch::root::commit_evidence::RelationalRootCommitEvidence;
 use worth_relational_branch::internal_port::history::commit::retained_index::RetainedCanonicalIndex;
@@ -100,6 +99,18 @@ impl WorldSelectionReplay {
     ) -> Result<Option<Recorded>, Stop> {
         match source {
             Source::Recorded(recorded) => Ok(Some(recorded.clone())),
+            Source::Navigated { prior, selected } => {
+                let resolve = |source| {
+                    self.recorded_source_inner(source, inputs, plan, roots, request, allow_absent)
+                };
+                let (Some(prior), Some(selected)) = (resolve(prior)?, resolve(selected)?) else {
+                    return Ok(None);
+                };
+                let after = roots
+                    .navigation_successor(request, &prior, &selected)
+                    .map_err(description)?;
+                Ok(Some(after.unwrap_or(prior)))
+            }
             Source::Published(coordinates) => {
                 if allow_absent
                     && inputs
@@ -124,40 +135,26 @@ impl WorldSelectionReplay {
                     }
                     return Err(corrupt("World occurrence Native source has no observation"));
                 };
-                let mut selected = None;
-                for descriptor in observations {
-                    if descriptor.branch_id() != &entry.commit.branch_id
-                        || descriptor.posture()
-                            != worth_relational_branch::internal_port::branch::basis_descriptor::RelationalBranchBasisPosture::Live
-                    {
-                        continue;
+                // A step can select this commit on its branch again later;
+                // the publication's own state is the earliest.
+                use crate::durability::authority::recovered_publication::successor::{
+                    select_original_successor, RelationalRecordedSuccessorRefusal as Successor,
+                };
+                let selected = match select_original_successor(
+                    request,
+                    &entry.commit.branch_id,
+                    &entry,
+                    observations,
+                ) {
+                    Ok(selected) => Some(selected),
+                    Err(Successor::MissingRecoveredImage) => None,
+                    Err(Successor::AmbiguousRecoveredImage) => {
+                        return Err(corrupt("World occurrence Native source is ambiguous"))
                     }
-                    let worth_foundational::FoundationalBranchTarget::Basis(target) =
-                        descriptor.reference().target()
-                    else {
-                        continue;
-                    };
-                    if target.selected_commit_id() != entry.commit.commit_id.0
-                        || target.version_id() != entry.commit.version_id.0
-                        || target.roots() != &entry.root
-                        || target.parent_commit_ids().iter().copied().ne(entry
-                            .commit
-                            .parents
-                            .iter()
-                            .map(|id| id.0))
-                    {
-                        continue;
-                    }
-                    let candidate = Recorded::from_readmitted_source(request, descriptor, &entry)
-                        .map_err(description)?;
-                    if selected
-                        .as_ref()
-                        .is_some_and(|previous| previous != &candidate)
-                    {
-                        return Err(corrupt("World occurrence Native source is ambiguous"));
-                    }
-                    selected = Some(candidate);
-                }
+                    Err(Successor::Description(cause)) => return Err(description(*cause)),
+                    Err(Successor::Request(cause)) => return Err(Stop::Request(cause)),
+                    Err(_) => return Err(corrupt("World occurrence Native source is unavailable")),
+                };
                 if selected.is_none() && !allow_absent {
                     return Err(corrupt(
                         "World occurrence has no matching actual Native source",

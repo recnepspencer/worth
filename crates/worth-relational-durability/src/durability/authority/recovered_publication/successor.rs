@@ -24,6 +24,12 @@ pub enum RelationalRecordedSuccessorRefusal {
     ),
 }
 
+/// The branch state the publication of `entry` installed.
+///
+/// A retained-commit navigation can select the same commit on the same branch
+/// again later; its generation is then strictly greater. The original is the
+/// earliest generation, and two different states at one generation are
+/// ambiguous.
 pub fn select_original_successor(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     branch: &BranchId,
@@ -31,7 +37,7 @@ pub fn select_original_successor(
     observations: &[RelationalBranchBasisDescriptor],
 ) -> Result<Recorded, RelationalRecordedSuccessorRefusal> {
     use RelationalRecordedSuccessorRefusal as Refusal;
-    let mut selected: Option<Recorded> = None;
+    let mut selected: Option<(u64, Recorded)> = None;
     for descriptor in observations {
         if descriptor.branch_id() != branch
             || descriptor.posture() != RelationalBranchBasisPosture::Live
@@ -54,15 +60,24 @@ pub fn select_original_successor(
         {
             continue;
         }
+        let generation = descriptor.reference().generation().get();
+        if selected
+            .as_ref()
+            .is_some_and(|(earliest, _)| *earliest < generation)
+        {
+            continue;
+        }
         let candidate = Recorded::from_readmitted_source(execution, descriptor, entry)
             .map_err(|cause| Refusal::Description(Box::new(cause)))?;
         if selected
             .as_ref()
-            .is_some_and(|previous| previous != &candidate)
+            .is_some_and(|(earliest, previous)| *earliest == generation && previous != &candidate)
         {
             return Err(Refusal::AmbiguousRecoveredImage);
         }
-        selected = Some(candidate);
+        selected = Some((generation, candidate));
     }
-    selected.ok_or(Refusal::MissingRecoveredImage)
+    selected
+        .map(|(_, original)| original)
+        .ok_or(Refusal::MissingRecoveredImage)
 }

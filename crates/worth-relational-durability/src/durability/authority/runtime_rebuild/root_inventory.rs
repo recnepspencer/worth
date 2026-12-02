@@ -13,6 +13,7 @@ use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable;
 
 pub mod checkpoint_images;
+mod navigation_successor;
 pub mod world_handoff;
 
 #[derive(Debug)]
