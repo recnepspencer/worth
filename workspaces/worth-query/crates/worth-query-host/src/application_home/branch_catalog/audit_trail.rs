@@ -4,10 +4,8 @@
 use worth_execution::report::Reportable as _;
 use worth_query_execution::facade::application_home_integration::{
     home_branch_observation, home_product_branch,
-    WorthQueryRootFastForwardDenial as FastForwardDenial,
 };
 use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
-use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_store_application::{HomeBranchAudit, HomeCustodyPrincipal};
 
@@ -156,20 +154,18 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         body: impl FnOnce() -> Result<T, BranchDenial>,
     ) -> Result<T, BranchDenial> {
         let outcome = body();
-        let substantive_refusal = match &outcome {
-            Err(BranchDenial::Merge(cause))
-            | Err(BranchDenial::FastForward(FastForwardDenial::Custody(cause)))
-            | Err(BranchDenial::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(
-                cause,
-            )))) if matches!(
-                cause,
-                MergeDenial::EmergencyElevationCannotPersist
-                    | MergeDenial::AftermathUnsettled
-                    | MergeDenial::AftermathCustodyUnavailable
-                    | MergeDenial::AftermathCannotRewind
-                    | MergeDenial::WorkspaceGestureUnsettled
-                    | MergeDenial::WorkspaceGestureCustodyUnavailable
-            ) =>
+        let substantive_refusal = match outcome.as_ref().err().and_then(BranchDenial::merge_denial)
+        {
+            Some(cause)
+                if matches!(
+                    cause,
+                    MergeDenial::EmergencyElevationCannotPersist
+                        | MergeDenial::AftermathUnsettled
+                        | MergeDenial::AftermathCustodyUnavailable
+                        | MergeDenial::AftermathCannotRewind
+                        | MergeDenial::WorkspaceGestureUnsettled
+                        | MergeDenial::WorkspaceGestureCustodyUnavailable
+                ) =>
             {
                 Some(cause)
             }

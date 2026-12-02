@@ -19,7 +19,7 @@ use crate::domain_computation::primary_graph::schema_layout::{
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
 /// One output a producer family derived from one authored record.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryDerivedOutput {
     pub(super) family: String,
     pub(super) source: EntityId,

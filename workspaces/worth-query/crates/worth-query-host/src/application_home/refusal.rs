@@ -8,6 +8,7 @@ use worth_query_execution::facade::{
 };
 use worth_store_application::*;
 
+mod authorization_contract;
 mod phase;
 pub use phase::HomeOpenPhase;
 mod physical;
@@ -242,6 +243,9 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut tuple = f.debug_tuple("WorthQueryApplicationHomeOpenRefused");
         tuple.field(&self.detail());
+        if let Some(operation) = self.missing_authorization_contract() {
+            tuple.field(&format_args!("MissingAuthorizationContract({operation})"));
+        }
         if let Some(cause) = self.phase.report_cause() {
             tuple.field(&cause);
         }

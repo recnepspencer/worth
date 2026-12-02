@@ -7,7 +7,12 @@ use syn::{Expr, ExprField, Ident, LitStr, Member, Token, Type};
 
 pub(crate) enum FieldSelector {
     Selection(Type),
-    Nominal { selection: Type, value: ExprField },
+    Nominal {
+        selection: Type,
+        /// The column key its operations' write capability names.
+        write_marker: Type,
+        value: ExprField,
+    },
 }
 
 impl Parse for FieldSelector {
@@ -44,7 +49,13 @@ impl Parse for FieldSelector {
         let frag = crate::facade_paths::fragment();
         let member = column_member(field);
         let selection = syn::parse_quote!(<#path as #frag::RecordColumnMember<#member>>::Selector);
-        Ok(Self::Nominal { selection, value })
+        let write_marker =
+            syn::parse_quote!(<#path as #frag::RecordColumnMember<#member>>::WriteMarker);
+        Ok(Self::Nominal {
+            selection,
+            write_marker,
+            value,
+        })
     }
 }
 
@@ -64,7 +75,9 @@ impl FieldSelector {
                 column,
                 "a nominal column already identifies its stored path",
             )),
-            Self::Nominal { selection, value } => Ok((selection, quote!(#value))),
+            Self::Nominal {
+                selection, value, ..
+            } => Ok((selection, quote!(#value))),
         }
     }
 }

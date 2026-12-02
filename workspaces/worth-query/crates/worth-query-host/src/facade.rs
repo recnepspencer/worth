@@ -96,6 +96,7 @@ pub use crate::session::{
     SessionLiveClockDenial, SessionLiveObservation, SessionNaming, SessionNamingReadDenial,
     SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
     SessionScheduleDenial, SessionWorkLedger, SessionWorkflows, WorkspaceGestureAdoptDenial,
+    WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
 };
 pub use crate::{
     worth_query_principal_registry, worth_query_remote_codec, worth_query_scope_access,

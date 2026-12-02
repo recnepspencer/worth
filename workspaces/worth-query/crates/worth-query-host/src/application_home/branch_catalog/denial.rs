@@ -27,7 +27,7 @@ pub enum BranchDenial {
     /// The program names no such ability, so nobody holds it.
     AbilityNotDeclared(BranchAbility),
     AbilityDenied(BranchAbility),
-    Ability(WorthQueryAbilityEligibilityDenial),
+    Ability(Box<WorthQueryAbilityEligibilityDenial>),
     AuthenticationExpired,
     /// A principal confined to a fork, or a branch a fork owns.
     ForkConfined,
@@ -51,7 +51,7 @@ pub enum BranchDenial {
     NotAnAncestor,
     Reference(RuntimeWorldReferenceDenial),
     Catalog(WorthQueryBranchCatalogDenial),
-    FastForward(WorthQueryRootFastForwardDenial),
+    FastForward(Box<WorthQueryRootFastForwardDenial>),
     /// The scope asked for is more than the principal may be shown. Nothing was
     /// read to decide it.
     DisclosureInsufficient,
@@ -61,7 +61,7 @@ pub enum BranchDenial {
     ChangeStream(super::WorthQueryChangeStreamDenial),
     /// The diff, merge, pick or revert itself refused.
     Merge(WorthQueryBranchMergeDenial),
-    Close(WorthQueryApplicationProductBranchCloseDenial),
+    Close(Box<WorthQueryApplicationProductBranchCloseDenial>),
     Inventory(RuntimeWorldServiceDenial<ProductBranchInventoryDenial>),
     Retention(HomeForkDenial),
     Advancement(WorthQueryAdvancementDenial),
@@ -194,6 +194,44 @@ impl From<WorthQueryMergeReviewMismatch> for BranchDenial {
     }
 }
 
+impl BranchDenial {
+    /// The merge refusal behind this denial, whether a merge refused directly
+    /// or a serving-root advance refused while adopting or retaining one.
+    pub fn merge_denial(&self) -> Option<&WorthQueryBranchMergeDenial> {
+        use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as Adoption;
+        match self {
+            Self::Merge(cause) => Some(cause),
+            Self::FastForward(cause) => match cause.as_ref() {
+                WorthQueryRootFastForwardDenial::Custody(cause)
+                | WorthQueryRootFastForwardDenial::Adoption(Adoption::Merge(cause)) => Some(cause),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+/// Large owner causes stay boxed so a branch closure's `Result` stays small.
+const _: () = assert!(size_of::<BranchDenial>() <= 128);
+
+impl From<WorthQueryAbilityEligibilityDenial> for BranchDenial {
+    fn from(cause: WorthQueryAbilityEligibilityDenial) -> Self {
+        Self::Ability(Box::new(cause))
+    }
+}
+
+impl From<WorthQueryRootFastForwardDenial> for BranchDenial {
+    fn from(cause: WorthQueryRootFastForwardDenial) -> Self {
+        Self::FastForward(Box::new(cause))
+    }
+}
+
+impl From<WorthQueryApplicationProductBranchCloseDenial> for BranchDenial {
+    fn from(cause: WorthQueryApplicationProductBranchCloseDenial) -> Self {
+        Self::Close(Box::new(cause))
+    }
+}
+
 impl From<HomeForkDenial> for BranchDenial {
     fn from(cause: HomeForkDenial) -> Self {
         Self::Retention(cause)
@@ -212,7 +250,7 @@ worth_query_admission::query_denial_report!(
         Self::DisclosureInsufficient => (code "query.host.branch.disclosure_insufficient", Authorization),
         Self::HistoryNotDisclosed => (code "query.host.branch.history_not_disclosed", Authorization),
         Self::AuthenticationExpired => (code "query.host.branch.authentication_expired", Authorization, Disposition::Retry(RetryHint::WithFreshAuthority)),
-        Self::Ability(cause) => (from cause),
+        Self::Ability(cause) => (from cause.as_ref()),
         Self::NotFound => (code "query.host.branch.not_found", NotFound),
         Self::NotAnAncestor => (code "query.host.branch.not_an_ancestor", NotFound),
         Self::BranchAlreadyExists => (code "query.host.branch.branch_already_exists", Conflict),
@@ -224,10 +262,10 @@ worth_query_admission::query_denial_report!(
         Self::ReviewedOtherBranch(_) => (code "query.host.branch.reviewed_other_branch", Conflict),
         Self::Reference(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
-        Self::FastForward(cause) => (from cause),
+        Self::FastForward(cause) => (from cause.as_ref()),
         Self::Merge(cause) => (from cause),
         Self::ChangeStream(cause) => (from cause),
-        Self::Close(worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.branch.obligation_unsettled", Conflict),
+        Self::Close(cause) if matches!(**cause, WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.branch.obligation_unsettled", Conflict),
         Self::Close(_) => (code "query.host.branch.close_refused", Conflict),
         Self::Inventory(cause) => (from cause),
         Self::Retention(cause) => (from cause),

@@ -39,7 +39,7 @@ impl BranchName {
 }
 
 /// A branch head's movement count, used as an expected-head check.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize)]
 pub struct ProductRevision(pub(super) u64);
 
 impl ProductRevision {

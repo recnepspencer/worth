@@ -35,7 +35,7 @@ impl WorthQuerySetDiscipline {
 }
 
 /// The name and version of an installed comparator.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryCustomPolicyIdentity {
     pub name: &'static str,
     pub version: u32,

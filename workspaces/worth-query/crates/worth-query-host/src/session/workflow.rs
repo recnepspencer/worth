@@ -1,5 +1,8 @@
 //! Workflow vocabulary borrowed from this session's own runtime.
 use super::WorthQueryHostSession;
+
+mod birth;
+pub use birth::{WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial};
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec, application_schema::ApplicationSchema,

@@ -7,7 +7,7 @@ use super::derived_touches::WorthQueryDerivedOutput;
 use super::review::WorthQueryMergeReview;
 
 /// What a merge would do. Nothing is written.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct WorthQueryMergePreview {
     pub(super) changes: Vec<WorthQuerySemanticChange>,
     pub(super) conflicts: Vec<WorthQueryMergeConflict>,
@@ -15,10 +15,16 @@ pub struct WorthQueryMergePreview {
     pub(super) read: Option<MergeWork>,
     /// What of it moves who may do what, as its host attached it.
     pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
+    /// What the target itself changed since the first merge base, when its
+    /// host was asked for it in the same admitted preview.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) target_changes: Option<Vec<WorthQuerySemanticChange>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub(super) struct MergeWork {
+    /// Shown by ordinal: a commit identity is an input authority, never minted from text.
+    #[serde(serialize_with = "super::display_serde::commit_ordinals")]
     pub(super) bases: Vec<CompositeCommitIdentity>,
     /// Absent of a pick or a revert.
     pub(super) review: Option<WorthQueryMergeReview>,

@@ -140,3 +140,43 @@ fn what_each_side_did_is_read_by_their_base_and_without_a_preview() {
         ));
     });
 }
+
+/// A preview asked for the target's side carries what the target changed since
+/// the preview's own base, read in the same admitted operation, and every
+/// inspection value serializes for display without a mirror type.
+#[test]
+fn a_preview_carries_the_targets_own_changes_since_its_base() {
+    fn shown<T: serde::Serialize>(_: &T) {}
+    on_each_medium("target-side", |room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        room.edit(main, "nut", title("wing nut"));
+        room.edit(side, "bolt", title("long bolt"));
+        let (plain, base) = previewed(&room, main, side);
+        assert!(
+            plain.target_changes().is_none(),
+            "a plain preview pays for no diff"
+        );
+        let session = room.session();
+        let branches = session.branches();
+        let Ok(PreviewOutcome::Preview(preview)) =
+            branches.preview_merge_with_target_changes(main, side)
+        else {
+            panic!("the preview decides");
+        };
+        let expected = branches
+            .diff(&RefSpec::Commit(base), &RefSpec::Head(main))
+            .unwrap();
+        assert_eq!(expected.changes().len(), 1);
+        assert_eq!(preview.target_changes(), Some(expected.changes()));
+        assert_eq!(
+            preview.changes(),
+            plain.changes(),
+            "the merge's own changes are unchanged"
+        );
+        assert_ne!(preview.target_changes(), Some(preview.changes()));
+        shown(&preview);
+        shown(&expected);
+        shown(&preview.conflicts());
+        shown(&branches.observe(main).unwrap());
+    });
+}

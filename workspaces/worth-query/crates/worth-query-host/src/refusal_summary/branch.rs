@@ -4,14 +4,11 @@
 //! an application branches on `summary.code()` and never on the sentence.
 use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
 
-use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
-
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
     WorthQueryUserFacingRefusal,
 };
 use crate::application_home::branch_catalog::BranchDenial;
-use worth_query_execution::facade::application_home_integration::WorthQueryRootFastForwardDenial as FastForwardDenial;
 
 const fn say(category: Category, message: &'static str) -> Summary {
     Summary::with_message(category, message)
@@ -20,12 +17,11 @@ const fn say(category: Category, message: &'static str) -> Summary {
 impl WorthQueryUserFacingRefusal for BranchDenial {
     fn user_summary(&self) -> Summary {
         use Category::*;
+        if let Some(cause) = self.merge_denial() {
+            return cause.user_summary();
+        }
         match self {
-            Self::Merge(cause)
-            | Self::FastForward(FastForwardDenial::Custody(cause))
-            | Self::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(cause))) => {
-                return cause.user_summary();
-            }
+            Self::Merge(cause) => return cause.user_summary(),
             Self::InvalidName | Self::ReservedName | Self::Name(_) => {
                 say(Validation, "That branch name can't be used. Choose another name.")
             }
@@ -50,10 +46,11 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::ReviewedOtherBranch(_) => {
                 say(Conflict, "A branch was replaced since the review. Review the merge again.")
             }
-            Self::Close(worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => {
+            Self::Close(cause) if matches!(**cause, worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => {
                 say(Conflict, "A query obligation on this branch is still open. Settle it before closing the branch.")
             }
-            Self::FastForward(cause @ worth_query_execution::facade::application_home_integration::WorthQueryRootFastForwardDenial::ObligationUnsettled) => {
+            Self::FastForward(cause) if matches!(**cause, worth_query_execution::facade::application_home_integration::WorthQueryRootFastForwardDenial::ObligationUnsettled) => {
+                let cause = cause.as_ref();
                 return say(Conflict, "A query obligation is still open. Settle it on its branch before advancing the serving root.").with_report(cause);
             }
             Self::Reference(_) | Self::Catalog(_) | Self::FastForward(_) | Self::Close(_) => {

@@ -22,7 +22,7 @@ pub enum WorkflowPatchUse {
 }
 
 /// Why an instance's histories do not merge.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorkflowDivergence {
     /// Each side ran it, or one ran what the other ended.
     BothProgressed,

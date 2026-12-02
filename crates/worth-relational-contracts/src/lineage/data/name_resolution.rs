@@ -17,7 +17,7 @@ use super::postures::LineageRecordTarget;
 /// group names are allocation-independent [`AggregateIdentity`] values. The
 /// variant keeps the subject class explicit, so one subject's name can never
 /// answer for another's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
 pub enum PersistentNameKey {
     Entity(PersistentNameIdentity),
     Relation(PersistentNameIdentity),

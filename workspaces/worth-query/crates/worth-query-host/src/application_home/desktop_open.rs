@@ -75,6 +75,12 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryDirectoryOpenDenia
         }
     }
 
+    /// The operation installed without an authorization contract, when that
+    /// is why the Home did not open.
+    pub fn missing_authorization_contract(&self) -> Option<&str> {
+        self.home_refusal()?.missing_authorization_contract()
+    }
+
     /// Unwraps the underlying Home opening refusal so callers can inspect
     /// recovery posture or close retained custody.
     pub fn into_home_refusal(

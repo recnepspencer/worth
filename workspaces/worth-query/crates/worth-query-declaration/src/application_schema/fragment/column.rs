@@ -20,6 +20,10 @@ pub trait ColumnKey: 'static {
 #[doc(hidden)]
 pub trait RecordColumnMember<const NAME: u128> {
     type Selector;
+    /// The column's own key: the marker its operations' write capability
+    /// names. Unlike `RecordSelection::WriteMarker` it carries no binding
+    /// bounds, so an impl over it normalizes during coherence.
+    type WriteMarker;
 }
 
 /// The name of a Rust field as a const argument (128-bit FNV-1a). Two fields

@@ -35,6 +35,9 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
     for WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     fn user_summary(&self) -> Summary {
+        if let Some(operation) = self.missing_authorization_contract() {
+            return Summary::missing_authorization_contract(operation);
+        }
         match self.opening_failure() {
             Phase::Physical { cause, .. } | Phase::NativeFinalizationInput { cause, .. } => {
                 physical_open(cause)

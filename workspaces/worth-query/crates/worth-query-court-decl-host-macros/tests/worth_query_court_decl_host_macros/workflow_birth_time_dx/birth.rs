@@ -2,7 +2,7 @@
 //! requirement, capture the original creator, bind it to that requirement,
 //! retain its declared SourceOnly action and advance it with fresh authority.
 use worth_query_host::facade::application_entry::*;
-use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+use worth_query_host::facade::{WorthQuerySessionRunDenial, WorthQuerySessionWorkflowBirthDenial};
 
 use super::creator::{CreatedRequest, OpenRequest};
 use super::program::{owner, BirthProgram, Caller, OpenRequestAction};
@@ -64,8 +64,9 @@ pub fn birth(world: &World, request: u64) -> PublishedWorkflowInstanceRef {
     instance
 }
 
-/// Births `request` in `company` on `definition` as `caller`, executing the
-/// bound creator in the program as a Directory Home requires.
+/// Births `request` in `company` on `definition` as `caller` through the
+/// caller's own Session: it prepares, binds and funds the creator itself, so
+/// no runtime, vocabulary or system allocation is passed by hand.
 pub fn birth_in(
     home: &WorkflowHome,
     definition: &PublishedWorkflowDefinitionRef,
@@ -77,34 +78,29 @@ pub fn birth_in(
         company: company.to_owned(),
         request,
     };
-    let runtime = home.primary_graph();
-    let fresh = || runtime.request(&caller.principal, &caller.scope).advanced();
-    let required = fresh()
-        .mutate(open.clone())
-        .without_source()
-        .idempotency(&request)
-        .prepare_workflow_birth::<RequestWorkflow, CreatedRequest>(
-            home.workflow_vocabulary::<RequestWorkflow>().unwrap(),
+    let session = home.session(&caller.principal);
+    let born = session
+        .workflows()
+        .enroll_birth::<RequestWorkflow, CreatedRequest, _>(
             definition.clone(),
+            open.clone(),
+            &request,
         )
-        .unwrap_or_else(|denial| panic!("birth prepares: {denial:?}"));
-    let outcome = fresh()
-        .mutate(open)
-        .without_source()
-        .idempotency(&request)
-        .for_workflow_birth::<RequestWorkflow, CreatedRequest>(
-            home.workflow_vocabulary::<RequestWorkflow>().unwrap(),
-            &required,
-        )
-        .unwrap_or_else(|denial| panic!("birth binds: {denial:?}"))
-        .execute_capability_in_program(home.runtime(), ExecutionAllocationPolicy::SystemAllocation)
-        .unwrap_or_else(|denial| panic!("birth executes: {denial:?}"));
-    let Some(receipt) = outcome.receipt() else {
-        panic!("the birth commits");
-    };
-    required
-        .instance_in(receipt)
-        .unwrap_or_else(|denial| panic!("the birth commit started its instance: {denial:?}"))
+        .unwrap_or_else(|denial| panic!("the Session enrolls the birth: {denial:?}"));
+    let replay = session
+        .workflows()
+        .enroll_birth::<RequestWorkflow, CreatedRequest, _>(definition.clone(), open, &request);
+    assert!(
+        matches!(
+            replay,
+            Err(WorthQuerySessionWorkflowBirthDenial::Run(
+                WorthQuerySessionRunDenial::AlreadyCommitted(_)
+                    | WorthQuerySessionRunDenial::RecoveredCommitted(_)
+            ))
+        ),
+        "a repeated enrollment replays its commit and starts no second instance: {replay:?}",
+    );
+    born.into_parts().0
 }
 
 /// A request as committed, read back by the owner.

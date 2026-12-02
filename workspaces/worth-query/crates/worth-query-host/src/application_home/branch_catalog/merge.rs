@@ -122,6 +122,36 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         })
     }
 
+    /// [`Self::preview_merge`], with what the target itself changed since the
+    /// first merge base in [`WorthQueryMergePreview::target_changes`], read in
+    /// the same admitted operation instead of a separate `merge_bases` and
+    /// `diff` round trip. Only a caller that shows the target's side pays for it.
+    pub fn preview_merge_with_target_changes(
+        &self,
+        into: WorthQueryProductBranch,
+        from: WorthQueryProductBranch,
+    ) -> Result<WorthQueryPreviewOutcome, BranchDenial> {
+        operate(self.session, |operation| {
+            let disclosed = operation.admit_reading()?;
+            let heads = operation.heads(into, from)?;
+            operation.refuse_undone_merge(&heads.0, &heads.1)?;
+            match operation.preview(&disclosed, &heads)? {
+                WorthQueryPreviewOutcome::Preview(preview) => {
+                    let Some(base) = preview.bases().first().copied() else {
+                        return Ok(WorthQueryPreviewOutcome::Preview(preview));
+                    };
+                    let (target, _) = heads;
+                    let base = operation.observe_beside(&target, &base)?;
+                    let changed = operation.diff(&disclosed, &(base, target))?;
+                    Ok(WorthQueryPreviewOutcome::Preview(
+                        preview.with_target_changes(changed),
+                    ))
+                }
+                current => Ok(current),
+            }
+        })
+    }
+
     /// Every maximal common ancestor of two references. More than one is a
     /// criss-cross. Reads the history since them, and no record.
     pub fn merge_bases(

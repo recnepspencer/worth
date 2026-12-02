@@ -6,13 +6,19 @@
 //! Enum keys: `identity = ".."` (required, the binding's portable identity),
 //! `binding = Name` (default `<Enum>Binding`) and `bindings = Codecs` (also
 //! registers the enum as a `Scalar` of that fragment binding set).
+//!
+//! A vocabulary value is a `Copy` unit enum, so `WorthQueryVocabulary` also
+//! accounts its projected heap bytes (always zero) through the Host facade's
+//! `KnownProjectedHeapBytes`: a vocabulary column projects into a derived row
+//! without a hand-written footprint impl. `WorthQueryScalar` shares the codec
+//! but stays declaration-only, so a crate without the Host can derive it.
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use std::collections::BTreeSet;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr, ExprLit, Fields, Ident, Lit, LitStr, Path};
 
-use crate::facade_paths::{declaration, fragment};
+use crate::facade_paths::{declaration, fragment, host};
 use crate::grammar::{enum_variants, unknown_key, value, visit_keys, Once};
 
 pub(crate) const DERIVE: &str = "WorthQueryVocabulary";
@@ -26,16 +32,29 @@ struct Vocabulary {
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
-    expand_named(input, DERIVE)
+    let vocabulary = parse(input, DERIVE)?;
+    let codec = emit(input, &vocabulary);
+    let footprint = projected_footprint(input);
+    Ok(quote!(#codec #footprint))
 }
 
 pub(crate) fn expand_scalar(input: &DeriveInput) -> syn::Result<TokenStream> {
-    expand_named(input, "WorthQueryScalar")
+    let vocabulary = parse(input, "WorthQueryScalar")?;
+    Ok(emit(input, &vocabulary))
 }
 
-fn expand_named(input: &DeriveInput, derive: &str) -> syn::Result<TokenStream> {
-    let vocabulary = parse(input, derive)?;
-    Ok(emit(input, &vocabulary))
+/// A unit-variant vocabulary owns no heap allocation when projected.
+fn projected_footprint(input: &DeriveInput) -> TokenStream {
+    let header = crate::grammar::Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (host, name) = (host(), header.ident);
+    quote! {
+        impl #parameters #host::historical_cursor::KnownProjectedHeapBytes for #name #arguments #constraints {
+            fn known_heap_bytes(&self) -> usize {
+                0
+            }
+        }
+    }
 }
 
 fn parse(input: &DeriveInput, derive: &str) -> syn::Result<Vocabulary> {

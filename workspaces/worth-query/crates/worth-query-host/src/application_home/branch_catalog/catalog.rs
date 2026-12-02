@@ -21,14 +21,23 @@ use super::{BranchAbility, BranchDenial, BranchName, ProductRevision};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
 
-/// One live branch and its head.
-#[derive(Clone, Debug)]
+/// One live branch and its head. It serializes for display: the branch is
+/// shown by ordinal and never deserializes back into a branch selector.
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct BranchEntry {
     name: String,
+    #[serde(serialize_with = "branch_ordinal")]
     branch: WorthQueryProductBranch,
     revision: ProductRevision,
     commit_generation: u64,
     serving: bool,
+}
+
+fn branch_ordinal<S: serde::Serializer>(
+    branch: &WorthQueryProductBranch,
+    out: S,
+) -> Result<S::Ok, S::Error> {
+    out.serialize_u64(branch.occurrence_ordinal())
 }
 
 impl BranchEntry {
@@ -221,7 +230,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                         .on_branch(branch)
                         .close_admitted(operation.phase, &decided)
                         .map(drop)
-                        .map_err(BranchDenial::Close)
+                        .map_err(BranchDenial::from)
                 },
             )
         })
@@ -321,6 +330,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .on_branch(branch)
             .close(self.phase)
             .map(drop)
-            .map_err(BranchDenial::Close)
+            .map_err(BranchDenial::from)
     }
 }

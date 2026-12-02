@@ -71,7 +71,7 @@ impl<Schema: ApplicationSchema> Reach<Schema> {
                 Ok(verdict) => Ok(verdict.is_eligible()),
                 // A record the serving branch does not hold is reached by nobody.
                 Err(WorthQueryAbilityEligibilityDenial::Scope(_)) => Ok(false),
-                Err(cause) => Err(BranchDenial::Ability(cause)),
+                Err(cause) => Err(BranchDenial::from(cause)),
             }
         });
         Self { key: reach, ask }

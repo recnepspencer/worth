@@ -17,13 +17,15 @@ use crate::domain_computation::primary_graph::workflow::merge::{
 };
 
 /// The policy that decided a value.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQueryAppliedPolicy {
     FailOnConflict,
     MonotonicCounter,
     Custom(WorthQueryCustomPolicyIdentity),
     UnionOnlySet,
-    TombstonedSet(ConcurrentRule),
+    TombstonedSet(
+        #[serde(serialize_with = "super::display_serde::concurrent_rule")] ConcurrentRule,
+    ),
 }
 
 impl WorthQueryAppliedPolicy {
@@ -45,15 +47,16 @@ impl WorthQueryAppliedPolicy {
 }
 
 /// One thing a side added to a counter since the base.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryCounterTerm {
+    #[serde(serialize_with = "super::display_serde::signed_delta")]
     pub weight: SignedDelta,
     /// Both sides hold it, so it counts once.
     pub shared: bool,
 }
 
 /// What a counter adds up from.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryCounterTerms {
     pub target: Vec<WorthQueryCounterTerm>,
     pub source: Vec<WorthQueryCounterTerm>,
@@ -77,7 +80,7 @@ impl WorthQueryCounterTerms {
 }
 
 /// How a column's merged value was decided, and between what.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryMergeDecision {
     pub(super) policy: WorthQueryAppliedPolicy,
     pub(super) bases: Vec<Option<AspectValue>>,
@@ -132,7 +135,7 @@ impl WorthQueryMergeDecision {
 
 /// How a relation's merged presence was decided. Of a set's member it says what
 /// each side did to the set.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryMemberDecision {
     pub policy: WorthQueryAppliedPolicy,
     /// Whether some merge base holds it.
@@ -142,7 +145,7 @@ pub struct WorthQueryMemberDecision {
 }
 
 /// Every field of a record, as its schema names them.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryRecordValues(Vec<(WorthQueryMergedColumn, AspectValue)>);
 
 impl WorthQueryRecordValues {
@@ -158,7 +161,7 @@ impl WorthQueryRecordValues {
 }
 
 /// Why a workflow's evidence would not stand, and what it read.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryEvidenceConflict {
     pub cause: WorkflowEvidenceCause,
     /// The side that holds the evidence. The other one is what it falls with.
@@ -171,7 +174,7 @@ pub struct WorthQueryEvidenceConflict {
 }
 
 /// What a conflict is between.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQueryConflictValues {
     Field(WorthQueryMergeDecision),
     Member(WorthQueryMemberDecision),
