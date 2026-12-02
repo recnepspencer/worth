@@ -31,6 +31,11 @@ impl MediaFaultInterposer {
         }
     }
 
+    /// Whether any fault or pause rule is installed for this owner's lifetime.
+    pub(super) fn schedules_faults(&self) -> bool {
+        !self.schedule.rules.is_empty()
+    }
+
     pub(super) fn begin(
         &self,
         role: MediaOperationRole,

@@ -110,6 +110,7 @@ impl FilesystemMediaOwner {
             next_operation_identity: AtomicU64::new(1),
             file_mutation_sequences: Default::default(),
             artifact_mutations: Arc::new(Default::default()),
+            append_handle: Default::default(),
             store_root_publication_required: AtomicBool::new(store_root_publication_required),
             root_parent_publication_required: AtomicBool::new(root_parent_publication_required),
             #[cfg(feature = "certification-test-authority")]

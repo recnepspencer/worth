@@ -1,5 +1,6 @@
 use std::io::{Seek, SeekFrom};
 
+use super::append_handle::CachedArtifactAppend;
 use super::{
     ArtifactAppendOutcome, ArtifactAppendRange, ArtifactTreeFailure, ArtifactTreeFailureKind,
     ArtifactTreeFile, ArtifactTreeMedia, CompletedArtifactAppend, CompletedScheduledArtifactAppend,
@@ -50,6 +51,10 @@ impl ArtifactTreeMedia<'_> {
         }
     }
 
+    /// Appends exact bytes at `range.offset()`, which must be the file length.
+    ///
+    /// A completed append keeps the file open for the next append to the same
+    /// artifact (see `append_handle`); a denied or indeterminate one closes it.
     pub fn append_artifact_exact_at(
         &self,
         artifact: &ArtifactTreeFile,
@@ -61,10 +66,8 @@ impl ArtifactTreeMedia<'_> {
                 ArtifactTreeFailureKind::AccessLimitExceeded,
             ));
         }
-        let _coordination = match self
-            .owner
-            .begin_artifact_mutation(vec![artifact.coordination_key()])
-        {
+        let key = artifact.coordination_key();
+        let _coordination = match self.owner.begin_artifact_append_mutation(key.clone()) {
             Ok(coordination) => coordination,
             Err(_) => {
                 return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::structural(
@@ -72,16 +75,56 @@ impl ArtifactTreeMedia<'_> {
                 ));
             }
         };
-        let directory = match self.open_directory(&artifact.directory) {
-            Ok(directory) => directory,
-            Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+        let Some(cache) = self.owner.append_handle() else {
+            return match self.open_appendable(artifact, key) {
+                Ok(mut open) => self.append_open(&mut open, artifact, range, bytes),
+                Err(failure) => ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+            };
         };
-        let mut file = match self.open_mutable_file(&directory, &artifact.file_name) {
-            Ok(file) => file,
-            Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+        let (lease, cached) = cache.take(&key);
+        let mut open = match cached {
+            Some(cached) => cached,
+            None => match self.open_appendable(artifact, key) {
+                Ok(open) => open,
+                Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
+            },
         };
+        let outcome = self.append_open(&mut open, artifact, range, bytes);
+        if matches!(outcome, ArtifactAppendOutcome::Completed(_)) {
+            cache.restore(lease, open);
+        }
+        outcome
+    }
+
+    /// Opens the artifact read-write and binds its owner-local mutation sequence.
+    pub(super) fn open_appendable(
+        &self,
+        artifact: &ArtifactTreeFile,
+        key: String,
+    ) -> Result<CachedArtifactAppend, ArtifactTreeFailure> {
+        let directory = self.open_directory(&artifact.directory)?;
+        let file = self.open_mutable_file(&directory, &artifact.file_name)?;
+        let sequence = file
+            .try_clone()
+            .map(cap_std::fs::File::into_std)
+            .and_then(|sequence_file| self.owner.mutation_sequence_for(&sequence_file))
+            .map_err(|error| {
+                ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error)
+            })?;
+        Ok(CachedArtifactAppend::new(key, file, sequence))
+    }
+
+    fn append_open(
+        &self,
+        open: &mut CachedArtifactAppend,
+        artifact: &ArtifactTreeFile,
+        range: ArtifactAppendRange,
+        bytes: &[u8],
+    ) -> ArtifactAppendOutcome {
+        let CachedArtifactAppend { file, sequence, .. } = open;
+        let _sequence = sequence.lock();
         let length =
-            match super::super::artifact_tree_effects::artifact_file_length(self.owner, &file) {
+            match super::super::artifact_tree_effects::artifact_file_length(self.owner, file) {
                 Ok(length) => length,
                 Err(failure) => return ArtifactAppendOutcome::DeniedBeforeEffect(failure),
             };
@@ -96,26 +139,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        let sequence_file = match file.try_clone().map(cap_std::fs::File::into_std) {
-            Ok(file) => file,
-            Err(error) => {
-                return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::io(
-                    ArtifactTreeFailureKind::DeniedBeforeEffect,
-                    &error,
-                ));
-            }
-        };
-        let sequence = match self.owner.mutation_sequence_for(&sequence_file) {
-            Ok(sequence) => sequence,
-            Err(error) => {
-                return ArtifactAppendOutcome::DeniedBeforeEffect(ArtifactTreeFailure::io(
-                    ArtifactTreeFailureKind::DeniedBeforeEffect,
-                    &error,
-                ));
-            }
-        };
-        let _sequence = sequence.lock();
-        match super::exact_write_effect::execute(self.owner, &mut file, bytes) {
+        match super::exact_write_effect::execute(self.owner, file, bytes) {
             super::exact_write_effect::ExactWriteEffect::DeniedBeforeEffect(failure) => {
                 ArtifactAppendOutcome::DeniedBeforeEffect(failure)
             }

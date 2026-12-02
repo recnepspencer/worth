@@ -1,4 +1,5 @@
 use super::denied;
+use crate::filesystem_media::artifact_tree::append_handle::CachedArtifactAppend;
 use crate::filesystem_media::artifact_tree::publication_effect::{
     ArtifactTreePublicationEffect, ArtifactTreePublicationEffectOutcome,
     ScheduledArtifactTreePublicationEffectOutcome,
@@ -8,8 +9,8 @@ use crate::filesystem_media::artifact_tree::{
 };
 use crate::filesystem_media::artifact_tree_effects::begin_identified;
 use crate::{
-    BackendQueueExecutionAdaptation, BackendQueueExecutionPlanBinding,
     filesystem_media::{MediaOperationRole, SyncStrength},
+    BackendQueueExecutionAdaptation, BackendQueueExecutionPlanBinding,
 };
 
 impl ArtifactTreeMedia<'_> {
@@ -40,42 +41,42 @@ impl ArtifactTreeMedia<'_> {
         artifact: &ArtifactTreeFile,
         strength: SyncStrength,
     ) -> ArtifactTreePublicationEffectOutcome {
-        let effect = ArtifactTreePublicationEffect::FileSynchronization(artifact.clone());
-        let _coordination = match self
-            .owner
-            .begin_artifact_mutation(vec![artifact.coordination_key()])
-        {
+        let key = artifact.coordination_key();
+        let _coordination = match self.owner.begin_artifact_append_mutation(key.clone()) {
             Ok(coordination) => coordination,
             Err(_) => return denied(),
         };
-        let directory = match self.open_directory(&artifact.directory) {
-            Ok(directory) => directory,
-            Err(failure) => {
-                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
-            }
+        let cache = self.owner.append_handle();
+        let (lease, cached) = cache.map_or((None, None), |cache| {
+            let (lease, cached) = cache.take(&key);
+            (Some(lease), cached)
+        });
+        let open = match cached {
+            Some(cached) => cached,
+            None => match self.open_appendable(artifact, key) {
+                Ok(open) => open,
+                Err(failure) => {
+                    return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
+                }
+            },
         };
-        let file = match self.open_mutable_file(&directory, &artifact.file_name) {
-            Ok(file) => file,
-            Err(failure) => {
-                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
-            }
-        };
-        let sequence_file = match file.try_clone().map(cap_std::fs::File::into_std) {
-            Ok(file) => file,
-            Err(error) => {
-                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(
-                    ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error),
-                );
-            }
-        };
-        let sequence = match self.owner.mutation_sequence_for(&sequence_file) {
-            Ok(sequence) => sequence,
-            Err(error) => {
-                return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(
-                    ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error),
-                );
-            }
-        };
+        let outcome = self.synchronize_open(&open, artifact, strength);
+        if let (Some(cache), Some(lease)) = (cache, lease)
+            && matches!(outcome, ArtifactTreePublicationEffectOutcome::Completed(_))
+        {
+            cache.restore(lease, open);
+        }
+        outcome
+    }
+
+    fn synchronize_open(
+        &self,
+        open: &CachedArtifactAppend,
+        artifact: &ArtifactTreeFile,
+        strength: SyncStrength,
+    ) -> ArtifactTreePublicationEffectOutcome {
+        let effect = ArtifactTreePublicationEffect::FileSynchronization(artifact.clone());
+        let CachedArtifactAppend { file, sequence, .. } = open;
         let _sequence = sequence.lock();
         let Some((operation, attempt)) =
             begin_identified(self.owner, MediaOperationRole::SynchronizeFileState, 0)
@@ -91,7 +92,7 @@ impl ArtifactTreeMedia<'_> {
                 ArtifactTreeFailure::io(ArtifactTreeFailureKind::DeniedBeforeEffect, &error),
             );
         }
-        match crate::filesystem_media::os_synchronization::synchronize_state(&file, strength) {
+        match crate::filesystem_media::os_synchronization::synchronize_state(file, strength) {
             Ok(()) if attempt.effect_observation_is_indeterminate() => {
                 attempt.indeterminate(0);
                 self.indeterminate(effect, operation, None)

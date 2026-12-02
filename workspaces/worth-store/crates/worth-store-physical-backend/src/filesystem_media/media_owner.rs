@@ -1,5 +1,4 @@
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_store_physical_format::store_namespace::StoreNamespaceRelativeRole;
@@ -46,6 +45,7 @@ pub struct FilesystemMediaOwner {
     next_operation_identity: AtomicU64,
     file_mutation_sequences: super::file_mutation_sequence::FileMutationSequences,
     artifact_mutations: Arc<super::artifact_mutation_coordinator::ArtifactMutationCoordinator>,
+    append_handle: super::artifact_tree::ArtifactAppendHandleCache,
     store_root_publication_required: AtomicBool,
     root_parent_publication_required: AtomicBool,
     mutation_lease: MutationOwnershipLease,
@@ -72,6 +72,7 @@ impl FilesystemMediaOwner {
         &mut self,
         request: &super::FilesystemQualificationRequest,
     ) {
+        self.append_handle.invalidate();
         self.boundary = super::fault_interposition::MediaFaultInterposer::new(
             request.fault_schedule.clone(),
             Arc::new(super::operation_counters::MediaCounterCells::default()),
@@ -101,7 +102,16 @@ impl FilesystemMediaOwner {
             .swap(false, Ordering::Relaxed)
     }
 
+    /// Admits one mutation after closing the cached append handle.
     pub(super) fn begin_mutation(
+        &self,
+    ) -> Result<super::mutation_ownership::MutationAuthority<'_>, FilesystemMediaOwnerAdmissionDenial>
+    {
+        self.append_handle.invalidate();
+        self.admit_mutation()
+    }
+
+    fn admit_mutation(
         &self,
     ) -> Result<super::mutation_ownership::MutationAuthority<'_>, FilesystemMediaOwnerAdmissionDenial>
     {
@@ -118,10 +128,11 @@ impl FilesystemMediaOwner {
     }
 
     /// Atomically closes admission to new mutations after the backend observes
-    /// that ownership can no longer be trusted. An operation that already
-    /// acquired authority remains ordered before this invalidation.
+    /// that ownership can no longer be trusted. Seals the append handle cache
+    /// after invalidating the lease so no in-flight append can repopulate it.
     pub fn invalidate_mutation_authority(&self) {
         self.mutation_lease.invalidate();
+        self.append_handle.seal();
     }
 
     pub fn close(self) -> super::OwnershipReleaseOutcome {
@@ -134,9 +145,11 @@ impl FilesystemMediaOwner {
             mutation_lease,
             file_mutation_sequences,
             artifact_mutations,
+            append_handle,
             ..
         } = self;
         drop((
+            append_handle,
             artifact_mutations,
             file_mutation_sequences,
             staging,
@@ -300,11 +313,12 @@ impl FilesystemMediaOwner {
         super::mutation_ownership::CoordinatedNamespaceMutation<'_>,
         FilesystemMediaOwnerAdmissionDenial,
     > {
-        let ownership = self.begin_mutation()?;
+        let ownership = self.admit_mutation()?;
         let sequence = self
             .namespace_mutation_sequence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.append_handle.invalidate();
         Ok(super::mutation_ownership::CoordinatedNamespaceMutation::new(ownership, sequence))
     }
 
@@ -315,8 +329,27 @@ impl FilesystemMediaOwner {
         super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
         FilesystemMediaOwnerAdmissionDenial,
     > {
-        let ownership = self.begin_mutation()?;
-        Ok(self.artifact_mutations.coordinate(ownership, paths))
+        let ownership = self.admit_mutation()?;
+        let coordinated = self.artifact_mutations.coordinate(ownership, paths);
+        self.append_handle.invalidate();
+        Ok(coordinated)
+    }
+
+    /// Admits an append or synchronization of `path`, keeping the append handle.
+    pub(super) fn begin_artifact_append_mutation(
+        &self,
+        path: String,
+    ) -> Result<
+        super::artifact_mutation_coordinator::CoordinatedArtifactMutation<'_>,
+        FilesystemMediaOwnerAdmissionDenial,
+    > {
+        let ownership = self.admit_mutation()?;
+        Ok(self.artifact_mutations.coordinate(ownership, vec![path]))
+    }
+
+    /// The append handle slot; `None` under a fault schedule (open per operation).
+    pub(super) fn append_handle(&self) -> Option<&super::artifact_tree::ArtifactAppendHandleCache> {
+        (!self.boundary.schedules_faults()).then_some(&self.append_handle)
     }
 
     pub(super) fn begin_artifact_namespace_mutation(
@@ -327,9 +360,11 @@ impl FilesystemMediaOwner {
         FilesystemMediaOwnerAdmissionDenial,
     > {
         let namespace = self.begin_namespace_mutation()?;
-        Ok(self
+        let coordinated = self
             .artifact_mutations
-            .coordinate_namespace(namespace, paths))
+            .coordinate_namespace(namespace, paths);
+        self.append_handle.invalidate();
+        Ok(coordinated)
     }
 
     #[cfg(test)]
@@ -351,17 +386,12 @@ impl FilesystemMediaOwner {
         if path.owner_identity() != self.identity() {
             return None;
         }
+        use super::namespace_confinement::NamespaceParent;
         match path.parent() {
-            super::namespace_confinement::NamespaceParent::Root => {
-                Some(self.root_directory_handle())
-            }
-            super::namespace_confinement::NamespaceParent::Namespace => {
-                Some(self.namespace_directory())
-            }
-            super::namespace_confinement::NamespaceParent::Families => {
-                Some(self.families().handle())
-            }
-            super::namespace_confinement::NamespaceParent::Staging => Some(self.staging().handle()),
+            NamespaceParent::Root => Some(self.root_directory_handle()),
+            NamespaceParent::Namespace => Some(self.namespace_directory()),
+            NamespaceParent::Families => Some(self.families().handle()),
+            NamespaceParent::Staging => Some(self.staging().handle()),
         }
     }
 }
