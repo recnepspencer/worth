@@ -79,17 +79,14 @@ impl ActiveSnapshotHandleRegistry {
     }
 
     /// The binding for one live active handle, copied out of the registry lock.
-    pub(super) fn binding(&self, snapshot_id: SnapshotId) -> Option<SnapshotHandleBinding> {
+    /// Read one issued binding under the registry lock without copying it.
+    pub(super) fn with_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
         self.key_lookups.fetch_add(1, Ordering::Relaxed);
-        self.lock().handles.get(&snapshot_id).cloned()
-    }
-
-    pub(super) fn selected_branch_bytes(&self, snapshot_id: SnapshotId) -> Option<usize> {
-        self.key_lookups.fetch_add(1, Ordering::Relaxed);
-        self.lock()
-            .handles
-            .get(&snapshot_id)
-            .map(|binding| binding.basis.branch_id().0.len())
+        self.lock().handles.get(&snapshot_id).map(read)
     }
 
     pub(super) fn retains_handle(&self, snapshot_id: SnapshotId) -> bool {

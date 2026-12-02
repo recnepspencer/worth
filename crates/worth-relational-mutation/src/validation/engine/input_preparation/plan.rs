@@ -21,9 +21,11 @@ pub(crate) enum CandidateInputBasis {
     Committed,
 }
 
+/// Reads are counted always. Entries are shared only when installation
+/// declared an overlap between participating rules; otherwise no map exists.
 pub(crate) struct SharedCandidateInputs {
-    pub(super) entries: CandidateInputEntries,
-    pub(super) sharing_enabled: bool,
+    pub(super) counters: CandidateInputCounters,
+    pub(super) shared: Option<CandidateInputMaps>,
 }
 
 impl CandidateInputBasis {
@@ -60,8 +62,7 @@ impl CandidateInputBasis {
     }
 }
 
-#[derive(Default)]
-pub(super) struct CandidateInputEntries {
+pub(super) struct CandidateInputMaps {
     pub(super) entities: DashMap<
         (CandidateInputBasis, VersionId, EntityId),
         Arc<OnceLock<Option<VisibleEntityMetadata>>>,
@@ -90,6 +91,32 @@ pub(super) struct CandidateInputEntries {
         DashMap<(CandidateInputBasis, VersionId, PartitionId), Arc<OnceLock<Option<Arc<[usize]>>>>>,
     pub(super) touched_relation_slots:
         DashMap<(CandidateInputBasis, VersionId, PartitionId), Arc<OnceLock<Option<Arc<[usize]>>>>>,
+}
+
+impl CandidateInputMaps {
+    /// Request-local maps see few concurrent rule readers; a small shard set
+    /// avoids allocating one shard per hardware thread for every execution.
+    fn new() -> Self {
+        Self {
+            entities: DashMap::with_shard_amount(SHARDS),
+            relations: DashMap::with_shard_amount(SHARDS),
+            entity_aspects: DashMap::with_shard_amount(SHARDS),
+            relation_aspects: DashMap::with_shard_amount(SHARDS),
+            adjacency: DashMap::with_shard_amount(SHARDS),
+            adjacency_counts: DashMap::with_shard_amount(SHARDS),
+            touched_entities: DashMap::with_shard_amount(SHARDS),
+            touched_relations: DashMap::with_shard_amount(SHARDS),
+            touched_partitions: DashMap::with_shard_amount(SHARDS),
+            touched_entity_slots: DashMap::with_shard_amount(SHARDS),
+            touched_relation_slots: DashMap::with_shard_amount(SHARDS),
+        }
+    }
+}
+
+const SHARDS: usize = 4;
+
+#[derive(Default)]
+pub(super) struct CandidateInputCounters {
     pub(super) entity_reads: AtomicUsize,
     pub(super) relation_reads: AtomicUsize,
     pub(super) entity_aspect_reads: AtomicUsize,
@@ -109,8 +136,8 @@ impl SharedCandidateInputs {
     #[cfg(test)]
     pub(crate) fn sharing_for_test() -> Self {
         Self {
-            entries: CandidateInputEntries::default(),
-            sharing_enabled: true,
+            counters: CandidateInputCounters::default(),
+            shared: Some(CandidateInputMaps::new()),
         }
     }
 
@@ -153,13 +180,13 @@ impl SharedCandidateInputs {
             relation_kinds.extend(rule_relations.copied());
         }
         (rule_count > 0).then(|| Self {
-            entries: CandidateInputEntries::default(),
-            sharing_enabled,
+            counters: CandidateInputCounters::default(),
+            shared: sharing_enabled.then(CandidateInputMaps::new),
         })
     }
 
     pub(crate) fn counters(&self) -> CandidateInputCounts {
-        let entries = &self.entries;
+        let entries = &self.counters;
         CandidateInputCounts {
             entity_reads: entries.entity_reads.load(Ordering::Relaxed),
             relation_reads: entries.relation_reads.load(Ordering::Relaxed),
@@ -189,10 +216,7 @@ pub mod tests {
 
     #[test]
     fn absence_and_foreign_or_changed_basis_do_not_alias() {
-        let inputs = SharedCandidateInputs {
-            entries: CandidateInputEntries::default(),
-            sharing_enabled: true,
-        };
+        let inputs = SharedCandidateInputs::sharing_for_test();
         let id = EntityId::new(PartitionId::main(), 7, 1);
         let value = VisibleEntityMetadata {
             entity_id: id,

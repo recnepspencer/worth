@@ -121,6 +121,15 @@ impl VisibilitySubsystem {
         self.handles.active_binding(snapshot_id)
     }
 
+    /// Read one active binding in place; `read` runs under the registry lock.
+    pub fn with_active_handle_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
+        self.handles.with_active_binding(snapshot_id, read)
+    }
+
     pub fn with_selected_snapshot_head<R>(
         &self,
         snapshot_id: SnapshotId,
@@ -185,6 +194,15 @@ impl VisibilitySubsystem {
         snapshot_id: SnapshotId,
     ) -> Option<SnapshotHandleBinding> {
         self.handles.published_binding(snapshot_id)
+    }
+
+    /// Read one published binding in place; `read` runs under the registry lock.
+    pub fn with_published_snapshot_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
+        self.handles.with_published_binding(snapshot_id, read)
     }
 
     pub fn published_snapshot_binding_for_version(

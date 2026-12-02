@@ -89,3 +89,80 @@ fn primary_version_matches_full_projection_across_registry_shapes_and_rebinding(
         previous = Some(root);
     }
 }
+
+fn relation_policy(policy: CrossContextPolicy) -> RelationalSchemaRegistry {
+    registry(&[("one", 7)])
+        .register_relation_kind(RelationKindRegistration {
+            kind_id: KindId(100),
+            kind_name: "relation".into(),
+            schema_id: SchemaId("one".into()),
+            schema_version_id: SchemaVersionId(7),
+            cross_context_policy: policy,
+            cascade_delete_policy: CascadeDeletePolicy::CascadeDeleteRelations,
+            aspect_contract_declarations: Default::default(),
+            relation_integrity: Default::default(),
+        })
+        .unwrap()
+}
+
+#[test]
+fn executable_meaning_ignores_only_each_kind_schema_basis() {
+    let matches = crate::branch::root::schema_meaning::registry_meaning_matches;
+    let source = with_relation(registry(&[("one", 7), ("one", 7)]), "one", 7);
+    let rebased = with_relation(registry(&[("two", 9), ("three", 1)]), "two", 9);
+    assert!(matches(&source, &rebased) && matches(&rebased, &source));
+    assert!(!matches(
+        &source,
+        &with_relation(registry(&[("one", 7)]), "one", 7)
+    ));
+    assert!(!matches(&source, &registry(&[("one", 7), ("one", 7)])));
+    assert!(!matches(
+        &relation_policy(CrossContextPolicy::AllowExplicit),
+        &relation_policy(CrossContextPolicy::Forbid)
+    ));
+}
+
+#[test]
+fn executable_meaning_comparison_allocates_nothing() {
+    let output = worth_harness::facade::process_deadline::output(
+        std::process::Command::new(std::env::current_exe().unwrap())
+            .arg(
+                concat!(
+                    module_path!(),
+                    "::isolated_meaning_comparison_allocation_probe"
+                )
+                .split_once("::")
+                .unwrap()
+                .1,
+            )
+            .arg("--exact")
+            .arg("--test-threads=1")
+            .env("WORTH_SCHEMA_MEANING_ALLOCATION_PROBE", "1"),
+    )
+    .expect("isolated schema meaning allocation probe starts");
+    let report = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && report.contains("1 passed"),
+        "{report}"
+    );
+}
+
+#[test]
+fn isolated_meaning_comparison_allocation_probe() {
+    if std::env::var_os("WORTH_SCHEMA_MEANING_ALLOCATION_PROBE").is_none() {
+        return;
+    }
+    let allocator = &stats_alloc::INSTRUMENTED_SYSTEM;
+    let control = stats_alloc::Region::new(allocator);
+    drop(std::hint::black_box(Box::new(7_u64)));
+    assert_eq!(
+        control.change().allocations,
+        1,
+        "the counting allocator is installed"
+    );
+    let source = with_relation(registry(&[("one", 7), ("one", 7)]), "one", 7);
+    let rebased = with_relation(registry(&[("two", 9), ("three", 1)]), "two", 9);
+    let region = stats_alloc::Region::new(allocator);
+    assert!(crate::branch::root::schema_meaning::registry_meaning_matches(&source, &rebased));
+    assert_eq!(region.change().allocations, 0);
+}

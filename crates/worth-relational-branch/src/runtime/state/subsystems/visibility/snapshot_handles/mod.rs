@@ -133,16 +133,26 @@ impl SnapshotHandles {
 
     /// The binding for one live active handle, copied out of the registry lock.
     pub fn active_binding(&self, snapshot_id: SnapshotId) -> Option<SnapshotHandleBinding> {
-        self.active.binding(snapshot_id)
+        self.active.with_binding(snapshot_id, Clone::clone)
+    }
+
+    /// Read one active binding in place; `read` runs under the registry lock.
+    pub fn with_active_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
+        self.active.with_binding(snapshot_id, read)
     }
 
     /// Read one immutable issued binding's branch width without copying its
     /// owned visibility basis. The independent locks are visited in canonical
     /// active-before-published order and never held together.
     pub fn selected_branch_bytes(&self, snapshot_id: SnapshotId) -> Option<usize> {
+        let width = |binding: &SnapshotHandleBinding| binding.basis.branch_id().0.len();
         self.active
-            .selected_branch_bytes(snapshot_id)
-            .or_else(|| self.published.selected_branch_bytes(snapshot_id))
+            .with_binding(snapshot_id, width)
+            .or_else(|| self.published.with_binding(snapshot_id, width))
     }
 
     /// Whether either registry still knows this identity, answered by one
@@ -184,7 +194,16 @@ impl SnapshotHandles {
     }
 
     pub fn published_binding(&self, snapshot_id: SnapshotId) -> Option<SnapshotHandleBinding> {
-        self.published.binding(snapshot_id)
+        self.published.with_binding(snapshot_id, Clone::clone)
+    }
+
+    /// Read one published binding in place; `read` runs under the registry lock.
+    pub fn with_published_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
+        self.published.with_binding(snapshot_id, read)
     }
 
     pub fn published_binding_for_version(
@@ -225,9 +244,9 @@ impl SnapshotHandles {
         &self,
         id: crate::snapshots::data::SnapshotId,
     ) -> Option<std::sync::Weak<crate::branch::root::RelationalBranchRoot>> {
-        self.published
-            .binding(id)
-            .map(|binding| std::sync::Arc::downgrade(&binding.basis.retain_root()))
+        self.published.with_binding(id, |binding| {
+            std::sync::Arc::downgrade(&binding.basis.retain_root())
+        })
     }
 
     pub(crate) fn while_published_registry_locked<R>(

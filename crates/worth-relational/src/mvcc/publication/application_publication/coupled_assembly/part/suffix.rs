@@ -109,7 +109,7 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         let apply = AuthoritativeApplyPlan {
             transaction_id: plan.plan().transaction_id,
             version_id: self.identity.proposed_version_id(),
-            merged_intents: plan.plan().merged_intents.clone(),
+            merged_intents: std::borrow::Cow::Borrowed(&plan.plan().merged_intents),
         };
         let mut outcome = crate::authority::mutation::apply_plan_with_publication_edges(
             execution,

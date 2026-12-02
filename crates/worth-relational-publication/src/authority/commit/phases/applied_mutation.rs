@@ -140,14 +140,10 @@ pub fn apply_mutation_draft<'a>(
     require_original_source_interpretation(identity, &source_interpretation)?;
     let materialization = source_interpretation.materialization_mode();
     let version_id = identity.proposed_version_id();
-    let _apply_memory = worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::reserve_copy(
-        execution,
-        worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::intent_bytes(&merged_plan.merged_intents),
-    )?;
     let apply_plan = AuthoritativeApplyPlan {
         transaction_id: merged_plan.transaction_id,
         version_id,
-        merged_intents: merged_plan.merged_intents.clone(),
+        merged_intents: std::borrow::Cow::Borrowed(&merged_plan.merged_intents),
     };
     let config = inputs.mutation_config();
     let mut core = if let Some(binding) = inputs.authored_coupling {

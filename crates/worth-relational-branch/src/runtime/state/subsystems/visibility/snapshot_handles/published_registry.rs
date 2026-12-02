@@ -122,18 +122,16 @@ impl PublishedSnapshotHandleRegistry {
         self.lock().by_id.contains_key(&snapshot_id)
     }
 
-    pub(super) fn binding(&self, snapshot_id: SnapshotId) -> Option<SnapshotHandleBinding> {
+    /// Read one published binding under the registry lock without copying it.
+    pub(super) fn with_binding<R>(
+        &self,
+        snapshot_id: SnapshotId,
+        read: impl FnOnce(&SnapshotHandleBinding) -> R,
+    ) -> Option<R> {
         self.lock()
             .by_id
             .get(&snapshot_id)
-            .map(|entry| entry.binding.clone())
-    }
-
-    pub(super) fn selected_branch_bytes(&self, snapshot_id: SnapshotId) -> Option<usize> {
-        self.lock()
-            .by_id
-            .get(&snapshot_id)
-            .map(|binding| binding.binding.basis.branch_id().0.len())
+            .map(|entry| read(&entry.binding))
     }
 
     pub(super) fn binding_for_version(
