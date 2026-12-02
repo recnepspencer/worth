@@ -4,7 +4,7 @@ use worth_store_physical_format::{
 };
 
 use super::super::{encoding, inventory, CandidateBuildDenial};
-use super::CanonicalCandidateMatch;
+use super::CanonicalCandidate;
 use crate::progression::planned::basis::{RecoveryBaseImagePlan, RecoverySelectedSourceInventory};
 use crate::progression::planned::PlanningResidentAllowance;
 
@@ -14,7 +14,7 @@ mod capacity_transition;
 type Update = (SegmentPageKey, Option<RecordSegmentPageManifestEntry>);
 
 pub(super) fn derive(
-    matcher: &mut CanonicalCandidateMatch<'_>,
+    matcher: &mut CanonicalCandidate<'_>,
     base: &RecoveryBaseImagePlan,
     source: &RecoverySelectedSourceInventory,
     final_inventory: &inventory::FinalInventory,
@@ -84,7 +84,7 @@ pub(super) fn derive(
 }
 
 fn build_tree(
-    matcher: &mut CanonicalCandidateMatch<'_>,
+    matcher: &mut CanonicalCandidate<'_>,
     base: &RecoveryBaseImagePlan,
     source: &RecoverySelectedSourceInventory,
     final_inventory: &inventory::FinalInventory,
@@ -121,7 +121,7 @@ fn build_tree(
 }
 
 struct Planner<'a, 'observed> {
-    matcher: &'a mut CanonicalCandidateMatch<'observed>,
+    matcher: &'a mut CanonicalCandidate<'observed>,
     allowance: &'a mut PlanningResidentAllowance,
     topology: &'a std::collections::BTreeMap<(u64, u64), PhysicalSegmentMembershipBlock>,
     generation: u64,
@@ -217,7 +217,7 @@ impl Planner<'_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::SegmentMembershipBlock {
                     generation: self.generation,
                     block: block_id,
@@ -263,7 +263,7 @@ impl Planner<'_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::SegmentMembershipBlock {
                     generation: self.generation,
                     block: block_id,

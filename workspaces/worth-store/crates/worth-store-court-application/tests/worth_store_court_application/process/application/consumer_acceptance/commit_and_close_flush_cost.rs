@@ -7,8 +7,9 @@
 //! verifies every frame itself. Checkpoint (here Home close) is the only
 //! writer of data, manifest, root, selector and catalog files, and it writes
 //! only what the published root reaches, so close cost does not grow with
-//! the commits since the last checkpoint. Elapsed time is printed for the
-//! operator, never asserted.
+//! the commits since the last checkpoint. Close never runs space
+//! reclamation; the next maintenance checkpoint does. Elapsed time is
+//! printed for the operator, never asserted.
 use super::{commit, create_record};
 use std::num::NonZeroU64;
 use std::time::Instant;
@@ -197,6 +198,60 @@ fn local_commits_flush_only_the_wal_and_home_close_publishes_the_committed_root(
     assert_eq!(
         strict.close.replacements, larger.close.replacements,
         "close cost after a checkpoint does not grow with rows committed before it"
+    );
+    // Close runs no space reclamation (repack, evacuation, retirement): it
+    // replaces only what its Home checkpoint and the committed root's
+    // publication do. Before #608 slice 4 the reclaim passes after the close
+    // checkpoint added four more replacements.
+    for close in [strict.close, larger.close, barrier.close, deferred.close] {
+        assert!(
+            close.replacements <= 8,
+            "close replaces only its checkpoint's catalog and selectors: {close:?}"
+        );
+    }
+    // A Store checkpoint journals one recovery obligation per candidate
+    // stream, not one per appended record. Measured (debug, 20 rows): before
+    // created=126..136 full=129..139 dir=212..222, after created=64..68
+    // full=67..71 dir=82..86. Of those 20-row closes, the obligation records
+    // of the root collapse's frame writes are about 40 creates, 40 flushes
+    // and 80 directory flushes; the collapse creates and flushes about 25
+    // artifacts, and the two checkpoint streams one candidate and one record
+    // each.
+    for close in [strict.close, barrier.close, deferred.close] {
+        assert_close_within(close, CloseCeiling::TWENTY_ROWS);
+    }
+    assert_close_within(larger.close, CloseCeiling::SIXTY_ROWS);
+}
+
+/// The media a close may spend, with room for the few frames by which a
+/// close's layout varies between runs.
+#[derive(Debug, Clone, Copy)]
+struct CloseCeiling {
+    files_created: u64,
+    full_syncs: u64,
+    directory_syncs: u64,
+}
+
+impl CloseCeiling {
+    const TWENTY_ROWS: Self = Self {
+        files_created: 76,
+        full_syncs: 79,
+        directory_syncs: 96,
+    };
+    /// Measured: created=87 full=90 dir=120.
+    const SIXTY_ROWS: Self = Self {
+        files_created: 97,
+        full_syncs: 100,
+        directory_syncs: 132,
+    };
+}
+
+fn assert_close_within(close: MediaCost, ceiling: CloseCeiling) {
+    assert!(
+        close.files_created <= ceiling.files_created
+            && close.full_syncs <= ceiling.full_syncs
+            && close.directory_syncs <= ceiling.directory_syncs,
+        "close journals one obligation per checkpoint stream: {close:?} within {ceiling:?}"
     );
 }
 

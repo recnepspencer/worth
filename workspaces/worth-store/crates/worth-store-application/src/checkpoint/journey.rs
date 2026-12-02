@@ -7,7 +7,50 @@ use worth_execution::{
 };
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
+/// A maintenance checkpoint: the Home checkpoint, then bounded reclamation
+/// of what the roots it selected no longer read.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn checkpoint(
+    serving: &ServingPhysicalRuntime,
+    owner: &HomeCheckpointOwner,
+    world: Option<&worth_runtime_world::facade::WorldCheckpointPort>,
+    signal: Option<&worth_signal::facade::durability::SignalAuthoredCheckpointPort>,
+    execution: &ExecutionRequest<'_, '_>,
+    capture: impl FnOnce(
+        worth_foundational::facade::HomeIdentity,
+        [u64; 3],
+        [u8; 32],
+    ) -> Result<
+        worth_store_relational::CapturedHomeRelationalSection,
+        worth_store_relational::RelationalSectionCheckpointDenial,
+    >,
+    observer: Option<&super::step_custody::StepObserver<'_>>,
+    before_acknowledgement: Option<&(dyn Fn() + Send + Sync)>,
+    after_acknowledgement: Option<&(dyn Fn() + Send + Sync)>,
+) -> Result<Summary, Denial> {
+    let result = without_reclaim(
+        serving,
+        owner,
+        world,
+        signal,
+        execution,
+        capture,
+        observer,
+        before_acknowledgement,
+        after_acknowledgement,
+    );
+    if result.is_ok() {
+        super::reclaim::after_checkpoint(serving, execution);
+        owner.cover_written_wal_bytes(serving);
+    }
+    result
+}
+
+/// The Home checkpoint alone. Home close takes this one: closing never
+/// stalls on space reclamation, which the next maintenance checkpoint after
+/// reopen still runs, since nothing it would retire is lost.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn without_reclaim(
     serving: &ServingPhysicalRuntime,
     owner: &HomeCheckpointOwner,
     world: Option<&worth_runtime_world::facade::WorldCheckpointPort>,
@@ -87,10 +130,6 @@ pub(crate) fn checkpoint(
     };
     let result = finish_handoff(owner, retained, scope, returned);
     drop(caller_driver);
-    if result.is_ok() {
-        super::reclaim::after_checkpoint(serving, execution);
-        owner.cover_written_wal_bytes(serving);
-    }
     result
 }
 

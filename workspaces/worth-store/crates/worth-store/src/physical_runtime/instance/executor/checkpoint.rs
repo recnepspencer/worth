@@ -1,4 +1,4 @@
-use worth_store_io_scheduler::{QueueExecutionReadyPlan, execute_ready_queue_plan};
+use worth_store_io_scheduler::{execute_ready_queue_plan, QueueExecutionReadyPlan};
 use worth_store_physical_backend::{
     ArtifactAppendRange, ArtifactNewWriteRange, ArtifactTreeDirectory, ArtifactTreeFile,
     ArtifactTreeMedia, BackendQueueExecutionAdaptation, MediaOperationRole,
@@ -6,7 +6,7 @@ use worth_store_physical_backend::{
     ScheduledArtifactTreePublicationEffectOutcome,
 };
 
-use super::{PhysicalWorkExecutor, recovery_obligation::scheduler_recovery};
+use super::{recovery_obligation::scheduler_recovery, PhysicalWorkExecutor};
 use crate::physical_runtime::work::{
     CompletedPhysicalCheckpointAction, IndeterminatePhysicalCheckpointAction,
     PhysicalCheckpointCommandPayload, PhysicalCheckpointExecutorCommand,
@@ -76,7 +76,12 @@ impl PhysicalWorkExecutor {
                 synchronize_namespace(tree, plan, namespace, recovery_action)
             }
         };
-        let recovery = self.finish_effect_recovery(prepared, physical_recovery);
+        // A refused candidate creation never opens its stream's obligation.
+        let recovery = if matches!(outcome, PhysicalExecutorOutcome::DeniedBeforeEffect { .. }) {
+            self.abandon_effect_recovery(prepared)
+        } else {
+            self.finish_effect_recovery(prepared, physical_recovery)
+        };
         Ok(PhysicalExecutorDispatch::new(dispatched, outcome, recovery))
     }
 }

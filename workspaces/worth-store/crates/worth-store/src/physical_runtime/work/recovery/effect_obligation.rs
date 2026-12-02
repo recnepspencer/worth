@@ -1,6 +1,7 @@
+use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex,
+    Mutex, MutexGuard,
 };
 
 use worth_store_physical_backend::{
@@ -13,6 +14,7 @@ use worth_store_physical_format::physical_work_obligation::{
 
 use super::{
     super::{PhysicalWorkIdentity, PhysicalWorkOperationFamily},
+    checkpoint_stream::CheckpointStreamRole,
     effect_classification::{journaling, PhysicalEffectJournaling},
     format_mapping::{operation_to_format, target_to_format},
     journal_counters::PhysicalRecoveryJournalCounters,
@@ -25,17 +27,23 @@ pub(in crate::physical_runtime) struct PhysicalEffectJournal {
     initialized: Mutex<bool>,
     records_written: AtomicU64,
     directory_barriers: AtomicU64,
+    /// The creation record of each open checkpoint candidate stream, by
+    /// checkpoint sequence (`checkpoint_stream`).
+    streams: Mutex<BTreeMap<u64, ArtifactTreeFile>>,
 }
 
 /// One effect's recovery obligation between its dispatch and its settlement.
 pub(in crate::physical_runtime) struct PreparedPhysicalEffect {
     artifact: ArtifactTreeFile,
     record: PreparedObligationRecord,
+    stream: CheckpointStreamRole,
 }
 
 enum PreparedObligationRecord {
     Durable,
     Deferred([u8; PHYSICAL_WORK_OBLIGATION_V6_RECORD_BYTES]),
+    /// Its open checkpoint stream's durable record covers the effect.
+    Covered,
 }
 
 impl PhysicalEffectJournal {
@@ -50,6 +58,7 @@ impl PhysicalEffectJournal {
             initialized: Mutex::new(initialized),
             records_written: AtomicU64::new(0),
             directory_barriers: AtomicU64::new(0),
+            streams: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -70,32 +79,62 @@ impl PhysicalEffectJournal {
                 identity.operation().get(),
             ))
             .map_err(|_| ())?;
+        let stream =
+            CheckpointStreamRole::of(target, |sequence| self.streams().contains_key(&sequence));
         let record = encode_record(identity, operation, target, payload_digest);
         let record = match journaling(operation, target) {
+            _ if stream.covered() => PreparedObligationRecord::Covered,
             PhysicalEffectJournaling::OnlyIfRetained => PreparedObligationRecord::Deferred(record),
             PhysicalEffectJournaling::BeforeEffect => {
                 self.persist(media, &artifact, &record)?;
                 PreparedObligationRecord::Durable
             }
         };
-        Ok(PreparedPhysicalEffect { artifact, record })
+        if let CheckpointStreamRole::Opens { sequence } = stream {
+            // A creation journals before its effect: the stream's record is
+            // durable before any of its writes.
+            self.streams().insert(sequence, artifact.clone());
+        }
+        Ok(PreparedPhysicalEffect {
+            artifact,
+            record,
+            stream,
+        })
     }
 
     /// Settles the obligation of an effect that completed: a durable record
-    /// is removed and its removal synchronized.
+    /// is removed and its removal synchronized. A candidate's creation keeps
+    /// its record for the rest of its stream; the stream's last action
+    /// retires it.
     pub(in crate::physical_runtime) fn finish(
         &self,
         media: &QualifiedFilesystemMedia,
         prepared: PreparedPhysicalEffect,
     ) -> Result<(), ()> {
-        let PreparedObligationRecord::Durable = prepared.record else {
-            return Ok(());
-        };
-        self.directory_barriers.fetch_add(1, Ordering::AcqRel);
-        media
-            .artifact_tree()
-            .remove_file_durably(&prepared.artifact)
-            .map_err(|_| ())
+        match prepared.stream {
+            CheckpointStreamRole::Opens { .. } => Ok(()),
+            CheckpointStreamRole::Closes { sequence, .. } => {
+                self.retire_own(media, &prepared)?;
+                self.close_stream(media, sequence)
+            }
+            CheckpointStreamRole::Covered | CheckpointStreamRole::Unrelated => {
+                self.retire_own(media, &prepared)
+            }
+        }
+    }
+
+    /// Settles the obligation of an effect refused before it started. A
+    /// refused creation never opened its stream; a refused last action
+    /// leaves its stream open.
+    pub(in crate::physical_runtime) fn abandon(
+        &self,
+        media: &QualifiedFilesystemMedia,
+        prepared: PreparedPhysicalEffect,
+    ) -> Result<(), ()> {
+        if let CheckpointStreamRole::Opens { sequence } = prepared.stream {
+            self.streams().remove(&sequence);
+        }
+        self.retire_own(media, &prepared)
     }
 
     /// Keeps the obligation of an effect whose outcome is retained for
@@ -111,6 +150,42 @@ impl PhysicalEffectJournal {
             return Ok(());
         };
         self.persist(media, &prepared.artifact, &record)
+    }
+
+    fn retire_own(
+        &self,
+        media: &QualifiedFilesystemMedia,
+        prepared: &PreparedPhysicalEffect,
+    ) -> Result<(), ()> {
+        let PreparedObligationRecord::Durable = prepared.record else {
+            return Ok(());
+        };
+        self.retire(media, &prepared.artifact)
+    }
+
+    fn close_stream(&self, media: &QualifiedFilesystemMedia, sequence: u64) -> Result<(), ()> {
+        let Some(record) = self.streams().remove(&sequence) else {
+            return Ok(());
+        };
+        self.retire(media, &record)
+    }
+
+    fn retire(
+        &self,
+        media: &QualifiedFilesystemMedia,
+        record: &ArtifactTreeFile,
+    ) -> Result<(), ()> {
+        self.directory_barriers.fetch_add(1, Ordering::AcqRel);
+        media
+            .artifact_tree()
+            .remove_file_durably(record)
+            .map_err(|_| ())
+    }
+
+    fn streams(&self) -> MutexGuard<'_, BTreeMap<u64, ArtifactTreeFile>> {
+        self.streams
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(in crate::physical_runtime) fn counters(&self) -> PhysicalRecoveryJournalCounters {

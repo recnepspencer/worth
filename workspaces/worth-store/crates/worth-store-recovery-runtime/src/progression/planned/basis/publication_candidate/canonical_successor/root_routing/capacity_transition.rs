@@ -4,13 +4,13 @@ use worth_store_physical_format::{
 };
 
 use super::super::super::{encoding, inventory, CandidateBuildDenial};
-use super::super::CanonicalCandidateMatch;
+use super::super::CanonicalCandidate;
 use super::{indexed_source_and_updates, IndexedBlock, Update};
 use crate::progression::planned::basis::RecoveryBaseImagePlan;
 use crate::progression::planned::PlanningResidentAllowance;
 
 pub(super) fn derive(
-    matcher: &mut CanonicalCandidateMatch<'_>,
+    matcher: &mut CanonicalCandidate<'_>,
     base: &RecoveryBaseImagePlan,
     final_inventory: &inventory::FinalInventory,
     allowance: &mut PlanningResidentAllowance,
@@ -99,7 +99,7 @@ impl Traversal<'_, '_, '_, '_> {
 }
 
 struct StreamingTreeWriter<'matcher, 'observed> {
-    matcher: &'matcher mut CanonicalCandidateMatch<'observed>,
+    matcher: &'matcher mut CanonicalCandidate<'observed>,
     allowance: &'matcher mut PlanningResidentAllowance,
     tree: u64,
     generation: u64,
@@ -111,7 +111,7 @@ struct StreamingTreeWriter<'matcher, 'observed> {
 
 impl<'matcher, 'observed> StreamingTreeWriter<'matcher, 'observed> {
     fn new(
-        matcher: &'matcher mut CanonicalCandidateMatch<'observed>,
+        matcher: &'matcher mut CanonicalCandidate<'observed>,
         allowance: &'matcher mut PlanningResidentAllowance,
         tree: u64,
         generation: u64,
@@ -232,8 +232,7 @@ impl<'matcher, 'observed> StreamingTreeWriter<'matcher, 'observed> {
             .ok_or(CandidateBuildDenial::Invalid)?;
         drop(block);
         self.allowance.release(block_bytes);
-        self.matcher
-            .match_artifact(artifact, bytes, self.allowance)?;
+        self.matcher.produce(artifact, bytes, self.allowance)?;
         Ok(reference)
     }
 

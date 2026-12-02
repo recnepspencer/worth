@@ -119,6 +119,23 @@ impl ApplicationHomeCheckpointOperation {
             None,
         )
     }
+    /// The checkpoint Home close takes: no space reclamation follows it.
+    pub(crate) fn checkpoint_without_reclaim(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Summary, Denial> {
+        super::journey::without_reclaim(
+            &self.serving,
+            &self.owner,
+            Some(&self.world),
+            Some(&self.signal),
+            request,
+            |home, through, digest| self.native.prepare_home(home, through, digest, request),
+            None,
+            None,
+            None,
+        )
+    }
     /// The actual operation owns this passive observer through its selected
     /// boundary. It grants neither selection nor acknowledgement authority.
     pub fn checkpoint_with_native_ack_observer_for_test(
