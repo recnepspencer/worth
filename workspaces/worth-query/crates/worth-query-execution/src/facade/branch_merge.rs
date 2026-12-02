@@ -14,8 +14,9 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryPatchParent, WorthQueryPatchUse, WorthQueryPatchedCommit, WorthQueryPreviewOutcome,
     WorthQueryRecordChange, WorthQueryRecordValues, WorthQueryResolvedSide, WorthQueryReviewDigest,
     WorthQueryReviewHeads, WorthQueryReviewPacket, WorthQuerySemanticChange,
-    WorthQuerySemanticDiff, WorthQuerySetDiscipline, WorthQueryUnresolvableConflict,
-    WorthQueryViolatedRule, WORTH_QUERY_REVIEW_PACKET_VERSION,
+    WorthQuerySemanticDiff, WorthQuerySetDiscipline, WorthQueryTransportedReview,
+    WorthQueryUnportableSource, WorthQueryUnresolvableConflict, WorthQueryViolatedRule,
+    WORTH_QUERY_REVIEW_PACKET_VERSION,
 };
 pub use crate::domain_computation::primary_graph::workflow::merge::{
     WorkflowDivergence, WorkflowEvidenceCause, WorkflowHistoryChange, WorkflowMergeSide,

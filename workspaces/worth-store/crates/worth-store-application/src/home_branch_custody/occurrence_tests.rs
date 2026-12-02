@@ -92,10 +92,10 @@ fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
         review,
         revision: 5,
         commit: 50,
-        audit: Some(super::vocabulary::HomeBranchAudit {
+        audit: super::vocabulary::HomeBranchAudit {
             revision: Some(4),
             ..audit.clone()
-        }),
+        },
     };
     assert!(matches!(
         ledger.check(&wrong_revision),
@@ -106,12 +106,12 @@ fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
         review,
         revision: 5,
         commit: 50,
-        audit: Some(audit.clone()),
+        audit: audit.clone(),
     };
     assert!(!ledger.holds(&landed));
     record(&mut ledger, landed.clone()).unwrap();
     // One record: the landing, what made its commit, and who approved it.
-    assert_eq!(ledger.audit(), [audit]);
+    assert_eq!(ledger.audit(), [audit.clone()]);
     let merge = ledger
         .provenance(1, 50)
         .expect("the landing names its commit");
@@ -127,7 +127,7 @@ fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
         review,
         revision: 5,
         commit: 51,
-        audit: None,
+        audit: audit.clone(),
     };
     assert!(!ledger.holds(&other));
     assert!(matches!(ledger.check(&other), Err(Denial::Malformed)));

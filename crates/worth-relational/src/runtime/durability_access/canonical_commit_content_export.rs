@@ -13,28 +13,26 @@ use super::DurabilityAccess;
 use crate::facade::branch::AdmittedRelationalBranchBasis;
 use crate::facade::content::{RelationalContentDenial as Denial, RelationalContentFrame};
 use crate::facade::durability::ReadmittedCanonicalCommit;
-use crate::facade::history::RelationalCommitIdentity;
 use crate::history::data::CanonicalCommitEnvelope;
+use crate::history::data::CommitId;
 
 impl DurabilityAccess<'_> {
-    /// Capture every payload the change introduces or names, including a
-    /// payload already present in the commit's predecessor directory.
+    /// Capture every payload the change introduces or names, from the
+    /// directory of `basis`: the commit's own result, or a later one of its
+    /// branch that still holds them. A payload it no longer holds refuses.
     pub fn canonical_commit_content(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        commit: &RelationalCommitIdentity,
+        commit: CommitId,
         basis: &AdmittedRelationalBranchBasis,
     ) -> Result<Vec<RelationalContentFrame>, Denial> {
-        if basis.identity().runtime_instance_id() != self.runtime.runtime_instance_id()
-            || basis.observation().version_id() != commit.version_id()
-            || basis.identity().branch_id() != commit.authoring_branch()
-        {
+        if basis.identity().runtime_instance_id() != self.runtime.runtime_instance_id() {
             return Err(Denial::EncodingInconsistency);
         }
         let envelope = self
             .runtime
             .history()
-            .demand_commit_envelope(execution, commit.commit_id())
+            .demand_commit_envelope(execution, commit)
             .map_err(Denial::Execution)?
             .ok_or(Denial::HistoryNotResident)?;
         let directory = basis.owner_inner().root.retained_content();

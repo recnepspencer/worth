@@ -1,5 +1,6 @@
 use worth_relational_durability::internal_port::durability::canonical_commit_artifact::retained_export::RelationalCanonicalCommitArtifactsOwnerPort as _;
 use super::DurabilityAccess;
+use worth_relational_branch::internal_port::history::commit::identity::RelationalCommitIdentityOwnerPort as _;
 use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifacts;
 use crate::facade::durability::{
     RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactEncodeDenial,
@@ -48,6 +49,24 @@ impl DurabilityAccess<'_> {
             *execution,
         )
         .next()
+    }
+
+    /// Export the performed commit `commit_id` of this runtime, wherever its
+    /// branch's World history spliced it out.
+    pub fn canonical_commit_artifact_of(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        commit_id: crate::history::data::CommitId,
+    ) -> Option<
+        Result<RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactEncodeDenial>,
+    > {
+        let receipt = self.runtime.history().immutable_commit_receipt(commit_id)?;
+        let identity = RelationalCommitIdentity::new(
+            receipt.commit_id,
+            receipt.version_id,
+            receipt.branch_id.clone(),
+        );
+        self.canonical_commit_artifact(execution, &identity)
     }
 
     /// The runtime's retained performed canonical commits, in strictly

@@ -69,12 +69,15 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
-    admit_disclosure, branch_obligations_open, capture_review_archive_source, diff_commits,
-    lock_branch_obligation_fence, merge_branch, patch_branch, preview_branch_merge,
-    preview_resolved_merge, touched_subjects, WorthQueryAdmittedDisclosure,
+    admit_disclosure, admit_review_archive_frontier, admit_review_archive_source,
+    archive_program_epoch, author_archived_commit, branch_obligations_open,
+    capture_review_archive_source, diff_commits, lock_branch_obligation_fence, merge_branch,
+    patch_branch, preview_branch_merge, preview_resolved_merge, touched_subjects,
+    WorthQueryAdmittedArchiveSource, WorthQueryAdmittedDisclosure, WorthQueryArchivedOrigin,
     WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,
-    WorthQueryDisclosureGrant, WorthQueryReachKey, WorthQueryTouchedSubject,
-    WorthQueryTouchedSubjects, WorthQueryTouchingSides,
+    WorthQueryDisclosureGrant, WorthQueryImportedRecords, WorthQueryReachKey,
+    WorthQueryReviewArchiveFrontier, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
+    WorthQueryTouchingSides, WorthQueryTransportedCommit,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
     fast_forward_product_root, WorthQueryRootFastForwardDenial,

@@ -34,7 +34,12 @@ fn reconstruct(bytes: &[u8]) {
     let replay = |delta: &WorthQueryArchiveBranchDelta<'_>| {
         replay_review_archive(
             &execution,
-            delta.commits.iter().map(|commit| commit.authored_body),
+            delta
+                .commits
+                .iter()
+                .flat_map(|commit| commit.authored_bodies.iter().copied())
+                .collect::<Vec<_>>()
+                .into_iter(),
             delta
                 .content
                 .iter()

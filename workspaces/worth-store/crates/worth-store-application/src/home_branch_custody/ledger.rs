@@ -1,9 +1,10 @@
 //! The fold of the recorded custody. Records are facts already durable.
+use super::import_vocabulary::{HomeImportedReview, HomeReviewImport};
 use super::occurrences::{HomeMergeOccurrence, MergeOccurrences};
 use super::record::CustodyRecord;
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind as Kind, HomePromotionEntry,
-    HomePromotionFate as Fate, HomePromotionKey, HomeReviewEntry, HomeReviewId,
+    HomePromotionFate as Fate, HomePromotionKey, HomeReviewEntry, HomeReviewId, HomeReviewOpening,
     HomeReviewPhase as Phase, HomeReviewSettlement,
 };
 use super::HomeBranchCustodyDenial as Denial;
@@ -24,6 +25,7 @@ pub(super) struct CustodyLedger {
     promotions: HashMap<HomePromotionKey, HomePromotionEntry>,
     promotion_keys: HashMap<u64, HomePromotionKey>,
     occurrences: MergeOccurrences,
+    imports: Vec<HomeImportedReview>,
     audit: Vec<HomeBranchAudit>,
 }
 
@@ -94,6 +96,50 @@ impl CustodyLedger {
         &self.audit
     }
 
+    /// Every review imported here, in the order they were.
+    pub(super) fn imports(&self) -> &[HomeImportedReview] {
+        &self.imports
+    }
+
+    fn open_review(
+        &mut self,
+        id: HomeReviewId,
+        opening: HomeReviewOpening,
+        frontier_pin: PinId,
+    ) -> &mut HomeReviewEntry {
+        self.review_pins.insert(frontier_pin);
+        self.requests.insert(opening.request_key, id);
+        let phase = match opening.sealed {
+            Some(_) => Phase::Proposed,
+            None => Phase::Open,
+        };
+        let entry = HomeReviewEntry {
+            id,
+            phase,
+            revision: 0,
+            resolutions: BTreeMap::new(),
+            digest: opening.sealed,
+            settlement: None,
+            opening: Arc::new(opening),
+            frontier_pin,
+        };
+        self.reviews.entry(id).insert_entry(entry).into_mut()
+    }
+
+    /// An imported review is proposed as its archive sealed it.
+    fn import_review(
+        &mut self,
+        review: HomeReviewId,
+        (opening, frontier_pin): (HomeReviewOpening, PinId),
+        import: HomeReviewImport,
+    ) {
+        let entry = self.open_review(review, opening, frontier_pin);
+        entry.phase = Phase::Proposed;
+        entry.digest = Some(import.digest);
+        entry.resolutions = import.resolutions.iter().copied().collect();
+        self.imports.push(HomeImportedReview { review, import });
+    }
+
     /// Fold one durable record at the next position.
     pub(super) fn apply(
         &mut self,
@@ -110,24 +156,17 @@ impl CustodyLedger {
                 opening,
                 frontier_pin,
             } => {
+                self.open_review(HomeReviewId(position), opening, frontier_pin);
+            }
+            CustodyRecord::ReviewImported {
+                opening,
+                frontier_pin,
+                import,
+                audit,
+            } => {
                 let id = HomeReviewId(position);
-                self.review_pins.insert(frontier_pin);
-                self.requests.insert(opening.request_key, id);
-                let phase = match opening.sealed {
-                    Some(_) => Phase::Proposed,
-                    None => Phase::Open,
-                };
-                let entry = HomeReviewEntry {
-                    id,
-                    phase,
-                    revision: 0,
-                    resolutions: BTreeMap::new(),
-                    digest: opening.sealed,
-                    settlement: None,
-                    opening: Arc::new(opening),
-                    frontier_pin,
-                };
-                self.reviews.insert(id, entry);
+                self.import_review(id, (opening, frontier_pin), import);
+                self.audit.push(audit);
             }
             CustodyRecord::ReviewResolved {
                 review,
@@ -171,14 +210,14 @@ impl CustodyLedger {
                 audit,
             } => {
                 let made = self.landed_review(review, revision, commit)?;
-                let audit_index = audit.as_ref().map(|_| self.audit.len());
+                let audit_index = Some(self.audit.len());
                 let entry = self.advance(review, Some(Phase::Settled))?;
                 if let Some(settlement) = entry.settlement.as_mut() {
                     settlement.landed = Some((revision, commit));
                     settlement.audit_index = audit_index;
                 }
                 self.occurrences.note(made);
-                self.audit.extend(audit);
+                self.audit.push(audit);
             }
             CustodyRecord::SettlementVoided { review } => {
                 self.advance(review, Some(Phase::Proposed))?.settlement = None;

@@ -214,6 +214,24 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
             ),
             Self::Read(_) | Self::RecordUnreadable => Summary::of(Unavailable),
             Self::Content(cause) => super::stops::content(cause),
+            Self::ReviewSourceNotPortable(_) => say(
+                Validation,
+                "The branch holds changes that cannot be carried to another home.",
+            ),
+            Self::ReviewArchiveFrontierMissing => say(
+                NotFound,
+                "This home does not hold the history the review archive stands on.",
+            ),
+            Self::ReviewArchiveHeld => {
+                say(Conflict, "This home already holds the changes in the review archive.")
+            }
+            Self::ReviewArchiveForged => {
+                say(Validation, "The review archive does not match what was reviewed.")
+            }
+            Self::ReviewArchiveViolatesRule => say(
+                Validation,
+                "The archived changes would break one of the app's rules.",
+            ),
             Self::NotAdmissible => say(
                 Validation,
                 "The merged data would break one of the app's rules.",

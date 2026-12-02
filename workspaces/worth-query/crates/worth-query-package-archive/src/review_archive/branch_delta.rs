@@ -33,13 +33,14 @@ pub struct WorthQueryArchiveFrontier {
     pub fingerprint: [u8; 32],
 }
 
-/// A source commit in the archived closure, with ordered parent edges.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// A source commit in the archived closure, with ordered parent edges, and the
+/// authored bodies it spans, oldest first. A branch's creation has none.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryArchiveCommit<'a> {
     pub origin: WorthQueryArchiveCommitOrigin,
     pub mainline: WorthQueryArchiveCommitOrigin,
     pub merged_source: Option<WorthQueryArchiveCommitOrigin>,
-    pub authored_body: &'a [u8],
+    pub authored_bodies: Vec<&'a [u8]>,
 }
 
 /// Native-framed content carried with an authored closure. Its identity is
@@ -54,6 +55,8 @@ pub struct WorthQueryArchiveContent<'a> {
 /// topological order. The last commit is the source head.
 #[derive(Debug, Eq, PartialEq)]
 pub struct WorthQueryArchiveBranchDelta<'a> {
+    /// The head the review merges into. The receiver retains it too.
+    pub target: WorthQueryArchiveFrontier,
     pub frontiers: Vec<WorthQueryArchiveFrontier>,
     pub commits: Vec<WorthQueryArchiveCommit<'a>>,
     pub content: Vec<WorthQueryArchiveContent<'a>>,
@@ -73,12 +76,17 @@ pub fn encode_review_branch_delta(
         .commits
         .iter()
         .try_fold(
-            MAGIC.len() as u64 + 12 + delta.frontiers.len() as u64 * FRONTIER_BYTES,
+            MAGIC.len() as u64 + 12 + (1 + delta.frontiers.len() as u64) * FRONTIER_BYTES,
             |size, commit| {
-                let body = u32::try_from(commit.authored_body.len()).ok()?;
                 let prefix = COMMIT_PREFIX_BYTES
                     + (u64::from(commit.merged_source.is_some()) * ORIGIN_BYTES);
-                size.checked_add(prefix + u64::from(body))
+                commit
+                    .authored_bodies
+                    .iter()
+                    .try_fold(size.checked_add(prefix)?, |size, body| {
+                        let length = u32::try_from(body.len()).ok()?;
+                        size.checked_add(4 + u64::from(length))
+                    })
             },
         )
         .ok_or_else(|| Denial::new(Kind::LogicalByteBudgetExceeded))?;
@@ -98,7 +106,7 @@ pub fn encode_review_branch_delta(
     out.u32(delta.frontiers.len() as u32);
     out.u32(delta.commits.len() as u32);
     out.u32(delta.content.len() as u32);
-    for frontier in &delta.frontiers {
+    for frontier in std::iter::once(&delta.target).chain(&delta.frontiers) {
         write_origin(&mut out, frontier.origin);
         out.raw_bytes(&frontier.fingerprint);
     }
@@ -109,8 +117,11 @@ pub fn encode_review_branch_delta(
         if let Some(merged_source) = commit.merged_source {
             write_origin(&mut out, merged_source);
         }
-        out.u32(commit.authored_body.len() as u32);
-        out.raw_bytes(commit.authored_body);
+        out.u32(commit.authored_bodies.len() as u32);
+        for body in &commit.authored_bodies {
+            out.u32(body.len() as u32);
+            out.raw_bytes(body);
+        }
     }
     for content in &delta.content {
         out.raw_bytes(&content.identity.0);
@@ -133,20 +144,16 @@ pub fn decode_review_branch_delta(
     let commits = input.u32()? as usize;
     let content = input.u32()? as usize;
     check_counts(frontiers, commits, content, limits)?;
-    let minimum_length = frontiers as u64 * FRONTIER_BYTES
+    let minimum_length = (1 + frontiers as u64) * FRONTIER_BYTES
         + commits as u64 * COMMIT_PREFIX_BYTES
         + content as u64 * CONTENT_PREFIX_BYTES;
     if minimum_length > input.remaining_len() as u64 {
         return Err(Denial::new(Kind::Truncated));
     }
     let delta = WorthQueryArchiveBranchDelta {
+        target: read_frontier(&mut input)?,
         frontiers: (0..frontiers)
-            .map(|_| {
-                Ok(WorthQueryArchiveFrontier {
-                    origin: read_origin(&mut input)?,
-                    fingerprint: input.array()?,
-                })
-            })
+            .map(|_| read_frontier(&mut input))
             .collect::<Result<_, Denial>>()?,
         commits: (0..commits)
             .map(|_| read_commit(&mut input))
@@ -263,6 +270,13 @@ fn read_origin(input: &mut BinaryInput<'_>) -> Result<WorthQueryArchiveCommitOri
     })
 }
 
+fn read_frontier(input: &mut BinaryInput<'_>) -> Result<WorthQueryArchiveFrontier, Denial> {
+    Ok(WorthQueryArchiveFrontier {
+        origin: read_origin(input)?,
+        fingerprint: input.array()?,
+    })
+}
+
 fn read_commit<'a>(input: &mut BinaryInput<'a>) -> Result<WorthQueryArchiveCommit<'a>, Denial> {
     let origin = read_origin(input)?;
     let mainline = read_origin(input)?;
@@ -271,11 +285,20 @@ fn read_commit<'a>(input: &mut BinaryInput<'a>) -> Result<WorthQueryArchiveCommi
         1 => Some(read_origin(input)?),
         _ => return Err(Denial::new(Kind::InvalidBooleanEncoding)),
     };
-    let length = input.u32()? as usize;
+    let bodies = input.u32()? as usize;
+    if bodies.saturating_mul(4) > input.remaining_len() {
+        return Err(Denial::new(Kind::Truncated));
+    }
+    let authored_bodies = (0..bodies)
+        .map(|_| {
+            let length = input.u32()? as usize;
+            input.take(length)
+        })
+        .collect::<Result<_, _>>()?;
     Ok(WorthQueryArchiveCommit {
         origin,
         mainline,
         merged_source,
-        authored_body: input.take(length)?,
+        authored_bodies,
     })
 }

@@ -1,8 +1,9 @@
 use worth_query_package_archive::facade::{
-    decode_review_archive, decode_review_branch_delta, encode_review_archive,
+    admit_review_archive, decode_review_archive, decode_review_branch_delta, encode_review_archive,
     encode_review_branch_delta, verify_review_archive, WorthQueryArchiveBranchDelta as Delta,
     WorthQueryArchiveCommit as Commit, WorthQueryArchiveCommitOrigin as Origin,
-    WorthQueryArchiveFrontier as Frontier, WorthQueryPackageArchiveDenialKind as Kind,
+    WorthQueryArchiveFrontier as Frontier, WorthQueryAuthenticatedReviewArchive as Authenticated,
+    WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
     WorthQueryPackageArchiveLimits as Limits, WorthQueryReviewArchiveExpectations as Expectations,
     WorthQueryReviewArchiveSections as Sections,
 };
@@ -12,6 +13,15 @@ const SECTIONS: Sections<'static> = Sections {
     review_packet: b"sealed review",
     branch_delta: b"source branch delta",
 };
+
+fn admit(
+    bytes: &[u8],
+    authenticated: [u8; 32],
+    epoch: [u8; 32],
+) -> Result<Authenticated<'_>, Denial> {
+    let archive = decode_review_archive(bytes, Limits::DEFAULT)?;
+    admit_review_archive(archive, authenticated, epoch)
+}
 
 pub fn intact_review_archive_is_deterministic_and_expected() {
     let first = encode_review_archive(SECTIONS, Limits::DEFAULT).unwrap();
@@ -25,6 +35,12 @@ pub fn intact_review_archive_is_deterministic_and_expected() {
         program_epoch: SECTIONS.program_epoch,
     };
     verify_review_archive(&archive, &expected).unwrap();
+    assert_eq!(
+        admit(&first, expected.archive_digest, expected.program_epoch)
+            .unwrap()
+            .sections(),
+        SECTIONS
+    );
 
     let mut trace = String::new();
     for digest_matches in [false, true] {
@@ -71,7 +87,12 @@ pub fn forged_and_truncated_review_archives_are_denied() {
         program_epoch: SECTIONS.program_epoch,
     };
     for length in 0..encoded.len() {
-        assert!(decode_review_archive(&encoded[..length], Limits::DEFAULT).is_err());
+        assert!(admit(
+            &encoded[..length],
+            expected.archive_digest,
+            expected.program_epoch,
+        )
+        .is_err());
     }
     let mut tampered = encoded.clone();
     let last = tampered.last_mut().unwrap();
@@ -82,15 +103,20 @@ pub fn forged_and_truncated_review_archives_are_denied() {
             .kind(),
         Kind::ArchiveChecksumMismatch,
     );
+    assert_eq!(
+        admit(&encoded, expected.archive_digest, [2; 32])
+            .unwrap_err()
+            .kind(),
+        Kind::ReviewProgramEpochMismatch,
+    );
 
     let forged = Sections {
         branch_delta: b"forged delta",
         ..SECTIONS
     };
     let forged = encode_review_archive(forged, Limits::DEFAULT).unwrap();
-    let forged = decode_review_archive(&forged, Limits::DEFAULT).unwrap();
     assert_eq!(
-        verify_review_archive(&forged, &expected)
+        admit(&forged, expected.archive_digest, expected.program_epoch)
             .unwrap_err()
             .kind(),
         Kind::ReviewArchiveIdentityMismatch,
@@ -106,6 +132,10 @@ pub fn review_delta_retains_origin_and_both_parent_edges() {
     let local = origin(1, 7);
     let remote = origin(2, 7);
     let mut delta = Delta {
+        target: Frontier {
+            origin: base,
+            fingerprint: [9; 32],
+        },
         frontiers: vec![Frontier {
             origin: base,
             fingerprint: [9; 32],
@@ -116,19 +146,19 @@ pub fn review_delta_retains_origin_and_both_parent_edges() {
                 origin: local,
                 mainline: base,
                 merged_source: None,
-                authored_body: b"one",
+                authored_bodies: vec![b"one"],
             },
             Commit {
                 origin: remote,
                 mainline: base,
                 merged_source: None,
-                authored_body: b"two",
+                authored_bodies: vec![b"two"],
             },
             Commit {
                 origin: origin(1, 8),
                 mainline: local,
                 merged_source: Some(remote),
-                authored_body: b"merge",
+                authored_bodies: vec![b"merge"],
             },
         ],
     };

@@ -95,6 +95,52 @@ pub fn verify_review_archive(
     Ok(())
 }
 
+/// The packet and delta bound to the receiving program and an independently
+/// authenticated address. The receiving Home still admits the branch data.
+#[derive(Debug)]
+pub struct WorthQueryAuthenticatedReviewArchive<'a> {
+    archive: WorthQueryUntrustedReviewArchive<'a>,
+}
+
+impl<'a> WorthQueryAuthenticatedReviewArchive<'a> {
+    pub const fn sections(&self) -> WorthQueryReviewArchiveSections<'a> {
+        self.archive.sections()
+    }
+}
+
+/// Refuse an archive whose content address is not the one the receiver learned
+/// from a source it trusts. The address covers the packet, the epoch and the
+/// delta, so nothing of an archive is read before this holds.
+pub fn require_review_archive_address(
+    archive: &WorthQueryUntrustedReviewArchive<'_>,
+    authenticated_digest: [u8; DIGEST_BYTES],
+) -> Result<(), Denial> {
+    match archive.archive_digest() == &authenticated_digest {
+        true => Ok(()),
+        false => Err(Denial::new(Kind::ReviewArchiveIdentityMismatch)),
+    }
+}
+
+/// Admit the transport for a receiving program. Decoding verified the packet
+/// checksum; the authenticated archive address binds those exact packet bytes
+/// with the delta, and the epoch must be the one the receiver installs.
+pub fn admit_review_archive(
+    archive: WorthQueryUntrustedReviewArchive<'_>,
+    authenticated_digest: [u8; DIGEST_BYTES],
+    installed_epoch: [u8; DIGEST_BYTES],
+) -> Result<WorthQueryAuthenticatedReviewArchive<'_>, Denial> {
+    let address_matches = archive.archive_digest() == &authenticated_digest;
+    let epoch_matches = archive.sections().program_epoch == installed_epoch;
+    if !verify_packet_digest_and_epoch(address_matches, epoch_matches) {
+        let kind = match address_matches {
+            true => Kind::ReviewProgramEpochMismatch,
+            false => Kind::ReviewArchiveIdentityMismatch,
+        };
+        return Err(Denial::new(kind));
+    }
+    Ok(WorthQueryAuthenticatedReviewArchive { archive })
+}
+
 /// Encode the canonical packet bytes and retained branch delta together.
 /// Complexity: O(encoded bytes).
 pub fn encode_review_archive(
@@ -120,6 +166,11 @@ pub fn encode_review_archive(
     let checksum = Sha256::digest(&bytes);
     bytes.extend_from_slice(&checksum);
     Ok(bytes)
+}
+
+/// The content address an encoded archive ends with.
+pub fn review_archive_address(encoded: &[u8]) -> Option<[u8; DIGEST_BYTES]> {
+    encoded.last_chunk().copied()
 }
 
 /// Verify the frame without allocating or interpreting its review or delta.

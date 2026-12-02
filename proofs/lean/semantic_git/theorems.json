@@ -591,6 +591,10 @@
     {
       "name": "SemanticGit.ArchiveReadmissionSoundness.BoundAuditMatchesSettlement",
       "type": "∀ (valid principal revision : Bool), SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision = true ↔ valid = true ∧ principal = true ∧ revision = true"
+    },
+    {
+      "name": "SemanticGit.ArchiveReadmissionSoundness.ImportedReviewCarriesItsAudit",
+      "type": "∀ (valid principal revision resolves sealed : Bool), SemanticGit.ArchiveReadmissionSoundness.admitImport (SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision) resolves sealed = true ↔ valid = true ∧ principal = true ∧ revision = true ∧ resolves = true ∧ sealed = true"
     }
   ]
 }

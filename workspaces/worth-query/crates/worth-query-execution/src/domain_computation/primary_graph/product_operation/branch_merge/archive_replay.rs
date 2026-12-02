@@ -1,16 +1,12 @@
 //! Cert-only reconstruction of Native images from portable review sections.
 
-use std::collections::BTreeSet;
-
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::ContentRefId;
 use worth_query_installation::facade::WORTH_QUERY_PORTABLE_PACKAGE_MAX_RECORDS;
-use worth_relational::facade::content::{
-    RelationalContentDenial, RelationalContentRecord, MAXIMUM_STAGED_CONTENT_BYTES,
-};
+use worth_relational::facade::content::{RelationalContentDenial, RelationalContentRecord};
 use worth_relational::facade::durability::{
-    canonical_commit_content_references, ReadmittedCanonicalCommit,
-    RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactRefusal,
+    admit_canonical_commit_content, ReadmittedCanonicalCommit, RelationalCanonicalCommitArtifact,
+    RelationalCanonicalCommitArtifactRefusal,
 };
 
 #[derive(Debug)]
@@ -51,43 +47,7 @@ pub fn replay_review_archive<'a>(
                 .map_err(Denial::Native)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut references = BTreeSet::new();
-    for commit in native.iter().flatten() {
-        references.extend(
-            canonical_commit_content_references(execution, commit).map_err(Denial::Content)?,
-        );
-    }
-    let content = readmit_content(execution, references, frames).map_err(Denial::Content)?;
+    let content = admit_canonical_commit_content(execution, native.iter().flatten(), frames)
+        .map_err(Denial::Content)?;
     Ok(ReplayedReviewArchive { native, content })
-}
-
-fn readmit_content<'a>(
-    execution: &ExecutionRequest<'_, '_>,
-    mut references: BTreeSet<ContentRefId>,
-    frames: impl ExactSizeIterator<Item = (ContentRefId, &'a [u8])>,
-) -> Result<Vec<RelationalContentRecord>, RelationalContentDenial> {
-    use RelationalContentDenial as Denial;
-    let mut content = Vec::with_capacity(frames.len());
-    let mut bytes = 0_usize;
-    for (identity, frame) in frames {
-        if !references.remove(&identity) {
-            return Err(Denial::UnreferencedAttachment { identity });
-        }
-        bytes = bytes
-            .checked_add(frame.len())
-            .ok_or(Denial::ArithmeticOverflow)?;
-        if bytes > MAXIMUM_STAGED_CONTENT_BYTES {
-            return Err(Denial::SizeLimit {
-                observed: bytes,
-                maximum: MAXIMUM_STAGED_CONTENT_BYTES,
-            });
-        }
-        content.push(RelationalContentRecord::readmit_transport(
-            execution, identity, frame,
-        )?);
-    }
-    if !references.is_empty() {
-        return Err(Denial::MissingContent);
-    }
-    Ok(content)
 }

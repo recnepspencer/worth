@@ -47,6 +47,8 @@
 
 mod approval;
 mod archive;
+mod import;
+mod import_authoring;
 mod occurrence;
 mod options;
 mod pinned;
@@ -57,6 +59,7 @@ mod recovery;
 mod session;
 
 pub use approval::CompleteRefused;
+pub use archive::{ReviewArchive, ReviewArchiveDigest};
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};

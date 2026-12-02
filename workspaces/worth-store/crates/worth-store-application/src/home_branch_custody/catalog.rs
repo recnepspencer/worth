@@ -1,4 +1,5 @@
 //! One writer over the recorded branch custody.
+use super::import_vocabulary::HomeImportedReview;
 use super::ledger::CustodyLedger;
 use super::occurrences::HomeMergeOccurrence;
 use super::record::{self, CustodyRecord, MAXIMUM_FRAME_BYTES};
@@ -118,6 +119,18 @@ impl HomeBranchCustody {
     /// The review opened under `key`, if one was.
     pub fn requested_review(&self, key: &[u8; 32]) -> Result<Option<HomeReviewEntry>, Denial> {
         self.read(|ledger| Ok(ledger.requested(key).cloned()))
+    }
+
+    /// Every review this Home imported, after settling the record this catalog
+    /// itself left unresolved.
+    pub fn imported_reviews(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<HomeImportedReview>, Denial> {
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        Ok(state.ledger.imports().to_vec())
     }
 
     pub fn promotion(&self, key: HomePromotionKey) -> Result<HomePromotionEntry, Denial> {

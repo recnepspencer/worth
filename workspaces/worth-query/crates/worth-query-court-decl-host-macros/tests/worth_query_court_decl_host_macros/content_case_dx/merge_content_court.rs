@@ -85,6 +85,7 @@ fn a_content_review_exports_on_both_media() {
             panic!("the content addition has a clean draft");
         };
         let bundle = branches.export_review_archive(proposal.id()).unwrap();
+        let bundle = bundle.bytes();
         assert!(bundle.windows(payload.len()).any(|bytes| bytes == payload));
         if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
             let path = std::path::PathBuf::from(dir).join(format!("review_content_{store:?}.wqar"));

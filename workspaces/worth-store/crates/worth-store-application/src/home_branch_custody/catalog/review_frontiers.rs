@@ -1,6 +1,7 @@
 //! Bind a Store-owned frontier to the review record while custody is locked.
+use super::super::import_vocabulary::HomeReviewImport;
 use super::*;
-use worth_runtime_world::facade::LeaseState;
+use worth_runtime_world::facade::{LeaseState, PinId};
 
 impl HomeBranchCustody {
     /// Open a review and pin the history it reads, until it settles or is
@@ -10,14 +11,39 @@ impl HomeBranchCustody {
         request: &ExecutionRequest<'_, '_>,
         opening: HomeReviewOpening,
     ) -> Result<HomeReviewId, Denial> {
+        self.open_pinned(request, |frontier_pin| CustodyRecord::ReviewOpened {
+            opening,
+            frontier_pin,
+        })
+    }
+
+    /// Record an imported review, the archive it came from and the audit of its
+    /// import in one frame, with the pin of the history it reads: a Home holds
+    /// all of them or none. It already holds both branches the review names.
+    pub fn open_imported_review(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        opening: HomeReviewOpening,
+        (import, audit): (HomeReviewImport, HomeBranchAudit),
+    ) -> Result<HomeReviewId, Denial> {
+        self.open_pinned(request, |frontier_pin| CustodyRecord::ReviewImported {
+            opening,
+            frontier_pin,
+            import,
+            audit,
+        })
+    }
+
+    fn open_pinned(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        record: impl FnOnce(PinId) -> CustodyRecord,
+    ) -> Result<HomeReviewId, Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
         let frontier_pin = self.capture_review_frontier().map_err(Denial::Frontier)?;
-        let record = CustodyRecord::ReviewOpened {
-            opening,
-            frontier_pin,
-        };
+        let record = record(frontier_pin);
         let outcome = state
             .ledger
             .check(&record)

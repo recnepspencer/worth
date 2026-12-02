@@ -78,6 +78,22 @@ impl MergeIntents {
             })));
     }
 
+    /// A creation of a record no branch of this Home holds.
+    pub(super) fn create_imported(&mut self, creation: CreateIntent) {
+        let births = match creation {
+            CreateIntent::Relation(_) => &mut self.edges,
+            _ => &mut self.births,
+        };
+        births.push(MutationIntent::Create(creation));
+    }
+
+    /// Retarget a relation of the target to records it names itself.
+    pub(super) fn retarget_imported(&mut self, moved: UpdateRelationEndpointsIntent) {
+        self.edges.push(MutationIntent::Relation(
+            RelationMutationIntent::UpdateEndpoints(moved),
+        ));
+    }
+
     pub(super) fn pending_name(&self, record: LineageRecordTarget) -> Option<PendingBirthTarget> {
         match record {
             LineageRecordTarget::Entity(id) => match self.created.get(&id)? {
@@ -252,7 +268,7 @@ impl MergeIntents {
     }
 }
 
-fn patch(fields: &Fields) -> AspectFieldPatch {
+pub(super) fn patch(fields: &Fields) -> AspectFieldPatch {
     AspectFieldPatch::new(
         fields
             .iter()

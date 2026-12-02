@@ -29,6 +29,7 @@ pub enum BranchAuditOperation {
     ProposeMerge,
     ApproveMerge,
     ExportReviewArchive,
+    ImportReviewArchive,
     PromoteFromFork,
     ResolveConflict,
     SealReview,
@@ -41,7 +42,7 @@ pub enum BranchAuditOperation {
 }
 
 impl BranchAuditOperation {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::CreateBranch,
         Self::DeleteBranch,
         Self::Merge,
@@ -51,6 +52,7 @@ impl BranchAuditOperation {
         Self::ProposeMerge,
         Self::ApproveMerge,
         Self::ExportReviewArchive,
+        Self::ImportReviewArchive,
         Self::PromoteFromFork,
         Self::ResolveConflict,
         Self::SealReview,
@@ -74,6 +76,7 @@ impl BranchAuditOperation {
             Self::ProposeMerge => "propose_merge",
             Self::ApproveMerge => "approve_merge",
             Self::ExportReviewArchive => "export_review_archive",
+            Self::ImportReviewArchive => "import_review_archive",
             Self::PromoteFromFork => "promote_from_fork",
             Self::ResolveConflict => "resolve_conflict",
             Self::SealReview => "seal_review",

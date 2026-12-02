@@ -48,6 +48,35 @@ impl crate::mvcc::BranchBoundRelationalTransaction {
         self.attach_content(execution, &retained)
     }
 
+    /// Carry the inputs of a change from frames a transport delivered. The
+    /// candidate admits each under its installed schema, and every reference is
+    /// held by the basis or carried here: none is left dangling.
+    pub fn carry_transported_content(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        transported: &[super::RelationalContentRecord],
+        references: impl IntoIterator<Item = ContentRefId>,
+    ) -> Result<(), Denial> {
+        use worth_relational_storage::internal_port::content::attachments::RelationalContentAttachmentsOwnerPort as _;
+        let target = self.basis.owner_inner().root.retained_content();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut carried = super::RelationalContentAttachments::default();
+        for identity in references {
+            super::control::run(execution, |control| control.checkpoint(1))?;
+            if !seen.insert(identity) || target.find(execution, identity)?.is_some() {
+                continue;
+            }
+            let record = transported
+                .binary_search_by_key(&identity, super::RelationalContentRecord::identity)
+                .map_err(|_| Denial::MissingContent)?;
+            carried.append_record(execution, &transported[record])?;
+        }
+        if carried.is_empty() {
+            return Ok(());
+        }
+        self.attach_content(execution, &carried)
+    }
+
     /// Attach through this transaction's actual schema, atomically and before effects.
     pub fn attach_content(
         &mut self,

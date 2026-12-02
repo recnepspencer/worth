@@ -11,6 +11,7 @@
 
 mod catalog;
 mod denial;
+mod import_vocabulary;
 mod ledger;
 mod occurrences;
 mod record;
@@ -19,6 +20,7 @@ mod vocabulary;
 
 pub use catalog::HomeBranchCustody;
 pub use denial::HomeBranchCustodyDenial;
+pub use import_vocabulary::{HomeImportedReview, HomeReviewImport};
 pub use occurrences::HomeMergeOccurrence;
 pub use vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
@@ -28,6 +30,8 @@ pub use vocabulary::{
 
 pub(crate) const HOME_BRANCH_CUSTODY_JOURNAL: &str = "home.branch-custody";
 
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]

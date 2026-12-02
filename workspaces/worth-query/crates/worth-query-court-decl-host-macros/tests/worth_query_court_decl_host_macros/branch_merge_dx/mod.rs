@@ -1,5 +1,6 @@
 //! Semantic diff, policy-first three-way merge, and picking and reverting single
 //! commits, on each storage medium.
+pub(crate) mod archive_transport;
 mod cherry_pick_court;
 mod created_apart_court;
 mod diff_court;
@@ -27,6 +28,8 @@ mod restored_record_court;
 mod retained_merge_court;
 mod revert_court;
 mod review_archive_court;
+mod review_archive_refusal_court;
+mod review_archive_source_court;
 mod review_court;
 mod review_digest_court;
 mod review_session_court;

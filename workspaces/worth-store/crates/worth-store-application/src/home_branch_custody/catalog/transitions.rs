@@ -89,7 +89,7 @@ impl HomeBranchCustody {
             review,
             revision,
             commit,
-            audit: Some(audit),
+            audit,
         };
         self.record(request, landed).map(drop)
     }

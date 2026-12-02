@@ -1,4 +1,7 @@
 //! The canonical frame of one custody record.
+use super::import_vocabulary::{
+    HomeReviewImport, MAXIMUM_IMPORTED_COMMITS, MAXIMUM_IMPORTED_RESOLUTIONS,
+};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
     HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
@@ -8,13 +11,18 @@ use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 2;
+pub(super) const VERSION: u16 = 3;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
-/// No frame holds more than an audit's five bounded texts.
-pub(super) const MAXIMUM_FRAME_BYTES: u64 =
-    (HEADER_BYTES + CHECKSUM_BYTES + 5 * (4 + MAXIMUM_TEXT_BYTES) + 256) as u64;
+/// The most a frame holds: an imported review's opening, audit, sides and
+/// authored commits.
+pub(super) const MAXIMUM_FRAME_BYTES: u64 = (HEADER_BYTES
+    + CHECKSUM_BYTES
+    + 7 * (4 + MAXIMUM_TEXT_BYTES)
+    + 5 * MAXIMUM_IMPORTED_RESOLUTIONS
+    + 8 * MAXIMUM_IMPORTED_COMMITS
+    + 512) as u64;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) enum CustodyRecord {
@@ -22,6 +30,14 @@ pub(super) enum CustodyRecord {
         opening: HomeReviewOpening,
         /// What keeps the history the review reads until it settles.
         frontier_pin: PinId,
+    },
+    /// A review opened from an archive, with the audit of its import.
+    ReviewImported {
+        opening: HomeReviewOpening,
+        /// What keeps the history the review reads until it settles.
+        frontier_pin: PinId,
+        import: HomeReviewImport,
+        audit: HomeBranchAudit,
     },
     ReviewResolved {
         review: HomeReviewId,
@@ -53,8 +69,7 @@ pub(super) enum CustodyRecord {
         review: HomeReviewId,
         revision: u64,
         commit: u64,
-        // Older journals used tag 6, with no audit in the landing frame.
-        audit: Option<HomeBranchAudit>,
+        audit: HomeBranchAudit,
     },
     SettlementVoided {
         review: HomeReviewId,
@@ -104,6 +119,18 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             out.u64(frontier_pin.ordinal());
             encode_opening(opening, &mut out);
         }
+        CustodyRecord::ReviewImported {
+            opening,
+            frontier_pin,
+            import,
+            audit,
+        } => {
+            out.tag(17);
+            out.u64(frontier_pin.ordinal());
+            encode_opening(opening, &mut out);
+            encode_import(import, &mut out);
+            encode_audit(audit, &mut out);
+        }
         CustodyRecord::ReviewResolved {
             review,
             revision,
@@ -142,11 +169,9 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             commit,
             audit,
         } => {
-            out.review(if audit.is_some() { 16 } else { 6 }, *review, *revision);
+            out.review(16, *review, *revision);
             out.u64(*commit);
-            if let Some(audit) = audit {
-                encode_audit(audit, &mut out);
-            }
+            encode_audit(audit, &mut out);
         }
         CustodyRecord::SettlementVoided { review } => out.review(7, *review, 0),
         CustodyRecord::PromotionAllocated(intent) => {
@@ -205,6 +230,19 @@ fn encode_audit(audit: &HomeBranchAudit, out: &mut Frame) {
     out.optional_u64(audit.revision);
     out.tag(u8::from(audit.refusal.is_some()));
     out.text(audit.refusal.as_deref().unwrap_or(""));
+}
+
+fn encode_import(import: &HomeReviewImport, out: &mut Frame) {
+    out.bytes(&import.archive);
+    out.bytes(&import.root);
+    out.bytes(&(import.commits.len() as u32).to_le_bytes());
+    import.commits.iter().for_each(|commit| out.u64(*commit));
+    out.bytes(&import.digest);
+    out.bytes(&(import.resolutions.len() as u32).to_le_bytes());
+    for (conflict, side) in &import.resolutions {
+        out.bytes(&conflict.to_le_bytes());
+        out.tag(*side);
+    }
 }
 
 fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {

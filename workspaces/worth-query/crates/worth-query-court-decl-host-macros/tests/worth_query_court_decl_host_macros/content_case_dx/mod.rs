@@ -1,6 +1,7 @@
 //! Store content authored through a fragment view: attached under its field's
 //! write grant, carried by a whole row or a one-of case, read back through the
 //! view, and published by the same commit in Memory and Directory Homes.
+mod archive_content_court;
 mod authority_court;
 mod created_content_court;
 mod merge_content_court;
