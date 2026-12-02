@@ -37,6 +37,24 @@ fn step_work(history: usize, path: Option<PathBuf>) -> [StepWork; 3] {
         desk.labelled(&format!("Edit {edit}"), "bolt", Edit::Receive(1));
     }
     let seeded = started.elapsed();
+    let desk = if desk.durable() {
+        // Compare equal physical states, with the extra authored history
+        // behind a completed checkpoint in each Home.
+        let before_checkpoint = Instant::now();
+        desk.compact();
+        let checkpoint = before_checkpoint.elapsed();
+        let before_reopen = Instant::now();
+        let reopened = desk.reopened();
+        assert_eq!(reopened.on_hand("bolt"), 100 + history as i64);
+        assert!(!reopened.cursor().can_redo);
+        eprintln!(
+            "Directory {history} commits in {seeded:?}, checkpoint and reclaim {checkpoint:?}, close and reopen {elapsed:?}",
+            elapsed = before_reopen.elapsed(),
+        );
+        reopened
+    } else {
+        desk
+    };
     // Warm the branch once. Keep the watch live during each measured step.
     let warm = desk.undone();
     desk.redo(warm.current_head).expect("redo warms");
@@ -49,27 +67,8 @@ fn step_work(history: usize, path: Option<PathBuf>) -> [StepWork; 3] {
     let (back, undone) = measure_step(media, || undo.undo(cursor.head).expect("undo"));
     let (_, redone) = measure_step(media, || undo.redo(back.current_head).expect("redo"));
     assert_eq!(desk.on_hand("bolt"), 100 + history as i64);
-    if desk.durable() {
-        let before_checkpoint = Instant::now();
-        desk.compact();
-        let checkpoint = before_checkpoint.elapsed();
-        let before_reopen = Instant::now();
-        let reopened = desk.reopened();
-        assert_eq!(reopened.on_hand("bolt"), 100 + history as i64);
-        assert!(!reopened.cursor().can_redo);
-        let elapsed = before_reopen.elapsed();
-        assert_watch_closed(&mut watch);
-        let follow = reopened.session().into_owned();
-        let mut watch = follow.undo().watch().expect("reopened watch");
-        retire(reopened);
-        assert_watch_closed(&mut watch);
-        eprintln!(
-            "Directory {history} commits in {seeded:?}, checkpoint and reclaim {checkpoint:?}, close and reopen {elapsed:?}"
-        );
-    } else {
-        retire(desk);
-        assert_watch_closed(&mut watch);
-    }
+    retire(desk);
+    assert_watch_closed(&mut watch);
     [read, undone, redone]
 }
 
@@ -81,17 +80,11 @@ fn retire(desk: Desk) {
 }
 
 fn assert_watch_closed(watch: &mut UndoWatch<'_>) {
-    loop {
-        match watch.try_recv() {
-            Some(UndoWatchEvent::Closed) => break,
-            Some(_) => {}
-            None => panic!("the Home must close the watch"),
-        }
-    }
+    assert_eq!(watch.try_recv(), Some(UndoWatchEvent::Closed));
     assert_eq!(watch.try_recv(), None, "Closed is the final event");
 }
 
-fn costs_the_same(metric: &str, short: [u64; 3], long: [u64; 3]) {
+fn costs_the_same(metric: &str, short: [u64; 3], long: [u64; 3]) -> bool {
     let cases = ["cursor", "undo", "redo"]
         .into_iter()
         .zip(short.into_iter().zip(long));
@@ -100,15 +93,18 @@ fn costs_the_same(metric: &str, short: [u64; 3], long: [u64; 3]) {
         eprintln!("{name}: {short} / {long} {metric} at 100 / 1000 commits");
         scaled |= long * 5 > short * 6;
     }
-    assert!(!scaled, "{metric} grew by more than 20%");
+    !scaled
 }
 
 #[test]
 fn a_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
-    costs_the_same(
-        "Memory allocations",
-        step_work(100, None).map(|work| work.allocations),
-        step_work(1_000, None).map(|work| work.allocations),
+    assert!(
+        costs_the_same(
+            "Memory allocations",
+            step_work(100, None).map(|work| work.allocations),
+            step_work(1_000, None).map(|work| work.allocations),
+        ),
+        "Memory allocations grew by more than 20%"
     );
 }
 
@@ -116,14 +112,19 @@ fn a_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
 fn a_directory_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
     let short = step_work(100, Some(home_path("scaling-100")));
     let long = step_work(1_000, Some(home_path("scaling-1000")));
-    costs_the_same(
+    let reads_flat = costs_the_same(
         "Directory positioned reads",
         short.map(|work| work.reads),
         long.map(|work| work.reads),
     );
-    costs_the_same(
+    let allocations_flat = costs_the_same(
         "Directory allocations",
         short.map(|work| work.allocations),
         long.map(|work| work.allocations),
+    );
+    assert!(reads_flat, "Directory reads grew by more than 20%");
+    assert!(
+        allocations_flat,
+        "Directory allocations grew by more than 20%"
     );
 }
