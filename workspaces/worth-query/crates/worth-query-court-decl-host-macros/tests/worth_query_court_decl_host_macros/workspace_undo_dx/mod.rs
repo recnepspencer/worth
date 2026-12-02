@@ -3,6 +3,7 @@
 mod barrier_court;
 mod close_court;
 mod concurrency_court;
+#[path = "../cost/workspace_undo.rs"]
 mod cost;
 mod crash_court;
 mod disclosure_court;
