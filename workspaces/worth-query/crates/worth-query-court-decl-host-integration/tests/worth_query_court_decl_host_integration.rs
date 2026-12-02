@@ -2,6 +2,11 @@
 //! Query proofs grouped by their product frontier.
 #![recursion_limit = "512"]
 
+/// Attributes every allocation to the open `commit_cost_probe` window of its thread.
+#[global_allocator]
+static ALLOCATOR: tracking_allocator::Allocator<std::alloc::System> =
+    tracking_allocator::Allocator::system();
+
 #[path = "worth_query_court_decl_host_integration/certification/mod.rs"]
 mod certification;
 #[path = "worth_query_court_decl_host_integration/cost/mod.rs"]

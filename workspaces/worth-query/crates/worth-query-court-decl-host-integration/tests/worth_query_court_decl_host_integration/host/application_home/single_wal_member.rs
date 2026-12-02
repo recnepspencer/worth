@@ -4,7 +4,7 @@
 //! acknowledged mutation and nothing staged, a refused or contended mutation
 //! leaves no phantom state and later succeeds, and the product head becomes
 //! visible only after the member's flush.
-use super::commit_media_cost::MediaCost;
+use super::commit_cost_probe::MediaCost;
 use super::pending_support::{balance, scope, set};
 use super::*;
 use fixture::{schema::HomeIdentitySchema, HomeProgram};

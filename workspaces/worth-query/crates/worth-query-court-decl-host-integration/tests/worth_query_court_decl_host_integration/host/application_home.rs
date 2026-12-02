@@ -1,6 +1,7 @@
 //! Real directory startup/read/owning close, extended by the ordinary commit seam.
 mod branch_preview;
 mod changed_build;
+pub(crate) mod commit_cost_probe;
 mod commit_media_cost;
 pub(in crate::host) mod correction_material;
 mod emergency_elevation;
