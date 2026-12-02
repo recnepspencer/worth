@@ -4,6 +4,7 @@ use worth_foundational::facade::{
     AspectValue, AuthoritativeRecordAspectState, ContractValidatedAspectValueView,
 };
 use worth_relational::facade::identity::{EntityId, KindId};
+use worth_relational::facade::runtime::RelationalBorrowedRecordReadDenial;
 use worth_relational::facade::storage::RecordLifecycleState;
 
 use super::super::super::policies::FieldRef;
@@ -27,7 +28,10 @@ impl Reader<'_, '_, '_> {
                     .flatten()
             })
             .map(Option::flatten)
-            .map_err(|_| Denial::RecordUnreadable)
+            .map_err(|cause| match cause {
+                RelationalBorrowedRecordReadDenial::ExactBasisRequired => Denial::RecordUnreadable,
+                RelationalBorrowedRecordReadDenial::Execution(cause) => Denial::Read(cause),
+            })
     }
 
     /// How a live record of `kind` is named, where it may be shown: never an

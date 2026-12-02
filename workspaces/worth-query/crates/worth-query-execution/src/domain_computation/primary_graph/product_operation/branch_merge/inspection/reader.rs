@@ -7,9 +7,13 @@ use std::convert::Infallible;
 
 use worth_execution::ExecutionRequest;
 use worth_query_installation::facade::{ApplicationFieldBindingOwnerKind, ApplicationSchema};
+use worth_relational::facade::branch::RelationalBranchBasisDenial;
 use worth_relational::facade::identity::{EntityId, KindId};
-use worth_relational::facade::runtime::VisibilityProjectionView;
+use worth_relational::facade::runtime::{
+    AdjacencyTruthReadLimitExceeded, EntityKindTruthReadLimitExceeded, VisibilityProjectionView,
+};
 use worth_relational::facade::storage::RecordLifecycleState;
+use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 
 use super::super::emergency_elevation::ElevationKinds;
 use super::super::policies::FieldRef;
@@ -82,7 +86,7 @@ fn read<Schema: ApplicationSchema, T>(
         let view = runtime
             .read_truth()
             .project_observation(&basis.observation())
-            .map_err(|_| Denial::HistoryUnavailable)?;
+            .map_err(unprojected)?;
         body(&Reader {
             view,
             execution,
@@ -91,6 +95,35 @@ fn read<Schema: ApplicationSchema, T>(
             elevation: &elevation,
         })
     })
+}
+
+/// Why the pinned commit cannot be projected. An execution stop keeps its own
+/// cause; every other basis refusal means the commit is no longer readable
+/// here, so its history is unavailable.
+fn unprojected(cause: RelationalBranchBasisDenial) -> Denial {
+    use RelationalBranchBasisDenial as Basis;
+    match cause {
+        Basis::Cancelled => Denial::Read(RelationalExecutionDenialCause::Cancelled),
+        Basis::TimedOut => Denial::Read(RelationalExecutionDenialCause::DeadlineElapsed),
+        Basis::MalformedDescriptor
+        | Basis::UnsupportedDescriptorVersion { .. }
+        | Basis::ForeignRuntime { .. }
+        | Basis::UnknownBranch(_)
+        | Basis::ArchivedBranch(_)
+        | Basis::DeletingBranch(_)
+        | Basis::StaleReferenceGeneration
+        | Basis::WrongBranchLocalTruthVersion
+        | Basis::EmptyCommittedTargetMismatch
+        | Basis::WrongImmutableTarget
+        | Basis::MixedAxis(_)
+        | Basis::MaterializationUnavailable
+        | Basis::UnavailableRetainedTarget
+        | Basis::RetentionCapacityExhausted
+        | Basis::RetentionIdentityExhausted
+        | Basis::SnapshotIdentityExhausted
+        | Basis::OwnerUnavailable
+        | Basis::OwnerFailure => Denial::HistoryUnavailable,
+    }
 }
 
 struct Reader<'a, 'e, 'f> {
@@ -106,7 +139,7 @@ impl Reader<'_, '_, '_> {
         let scan = (self
             .view
             .bounded_entities_of_kind(self.execution, kind, KIND_SCAN_WORK)?)
-        .map_err(|_| Denial::WalkBudgetExhausted)?;
+        .map_err(|EntityKindTruthReadLimitExceeded { .. }| Denial::WalkBudgetExhausted)?;
         let mut records = Vec::new();
         for held in scan.records() {
             let state = held.authoritative_aspect_state.as_ref();
@@ -171,7 +204,7 @@ impl Reader<'_, '_, '_> {
             false => view.bounded_incoming_relations_of_kind(execution, id, relation, None)?,
         };
         for held in read
-            .map_err(|_| Denial::WalkBudgetExhausted)?
+            .map_err(|AdjacencyTruthReadLimitExceeded { .. }| Denial::WalkBudgetExhausted)?
             .into_records()
         {
             if held.lifecycle != RecordLifecycleState::Live {
