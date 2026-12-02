@@ -106,12 +106,15 @@ fn check_header_agreement(
     Ok(())
 }
 
-/// A fork records its source head in the canonical runtime frame; a head
-/// bound to any live runtime is not durable history.
+/// A fork or navigation records its head in the canonical runtime frame; a
+/// head bound to any live runtime is not durable history.
 fn check_canonical_frame(transition: &RelationalBranchTransition) -> Result<(), Refusal> {
     match transition {
         RelationalBranchTransition::Fork { source_head, .. }
-        | RelationalBranchTransition::RetainedFork { source_head, .. } => {
+        | RelationalBranchTransition::RetainedFork { source_head, .. }
+        | RelationalBranchTransition::Navigate {
+            head: source_head, ..
+        } => {
             if source_head.runtime_instance_id()
                 != contracts::branch::reference_checkpoint_data::CANONICAL_RUNTIME_INSTANCE_ID
             {

@@ -58,17 +58,27 @@ pub enum RelationalBranchTransition {
         prior_truth_version: RelationalBranchVersion,
         head_commit: Option<CommitId>,
     },
+    /// `branch`'s head moved to `head`, a commit already retained in its
+    /// history, without authoring a commit. Its reference generation and
+    /// truth version each advanced by exactly one.
+    Navigate {
+        branch: BranchId,
+        prior_generation: FoundationalBranchReferenceGeneration,
+        prior_truth_version: RelationalBranchVersion,
+        head: RelationalBranchTarget,
+    },
 }
 
 impl RelationalBranchTransition {
     /// The branch this transition changes: a fork's target, otherwise the
-    /// archived or deleted branch.
+    /// archived, deleted or navigated branch.
     pub fn branch(&self) -> &BranchId {
         match self {
             Self::Fork { target, .. } | Self::RetainedFork { target, .. } => target,
             Self::Archive { branch, .. }
             | Self::DeletionRequested { branch, .. }
-            | Self::Delete { branch, .. } => branch,
+            | Self::Delete { branch, .. }
+            | Self::Navigate { branch, .. } => branch,
         }
     }
 }

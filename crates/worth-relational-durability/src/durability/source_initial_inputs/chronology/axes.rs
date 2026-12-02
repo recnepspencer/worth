@@ -122,6 +122,15 @@ impl Axes {
                     && self.truth == *prior_truth_version
                     && self.commit.as_deref().map(|row| row.commit.commit_id) == *head_commit
             }
+            Transition::Navigate {
+                prior_generation,
+                prior_truth_version,
+                ..
+            } => {
+                self.lifecycle == Lifecycle::Live
+                    && self.generation == *prior_generation
+                    && self.truth == *prior_truth_version
+            }
             Transition::RetainedFork { .. } => false,
         }
     }

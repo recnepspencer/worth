@@ -81,7 +81,8 @@ pub(super) fn validate(
                 | Transition::RetainedFork { .. }
                 | Transition::Archive { .. }
                 | Transition::DeletionRequested { .. }
-                | Transition::Delete { .. } => {
+                | Transition::Delete { .. }
+                | Transition::Navigate { .. } => {
                     return ControlFlow::Break(D::CreationEvidenceMismatch)
                 }
             }

@@ -371,6 +371,7 @@ depends = ["contracts", "storage", "branch", "lineage", "mutation", "indexes", "
 "branch/fork_runtime_adapters" = "runtime"
 "branch/lifecycle_archive" = "runtime"
 "branch/lifecycle_delete" = "runtime"
+"branch/lifecycle_navigate" = "runtime"
 "branch/mod.rs" = "runtime"
 # Native custody stays below the live candidate and its completion receipt.
 "branch/materialization/completion.rs" = "runtime"

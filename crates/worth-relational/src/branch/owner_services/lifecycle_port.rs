@@ -1,7 +1,8 @@
 use super::owner_binding::{RelationalOwnerServiceBinding, RelationalOwnerServiceLifecyclePosture};
 use crate::branch::{
-    ArchivedRelationalBranch, RelationalBranchArchiveDenial, RelationalBranchDeleteDenial,
-    RelationalBranchDeletionOutcome, RelationalBranchIdentity, RelationalBranchTransitionStop,
+    AdmittedRelationalBranchBasis, ArchivedRelationalBranch, RelationalBranchArchiveDenial,
+    RelationalBranchDeleteDenial, RelationalBranchDeletionOutcome, RelationalBranchIdentity,
+    RelationalBranchNavigationDenial, RelationalBranchTransitionStop,
 };
 
 /// Descriptive lifecycle posture of the runtime owner behind a service port.
@@ -55,6 +56,26 @@ impl RelationalBranchLifecyclePort {
                     RelationalBranchDeleteDenial::OwnerUnavailable,
                 ))?;
         owner.delete_branch(execution, identity)
+    }
+
+    /// Move `expected`'s live branch head to the commit `target` retains,
+    /// authoring no commit. See [`crate::runtime::RelationalRuntime::navigate_branch`].
+    pub fn navigate_branch(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &AdmittedRelationalBranchBasis,
+        target: &AdmittedRelationalBranchBasis,
+    ) -> Result<
+        AdmittedRelationalBranchBasis,
+        RelationalBranchTransitionStop<RelationalBranchNavigationDenial>,
+    > {
+        let owner = self
+            .owner
+            .admitted_runtime()
+            .ok_or(RelationalBranchTransitionStop::Denied(
+                RelationalBranchNavigationDenial::OwnerUnavailable,
+            ))?;
+        owner.navigate_branch(execution, expected, target)
     }
 
     pub fn owner_lifecycle_observation(&self) -> RelationalOwnerLifecycleObservation {

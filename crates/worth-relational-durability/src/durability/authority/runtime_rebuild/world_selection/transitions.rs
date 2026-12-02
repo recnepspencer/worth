@@ -17,7 +17,8 @@ impl WorldSelectionReplay {
             Transition::Fork { source, .. } => source,
             Transition::Archive { .. }
             | Transition::DeletionRequested { .. }
-            | Transition::Delete { .. } => transition.branch(),
+            | Transition::Delete { .. }
+            | Transition::Navigate { .. } => transition.branch(),
             Transition::RetainedFork { .. } => return Ok(()),
         };
         let Some(cell) = inputs.history.branch_cell(branch) else {
@@ -91,6 +92,11 @@ fn matches_transition(current: &RelationalBranchBasisDescriptor, transition: &Tr
                 })
         }
         Transition::Archive {
+            prior_generation,
+            prior_truth_version,
+            ..
+        }
+        | Transition::Navigate {
             prior_generation,
             prior_truth_version,
             ..

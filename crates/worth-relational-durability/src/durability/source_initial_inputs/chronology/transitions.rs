@@ -74,6 +74,21 @@ impl Fold {
             state.fork_origin = Some((source.clone(), source_head.selected_commit_id()));
             return self.record(target, state, request);
         }
+        if let Transition::Navigate {
+            branch,
+            prior_generation,
+            prior_truth_version,
+            head,
+        } = &entry.transition
+        {
+            return self.navigate(
+                branch,
+                *prior_generation,
+                *prior_truth_version,
+                head,
+                request,
+            );
+        }
         let branch = entry.transition.branch();
         let mut state = self
             .current
@@ -96,8 +111,10 @@ impl Fold {
                 prior_truth_version,
                 ..
             } => (*prior_generation, *prior_truth_version),
-            Transition::Fork { .. } | Transition::RetainedFork { .. } => {
-                unreachable!("fork is handled above")
+            Transition::Fork { .. }
+            | Transition::RetainedFork { .. }
+            | Transition::Navigate { .. } => {
+                unreachable!("fork and navigation are handled above")
             }
         };
         if state.removed
@@ -133,10 +150,47 @@ impl Fold {
                 state.lifecycle = Lifecycle::Deleting;
                 state.removed = true;
             }
-            Transition::Fork { .. } | Transition::RetainedFork { .. } => {
-                unreachable!("fork is handled above")
+            Transition::Fork { .. }
+            | Transition::RetainedFork { .. }
+            | Transition::Navigate { .. } => {
+                unreachable!("fork and navigation are handled above")
             }
         }
+        self.record(branch, state, request)
+    }
+
+    /// A navigated live branch selects the exact axes of an already-retained
+    /// canonical commit, one generation and truth version past its own.
+    fn navigate(
+        &mut self,
+        branch: &BranchId,
+        prior_generation: worth_foundational::FoundationalBranchReferenceGeneration,
+        prior_truth_version: contracts::branch::version::RelationalBranchVersion,
+        head: &contracts::branch::target::RelationalBranchTarget,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), Refusal> {
+        let current = self.current.get(branch).ok_or(Refusal::Malformed)?;
+        if current.removed
+            || current.lifecycle != Lifecycle::Live
+            || current.generation != prior_generation
+            || current.truth != prior_truth_version
+        {
+            return Err(Refusal::Malformed);
+        }
+        let commit = contracts::history::data::coordinates::CommitId(head.selected_commit_id());
+        let target = self.canonical.get(&commit).ok_or(Refusal::Malformed)?;
+        if !target.matches_basis(head) {
+            return Err(Refusal::Malformed);
+        }
+        let mut state = current.clone();
+        state.commit = target.commit.clone();
+        state.schema = target.schema;
+        state.generation = prior_generation
+            .checked_advance()
+            .map_err(|_| Refusal::Malformed)?;
+        state.truth = prior_truth_version
+            .checked_advance()
+            .ok_or(Refusal::Malformed)?;
         self.record(branch, state, request)
     }
 }
