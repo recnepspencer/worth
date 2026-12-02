@@ -143,6 +143,7 @@ mod serial {
             let pause =
                 app.pause_after_application_candidate_preparation_for_test(NonZeroUsize::MIN);
             let settled = std::thread::scope(|threads| {
+                let (original_returned, original_done) = std::sync::mpsc::channel();
                 let pause = &pause;
                 let app = &app;
                 let other = threads.spawn(move || {
@@ -165,8 +166,12 @@ mod serial {
                                 completion.try_recv(),
                                 Err(std::sync::mpsc::TryRecvError::Empty)
                             );
-                            // Release before assertions so a failing witness cannot
-                            // strand a genuine queued native producer during unwind.
+                            // The queued producer already tried the real lane. Park
+                            // its publication until the original Pending owner returns.
+                            let queued = app
+                                .pause_after_application_candidate_preparation_for_test(
+                                    NonZeroUsize::MIN,
+                                );
                             pause.release();
                             assert!(
                                 reached,
@@ -176,6 +181,10 @@ mod serial {
                                 unfinished,
                                 "queued producer cannot finish while original holds lane"
                             );
+                            original_done.recv_timeout(Duration::from_secs(10)).expect(
+                                "the original operation returns before the queued publication",
+                            );
+                            queued.release();
                             upstream.join().unwrap();
                             completion.recv().unwrap();
                         });
@@ -184,6 +193,7 @@ mod serial {
                     result.unwrap();
                 });
                 let settled = finish!(original, &request);
+                original_returned.send(()).unwrap();
                 other.join().unwrap();
                 settled
             });
