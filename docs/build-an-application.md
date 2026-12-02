@@ -5514,9 +5514,12 @@ Another route's Preserve grants no custody, even when both publications share
 one commit ID. The refusal retains the current publication and actual record
 and owner subjects.
 
-An authored retirement identifies its source through its typed output. Native
-computes the live opted-in publications scoped by that source and their
-transitively owned members. The candidate retires the exact roster. Inspect
+An authored retirement identifies its source through its typed Retire outputs.
+For a forward action with no recorded correction, Native selects the source
+from current publication ownership. Native checks the source's authored birth
+and the exact roster of live opted-in publications and their transitively
+owned members. Relational derives structural owned-child deletions from the
+retiring records and the installed cascading relations. Inspect
 `commit_denial.authored_retirement_error()` for the typed refusal and the affected
 records when the candidate's roster differs.
 

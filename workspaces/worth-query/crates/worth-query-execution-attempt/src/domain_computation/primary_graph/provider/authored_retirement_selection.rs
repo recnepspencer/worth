@@ -1,11 +1,32 @@
-//! Installed correction declarations select authored anchors once for admission.
+//! Source selection for forward retirement and recorded correction.
 use super::WorthQueryPrimaryGraphApplicationAttempt;
 use crate::domain_computation::application_aftermath::WorthQueryAftermathCausalRole;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputPosture as Posture;
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
-use worth_relational::facade::{mvcc::CompanionPreflightStop, transactions::EntityReference};
+use worth_relational::facade::{
+    identity::EntityId, mvcc::CompanionPreflightStop, transactions::EntityReference,
+};
+
+pub(super) type AuthoredRetirementAnchors = (EntityId, Vec<EntityId>);
+
+pub(super) enum AuthoredRetirementSelection {
+    Declared(Option<AuthoredRetirementAnchors>),
+    CurrentOwnership,
+}
+
+impl AuthoredRetirementSelection {
+    pub(super) fn resolve<E>(
+        self,
+        current: impl FnOnce() -> Result<Option<AuthoredRetirementAnchors>, E>,
+    ) -> Result<Option<AuthoredRetirementAnchors>, E> {
+        match self {
+            Self::Declared(anchors) => Ok(anchors),
+            Self::CurrentOwnership => current(),
+        }
+    }
+}
 
 /// An installed live-owner inverse changes members while its authored scope stays live.
 pub(super) enum AuthoredCouplingPosture {
@@ -25,26 +46,28 @@ pub(super) fn coupling_posture(
     }
 }
 
-/// The installed correction declaration chooses the role. Roster order and
-/// reference reachability never choose an authored source.
+/// Correction keeps its declared correspondence. Native current custody
+/// selects forward retirements whose binding has no authored identity.
 pub(super) fn authored_anchor(
     attempt: &WorthQueryPrimaryGraphApplicationAttempt,
-) -> Result<
-    Option<(
-        worth_relational::facade::identity::EntityId,
-        Vec<worth_relational::facade::identity::EntityId>,
-    )>,
-    CompanionPreflightStop,
-> {
+) -> Result<AuthoredRetirementSelection, CompanionPreflightStop> {
     if let Some(prepared) = attempt.recorded_reverse() {
-        return Ok(prepared
-            .authored_retirement_anchor()
-            .map(|anchor| (anchor, prepared.authored_retirement_co_anchors())));
+        return Ok(AuthoredRetirementSelection::Declared(
+            prepared
+                .authored_retirement_anchor()
+                .map(|anchor| (anchor, prepared.authored_retirement_co_anchors())),
+        ));
     }
-    let identity = attempt.authored_correction_identity();
-    let Some(identity) = identity else {
-        return Ok(None);
+    let Some(identity) = attempt.authored_correction_identity() else {
+        return Ok(AuthoredRetirementSelection::CurrentOwnership);
     };
+    declared_anchor(attempt, identity).map(AuthoredRetirementSelection::Declared)
+}
+
+fn declared_anchor(
+    attempt: &WorthQueryPrimaryGraphApplicationAttempt,
+    identity: &worth_query_declaration::facade::application_aftermath::DeclaredAuthoredCorrection,
+) -> Result<Option<AuthoredRetirementAnchors>, CompanionPreflightStop> {
     if identity.live_member_owner().is_some() {
         // Every member this mutation retires under a live owner is its own
         // authored source. Retiring none leaves an ordinary publication.

@@ -248,3 +248,35 @@ fn restricted(child: EntityId, blocking: RelationId, kind: KindId) -> CommitConf
         relation_kind_id: kind,
     })
 }
+
+/// Identify deleted children connected to the publication by retired owners.
+/// The normalized plan already includes expanded edge deletions. A moved
+/// edge still leaves the closure, but a deleted edge does not erase evidence
+/// of the child's prior owner.
+pub fn retirement_descendants(
+    execution: &ExecutionRequest<'_, '_>,
+    schema: &RelationalSchemaRegistry,
+    before: &StructuralStateView<'_>,
+    mut roots: BTreeSet<EntityId>,
+    deleted_children: &BTreeSet<EntityId>,
+    moved_edges: &BTreeSet<RelationId>,
+) -> Result<BTreeSet<EntityId>, TransactionCommitError> {
+    if roots.is_empty() || !declares_cascade(schema) {
+        return Ok(BTreeSet::new());
+    }
+    let mut children = BTreeSet::new();
+    while let Some(owner) = roots.pop_first() {
+        for edge in live_edges(execution, before, owner, false)? {
+            if deleted_children.contains(&edge.source)
+                && !moved_edges.contains(&edge.relation_id)
+                && schema
+                    .relation_registration(edge.kind_id)
+                    .is_ok_and(cascades)
+                && children.insert(edge.source)
+            {
+                roots.insert(edge.source);
+            }
+        }
+    }
+    Ok(children)
+}

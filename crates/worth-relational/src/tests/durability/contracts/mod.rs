@@ -19,6 +19,7 @@ mod lineage_event_allocator_recovery;
 mod managed_field_text;
 mod native_checkpoint;
 mod native_checkpoint_restore_benchmark;
+mod owned_publication_recovery;
 mod record_allocation_recovery;
 mod recorded_component_checkpoint;
 mod rejected_and_parent_closure;

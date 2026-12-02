@@ -9,6 +9,8 @@ mod probe;
 mod producer;
 mod program;
 mod reading;
+mod retirement;
+mod retirement_court;
 mod schema;
 
 use element::{Draw, SolveElement, Solved, Stamp};

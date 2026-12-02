@@ -1,8 +1,9 @@
 //! Ordinary admitted Retire correspondence succeeds Native's complete selected publication.
 use super::*;
-use crate::domain_computation::primary_graph::WorthQueryApplicationOutputPosture as Posture;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
+use crate::domain_computation::primary_graph::{
+    provider::authored_retirement_selection::{authored_anchor, AuthoredRetirementSelection},
+    WorthQueryApplicationOutputPosture as Posture,
+};
 use worth_relational::facade::mvcc::RequiredOutputRolePosture;
 
 pub(super) fn bind(
@@ -19,12 +20,12 @@ pub(super) fn bind(
         return Ok(proposal);
     };
     let targets = attempt.native_publication_roles();
-    let anchor = crate::domain_computation::primary_graph::provider::authored_retirement_selection::authored_anchor(attempt).map_err(native_output_witness_stop)?;
+    let selection = authored_anchor(attempt).map_err(native_output_witness_stop)?;
     let all_retire = targets
         .clone()
         .all(|(_, posture, _, _)| posture == Posture::Retire);
     if targets.len() == 0
-        || (anchor.is_none()
+        || (!matches!(selection, AuthoredRetirementSelection::Declared(Some(_)))
             && !targets
                 .clone()
                 .any(|(_, posture, _, _)| posture == Posture::Retire))
@@ -57,12 +58,24 @@ pub(super) fn bind(
             targets,
         )
         .ok_or_else(mismatch)?;
-    if let Some((anchor, co_anchors)) = anchor {
-        let retiring = roles
-            .iter()
-            .filter(|role| role.posture == RequiredOutputRolePosture::Retire)
-            .cloned()
-            .collect::<Vec<_>>();
+    let retiring = roles
+        .iter()
+        .filter(|role| role.posture == RequiredOutputRolePosture::Retire)
+        .cloned()
+        .collect::<Vec<_>>();
+    let anchors = selection
+        .resolve(|| {
+            provider.graph.with_runtime(execution, |runtime| {
+                runtime.select_authored_retirement_anchors(
+                    execution,
+                    &publisher.native,
+                    basis,
+                    &retiring,
+                )
+            })
+        })
+        .map_err(transaction_commit_stop)?;
+    if let Some((anchor, co_anchors)) = anchors {
         let kinds = attempt
             .authored_member_kinds(provider.graph.layout_ref())
             .map_err(|_| mismatch())?;
@@ -109,23 +122,17 @@ pub(super) fn bind(
     // A mixed roster cannot bypass an opted-in cascade. If Native found no
     // cascade for a non-roster anchor, the independent publication path retains its posture rule.
     if !all_retire {
-        let retiring = roles
-            .into_iter()
-            .filter(|role| role.posture == RequiredOutputRolePosture::Retire)
-            .collect::<Vec<_>>();
-        if !retiring.is_empty() {
-            provider
-                .graph
-                .with_runtime(execution, |runtime| {
-                    runtime.refuse_owned_output_retirement(
-                        execution,
-                        &publisher.native,
-                        basis,
-                        &retiring,
-                    )
-                })
-                .map_err(transaction_commit_stop)?;
-        }
+        provider
+            .graph
+            .with_runtime(execution, |runtime| {
+                runtime.refuse_owned_output_retirement(
+                    execution,
+                    &publisher.native,
+                    basis,
+                    &retiring,
+                )
+            })
+            .map_err(transaction_commit_stop)?;
         return Ok(proposal);
     }
     let previous = provider

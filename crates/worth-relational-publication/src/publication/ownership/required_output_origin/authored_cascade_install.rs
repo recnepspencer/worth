@@ -90,21 +90,16 @@ pub(super) fn install(
     use worth_relational_branch::internal_port::publication::data::{
         AuthoredRetirementRefusal as Cause, PublicationError,
     };
-    for patch in &envelope.patch.authoritative_record_patches {
-        context
-            .checkpoint(roles.len() as u64 + 1)
-            .map_err(origin_request)?;
-        if let RecordRef::Entity(id) = patch.target
-            && patch.structural_change == Change::Deleted
-            && !roles
-                .iter()
-                .any(|role| role.target == EntityReference::Existing(id))
-        {
-            return Err(TransactionCommitError::publication(
-                PublicationError::authored_retirement(Cause::ExtraEntity, patch.target.clone()),
-            ));
-        }
-    }
+    super::retirement_effects::require(
+        envelope,
+        execution,
+        basis,
+        roles.iter().filter_map(|role| match role.target {
+            EntityReference::Existing(id) => Some(id),
+            _ => None,
+        }),
+        context,
+    )?;
     // Only this private installer, after consuming Native's sealed cascade,
     // establishes the enclosing retirement event used by per-route installation.
     (*envelope.owner_authored_cascade_retirement_mut()) =

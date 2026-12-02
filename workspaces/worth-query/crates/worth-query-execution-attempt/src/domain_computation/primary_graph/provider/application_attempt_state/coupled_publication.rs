@@ -193,28 +193,32 @@ impl WorthQueryPrimaryGraphProvider {
     }
 }
 
-pub fn authored_retirement_input(
+pub(in super::super) struct AuthoredRetirementInput {
+    pub(in super::super) selection:
+        super::super::authored_retirement_selection::AuthoredRetirementSelection,
+    pub(in super::super) roles: Vec<worth_relational::facade::mvcc::RequiredOutputRoleTarget>,
+}
+
+pub(in super::super) fn authored_retirement_input(
     layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
     staged: &WorthQueryStagedApplicationAttempt<'_>,
-) -> Result<
-    Option<(
-        worth_relational::facade::identity::EntityId,
-        Vec<worth_relational::facade::identity::EntityId>,
-        Vec<worth_relational::facade::mvcc::RequiredOutputRoleTarget>,
-    )>,
-    Failure,
-> {
-    let anchor = super::super::authored_retirement_selection::authored_anchor(staged.attempt)
+) -> Result<AuthoredRetirementInput, Failure> {
+    use super::super::authored_retirement_selection::AuthoredRetirementSelection;
+    use worth_relational::facade::mvcc::RequiredOutputRolePosture;
+    let selection = super::super::authored_retirement_selection::authored_anchor(staged.attempt)
         .map_err(|_| {
             Failure::new(
                 Cause::StateLoadClosureMismatch,
                 "authored retirement lost its declared anchor correspondence",
             )
         })?;
-    let Some((anchor, co_anchors)) = anchor else {
-        return Ok(None);
+    if matches!(selection, AuthoredRetirementSelection::Declared(None)) {
+        return Ok(AuthoredRetirementInput {
+            selection,
+            roles: Vec::new(),
+        });
     };
-    let (roles, _) = super::super::native_publication_roles::collect(
+    let (mut roles, _) = super::super::native_publication_roles::collect(
         layout,
         staged.attempt.native_publication_roles(),
     )
@@ -224,7 +228,10 @@ pub fn authored_retirement_input(
             "authored retirement lost an installed role",
         )
     })?;
-    Ok(Some((anchor, co_anchors, roles)))
+    if matches!(selection, AuthoredRetirementSelection::CurrentOwnership) {
+        roles.retain(|role| role.posture == RequiredOutputRolePosture::Retire);
+    }
+    Ok(AuthoredRetirementInput { selection, roles })
 }
 
 pub fn authored_source(
