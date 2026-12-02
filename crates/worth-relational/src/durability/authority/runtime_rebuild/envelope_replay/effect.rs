@@ -148,7 +148,12 @@ pub(super) fn replay_ordinary_commit(
         None => options,
     };
     // Replay holds no application authority; it re-admits what the commit recorded.
-    let options = match crate::durability::RecordedOutputPublication::recorded_by(envelope) {
+    let options = match crate::durability::RecordedOutputPublication::readmit(
+        execution,
+        envelope,
+        options.basis(),
+        (&*restored).into(),
+    )? {
         Some(recorded) => options.with_recorded_output_publication(recorded),
         None => options,
     };

@@ -341,8 +341,15 @@ pub(super) fn replay_owned_output(
 ) -> Result<(), String> {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let (runtime, commit, mut recovered) = owned_output_tail(execution, retire);
-    let mut plan = runtime
+    let fixture = OwnedOutputFixture::publish(execution, None);
+    let commit = if retire {
+        fixture.retire(execution).commit.commit_id
+    } else {
+        fixture.born.commit.commit_id
+    };
+    let (mut recovered, _) = owned_output_runtime(None);
+    let mut plan = fixture
+        .runtime
         .durability()
         .recovery_plan(execution, RecoveryMode::NormalRecoveryVerification)
         .unwrap();

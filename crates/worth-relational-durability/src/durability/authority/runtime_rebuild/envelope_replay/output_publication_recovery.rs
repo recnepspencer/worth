@@ -10,14 +10,25 @@
 //! binds every replayed ownership row to the durable one, so a recorded
 //! publication grants nothing its durable commit did not already publish.
 use std::sync::Arc;
+use worth_execution::ExecutionRequest;
+use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::{
     CanonicalAuthoredRestoration, CanonicalAuthoredRetirement, CanonicalCoupledAuthoredPublication,
     CanonicalCoupledAuthoredSources, CanonicalProducerRetirement, CanonicalRequiredOutputOrigin,
 };
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::{
     CanonicalCommitEnvelopeBody, CanonicalCommitEnvelopeBodyFieldsPort as _,
+    CanonicalCommitEnvelopeBodyOwnerPort as _,
+};
+use worth_relational_branch::internal_port::history::data::codec_retirement_closure::{
+    authored_cascade::authored_birth,
+    history_request::{RetirementHistoryInputs, RuntimeHistoryRequest},
 };
 use worth_relational_branch::internal_port::history::data::required_output_positions::RequiredOutputPublicationPositions;
+use worth_relational_contracts::internal_port::durability::data::{
+    recovery_errors::{DurabilityError, RecoveryFailureClass},
+    recovery_stop::RelationalRecoveryStop,
+};
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 use worth_relational_contracts::internal_port::transactions::data::primitives::RecordRef;
 
@@ -32,8 +43,16 @@ pub struct RecordedOutputPublication {
 }
 
 impl RecordedOutputPublication {
-    /// The publication `durable` records, or `None` when it published none.
-    pub fn recorded_by(durable: &CanonicalCommitEnvelopeBody) -> Option<Self> {
+    /// Readmit the recorded publication against the transaction's recovered predecessor.
+    pub fn readmit(
+        execution: &ExecutionRequest<'_, '_>,
+        durable: &CanonicalCommitEnvelopeBody,
+        predecessor: &AdmittedRelationalBranchBasis,
+        history: RetirementHistoryInputs<'_>,
+    ) -> Result<Option<Self>, RelationalRecoveryStop> {
+        if let Some(retirement) = durable.authored_source_retirement() {
+            validate_authored_births(execution, predecessor, history, retirement)?;
+        }
         let recorded = Self {
             origin: durable.owner_required_output_origin().clone(),
             coupled: durable.owner_coupled_authored_publication().clone(),
@@ -41,11 +60,11 @@ impl RecordedOutputPublication {
             authored_restoration: durable.owner_authored_cascade_restoration().clone(),
             producer_retirement: durable.owner_producer_cascade_retirement().clone(),
         };
-        (recorded.origin.is_some()
+        Ok((recorded.origin.is_some()
             || recorded.coupled.is_some()
             || recorded.authored_retirement.is_some()
             || recorded.authored_restoration.is_some())
-        .then_some(recorded)
+        .then_some(recorded))
     }
 
     /// A coupled publication admits sources only when they predate it.
@@ -104,6 +123,43 @@ impl RecordedOutputPublication {
         *candidate.owner_producer_cascade_retirement_mut() = self.producer_retirement.clone();
         RequiredOutputPublicationPositions::unresolved_at(candidate.commit.commit_id)
     }
+}
+
+/// Both standalone retirements and coupled prefixes carry the same authored evidence.
+fn validate_authored_births(
+    execution: &ExecutionRequest<'_, '_>,
+    predecessor: &AdmittedRelationalBranchBasis,
+    history: RetirementHistoryInputs<'_>,
+    retirement: &CanonicalAuthoredRetirement,
+) -> Result<(), RelationalRecoveryStop> {
+    let history = RuntimeHistoryRequest::new(history, execution);
+    execution
+        .run_native_with_checkpoint(|context| {
+            let births = std::iter::once((retirement.anchor, retirement.birth))
+                .chain(retirement.co_anchors.iter().copied());
+            for (anchor, recorded_birth) in births {
+                let actual = authored_birth(execution, &history, predecessor, anchor, context)
+                    .map_err(|error| {
+                        super::commit_stop::replay_commit_stop(
+                            error,
+                            format!("cannot authenticate authored retirement birth for {anchor:?}"),
+                        )
+                    })?;
+                if actual != recorded_birth {
+                    return Err(DurabilityError::new(
+                        RecoveryFailureClass::ReplayFailure,
+                        format!(
+                            "authored retirement birth mismatch for {anchor:?}: recorded {}, recovered {}",
+                            recorded_birth.0, actual.0,
+                        ),
+                    )
+                    .into());
+                }
+            }
+            Ok(())
+        })
+        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?
+        .0
 }
 
 /// The authored prefix source a coupled group was admitted under.

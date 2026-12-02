@@ -51,7 +51,10 @@ pub(crate) use canonical_commit_frame::{
 pub(crate) use captured_members::{
     captured_members_source, captured_members_source_with_fallback, empty_cold_source,
 };
-pub(crate) use external_capture::capture_checkpoint_with_source;
+pub(crate) use external_capture::{
+    capture_checkpoint_with_source, owned_output_runtime, replay_resealed_owned_output_retirement,
+    OwnedOutputFixture,
+};
 use owned_medium::{bounded_bytes, downcast_snapshot, map_owned_denial, OwnedMediumAttachment};
 pub(crate) use owned_medium::{
     OwnedTestDurableMedium, ScriptedPublication, TestRecoverySourceRefusal,
@@ -336,58 +339,4 @@ impl OwnedTestDurableMedium {
             .durability()
             .recovery_plan_from_source(execution, self.recovery_source(), mode)
     }
-}
-
-/// The source publication's Birth or Retirement and the runtime it replays into.
-pub(crate) fn owned_output_tail(
-    execution: &Req<'_, '_>,
-    retire: bool,
-) -> (
-    RelationalRuntime,
-    crate::history::data::CommitId,
-    RelationalRuntime,
-) {
-    use crate::mvcc::publication::application_publication::*;
-    use crate::schema::current_publication_ownership::register_current_publication_storage;
-    let registry = runtime_with_test_schema().config().schema.registry.clone();
-    let (schema, version) = registry.authoritative_schema_basis().unwrap().unwrap();
-    let registry = register_current_publication_storage(registry, &schema, version).unwrap();
-    let fresh = || {
-        let builder = crate::facade::runtime::RelationalRuntimeApi::builder();
-        let mut runtime = builder.schema_registry(registry.clone()).build().unwrap();
-        let installation = runtime.prepare_initial_schema_installation().unwrap();
-        let receipt = installation.install(crate::schema::data::RelationalSchemaRegistry::new());
-        (runtime, receipt.unwrap())
-    };
-    let (runtime, receipt) = fresh();
-    let (owner, installed) = receipt.issue_application_publication_owner();
-    let installed = installed.with_source_scope_owned_producers([("owned".to_owned(), KindId(1))]);
-    let source = create_entity(execution, &runtime, "owned-source");
-    let key = crate::symbols::data::ClientKey::raw("owned-output");
-    let target = crate::transactions::data::CreatedEntityRef {
-        partition_id: PartitionId::main(),
-        kind_id: KindId(1),
-        client_key: key,
-    };
-    let admission = owner.admit_required_output("owned", [1; 32]);
-    let mut birth = native_birth_fixture(admission, vec![target.clone()]);
-    if let RequiredOutputPublication::Birth { meaning, .. } = &mut birth {
-        meaning.source_scope = source;
-    }
-    let born = publish_owned_output(
-        execution,
-        &runtime,
-        &installed,
-        batch_create("owned-output"),
-        birth,
-    );
-    let commit = if retire {
-        let output = born.created_entity(&target).unwrap();
-        retire_owned_output(execution, &runtime, &installed, &owner, [source, output])
-            .commit
-            .commit_id
-    } else {
-        born.commit.commit_id
-    };
-    (runtime, commit, fresh().0)
 }

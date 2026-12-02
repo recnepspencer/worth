@@ -3,10 +3,12 @@ use std::{cell::Cell, path::PathBuf, process::Command};
 use worth_foundational::facade::AspectValue;
 use worth_query_host::facade::{
     application_entry::WorthQueryApplicationRequestQueryDenial,
-    primary_graph::WorthQueryKeyedEntityRefusal, WorthQuerySessionRunDenial,
-    DEFAULT_HOST_EXECUTION_POLICY,
+    primary_graph::{WorthQueryKeyedEntityRefusal, WorthQueryProductPreparationStage},
+    WorthQuerySessionRunDenial, DEFAULT_HOST_EXECUTION_POLICY,
 };
-use worth_relational::facade::publication::AuthoredRetirementRefusal;
+use worth_relational::facade::{
+    mvcc::TransactionCommitError, publication::AuthoredRetirementRefusal,
+};
 
 use super::{
     program,
@@ -15,20 +17,27 @@ use super::{
     Sketches, Solved, Store, WorthQueryApplicationUncommitted, SKETCH,
 };
 
-fn retire(sketches: &Sketches) {
+fn retire(mut sketches: Sketches) {
     sketches.draw(&["free", "fixed"]);
     sketches.solve("fixed", Solved::Approximate(7));
-    let session = sketches.session();
-    let outline = || session.query(ReadOutlineByKey { sketch: SKETCH }).unwrap();
-    let sketch = || session.query(ReadSketch { sketch: SKETCH }).unwrap();
-    let before = outline();
-    assert_eq!(sketch(), [SketchView { id: SKETCH }]);
+    let before = sketches
+        .session()
+        .query(ReadOutlineByKey { sketch: SKETCH })
+        .unwrap();
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadSketch { sketch: SKETCH })
+            .unwrap(),
+        [SketchView { id: SKETCH }]
+    );
     assert_eq!(
         before[0].captured,
         "1/fixed#2=approximate 7, 1/free#1=unsolved"
     );
 
-    let refusal = session
+    let refusal = sketches
+        .session()
         .run(Discard {
             sketch: SKETCH,
             entire_sketch: false,
@@ -50,18 +59,84 @@ fn retire(sketches: &Sketches) {
         ),
         "{error:?}"
     );
-    assert_eq!(outline(), before);
-    assert_eq!(sketch(), [SketchView { id: SKETCH }]);
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadOutlineByKey { sketch: SKETCH })
+            .unwrap(),
+        before
+    );
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadSketch { sketch: SKETCH })
+            .unwrap(),
+        [SketchView { id: SKETCH }]
+    );
 
-    if sketches.path.is_none() {
-        let unrelated = 2;
-        let refusal = session
-            .run(Discard {
-                sketch: SKETCH,
-                entire_sketch: true,
-                unrelated_sketch: Some(unrelated),
-            })
-            .unwrap_err();
+    let unrelated = 2;
+    let refusal = sketches
+        .session()
+        .run(Discard {
+            sketch: SKETCH,
+            entire_sketch: true,
+            unrelated_sketch: Some(unrelated),
+        })
+        .unwrap_err();
+    if let Some(path) = sketches.path.clone() {
+        let WorthQuerySessionRunDenial::Uncommitted(
+            WorthQueryApplicationUncommitted::ProductPreparationPending(pending),
+        ) = refusal
+        else {
+            panic!(
+                "Directory Home must refuse an unrelated sketch at PreparingNative: {refusal:?}"
+            );
+        };
+        assert_eq!(
+            pending.stage(),
+            WorthQueryProductPreparationStage::PreparingNative
+        );
+        let Some(TransactionCommitError::Publication { error, .. }) =
+            pending.native_preparation_error()
+        else {
+            panic!(
+                "expected Native publication refusal on PreparingNative pending custody, got {:?}",
+                pending.native_preparation_error()
+            );
+        };
+        assert_eq!(
+            error.authored_retirement_refusal(),
+            Some(AuthoredRetirementRefusal::ExtraEntity),
+            "{error:?}"
+        );
+        let _recovery = pending
+            .try_into_recovery()
+            .expect("PreparingNative open hands off cleanly for reopen release");
+        assert_eq!(
+            sketches
+                .session()
+                .query(ReadOutlineByKey { sketch: SKETCH })
+                .unwrap(),
+            before
+        );
+        assert_eq!(
+            sketches
+                .session()
+                .query(ReadSketch { sketch: SKETCH })
+                .unwrap(),
+            [SketchView { id: SKETCH }]
+        );
+        assert_eq!(
+            sketches
+                .session()
+                .query(ReadSketch { sketch: unrelated })
+                .unwrap(),
+            [SketchView { id: unrelated }]
+        );
+        drop(_recovery);
+        drop(sketches);
+        sketches = open_directory(path);
+    } else {
         let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
             denial,
         )) = refusal
@@ -75,22 +150,38 @@ fn retire(sketches: &Sketches) {
             Some(AuthoredRetirementRefusal::ExtraEntity),
             "{denial:?}"
         );
-        assert_eq!(outline(), before);
-        assert_eq!(sketch(), [SketchView { id: SKETCH }]);
-        assert_eq!(
-            session.query(ReadSketch { sketch: unrelated }).unwrap(),
-            [SketchView { id: unrelated }]
-        );
     }
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadOutlineByKey { sketch: SKETCH })
+            .unwrap(),
+        before
+    );
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadSketch { sketch: SKETCH })
+            .unwrap(),
+        [SketchView { id: SKETCH }]
+    );
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadSketch { sketch: unrelated })
+            .unwrap(),
+        [SketchView { id: unrelated }]
+    );
 
-    session
+    sketches
+        .session()
         .run(Discard {
             sketch: SKETCH,
             entire_sketch: true,
             unrelated_sketch: None,
         })
         .expect("the authored source and its publication retire together");
-    assert_retired(sketches);
+    assert_retired(&sketches);
 }
 
 fn assert_retired(sketches: &Sketches) {
@@ -120,7 +211,7 @@ fn assert_retired(sketches: &Sketches) {
 
 #[test]
 fn authored_retirement_without_correction_retires_the_source_and_owned_publication() {
-    retire(&Sketches::open(Store::Memory, "authored-retirement"));
+    retire(Sketches::open(Store::Memory, "authored-retirement"));
 }
 
 const CHILD_HOME: &str = "WORTH_COURT_AUTHORED_RETIREMENT_HOME";
@@ -141,7 +232,7 @@ fn open_directory(path: PathBuf) -> Sketches {
 fn authored_retirement_replays_after_exit_and_survives_checkpoint_reopen() {
     if let Some(path) = std::env::var_os(CHILD_HOME) {
         let sketches = open_directory(path.into());
-        retire(&sketches);
+        retire(sketches);
         // Exit without closing the Home or checkpointing the retirement.
         std::process::exit(COMMITTED_EXIT);
     }

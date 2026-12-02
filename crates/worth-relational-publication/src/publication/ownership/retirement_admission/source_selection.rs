@@ -2,6 +2,7 @@
 use super::*;
 use contracts::identity::data::record_ids::EntityId;
 use std::collections::BTreeSet;
+use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 
 impl AuthoredPublicationReads<'_> {
     /// A submitted Retire target can name a cascade root only if it owns a
@@ -18,6 +19,13 @@ impl AuthoredPublicationReads<'_> {
         if installed.runtime_instance_id != self.runtime_instance_id() {
             return Err(origin_denial(
                 "foreign installed author for source retirement",
+            ));
+        }
+        if basis.descriptor().runtime_instance_id() != self.runtime_instance_id()
+            || !basis.is_current()
+        {
+            return Err(origin_denial(
+                "foreign or stale branch basis for source retirement",
             ));
         }
         // A source by itself is not a submitted cascade. The ordinary fence
