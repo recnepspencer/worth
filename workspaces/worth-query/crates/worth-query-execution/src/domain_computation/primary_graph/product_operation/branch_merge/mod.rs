@@ -116,8 +116,9 @@ pub use review_packet::{
 pub use review_packet_transport::WorthQueryTransportedReview;
 pub use settled_outputs::settled_outputs;
 pub use settlement_coupled::{
-    publish_settlement_coupled, settlement_merge_publication_binding,
-    WorthQueryCoupledSettlementFailure, WorthQueryUnpublishedSettlement,
+    publish_settlement_coupled, resume_pending_settlement, settlement_merge_publication_binding,
+    WorthQueryCoupledSettlementFailure, WorthQuerySettledOutput, WorthQuerySettlementCoupledFamily,
+    WorthQuerySettlementCouplingContext, WorthQueryUnpublishedSettlement,
 };
 pub use subject_reach::{
     touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
@@ -269,6 +270,7 @@ pub fn merging_head(
 
 /// Merge `source` into `target` while `target` is still its branch's head.
 /// `admitted` was decided for that head and this move.
+#[allow(clippy::too_many_arguments)]
 pub fn merge_branch<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
@@ -280,6 +282,7 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         &WorthQueryMergeResolutions,
     ),
     admitted: &AdmittedReferenceMove,
+    coupling: Option<&WorthQuerySettlementCouplingContext<'_, Schema>>,
 ) -> Result<(WorthQueryMergeOutcome, BridgeLivePublicationWakes), Denial> {
     let execution =
         phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
@@ -293,26 +296,49 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         resolutions,
         purpose: DraftPurpose::Settle,
     };
-    let (merged, proposal) = match decide(application, phase, policies, drafting)? {
-        Decided::AlreadyCurrent => {
-            return Ok((WorthQueryMergeOutcome::AlreadyCurrent, Default::default()))
-        }
-        Decided::Conflicted(preview) | Decided::Shown(preview) => {
-            return Ok((
-                WorthQueryMergeOutcome::Conflicted(preview),
-                Default::default(),
-            ))
-        }
-        Decided::Clean(merged, proposal) => (merged, proposal),
-    };
+    let (mut merged, batch, naming) =
+        match decision::classify(application, phase, policies, drafting)? {
+            decision::StagedDecision::AlreadyCurrent => {
+                return Ok((WorthQueryMergeOutcome::AlreadyCurrent, Default::default()))
+            }
+            decision::StagedDecision::Conflicted(preview)
+            | decision::StagedDecision::Shown(preview) => {
+                return Ok((
+                    WorthQueryMergeOutcome::Conflicted(preview),
+                    Default::default(),
+                ))
+            }
+            decision::StagedDecision::Judge {
+                preview,
+                batch,
+                naming,
+            } => (preview, batch, naming),
+        };
     let head = merging_head(target, source)?;
-    let _custody = obligation_custody::lock_admitted(application, target, source)?;
-    let published = publish_decided(application, phase, scope, head, admitted, proposal)?;
-    let revision = published.revision;
-    Ok((
-        WorthQueryMergeOutcome::Merged { revision, merged },
-        published.wakes,
-    ))
+    match settlement::publish_staged(
+        application,
+        phase,
+        scope,
+        (target, source),
+        head,
+        admitted,
+        (batch, naming),
+        &mut merged,
+        coupling,
+    )? {
+        Ok(published) => Ok((
+            WorthQueryMergeOutcome::Merged {
+                revision: published.revision,
+                merged,
+                recomputed: published.recomputed,
+            },
+            published.wakes,
+        )),
+        Err(()) => Ok((
+            WorthQueryMergeOutcome::Conflicted(merged),
+            Default::default(),
+        )),
+    }
 }
 
 /// Publish a decided change as one commit of the head it was decided for. World

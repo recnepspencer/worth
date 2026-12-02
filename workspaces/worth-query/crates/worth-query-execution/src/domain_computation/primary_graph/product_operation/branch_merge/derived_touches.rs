@@ -51,6 +51,11 @@ impl WorthQueryDerivedOutput {
     pub const fn key(&self) -> Option<&AspectValue> {
         self.key.as_ref()
     }
+
+    /// The source record's identity on the target.
+    pub const fn source(&self) -> EntityId {
+        self.source
+    }
 }
 
 /// The installed families whose output depends on its inputs alone, so deriving
@@ -198,5 +203,34 @@ impl TouchedRecords {
             key: None,
         });
         Ok(())
+    }
+
+    /// Classify one touch of a settlement-coupled commit: set aside fresh
+    /// derived records, mark history-dependent ones, and note authored ones.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn note_settlement_coupled(
+        &mut self,
+        layout: &WorthQueryPrimaryGraphLayout,
+        derived: DerivedTouches<'_>,
+        origins: &[(worth_relational::facade::transactions::RecordRef, &Produced)],
+        record: TouchedRecord,
+        visible: bool,
+        dependent: &mut Self,
+        families: &mut BTreeSet<String>,
+    ) -> Result<(), Denial> {
+        let origin = origins
+            .iter()
+            .find(|(id, _)| *id == record.record_ref())
+            .map(|(_, meaning)| *meaning);
+        match origin {
+            Some(meaning) if derived.sets_aside(Some(meaning)) => {
+                self.set_aside(layout, record, meaning)
+            }
+            Some(meaning) => {
+                families.insert(meaning.family.clone());
+                dependent.note(layout, record, visible, false)
+            }
+            None => self.note(layout, record, visible, false),
+        }
     }
 }

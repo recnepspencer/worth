@@ -137,6 +137,18 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
+        self.flush_pending_coupled_outputs_with(execution, None)
+    }
+
+    /// Flush pending coupled output records, reusing `publication` when the
+    /// caller already holds the obligation publication lock.
+    pub fn flush_pending_coupled_outputs_with(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        publication: Option<
+            &crate::domain_computation::primary_graph::query_obligations::history::journal_publication::QueryObligationPublication<'_>,
+        >,
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
         let lineage_lock = self
             .runtime
             .primary_provider
@@ -195,13 +207,20 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
                                 }
                             );
                         }
-                        support.lifecycle().record_accepted_output_group(execution, records)
-                            .map_err(|cause| {
-                                WorthQueryOutputDemandDenial::new(
-                                    WorthQueryOutputDemandDenialKind::ObligationPublication(cause),
-                                    "coupled output retention",
-                                )
-                            })?;
+                        let recorded = match publication {
+                            Some(driver) => support
+                                .lifecycle()
+                                .record_accepted_output_group_with(driver, execution, records),
+                            None => support
+                                .lifecycle()
+                                .record_accepted_output_group(execution, records),
+                        };
+                        recorded.map_err(|cause| {
+                            WorthQueryOutputDemandDenial::new(
+                                WorthQueryOutputDemandDenialKind::ObligationPublication(cause),
+                                "coupled output retention",
+                            )
+                        })?;
                         lineage_lock
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)

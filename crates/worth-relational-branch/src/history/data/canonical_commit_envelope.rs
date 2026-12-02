@@ -256,6 +256,13 @@ impl CanonicalCommitEnvelopeBody {
             || self.historical_output_selection.is_some()
     }
 
+    /// Whether this commit couples producer outputs into a branch settlement.
+    pub fn is_settlement_coupled(&self) -> bool {
+        self.coupled_authored_publication
+            .as_ref()
+            .is_some_and(|coupled| coupled.sources.settlement_sources().is_some())
+    }
+
     pub fn descriptive_touches(&self) -> &RelationalDescriptiveTouchGraph {
         &self.descriptive_touches
     }

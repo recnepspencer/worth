@@ -27,6 +27,15 @@ pub(crate) enum MovementRole {
     Patched(CommitParentEdge, PatchDirection),
 }
 
+/// How a settlement commit draws on another commit.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SettlementMovementKind {
+    /// Two-parent merge recording the source as second parent.
+    Merged,
+    /// Single-parent directed patch (pick, revert, or reapply).
+    Patched(CommitParentEdge, PatchDirection),
+}
+
 /// Why a head cannot be merged into another.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProductBranchMergeDenial {
@@ -54,11 +63,30 @@ impl ProductBranchObservation {
         &self,
         decision: &ReferenceMoveDecision,
     ) -> Option<&CompositeCommitIdentity> {
+        self.settlement_source(decision)
+            .filter(|(_, kind)| *kind == SettlementMovementKind::Merged)
+            .map(|(source, _)| source)
+    }
+
+    /// The source commit and movement kind of an incoming merge or directed
+    /// patch under this exact admitted decision.
+    pub fn settlement_source(
+        &self,
+        decision: &ReferenceMoveDecision,
+    ) -> Option<(&CompositeCommitIdentity, SettlementMovementKind)> {
         let source = self.movement_source()?;
-        (decision.scope.move_kind == ReferenceMoveKind::Merge
-            && self.move_decision() == Some(decision)
-            && matches!(source.role, MovementRole::Merged))
-        .then(|| source.observed.selected_commit())
+        if decision.scope.move_kind != ReferenceMoveKind::Merge
+            || self.move_decision() != Some(decision)
+        {
+            return None;
+        }
+        let kind = match source.role {
+            MovementRole::Merged => SettlementMovementKind::Merged,
+            MovementRole::Patched(edge, direction) => {
+                SettlementMovementKind::Patched(edge, direction)
+            }
+        };
+        Some((source.observed.selected_commit(), kind))
     }
 
     /// The selected commit's second parent: the head a merge recorded it from.

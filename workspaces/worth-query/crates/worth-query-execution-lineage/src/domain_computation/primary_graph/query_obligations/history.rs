@@ -84,7 +84,7 @@ pub struct QueryObligationHistory {
     pub basis_pins: std::sync::OnceLock<
         crate::domain_computation::primary_graph::application_output_demand::recovered_outputs::ObligationBasisPins,
     >,
-    pub publication_driver: Mutex<()>,
+    publication_driver: publication_driver::PublicationDriver,
 }
 
 impl QueryObligationHistory {
@@ -117,7 +117,7 @@ impl QueryObligationHistory {
             })),
             medium: std::sync::OnceLock::new(),
             basis_pins: std::sync::OnceLock::new(),
-            publication_driver: Mutex::new(()),
+            publication_driver: Default::default(),
         }
     }
 
@@ -137,10 +137,7 @@ impl QueryObligationHistory {
     /// Serialize with active obligation publications and reject any future
     /// durable output retention targeting this retired occurrence.
     pub fn mark_branch_retired(&self, lifecycle: u64) {
-        let _driver = self
-            .publication_driver
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let _driver = self.publication_driver.enter();
         self.record_branch_retirement(lifecycle);
     }
 
@@ -390,3 +387,5 @@ pub mod retirement;
 pub use retirement::WorthQueryProgramSupportRetirementAttempt;
 
 mod court_doors_for_test;
+
+mod publication_driver;

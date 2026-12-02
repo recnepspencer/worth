@@ -24,7 +24,10 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::{
     application_contribution::{WorthQueryApplicationOutputDemand, WorthQueryProducerOutputFamily},
-    application_home_integration::{affected_outputs, settled_outputs, WorthQueryRecomputedFamily},
+    application_home_integration::{
+        affected_outputs, settled_outputs, WorthQueryRecomputedFamily, WorthQuerySettledOutput,
+        WorthQuerySettlementCoupledFamily,
+    },
     branch_merge::{
         AspectValue, WorthQueryBranchMergeDenial, WorthQueryDerivedOutput, WorthQueryImpactReads,
     },
@@ -59,6 +62,7 @@ struct RecomputedFamily<P: InstallableProgram> {
     name: &'static str,
     reads: DeclaredImpactReads<P::Schema>,
     family: WorthQueryRecomputedFamily,
+    coupled: WorthQuerySettlementCoupledFamily,
     derive: DeriveAgain<P>,
 }
 
@@ -95,7 +99,7 @@ impl<P: InstallableProgram> MergeRecomputation<P> {
         Root: ApplicationOutputGraphShape<P::Schema> + ApplicationFixedOutputRoot,
         RootConnection<P::Schema, Root>:
             WorthQueryApplicationRequiredOutputConnection<P::Schema, Demand = Demand>,
-        Demand: WorthQueryApplicationOutputDemand<P::Schema>,
+        Demand: WorthQueryApplicationOutputDemand<P::Schema> + Send,
         SourceValue<P::Schema, Demand>: WorthQueryApplicationProjection<P::Schema, SourceQuery<P::Schema, Demand>>
             + Clone
             + 'static,
@@ -110,10 +114,13 @@ impl<P: InstallableProgram> MergeRecomputation<P> {
 {
         let name =
             <Family<P::Schema, Demand> as WorthQueryProducerOutputFamily<P::Schema>>::IDENTITY;
+        let coupled =
+            WorthQuerySettlementCoupledFamily::of::<P::Schema, Root, Demand, Key>(key, demand);
         self.families.push(RecomputedFamily {
             name,
             reads: source_reads::<P::Schema, Demand>,
             family: WorthQueryRecomputedFamily::of(name, key),
+            coupled,
             derive: Box::new(move |session, stored| {
                 let key = <Key::Binding as ApplicationReadableScalarValueBinding>::decode(stored)
                     .map_err(|_| "query.host.merge_recomputation.key_undecodable")?;
@@ -145,6 +152,14 @@ impl<P: InstallableProgram> MergeRecomputation<P> {
     /// What each declared family's source query reads, in declared order.
     pub(super) fn impact_reads(&self) -> Vec<DeclaredImpactReads<P::Schema>> {
         self.families.iter().map(|family| family.reads).collect()
+    }
+
+    /// The declared families that can couple directly into a settlement commit.
+    pub(super) fn coupled_families(&self) -> Vec<WorthQuerySettlementCoupledFamily> {
+        self.families
+            .iter()
+            .map(|family| family.coupled.clone())
+            .collect()
     }
 }
 
@@ -251,6 +266,44 @@ impl RecomputedOutputs {
     pub const fn is_complete(&self) -> bool {
         self.unsettled.is_empty() && self.undecided.is_none()
     }
+
+    /// Outputs already recomputed atomically inside the settlement commit.
+    pub(super) fn from_settled(
+        revision: ProductRevision,
+        settled: &[WorthQuerySettledOutput],
+    ) -> Self {
+        Self {
+            recomputed: settled
+                .iter()
+                .map(|one| RecomputedOutput {
+                    family: one.family,
+                    key: one.key.clone(),
+                })
+                .collect(),
+            unsettled: Vec::new(),
+            undecided: None,
+            settled: (!settled.is_empty()).then_some(revision),
+        }
+    }
+}
+
+/// Filter out derived outputs already recomputed inside the atomic settlement commit.
+pub(super) fn remaining_derived(
+    derived: &[WorthQueryDerivedOutput],
+    settled: &[WorthQuerySettledOutput],
+) -> Vec<WorthQueryDerivedOutput> {
+    if settled.is_empty() {
+        return derived.to_vec();
+    }
+    derived
+        .iter()
+        .filter(|item| {
+            !settled
+                .iter()
+                .any(|done| done.family == item.family() && done.source == item.source())
+        })
+        .cloned()
+        .collect()
 }
 
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
@@ -279,8 +332,19 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         branch: WorthQueryProductBranch,
         owed: Owed,
     ) -> RecomputedOutputs {
+        self.derive_remaining(branch, owed, RecomputedOutputs::default())
+    }
+
+    /// Finish any uncoupled outputs still owed after an atomic settlement.
+    /// When every affected output already settled inside the composite commit,
+    /// no follow-up demand runs and the branch head does not move again.
+    pub(super) fn derive_remaining(
+        &self,
+        branch: WorthQueryProductBranch,
+        owed: Owed,
+        mut outputs: RecomputedOutputs,
+    ) -> RecomputedOutputs {
         let declared = P::merge_recomputation().families;
-        let mut outputs = RecomputedOutputs::default();
         if declared.is_empty() {
             return outputs;
         }
@@ -308,6 +372,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 return outputs;
             }
         };
+        if affected.is_empty() {
+            if outputs.settled.is_none() {
+                outputs.settled = self.observe(branch).map(|head| head.revision()).ok();
+            }
+            return outputs;
+        }
         let session = self.session.for_branch(branch);
         for one in affected {
             let declared = &declared[one.family()];

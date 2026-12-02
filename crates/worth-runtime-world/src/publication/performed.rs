@@ -66,6 +66,31 @@ impl PerformedCompositePublication {
         self.facts().decision.as_ref()
     }
 
+    /// Whether this performed publication landed the exact admitted settlement movement.
+    pub fn matches_settlement_movement(
+        &self,
+        decision: &worth_proof::ReferenceMoveDecision,
+        target: &crate::identity::CompositeCommitIdentity,
+        source: &crate::identity::CompositeCommitIdentity,
+        kind: crate::branch::SettlementMovementKind,
+    ) -> bool {
+        if self.reference_move_decision() != Some(decision)
+            || self.old_product_head().selected_commit() != target
+        {
+            return false;
+        }
+        match kind {
+            crate::branch::SettlementMovementKind::Merged => {
+                self.commit().parent().merged_source() == Some(source)
+            }
+            crate::branch::SettlementMovementKind::Patched(edge, direction) => {
+                self.commit().patch().is_some_and(|patch| {
+                    &patch.commit == source && patch.edge == edge && patch.direction == direction
+                })
+            }
+        }
+    }
+
     pub fn old_product_head(&self) -> &ProductBranchReferenceSnapshot {
         self.facts().movement.before()
     }

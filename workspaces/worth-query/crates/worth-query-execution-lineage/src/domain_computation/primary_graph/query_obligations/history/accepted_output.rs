@@ -1,4 +1,5 @@
 //! Lifecycle records use the one serialized Query publisher.
+use super::journal_publication::QueryObligationPublication;
 use super::*;
 use journal::*;
 use worth_execution::ExecutionRequest;
@@ -47,10 +48,27 @@ impl QueryObligationHistory {
         request: &ExecutionRequest<'_, '_>,
         rows: Vec<QueryAcceptedOutputRecord>,
     ) -> Result<(), QueryObligationDenial> {
+        if self.medium.get().is_none() {
+            return Ok(());
+        }
+        let driver = self.lock_publication()?;
+        self.record_accepted_output_group_with(&driver, request, rows)
+    }
+
+    /// Commit one original World publication's accepted rows under an already-held
+    /// publication driver lock.
+    pub fn record_accepted_output_group_with(
+        &self,
+        driver: &QueryObligationPublication<'_>,
+        request: &ExecutionRequest<'_, '_>,
+        rows: Vec<QueryAcceptedOutputRecord>,
+    ) -> Result<(), QueryObligationDenial> {
+        if !std::ptr::eq(driver.history(), self) {
+            return Err(QueryObligationDenial::SupportUnavailable);
+        }
         let Some(medium) = self.medium.get() else {
             return Ok(());
         };
-        let driver = self.lock_publication()?;
         match driver.finish_pending(medium.as_ref(), request) {
             Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
             Err(cause) => return Err(cause),
@@ -96,11 +114,29 @@ impl QueryObligationHistory {
         if rows.is_empty() {
             return Ok(());
         }
+        let driver = self.lock_publication()?;
+        self.record_prepared_settlement_outputs_with(&driver, request, rows)
+    }
+
+    /// Persist prepared settlement recovery rows under an already-held
+    /// publication driver lock.
+    pub fn record_prepared_settlement_outputs_with(
+        &self,
+        driver: &QueryObligationPublication<'_>,
+        request: &ExecutionRequest<'_, '_>,
+        rows: Vec<QueryAcceptedOutputRecord>,
+    ) -> Result<(), QueryObligationDenial> {
+        if !std::ptr::eq(driver.history(), self) {
+            return Err(QueryObligationDenial::SupportUnavailable);
+        }
+        if rows.is_empty() {
+            return Ok(());
+        }
         let medium = self
             .medium
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
-        self.lock_publication()?.publish(
+        driver.publish(
             medium.as_ref(),
             QueryObligationRecord::PreparedSettlementOutputs(rows),
             request,

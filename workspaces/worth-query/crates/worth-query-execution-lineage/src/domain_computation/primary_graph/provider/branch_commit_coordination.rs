@@ -138,6 +138,10 @@ impl WorthQueryApplicationBranchCommitCoordination<'_> {
         self.deferred.0.borrow_mut().extend(wakes);
     }
 
+    pub fn take_deferred_publication_wakes(&self) -> BridgeLivePublicationWakes {
+        std::mem::take(&mut *self.deferred.0.borrow_mut())
+    }
+
     pub fn admits(&self, observation: &ProductBranchObservation) -> bool {
         self.occurrence == observation.lifecycle_incarnation()
     }

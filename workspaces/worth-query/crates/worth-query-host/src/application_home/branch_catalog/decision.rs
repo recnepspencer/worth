@@ -11,7 +11,8 @@ use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementPhase,
     application_home_integration::{
         decide_reference_move, home_branch_observation, home_product_branch, home_world_ports,
-        reference_move_scope, WorthQueryBranchCatalogDenial,
+        reference_move_scope, resume_pending_settlement, WorthQueryBranchCatalogDenial,
+        WorthQuerySettlementCoupledFamily,
     },
     branch_merge::WorthQueryDisclosureScope,
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
@@ -88,6 +89,20 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     ) -> T {
         self.publication_wakes.borrow_mut().extend(wakes);
         outcome
+    }
+
+    pub(super) fn coupled_families(&self) -> Vec<WorthQuerySettlementCoupledFamily> {
+        P::merge_recomputation().coupled_families()
+    }
+
+    pub(super) fn resume_pending_settlement(
+        &self,
+        target: &ProductBranchObservation,
+    ) -> Result<(), BranchDenial> {
+        let wakes = resume_pending_settlement(self.graph, self.execution, target)
+            .map_err(BranchDenial::Merge)?;
+        self.publication_wakes.borrow_mut().extend(wakes);
+        Ok(())
     }
 
     /// Abilities are asked of the serving branch. A principal who may write to

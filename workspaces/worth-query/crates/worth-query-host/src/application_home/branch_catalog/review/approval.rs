@@ -5,7 +5,7 @@ use worth_execution::report::{DenialClass, Reportable as _};
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, merge_branch,
+    home_product_branch, merge_branch, WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::{WorthQueryMergeOutcome, WorthQueryReviewDigest};
 use worth_query_execution::facade::product::WorthQueryProductBranch;
@@ -14,7 +14,7 @@ use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, Ho
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::promotion::LandedDraft;
-use super::super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
+use super::super::recomputation::{remaining_derived, Owed, RecomputedOutput, RecomputedOutputs};
 use super::super::{BranchDenial, ProductRevision};
 use super::options::BranchRequestKey;
 use super::pinned::{PinnedHeads, ReviewDraft};
@@ -90,7 +90,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             })();
             operation.audit_refusal(BranchAuditOperation::ApproveMerge, label, outcome)
         })?;
-        let recomputed = self.derive_again(into, landed.derived);
+        let recomputed = self.derive_remaining(into, landed.derived, landed.recomputed);
         Ok(ApprovedMerge {
             revision: recomputed.settled_revision().unwrap_or(landed.revision),
             commit: landed.commit,
@@ -154,7 +154,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             HomeReviewPhase::Proposed => {}
             HomeReviewPhase::Settled => {
                 let landed = settled_under(&entry, &key, reviewed)?;
-                return Ok(self.landed(into, landed, Owed::Settled));
+                return Ok(self.landed(into, landed, Owed::Settled, RecomputedOutputs::default()));
             }
             phase => return Err(BranchDenial::from_review_phase(phase)),
         }
@@ -205,6 +205,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let approver = self.custody_principal();
         let at = (entry.id, entry.revision);
         (self.custody()).begin_settlement(self.execution, at, (key, expected.get()), approver)?;
+        let principal = self.session.call_principal();
+        let families = self.coupled_families();
+        let coupling = WorthQuerySettlementCouplingContext {
+            principal: &principal,
+            families: &families,
+        };
         let merged = merge_branch(
             self.graph,
             self.phase,
@@ -212,15 +218,22 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &P::merge_policies(),
             (&heads.target, &heads.source, &draft.resolutions),
             &admitted,
+            Some(&coupling),
         )
         .map(|settlement| self.after_settlement(settlement));
         match merged {
-            Ok(WorthQueryMergeOutcome::Merged { revision, merged }) => {
+            Ok(WorthQueryMergeOutcome::Merged {
+                revision,
+                merged,
+                recomputed,
+            }) => {
                 let revision = ProductRevision(revision);
                 self.land_review(entry, revision)?;
                 let target = home_product_branch(heads.target.lifecycle_incarnation());
-                let derived = Owed::Drafted(merged.derived_outputs().to_vec());
-                Ok(self.landed(target, revision, derived))
+                let derived =
+                    Owed::Drafted(remaining_derived(merged.derived_outputs(), &recomputed));
+                let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
+                Ok(self.landed(target, revision, derived, recomputed))
             }
             Ok(WorthQueryMergeOutcome::AlreadyCurrent | WorthQueryMergeOutcome::Conflicted(_)) => {
                 self.custody().void_settlement(self.execution, entry.id)?;

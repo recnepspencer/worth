@@ -1,10 +1,12 @@
 //! A merge carries what authors wrote and derives again only the outputs whose
 //! reads it moved, on Memory and Directory Homes.
+mod atomic_merge_court;
 mod creation;
 mod impact_court;
 mod keyed_court;
 mod measure;
 mod merge_court;
+mod merge_visibility_court;
 mod patch_court;
 mod program;
 mod recovery_court;

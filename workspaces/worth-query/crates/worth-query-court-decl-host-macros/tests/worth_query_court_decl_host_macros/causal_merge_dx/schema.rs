@@ -175,7 +175,7 @@ pub struct ReadPart {
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
     result = FootprintView, root = Footprint, scope = PartRow::COL.id,
     root_path(forward(PartFootprint)),
-    cardinality = OptionalOne, limits = 8,
+    cardinality = OptionalOne, limits = 8, live = whole_result,
 )]
 pub struct ReadFootprint {
     #[worth_query(scope)]

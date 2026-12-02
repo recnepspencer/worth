@@ -10,15 +10,18 @@ use worth_proof::ReferenceMoveKind;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
     disclose_head, home_product_branch, merge_bases, observe_branch_revision, patch_branch,
+    WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse, WorthQueryPatchedCommit,
+    WorthQueryDerivedOutput, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
+    WorthQueryPatchedCommit,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
 use worth_store_application::{HomeCommitProvenance, HomeCommitProvenanceKind};
 
 use super::super::decision::BranchOperation;
+use super::super::recomputation::{remaining_derived, RecomputedOutputs};
 use super::super::{BranchDenial, MergeOutcome, ProductRevision};
 use crate::program::InstallableProgram;
 use ancestry::{classify_ancestry, AncestryVerdict};
@@ -74,7 +77,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         target: &ProductBranchObservation,
         undo_commit: &CompositeCommitIdentity,
-    ) -> Result<MergeOutcome, BranchDenial> {
+    ) -> Result<(MergeOutcome, Vec<WorthQueryDerivedOutput>), BranchDenial> {
         self.reconcile_provenance(target)?;
         let branch = target.lifecycle_incarnation().ordinal();
         let reverting = undo_commit.ordinal();
@@ -93,6 +96,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             commit: &undoing,
             parent: WorthQueryPatchParent::Single,
         };
+        let principal = self.session.call_principal();
+        let families = self.coupled_families();
+        let coupling = WorthQuerySettlementCouplingContext {
+            principal: &principal,
+            families: &families,
+        };
         let outcome = patch_branch(
             self.graph,
             self.phase,
@@ -101,27 +110,38 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             target,
             (patched, WorthQueryPatchUse::Revert),
             &admitted,
+            Some(&coupling),
         )
         .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match outcome {
-            WorthQueryPatchOutcome::Applied { revision, patched } => {
+            WorthQueryPatchOutcome::Applied {
+                revision,
+                patched,
+                recomputed,
+            } => {
                 let revision = ProductRevision(revision);
                 let kind = HomeCommitProvenanceKind::Reapply;
                 self.record_provenance(branch, revision, kind, reverting);
-                MergeOutcome::Merged {
-                    revision,
-                    commit: self.disclose_at(
-                        home_product_branch(target.lifecycle_incarnation()),
+                let merged = self.impacted(patched);
+                let remaining = remaining_derived(merged.derived_outputs(), &recomputed);
+                let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
+                (
+                    MergeOutcome::Merged {
                         revision,
-                    ),
-                    merged: self.impacted(patched),
-                    recomputed: Default::default(),
-                }
+                        commit: self.disclose_at(
+                            home_product_branch(target.lifecycle_incarnation()),
+                            revision,
+                        ),
+                        merged,
+                        recomputed,
+                    },
+                    remaining,
+                )
             }
-            WorthQueryPatchOutcome::AlreadyApplied => MergeOutcome::AlreadyCurrent,
+            WorthQueryPatchOutcome::AlreadyApplied => (MergeOutcome::AlreadyCurrent, Vec::new()),
             WorthQueryPatchOutcome::Conflicted(preview) => {
-                MergeOutcome::Conflicted(self.impacted(preview))
+                (MergeOutcome::Conflicted(self.impacted(preview)), Vec::new())
             }
         })
     }

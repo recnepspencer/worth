@@ -7,9 +7,7 @@ use worth_execution::MapKernelContext;
 
 impl CanonicalCommitEnvelopeBody {
     /// Every output publication this commit carries.
-    pub fn output_origins(
-        &self,
-    ) -> impl Iterator<Item = &Arc<CanonicalRequiredOutputOrigin>> {
+    pub fn output_origins(&self) -> impl Iterator<Item = &Arc<CanonicalRequiredOutputOrigin>> {
         self.required_output_origin
             .iter()
             .chain(

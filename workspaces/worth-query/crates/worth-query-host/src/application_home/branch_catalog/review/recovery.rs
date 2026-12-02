@@ -26,6 +26,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         branch: u64,
     ) -> Result<(), BranchDenial> {
+        if let Ok(occurrence) = self.occurrence_of(branch)
+            && let Ok(observed) = self.observe(home_product_branch(occurrence))
+        {
+            self.resume_pending_settlement(&observed)?;
+        }
         let custody = self.custody();
         let (reviews, promotions) = custody.settling(self.execution)?;
         for review in reviews {

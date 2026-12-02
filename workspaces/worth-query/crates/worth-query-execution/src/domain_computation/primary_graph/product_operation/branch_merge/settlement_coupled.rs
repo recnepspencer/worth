@@ -5,6 +5,16 @@
 //! pre-effect, settles every member atomically via pending publication custody,
 //! and flushes durable accepted-output records on Directory Homes.
 mod court_doors_for_test;
+mod execute;
+mod families;
+mod plan;
+
+pub(super) use execute::{try_publish_coupled, CoupledSettlementResult};
+pub use families::{
+    resume_pending_settlement, WorthQuerySettledOutput, WorthQuerySettlementCoupledFamily,
+    WorthQuerySettlementCouplingContext,
+};
+pub(super) use plan::BatchKeyOverlay;
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -24,6 +34,7 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::settlement::{clock_mismatch, open_refusal, publication_refusal};
 use super::WorthQueryBranchMergeDenial as Denial;
+use crate::domain_computation::primary_graph::query_obligations::history::journal_publication::QueryObligationPublication;
 use crate::domain_computation::execution_runtime::product_world::publication_denial::{
     WorthQueryProductPublicationDenial as PublicationDenial,
     WorthQueryProductPublicationOutcome as PublicationOutcome,
@@ -114,6 +125,29 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
     scope: &WorthQueryRequestScope,
     execution: ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryPublishedSettlement, WorthQueryCoupledSettlementFailure> {
+    publish_settlement_coupled_with(
+        application,
+        binding,
+        coordination,
+        candidate,
+        predicate,
+        scope,
+        execution,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn publish_settlement_coupled_with<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    binding: &WorthQueryProductPublicationBinding,
+    coordination: &worth_query_execution_attempt::facade::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
+    candidate: WorthQuerySettlementCoupledCandidate,
+    predicate: Option<PredicatePreparationOwner>,
+    scope: &WorthQueryRequestScope,
+    execution: ExecutionRequest<'_, '_>,
+    publication: Option<&QueryObligationPublication<'_>>,
+) -> Result<WorthQueryPublishedSettlement, WorthQueryCoupledSettlementFailure> {
     if !coordination.admits(binding.observation()) {
         return Err(Denial::NotAdmissible.into());
     }
@@ -182,11 +216,15 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
                 OpenedAttempt::Opened(opened) => opened,
             };
         if let Some(support) = support {
-            if support
-                .lifecycle()
-                .record_prepared_settlement_outputs(&execution, rows)
-                .is_err()
-            {
+            let recorded = match publication {
+                Some(driver) => support
+                    .lifecycle()
+                    .record_prepared_settlement_outputs_with(driver, &execution, rows),
+                None => support
+                    .lifecycle()
+                    .record_prepared_settlement_outputs(&execution, rows),
+            };
+            if recorded.is_err() {
                 return Err(unpublished(opened.retain(), reserved));
             }
         }
@@ -214,7 +252,9 @@ pub fn publish_settlement_coupled<Schema: ApplicationSchema>(
                 reserved.finish_performed(&execution, provider, performed, retired)
             })
             .map_err(map_settlement_denial)?;
-            let _ = application.inner.flush_pending_coupled_outputs(&execution);
+            let _ = application
+                .inner
+                .flush_pending_coupled_outputs_with(&execution, publication);
             Ok(published)
         }
         PublicationOutcome::ProductUnpublished(effects) => Err(unpublished(effects, reserved)),

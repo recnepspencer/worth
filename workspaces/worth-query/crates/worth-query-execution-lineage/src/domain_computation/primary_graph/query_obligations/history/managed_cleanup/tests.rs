@@ -38,7 +38,7 @@ fn managed_cleanup_acknowledgment_survives_a_later_release_no_effect() {
         })),
         // This value test fabricates no publication/resource authority.
         medium: Default::default(),
-        publication_driver: Mutex::new(()),
+        publication_driver: Default::default(),
         basis_pins: std::sync::OnceLock::new(),
     });
     let mut publication = ManagedCleanupPublication {
@@ -82,7 +82,7 @@ fn unacknowledged_retention_no_effect_refuses_acknowledgment() {
             cold_adoption_summary: QueryColdAdoptionReadmissionSummary::default(),
         })),
         medium: Default::default(),
-        publication_driver: Mutex::new(()),
+        publication_driver: Default::default(),
         basis_pins: std::sync::OnceLock::new(),
     });
     let mut publication = ManagedCleanupPublication {
@@ -173,7 +173,7 @@ fn retired_branch_demand_selection_isolates_recreated_same_name_incarnation() {
         })),
         medium: Default::default(),
         basis_pins: std::sync::OnceLock::new(),
-        publication_driver: Mutex::new(()),
+        publication_driver: Default::default(),
     };
     // Both demands share the exact branch name "fork" across incarnations L1 and L2.
     history.record_output_demand_lifecycle(pos_l1, 1);
