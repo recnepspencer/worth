@@ -97,6 +97,24 @@ impl
 }
 impl
     worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::anchored::Touch,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::anchored::phases::initial::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::anchored::phases::preserve::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
         edit::member::PatchMember,
     > for EditMember
 {
@@ -135,7 +153,7 @@ pub(super) fn declare(
         .reverse(relation(Storage, Member, MemberEditor))
         .allow(member);
     let owned = model_path().forward(ModelMember::reference()).allow(member);
-    schema
+    let schema = schema
         .policy(policy)
         .ability(edit_model)
         .ability(edit_member)
@@ -178,7 +196,16 @@ pub(super) fn declare(
         .operation_requires_ability(
             groups::source_currentness::ObserveGroupedOp::reference(),
             edit_member,
-        )
+        );
+    // Only the anchored world declares the anchored operations.
+    if !coupled::producer::anchored::installing() {
+        return schema;
+    }
+    use coupled::producer::anchored::{phases, Touch};
+    schema
+        .operation_requires_ability(Touch::reference(), edit_model)
+        .operation_requires_ability(phases::initial::Operation::reference(), edit_model)
+        .operation_requires_ability(phases::preserve::Operation::reference(), edit_model)
 }
 
 pub(super) fn grant(

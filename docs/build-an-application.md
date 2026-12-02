@@ -786,6 +786,18 @@ replay:
   ended or may restore. A refused admission or name read refuses the whole
   observation, even when the handler swallows it. See
   [declared predecessor reads](#declared-predecessor-reads).
+- A producer's input capture reads a held name with
+  `WorthQueryProducerInputReader::resolve(&held, &selection)` or
+  `resolve_in(&owner, &held, &selection)`: the operation decision reader's own
+  tracked read under the producer operation's declared reads and work budget,
+  answering `WorthQueryDecisionNameResolution` with identities the capture can
+  read further. What the answer rested on is a captured input, so splitting,
+  retiring or re-owning a resolved record reruns the capture while unrelated
+  edits reuse the output. Capture reads the applied candidate against the
+  committed name index at its basis, so a name that rests on ended or unborn
+  history refuses `CandidateNameHistory`, and a record the envelope itself
+  created has no name yet (`UnpublishedCandidateRecord`). A refused read
+  stays with the loan, so a capture that discards it publishes nothing.
 - Inside an installed invariant, the read view exposes
   `WorthQueryApplicationInvariantReadView::name_of(&entity)` and
   `birth_of(&held)` (`host::application_invariants`, refusal
@@ -5787,6 +5799,9 @@ The same handler implements
   loan: whole records, `WorthQueryOneOf` cases, `read_content`, owned children
   and relations, each under the operation's declared access and each a tracked
   dependency of the capture. `reader.scope().for_fragment()` is its way in.
+  `reader.resolve(&held, &selection)` and `resolve_in(&owner, &held,
+  &selection)` resolve a held persistent name as a tracked read of the same
+  loan (see [holding and resolving names](#holding-and-resolving-names)).
   Errors stay with the loan even if the handler catches them, through the view
   as through the reader, so a capture that discards a refused read publishes
   nothing. No raw projection reader or writer is exposed. `RecordSelection` already requires a readable

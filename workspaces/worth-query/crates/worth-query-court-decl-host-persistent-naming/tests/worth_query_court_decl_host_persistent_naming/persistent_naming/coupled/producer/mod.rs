@@ -12,6 +12,7 @@ use std::sync::Mutex;
 mod readiness;
 #[macro_use]
 mod binding;
+pub mod anchored;
 mod before_courts;
 pub mod before_reads;
 mod courts;
@@ -140,7 +141,7 @@ pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let schema = before_reads::declare(preserve::declare(initial::declare(schema)));
-    successor::declare(shape::declare(schema))
+    anchored::declare(successor::declare(shape::declare(schema)))
 }
 
 pub fn contracts(
@@ -158,7 +159,7 @@ pub fn contracts(
     if successor::installing() {
         successor::contracts(contracts)?;
     }
-    Ok(())
+    anchored::contracts(contracts)
 }
 
 pub fn install(
@@ -175,5 +176,6 @@ pub fn install(
         setup.conditional::<preserve::Readiness>(())?;
     }
     successor::install(setup)?;
+    anchored::install(setup)?;
     setup.handler::<shape::Binding, _>(shape::Handler)
 }
