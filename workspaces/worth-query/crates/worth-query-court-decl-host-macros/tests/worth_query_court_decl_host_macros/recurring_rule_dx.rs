@@ -159,6 +159,7 @@ struct ReadRules {
     context = Desktop, entity = Rule, record = RuleRecord, row = RuleView,
     query = ReadRulesBinding, link = HubRules, hub = "hub", principal_only,
     bindings = Codecs,
+    schedule(schedule::ScheduleRecurrenceBinding => ScheduleRecurrenceHandler),
 )]
 struct Recurrence;
 
@@ -173,6 +174,9 @@ worth_query_application_program! {
         feature: Feature => Definition / Runtime {
             identity: "court.recurring-rule.feature",
             query(ReadRulesBinding) { definition: ReadRulesQuery::definition(); };
+            action schedule(
+                schedule::ScheduleRecurrenceBinding, schedule::RecurrenceScheduled, ScheduleRecurrenceHandler
+            ) as ScheduleRecurrenceAction {};
         }
     }
 }
@@ -190,6 +194,7 @@ fn owner() -> WorthQueryLocalProcessPrincipal {
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    seed_rules: bool,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_principal(
         &schema.principal_binding(OwnerBinding::reference()).unwrap(),
@@ -199,6 +204,9 @@ fn seed(
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
     Recurrence::seed_hub(graph)?;
+    if !seed_rules {
+        return Ok(());
+    }
     for (rule_id, due_ns, max_fires) in [("standup", 10, 3), ("weekly", 100, 2)] {
         let occurrence = WorthQueryRecurringOccurrence {
             rule_id: rule_id.to_owned(),
@@ -213,14 +221,17 @@ fn seed(
     Ok(())
 }
 
-fn config(clock: &WorthQueryAdmissionClock) -> WorthQueryHomeConfig<'static, Schema, Program> {
+fn config(
+    clock: &WorthQueryAdmissionClock,
+    seed_rules: bool,
+) -> WorthQueryHomeConfig<'static, Schema, Program> {
     let authoring = Config {
-        feature: Runtime::new(),
+        feature: Runtime::new(ScheduleRecurrenceHandler),
         recurrence: WorthQueryRecurringConfig::new(owner(), clock.clone()),
     };
     WorthQueryHomeConfig::new(worth_query_default_build_id!(), (authoring,))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, schema| seed(graph, schema))
+        .with_initial_state(move |_, graph, schema| seed(graph, schema, seed_rules))
 }
 
 #[test]
@@ -235,7 +246,7 @@ fn a_derived_rule_fires_each_missed_occurrence_once_across_directory_reopen() {
         (4, CaughtUp, 2, (4, 30, 3, Completed)),
         (4, CaughtUp, 0, (4, 30, 3, Completed)),
     ] {
-        let home = Home::<Program>::open_directory(directory.path(), config(&clock))
+        let home = Home::<Program>::open_directory(directory.path(), config(&clock, true))
             .expect("open the recurring-rule Directory Home");
         let session = home.local_session(owner(), &clock).unwrap();
         let policy = WorthQueryTemporalCatchUpPolicy::bounded(steps).unwrap();
@@ -267,3 +278,6 @@ fn a_derived_rule_fires_each_missed_occurrence_once_across_directory_reopen() {
 
 #[path = "recurring_rule_dx/on_fire.rs"]
 mod on_fire;
+
+#[path = "recurring_rule_dx/schedule.rs"]
+mod schedule;

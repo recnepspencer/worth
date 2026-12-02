@@ -33,6 +33,9 @@
 //! Optional `on_fire = handler` authors domain effects in the fire's candidate.
 //! `prepare_fire(handler, Decision)` reads on its admitted basis and passes the
 //! decision to the effect hook. `access(..)` extends the fire operation.
+//! Optional `schedule(Binding => Handler)` generates an operation handler for
+//! an application-declared schedule action. Install the handler in the program
+//! feature to create or update a rule with `session.run(action)`.
 //! Every installed part's identity derives from `identity`.
 use crate::grammar::{flag, type_list, unit_struct, unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::{Span, TokenStream};
@@ -42,6 +45,7 @@ mod access;
 mod binding;
 mod emit;
 mod fire;
+mod schedule;
 
 const DERIVE: &str = "WorthQueryRecurringRule";
 const KEYS: &[&str] = &[
@@ -61,6 +65,7 @@ const KEYS: &[&str] = &[
     "on_fire",
     "prepare_fire",
     "access",
+    "schedule",
 ];
 
 /// How the fire operation is authorized: by its mapped principal alone or by
@@ -88,6 +93,7 @@ pub(crate) struct RecurringRule {
     on_fire: Option<Path>,
     prepare_fire: Option<fire::Preparation>,
     access: access::Access,
+    schedule: Option<schedule::Schedule>,
 }
 
 impl RecurringRule {
@@ -111,10 +117,12 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let declaration = emit::schema_items(&rule)?;
     let invoker = binding::invoker(&rule);
     let conditional = binding::conditional(&rule);
+    let schedule = rule.schedule.as_ref().map(|schedule| schedule.emit(&rule));
     Ok(quote::quote! {
         #declaration
         #invoker
         #conditional
+        #schedule
     })
 }
 
@@ -143,6 +151,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
     let mut on_fire = Once::<Path>::new("on_fire");
     let mut prepare_fire = Once::<fire::Preparation>::new("prepare_fire");
     let mut access = Once::<access::Access>::new("access");
+    let mut schedule = Once::<schedule::Schedule>::new("schedule");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -164,6 +173,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
         }
         "on_fire" => on_fire.set(meta, value(meta)?),
         "prepare_fire" => prepare_fire.set(meta, fire::Preparation::parse(meta)?),
+        "schedule" => schedule.set(meta, schedule::Schedule::parse(meta)?),
         "access" => access.set(meta, access::Access::parse(meta)?),
         "bindings" => bindings.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
@@ -221,6 +231,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
         on_fire,
         prepare_fire: prepare_fire.optional(),
         access: access.optional().unwrap_or_default(),
+        schedule: schedule.optional(),
     })
 }
 

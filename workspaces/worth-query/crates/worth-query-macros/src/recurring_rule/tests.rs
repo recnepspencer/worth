@@ -165,3 +165,31 @@ fn single_segment_hooks_keep_their_names_when_invoker_locals_would_shadow_them()
         assert!(expanded.contains(expected), "missing {expected}");
     }
 }
+
+#[test]
+fn schedule_emits_an_optional_handler_with_the_rules_visibility() {
+    let expanded = expansion(
+        ", principal_only, schedule(actions::ScheduleBinding => Scheduler,)",
+        "pub(crate) struct Recurrence;",
+    )
+    .unwrap();
+    for expected in [
+        "pub (crate) struct Scheduler",
+        "OperationHandler < Schema , actions :: ScheduleBinding > for Scheduler",
+        "WorthQueryRecurringScheduleDecision < Schema , Rule >",
+        "resolve_optional_entity",
+        "__worth_writer",
+    ] {
+        assert!(expanded.contains(expected), "missing {expected}");
+    }
+    assert!(!expansion(", principal_only", "struct Recurrence;")
+        .unwrap()
+        .contains("WorthQueryRecurringScheduleDecision"));
+    assert!(expansion(
+        ", principal_only, schedule(Binding => Handler), schedule(Other => OtherHandler)",
+        "struct Recurrence;",
+    )
+    .unwrap_err()
+    .to_string()
+    .contains("duplicate `schedule`"));
+}

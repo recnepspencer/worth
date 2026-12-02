@@ -15,6 +15,8 @@ pub enum WorthQueryRecurringRuleRefusal {
     HubRuleIdentifier,
     /// The rule identifier does not form a valid entity key.
     InvalidRuleKey,
+    /// The rule has no successor revision.
+    RevisionExhausted,
 }
 
 /// A recurring rule installation refusal: `stage` names the part that
@@ -31,6 +33,6 @@ pub fn recurring_installation_denial(
 worth_query_admission::query_denial_report!(
     WorthQueryRecurringRuleRefusal, "query.host.temporal.recurring_rule", "The recurring rule could not be identified.",
     match {
-        Self::HubRuleIdentifier | Self::InvalidRuleKey => (InvalidInput),
+        Self::HubRuleIdentifier | Self::InvalidRuleKey | Self::RevisionExhausted => (InvalidInput),
     }
 );
