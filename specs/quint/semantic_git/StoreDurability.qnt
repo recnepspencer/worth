@@ -19,6 +19,11 @@
 module StoreDurability {
   const MAX_COMMITS: int
 
+  // Pin identities and their retained roots travel with the owner's staged image.
+  type PinId = int
+  type PinnedRoots = PinId -> int
+
+  var redoPins: PinnedRoots
   var durableHead: int
   // "none" | "journal_unflushed" | "journal_flushed_pre_manifest"
   var pendingWrite: str
@@ -32,6 +37,7 @@ module StoreDurability {
 
   action init = all {
     durableHead' = 0,
+    redoPins' = Map(),
     pendingWrite' = "none",
     pendingTarget' = 0,
     activeLease' = "none",
@@ -42,6 +48,7 @@ module StoreDurability {
 
   action unchanged = all {
     durableHead' = durableHead,
+    redoPins' = redoPins,
     pendingWrite' = pendingWrite,
     pendingTarget' = pendingTarget,
     activeLease' = activeLease,
@@ -64,6 +71,7 @@ module StoreDurability {
     pendingTarget' = durableHead + 1,
     activeLease' = "commit_lease",
     durableHead' = durableHead,
+    redoPins' = redoPins,
     crashed' = crashed,
     recoveryStage' = recoveryStage,
     recoveredHead' = recoveredHead,
@@ -74,6 +82,7 @@ module StoreDurability {
     pendingWrite == "journal_unflushed",
     pendingWrite' = "journal_flushed_pre_manifest",
     durableHead' = durableHead,
+    redoPins' = redoPins,
     pendingTarget' = pendingTarget,
     activeLease' = activeLease,
     crashed' = crashed,
@@ -81,10 +90,13 @@ module StoreDurability {
     recoveredHead' = recoveredHead,
   }
 
-  action SealManifest: bool = all {
+  action SealManifest: bool = SealWithPins(redoPins)
+
+  action SealWithPins(pins: PinnedRoots): bool = all {
     not(crashed),
     pendingWrite == "journal_flushed_pre_manifest",
     durableHead' = pendingTarget,
+    redoPins' = pins,
     pendingWrite' = "none",
     pendingTarget' = 0,
     activeLease' = "none",
@@ -98,6 +110,7 @@ module StoreDurability {
     crashed' = true,
     recoveryStage' = "none",
     durableHead' = durableHead,
+    redoPins' = redoPins,
     pendingWrite' = pendingWrite,
     pendingTarget' = pendingTarget,
     activeLease' = activeLease,
@@ -109,6 +122,7 @@ module StoreDurability {
     recoveryStage == "none",
     recoveryStage' = "staging",
     durableHead' = durableHead,
+    redoPins' = redoPins,
     pendingWrite' = pendingWrite,
     pendingTarget' = pendingTarget,
     activeLease' = activeLease,
@@ -121,11 +135,14 @@ module StoreDurability {
     if (pendingWrite == "journal_flushed_pre_manifest") Set(durableHead, pendingTarget)
     else Set(durableHead)
 
-  action AdvanceRecoverStage(resolved: int): bool = all {
+  action AdvanceRecoverStage(resolved: int): bool = RecoverWithPins(resolved, redoPins)
+
+  action RecoverWithPins(resolved: int, pins: PinnedRoots): bool = all {
     crashed,
     recoveryStage == "staging",
     Resolutions.contains(resolved),
     durableHead' = resolved,
+    redoPins' = if (resolved == durableHead) redoPins else pins,
     pendingWrite' = "none",
     pendingTarget' = 0,
     activeLease' = "none",
@@ -141,6 +158,7 @@ module StoreDurability {
     crashed' = false,
     recoveryStage' = "none",
     durableHead' = durableHead,
+    redoPins' = redoPins,
     pendingWrite' = pendingWrite,
     pendingTarget' = pendingTarget,
     activeLease' = activeLease,

@@ -1,4 +1,7 @@
 //! Workspace navigation refuses both a sent effect and an outstanding callback.
+#[path = "../../../../../../../../../../specs/quint/semantic_git/trace_rows.rs"]
+mod trace_rows;
+
 use super::branch_custody::{emit_on, owner};
 use super::*;
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
@@ -14,6 +17,10 @@ fn workspace_navigation_refuses_sent_effects_and_unsettled_aftermath() {
         WorthQueryApplicationHomeLocation::MemoryOnly,
         WorthQueryApplicationHomeLocation::Directory(owners.location.clone()),
     ] {
+        let trace_name = match &location {
+            WorthQueryApplicationHomeLocation::MemoryOnly => "workspace_effect_memory",
+            _ => "workspace_effect_directory",
+        };
         let (home, rail) = owners.open_at(
             location,
             execution,
@@ -32,9 +39,15 @@ fn workspace_navigation_refuses_sent_effects_and_unsettled_aftermath() {
             .unwrap()
             .branch();
 
+        let generation = session.undo().cursor().unwrap().head.generation();
         super::super::notify_in(&home, &scope, 8700, 19);
         assert_eq!(rail.contacts().len(), 1);
         refused(&session.undo(), UndoRewindBarrier::ExternalEffectCommitted);
+        emit_effect_trace(
+            trace_name,
+            generation,
+            session.undo().cursor().unwrap().head.generation(),
+        );
 
         let route = Route::install(&home, "workspace-navigation");
         let effect = emit_on(&home, branch, 8701, &scope);
@@ -70,4 +83,26 @@ fn refused(
     assert!(denied.user_summary().code().is_some());
     assert!(!denied.user_message().is_empty());
     assert_eq!(steps.cursor().unwrap().head, before.head);
+}
+
+fn emit_effect_trace(name: &str, before: u64, after: u64) {
+    use trace_rows::{only, row, settled, write, Held, Took};
+
+    let mut rows = vec![row(only("init"), &Held::default())];
+    let mut committed = Held::reply("Committed");
+    committed.b.insert("ws", (after - before) as i64);
+    settled(&mut rows, only("WorkspaceEffect"), 0, &committed);
+    let mut denied = Held::reply("ExternalEffectCannotRewind");
+    denied.b.insert("ws", (after - before) as i64);
+    settled(
+        &mut rows,
+        Took {
+            id: after - before,
+            change: "undo",
+            ..only("NavigateWorkspaceUndo")
+        },
+        0,
+        &denied,
+    );
+    write(name, &rows.iter().map(String::as_str).collect::<Vec<_>>());
 }

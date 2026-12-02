@@ -83,6 +83,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "if p.decided_epoch != epoch {", "if false {"),
     ("M7b ProtectionGate: forbid_delete bypassed on retirement", "protection_gate", "mod.rs",
      "GuardedMove::Retire if rules.forbid_delete =>", "GuardedMove::Retire if false =>"),
+    ("WorkspaceUndo ProtectionGate: shared workspace navigation admitted", "protection_gate", "mod.rs",
+     "                    || rules.share_workspace =>", "                    || false =>"),
     ("M3 PinTable: reader loan ignored on expiry", "pin_table", "transitions.rs",
      "if entry.active_reader_loans == 0 && entry.live_child_pins == 0 {",
      "if entry.live_child_pins == 0 {"),

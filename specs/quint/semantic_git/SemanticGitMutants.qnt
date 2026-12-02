@@ -270,3 +270,10 @@ module OmitsPreserve {
     not(LineageReplayExact),
   })
 }
+
+
+// A write from a rewound head must release the previous chain's Store pin.
+module WorkspaceOrphanPin {
+  import SemanticGit(MUTANT = "WorkspaceOrphanPin", MAX_COMMITS = 8).* from "./SemanticGit"
+  run workspaceOrphanPinKilledTest = divergedWorkspace.expect(not(RedoTipPinSafety))
+}

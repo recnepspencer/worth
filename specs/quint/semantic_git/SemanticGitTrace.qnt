@@ -67,6 +67,10 @@ module SemanticGitTrace {
     all { s.took == "TamperArchive", TamperArchive(s.id) },
     all { s.took == "ImportArchive", ImportArchive },
     all { Set("ScopedPreview", "ScopedImpact", "ProgramPreview", "AtTime").contains(s.took), observe },
+    all { s.took == "WorkspaceEdit", WorkspaceEdit(s.value) },
+    all { s.took == "WorkspaceEffect", WorkspaceEffect(s.value) },
+    all { s.took == "ProtectWorkspace", ProtectWorkspace },
+    all { s.took == "NavigateWorkspaceUndo", NavigateWorkspaceUndo(s.id, s.change == "undo") },
     all { s.took == "Flush", Flush },
     all { s.took == "Seal", Seal(s.value) },
     all { s.took == "Crash", Crash },
@@ -97,9 +101,11 @@ module SemanticGitTrace {
   def matches(s: State): bool = and {
     inv,
     observation(s),
-    s.a.keys().forall(b => tip(git, b).a == s.a.get(b)),
-    s.b.keys().forall(b => tip(git, b).b == s.b.get(b)),
-    s.counter.keys().forall(b => tip(git, b).counter == s.counter.get(b)),
+    s.a.keys().forall(b => (if (b == "ws") at(git, wsHead(git)).a else tip(git, b).a) == s.a.get(b)),
+    s.b.keys().contains("ws") implies git.wsRevision == s.b.get("ws"),
+    s.counter.keys().contains("ws") implies workspacePinCount == s.counter.get("ws"),
+    s.b.keys().exclude(Set("ws")).forall(b => tip(git, b).b == s.b.get(b)),
+    s.counter.keys().exclude(Set("ws")).forall(b => tip(git, b).counter == s.counter.get(b)),
     s.leases.keys().forall(f => git.forks.get(f).lease == s.leases.get(f)),
   }
 }

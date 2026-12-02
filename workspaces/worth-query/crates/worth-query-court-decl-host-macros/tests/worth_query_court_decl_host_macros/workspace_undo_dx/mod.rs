@@ -12,6 +12,7 @@ mod group_court;
 mod linear_court;
 mod shared_court;
 mod signal_court;
+mod trace;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;

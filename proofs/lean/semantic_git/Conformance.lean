@@ -1,3 +1,4 @@
+import SemanticGit.Conformance.WorkspaceUndo
 import SemanticGit.Conformance.MergeAlgebra
 import SemanticGit.Conformance.Naming
 import SemanticGit.Conformance.Environments
@@ -320,6 +321,11 @@ def checkArchiveAuditTrace (path : String) : IO (Except String Nat) := do
     return cases.length
 
 def main (args : List String) : IO UInt32 := do
+  if let ["workspace-undo", path] := args then
+    let contents ← IO.FS.readFile path
+    match (Json.parse contents).bind SemanticGit.Conformance.WorkspaceUndo.check with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok count => IO.println s!"conformance OK: {count} workspace movements"; return 0
   if let ["--structural-footprint", root] := args then
     match ← SemanticGit.Conformance.StructuralFootprint.check root with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1

@@ -258,3 +258,152 @@ theorem gesture_adopts_and_second_parent_does_not :
   decide
 
 end SemanticGit.WorkspaceRefPreserved
+
+namespace SemanticGit.WorkspaceRefPreserved.Personal
+
+/-!
+The settled projection of a personal workspace. Retained redo tips are
+branch-owned Store roots. Other Store roots and unacknowledged journal
+intermediates are outside this projection. An admitted undo projects the
+target already checked by the first-parent and external-effect gates.
+
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:145-265 sha256:be9305d3ff07e143b26d42bf2fea824ae7880fe687dfee7a8efbfa0ac957831f
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:330-362 sha256:8d49d9343b6523de1c491c6aca4d0dd4792cc2f70af80b77f3a0e403ed38dacc
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:174-206 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
+proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:239-274 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-62 sha256:002388819247fd81f6ebb4340b5ab6a19e661c4c3de91a4fd09063cc675e57c8
+-/
+
+structure Ref where
+  head : Nat
+  generation : Nat
+  redoTip : Option Nat
+  storePin : Option Nat
+
+inductive Step where
+  | write (successor : Nat)
+  | undo (expected target : Nat)
+  | redo (expected target : Nat)
+  | externalEffectBarrier
+  | crashAndReopen
+
+def Ref.advance (r : Ref) (target : Nat) (tip pin : Option Nat) : Ref :=
+  { head := target, generation := r.generation + 1, redoTip := tip, storePin := pin }
+
+/-- Readmission removes a pin when the selected head has reached or passed it.
+The admitted personal first-parent lineage supplies the retained tip. -/
+def Ref.reopen (r : Ref) : Ref :=
+  match r.redoTip with
+  | some tip => if r.head < tip then r else { r with redoTip := none, storePin := none }
+  | none => r
+
+def Ref.step (r : Ref) : Step → Ref
+  | .write successor => r.advance successor none none
+  | .undo expected target =>
+    if expected = r.generation ∧ target < r.head then
+      match r.redoTip with
+      | none => r.advance target (some r.head) (some r.head)
+      | some tip => r.advance target (some tip) r.storePin
+    else r
+  | .redo expected target =>
+    if expected = r.generation then
+      match r.redoTip with
+      | none => r
+      | some tip =>
+        if r.head < target ∧ target ≤ tip then
+          if target = tip then r.advance target none none
+          else r.advance target (some tip) r.storePin
+        else r
+    else r
+  | .externalEffectBarrier => r
+  | .crashAndReopen => r.reopen
+
+def Ref.PinSafe (r : Ref) : Prop :=
+  r.storePin = r.redoTip ∧ ∀ tip, r.redoTip = some tip → r.head < tip
+
+theorem step_pin_safe (r : Ref) (op : Step) (safe : r.PinSafe) :
+    (r.step op).PinSafe := by
+  cases op with
+  | write target => simp [Ref.step, Ref.advance, Ref.PinSafe]
+  | externalEffectBarrier => exact safe
+  | crashAndReopen =>
+    cases h : r.redoTip with
+    | none => simpa [Ref.step, Ref.reopen, h] using safe
+    | some tip => simpa [Ref.step, Ref.reopen, h, safe.2 tip h] using safe
+  | undo expected target =>
+    simp only [Ref.step]
+    split
+    · rename_i admitted
+      cases h : r.redoTip with
+      | none => simpa [Ref.advance, Ref.PinSafe, h] using admitted.2
+      | some tip =>
+        simpa [Ref.advance, Ref.PinSafe, h] using And.intro (safe.1.trans h) (Nat.lt_trans admitted.2 (safe.2 tip h))
+    · exact safe
+  | redo expected target =>
+    simp only [Ref.step]
+    split
+    · cases h : r.redoTip with
+      | none => simpa [h] using safe
+      | some tip =>
+        change (if r.head < target ∧ target ≤ tip then
+          if target = tip then r.advance target none none
+          else r.advance target (some tip) r.storePin else r).PinSafe
+        split
+        · rename_i admitted
+          by_cases reached : target = tip
+          · simp [Ref.advance, Ref.PinSafe, reached]
+          · have less : target < tip := Nat.lt_of_le_of_ne admitted.2 reached
+            simpa [Ref.advance, Ref.PinSafe, reached] using And.intro (safe.1.trans h) less
+        · exact safe
+    · exact safe
+
+theorem RedoTipPinSafety (r : Ref) (ops : List Step) (safe : r.PinSafe) :
+    (ops.foldl Ref.step r).PinSafe := by
+  induction ops generalizing r with
+  | nil => exact safe
+  | cons op rest ih => exact ih (r.step op) (step_pin_safe r op safe)
+
+theorem write_releases_pin (r : Ref) (target : Nat) :
+    (r.step (.write target)).storePin = none := rfl
+
+theorem redo_to_tip_releases_pin (r : Ref) (tip : Nat) (held : r.redoTip = some tip)
+    (ahead : r.head < tip) : (r.step (.redo r.generation tip)).storePin = none := by
+  simp [Ref.step, Ref.advance, held, ahead]
+
+theorem reopen_releases_redundant_pin (r : Ref) (tip : Nat)
+    (recorded : r.redoTip = some tip) (reached : tip ≤ r.head) :
+    (r.step .crashAndReopen).storePin = none := by
+  simp [Ref.step, Ref.reopen, recorded, Nat.not_lt_of_ge reached]
+
+theorem step_generation (r : Ref) (op : Step) :
+    r.generation ≤ (r.step op).generation := by
+  cases op with
+  | write target => simp [Ref.step, Ref.advance]
+  | externalEffectBarrier => exact Nat.le_refl _
+  | crashAndReopen =>
+    cases h : r.redoTip with
+    | none => simp [Ref.step, Ref.reopen, h]
+    | some tip =>
+      by_cases retained : r.head < tip <;> simp [Ref.step, Ref.reopen, h, retained]
+  | undo expected target =>
+    by_cases admitted : expected = r.generation ∧ target < r.head
+    · cases h : r.redoTip <;> simp [Ref.step, Ref.advance, admitted, h]
+    · simp [Ref.step, admitted]
+  | redo expected target =>
+    by_cases current : expected = r.generation
+    · cases h : r.redoTip with
+      | none => simp [Ref.step, current, h]
+      | some tip =>
+        simp only [Ref.step, current, ite_true, h]
+        split
+        · split <;> simp [Ref.advance]
+        · exact Nat.le_refl _
+    · simp [Ref.step, current]
+
+theorem WorkspaceRefPreserved (r : Ref) (ops : List Step) :
+    r.generation ≤ (ops.foldl Ref.step r).generation := by
+  induction ops generalizing r with
+  | nil => exact Nat.le_refl _
+  | cons op rest ih => exact Nat.le_trans (step_generation r op) (ih (r.step op))
+
+end SemanticGit.WorkspaceRefPreserved.Personal
