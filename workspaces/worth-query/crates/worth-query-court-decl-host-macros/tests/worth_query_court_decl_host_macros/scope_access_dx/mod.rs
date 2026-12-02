@@ -8,7 +8,9 @@ mod schema;
 mod shared;
 
 use std::time::Duration;
+use worth_foundational::facade::HomeIdentity;
 use worth_query_host::facade::WorthQueryHomeCloseOptions;
+use worth_query_host::Home;
 
 use worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_host::facade::{
@@ -16,9 +18,9 @@ use worth_query_host::facade::{
         WorthQueryAuthenticationAudience, WorthQueryAuthenticationMethod,
     },
     shared_access::{
-        RemoteAuthConfig, RemoteAuthKey, RemoteAuthToken, RemoteTokenIssueRequest,
-        RemoteWatchPollOutcome, ScopeAccess, SharedAccessDenial, WorthQueryRemoteClient,
-        WorthQueryRemoteServer,
+        AuthorizationRefusalReason, RemoteAuthConfig, RemoteAuthKey, RemoteAuthToken,
+        RemoteTokenIssueRequest, RemoteWatchPollOutcome, ScopeAccess, SharedAccessDenial,
+        WorthQueryRemoteClient, WorthQueryRemoteServer,
     },
 };
 
@@ -36,13 +38,13 @@ fn auth() -> RemoteAuthConfig {
 }
 
 fn token(
-    home: &BoardHome,
+    home_identity: HomeIdentity,
     auth: &RemoteAuthConfig,
     who: WorthQueryExternalPrincipalIdentity,
 ) -> RemoteAuthToken {
     auth.issue_token(RemoteTokenIssueRequest {
         key_id: "k1".to_owned(),
-        home_identity: home.home_identity().unwrap(),
+        home_identity,
         pinned_incarnation: None,
         principal: who,
         ttl: Duration::from_secs(600),
@@ -97,9 +99,11 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     let mut server = home
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
         .unwrap();
-    let mut client =
-        WorthQueryRemoteClient::connect(server.local_addr(), token(&home, &auth, identity(ALICE)))
-            .unwrap();
+    let mut client = WorthQueryRemoteClient::connect(
+        server.local_addr(),
+        token(home.home_identity().unwrap(), &auth, identity(ALICE)),
+    )
+    .unwrap();
     assert_eq!(read(&mut server, &mut client).unwrap(), project("Launch"));
 
     client
@@ -139,9 +143,11 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     let mut server = home
         .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
         .unwrap();
-    let mut client =
-        WorthQueryRemoteClient::connect(server.local_addr(), token(&home, &auth, identity(ALICE)))
-            .unwrap();
+    let mut client = WorthQueryRemoteClient::connect(
+        server.local_addr(),
+        token(home.home_identity().unwrap(), &auth, identity(ALICE)),
+    )
+    .unwrap();
     assert_eq!(read(&mut server, &mut client).unwrap(), project("Liftoff"));
     client
         .send_watch_open::<BoardSchema, BoardProgram>(&PROJECT.to_owned(), &SharedParams)
@@ -179,4 +185,55 @@ fn memory_home_grant_sequences_have_distinct_home_namespaces() {
         namespace(first.id().as_str()),
         namespace(second.id().as_str())
     );
+}
+
+#[test]
+fn program_typed_home_grants_serves_and_revokes_across_reopen() {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("scope-access-program-home-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    let auth = auth();
+
+    let home = Home::<BoardProgram>::open_directory(&path, program::config()).unwrap();
+    let grant = home
+        .grant_scope_access(PROJECT.to_owned(), identity(ALICE), ScopeAccess::ReadOnly)
+        .expect("typed Home grants Alice read access");
+    let credential = token(grant.home_identity().unwrap(), &auth, identity(ALICE));
+    let mut server = home
+        .serve_remote("127.0.0.1:0".parse().unwrap(), auth.clone())
+        .unwrap();
+    let mut client =
+        WorthQueryRemoteClient::connect(server.local_addr(), credential.clone()).unwrap();
+    assert_eq!(read(&mut server, &mut client).unwrap(), project("Launch"));
+
+    home.revoke_scope_access(grant.id())
+        .expect("typed Home revokes the grant");
+    assert!(matches!(
+        read(&mut server, &mut client),
+        Err(SharedAccessDenial::AuthorizationRefused(
+            AuthorizationRefusalReason::CapabilityDenied
+        ))
+    ));
+    server.close();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
+
+    let reopened = Home::<BoardProgram>::open_directory(&path, program::config()).unwrap();
+    let mut server = reopened
+        .serve_remote("127.0.0.1:0".parse().unwrap(), auth)
+        .unwrap();
+    let mut client = WorthQueryRemoteClient::connect(server.local_addr(), credential).unwrap();
+    assert!(matches!(
+        read(&mut server, &mut client),
+        Err(SharedAccessDenial::AuthorizationRefused(
+            AuthorizationRefusalReason::CapabilityDenied
+        ))
+    ));
+    server.close();
+    reopened
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
+    std::fs::remove_dir_all(path).unwrap();
 }

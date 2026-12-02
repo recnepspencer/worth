@@ -185,7 +185,7 @@ pub fn open_memory() -> BoardHome {
     })
 }
 
-fn config() -> WorthQueryHomeConfig<'static, BoardSchema, BoardProgram> {
+pub(super) fn config() -> WorthQueryHomeConfig<'static, BoardSchema, BoardProgram> {
     let build = ApplicationBuildIdentity::parse("5c5c5c5c-5c5c-4c5c-8c5c-5c5c5c5c5c5c").unwrap();
     let runtime = BoardRuntime::new(
         project_access::ScopeGrantHandler,
