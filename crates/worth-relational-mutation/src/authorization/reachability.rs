@@ -1,6 +1,6 @@
-//! Single-pass subject reachability with shared memoization, two-mode
-//! evaluation (`AcyclicMemoized` vs `FixedPointTabulated`), and dead-branch
-//! outsider short-circuiting.
+//! Every scope one principal reaches under an installed allow/deny policy,
+//! computed in one pass over the policy's paths instead of one point check
+//! per candidate scope.
 use std::collections::BTreeSet;
 
 use crate::contracts::identity::data::primitives::KindId;
@@ -11,7 +11,8 @@ use worth_relational_contracts::internal_port::schema::data::aspect_contracts::l
 
 use super::admission::{self, ObservationResult};
 use super::evidence::RelationalAuthorizationPathDependencies;
-use super::path_evaluation::admitted::state::{Context, State, Witness};
+use super::path_evaluation::admitted::reach;
+use super::path_evaluation::admitted::state::{Context, State};
 use super::plan_validation::validate_path_for_kinds;
 use super::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
@@ -19,21 +20,6 @@ use super::{
     RelationalAuthorizationObservationDenial, RelationalAuthorizationPathPlan,
     RelationalAuthorizationPlanDenial, RelationalAuthorizationTraversalMode,
 };
-
-mod constraints;
-mod memo;
-use memo::ReachabilityMemo;
-
-/// Evaluator strategy selected structurally from the installed policy paths.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RelationalAuthorizationEvaluationMode {
-    /// Policy contains no recursive/transitive steps; evaluated by memoized
-    /// acyclic traversal.
-    AcyclicMemoized,
-    /// Policy contains bounded transitive steps; evaluated via cycle-safe
-    /// monotone least fixed-point tabulation.
-    FixedPointTabulated,
-}
 
 /// Validated plan for computing all scopes reachable by one principal under
 /// an installed allow/deny policy in a single pass.
@@ -45,10 +31,12 @@ pub struct RelationalAuthorizationSubjectReachPlan {
     scope_kind: KindId,
     allow_paths: Vec<RelationalAuthorizationPathPlan>,
     deny_paths: Vec<RelationalAuthorizationPathPlan>,
-    evaluation_mode: RelationalAuthorizationEvaluationMode,
 }
 
 impl RelationalAuthorizationSubjectReachPlan {
+    /// Deny paths may use single hops only: a transitive step stops at its
+    /// depth bound and an `All` step fails closed on an empty predecessor set,
+    /// and inside a deny either would let an allow path grant.
     pub fn try_new(
         snapshot: SnapshotHandle,
         principal: EntityId,
@@ -62,27 +50,23 @@ impl RelationalAuthorizationSubjectReachPlan {
         if allow_paths.is_empty() {
             return Err(RelationalAuthorizationPlanDenial::NoPaths);
         }
-        for (index, path) in allow_paths.iter().enumerate() {
+        for (index, path) in allow_paths.iter().chain(&deny_paths).enumerate() {
             validate_path_for_kinds(principal_kind, scope_kind, index, path)?;
         }
         for (offset, path) in deny_paths.iter().enumerate() {
-            validate_path_for_kinds(principal_kind, scope_kind, allow_paths.len() + offset, path)?;
+            if let Some(traversal) = path
+                .traversals()
+                .iter()
+                .position(|step| step.mode() != RelationalAuthorizationTraversalMode::Single)
+            {
+                return Err(
+                    RelationalAuthorizationPlanDenial::ExtendedTraversalInDenyPath {
+                        path: allow_paths.len() + offset,
+                        traversal,
+                    },
+                );
+            }
         }
-        let has_transitive = allow_paths
-            .iter()
-            .chain(&deny_paths)
-            .flat_map(|path| path.traversals())
-            .any(|step| {
-                matches!(
-                    step.mode(),
-                    RelationalAuthorizationTraversalMode::Transitive { .. }
-                )
-            });
-        let evaluation_mode = if has_transitive {
-            RelationalAuthorizationEvaluationMode::FixedPointTabulated
-        } else {
-            RelationalAuthorizationEvaluationMode::AcyclicMemoized
-        };
         Ok(Self {
             snapshot,
             principal,
@@ -90,7 +74,6 @@ impl RelationalAuthorizationSubjectReachPlan {
             scope_kind,
             allow_paths,
             deny_paths,
-            evaluation_mode,
         })
     }
 
@@ -117,21 +100,15 @@ impl RelationalAuthorizationSubjectReachPlan {
     pub fn deny_paths(&self) -> &[RelationalAuthorizationPathPlan] {
         &self.deny_paths
     }
-
-    pub const fn evaluation_mode(&self) -> RelationalAuthorizationEvaluationMode {
-        self.evaluation_mode
-    }
 }
 
-/// Complete, snapshot-pinned subject reachability result for one principal and
-/// one policy, reusable across batch `check_many` and branch-pruned
-/// `lookup_resources` calls.
+/// The snapshot-pinned set of scopes one principal reaches under one policy,
+/// with the dependencies every path read.
 #[derive(Debug)]
 pub struct RelationalAuthorizationSubjectReach {
     snapshot: SnapshotHandle,
     principal: EntityId,
     scope_kind: KindId,
-    evaluation_mode: RelationalAuthorizationEvaluationMode,
     reachable_scopes: BTreeSet<EntityId>,
     short_circuited_empty: bool,
     dependencies: RelationalAuthorizationPathDependencies,
@@ -149,10 +126,6 @@ impl RelationalAuthorizationSubjectReach {
 
     pub const fn scope_kind(&self) -> KindId {
         self.scope_kind
-    }
-
-    pub const fn evaluation_mode(&self) -> RelationalAuthorizationEvaluationMode {
-        self.evaluation_mode
     }
 
     pub fn scopes(&self) -> &BTreeSet<EntityId> {
@@ -181,12 +154,10 @@ impl RelationalAuthorizationSubjectReach {
     }
 }
 
-/// Computes all allowed scopes reachable from `plan.principal()` in a single
-/// pass using a shared memo table across all allow and deny paths.
-///
-/// Complexity: O(|paths| * (V_reached + E_reached) log V_reached) with every
-/// `(entity, relation, direction)` adjacency list and `(entity, field)` read
-/// fetched from storage at most once across the entire policy.
+/// Every allowed, undenied scope `plan.principal()` reaches. Each path is
+/// walked by the same admitted evaluator a point check uses, so every read and
+/// allocation is charged to `admission`, and a scope is reached here exactly
+/// when a point check on it would allow.
 pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     aspect_plans: &AspectContractPlanCatalog,
@@ -212,91 +183,62 @@ pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
         ..Default::default()
     };
     let mut state = State::new(plan.principal(), &mut counters, admission)?;
-    let mut memo = ReachabilityMemo::default();
-
-    let mut allowed = BTreeSet::new();
-    for path in plan.allow_paths() {
-        let reached = eval_path_scopes(execution, &context, plan.principal(), path, &mut memo, &mut state)?;
-        for scope in reached {
-            if !allowed.contains(&scope) {
-                admission::ordered_insert::<A, EntityId>(state.admission, allowed.len(), 1, 0)?;
-                allowed.insert(scope);
-            }
-        }
-    }
-
-    // Dead-branch short-circuit: an outsider with zero allowed scopes cannot
-    // be made allowed by any deny path, so skip deny evaluation completely.
-    if allowed.is_empty() {
-        let dependencies = state.finish()?;
-        return Ok(RelationalAuthorizationSubjectReach {
-            snapshot: plan.snapshot().clone(),
-            principal: plan.principal(),
-            scope_kind: plan.scope_kind(),
-            evaluation_mode: plan.evaluation_mode(),
-            reachable_scopes: BTreeSet::new(),
-            short_circuited_empty: true,
-            dependencies,
-            counters,
-        });
-    }
-
-    let mut denied = BTreeSet::new();
-    for path in plan.deny_paths() {
-        let reached = eval_path_scopes(execution, &context, plan.principal(), path, &mut memo, &mut state)?;
-        for scope in reached {
-            if allowed.contains(&scope) && !denied.contains(&scope) {
-                admission::ordered_insert::<A, EntityId>(state.admission, denied.len(), 1, 0)?;
-                denied.insert(scope);
-            }
-        }
-    }
-
+    let allowed = reached_scopes(
+        execution,
+        &context,
+        plan,
+        plan.allow_paths(),
+        None,
+        &mut state,
+    )?;
+    // A principal no allow path reaches is denied everywhere; deny paths
+    // cannot change that, so they are not read.
+    let short_circuited_empty = allowed.is_empty();
+    let denied = if short_circuited_empty {
+        BTreeSet::new()
+    } else {
+        let within = Some(&allowed);
+        reached_scopes(
+            execution,
+            &context,
+            plan,
+            plan.deny_paths(),
+            within,
+            &mut state,
+        )?
+    };
     let reachable_scopes = allowed.difference(&denied).copied().collect();
     let dependencies = state.finish()?;
     Ok(RelationalAuthorizationSubjectReach {
         snapshot: plan.snapshot().clone(),
         principal: plan.principal(),
         scope_kind: plan.scope_kind(),
-        evaluation_mode: plan.evaluation_mode(),
         reachable_scopes,
-        short_circuited_empty: false,
+        short_circuited_empty,
         dependencies,
         counters,
     })
 }
 
-fn eval_path_scopes<A: RelationalAuthorizationObservationAdmission>(
+/// The scopes any of `paths` reaches, kept only when inside `within`.
+fn reached_scopes<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
-    principal: EntityId,
-    path: &RelationalAuthorizationPathPlan,
-    memo: &mut ReachabilityMemo,
+    plan: &RelationalAuthorizationSubjectReachPlan,
+    paths: &[RelationalAuthorizationPathPlan],
+    within: Option<&BTreeSet<EntityId>>,
     state: &mut State<'_, A>,
 ) -> ObservationResult<BTreeSet<EntityId>, A> {
-    admission::ordered_insert::<A, Witness>(state.admission, 0, 1, std::mem::size_of::<EntityId>())?;
-    let mut frontier = BTreeSet::from([Witness {
-        entities: vec![principal],
-    }]);
-    state.counters.paths_evaluated += 1;
-    state.counters.maximum_frontier_width =
-        state.counters.maximum_frontier_width.max(frontier.len());
-    memo.apply_constraints(execution, context, path, 0, &mut frontier, state)?;
-    for (index, traversal) in path.traversals().iter().enumerate() {
-        if frontier.is_empty() {
-            break;
-        }
-        frontier = memo.step(execution, context, traversal, &frontier, state)?;
-        memo.apply_constraints(execution, context, path, index + 1, &mut frontier, state)?;
-        state.counters.maximum_frontier_width =
-            state.counters.maximum_frontier_width.max(frontier.len());
-    }
     let mut scopes = BTreeSet::new();
-    for witness in frontier {
-        let entity = witness.current();
-        if !scopes.contains(&entity) {
-            admission::ordered_insert::<A, EntityId>(state.admission, scopes.len(), 1, 0)?;
-            scopes.insert(entity);
+    for path in paths {
+        let frontier = reach(execution, context, plan.principal(), path, state)?;
+        for witness in &frontier {
+            admission::prepare(state.admission, 1, 0)?;
+            let scope = witness.current();
+            if within.is_none_or(|within| within.contains(&scope)) && !scopes.contains(&scope) {
+                admission::ordered_insert::<A, EntityId>(state.admission, scopes.len(), 1, 0)?;
+                scopes.insert(scope);
+            }
         }
     }
     Ok(scopes)

@@ -15,10 +15,20 @@ use super::program::{open_memory, principal, RootedHome};
 use super::schema::*;
 
 fn scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
-    WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock.clone())
+    WorthQueryRequestScope::new(
+        None,
+        WorthQueryCancellationSource::new().token(),
+        clock.clone(),
+    )
 }
 
-fn admit_edit(home: &RootedHome, clock: &WorthQueryAdmissionClock, who: &str, doc: &str, folder: &str) -> bool {
+fn admit_edit(
+    home: &RootedHome,
+    clock: &WorthQueryAdmissionClock,
+    who: &str,
+    doc: &str,
+    folder: &str,
+) -> bool {
     let app = home.primary_graph();
     let auth = principal(home, clock, who);
     let sc = scope(clock);
@@ -27,7 +37,9 @@ fn admit_edit(home: &RootedHome, clock: &WorthQueryAdmissionClock, who: &str, do
         let resolved = selected
             .resolve_authenticated_principal(
                 &phase,
-                &app.installed_schema().principal_binding(UserBinding::reference()).unwrap(),
+                &app.installed_schema()
+                    .principal_binding(UserBinding::reference())
+                    .unwrap(),
                 &auth,
                 &sc,
                 WorthQueryPrincipalResolutionMode::Ordinary,

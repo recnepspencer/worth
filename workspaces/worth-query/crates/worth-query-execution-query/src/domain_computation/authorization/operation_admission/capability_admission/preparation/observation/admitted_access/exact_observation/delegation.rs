@@ -104,7 +104,11 @@ where
             return Err(rejected(installed));
         }
         let activation_context = self.resolve_activation_context(execution, installed, proposed)?;
-        let grant_resource = match target_capability.contract().target().resource_path().root_slot()
+        let grant_resource = match target_capability
+            .contract()
+            .target()
+            .resource_path()
+            .root_slot()
         {
             Some(slot) => target
                 .context_entity(slot)
@@ -160,7 +164,11 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             proposed.target(),
             &target,
         );
-        let grant_resource = match target_capability.contract().target().resource_path().root_slot()
+        let grant_resource = match target_capability
+            .contract()
+            .target()
+            .resource_path()
+            .root_slot()
         {
             Some(slot) => target
                 .context_entity(slot)

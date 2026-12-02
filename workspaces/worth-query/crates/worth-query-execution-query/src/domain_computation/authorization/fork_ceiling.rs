@@ -232,54 +232,6 @@ impl ForkCeiling<'_> {
         Ok(())
     }
 
-    /// Visits every `(snapshot, commit_id, subject)` ceiling basis that must
-    /// also permit an authority granted inside this fork.
-    pub fn each_site<Schema: ApplicationSchema>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        kind: KindId,
-        subject: &str,
-        mut visit: impl FnMut(
-            &SnapshotHandle,
-            Option<worth_relational::facade::history::CommitId>,
-            CeilingSubject,
-        ) -> Result<(), Denial>,
-    ) -> Result<(), Denial> {
-        for origin in &self.origins {
-            visit(
-                &origin.snapshot,
-                origin
-                    .observation
-                    .basis()
-                    .relational_basis()
-                    .observation()
-                    .commit_id(),
-                CeilingSubject::Acting,
-            )?;
-        }
-        let production_commit = self
-            .production
-            .observation
-            .basis()
-            .relational_basis()
-            .observation()
-            .commit_id();
-        visit(
-            &self.production.snapshot,
-            production_commit,
-            CeilingSubject::Acting,
-        )?;
-        for forker in self.forkers(execution, runtime, kind, subject)? {
-            visit(
-                &self.production.snapshot,
-                production_commit,
-                CeilingSubject::Forker(forker),
-            )?;
-        }
-        Ok(())
-    }
-
     /// Every forker, as the principal it still is in live production.
     fn forkers<Schema: ApplicationSchema>(
         &self,
@@ -313,6 +265,30 @@ impl ForkCeiling<'_> {
 
     pub fn environment(&self) -> &GovernedEnvironment {
         &self.environment
+    }
+
+    /// Where `snapshot` sits in this ceiling: whether it is live production
+    /// (`true`) or a fixed origin frontier, and the commit it reads. `None`
+    /// for a snapshot this ceiling does not hold.
+    pub fn basis_of(
+        &self,
+        snapshot: &SnapshotHandle,
+    ) -> Option<(bool, Option<worth_relational::facade::history::CommitId>)> {
+        let commit = |basis: &CeilingBasis<'_>| {
+            basis
+                .observation
+                .basis()
+                .relational_basis()
+                .observation()
+                .commit_id()
+        };
+        if *snapshot == self.production.snapshot {
+            return Some((true, commit(&self.production)));
+        }
+        self.origins
+            .iter()
+            .find(|origin| origin.snapshot == *snapshot)
+            .map(|origin| (false, commit(origin)))
     }
 }
 

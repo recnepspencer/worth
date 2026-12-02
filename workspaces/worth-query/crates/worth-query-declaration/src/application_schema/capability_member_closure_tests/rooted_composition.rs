@@ -188,13 +188,19 @@ fn rooted_members(contract: ErasedContract) -> Vec<ApplicationSchemaMember> {
         "Folder",
         "Resource",
     ));
-    all.push(ApplicationSchemaMember::ApplicationCapabilityContextEntitySlot {
-        context: "Context".to_owned(),
-        context_type: crate::portable_identity::WorthQueryPortableTypeIdentity::declared("Context"),
-        slot: "FolderSlot".to_owned(),
-        slot_type: crate::portable_identity::WorthQueryPortableTypeIdentity::declared("FolderSlot"),
-        entity: "Folder".to_owned(),
-    });
+    all.push(
+        ApplicationSchemaMember::ApplicationCapabilityContextEntitySlot {
+            context: "Context".to_owned(),
+            context_type: crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
+                "Context",
+            ),
+            slot: "FolderSlot".to_owned(),
+            slot_type: crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
+                "FolderSlot",
+            ),
+            entity: "Folder".to_owned(),
+        },
+    );
     all
 }
 

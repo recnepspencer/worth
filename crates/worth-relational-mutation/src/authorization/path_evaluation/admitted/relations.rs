@@ -12,7 +12,7 @@ use worth_relational_branch::internal_port::visibility::materialization::read_re
 
 type OrderedRelation = ((u32, u64, u32, u64, u32, u64), RelationId);
 
-pub(in crate::internal_port::authorization) fn collect<A: RelationalAuthorizationObservationAdmission>(
+pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     entity: EntityId,
@@ -128,7 +128,7 @@ pub(in crate::internal_port::authorization) fn collect<A: RelationalAuthorizatio
     Ok(ids)
 }
 
-pub(in crate::internal_port::authorization) fn traverse<A: RelationalAuthorizationObservationAdmission>(
+pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     id: RelationId,

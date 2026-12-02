@@ -34,8 +34,7 @@ pub use plan::{
     RelationalAuthorizationTraversalMode,
 };
 pub use reachability::{
-    RelationalAuthorizationEvaluationMode, RelationalAuthorizationSubjectReach,
-    RelationalAuthorizationSubjectReachPlan,
+    RelationalAuthorizationSubjectReach, RelationalAuthorizationSubjectReachPlan,
 };
 
 pub use constraint::{

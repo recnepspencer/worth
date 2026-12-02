@@ -137,6 +137,26 @@ fn validate_field_constraints(
             kinds,
             constraint.right(),
         )?;
+        let (left, right) = (
+            constraint.left().traversal_ordinal(),
+            constraint.right().traversal_ordinal(),
+        );
+        let (earliest, judged) = (left.min(right), left.max(right));
+        // Ordinal 0 is the principal, shared by every witness of the path.
+        if earliest == 0 {
+            continue;
+        }
+        if let Some(traversal) = (earliest..judged).find(|&traversal| {
+            path.traversals()[traversal].mode() == RelationalAuthorizationTraversalMode::All
+        }) {
+            return Err(
+                RelationalAuthorizationPlanDenial::ConstraintAcrossAllTraversal {
+                    path: path_index,
+                    constraint: constraint_index,
+                    traversal,
+                },
+            );
+        }
     }
     Ok(())
 }

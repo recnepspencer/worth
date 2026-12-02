@@ -1,11 +1,17 @@
 /-!
-  ReBAC transitive traversal, non-vacuous `throughAll`, single-pass subject
-  reachability, and branch-pruning soundness proofs (Issue #614).
+  ReBAC bounded transitive traversal, non-vacuous `throughAll`, deny
+  precedence and outsider short-circuit proofs (Issue #614).
 
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:57-113 sha256:fd78ef16a504e0870dee42bf6f210f29684a9fa34dd2ab7cba5efd8345f0da2f
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:121-218 sha256:2e55618e13626cd76e92da322bb9071702a99fbdc50d72e0468109ae1c44b5d9
-  proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:190-267 sha256:1dc0cc126f741c943edbbe849a13a65bcf3fb969ceb625aaceee73a7a99a66bc
-  proof-mirror: crates/worth-relational-mutation/src/authorization/reachability/memo.rs:135-226 sha256:e6f6d58a7f46767bc8fdc1a07a60745f4fb6528492671ce40472fc3bdeb321ee
+  Subject reach and point checks walk each path with the same Rust evaluator
+  (`path_evaluation::admitted::reach`), so their agreement is structural; the
+  randomized differential oracle `authorization_reachability_oracle.rs` checks
+  it end to end. The fork ceiling is proved in `fork_ceiling/roster` (Verus)
+  and `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
+
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:57-91 sha256:4dec61b4f1864e2542a578e31a35f9861c753c4f5e52f06b91866a95ba9785e9
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:17-123 sha256:a8228f1e42e25e3c58df4e8eb632edd6fefb0965c3bf85afe2dcea731ec797db
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:131-227 sha256:9ec73adcb7d4b6a31cc553ce9ee1a7ad1cba77595292e6754c9097d97f6ac578
+  proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:161-245 sha256:87d1607bf761c9ace68808a4eb413f0ff00ba88a4e0c441ce43398a306598fe2
 -/
 
 namespace Worth.RebacReachability
@@ -235,11 +241,6 @@ def evalAny {α : Type u} (paths : List (AuthPath α)) (u r : α) : Prop :=
 def policyAllowed {α : Type u} (allowPaths denyPaths : List (AuthPath α)) (u r : α) : Prop :=
   evalAny allowPaths u r ∧ ¬ evalAny denyPaths u r
 
-/-- Single-pass subject reachability set `subjectReach allowPaths denyPaths u`. -/
-def subjectReach {α : Type u} (allowPaths denyPaths : List (AuthPath α)) (u : α) : α → Prop :=
-  fun r => (∃ p, p ∈ allowPaths ∧ evalPathReach p u r) ∧
-           ¬ (∃ q, q ∈ denyPaths ∧ evalPathReach q u r)
-
 /-- Deny precedence (`unless_dominance`): any matching deny path refuses access
     regardless of how many allow paths hold. -/
 theorem unless_dominance {α : Type u} {allowPaths denyPaths : List (AuthPath α)} {u r : α}
@@ -258,13 +259,6 @@ theorem revocation_no_escalation {α : Type u}
   intro ⟨hA, hND⟩
   exact ⟨hAllowSub hA, fun hD => hND (hDenySup hD)⟩
 
-/-- Exact equivalence between single-pass `subjectReach` and point-by-point
-    `policyAllowed`. -/
-theorem subject_reach_equiv {α : Type u} (allowPaths denyPaths : List (AuthPath α))
-    (u r : α) :
-    subjectReach allowPaths denyPaths u r ↔ policyAllowed allowPaths denyPaths u r :=
-  Iff.rfl
-
 /-- Dead-branch outsider short-circuit soundness: when no allow path reaches any
     scope for `u`, skipping all deny paths returns the exact empty set. -/
 theorem outsider_short_circuit_sound {α : Type u}
@@ -273,21 +267,6 @@ theorem outsider_short_circuit_sound {α : Type u}
     ∀ r, ¬ policyAllowed allowPaths denyPaths u r := by
   intro r ⟨hAllow, _⟩
   exact hEmptyAllow r hAllow
-
-/-- Branch-pruned `lookup_resources` soundness: projecting keys only from
-    `subjectReach` intersected with live table `T` yields the exact same
-    authorized key set as scanning `T` and filtering by `policyAllowed`. -/
-theorem branch_pruning_sound {α : Type u} {β : Type u}
-    (allowPaths denyPaths : List (AuthPath α)) (u : α)
-    (T : α → Prop) (keyOf : α → β) :
-    ∀ k, (∃ r, subjectReach allowPaths denyPaths u r ∧ T r ∧ keyOf r = k) ↔
-         (∃ r, T r ∧ policyAllowed allowPaths denyPaths u r ∧ keyOf r = k) := by
-  intro k
-  constructor
-  · intro ⟨r, hReach, hT, hKey⟩
-    exact ⟨r, hT, (subject_reach_equiv allowPaths denyPaths u r).mp hReach, hKey⟩
-  · intro ⟨r, hT, hPol, hKey⟩
-    exact ⟨r, (subject_reach_equiv allowPaths denyPaths u r).mpr hPol, hT, hKey⟩
 
 /-- Reversed relation `R⁻¹ y x := R x y`. -/
 def revRel {α : Type u} (R : α → α → Prop) (y x : α) : Prop := R x y
@@ -354,14 +333,5 @@ theorem forward_reverse_equiv {α : Type u} (chain : List (α → α → Prop)) 
         exact ⟨v, (ih v).mp hRest, hR⟩
       · intro ⟨v, hRest, hR⟩
         exact ⟨v, hR, (ih v).mpr hRest⟩
-
-/-- Fork-ceiling intersection soundness: intersecting reachable sets across a
-    fork's local basis and all ceiling sites matches point-by-point fork
-    admission for every scope `r`. -/
-theorem fork_ceiling_intersection_sound {α : Type u}
-    (localReach : α → Prop) (ceilings : List (α → Prop)) (r : α) :
-    (localReach r ∧ ∀ c, c ∈ ceilings → c r) ↔
-    (localReach r ∧ ∀ c ∈ ceilings, c r) :=
-  Iff.rfl
 
 end Worth.RebacReachability

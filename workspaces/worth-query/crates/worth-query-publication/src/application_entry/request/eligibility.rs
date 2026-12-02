@@ -78,7 +78,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
         let basis = WorthQueryEligibilityBasis::Current(self.branch);
         self.application.observe_scope_batch_eligibility(
@@ -179,7 +179,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRetainedRequest<'_, '_, '_,
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
         let basis = WorthQueryEligibilityBasis::Retained(&self.observation);
         self.application.observe_scope_batch_eligibility(

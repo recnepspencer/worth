@@ -338,11 +338,8 @@ fn differential_oracle_matches_forward_and_subject_reach_across_random_cyclic_gr
                 );
                 // Verify point-by-point `observe_authorization` on every target for first 10 graphs.
                 if graph_idx < 10 {
-                    let all_plans: Vec<_> = allow_plans
-                        .iter()
-                        .chain(&deny_plans)
-                        .cloned()
-                        .collect();
+                    let all_plans: Vec<_> =
+                        allow_plans.iter().chain(&deny_plans).cloned().collect();
                     for v in 0..n {
                         let obs = runtime
                             .observe_authorization(
@@ -358,7 +355,8 @@ fn differential_oracle_matches_forward_and_subject_reach_across_random_cyclic_gr
                                 execution,
                             )
                             .unwrap();
-                        let allow_hit = obs.paths()[..allow_plans.len()].iter().any(|p| p.matched());
+                        let allow_hit =
+                            obs.paths()[..allow_plans.len()].iter().any(|p| p.matched());
                         let deny_hit = obs.paths()[allow_plans.len()..].iter().any(|p| p.matched());
                         assert_eq!(
                             allow_hit && !deny_hit,

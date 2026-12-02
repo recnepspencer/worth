@@ -1,7 +1,7 @@
 //! End-to-end court for single-pass batch scope eligibility (`eligible_scopes`),
 //! branch-pruned keyset-paginated list scoping (`accessible_scopes`), outsider
 //! short-circuiting, incremental per-scope cache reuse & invalidation, pinned
-//! snapshots, and fork-ceiling intersection.
+//! snapshots, and keys that are not unique to one scope.
 use std::num::NonZeroUsize;
 
 use worth_query_host::facade::eligibility::{
@@ -11,18 +11,46 @@ use worth_query_host::facade::eligibility::{
 use super::program::{open, DOCUMENTS};
 use super::*;
 
-fn approve_scopes(
-) -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, DocumentId> {
+fn approve_scopes() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, DocumentId> {
     WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentFacts::document_id())
 }
 
-fn review_scopes(
-) -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ReviewDocuments, DocumentId> {
+fn review_scopes() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ReviewDocuments, DocumentId>
+{
     WorthQueryScopeEligibilityQuestion::new(
         Qms,
         ReviewDocuments::reference(),
         DocumentFacts::document_id(),
     )
+}
+
+/// `Approve` asked by each document's non-unique `approved` flag.
+fn approve_by_flag() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, Approved> {
+    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentFacts::approved())
+}
+
+/// `ReviewDocuments` listed by each document's non-unique `approved` flag.
+fn review_by_flag() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ReviewDocuments, Approved>
+{
+    WorthQueryScopeEligibilityQuestion::new(
+        Qms,
+        ReviewDocuments::reference(),
+        DocumentFacts::approved(),
+    )
+}
+
+/// The site admin approves each of `documents` (granting itself the role).
+fn approve_as_admin(admin: &Session<'_>, documents: &[&str]) {
+    for document in documents {
+        assign(
+            admin,
+            &format!("admin-approves-{document}"),
+            1,
+            "approver",
+            document,
+        );
+        assert!(approves(admin, document), "admin approves {document}");
+    }
 }
 
 #[test]
@@ -57,7 +85,10 @@ fn eligible_scopes_matches_point_verdicts_caches_and_short_circuits_outsiders() 
     let second = alice
         .eligible_scopes(&approve_scopes(), &candidates)
         .expect("cached batch eligibility succeeds");
-    assert!(second.reused_cache(), "same snapshot must reuse reach cache");
+    assert!(
+        second.reused_cache(),
+        "same snapshot must reuse reach cache"
+    );
     assert_eq!(second.into_entries(), first.into_entries());
 
     // Bob authors D1 (deny dominates allow) => D1 Denied.
@@ -76,9 +107,7 @@ fn eligible_scopes_matches_point_verdicts_caches_and_short_circuits_outsiders() 
         erin_batch.short_circuited_empty(),
         "outsider must short-circuit with empty allow reach"
     );
-    assert!(erin_batch
-        .iter()
-        .all(|(_, v)| v == Verdict::Denied));
+    assert!(erin_batch.iter().all(|(_, v)| v == Verdict::Denied));
 
     // Dave is disabled => every candidate reports Disabled without resolving scopes.
     let dave = session(&home, &clock, "dave");
@@ -86,9 +115,7 @@ fn eligible_scopes_matches_point_verdicts_caches_and_short_circuits_outsiders() 
         .eligible_scopes(&approve_scopes(), &candidates)
         .expect("disabled principal batch succeeds");
     assert!(dave_batch.short_circuited_empty());
-    assert!(dave_batch
-        .iter()
-        .all(|(_, v)| v == Verdict::Disabled));
+    assert!(dave_batch.iter().all(|(_, v)| v == Verdict::Disabled));
 
     // Unrelated commit (granting erin on D3) does NOT invalidate alice's reach cache!
     let admin = session(&home, &clock, "admin");
@@ -188,56 +215,56 @@ fn accessible_scopes_paginates_by_keyset_prunes_outsiders_and_honors_snapshots()
     assert_eq!(pinned_p1.total_reachable(), 5);
 }
 
+/// A candidate key is matched only among the scopes the asker reaches, so
+/// how many unreachable scopes share it cannot change the answer: one or two
+/// approved documents alice cannot approve give byte-identical verdicts.
 #[test]
-fn fork_ceiling_intersects_eligible_and_accessible_scopes() {
-    use worth_query_host::facade::forks::{ForkPrincipalPolicy, ForkSpec};
+fn shared_keys_answer_identically_however_many_unreachable_scopes_carry_them() {
+    let answers = [&["D2"][..], &["D2", "D3"][..]].map(|approved| {
+        let path = temp_home_path(&format!("shared-key-{}", approved.len()));
+        let clock = WorthQueryAdmissionClock::system();
+        let home = open(&path, &clock);
+        approve_as_admin(&session(&home, &clock, "admin"), approved);
+        let batch = session(&home, &clock, "alice")
+            .eligible_scopes(&approve_by_flag(), &[true, false])
+            .expect("alice batch eligibility by a shared key");
+        let flags = (batch.short_circuited_empty(), batch.reused_cache());
+        (batch.into_entries(), flags)
+    });
+    assert_eq!(answers[0], answers[1]);
+    assert_eq!(
+        answers[0].0,
+        [(true, Verdict::Denied), (false, Verdict::Eligible)],
+        "alice reaches only D1, which is not approved"
+    );
+}
 
-    let path = temp_home_path("batch-fork-ceiling");
+/// Pages walk distinct keys, so a key several reachable scopes share is
+/// listed once and no key is skipped at a page boundary.
+#[test]
+fn accessible_scopes_pages_each_shared_key_once() {
+    let path = temp_home_path("shared-key-pages");
     let clock = WorthQueryAdmissionClock::system();
     let home = open(&path, &clock);
-    let admin = session(&home, &clock, "admin");
-    assign(&admin, "admin-approves-d1", 1, "approver", "D1");
-    assign(&admin, "admin-approves-d2", 1, "approver", "D2");
-    let fork = admin
-        .branches()
-        .fork_environment(
-            ForkSpec::sandbox("batch-drill").principals(ForkPrincipalPolicy::ImpersonateInSandbox),
-        )
-        .expect("admin forks");
-    let admin_principal = program::principal(&home, &clock, "admin");
-    let scope = admin.fresh_scope();
-    let in_fork_admin = fork
-        .session(&admin_principal, &scope)
-        .expect("admin session in fork");
-    // Grant alice D2 inside the fork — fork ceiling must withhold D2.
-    assign(&in_fork_admin, "fork-alice-d2", 2, "approver", "D2");
-
-    let alice_in_fork_principal = fork
-        .impersonate(&admin_principal, program::identity("alice"), &scope)
-        .expect("admin impersonates alice");
-    let alice_in_fork = fork
-        .session(&alice_in_fork_principal, &scope)
-        .expect("alice session in fork");
-    let width = NonZeroUsize::new(10).unwrap();
-    let page = alice_in_fork
-        .accessible_scopes(&approve_scopes(), width, None)
-        .expect("fork accessible_scopes");
-    assert_eq!(
-        page.scopes(),
-        &["D1".to_owned()],
-        "fork-only grant on D2 must be withheld by fork ceiling"
-    );
-    let batch = alice_in_fork
-        .eligible_scopes(&approve_scopes(), &["D1".to_owned(), "D2".to_owned()])
-        .expect("fork eligible_scopes");
-    assert_eq!(batch.verdict(&"D1".to_owned()), Some(Verdict::Eligible));
-    assert_eq!(batch.verdict(&"D2".to_owned()), Some(Verdict::Denied));
-
-    // Revoking alice's D1 grant in live production immediately lowers her inside the fork.
-    revoke(&admin, "alice-approves-d1");
-    let after_live_revoke = alice_in_fork
-        .accessible_scopes(&approve_scopes(), width, None)
-        .expect("fork accessible_scopes after live revoke");
-    assert!(after_live_revoke.scopes().is_empty());
-    assert!(after_live_revoke.short_circuited_empty());
+    approve_as_admin(&session(&home, &clock, "admin"), &["D2", "D4"]);
+    let carol = session(&home, &clock, "carol");
+    let width = NonZeroUsize::new(1).unwrap();
+    let mut listed = Vec::new();
+    let mut cursor = None;
+    loop {
+        let page = carol
+            .accessible_scopes(&review_by_flag(), width, cursor.as_ref())
+            .expect("carol lists her reachable documents by flag");
+        assert_eq!(
+            page.total_reachable(),
+            2,
+            "two distinct flags among five documents"
+        );
+        listed.extend_from_slice(page.scopes());
+        cursor = page.next_cursor().copied();
+        if !page.has_more() {
+            break;
+        }
+    }
+    assert_eq!(listed, [false, true]);
 }

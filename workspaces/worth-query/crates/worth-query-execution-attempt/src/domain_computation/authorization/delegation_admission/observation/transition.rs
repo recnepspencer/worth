@@ -106,8 +106,8 @@ pub(super) fn observe_transition(
             request.resource(),
         ));
     }
-    let link = RelationalAuthorizationPathPlan::new(link_traversals, [])
-        .with_entity_anchors(link_anchors);
+    let link =
+        RelationalAuthorizationPathPlan::new(link_traversals, []).with_entity_anchors(link_anchors);
     if extent.len() > 1 {
         verify_unique_grantor(
             execution,
@@ -176,7 +176,10 @@ fn verify_unique_grantor(
     parent: worth_relational::facade::identity::EntityId,
 ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
     let grantor_path = RelationalAuthorizationPathPlan::new(
-        [lineage.grantor.clone(), installed.delegation().grantee.clone()],
+        [
+            lineage.grantor.clone(),
+            installed.delegation().grantee.clone(),
+        ],
         [],
     )
     .with_entity_anchors([RelationalAuthorizationEntityAnchor::new(

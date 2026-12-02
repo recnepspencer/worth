@@ -29,7 +29,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
         self.authority().eligible_scopes(question, candidates)
     }
@@ -63,7 +63,7 @@ impl<Schema: ApplicationSchema, Program> SessionAuthority<'_, '_, Schema, Progra
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
         observe_scope_batch(self.session, None, question, candidates)
     }
@@ -95,7 +95,7 @@ where
     Schema: ApplicationSchema,
     Context: ApplicationBindingContext<Schema>,
     Field: RecordSelection,
-    Field::Value: Clone,
+    Field::Value: Clone + Ord,
 {
     let scope = session.fresh_scope();
     let principal = session.call_principal();

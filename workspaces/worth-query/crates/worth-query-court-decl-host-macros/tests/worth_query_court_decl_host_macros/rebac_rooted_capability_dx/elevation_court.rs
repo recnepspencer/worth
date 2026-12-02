@@ -5,9 +5,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 
 use worth_query_host::facade::{
-    admission::authenticated_principal::*,
-    application_entry::*,
-    primary_graph::*,
+    admission::authenticated_principal::*, application_entry::*, primary_graph::*,
     runtime::time::ControlledTime,
 };
 
@@ -16,7 +14,11 @@ use super::program::{open_memory, principal, RootedHome};
 use super::schema::*;
 
 fn scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
-    WorthQueryRequestScope::new(None, WorthQueryCancellationSource::new().token(), clock.clone())
+    WorthQueryRequestScope::new(
+        None,
+        WorthQueryCancellationSource::new().token(),
+        clock.clone(),
+    )
 }
 
 fn admit_emerg(
@@ -36,7 +38,9 @@ fn admit_emerg(
         let resolved = selected
             .resolve_authenticated_principal(
                 &phase,
-                &app.installed_schema().principal_binding(UserBinding::reference()).unwrap(),
+                &app.installed_schema()
+                    .principal_binding(UserBinding::reference())
+                    .unwrap(),
                 &auth,
                 &sc,
                 WorthQueryPrincipalResolutionMode::Ordinary,
@@ -55,7 +59,9 @@ fn admit_emerg(
             Some(approved) => selected
                 .admit_approved_elevation_access(&phase, approved, &resolved, &cap, input, &sc)
                 .is_ok(),
-            None => selected.admit_capability_access(&phase, &resolved, &cap, input, &sc).is_ok(),
+            None => selected
+                .admit_capability_access(&phase, &resolved, &cap, input, &sc)
+                .is_ok(),
         }
     })
     .unwrap()
@@ -63,26 +69,63 @@ fn admit_emerg(
 
 fn read_elev_facts(
     reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
-        '_, '_, RootedSchema, ApproveElevOp,
+        '_,
+        '_,
+        RootedSchema,
+        ApproveElevOp,
     >,
 ) {
-    let e = reader.resolve_entity(ElevationFacts::elevation_id(), "E1".to_owned()).unwrap();
-    let r = reader.resolve_entity(ReviewFacts::review_id(), "R1".to_owned()).unwrap();
-    reader.require_decision_field(&e, ElevationFacts::elevation_id()).unwrap();
-    reader.require_decision_field(&e, ElevationFacts::reason()).unwrap();
-    reader.require_decision_field(&e, ElevationFacts::elev_status()).unwrap();
-    reader.require_decision_field(&e, ElevationFacts::not_before()).unwrap();
-    reader.require_decision_field(&e, ElevationFacts::not_after()).unwrap();
-    reader.require_decision_field(&r, ReviewFacts::review_id()).unwrap();
-    reader.require_decision_field(&r, ReviewFacts::review_kind()).unwrap();
-    reader.require_decision_field(&r, ReviewFacts::review_status()).unwrap();
-    reader.decision_relations_to(ElevationRequester::reference(), &e).unwrap();
-    reader.decision_relations_to(ElevationApprover::reference(), &e).unwrap();
-    reader.decision_relations_from(ElevationGrant::reference(), &e).unwrap();
-    reader.decision_relations_from(ElevationDoc::reference(), &e).unwrap();
-    reader.decision_relations_from(ElevationReview::reference(), &e).unwrap();
-    reader.decision_relations_from(ReviewDoc::reference(), &r).unwrap();
-    reader.decision_relations_to(Reviewer::reference(), &r).unwrap();
+    let e = reader
+        .resolve_entity(ElevationFacts::elevation_id(), "E1".to_owned())
+        .unwrap();
+    let r = reader
+        .resolve_entity(ReviewFacts::review_id(), "R1".to_owned())
+        .unwrap();
+    reader
+        .require_decision_field(&e, ElevationFacts::elevation_id())
+        .unwrap();
+    reader
+        .require_decision_field(&e, ElevationFacts::reason())
+        .unwrap();
+    reader
+        .require_decision_field(&e, ElevationFacts::elev_status())
+        .unwrap();
+    reader
+        .require_decision_field(&e, ElevationFacts::not_before())
+        .unwrap();
+    reader
+        .require_decision_field(&e, ElevationFacts::not_after())
+        .unwrap();
+    reader
+        .require_decision_field(&r, ReviewFacts::review_id())
+        .unwrap();
+    reader
+        .require_decision_field(&r, ReviewFacts::review_kind())
+        .unwrap();
+    reader
+        .require_decision_field(&r, ReviewFacts::review_status())
+        .unwrap();
+    reader
+        .decision_relations_to(ElevationRequester::reference(), &e)
+        .unwrap();
+    reader
+        .decision_relations_to(ElevationApprover::reference(), &e)
+        .unwrap();
+    reader
+        .decision_relations_from(ElevationGrant::reference(), &e)
+        .unwrap();
+    reader
+        .decision_relations_from(ElevationDoc::reference(), &e)
+        .unwrap();
+    reader
+        .decision_relations_from(ElevationReview::reference(), &e)
+        .unwrap();
+    reader
+        .decision_relations_from(ReviewDoc::reference(), &r)
+        .unwrap();
+    reader
+        .decision_relations_to(Reviewer::reference(), &r)
+        .unwrap();
 }
 
 #[test]
@@ -121,7 +164,9 @@ fn rooted_emergency_elevation_request_approval_conflict_and_descendant_pinning()
             Default::default(),
             &projection,
             |reader, doc| {
-                reader.require_decision_field(doc, DocumentFacts::doc_id()).unwrap();
+                reader
+                    .require_decision_field(doc, DocumentFacts::doc_id())
+                    .unwrap();
                 Ok::<_, Infallible>(())
             },
         )
@@ -206,9 +251,33 @@ fn rooted_emergency_elevation_request_approval_conflict_and_descendant_pinning()
     };
 
     // Alice can now exercise EmergDocCapability on descendant D1 under root F1!
-    assert!(admit_emerg(&home, &clock, "alice", Some(&approved), "D1", "F1", Some("E1")));
+    assert!(admit_emerg(
+        &home,
+        &clock,
+        "alice",
+        Some(&approved),
+        "D1",
+        "F1",
+        Some("E1")
+    ));
     // ElevationDoc pins E1 to descendant D1: sibling D2 in the same Folder F1 MUST be refused!
-    assert!(!admit_emerg(&home, &clock, "alice", Some(&approved), "D2", "F1", Some("E1")));
+    assert!(!admit_emerg(
+        &home,
+        &clock,
+        "alice",
+        Some(&approved),
+        "D2",
+        "F1",
+        Some("E1")
+    ));
     // Mismatched root Folder F2 MUST be refused!
-    assert!(!admit_emerg(&home, &clock, "alice", Some(&approved), "D1", "F2", Some("E1")));
+    assert!(!admit_emerg(
+        &home,
+        &clock,
+        "alice",
+        Some(&approved),
+        "D1",
+        "F2",
+        Some("E1")
+    ));
 }

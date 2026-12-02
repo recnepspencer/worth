@@ -6,10 +6,10 @@ use std::collections::BTreeSet;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::PortableRecordAspectPatch;
 use worth_relational::facade::authorization::{
-    RelationalAuthorizationEvaluationMode, RelationalAuthorizationObservationPlan,
-    RelationalAuthorizationPathPlan, RelationalAuthorizationPlanDenial,
-    RelationalAuthorizationSubjectReach, RelationalAuthorizationSubjectReachPlan,
-    RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection as Direction,
+    RelationalAuthorizationObservationPlan, RelationalAuthorizationPathPlan,
+    RelationalAuthorizationPlanDenial, RelationalAuthorizationSubjectReach,
+    RelationalAuthorizationSubjectReachPlan, RelationalAuthorizationTraversal,
+    RelationalAuthorizationTraversalDirection as Direction,
     RelationalAuthorizationTraversalMode as Mode,
 };
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId, RelationId};
@@ -52,7 +52,9 @@ fn create_relation(
         execution.allocation_policy(),
     )
     .expect("stage relation create");
-    let commit = tx.commit(execution, runtime).expect("commit relation create");
+    let commit = tx
+        .commit(execution, runtime)
+        .expect("commit relation create");
     let rel_id = commit
         .changed_records
         .iter()
@@ -78,7 +80,9 @@ fn delete_relation(
         execution.allocation_policy(),
     )
     .expect("stage relation delete");
-    let commit = tx.commit(execution, runtime).expect("commit relation delete");
+    let commit = tx
+        .commit(execution, runtime)
+        .expect("commit relation delete");
     release_test_commit_snapshot(runtime, &commit);
 }
 
@@ -245,10 +249,6 @@ fn transitive_reflexive_and_strict_handle_cycles_and_depth_ceiling() {
     let refl_d2 =
         RelationalAuthorizationPathPlan::new([transitive_step(Direction::Forward, true, 2)], []);
     let reach_d2 = observe_reach(execution, &runtime, &snap, u, vec![refl_d2], vec![]);
-    assert_eq!(
-        reach_d2.evaluation_mode(),
-        RelationalAuthorizationEvaluationMode::FixedPointTabulated
-    );
     assert_eq!(reach_d2.scopes(), &BTreeSet::from([u, g1, g2]));
 
     let refl_d3 =
@@ -310,16 +310,15 @@ fn through_all_fails_closed_when_vacuous_or_partial_and_invalidates_on_new_requi
     create_relation(execution, &runtime, c3, doc_partial, "req-p3");
 
     let path = RelationalAuthorizationPathPlan::new(
-        [single_step(Direction::Forward), all_step(Direction::Forward)],
+        [
+            single_step(Direction::Forward),
+            all_step(Direction::Forward),
+        ],
         [],
     );
 
     let snap1 = current_snapshot(&runtime);
     let reach1 = observe_reach(execution, &runtime, &snap1, u, vec![path.clone()], vec![]);
-    assert_eq!(
-        reach1.evaluation_mode(),
-        RelationalAuthorizationEvaluationMode::AcyclicMemoized
-    );
     assert_eq!(reach1.scopes(), &BTreeSet::from([doc_ok]));
     for (doc, expected) in [(doc_empty, false), (doc_ok, true), (doc_partial, false)] {
         assert_eq!(
@@ -382,7 +381,14 @@ fn subject_reach_enforces_deny_dominance_and_outsider_short_circuit() {
     assert!(!alice_reach.short_circuited_empty());
     assert_eq!(alice_reach.counters().paths_evaluated, 2);
 
-    let outsider_reach = observe_reach(execution, &runtime, &snap, outsider, vec![allow], vec![deny]);
+    let outsider_reach = observe_reach(
+        execution,
+        &runtime,
+        &snap,
+        outsider,
+        vec![allow],
+        vec![deny],
+    );
     assert!(outsider_reach.is_empty());
     assert!(outsider_reach.short_circuited_empty());
     assert_eq!(outsider_reach.counters().paths_evaluated, 1);

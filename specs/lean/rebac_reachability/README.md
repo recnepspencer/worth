@@ -2,9 +2,21 @@
 
 `RebacReachability.lean` proves the core soundness properties for bounded
 transitive ReBAC traversal, non-vacuous fail-closed universal steps
-(`throughAll`), single-pass reverse/subject reachability, dead-branch outsider
-short-circuiting, branch-pruned `lookup_resources`, and fork-ceiling
-intersection.
+(`throughAll`), deny precedence, and dead-branch outsider short-circuiting.
+
+What it does not claim:
+
+- Point-vs-batch agreement. Subject reach and point checks walk each path with
+  the same Rust evaluator (`path_evaluation::admitted::reach`), so agreement is
+  structural; the randomized differential oracle
+  `crates/worth-court-relational-certification/.../authorization_reachability_oracle.rs`
+  checks it end to end against an independent brute-force evaluator.
+- The fork ceiling. Its roster is Verus-proved in
+  `fork_ceiling/roster/mod.rs` and modeled in
+  `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
+- Deny paths with transitive or `all` steps. They are refused at declaration
+  and plan validation (they could stop matching and let an allow grant), so
+  `unless_dominance` only has to cover single-hop deny paths.
 
 ## Run
 
@@ -31,8 +43,5 @@ ranges matching.
 | `evalStep_monotone` / `evalStepsFrom_empty` | Every lowered traversal step is monotone and preserves empty frontiers |
 | `unless_dominance` | Matching deny paths always dominate allow paths |
 | `revocation_no_escalation` | Removing allow edges or adding deny paths never escalates access |
-| `subject_reach_equiv` | Single-pass `subjectReach` matches point-by-point `policyAllowed` on every scope |
 | `transRefl_reverse_iff` / `forward_reverse_equiv` | Bounded transitive closure and multi-hop chains are equivalent under forward and reverse traversal |
-| `outsider_short_circuit_sound` | Empty allow reachability soundly prunes all deny paths and candidate lookups |
-| `branch_pruning_sound` | Reading keys only on `subjectReach ∩ T` equals scanning `T` under `policyAllowed` |
-| `fork_ceiling_intersection_sound` | Intersecting fork and ceiling reach sets matches point-by-point fork admission |
+| `outsider_short_circuit_sound` | Empty allow reachability soundly prunes all deny paths and key reads |

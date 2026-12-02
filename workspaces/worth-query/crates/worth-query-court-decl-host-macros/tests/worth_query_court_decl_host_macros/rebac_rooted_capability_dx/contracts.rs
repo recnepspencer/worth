@@ -53,13 +53,17 @@ fn rooted_constraints() -> ApplicationCapabilityConstraintDefinition {
         ApplicationCapabilityCurrentnessDefinition::new(
             application_capability_grant_value(GrantFacts::status(), STATUS_ACTIVE).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_workflow()).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(DocumentFacts::workflow_id()).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_workflow())
+                    .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(DocumentFacts::workflow_id())
+                    .unwrap(),
             ),
             ApplicationCapabilityValidityDefinition::new(
                 ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_from()).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_until()).unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_from())
+                    .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(GrantFacts::valid_until())
+                    .unwrap(),
             ),
         ),
         FolderContext::reference(),
@@ -82,7 +86,9 @@ fn command_composition(
 ) -> ApplicationCapabilityComposition {
     ApplicationCapabilityComposition::new(
         ApplicationCapabilityDecisionComposition::new(
-            ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([rooted_allow()])),
+            ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([
+                rooted_allow(),
+            ])),
             ApplicationCapabilityDenyRule::not_applicable(),
             conflict,
         ),
@@ -120,7 +126,8 @@ fn requester_distinct() -> ApplicationCapabilityDistinctActorRule {
     ApplicationCapabilityDistinctActorRule::when(ApplicationCapabilityGraphRule::any([clause]))
 }
 
-fn edit_contract() -> ApplicationCapabilityContract<RootedSchema, EditDocCapability, EditDocOp, DocInput> {
+fn edit_contract(
+) -> ApplicationCapabilityContract<RootedSchema, EditDocCapability, EditDocOp, DocInput> {
     ApplicationCapabilityContractBuilder::new(
         EditDocCapability::reference(),
         EditDocOp::reference(),
@@ -142,7 +149,9 @@ fn edit_contract() -> ApplicationCapabilityContract<RootedSchema, EditDocCapabil
     )
     .composition(ApplicationCapabilityComposition::new(
         ApplicationCapabilityDecisionComposition::new(
-            ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([rooted_allow()])),
+            ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([
+                rooted_allow(),
+            ])),
             ApplicationCapabilityDenyRule::not_applicable(),
             ApplicationCapabilityConflictRule::not_applicable(),
         ),
@@ -162,21 +171,27 @@ fn edit_contract() -> ApplicationCapabilityContract<RootedSchema, EditDocCapabil
     .build()
 }
 
-fn emerg_contract() -> ApplicationCapabilityContract<RootedSchema, EmergDocCapability, EmergDocOp, DocInput> {
+fn emerg_contract(
+) -> ApplicationCapabilityContract<RootedSchema, EmergDocCapability, EmergDocOp, DocInput> {
     let elev_def = ApplicationCapabilityElevationDefinition::new(
         ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::elevation_id()).unwrap(),
         ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::reason()).unwrap(),
         ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::elev_status()).unwrap(),
         ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::closed_at()).unwrap(),
         ApplicationCapabilityElevationStates::new(
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REQUESTED).unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_APPROVED).unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_EXPIRED).unwrap(),
-            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REVOKED).unwrap(),
+            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REQUESTED)
+                .unwrap(),
+            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_APPROVED)
+                .unwrap(),
+            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_EXPIRED)
+                .unwrap(),
+            application_capability_grant_value(ElevationFacts::elev_status(), ELEV_REVOKED)
+                .unwrap(),
         ),
         ApplicationCapabilityValidityDefinition::new(
             ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-            ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::not_before()).unwrap(),
+            ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::not_before())
+                .unwrap(),
             ApplicationCapabilityFieldBinding::from_reference(ElevationFacts::not_after()).unwrap(),
         ),
         Duration::from_secs(600),
@@ -184,7 +199,9 @@ fn emerg_contract() -> ApplicationCapabilityContract<RootedSchema, EmergDocCapab
         ApplicationCapabilityRelationBinding::from_reference(ElevationApprover::reference()),
         ApplicationCapabilityRelationBinding::from_reference(ElevationGrant::reference()),
         ApplicationCapabilityElevationLifecycleDefinition::new(
-            ApplicationCapabilityContextEntitySlotBinding::from_reference(ElevationSlot::reference()),
+            ApplicationCapabilityContextEntitySlotBinding::from_reference(
+                ElevationSlot::reference(),
+            ),
             ApplicationCapabilityContextEntitySlotBinding::from_reference(ReviewSlot::reference()),
             ApplicationCapabilityTransitionBinding::from_references(
                 ReqElevCapability::reference(),
@@ -206,13 +223,17 @@ fn emerg_contract() -> ApplicationCapabilityContract<RootedSchema, EmergDocCapab
         ApplicationCapabilityMandatoryReviewDefinition::new(
             ApplicationCapabilityRelationBinding::from_reference(ElevationReview::reference()),
             ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::review_id()).unwrap(),
-            application_capability_grant_value(ReviewFacts::review_kind(), REVIEW_KIND_ELEV).unwrap(),
+            application_capability_grant_value(ReviewFacts::review_kind(), REVIEW_KIND_ELEV)
+                .unwrap(),
             ApplicationCapabilityRelationBinding::from_reference(ReviewDoc::reference()),
             ApplicationCapabilityRelationBinding::from_reference(Reviewer::reference()),
-            ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::review_status()).unwrap(),
+            ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::review_status())
+                .unwrap(),
             ApplicationCapabilityFieldBinding::from_reference(ReviewFacts::reviewed_at()).unwrap(),
-            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_REQUIRED).unwrap(),
-            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_COMPLETED).unwrap(),
+            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_REQUIRED)
+                .unwrap(),
+            application_capability_grant_value(ReviewFacts::review_status(), REVIEW_COMPLETED)
+                .unwrap(),
         ),
     )
     .with_resource_relation(ApplicationCapabilityRelationBinding::from_reference(
@@ -264,19 +285,43 @@ pub fn declare(
         .capability_context_entity_slot(ElevationSlot::reference())
         .capability_context_entity_slot(ReviewSlot::reference())
         .capability_provenance(GrantProvenance::reference())
-        .operation(EditDocOp::reference().definition().no_external_effect().no_aftermath().finish())
+        .operation(
+            EditDocOp::reference()
+                .definition()
+                .no_external_effect()
+                .no_aftermath()
+                .finish(),
+        )
         .operation_projection_work_budget(EditDocOp::reference(), 64)
         .operation_read_field(EditDocOp::reference(), DocumentFacts::doc_id())
         .operation_read_field(EditDocOp::reference(), FolderFacts::folder_id())
-        .operation(DelegateDocOp::reference().definition().no_external_effect().no_aftermath().finish())
+        .operation(
+            DelegateDocOp::reference()
+                .definition()
+                .no_external_effect()
+                .no_aftermath()
+                .finish(),
+        )
         .operation_projection_work_budget(DelegateDocOp::reference(), 64)
         .operation_read_field(DelegateDocOp::reference(), DocumentFacts::doc_id())
         .operation_read_field(DelegateDocOp::reference(), FolderFacts::folder_id())
         .operation_read_field(DelegateDocOp::reference(), GrantFacts::grant_id())
         .operation_read_field(DelegateDocOp::reference(), UserFacts::user_id())
-        .operation(RevokeDocOp::reference().definition().no_external_effect().no_aftermath().finish())
+        .operation(
+            RevokeDocOp::reference()
+                .definition()
+                .no_external_effect()
+                .no_aftermath()
+                .finish(),
+        )
         .operation_projection_work_budget(RevokeDocOp::reference(), 64)
-        .operation(EmergDocOp::reference().definition().no_external_effect().no_aftermath().finish())
+        .operation(
+            EmergDocOp::reference()
+                .definition()
+                .no_external_effect()
+                .no_aftermath()
+                .finish(),
+        )
         .operation_projection_work_budget(EmergDocOp::reference(), 64)
         .operation_read_field(EmergDocOp::reference(), DocumentFacts::doc_id())
         .operation_read_field(EmergDocOp::reference(), FolderFacts::folder_id());
@@ -297,15 +342,15 @@ pub fn declare(
             )
             .target(rooted_target(ACTION_REVOKE))
             .constraints(rooted_constraints())
-            .delegation(base_delegation().with_revocation(
-                ApplicationCapabilityRevocationDefinition::new(
+            .delegation(
+                base_delegation().with_revocation(ApplicationCapabilityRevocationDefinition::new(
                     RevokeDocOp::reference(),
                     ApplicationCapabilityFieldBinding::from_reference(GrantFacts::grant_id())
                         .unwrap(),
                     application_capability_grant_value(GrantFacts::status(), STATUS_REVOKED)
                         .unwrap(),
-                ),
-            ))
+                )),
+            )
             .composition(command_composition(
                 ApplicationCapabilityConflictRule::not_applicable(),
                 ApplicationCapabilityDistinctActorRule::not_applicable(),

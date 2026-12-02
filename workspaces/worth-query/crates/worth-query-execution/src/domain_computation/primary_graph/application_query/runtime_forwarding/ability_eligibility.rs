@@ -72,11 +72,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
-        self.inner.observe_scope_batch_eligibility(
-            phase, basis, asker, request, question, candidates,
-        )
+        self.inner
+            .observe_scope_batch_eligibility(phase, basis, asker, request, question, candidates)
     }
 
     /// Branch-pruned, keyset-paginated accessible scopes (`lookup_resources`);

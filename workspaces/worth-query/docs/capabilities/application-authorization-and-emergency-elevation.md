@@ -175,17 +175,32 @@ transitive or universal steps encode under archive tags 5 (allow) and 6 (deny).
 For multi-scope UI checks and authorized list scoping, `WorthQueryHostSession`,
 `SessionAuthority`, and `WorthQuerySessionSnapshot` expose:
 
-- `eligible_scopes(&question, &candidates)` (`check_many`): evaluates the
-  asking principal's reachable scope set in one single-pass reachability walk
-  (selecting `AcyclicMemoized` or cycle-safe `FixedPointTabulated` structurally),
-  short-circuiting outsiders with an empty allow set before evaluating deny
-  paths or resolving candidate scopes, and reusing an ephemeral per-scope
-  `SubjectReachCache` validated by `CommitTouchSpan` against the captured read
-  footprint.
-- `accessible_scopes(&question, width, after)` (`lookup_resources`): projects
-  only the scope key field on reachable scope entities in deterministic keyset
-  order without scanning unauthorized table rows, honoring pinned snapshots and
-  fork-ceiling intersections.
+- `eligible_scopes(&question, &candidates)` (`check_many`): computes the
+  asking principal's reachable scope set once, walking every policy path with
+  the same evaluator a point check uses, short-circuiting outsiders with an
+  empty allow set before reading deny paths or keys, and reusing a reach set
+  kept per home while `CommitTouchSpan` proves no commit since touched its
+  read footprint. A candidate is eligible when some reachable scope carries it
+  as its key; candidates are never looked up among unreachable scopes, so the
+  verdicts disclose nothing about them.
+- `accessible_scopes(&question, width, after)` (`lookup_resources`): reads
+  only the key field of reachable scopes and pages their distinct keys in
+  ascending order, so a key several scopes share is listed once and never
+  skipped at a page boundary. Pinned snapshots are honored.
+
+Inside a fork both narrow the reach set by every ceiling basis exactly as a
+point check on each scope is narrowed: a scope survives only where the origin
+frontiers, live production and every forker also reach it (a scope that is the
+acting principal itself is judged on the forker's own record), and a ceiling
+check that refuses withholds every scope, as it denies a point check.
+
+Deny paths take single hops only. A bounded transitive step stops matching past
+its depth and an `all` step stops matching on an empty predecessor set, so in a
+deny path either would silently let an allow path grant; declaration closure
+refuses them (`DenyPathExtendedTraversal`), as it refuses deny conditions on
+optional fields. A field comparison that reaches back across an `all` step is
+refused too (`ConstraintAcrossAllTraversal`), because `all` keeps one witness
+per entity it reaches.
 
 ### Emergency elevation progression
 

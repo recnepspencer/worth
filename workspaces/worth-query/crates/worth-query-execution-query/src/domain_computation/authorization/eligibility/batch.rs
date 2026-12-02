@@ -2,10 +2,10 @@
 //! and branch-pruned keyset-paginated list scoping (`lookup_resources`).
 //!
 //! Computes the principal's reachable scope set once at the selected basis
-//! (reusing the per-scope incrementally invalidated `SubjectReachCache` when
-//! commits touched none of its dependency footprint), short-circuits outsiders
-//! with an empty reachable set without scanning candidates or tables, and
-//! preserves fork-ceiling intersection identically to point-by-point checks.
+//! (reusing the kept set while commits touch none of its dependency
+//! footprint), narrows it by every fork ceiling as point checks do, and reads
+//! scope keys only from reachable entities. An outsider reaches nothing and
+//! reads no keys.
 
 mod reach;
 
@@ -25,10 +25,9 @@ use super::{
     WorthQueryAbilityEligibility as Verdict, WorthQueryAbilityEligibilityDenial as Denial,
     WorthQueryAbilityKey, WorthQueryEligibilityBasis,
 };
-use crate::domain_computation::authorization::admission::admit_request;
+use crate::domain_computation::primary_graph::resolution::WorthQueryCandidatePrincipalRefusal;
 use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryEntityResolutionDenialKind,
-    WorthQueryEntityResolutionRefusalKind, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
 };
 
 /// One ability and scope identifier field shared at compile time, used for
@@ -79,7 +78,9 @@ pub struct WorthQueryScopeEligibilityBatch<Value> {
 
 impl<Value> WorthQueryScopeEligibilityBatch<Value> {
     pub fn iter(&self) -> impl Iterator<Item = (&Value, Verdict)> {
-        self.entries.iter().map(|(value, verdict)| (value, *verdict))
+        self.entries
+            .iter()
+            .map(|(value, verdict)| (value, *verdict))
     }
 
     pub fn eligible(&self) -> impl Iterator<Item = &Value> {
@@ -163,9 +164,10 @@ impl<Value> WorthQueryAccessibleScopePage<Value> {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Batch scope eligibility (`check_many`): computes the asker's reachable
-    /// scope set once (reusing the incrementally invalidated reach cache when
-    /// valid) and answers every candidate in `O(log |reachable|)`.
+    /// Batch scope eligibility (`check_many`): a candidate is eligible when
+    /// some scope the asker reaches carries it as its key. Candidates are
+    /// never looked up among scopes the asker cannot reach, so the verdicts
+    /// disclose nothing about those.
     pub fn observe_scope_batch_eligibility<Context, Ability, Field>(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -178,13 +180,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
-        let (execution, head, pinned, requirement, asker_state, mut native) =
-            self.prepare_scope_reach(phase, basis, asker, request, question)?;
-        let principal = match asker_state {
-            ResolvedAsker::Admitted(id) => id,
-            ResolvedAsker::Refused(refusal) => {
+        let reachable = match self.reachable_keys(phase, basis, asker, request, question)? {
+            Ok(reachable) => reachable,
+            Err(refusal) => {
                 let verdict = Verdict::of_refusal(refusal);
                 let entries = candidates.iter().cloned().map(|v| (v, verdict)).collect();
                 return Ok(WorthQueryScopeEligibilityBatch {
@@ -194,60 +194,23 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 });
             }
         };
-        let subject = pinned.as_ref().unwrap_or(&head);
-        let reach = self.resolve_governed_subject_reach(
-            &execution,
-            subject,
-            principal,
-            requirement,
-            &mut native,
-        )?;
-        if reach.scopes.is_empty() {
-            let entries = candidates
-                .iter()
-                .cloned()
-                .map(|v| (v, Verdict::Denied))
-                .collect();
-            return Ok(WorthQueryScopeEligibilityBatch {
-                entries,
-                short_circuited_empty: true,
-                reused_cache: reach.reused_cache,
-            });
-        }
-        let mut entries = Vec::with_capacity(candidates.len());
-        for candidate in candidates {
-            admit_request(request, requirement.ability()).map_err(Denial::Authorization)?;
-            let verdict = match subject.resolve_entity_selector_admitted_with_native_access(
-                &execution,
-                question.field(),
-                candidate,
-                request,
-                &mut native,
-            ) {
-                Ok(identity) => Verdict::of_policy(reach.scopes.contains(&identity.entity_id())),
-                Err(denial)
-                    if denial.kind()
-                        == WorthQueryEntityResolutionDenialKind::Refused(
-                            WorthQueryEntityResolutionRefusalKind::UnknownEntity,
-                        ) =>
-                {
-                    Verdict::Denied
-                }
-                Err(denial) => return Err(Denial::Scope(denial)),
-            };
-            entries.push((candidate.clone(), verdict));
-        }
+        let entries = candidates
+            .iter()
+            .map(|candidate| {
+                let eligible = reachable.keys.binary_search(candidate).is_ok();
+                (candidate.clone(), Verdict::of_policy(eligible))
+            })
+            .collect();
         Ok(WorthQueryScopeEligibilityBatch {
             entries,
-            short_circuited_empty: reach.short_circuited_empty,
-            reused_cache: reach.reused_cache,
+            short_circuited_empty: reachable.keys.is_empty(),
+            reused_cache: reachable.reused_cache,
         })
     }
 
     /// Branch-pruned, keyset-paginated list scoping (`lookup_resources`):
-    /// resolves the asker's reachable scope entities once and reads ONLY the
-    /// scope identifier field on reachable entities, short-circuiting outsiders
-    /// with zero table scans.
+    /// the distinct keys of the scopes the asker reaches, ascending, read only
+    /// from reachable entities.
     pub fn observe_accessible_scopes<Context, Ability, Field>(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -263,62 +226,89 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Field: RecordSelection,
         Field::Value: Clone + Ord,
     {
+        let reachable = self
+            .reachable_keys(phase, basis, asker, request, question)?
+            .unwrap_or_default();
+        let keys = reachable.keys;
+        // Keys are distinct, so a cursor never hides an unseen key.
+        let start = after.map_or(0, |cursor| keys.partition_point(|key| key <= cursor));
+        let remaining = &keys[start..];
+        let has_more = remaining.len() > width.get();
+        let scopes: Vec<Field::Value> = remaining.iter().take(width.get()).cloned().collect();
+        let next_cursor = if has_more {
+            scopes.last().cloned()
+        } else {
+            None
+        };
+        Ok(WorthQueryAccessibleScopePage {
+            scopes,
+            has_more,
+            next_cursor,
+            total_reachable: keys.len(),
+            short_circuited_empty: keys.is_empty(),
+            reused_cache: reachable.reused_cache,
+        })
+    }
+
+    /// The distinct keys of every scope the asker reaches at the selected
+    /// basis, or why the asker was refused.
+    fn reachable_keys<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        basis: WorthQueryEligibilityBasis<'_>,
+        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Result<Result<ReachableKeys<Field::Value>, WorthQueryCandidatePrincipalRefusal>, Denial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Ord,
+    {
         let (execution, head, pinned, requirement, asker_state, mut native) =
             self.prepare_scope_reach(phase, basis, asker, request, question)?;
         let principal = match asker_state {
             ResolvedAsker::Admitted(id) => id,
-            ResolvedAsker::Refused(_) => {
-                return Ok(WorthQueryAccessibleScopePage {
-                    scopes: Vec::new(),
-                    has_more: false,
-                    next_cursor: None,
-                    total_reachable: 0,
-                    short_circuited_empty: true,
-                    reused_cache: false,
-                });
-            }
+            ResolvedAsker::Refused(refusal) => return Ok(Err(refusal)),
         };
         let subject = pinned.as_ref().unwrap_or(&head);
         let reach = self.resolve_governed_subject_reach(
             &execution,
             subject,
+            pinned.is_some(),
             principal,
             requirement,
             &mut native,
         )?;
-        if reach.scopes.is_empty() {
-            return Ok(WorthQueryAccessibleScopePage {
-                scopes: Vec::new(),
-                has_more: false,
-                next_cursor: None,
-                total_reachable: 0,
-                short_circuited_empty: true,
-                reused_cache: reach.reused_cache,
-            });
-        }
-        let mut decoded = self.decode_reachable_scope_keys(
-            &execution,
-            subject,
-            question.field(),
-            request,
-            &reach.scopes,
-            &mut native,
-        )?;
-        decoded.sort();
-        let total_reachable = decoded.len();
-        let start = after.map_or(0, |cursor| decoded.partition_point(|value| value <= cursor));
-        let remaining = &decoded[start..];
-        let limit = width.get();
-        let has_more = remaining.len() > limit;
-        let scopes: Vec<Field::Value> = remaining.iter().take(limit).cloned().collect();
-        let next_cursor = if has_more { scopes.last().cloned() } else { None };
-        Ok(WorthQueryAccessibleScopePage {
-            scopes,
-            has_more,
-            next_cursor,
-            total_reachable,
-            short_circuited_empty: false,
+        let keys = if reach.scopes.is_empty() {
+            Vec::new()
+        } else {
+            self.reachable_scope_keys(
+                &execution,
+                subject,
+                question.field(),
+                request,
+                &reach.scopes,
+                &mut native,
+            )?
+        };
+        Ok(Ok(ReachableKeys {
+            keys,
             reused_cache: reach.reused_cache,
-        })
+        }))
+    }
+}
+
+struct ReachableKeys<Value> {
+    keys: Vec<Value>,
+    reused_cache: bool,
+}
+
+impl<Value> Default for ReachableKeys<Value> {
+    fn default() -> Self {
+        Self {
+            keys: Vec::new(),
+            reused_cache: false,
+        }
     }
 }

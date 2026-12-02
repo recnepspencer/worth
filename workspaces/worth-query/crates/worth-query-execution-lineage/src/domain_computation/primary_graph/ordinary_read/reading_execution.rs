@@ -41,10 +41,6 @@ use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
 };
 use worth_relational::facade::history::CommitId;
-use worth_relational::facade::publication::{CommitTouchSpan, CommitTouchSpanVerdict};
-
-/// Commits a kept answer is judged across before it counts as a miss.
-const MAXIMUM_JUDGED_COMMITS: usize = 256;
 
 /// Why an installed reading returned no answer. Nothing was kept or written.
 #[derive(Debug)]
@@ -199,22 +195,10 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let kept = memo.probe(key)?;
         let basis = product.relational_basis().observation().commit_id();
         if kept.basis != basis {
-            let verdict = self.graph.with_runtime(execution, |runtime| {
-                runtime
-                    .publication()
-                    .commit_touches()
-                    .span_verdict(
-                        execution,
-                        CommitTouchSpan {
-                            after: kept.basis?,
-                            through: basis?,
-                            maximum_commits: MAXIMUM_JUDGED_COMMITS,
-                            intersects: &|touch| kept.footprint.intersects(touch),
-                        },
-                    )
-                    .ok()
-            })?;
-            if verdict != CommitTouchSpanVerdict::Untouched {
+            let holds = self.graph.with_runtime(execution, |runtime| {
+                kept.holds_at(execution, runtime, basis)
+            });
+            if !holds {
                 return None;
             }
             memo.advance(key, &kept, basis);

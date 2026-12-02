@@ -170,7 +170,7 @@ impl<'home, Schema: ApplicationSchema, Program>
     where
         Context: ApplicationBindingContext<Schema>,
         Field: RecordSelection,
-        Field::Value: Clone,
+        Field::Value: Clone + Ord,
     {
         super::scope_eligibility::observe_scope_batch(
             self.session,

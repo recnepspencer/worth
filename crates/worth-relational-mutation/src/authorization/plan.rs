@@ -23,7 +23,16 @@ pub enum RelationalAuthorizationTraversalDirection {
 }
 
 #[derive(
-    Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 pub enum RelationalAuthorizationTraversalMode {
     #[default]
@@ -98,6 +107,19 @@ impl RelationalAuthorizationTraversal {
 
     pub const fn mode(&self) -> RelationalAuthorizationTraversalMode {
         self.mode
+    }
+
+    /// One hop along the same relation, read from the other endpoint.
+    pub(crate) fn inverse(&self) -> Self {
+        let direction = match self.direction {
+            RelationalAuthorizationTraversalDirection::Forward => {
+                RelationalAuthorizationTraversalDirection::Reverse
+            }
+            RelationalAuthorizationTraversalDirection::Reverse => {
+                RelationalAuthorizationTraversalDirection::Forward
+            }
+        };
+        Self::new(self.relation_kind, self.from_kind, self.to_kind, direction)
     }
 }
 

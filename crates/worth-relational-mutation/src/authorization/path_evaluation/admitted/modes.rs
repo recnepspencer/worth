@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use super::{admission, field, relations, Context, ObservationResult, State, Witness};
 use crate::authorization::{
-    RelationalAuthorizationBudgetedObservationStop, RelationalAuthorizationObservationAdmission,
-    RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationObservationAdmission, RelationalAuthorizationTraversal,
+    RelationalAuthorizationTraversalDirection,
 };
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 
@@ -24,25 +24,31 @@ pub(super) fn traverse_transitive<A: RelationalAuthorizationObservationAdmission
     frontier: &BTreeSet<Witness>,
     state: &mut State<'_, A>,
 ) -> ObservationResult<BTreeSet<Witness>, A> {
-    let single = single_step(traversal);
     let mut closure_memo: BTreeMap<EntityId, BTreeSet<EntityId>> = BTreeMap::new();
     let mut next = BTreeSet::new();
     for witness in frontier {
         admission::prepare(state.admission, 1, 0)?;
         let start = witness.current();
         if !closure_memo.contains_key(&start) {
-            let reached =
-                compute_transitive_closure(execution, context, &single, start, include_self, max_depth, state)?;
+            let reached = compute_transitive_closure(
+                execution,
+                context,
+                traversal,
+                start,
+                include_self,
+                max_depth,
+                state,
+            )?;
             closure_memo.insert(start, reached);
         }
         let reached = &closure_memo[&start];
         if let Some(target) = anchor {
             if reached.contains(&target) {
-                insert_extended_witness(witness, target, &mut next, state)?;
+                witness.extend_into(target, &mut next, state)?;
             }
         } else {
             for &entity in reached {
-                insert_extended_witness(witness, entity, &mut next, state)?;
+                witness.extend_into(entity, &mut next, state)?;
             }
         }
     }
@@ -57,7 +63,7 @@ pub(super) fn traverse_transitive<A: RelationalAuthorizationObservationAdmission
 fn compute_transitive_closure<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
-    single: &RelationalAuthorizationTraversal,
+    traversal: &RelationalAuthorizationTraversal,
     start: EntityId,
     include_self: bool,
     max_depth: u32,
@@ -72,7 +78,11 @@ fn compute_transitive_closure<A: RelationalAuthorizationObservationAdmission>(
     }
     admission::ordered_insert::<A, EntityId>(state.admission, 0, 1, 0)?;
     expanded.insert(start);
-    admission::prepare(state.admission, 1, std::mem::size_of::<(EntityId, u32)>() as u64)?;
+    admission::prepare(
+        state.admission,
+        1,
+        std::mem::size_of::<(EntityId, u32)>() as u64,
+    )?;
     queue.push_back((start, 0_u32));
 
     while let Some((current, depth)) = queue.pop_front() {
@@ -80,12 +90,12 @@ fn compute_transitive_closure<A: RelationalAuthorizationObservationAdmission>(
         if depth >= max_depth {
             continue;
         }
-        let ids = relations::collect(execution, context, current, single, state)?;
+        let ids = relations::collect(execution, context, current, traversal, state)?;
         for id in ids {
             admission::prepare(state.admission, 1, 0)?;
             state.counters.relation_records_inspected += 1;
             let Some((candidate, kind)) =
-                relations::traverse(execution, context, id, current, single, state)?
+                relations::traverse(execution, context, id, current, traversal, state)?
             else {
                 continue;
             };
@@ -134,8 +144,7 @@ pub(super) fn traverse_all<A: RelationalAuthorizationObservationAdmission>(
     if reached_prev.is_empty() {
         return Ok(BTreeSet::new());
     }
-    let single = single_step(traversal);
-    let inverse = inverse_step(traversal);
+    let inverse = traversal.inverse();
     let target_kind = match traversal.direction() {
         RelationalAuthorizationTraversalDirection::Forward => traversal.to_kind(),
         RelationalAuthorizationTraversalDirection::Reverse => traversal.from_kind(),
@@ -151,12 +160,12 @@ pub(super) fn traverse_all<A: RelationalAuthorizationObservationAdmission>(
     } else {
         for &prev in reached_prev.keys() {
             admission::prepare(state.admission, 1, 0)?;
-            let ids = relations::collect(execution, context, prev, &single, state)?;
+            let ids = relations::collect(execution, context, prev, traversal, state)?;
             for id in ids {
                 admission::prepare(state.admission, 1, 0)?;
                 state.counters.relation_records_inspected += 1;
                 let Some((candidate, kind)) =
-                    relations::traverse(execution, context, id, prev, &single, state)?
+                    relations::traverse(execution, context, id, prev, traversal, state)?
                 else {
                     continue;
                 };
@@ -211,53 +220,8 @@ pub(super) fn traverse_all<A: RelationalAuthorizationObservationAdmission>(
             .all(|pred| reached_prev.contains_key(pred))
         {
             let witness = reached_prev[&first_pred];
-            insert_extended_witness(witness, candidate, &mut next, state)?;
+            witness.extend_into(candidate, &mut next, state)?;
         }
     }
     Ok(next)
-}
-
-fn insert_extended_witness<A: RelationalAuthorizationObservationAdmission>(
-    witness: &Witness,
-    next_entity: EntityId,
-    target: &mut BTreeSet<Witness>,
-    state: &mut State<'_, A>,
-) -> ObservationResult<(), A> {
-    let count = witness
-        .entities
-        .len()
-        .checked_add(1)
-        .ok_or(RelationalAuthorizationBudgetedObservationStop::AccountingOverflow)?;
-    admission::ordered_insert::<A, Witness>(state.admission, target.len(), count, 0)?;
-    admission::array::<A, EntityId>(state.admission, count)?;
-    let mut entities = Vec::with_capacity(count);
-    entities.extend_from_slice(&witness.entities);
-    entities.push(next_entity);
-    target.insert(Witness { entities });
-    Ok(())
-}
-
-fn single_step(traversal: &RelationalAuthorizationTraversal) -> RelationalAuthorizationTraversal {
-    RelationalAuthorizationTraversal::new(
-        traversal.relation_kind(),
-        traversal.from_kind(),
-        traversal.to_kind(),
-        traversal.direction(),
-    )
-}
-
-fn inverse_step(traversal: &RelationalAuthorizationTraversal) -> RelationalAuthorizationTraversal {
-    RelationalAuthorizationTraversal::new(
-        traversal.relation_kind(),
-        traversal.from_kind(),
-        traversal.to_kind(),
-        match traversal.direction() {
-            RelationalAuthorizationTraversalDirection::Forward => {
-                RelationalAuthorizationTraversalDirection::Reverse
-            }
-            RelationalAuthorizationTraversalDirection::Reverse => {
-                RelationalAuthorizationTraversalDirection::Forward
-            }
-        },
-    )
 }

@@ -8,11 +8,12 @@ use crate::authorization::{
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
+use std::collections::BTreeSet;
 use worth_foundational::facade::AspectFieldLocator;
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::internal_port::authorization) struct Witness {
-    pub(in crate::internal_port::authorization) entities: Vec<EntityId>,
+    pub(super) entities: Vec<EntityId>,
 }
 impl Witness {
     pub(in crate::internal_port::authorization) fn current(&self) -> EntityId {
@@ -21,8 +22,28 @@ impl Witness {
             .last()
             .expect(/* Proof: Witness and plan construction seed the principal before appending path entries; no operation removes that initial entry. */ "a witness retains its principal")
     }
-    pub(in crate::internal_port::authorization) fn entity_at(&self, ordinal: usize) -> Option<EntityId> {
+    pub(super) fn entity_at(&self, ordinal: usize) -> Option<EntityId> {
         self.entities.get(ordinal).copied()
+    }
+    /// Insert this witness extended by `next` into `target`, admitting the copy.
+    pub(super) fn extend_into<A: RelationalAuthorizationObservationAdmission>(
+        &self,
+        next: EntityId,
+        target: &mut BTreeSet<Witness>,
+        state: &mut State<'_, A>,
+    ) -> ObservationResult<(), A> {
+        let count = self
+            .entities
+            .len()
+            .checked_add(1)
+            .ok_or(RelationalAuthorizationBudgetedObservationStop::AccountingOverflow)?;
+        admission::ordered_insert::<A, Witness>(state.admission, target.len(), count, 0)?;
+        admission::array::<A, EntityId>(state.admission, count)?;
+        let mut entities = Vec::with_capacity(count);
+        entities.extend_from_slice(&self.entities);
+        entities.push(next);
+        target.insert(Witness { entities });
+        Ok(())
     }
 }
 pub(in crate::internal_port::authorization) struct Context<'r, 'v> {
@@ -30,8 +51,9 @@ pub(in crate::internal_port::authorization) struct Context<'r, 'v> {
     pub(in crate::internal_port::authorization) view: &'v VisibilityProjectionView,
 }
 pub(in crate::internal_port::authorization) struct State<'a, A> {
-    pub(in crate::internal_port::authorization) dependencies: RelationalAuthorizationDependencySets,
-    pub(in crate::internal_port::authorization) counters: &'a mut RelationalAuthorizationObservationCounters,
+    pub(super) dependencies: RelationalAuthorizationDependencySets,
+    pub(in crate::internal_port::authorization) counters:
+        &'a mut RelationalAuthorizationObservationCounters,
     pub(in crate::internal_port::authorization) admission: &'a mut A,
 }
 impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
@@ -47,7 +69,7 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
             admission,
         })
     }
-    pub(in crate::internal_port::authorization) fn entity(&mut self, entity: EntityId) -> ObservationResult<(), A> {
+    pub(super) fn entity(&mut self, entity: EntityId) -> ObservationResult<(), A> {
         admission::ordered_insert::<A, EntityId>(
             self.admission,
             self.dependencies.entities.len(),
@@ -57,10 +79,7 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         self.dependencies.entities.insert(entity);
         Ok(())
     }
-    pub(in crate::internal_port::authorization) fn relation(
-        &mut self,
-        relation: RelationId,
-    ) -> ObservationResult<(), A> {
+    pub(super) fn relation(&mut self, relation: RelationId) -> ObservationResult<(), A> {
         admission::ordered_insert::<A, RelationId>(
             self.admission,
             self.dependencies.relations.len(),
@@ -70,7 +89,7 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         self.dependencies.relations.insert(relation);
         Ok(())
     }
-    pub(in crate::internal_port::authorization) fn adjacency(
+    pub(super) fn adjacency(
         &mut self,
         adjacency: RelationalAuthorizationAdjacencyDependency,
     ) -> ObservationResult<(), A> {
@@ -83,7 +102,7 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         self.dependencies.adjacencies.insert(adjacency);
         Ok(())
     }
-    pub(in crate::internal_port::authorization) fn field(
+    pub(super) fn field(
         &mut self,
         entity: EntityId,
         field: &AspectFieldLocator,

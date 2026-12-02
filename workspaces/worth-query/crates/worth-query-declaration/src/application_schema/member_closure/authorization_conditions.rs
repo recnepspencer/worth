@@ -4,7 +4,10 @@
 //! predicate field, constrained field and principal field) must be a required
 //! field of an aspect every entity of the kind always has. An optional field,
 //! an `Option<A>` or extension aspect, or an `Exclusive<..>` case aspect can be
-//! absent, and absence would silently disable the deny.
+//! absent, and absence would silently disable the deny. For the same reason a
+//! deny path takes single hops only: a bounded transitive step stops matching
+//! past its depth and an `all` step stops matching on an empty predecessor
+//! set, either of which would let an allow path grant.
 //!
 //! Archives are untrusted: an `AtMost`/`AtLeast` comparison is closed only on
 //! an order-faithful scalar family. `StrictlyLess`/`StrictlyGreater` remain
@@ -15,18 +18,33 @@ use worth_foundational::facade::ScalarAspectType;
 use super::super::{
     ApplicationAuthorizationComparison as Comparison, ApplicationAuthorizationPath,
     ApplicationAuthorizationPathEffect, ApplicationAuthorizationRuleDenial,
-    ApplicationAuthorizationTraversalDirection, ApplicationFieldPresence, ApplicationSchemaMember,
+    ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
+    ApplicationFieldPresence, ApplicationSchemaMember,
 };
 use super::ClosureIndex;
 
 impl ClosureIndex<'_> {
-    /// The typed refusal of a deny path that reads a value which can be absent.
-    pub(super) fn deny_reads_absent_value(
+    /// The typed refusal of a deny path that could silently stop matching:
+    /// one that reads a value which can be absent, or traverses a relation
+    /// transitively or with `all`.
+    pub(super) fn deny_path_refusal(
         &self,
         path: &ApplicationAuthorizationPath,
     ) -> Option<ApplicationAuthorizationRuleDenial> {
         if path.effect() != ApplicationAuthorizationPathEffect::Deny {
             return None;
+        }
+        if let Some(traversal) = path
+            .traversals()
+            .iter()
+            .find(|traversal| traversal.mode() != ApplicationAuthorizationTraversalMode::Single)
+        {
+            return Some(
+                ApplicationAuthorizationRuleDenial::DenyPathExtendedTraversal {
+                    path: describe(path),
+                    relation: traversal.relation().to_owned(),
+                },
+            );
         }
         let principal = path.principal_entity();
         let read = path
@@ -67,7 +85,7 @@ impl ClosureIndex<'_> {
         path: &ApplicationAuthorizationPath,
         entity_by_ordinal: &[&str],
     ) -> bool {
-        if self.deny_reads_absent_value(path).is_some() {
+        if self.deny_path_refusal(path).is_some() {
             return false;
         }
         let reached = |ordinal: usize, entity: &str| {

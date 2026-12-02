@@ -88,7 +88,9 @@ fn transitive_cycles_depth_ceiling_and_ne_actor_match_across_all_host_apis() {
     assert_eq!(bob_strict.scopes(), &docs(&["D1", "D2", "D3", "D4"]));
 
     // 4. Outsider short-circuits empty on all policies.
-    let out_page = outsider.accessible_scopes(&folder_q(), width, None).unwrap();
+    let out_page = outsider
+        .accessible_scopes(&folder_q(), width, None)
+        .unwrap();
     assert!(out_page.scopes().is_empty());
     assert!(out_page.short_circuited_empty());
 }
@@ -172,7 +174,10 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
         })
         .expect("unlink F1->F2 commits");
     let after_unlink = alice.accessible_scopes(&folder_q(), width, None).unwrap();
-    assert!(!after_unlink.reused_cache(), "mid-chain unlink must invalidate cache");
+    assert!(
+        !after_unlink.reused_cache(),
+        "mid-chain unlink must invalidate cache"
+    );
     assert_eq!(after_unlink.scopes(), &docs(&["D0", "D1"]));
 
     // 5. Adding new unsatisfied requirement C3 -> D1 MUST immediately invalidate alice's throughAll cache!
@@ -186,18 +191,28 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
         })
         .expect("add C3->D1 requirement commits");
     let after_req = alice.accessible_scopes(&cleared_q(), width, None).unwrap();
-    assert!(!after_req.reused_cache(), "new requirement edge must invalidate throughAll cache");
+    assert!(
+        !after_req.reused_cache(),
+        "new requirement edge must invalidate throughAll cache"
+    );
     assert!(after_req.scopes().is_empty());
     assert!(after_req.short_circuited_empty());
 
     // 6. Query historical `pinned_main` AFTER head populated cache: no stale bleed and no head poisoning!
-    let pin_folder = pinned_main.accessible_scopes(&folder_q(), width, None).unwrap();
+    let pin_folder = pinned_main
+        .accessible_scopes(&folder_q(), width, None)
+        .unwrap();
     assert_eq!(pin_folder.scopes(), &docs(&["D0", "D1", "D2", "D3"]));
-    let pin_cleared = pinned_main.accessible_scopes(&cleared_q(), width, None).unwrap();
+    let pin_cleared = pinned_main
+        .accessible_scopes(&cleared_q(), width, None)
+        .unwrap();
     assert_eq!(pin_cleared.scopes(), &docs(&["D1"]));
     // Head must still report post-mutation results cleanly.
     assert_eq!(
-        alice.accessible_scopes(&folder_q(), width, None).unwrap().scopes(),
+        alice
+            .accessible_scopes(&folder_q(), width, None)
+            .unwrap()
+            .scopes(),
         &docs(&["D0", "D1"])
     );
     assert!(alice
@@ -209,16 +224,25 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
     // 7. Multi-branch isolation: `alt` still has untouched F1->F2 and {C1,C2} on D1!
     let alice_alt = alice.clone().on_branch(alt_branch.branch());
     assert_eq!(
-        alice_alt.accessible_scopes(&folder_q(), width, None).unwrap().scopes(),
+        alice_alt
+            .accessible_scopes(&folder_q(), width, None)
+            .unwrap()
+            .scopes(),
         &docs(&["D0", "D1", "D2", "D3"])
     );
     assert_eq!(
-        alice_alt.accessible_scopes(&cleared_q(), width, None).unwrap().scopes(),
+        alice_alt
+            .accessible_scopes(&cleared_q(), width, None)
+            .unwrap()
+            .scopes(),
         &docs(&["D1"])
     );
     // Main remains unaffected by alt's cache entry.
     assert_eq!(
-        alice.accessible_scopes(&folder_q(), width, None).unwrap().scopes(),
+        alice
+            .accessible_scopes(&folder_q(), width, None)
+            .unwrap()
+            .scopes(),
         &docs(&["D0", "D1"])
     );
 }

@@ -249,7 +249,11 @@ fn proposal_identity(
         },
         budget,
     )
-    .map_err(|worth_query_installation::facade::WorthQueryCapabilityRevocationProposalDenial| rejected("revocation proposal"))
+    .map_err(
+        |worth_query_installation::facade::WorthQueryCapabilityRevocationProposalDenial| {
+            rejected("revocation proposal")
+        },
+    )
 }
 
 fn rejected(subject: impl Into<String>) -> WorthQueryOperationAuthorizationDenial {

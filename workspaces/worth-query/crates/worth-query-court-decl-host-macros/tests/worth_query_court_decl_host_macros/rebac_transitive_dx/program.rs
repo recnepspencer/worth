@@ -10,13 +10,10 @@ use worth_query_decl::facade::application_schema::{
 };
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
-    admission::authenticated_principal::*,
-    application_installation::ApplicationBuildIdentity,
-    branches::BranchAuthorization,
-    domain::WorthQueryInstalledApplicationSchema,
-    eligibility::WorthQueryEligibilityQuestion,
-    primary_graph::*,
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
+    admission::authenticated_principal::*, application_installation::ApplicationBuildIdentity,
+    branches::BranchAuthorization, domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion, primary_graph::*, worth_query_application_program,
+    WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 use worth_query_host::InstallableProgram;
 
@@ -30,8 +27,10 @@ pub struct TransitiveAccess;
 impl Registration<TransitiveSchema> for TransitiveAccess {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<TransitiveSchema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<TransitiveSchema>, ApplicationSchemaDeclarationDenial>
-    {
+    ) -> Result<
+        ApplicationSchemaDeclarationBuilder<TransitiveSchema>,
+        ApplicationSchemaDeclarationDenial,
+    > {
         let depth3 = ApplicationAuthorizationTransitiveDepth::new(3).expect("depth 3 valid");
         let read_via_folder = Path::from_principal(User::reference())
             .forward(MemberOf::reference())
@@ -153,7 +152,13 @@ fn seed(
         )?;
     }
     // Hierarchy: F0 -> F1 -> F2 -> F3 -> F4, plus cycle F2 -> F1.
-    for (from, to) in [("F0", "F1"), ("F1", "F2"), ("F2", "F3"), ("F3", "F4"), ("F2", "F1")] {
+    for (from, to) in [
+        ("F0", "F1"),
+        ("F1", "F2"),
+        ("F2", "F3"),
+        ("F3", "F4"),
+        ("F2", "F1"),
+    ] {
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Subfolder::reference(),
             format!("sub-{from}-{to}"),

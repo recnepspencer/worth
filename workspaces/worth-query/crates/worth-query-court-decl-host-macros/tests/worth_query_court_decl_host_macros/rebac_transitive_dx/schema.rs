@@ -231,7 +231,9 @@ pub enum EditDecision {
 
 pub struct EditGraphHandler;
 
-fn exec_err(cause: impl std::error::Error + Send + Sync + 'static) -> HandlerFailure<WorthQueryOperationBodyDenial> {
+fn exec_err(
+    cause: impl std::error::Error + Send + Sync + 'static,
+) -> HandlerFailure<WorthQueryOperationBodyDenial> {
     HandlerFailure::Execution(HandlerExecutionDenial::new(cause))
 }
 
@@ -243,24 +245,36 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
     ) -> Result<EditDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         match &input.edit {
             GraphEdit::UnlinkSubfolder { from, to } => {
-                let from_e = reader.resolve_entity(FolderFacts::folder_id(), from.clone()).map_err(exec_err)?;
-                reader.relations_from(Subfolder::reference(), &from_e).map_err(exec_err)?;
-                let to_e = reader.resolve_entity(FolderFacts::folder_id(), to.clone()).map_err(exec_err)?;
+                let from_e = reader
+                    .resolve_entity(FolderFacts::folder_id(), from.clone())
+                    .map_err(exec_err)?;
+                reader
+                    .relations_from(Subfolder::reference(), &from_e)
+                    .map_err(exec_err)?;
+                let to_e = reader
+                    .resolve_entity(FolderFacts::folder_id(), to.clone())
+                    .map_err(exec_err)?;
                 Ok(EditDecision::Unlink {
                     from: reader.mutation_target(&from_e).map_err(exec_err)?,
                     to: reader.mutation_target(&to_e).map_err(exec_err)?,
                 })
             }
             GraphEdit::AddRequirement { clearance, doc } => {
-                let c = reader.resolve_entity(ClearanceFacts::clearance_id(), clearance.clone()).map_err(exec_err)?;
-                let d = reader.resolve_entity(DocumentFacts::doc_id(), doc.clone()).map_err(exec_err)?;
+                let c = reader
+                    .resolve_entity(ClearanceFacts::clearance_id(), clearance.clone())
+                    .map_err(exec_err)?;
+                let d = reader
+                    .resolve_entity(DocumentFacts::doc_id(), doc.clone())
+                    .map_err(exec_err)?;
                 Ok(EditDecision::AddReq {
                     clearance: reader.mutation_target(&c).map_err(exec_err)?,
                     doc: reader.mutation_target(&d).map_err(exec_err)?,
                 })
             }
             GraphEdit::TouchNote { doc, note } => {
-                let d = reader.resolve_entity(DocumentFacts::doc_id(), doc.clone()).map_err(exec_err)?;
+                let d = reader
+                    .resolve_entity(DocumentFacts::doc_id(), doc.clone())
+                    .map_err(exec_err)?;
                 reader.field(&d, DocumentFacts::note()).map_err(exec_err)?;
                 Ok(EditDecision::Note {
                     doc: reader.mutation_target(&d).map_err(exec_err)?,
@@ -280,20 +294,28 @@ impl OperationHandler<TransitiveSchema, EditGraphBinding> for EditGraphHandler {
             EditDecision::Unlink { from, to } => {
                 let f = writer.projected_entity(&from).map_err(exec_err)?;
                 let t = writer.projected_entity(&to).map_err(exec_err)?;
-                writer.unlink(Subfolder::reference(), &f, &t).map_err(exec_err)
+                writer
+                    .unlink(Subfolder::reference(), &f, &t)
+                    .map_err(exec_err)
             }
             EditDecision::AddReq { clearance, doc } => {
                 let c = writer.projected_entity(&clearance).map_err(exec_err)?;
                 let d = writer.projected_entity(&doc).map_err(exec_err)?;
                 let key = match &input.edit {
-                    GraphEdit::AddRequirement { clearance, doc } => format!("req-{clearance}-{doc}"),
+                    GraphEdit::AddRequirement { clearance, doc } => {
+                        format!("req-{clearance}-{doc}")
+                    }
                     _ => unreachable!(),
                 };
-                writer.link(DocRequires::reference(), key, &c, &d).map_err(exec_err)
+                writer
+                    .link(DocRequires::reference(), key, &c, &d)
+                    .map_err(exec_err)
             }
             EditDecision::Note { doc, note } => {
                 let d = writer.projected_entity(&doc).map_err(exec_err)?;
-                writer.write_field(&d, DocumentFacts::note(), note).map_err(exec_err)
+                writer
+                    .write_field(&d, DocumentFacts::note(), note)
+                    .map_err(exec_err)
             }
         }
     }

@@ -13,7 +13,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationBindingContext, ApplicationReadableScalarValueBinding, ApplicationSchema,
 };
 use worth_query_execution_attempt::facade::domain_computation::authorization::subject_reach_cache::{
-    ResolvedSubjectReach, SubjectReachCacheKey,
+    ResolvedSubjectReach, SubjectReachBasis, SubjectReachCacheKey,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
@@ -32,13 +32,13 @@ use worth_relational::facade::runtime::{
 use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::storage::RecordLifecycleState;
 
-use super::super::prepared::{admit_asker_at, authorization, foreign_runtime, requirement_for};
-use super::super::{
-    WorthQueryAbilityEligibilityDenial as Denial, WorthQueryEligibilityBasis,
+use super::super::prepared::{
+    admit_asker_at, authorization, foreign_runtime, requirement_for, with_relational,
 };
+use super::super::{WorthQueryAbilityEligibilityDenial as Denial, WorthQueryEligibilityBasis};
 use super::WorthQueryScopeEligibilityQuestion;
 use crate::domain_computation::authorization::admission::admit_request;
-use crate::domain_computation::authorization::fork_ceiling::CeilingSubject;
+use crate::domain_computation::authorization::fork_ceiling::{refused, CeilingSubject};
 use crate::domain_computation::authorization::installed_policy::{
     BridgeRuleBinding, WorthQueryInstalledAuthorizationPolicy,
 };
@@ -101,7 +101,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let requirement = requirement_for::<Schema, Context>(self, &binding, ability)?;
         let mut native = ApplicationQueryNativeAccess::acquire();
         let admitted = match admit_asker_at::<Schema, Context>(
-            &head, &execution, &binding, asker, request, &mut native,
+            &head,
+            &execution,
+            &binding,
+            asker,
+            request,
+            &mut native,
         ) {
             Ok(admitted) => admitted,
             Err(denial) if pinned.is_some() => return Err(Denial::Asker(denial)),
@@ -136,10 +141,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Ok((execution, head, pinned, requirement, resolved, native))
     }
 
+    /// The scopes `principal` reaches at `selected`, narrowed by every fork
+    /// ceiling over it exactly as a point check on each scope would be.
     pub(super) fn resolve_governed_subject_reach(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
+        retained: bool,
         principal: EntityId,
         requirement: &WorthQueryInstalledAbilityRequirement,
         native: &mut ApplicationQueryNativeAccess<'_>,
@@ -150,10 +158,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .policy(requirement)
             .map_err(Denial::Authorization)?;
         self.validate_installed_reach_policy(installed, requirement)?;
-        let graph = self
-            .runtime
-            .primary_graph()
-            .ok_or_else(|| authorization(AuthRefusal::ForeignRuntime, requirement.policy()))?;
+        let subject = requirement.policy();
         let snapshot = selected.application_basis().snapshot_handle().clone();
         let commit_id = selected
             .product()
@@ -162,111 +167,107 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .relational_basis()
             .observation()
             .commit_id();
-        native
-            .with_runtime(
-                graph,
-                execution,
-                || foreign_runtime(requirement.policy()),
-                |relational| {
-                    let base = self.cached_subject_reach(
-                        execution,
-                        relational,
-                        installed,
-                        requirement,
-                        &snapshot,
-                        commit_id,
-                        principal,
-                    )?;
-                    if base.scopes.is_empty() {
-                        return Ok(base);
-                    }
-                    let Some(ceiling) =
-                        self.fork_ceiling(relational, &snapshot, requirement.policy())?
-                    else {
-                        return Ok(base);
-                    };
-                    let mut intersected: BTreeSet<EntityId> = (*base.scopes).clone();
-                    let mut all_reused = base.reused_cache;
-                    ceiling.each_site(
-                        execution,
-                        self,
-                        installed.principal_kind(),
-                        requirement.policy(),
-                        |c_snapshot, c_commit, who| {
-                            if intersected.is_empty() {
-                                return Ok(());
-                            }
-                            let who_id = match who {
-                                CeilingSubject::Acting => principal,
-                                CeilingSubject::Forker(forker) => forker,
-                            };
-                            let other = self.cached_subject_reach(
-                                execution,
-                                relational,
-                                installed,
-                                requirement,
-                                c_snapshot,
-                                c_commit,
-                                who_id,
-                            )?;
-                            all_reused &= other.reused_cache;
-                            intersected.retain(|id| other.scopes.contains(id));
-                            Ok(())
-                        },
-                    )?;
-                    Ok(ResolvedSubjectReach {
-                        short_circuited_empty: intersected.is_empty(),
-                        scopes: Arc::new(intersected),
-                        evaluation_mode: base.evaluation_mode,
-                        reused_cache: all_reused,
-                    })
-                },
-            )
-            .map_err(Denial::Authorization)
+        let basis = if retained {
+            SubjectReachBasis::Retained(commit_id)
+        } else {
+            SubjectReachBasis::Head
+        };
+        with_relational(self, execution, native, subject, |_, relational| {
+            let reach_at = |snapshot: &SnapshotHandle, basis, commit_id, principal| {
+                self.subject_reach_at(
+                    execution,
+                    relational,
+                    installed,
+                    subject,
+                    (snapshot, basis, commit_id),
+                    principal,
+                )
+            };
+            let base = reach_at(&snapshot, basis, commit_id, principal)?;
+            if base.scopes.is_empty() {
+                return Ok(base);
+            }
+            let Some(ceiling) = self.fork_ceiling(relational, &snapshot, subject)? else {
+                return Ok(base);
+            };
+            let mut within = (*base.scopes).clone();
+            let mut reused_cache = base.reused_cache;
+            let kind = installed.principal_kind();
+            let held = ceiling.require(execution, self, kind, subject, |site, who| {
+                let (live, commit_id) = ceiling.basis_of(site).ok_or_else(|| refused(subject))?;
+                let basis = if live {
+                    SubjectReachBasis::Head
+                } else {
+                    SubjectReachBasis::Retained(commit_id)
+                };
+                let judged = match who {
+                    CeilingSubject::Acting => principal,
+                    CeilingSubject::Forker(forker) => forker,
+                };
+                let reach = reach_at(site, basis, commit_id, judged)?;
+                reused_cache &= reach.reused_cache;
+                // A scope that is the acting principal itself is judged on the
+                // judged principal, as a point check does.
+                within.retain(|scope| {
+                    let scope = if *scope == principal { &judged } else { scope };
+                    reach.scopes.contains(scope)
+                });
+                Ok(!within.is_empty())
+            });
+            match held {
+                Ok(()) => {}
+                Err(denial)
+                    if denial.kind() == AuthDenialKind::Refused(AuthRefusal::ForkCeiling) =>
+                {
+                    within.clear();
+                }
+                Err(denial) => return Err(denial),
+            }
+            Ok(ResolvedSubjectReach {
+                scopes: Arc::new(within),
+                reused_cache,
+            })
+        })
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn cached_subject_reach(
+    /// The installed policy's reach set for `principal` at one basis.
+    fn subject_reach_at(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         relational: &RelationalRuntime,
         installed: &WorthQueryInstalledAuthorizationPolicy,
-        requirement: &WorthQueryInstalledAbilityRequirement,
-        snapshot: &SnapshotHandle,
-        commit_id: Option<CommitId>,
+        subject: &str,
+        (snapshot, basis, commit_id): (&SnapshotHandle, SubjectReachBasis, Option<CommitId>),
         principal: EntityId,
     ) -> Result<ResolvedSubjectReach, WorthQueryOperationAuthorizationDenial> {
         let key = SubjectReachCacheKey {
             correspondence: installed.correspondence(),
             branch: Arc::from(snapshot.branch_id().0.as_str()),
+            basis,
             principal,
         };
         let cache = self.runtime.authorization.subject_reach_cache();
-        if let Some(hit) = cache.probe(execution, relational, &key, snapshot, commit_id) {
-            return Ok(hit);
-        }
-        let (allow_paths, deny_paths) = installed.split_allow_deny_paths();
-        let plan = RelationalAuthorizationSubjectReachPlan::try_new(
-            snapshot.clone(),
-            principal,
-            installed.principal_kind(),
-            installed.scope_kind(),
-            allow_paths,
-            deny_paths,
-        )
-        .map_err(|cause| {
-            WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
-                requirement.policy(),
-                cause,
+        cache.resolve(execution, relational, key, commit_id, || {
+            let (allow_paths, deny_paths) = installed.split_allow_deny_paths();
+            let plan = RelationalAuthorizationSubjectReachPlan::try_new(
+                snapshot.clone(),
+                principal,
+                installed.principal_kind(),
+                installed.scope_kind(),
+                allow_paths,
+                deny_paths,
             )
-        })?;
-        let observed = relational.observe_subject_reach(plan, execution).map_err(|cause| {
-            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
-                requirement.policy(),
-                cause,
-            )
-        })?;
-        Ok(cache.insert(key, &observed, commit_id))
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(subject, cause)
+            })?;
+            relational
+                .observe_subject_reach(plan, execution)
+                .map_err(|cause| {
+                    WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
+                        subject, cause,
+                    )
+                })
+        })
     }
 
     fn validate_installed_reach_policy(
@@ -300,7 +301,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
     }
 
-    pub(super) fn decode_reachable_scope_keys<Field: RecordSelection>(
+    /// The distinct `field` keys of the live `scopes`, ascending. Only
+    /// reachable entities are read, so the keys say nothing about any scope
+    /// the principal cannot reach.
+    pub(super) fn reachable_scope_keys<Field: RecordSelection>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         selected: &WorthQuerySelectedProductOperation<'_, Schema>,
@@ -308,88 +312,78 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
         scopes: &BTreeSet<EntityId>,
         native: &mut ApplicationQueryNativeAccess<'_>,
-    ) -> Result<Vec<Field::Value>, Denial> {
+    ) -> Result<Vec<Field::Value>, Denial>
+    where
+        Field::Value: Ord,
+    {
         let column = selected.record_selection(field).map_err(Denial::Scope)?;
-        let locus = column.recipe().locus();
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let aspect = column.recipe().locus().aspect();
+        let snapshot = selected.application_basis().snapshot_handle().clone();
+        let keys = with_relational(
+            self,
+            execution,
+            native,
+            field.entity(),
+            |graph, relational| {
+                let Some(locator) =
+                    graph
+                        .layout_ref()
+                        .field_locator(field.entity(), aspect, field.field())
+                else {
+                    return Ok(None);
+                };
+                let [field_key] = locator.field_path().fields() else {
+                    return Ok(None);
+                };
+                let aspect_key = locator.aspect().aspect_key().clone();
+                let projection = ProjectionAspectScope::from_requirements([
+                    ProjectionAspectRequirement::fields(aspect_key.clone(), [field_key.clone()]),
+                ]);
+                let Some(view) = relational.read_truth().project_snapshot(&snapshot) else {
+                    return Err(foreign_runtime(field.entity()));
+                };
+                let mut keys = Vec::with_capacity(scopes.len());
+                for &entity_id in scopes {
+                    admit_request(request, field.field())?;
+                    let decoded = view
+                        .entity_record_with_projection_scope(
+                            execution,
+                            entity_id,
+                            projection.clone(),
+                            |record| {
+                                if record.lifecycle() != RecordLifecycleState::Live {
+                                    return None;
+                                }
+                                let value = record
+                                    .observe_aspect_field(&aspect_key, field_key)?
+                                    .value()?;
+                                <Field::Binding as ApplicationReadableScalarValueBinding>::decode(
+                                    value,
+                                )
+                                .ok()
+                            },
+                        )
+                        .map_err(|cause| {
+                            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
+                                field.field(),
+                                RelationalAuthorizationObservationDenial::Execution(cause),
+                            )
+                        })?;
+                    keys.extend(decoded);
+                }
+                Ok(Some(keys))
+            },
+        )?;
+        let mut keys = keys.ok_or_else(|| {
             Denial::Scope(WorthQueryEntityResolutionDenial::new(
-                WorthQueryEntityResolutionDenialKind::Refused(
-                    WorthQueryEntityResolutionRefusalKind::PrimaryGraphNotInstalled,
-                ),
-                field.entity(),
-            ))
-        })?;
-        let locator = graph
-            .layout_ref()
-            .field_locator(field.entity(), locus.aspect(), field.field())
-            .ok_or_else(|| {
-                Denial::Scope(WorthQueryEntityResolutionDenial::new(
-                    WorthQueryEntityResolutionDenialKind::Refused(
-                        WorthQueryEntityResolutionRefusalKind::FieldNotInstalled,
-                    ),
-                    field.field(),
-                ))
-            })?;
-        let aspect_key = locator.aspect().aspect_key().clone();
-        let [field_key] = locator.field_path().fields() else {
-            return Err(Denial::Scope(WorthQueryEntityResolutionDenial::new(
                 WorthQueryEntityResolutionDenialKind::Refused(
                     WorthQueryEntityResolutionRefusalKind::FieldNotInstalled,
                 ),
                 field.field(),
-            )));
-        };
-        let field_key = field_key.clone();
-        let snapshot = selected.application_basis().snapshot_handle().clone();
-        let projection = ProjectionAspectScope::from_requirements([
-            ProjectionAspectRequirement::fields(aspect_key.clone(), [field_key.clone()]),
-        ]);
-        native
-            .with_runtime(
-                graph,
-                execution,
-                || foreign_runtime(field.entity()),
-                |relational| {
-                    let Some(view) = relational.read_truth().project_snapshot(&snapshot) else {
-                        return Err(WorthQueryOperationAuthorizationDenial::new(
-                            AuthDenialKind::Refused(AuthRefusal::ForeignRuntime),
-                            field.entity(),
-                        ));
-                    };
-                    let mut values = Vec::with_capacity(scopes.len());
-                    for &entity_id in scopes {
-                        admit_request(request, field.field())?;
-                        let decoded = view
-                            .entity_record_with_projection_scope(
-                                execution,
-                                entity_id,
-                                projection.clone(),
-                                |record| {
-                                    if record.lifecycle() != RecordLifecycleState::Live {
-                                        return None;
-                                    }
-                                    let aspect_value = record
-                                        .observe_aspect_field(&aspect_key, &field_key)?
-                                        .value()?;
-                                    <Field::Binding as ApplicationReadableScalarValueBinding>::decode(
-                                        aspect_value,
-                                    )
-                                    .ok()
-                                },
-                            )
-                            .map_err(|cause| {
-                                WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
-                                    field.field(),
-                                    RelationalAuthorizationObservationDenial::Execution(cause),
-                                )
-                            })?;
-                        if let Some(value) = decoded {
-                            values.push(value);
-                        }
-                    }
-                    Ok(values)
-                },
-            )
-            .map_err(Denial::Authorization)
+            ))
+        })?;
+        keys.sort();
+        keys.dedup();
+        Ok(keys)
     }
 }

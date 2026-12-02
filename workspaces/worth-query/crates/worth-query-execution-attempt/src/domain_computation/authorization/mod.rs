@@ -106,9 +106,7 @@ pub use decision_facts::{
     WorthQueryProviderCommitAuthorization, WorthQueryRegisteredCommitAuthorization,
 };
 pub use delegation_progression::binding::WorthQueryDelegationActivationBinding;
-pub use operation_admission::admitted_operation_core::{
-    WorthQueryAdmittedOperation,
-};
+pub use operation_admission::admitted_operation_core::WorthQueryAdmittedOperation;
 pub use operation_admission::ReadCompletionAdmission;
 
 pub use operation_admission::brand_tag::BrandTag;

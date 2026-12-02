@@ -60,7 +60,14 @@ worth_query_capability!(pub CompleteReviewCapability in RootedSchema);
 #[worth_query(
     entity,
     aspects(UserFacts),
-    relations(GrantHolder, GrantGrantor, ConflictDoc, ElevationRequester, ElevationApprover, Reviewer),
+    relations(
+        GrantHolder,
+        GrantGrantor,
+        ConflictDoc,
+        ElevationRequester,
+        ElevationApprover,
+        Reviewer
+    ),
     reference(RootedSchema, Records)
 )]
 pub struct User;

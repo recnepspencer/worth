@@ -9,12 +9,9 @@ use worth_query_decl::facade::application_schema::{
 };
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
-    admission::authenticated_principal::*,
-    application_contribution::*,
+    admission::authenticated_principal::*, application_contribution::*,
     application_installation::ApplicationBuildIdentity,
-    domain::WorthQueryInstalledApplicationSchema,
-    primary_graph::*,
-    runtime::time::ControlledTime,
+    domain::WorthQueryInstalledApplicationSchema, primary_graph::*, runtime::time::ControlledTime,
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 use worth_query_host::InstallableProgram;
@@ -42,16 +39,18 @@ impl ApplicationFeatureDefinition<RootedSchema> for RootedDefinition {
         contracts::declare(schema)
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
-        vec![ApplicationFeatureSpec::root::<RootedSchema, RootedFeature>()
-            .operation::<EditDocOp>()
-            .operation::<DelegateDocOp>()
-            .operation::<RevokeDocOp>()
-            .operation::<EmergDocOp>()
-            .operation::<ReqElevOp>()
-            .operation::<ApproveElevOp>()
-            .operation::<RevokeElevOp>()
-            .operation::<CompleteReviewOp>()
-            .finish()]
+        vec![
+            ApplicationFeatureSpec::root::<RootedSchema, RootedFeature>()
+                .operation::<EditDocOp>()
+                .operation::<DelegateDocOp>()
+                .operation::<RevokeDocOp>()
+                .operation::<EmergDocOp>()
+                .operation::<ReqElevOp>()
+                .operation::<ApproveElevOp>()
+                .operation::<RevokeElevOp>()
+                .operation::<CompleteReviewOp>()
+                .finish(),
+        ]
     }
 }
 impl Registration<RootedSchema> for RootedDefinition {
@@ -143,7 +142,12 @@ fn seed(
     let binding = installed
         .principal_binding(UserBinding::reference())
         .expect("principal binding");
-    for (name, id) in [("alice", 1_u64), ("bob", 2), ("approver", 3), ("conflicted", 4)] {
+    for (name, id) in [
+        ("alice", 1_u64),
+        ("bob", 2),
+        ("approver", 3),
+        ("conflicted", 4),
+    ] {
         let pkey = WorthQueryApplicationPrincipalKey::new(name).unwrap();
         graph.bind_principal(
             &binding,
@@ -181,7 +185,14 @@ fn seed(
     seed_grant(graph, "G_REQ_ELEV", "alice", "F1", ACTION_REQ_ELEV, 0)?;
     seed_grant(graph, "G_APP_ALICE", "alice", "F1", ACTION_APPROVE_ELEV, 0)?;
     seed_grant(graph, "G_APP_OK", "approver", "F1", ACTION_APPROVE_ELEV, 0)?;
-    seed_grant(graph, "G_APP_BAD", "conflicted", "F1", ACTION_APPROVE_ELEV, 0)?;
+    seed_grant(
+        graph,
+        "G_APP_BAD",
+        "conflicted",
+        "F1",
+        ACTION_APPROVE_ELEV,
+        0,
+    )?;
     // Conflicted approver has a conflict on D1.
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         ConflictDoc::reference(),
@@ -196,7 +207,9 @@ pub fn open_memory(time: Arc<ControlledTime>) -> RootedHome {
     let clock: WorthQueryRuntimeClock = time.into();
     WorthQueryApplicationHome::open_memory(
         WorthQueryHomeConfig::new(build, ((),))
-            .with_authorization_time_source(clock.with_admission_clock(WorthQueryAdmissionClock::system()))
+            .with_authorization_time_source(
+                clock.with_admission_clock(WorthQueryAdmissionClock::system()),
+            )
             .with_initial_state(|_, graph, installed| seed(graph, installed)),
     )
     .unwrap_or_else(|denial| panic!("Rooted Home opens: {denial:?}"))
