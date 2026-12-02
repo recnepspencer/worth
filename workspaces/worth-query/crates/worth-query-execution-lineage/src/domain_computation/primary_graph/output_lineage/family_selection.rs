@@ -40,6 +40,35 @@ impl WorthQueryApplicationOutputLineage {
         Ok(found)
     }
 
+    /// Every source an installed family recorded an output for, in source order.
+    ///
+    /// Complexity: O(recorded sources * the family's bindings).
+    pub fn family_scopes(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        family: &str,
+    ) -> Result<
+        BTreeSet<crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding>,
+        CompanionPreflightStop,
+    > {
+        let mut scopes = BTreeSet::new();
+        let Some(bindings) = self.output_families.get(family) else {
+            return Ok(scopes);
+        };
+        for source in self.by_source.keys() {
+            execution
+                .consult()
+                .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
+            let published = bindings.iter().any(|(binding, _)| {
+                self.binding_identity(*binding).as_ref() == Some(&source.output_binding)
+            });
+            if published {
+                scopes.insert(source.scope);
+            }
+        }
+        Ok(scopes)
+    }
+
     pub fn resolve_current_family(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

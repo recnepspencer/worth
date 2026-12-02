@@ -1,4 +1,5 @@
 //! Classify and validate the draft before reserving World publication.
+use super::derived_touches::FreshFamilies;
 use super::draft::DraftBasis;
 use super::outcome::MergeWork;
 use super::settlement::{ChangeContent, JudgedMerge};
@@ -26,7 +27,7 @@ pub(super) fn decide<Schema: ApplicationSchema>(
         patch,
         shown,
         resolutions,
-        settling,
+        purpose,
     } = drafting;
     let execution =
         &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
@@ -82,11 +83,15 @@ pub(super) fn decide<Schema: ApplicationSchema>(
             patch,
             resolutions,
             elevation: &ElevationKinds::installed(application),
+            fresh: &FreshFamilies::installed(application),
         }
         .classify()
     })?;
     let (mut preview, batch, naming) = match classification {
         Classification::Decided(decided) => return Ok(decided),
+        Classification::Judge { preview, .. } if purpose == DraftPurpose::Owed => {
+            return Ok(Decided::Shown(preview))
+        }
         Classification::Judge {
             preview,
             batch,
@@ -99,7 +104,7 @@ pub(super) fn decide<Schema: ApplicationSchema>(
         execution,
         (target, content),
         (batch, naming),
-        settling,
+        purpose == DraftPurpose::Settle,
     )? {
         Ok(prepared) => Ok(Decided::Clean(preview, prepared)),
         Err(violated) => {
@@ -166,6 +171,7 @@ impl DraftBasis<'_> {
             review: self.review,
             records: draft.touched,
             commits: self.regions.walked(),
+            derived: draft.derived.into_iter().collect(),
         });
         let preview = WorthQueryMergePreview {
             changes: draft.changes,

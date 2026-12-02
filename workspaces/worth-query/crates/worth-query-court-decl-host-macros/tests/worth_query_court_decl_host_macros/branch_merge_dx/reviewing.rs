@@ -96,6 +96,7 @@ pub(super) fn approve(
     room.session()
         .branches()
         .approve_merge(room.main(), proposal, reviewed, at, key(request))
+        .map(|approved| approved.settled_revision())
 }
 
 pub(super) fn resumed(

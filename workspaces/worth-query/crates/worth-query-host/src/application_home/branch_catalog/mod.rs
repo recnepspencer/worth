@@ -34,12 +34,14 @@ mod custody;
 mod decision;
 mod denial;
 mod disclosure;
+mod impact_preview;
 mod merge;
 mod name;
 mod patch;
 mod promotion;
 mod protection;
 mod reach;
+mod recomputation;
 mod reference;
 mod review;
 mod tags;
@@ -49,16 +51,18 @@ pub use audit_trail::BranchAuditOperation;
 pub use authorization::{BranchAbility, BranchAuthorization};
 pub use catalog::{BranchEntry, BranchPage};
 pub use denial::BranchDenial;
+pub use impact_preview::MergeImpactQuery;
 pub use merge::MergeOutcome;
 pub use name::{BranchName, ProductRevision};
 pub use patch::{CherryPickOptions, PatchOutcome};
 pub use promotion::{PromotionFate, PromotionKey, PromotionSettlement};
+pub use recomputation::{MergeRecomputation, RecomputedOutput, RecomputedOutputs, UnsettledOutput};
 pub use reference::{RefSpec, ResolvedRef};
 pub use review::{
-    BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused, FieldResolution,
-    MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, NamingResolution, Open,
-    ProposeOutcome, Resolved, ResumedReview, ReviewArchive, ReviewArchiveDigest,
-    UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    ApprovedMerge, BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused,
+    FieldResolution, MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession,
+    NamingResolution, Open, ProposeOutcome, Resolved, ResumedReview, ReviewArchive,
+    ReviewArchiveDigest, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
@@ -75,13 +79,15 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
     WorthQueryConflictValues as ConflictValues, WorthQueryCounterTerm as CounterTerm,
     WorthQueryCounterTerms as CounterTerms, WorthQueryCustomPolicyIdentity as CustomPolicyIdentity,
-    WorthQueryDiffCursor as DiffCursor, WorthQueryDiffPage as DiffPage,
-    WorthQueryDisclosureScope as DisclosureScope, WorthQueryEvidenceConflict as EvidenceConflict,
+    WorthQueryDerivedOutput as DerivedOutput, WorthQueryDiffCursor as DiffCursor,
+    WorthQueryDiffPage as DiffPage, WorthQueryDisclosureScope as DisclosureScope,
+    WorthQueryEvidenceConflict as EvidenceConflict, WorthQueryImpactedRead as ImpactedRead,
     WorthQueryMemberDecision as MemberDecision, WorthQueryMergeComparator as MergeComparator,
     WorthQueryMergeConflict as MergeConflict, WorthQueryMergeDecision as MergeDecision,
-    WorthQueryMergePolicies as MergePolicies, WorthQueryMergePreview as MergePreview,
-    WorthQueryMergeReview as MergeReview, WorthQueryMergedColumn as MergedColumn,
-    WorthQueryMergedEntity as MergedEntity, WorthQueryNamingChange as NamingChange,
+    WorthQueryMergeImpact as MergeImpact, WorthQueryMergePolicies as MergePolicies,
+    WorthQueryMergePreview as MergePreview, WorthQueryMergeReview as MergeReview,
+    WorthQueryMergedColumn as MergedColumn, WorthQueryMergedEntity as MergedEntity,
+    WorthQueryNamingChange as NamingChange,
     WorthQueryNamingResolutionPosture as NamingResolutionPosture,
     WorthQueryPatchParent as CherryPickParent, WorthQueryPreviewOutcome as PreviewOutcome,
     WorthQueryRecordChange as RecordChange, WorthQueryRecordValues as RecordValues,

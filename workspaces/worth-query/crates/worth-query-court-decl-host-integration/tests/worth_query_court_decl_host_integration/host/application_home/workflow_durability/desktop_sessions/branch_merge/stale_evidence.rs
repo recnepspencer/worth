@@ -86,6 +86,24 @@ fn an_approval_that_fell_on_its_own_branch_is_not_landed() {
 }
 
 #[test]
+fn an_approval_keeps_its_field_evidence_when_branches_choose_the_same_value() {
+    on_each_medium(|lane| {
+        let eco = lane.cut("eco/same-value");
+        let enrolled = lane.enroll(eco, 5750);
+        lane.merged(lane.main(), eco);
+        lane.set_retention(eco, 9, 5751);
+        lane.approve(&enrolled, 5760);
+        lane.set_retention(lane.main(), 9, 5752);
+
+        let lane = lane.reopened();
+        let eco = lane.branch("eco/same-value");
+        lane.merged(eco, lane.main());
+        assert!(lane.authorizes(&lane.running_on(eco, &enrolled), 5753, 5760));
+        lane.close();
+    });
+}
+
+#[test]
 fn an_edit_of_what_nothing_rests_on_any_more_merges() {
     on_each_medium(|lane| {
         let (eco, enrolled) = approved_on_the_branch(&lane, 5800);

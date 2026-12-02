@@ -14,7 +14,7 @@ use super::conflict::{
 use super::describe;
 use super::draft::{DraftBasis, Fate, MergeDraft};
 use super::explained::{WorthQueryConflictValues, WorthQueryEvidenceConflict};
-use super::intents::Birth;
+use super::intents::{Birth, MergeIntents};
 use super::opened_sides::OpenedSides;
 use super::policies::FieldRef;
 use super::records::{CommitRecords, EntityState};
@@ -22,9 +22,12 @@ use super::regions::TouchedRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::workflow::merge::{
     complete_scopes, group_touches, WorkflowDecision, WorkflowEvidenceCause, WorkflowInstanceNames,
-    WorkflowMergeDenial, WorkflowMergeParticipant, WorkflowMergedRecords, WorkflowPatchUse,
-    WorkflowRefusal, WorkflowScope, WorkflowStaleEvidence, WorkflowTouch, WorkflowView,
+    WorkflowMergeParticipant, WorkflowPatchUse, WorkflowRefusal, WorkflowScope,
+    WorkflowStaleEvidence, WorkflowTouch, WorkflowView,
 };
+
+mod merged_records;
+use merged_records::MergedRecords;
 
 /// Every touched workflow record, as the first of `views` that holds it does.
 pub(super) fn workflow_touches(
@@ -88,7 +91,7 @@ pub(super) fn draft_workflows(
     };
     let scopes = group_touches(layout, &touches);
     let scopes = complete_scopes(layout, &[&target, &source], scopes)?;
-    let merged = MergedRecords { sides, fates };
+    let merged = MergedRecords::new(sides, fates, &target, (&draft.intents, &draft.conflicts));
     let decisions = participant.decide(&scopes, &merged)?;
     let mut drafting = WorkflowDraft {
         basis,
@@ -125,27 +128,6 @@ fn open_views<'a>(
     let bases = basis.regions.bases();
     let bases = bases.map(|base| open(base.basis().relational_basis()));
     Ok((target, source, bases.collect::<Result<_, _>>()?))
-}
-
-/// The application's records as the merge leaves them.
-struct MergedRecords<'d, 's, 'a> {
-    sides: &'d OpenedSides<'s, 'a>,
-    fates: &'d BTreeMap<EntityId, Fate>,
-}
-
-impl WorkflowMergedRecords for MergedRecords<'_, '_, '_> {
-    fn holds(&self, record: EntityId) -> Result<bool, WorkflowMergeDenial> {
-        self.sides
-            .named_by_value(self.fates, record)
-            .map_err(|_| WorkflowMergeDenial::RecordUnreadable)
-    }
-
-    fn one_identity(&self, record: EntityId) -> bool {
-        let correspondence = &self.sides.correspondence;
-        correspondence.in_target(record) == record
-            && correspondence.in_source(record) == record
-            && !correspondence.is_ambiguous(record)
-    }
 }
 
 struct WorkflowDraft<'d, 's, 'r, 'a> {

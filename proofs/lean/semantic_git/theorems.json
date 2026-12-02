@@ -595,6 +595,46 @@
     {
       "name": "SemanticGit.ArchiveReadmissionSoundness.ImportedReviewCarriesItsAudit",
       "type": "∀ (valid principal revision resolves sealed : Bool), SemanticGit.ArchiveReadmissionSoundness.admitImport (SemanticGit.ArchiveReadmissionSoundness.bindAudit valid principal revision) resolves sealed = true ↔ valid = true ∧ principal = true ∧ revision = true ∧ resolves = true ∧ sealed = true"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.UnifiedCausalStalenessSound",
+      "type": "∀ (observed merged : List SemanticGit.CausalMergeSoundness.ReadImage), SemanticGit.CausalMergeSoundness.verifyCurrency observed merged = true ↔ observed = merged"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.ConditionalArmProjectionMatchesPostMergeCondition",
+      "type": "∀ (previous selected : Option Nat), (SemanticGit.CausalMergeSoundness.reconcileArm previous selected).1 = selected ∧ (SemanticGit.CausalMergeSoundness.reconcileArm previous selected).2 = (if previous = selected then none else previous)"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.InactiveConditionalArmRetiredCleanly",
+      "type": "∀ (rows : List (Nat × Nat)) (selected : Option Nat) (row : Nat × Nat), row ∈ SemanticGit.CausalMergeSoundness.retireInactiveArmProjection rows selected ↔ row ∈ rows ∧ some row.1 = selected"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.selectAffectedFollowsEarlierDependencies",
+      "type": "∀ (selected : List Bool) (changed : Bool) (parents : List Nat) (rest : List (Bool × List Nat)), (parents.all fun x => decide (x < selected.length)) = true → SemanticGit.CausalMergeSoundness.selectFrom selected ((changed, parents) :: rest) = SemanticGit.CausalMergeSoundness.selectFrom (selected ++ [changed || parents.any fun parent => selected[parent]? == some true]) rest"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.MergedDerivedEqualsFreshEval",
+      "type": "∀ (evaluate : List SemanticGit.CausalMergeSoundness.ReadImage → Nat) (cached : Nat) (observed merged : List SemanticGit.CausalMergeSoundness.ReadImage), cached = evaluate observed → SemanticGit.CausalMergeSoundness.settleOutput evaluate cached observed merged = evaluate merged"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.CausalImpactPreviewNonInterference",
+      "type": "∀ (sees : Nat → SemanticGit.DiffNonInterference.Report → Bool) (parents : List (List Nat)) {policy : Nat → SemanticGit.MergeAlgebra.Policy} {declared : List Nat} {a b : SemanticGit.DiffNonInterference.World}, SemanticGit.DiffNonInterference.Paired declared a b → SemanticGit.CausalMergeSoundness.impactOf sees parents (SemanticGit.DiffNonInterference.reported policy declared a) = SemanticGit.CausalMergeSoundness.impactOf sees parents (SemanticGit.DiffNonInterference.reported policy declared b)"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.SelectedInOrderSelectsNothingUnchanged",
+      "type": "∀ (changed : List Bool) (parents : List (List Nat)), (∀ b ∈ changed, b = false) → ∀ b ∈ SemanticGit.CausalMergeSoundness.selectedInOrder changed parents, b = false"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.SetAsideOnlyFreshProducerCommits",
+      "type": "∀ (fresh : String → Bool) (produced : Option String), SemanticGit.CausalMergeSoundness.setsAside fresh produced = true ↔ ∃ family, produced = some family ∧ fresh family = true"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.LineageSettlementEqualsFreshEval",
+      "type": "∀ (evaluate : List SemanticGit.CausalMergeSoundness.ReadImage → Nat) (cached : Nat) (current : SemanticGit.CausalMergeSoundness.Currentness) (observed merged : List SemanticGit.CausalMergeSoundness.ReadImage), cached = evaluate observed → (current = SemanticGit.CausalMergeSoundness.Currentness.clean → observed = merged) → SemanticGit.CausalMergeSoundness.settleRetained evaluate cached current merged = evaluate merged"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.FreshAdmissionReadsOnlyOverwrittenFields",
+      "type": "∀ (reads : List (SemanticGit.CausalMergeSoundness.OutputRead × (Nat → Bool))) (external : Bool), SemanticGit.CausalMergeSoundness.admitsOperation reads external = true → external = false ∧ (∀ written, (SemanticGit.CausalMergeSoundness.OutputRead.unbounded, written) ∉ reads) ∧ ∀ whole paths written, (SemanticGit.CausalMergeSoundness.OutputRead.fields whole paths, written) ∈ reads → whole = false ∧ ∀ path ∈ paths, written path = true"
     }
   ]
 }

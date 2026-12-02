@@ -42,7 +42,7 @@ impl WorthQueryApplicationOutputDemand<PanelSchema> for SheetDemand {
         PROFILE, WorthQueryProducerLifecyclePosture::Initial,
     )],
     ownership = ProducerPublicationOwnership::SourceScopeCascade,
-    predecessor_reads = WorthQueryProducerObservationReadContract::new(&[]),
+    fresh_evaluation = true,
 )]
 pub struct FirstCutProducer;
 

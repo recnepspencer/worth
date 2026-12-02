@@ -55,6 +55,15 @@ pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     fn merge_policies() -> crate::application_home::branch_catalog::MergePolicies<Self::Schema> {
         crate::application_home::branch_catalog::MergePolicies::new()
     }
+
+    /// The outputs derived again once a merge, approval, promotion, pick or revert
+    /// settles. One a program does not name is derived when it is next demanded.
+    fn merge_recomputation() -> crate::application_home::branch_catalog::MergeRecomputation<Self>
+    where
+        Self: Sized,
+    {
+        crate::application_home::branch_catalog::MergeRecomputation::new()
+    }
 }
 
 pub struct Home<Program: InstallableProgram> {

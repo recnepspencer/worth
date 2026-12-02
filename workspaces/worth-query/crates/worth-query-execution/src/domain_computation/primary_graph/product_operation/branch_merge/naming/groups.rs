@@ -13,6 +13,7 @@ use worth_relational::facade::lineage::{
     CommitNamingPlan, PersistentNameIdentity as Member, PersistentNameKey as Key,
 };
 
+use super::super::derived_touches::DerivedTouches;
 use super::super::draft::DraftBasis;
 use super::super::resolution::WorthQueryNamingResolutionPosture as Posture;
 use super::super::WorthQueryBranchMergeDenial as Denial;
@@ -103,6 +104,7 @@ impl GroupTouches {
         let history = NamingHistory {
             runtime: basis.runtime,
             execution: basis.execution,
+            derived: DerivedTouches::SetAside(basis.fresh),
         };
         let mut changed = BTreeSet::new();
         for scope in self.0.into_values() {

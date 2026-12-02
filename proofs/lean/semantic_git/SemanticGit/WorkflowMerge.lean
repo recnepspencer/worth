@@ -8,25 +8,27 @@ proof-mirror: crates/worth-merge-algebra/src/workflow.rs:10-22 sha256:882f9460e5
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:25-32 sha256:bb6b015c6d9e222f0ef1b969e405adc141fc34e5521b78ebb64d44dac2ce83be
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:38-55 sha256:9ab46b45cd4a79c54aef15fe08aa00ad8659ee89139b363281ad8f7f3967b193
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:77-86 sha256:0f443a315ec008fee091218bdb7d20fb2594f5bb8d475568b158cca97d623dd9
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:166-195 sha256:66371ad353bf8cb8a4c3e1743ca47166ebf2efa1f310b09d3cf7631e4232e558
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:122-152 sha256:c11bf9d0907c610880fdc9b31675c95c5e284c3e30f2f20272c7d255ca060238
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:125-159 sha256:01f049e616e42470048498efa9442621d6df41a59875b38f77a912052c940c2f
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:162-183 sha256:0f5aee1eae2e993d4867a6205623784ea5a2bfbd3ca197e94129ebe0f78ba8fc
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:186-193 sha256:b1513851b41497e21a44a43dd5455e76f57b413d91524ee3c6781c9fc60c7f18
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:181-200 sha256:47ac5039f08871ff4c9c116acc9b712930dc8fb51498850630bb4c55aaee6504
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:124-154 sha256:c11bf9d0907c610880fdc9b31675c95c5e284c3e30f2f20272c7d255ca060238
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:136-170 sha256:01f049e616e42470048498efa9442621d6df41a59875b38f77a912052c940c2f
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:173-191 sha256:c434472ee9d8ebfb37a4491ce35bdbcb3e4e679a0637b5474e0a73fecdff8017
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence/read.rs:194-201 sha256:b1513851b41497e21a44a43dd5455e76f57b413d91524ee3c6781c9fc60c7f18
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/instance.rs:179-199 sha256:709a5985629369e5ba1bae013146635a9b4597bdacf73ae3ff82fb73f30e05af
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/instance.rs:204-214 sha256:9fab3984d84b97055157490652a7f72bd598ed62febec05347604b517e4df37b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:162-208 sha256:ec3923ca234f1ef4b29cda0c7ee82728d26ba744e3f30b097d12fcd8d08b1211
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:245-283 sha256:b310c88c378ed07aa31a63a938bdc581e0b3ff77eff5223bea7b981f5410f8ef
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:286-305 sha256:c871c8f55a0040176ebd1c37da58c49be292a26fc65d94e5c44dbe6fa18b5e28
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:309-324 sha256:e9fc9a5fd211cf712adf8b1de80eb9ec14716035ec3f162c51571881cabe2c62
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:326-350 sha256:2d8dc3619a65fbbe4ace2e354765679d6d5b9941d1796b5d88a367c6fc76ecbe
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:361-384 sha256:5921ad33dd9fed4b0512b34f95ab3ae583a1f935471be9fd00b9adbb615d01a9
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:388-394 sha256:d9f68376a69b9931b20a5d139c7f4b063943650ff483d470cf87f95f31dbe1e1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:154-200 sha256:ec3923ca234f1ef4b29cda0c7ee82728d26ba744e3f30b097d12fcd8d08b1211
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:237-275 sha256:b310c88c378ed07aa31a63a938bdc581e0b3ff77eff5223bea7b981f5410f8ef
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:278-297 sha256:c871c8f55a0040176ebd1c37da58c49be292a26fc65d94e5c44dbe6fa18b5e28
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:301-316 sha256:e9fc9a5fd211cf712adf8b1de80eb9ec14716035ec3f162c51571881cabe2c62
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:318-342 sha256:2d8dc3619a65fbbe4ace2e354765679d6d5b9941d1796b5d88a367c6fc76ecbe
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:353-376 sha256:5921ad33dd9fed4b0512b34f95ab3ae583a1f935471be9fd00b9adbb615d01a9
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/participant.rs:380-386 sha256:d9f68376a69b9931b20a5d139c7f4b063943650ff483d470cf87f95f31dbe1e1
 proof-mirror: crates/worth-merge-algebra/src/workflow.rs:103-115 sha256:242aa8bb60f08e831d2d907c6e95a241d141cb573972edaf901a7e0a14be7be1
 
 Models the workflow verdict kernel (`crates/worth-merge-algebra/src/workflow.rs`) and
-how the workflow participant calls it, over facts evidence read and instances a merge
-carries whole. A fact is a revision and what a merge would write it with. `view` is
+its revision-based fallback over facts evidence read and instances a merge carries
+whole. Exact authored field images use the value comparison in `CausalMergeSoundness`
+when the original observation is available. A fallback fact is a revision and what
+a merge would write it with. `view` is
 what the fact is of that: all of it, or of a presence whether it is there. Evidence
 stands where the fact is at the revision it read. A merge leaves a fact as the target
 has it, takes the source's, or puts it together from both. What it writes of a written

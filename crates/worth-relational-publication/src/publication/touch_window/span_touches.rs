@@ -2,6 +2,8 @@
 use super::branch_span::SpanStep;
 use super::{CommitTouchFeed, Denial};
 use contracts::history::data::coordinates::CommitId;
+use contracts::mvcc::publication::application_publication::output_meaning::RequiredOutputPublicationMeaning;
+use contracts::transactions::data::primitives::RecordRef;
 use std::ops::ControlFlow;
 use worth_execution::{ExecutionRequest, MapKernelStop, WorkCeilingDenial};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
@@ -24,6 +26,10 @@ pub struct CommitSpanRead<'a> {
     /// The commit published output a producer derived, beside or instead of
     /// what its author wrote.
     pub publishes_derived_output: bool,
+    /// The route of the output whose producer wrote all of the commit, if one did.
+    pub produced: Option<&'a RequiredOutputPublicationMeaning>,
+    /// Every record an output publication of the commit holds as its own.
+    pub derived_records: &'a [RecordRef],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

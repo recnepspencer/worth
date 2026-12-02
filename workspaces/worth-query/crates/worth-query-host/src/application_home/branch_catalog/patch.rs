@@ -1,7 +1,10 @@
 //! Picking and reverting one commit.
 
 use worth_proof::ReferenceMoveKind;
-use worth_query_execution::facade::application_home_integration::patch_branch;
+use worth_query_declaration::facade::application_query::HistoryRefValue;
+use worth_query_execution::facade::application_home_integration::{
+    home_product_branch, patch_branch,
+};
 use worth_query_execution::facade::branch_merge::{
     WorthQueryMergePreview, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
     WorthQueryPatchedCommit,
@@ -10,6 +13,7 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
+use super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
 use super::{BranchDenial, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -36,9 +40,14 @@ pub enum PatchOutcome {
     AlreadyApplied,
     /// The target's own changes cannot be reconciled with it. Nothing moved.
     Conflicted(WorthQueryMergePreview),
+    /// `revision` is the target's once the outputs the patch moved were derived
+    /// again. `commit` is the patch's own commit, as disclosed, absent only
+    /// where the target's history could not be read once it settled.
     Applied {
         revision: ProductRevision,
+        commit: Option<HistoryRefValue>,
         patched: WorthQueryMergePreview,
+        recomputed: RecomputedOutputs,
     },
 }
 
@@ -49,6 +58,33 @@ impl PatchOutcome {
             Self::Applied { revision, .. } => Some(*revision),
             Self::AlreadyApplied | Self::Conflicted(_) => None,
         }
+    }
+
+    /// Each output the patch derived again on its target.
+    pub fn recomputed_outputs(&self) -> &[RecomputedOutput] {
+        match self {
+            Self::Applied { recomputed, .. } => recomputed.recomputed(),
+            Self::AlreadyApplied | Self::Conflicted(_) => &[],
+        }
+    }
+
+    fn deriving_again<P: InstallableProgram>(
+        mut self,
+        branches: &SessionBranches<'_, '_, P>,
+        target: WorthQueryProductBranch,
+    ) -> Self {
+        if let Self::Applied {
+            revision,
+            patched,
+            recomputed,
+            ..
+        } = &mut self
+        {
+            let owed = Owed::Drafted(patched.derived_outputs().to_vec());
+            *recomputed = branches.derive_again(target, owed);
+            *revision = recomputed.settled_revision().unwrap_or(*revision);
+        }
+        self
     }
 }
 
@@ -75,6 +111,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.patch(target, expected, commit, (parent, usage))
             })
         })
+        .map(|outcome| outcome.deriving_again(self, target))
     }
 
     /// Undo on `target` what `commit` changed against one parent, while `target`
@@ -94,6 +131,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.patch(target, expected, commit, (parent, usage))
             })
         })
+        .map(|outcome| outcome.deriving_again(self, target))
     }
 }
 
@@ -151,7 +189,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = commit.selected_commit().ordinal();
                 self.record_provenance(branch, revision, kind, origin);
-                PatchOutcome::Applied { revision, patched }
+                PatchOutcome::Applied {
+                    revision,
+                    commit: self.disclose_at(
+                        home_product_branch(target.lifecycle_incarnation()),
+                        revision,
+                    ),
+                    patched,
+                    recomputed: RecomputedOutputs::default(),
+                }
             }
         })
     }

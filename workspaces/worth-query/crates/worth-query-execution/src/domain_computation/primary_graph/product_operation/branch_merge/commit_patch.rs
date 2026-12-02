@@ -13,7 +13,7 @@ use super::emergency_elevation::ElevationKinds;
 use super::patch_edge::PatchEdge;
 use super::regions::WALKED_COMMITS;
 use super::WorthQueryBranchMergeDenial as Denial;
-use super::{decide, publish_decided, Decided, Drafting, WorthQueryMergePolicies};
+use super::{decide, publish_decided, Decided, DraftPurpose, Drafting, WorthQueryMergePolicies};
 use super::{WorthQueryMergePreview, WorthQueryMergeResolutions};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::{
@@ -104,7 +104,7 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         }),
         shown: &Projection::Whole,
         resolutions: &WorthQueryMergeResolutions::NONE,
-        settling: true,
+        purpose: DraftPurpose::Settle,
     };
     let (preview, proposal) = match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent if usage == WorthQueryPatchUse::Revert => {
@@ -138,7 +138,7 @@ pub fn patch_branch<Schema: ApplicationSchema>(
 
 /// The change, and how the target stands to it. A commit with no parent is what
 /// every branch of its Home descends from, so there is nothing of it to pick.
-fn edge<Schema: ApplicationSchema>(
+pub(super) fn edge<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
     target: &ProductBranchObservation,

@@ -1,10 +1,15 @@
-//! What a producer derived on a branch is recomputed, so it is never merged.
+//! Branch settlement refuses a family whose recut depends on prior outputs.
+use std::path::PathBuf;
+
 use worth_query_decl::facade::application_schema::{fragment::Registration, *};
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
+use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_host::facade::branches::{
-    BranchAuthorization, BranchDenial, BranchName, MergeDenial, MergeOutcome, PreviewOutcome,
+    BranchAuthorization, BranchDenial, BranchName, CherryPickOptions, CherryPickParent,
+    MergeDenial, MergeOutcome, PreviewOutcome, RefSpec,
 };
 use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use super::courts::{cut, PANEL};
 use super::panel::Resize;
@@ -54,8 +59,37 @@ impl worth_query_host::InstallableProgram for PanelProgram {
 }
 
 #[test]
-fn a_branch_merges_what_was_authored_and_refuses_what_was_derived_either_way() {
-    let workshop = Workshop::open();
+fn a_branch_merges_authored_edits_and_refuses_a_history_dependent_recut() {
+    let memory = Workshop::open();
+    create_history_dependent_recut(&memory);
+    refuse_history_dependent_recut(&memory);
+
+    let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("history-dependent-recut-{}", std::process::id()));
+    let clock = WorthQueryAdmissionClock::system();
+    let open = || Workshop {
+        home: super::program::open(Some(&path), &clock),
+        clock: clock.clone(),
+    };
+    let directory = open();
+    create_history_dependent_recut(&directory);
+    refuse_history_dependent_recut(&directory);
+    close(directory);
+    let reopened = open();
+    refuse_history_dependent_recut(&reopened);
+    close(reopened);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+fn close(workshop: Workshop) {
+    workshop
+        .home
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("the workshop closes")
+        .reclaim();
+}
+
+fn create_history_dependent_recut(workshop: &Workshop) {
     let session = workshop.session();
     let branches = session.branches();
     let main = session.branch();
@@ -86,23 +120,57 @@ fn a_branch_merges_what_was_authored_and_refuses_what_was_derived_either_way() {
     session.run(resize).expect("the owner resizes the panel");
     let before = review(side, main);
 
-    assert_eq!(cut(&workshop), 1, "the sheet is derived on main alone");
+    assert_eq!(cut(workshop), 1, "the sheet is derived on main alone");
+    session
+        .run(Resize {
+            panel: PANEL,
+            width: 7,
+        })
+        .unwrap();
+    assert_eq!(cut(workshop), 1, "the recut reads the original sheet");
+    let stale = branches.merge(side, main, &before);
+    assert!(matches!(stale, Err(BranchDenial::SourceMoved)), "{stale:?}");
+}
+
+fn refuse_history_dependent_recut(workshop: &Workshop) {
+    let session = workshop.session();
+    let branches = session.branches();
+    let main = session.branch();
+    let main_head = RefSpec::Head(main);
+    let side = branches
+        .resolve_ref(&RefSpec::Branch(BranchName::new("side").unwrap()))
+        .unwrap()
+        .branch();
+    let revision = |of| branches.observe(of).unwrap().revision();
     let (at_main, at_side) = (revision(main), revision(side));
     let refused = |answer: Result<(), BranchDenial>| {
         assert!(
             matches!(
                 answer,
                 Err(BranchDenial::Merge(
-                    MergeDenial::DerivedOutputMergeNotYetAdmitted
-                ))
+                    MergeDenial::DerivedOutputDependsOnHistory { ref family }
+                )) if family == "panel-sheet"
             ),
             "{answer:?}"
         );
     };
     refused(branches.preview_merge(side, main).map(drop));
     refused(branches.preview_merge(main, side).map(drop));
-    // What was reviewed before it was derived is past, and nothing else can be.
-    let stale = branches.merge(side, main, &before);
-    assert!(matches!(stale, Err(BranchDenial::SourceMoved)), "{stale:?}");
+    refused(
+        branches
+            .cherry_pick(
+                side,
+                at_side,
+                &main_head,
+                CherryPickParent::Single,
+                CherryPickOptions::default(),
+            )
+            .map(drop),
+    );
+    refused(
+        branches
+            .revert_commit(main, at_main, &main_head, CherryPickParent::Single)
+            .map(drop),
+    );
     assert_eq!((revision(main), revision(side)), (at_main, at_side));
 }

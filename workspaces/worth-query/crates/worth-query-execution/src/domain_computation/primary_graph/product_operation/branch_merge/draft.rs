@@ -14,6 +14,7 @@ use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
 };
 use super::correspondence::{Correspondence, KeyLookup, KeyedHead};
+use super::derived_touches::{DerivedTouches, FreshFamilies, WorthQueryDerivedOutput};
 use super::disclosure::Projection;
 use super::emergency_elevation::{refuse_transfer, ElevationKinds};
 use super::entities::EntityMerge;
@@ -54,6 +55,8 @@ pub(super) struct MergeDraft {
     pub(super) touched: usize,
     /// No commit the source adds changed a record.
     pub(super) source_unchanged: bool,
+    /// What either side's producers derived. None of it is merged.
+    pub(super) derived: BTreeSet<WorthQueryDerivedOutput>,
     /// Every record a merged reference names, and what losing it is about.
     pub(super) references: Vec<(Subject, EntityId)>,
 }
@@ -67,6 +70,7 @@ pub(super) struct DraftBasis<'a> {
     pub(super) policies: &'a InstalledMergePolicies,
     pub(super) shown: &'a Projection,
     pub(super) elevation: &'a ElevationKinds,
+    pub(super) fresh: &'a FreshFamilies,
     /// What a caller shown the whole merge may merge by.
     pub(super) review: Option<WorthQueryMergeReview>,
     pub(super) regions: &'a MergeRegions,
@@ -83,6 +87,28 @@ struct Touched {
     target: TouchedRecords,
     source: TouchedRecords,
     patched: TouchedRecords,
+}
+
+impl Touched {
+    fn sides(&self) -> [&TouchedRecords; 3] {
+        [&self.target, &self.source, &self.patched]
+    }
+
+    fn derived(&self) -> BTreeSet<WorthQueryDerivedOutput> {
+        let outputs = self.sides().map(|side| side.derived.outputs().cloned());
+        outputs.into_iter().flatten().collect()
+    }
+
+    fn refuse_authored_output(&self) -> Result<(), Denial> {
+        let authored = |one: &&TouchedRecords| {
+            let mut sides = self.sides().into_iter();
+            sides.any(|side| one.derived.were_authored(side))
+        };
+        match self.sides().iter().any(authored) {
+            true => Err(Denial::DerivedOutputAuthored),
+            false => Ok(()),
+        }
+    }
 }
 
 impl<'a> DraftBasis<'a> {
@@ -131,6 +157,7 @@ impl<'a> DraftBasis<'a> {
             conflicts: Vec::new(),
             touched: subjects.len() + naming.group_changes.len(),
             source_unchanged: touched.source.len() == 0 && !naming.has_source_groups,
+            derived: BTreeSet::new(),
             references: Vec::new(),
         };
         let mut fates = BTreeMap::new();
@@ -161,6 +188,10 @@ impl<'a> DraftBasis<'a> {
             let outcome = merge.reconcile(&entity)?;
             drafting.apply(entity, outcome)?;
         }
+        let fresh = (self.fresh, (&sides, &fates));
+        draft.derived = fresh
+            .0
+            .keyed(self.layout, fresh.1, touched.derived().into_iter())?;
         let mut relations = self.relations(&touched, &fates);
         relations
             .relations
@@ -202,6 +233,7 @@ impl<'a> DraftBasis<'a> {
             shown: self.shown,
             elevation: self.elevation,
             guard_transfer: self.shown.is_whole() && self.patch.is_none(),
+            derived: DerivedTouches::SetAside(self.fresh),
         };
         let mut read = |ranges: &[RetainedCommitRange]| {
             let mut whole = TouchedRecords::default();
@@ -219,11 +251,13 @@ impl<'a> DraftBasis<'a> {
             Some(edge) => read(std::slice::from_ref(edge.range()))?,
             None => TouchedRecords::default(),
         };
-        Ok(Touched {
+        let touched = Touched {
             target,
             source,
             patched,
-        })
+        };
+        touched.refuse_authored_output()?;
+        Ok(touched)
     }
 
     /// Every relation the draft has to look at: what it changes, and what could

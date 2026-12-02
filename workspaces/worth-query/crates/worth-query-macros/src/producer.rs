@@ -18,6 +18,7 @@ const KEYS: &[&str] = &[
     "reuse",
     "ownership",
     "predecessor_reads",
+    "fresh_evaluation",
 ];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -32,6 +33,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut reuse = Once::<Expr>::new("reuse");
     let mut ownership = Once::<Expr>::new("ownership");
     let mut predecessor_reads = Once::<Expr>::new("predecessor_reads");
+    let mut fresh_evaluation = Once::<Expr>::new("fresh_evaluation");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -44,6 +46,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "reuse" => reuse.set(meta, value(meta)?),
         "ownership" => ownership.set(meta, value(meta)?),
         "predecessor_reads" => predecessor_reads.set(meta, value(meta)?),
+        "fresh_evaluation" => fresh_evaluation.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;
     let header = Header::new(input);
@@ -75,6 +78,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             > = ::core::option::Option::Some(#reads);
         }
     });
+    let fresh_evaluation = fresh_evaluation.optional().map(|value| {
+        quote! { const FRESH_EVALUATION: bool = #value; }
+    });
     Ok(quote! {
         impl #parameters #contribution::WorthQueryApplicationProducerBinding<#schema>
             for #name #arguments #constraints
@@ -91,6 +97,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             const REUSE_POLICY: &'static str = #reuse;
             #ownership
             #predecessor_reads
+            #fresh_evaluation
         }
     })
 }

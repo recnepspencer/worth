@@ -11,6 +11,7 @@
 pub mod evidence;
 pub mod history;
 pub mod instance;
+mod merged_records;
 mod names;
 pub mod participant;
 pub mod scope;
@@ -19,9 +20,10 @@ pub mod view;
 pub use evidence::{WorkflowEvidenceCause, WorkflowMergeSide, WorkflowStaleEvidence};
 pub use history::{scope_changes, WorkflowHistoryChange};
 pub use instance::{WorkflowInstanceNames, WorkflowInstances};
+pub use merged_records::WorkflowMergedRecords;
 pub use participant::{
-    WorkflowDecision, WorkflowDivergence, WorkflowMergeParticipant, WorkflowMergedRecords,
-    WorkflowPatchUse, WorkflowRefusal,
+    WorkflowDecision, WorkflowDivergence, WorkflowMergeParticipant, WorkflowPatchUse,
+    WorkflowRefusal,
 };
 pub use scope::{complete_scopes, group_touches, WorkflowScope, WorkflowTouch};
 pub use view::WorkflowView;

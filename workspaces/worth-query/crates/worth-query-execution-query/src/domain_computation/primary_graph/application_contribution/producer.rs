@@ -191,6 +191,11 @@ where
     const ORIGINAL_READS: Option<WorthQueryProducerObservationReadContract<Schema>> = None;
     const INPUT_REUSE: Option<WorthQueryProducerInputReuseContract> = None;
 
+    /// The producer's semantic result is a deterministic function of its
+    /// authored inputs. A producer whose result depends on previous output
+    /// state must carry that state as an authored input to make this promise.
+    const FRESH_EVALUATION: bool = false;
+
     /// The pure input preparation owned by this family. Configuration installs
     /// its original handler through `producer_with_input_capture`.
     fn input_capture() -> Option<WorthQueryProducerInputCaptureContract<Schema>> {

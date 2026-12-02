@@ -7,17 +7,44 @@
 //! fork afterwards takes nothing the target reads. Its fate is recorded in the
 //! destination's custody, so recovering it needs no fork.
 
+use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::home_product_branch;
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_store_application::{HomePromotionFate, HomePromotionIntent, HomePromotionKey};
 
 use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
-use super::decision::operate;
+use super::decision::{operate, BranchOperation};
+use super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
 use super::{BranchAbility, BranchDenial, ProductRevision};
 use crate::application_home::environment_fork::{Fork, Promotable, SessionBranches};
 use crate::program::InstallableProgram;
 
 mod import;
+
+/// Where a draft landed, its commit, and the outputs it left to derive again.
+pub(super) struct LandedDraft {
+    pub(super) revision: ProductRevision,
+    pub(super) commit: Option<HistoryRefValue>,
+    pub(super) derived: Owed,
+}
+
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// A draft that landed on `branch` at `revision`. One that had landed
+    /// already, before this call, owes what its settlement set aside, read
+    /// again from the branch's history.
+    pub(super) fn landed(
+        &self,
+        branch: WorthQueryProductBranch,
+        revision: ProductRevision,
+        derived: Owed,
+    ) -> LandedDraft {
+        LandedDraft {
+            revision,
+            commit: self.disclose_at(branch, revision),
+            derived,
+        }
+    }
+}
 
 /// The destination's identity for one promotion.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -35,18 +62,38 @@ impl PromotionKey {
 }
 
 /// A promotion the destination settled.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PromotionSettlement {
     revision: ProductRevision,
+    commit: Option<HistoryRefValue>,
+    recomputed: RecomputedOutputs,
 }
 
 impl PromotionSettlement {
+    /// The promotion's merge commit, as disclosed, absent only where the
+    /// target's history could not be read once it settled.
+    pub const fn settled_commit(&self) -> Option<&HistoryRefValue> {
+        self.commit.as_ref()
+    }
+
+    /// Each output the promotion derived again on its target.
+    pub fn recomputed_outputs(&self) -> &[RecomputedOutput] {
+        self.recomputed.recomputed()
+    }
+
+    /// What the promotion derived again, and what it left out of date.
+    pub const fn recomputation(&self) -> &RecomputedOutputs {
+        &self.recomputed
+    }
+
+    /// The target's revision once what the promotion set aside was derived
+    /// again: the one its next move expects.
     pub const fn settled_revision(&self) -> ProductRevision {
         self.revision
     }
 }
 
-impl AuditedOutcome for PromotionSettlement {
+impl AuditedOutcome for LandedDraft {
     fn audited_revision(&self) -> Option<ProductRevision> {
         Some(self.revision)
     }
@@ -110,19 +157,27 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         key: PromotionKey,
     ) -> Result<PromotionSettlement, BranchDenial> {
         let (fork_branch, _) = fork.promoted_branch();
-        operate(self.session, |operation| {
+        let landed = operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             operation.audited(BranchAuditOperation::PromoteFromFork, label, || {
                 operation.promote(fork_branch, into, expected, key.0)
             })
+        })?;
+        let recomputed = self.derive_again(into, landed.derived);
+        Ok(PromotionSettlement {
+            revision: recomputed.settled_revision().unwrap_or(landed.revision),
+            commit: landed.commit,
+            recomputed,
         })
     }
 
     /// The fate the destination recorded for `key`. Needs no fork: it holds
     /// after the fork is discarded and the Home reopened. An import whose fate
-    /// was not learned is read from the target's history; nothing else changes.
+    /// was not learned is read from the target's history. A settled one derives
+    /// again what it set aside and its target has not, and answers the
+    /// target's revision once that is done.
     pub fn recover_promotion(&self, key: PromotionKey) -> Result<PromotionFate, BranchDenial> {
-        operate(self.session, |operation| {
+        let (fate, target) = operate(self.session, |operation| {
             operation.require(BranchAbility::ReadBranches)?;
             let _turn = operation.session.home.environments().lifecycle();
             let entry = operation.custody().promotion(key.0)?;
@@ -130,15 +185,18 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 HomePromotionFate::Settling => operation.recover_promoted(&entry)?,
                 fate => fate,
             };
-            Ok(match fate {
-                HomePromotionFate::Settled { revision, .. } => {
-                    PromotionFate::Settled(ProductRevision(revision))
-                }
-                HomePromotionFate::Allocated | HomePromotionFate::Settling => {
-                    PromotionFate::Pending
-                }
-                HomePromotionFate::NotCommitted => PromotionFate::NotCommitted,
-            })
+            let target = operation.occurrence_of(entry.intent.target_branch);
+            Ok((fate, target.map(home_product_branch)))
+        })?;
+        Ok(match fate {
+            HomePromotionFate::Settled { revision, .. } => {
+                let landed = ProductRevision(revision);
+                let derived = target.map(|target| self.derive_again(target, Owed::Settled));
+                let settled = derived.ok().and_then(|derived| derived.settled_revision());
+                PromotionFate::Settled(settled.unwrap_or(landed))
+            }
+            HomePromotionFate::Allocated | HomePromotionFate::Settling => PromotionFate::Pending,
+            HomePromotionFate::NotCommitted => PromotionFate::NotCommitted,
         })
     }
 

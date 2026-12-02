@@ -33,7 +33,9 @@ functions' results.
   selected. Every answer must appear.
 * `workflows`: the `workflow_trace` court of worth-court-merge-algebra, in the same
   directory. Each line is how one instance stands with its verdict, or one piece of
-  evidence with whether it is stale. Every instance, and every verdict, must appear.
+  evidence with whether it is stale, or a pair of read sets with their currency.
+  The trace also carries conditional arm transitions, projected rows and output dependency selections.
+  Every instance, evidence verdict, read set pair and conditional case must appear.
 * `gates`: the `gate_trace` court of worth-court-merge-algebra, in the same
   directory. Each line is one list of reach verdicts with whether a merge stands on
   it and which records are withheld, one grant's standing against its bases, or one
@@ -80,9 +82,65 @@ def verdictName : SemanticGit.WorkflowMerge.Verdict → String
   | .diverged => "diverged"
   | .evidenceStale => "evidence_stale"
 
+def readImages (json : Json) : Except String (List SemanticGit.CausalMergeSoundness.ReadImage) := do
+  (← json.getArr?).toList.mapM fun image =>
+    match image with
+    | .null => pure none
+    | other => do
+      let bytes ← (← other.getArr?).toList.mapM Json.getNat?
+      if bytes.any (· > 255) then throw "read image byte out of range"
+      pure (some bytes)
+
+def checkAffectedOutputs (j : Json) (inputGraph : Json) : Except String String := do
+  let graph ← inputGraph.getNat?
+  let edits ← (← j.getObjVal? "edits").getNat?
+  if graph ≥ 64 || edits ≥ 16 then throw "invalid four-output dependency input"
+  let actual ← (← (← j.getObjVal? "affected").getArr?).toList.mapM Json.getBool?
+  let parents := (List.range 4).map fun node =>
+    (List.range node).filter (fun parent => graph.testBit (node * (node - 1) / 2 + parent))
+  let changed := (List.range 4).map edits.testBit
+  if SemanticGit.CausalMergeSoundness.selectAffectedOutputs changed parents ≠ some actual then
+    throw s!"affected outputs disagree on graph {graph} and edits {edits}"
+  pure s!"graph {graph} {edits}"
+
+def armId : Json → Except String (Option Nat)
+  | .null => pure none
+  | value => some <$> value.getNat?
+
+def projectionRows (json : Json) : Except String (List (Nat × Nat)) := do
+  (← json.getArr?).toList.mapM fun row => do
+    let [arm, id] ← (← row.getArr?).toList.mapM Json.getNat?
+      | throw "expected one arm and projection identity per row"
+    pure (arm, id)
+
+open SemanticGit.CausalMergeSoundness in
+def checkConditionalProjection (j : Json) (previousValue : Json) : Except String String := do
+  let previous ← armId previousValue
+  let condition ← armId (← j.getObjVal? "condition")
+  let selected ← armId (← j.getObjVal? "selected_arm")
+  let retired ← armId (← j.getObjVal? "retired_arm")
+  let rows ← projectionRows (← j.getObjVal? "rows")
+  let kept ← projectionRows (← j.getObjVal? "kept")
+  if (selected, retired) ≠ reconcileArm previous condition then
+    throw s!"conditional arms disagree for {repr previous}, {repr condition}"
+  if kept ≠ retireInactiveArmProjection rows condition then
+    throw s!"conditional projection disagrees for {repr rows}, {repr condition}"
+  pure s!"conditional {repr previous} {repr condition} {repr rows}"
+
 open SemanticGit.WorkflowMerge in
 def checkWorkflow (line : String) : Except String String := do
   let j ← Json.parse line
+  if let .ok graph := j.getObjVal? "graph" then
+    return ← checkAffectedOutputs j graph
+  if let .ok previous := j.getObjVal? "previous_arm" then
+    return ← checkConditionalProjection j previous
+  if let .ok original := j.getObjVal? "original" then
+    let original ← readImages original
+    let merged ← readImages (← j.getObjVal? "merged")
+    let reported ← (← j.getObjVal? "current").getBool?
+    let model := SemanticGit.CausalMergeSoundness.verifyCurrency original merged
+    if reported ≠ model then throw s!"{line}: model {model}"
+    return s!"currency {repr original} {repr merged}"
   if let .ok verdict := (j.getObjVal? "verdict").bind Json.getStr? then
     let [target, source, converged, displaced, stale] ←
       (← (← j.getObjVal? "sides").getArr?).toList.mapM Json.getBool? | throw "five sides"
@@ -108,9 +166,22 @@ def checkWorkflows (path : String) : IO (Except String Nat) := do
     | .ok answer => answers := answer :: answers
     | .error why => return .error why
   let distinct := answers.eraseDups
-  let instances := distinct.filter (!·.startsWith "stale ")
-  if instances.length ≠ 32 || distinct.length ≠ 32 + 256 then
-    return .error "workflow trace omits an instance or a standing of evidence"
+  let instances := distinct.filter (fun answer => !answer.startsWith "stale " && !answer.startsWith "currency " && !answer.startsWith "conditional " && !answer.startsWith "graph ")
+  let images : List SemanticGit.CausalMergeSoundness.ReadImage := [none, some [], some [1], some [1, 2]]
+  let sets := [[]] ++ images.map (fun image => [image]) ++
+    images.flatMap fun image => images.map (fun next => [image, next])
+  let complete := sets.all fun original => sets.all fun merged =>
+    distinct.contains s!"currency {repr original} {repr merged}"
+  let arms : List (Option Nat) := [none, some 0, some 1]
+  let projections : List (List (Nat × Nat)) := [[], [(0, 3)], [(1, 4)],
+    [(1, 4), (0, 3), (1, 5), (1, 4)]]
+  let conditionalComplete := arms.all fun previous => arms.all fun condition =>
+    projections.all fun rows => distinct.contains s!"conditional {repr previous} {repr condition} {repr rows}"
+  let graphsComplete := (List.range 64).all fun graph =>
+    (List.range 16).all fun edits => distinct.contains s!"graph {graph} {edits}"
+  if instances.length ≠ 32 || distinct.length ≠ 32 + 256 + 441 + 36 + 1024 ||
+      !complete || !conditionalComplete || !graphsComplete then
+    return .error "workflow trace omits an instance, standing of evidence, pair of read sets or conditional projection"
   match ["keep", "carry", "diverged", "evidence_stale"].find? fun verdict =>
       !instances.any (·.startsWith verdict) with
   | none => return .ok answers.length
@@ -314,7 +385,7 @@ def main (args : List String) : IO UInt32 := do
   | .error why, _, _, _ | _, .error why, _, _ | _, _, .error why, _ | _, _, _, .error why =>
     IO.eprintln s!"REFUTED: {why}"; return 1
   | .ok patches, .ok edges, .ok workflows, .ok gates =>
-    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges, {workflows} workflow verdicts, {gates} reach, grant and custody answers"
+    IO.println s!"conformance OK: {patches} patch and disclosure answers, {edges} parent edges, {workflows} workflow and causal merge answers, {gates} reach, grant and custody answers"
   match ← checkAsOf asOfPath, ← checkForks forkPath, ← checkHistories basePath,
     ← checkMerges mergePath with
   | .error why, _, _, _ | _, .error why, _, _ | _, _, .error why, _ | _, _, _, .error why =>

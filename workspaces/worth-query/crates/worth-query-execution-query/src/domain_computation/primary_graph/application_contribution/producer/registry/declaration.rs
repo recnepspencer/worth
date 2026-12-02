@@ -51,6 +51,17 @@ impl DeclaredProducerBinding {
             predecessor_reads: Binding::PREDECESSOR_READS.map(|contract| contract.meaning()),
             original_reads: Binding::ORIGINAL_READS.map(|contract| contract.meaning()),
             input_reuse: Binding::INPUT_REUSE,
+            fresh_evaluation: Binding::FRESH_EVALUATION,
+            source_scope: {
+                type Source<S, B> = <<B as WorthQueryApplicationProducerBinding<S>>::OutputFamily as WorthQueryProducerOutputFamily<S>>::Source;
+                let field =
+                    <Source<Schema, Binding> as ApplicationQueryBinding<Schema>>::scope_field();
+                (
+                    field.entity().to_owned(),
+                    field.aspect().to_owned(),
+                    field.field().to_owned(),
+                )
+            },
             input_capture: Binding::input_capture().map(|contract| contract.meaning),
             output_equivalence: Binding::output_equivalence().map(|contract| contract.into_field()),
             installed_output_equivalence: None,
@@ -103,6 +114,7 @@ impl DeclaredProducerBinding {
             && self.predecessor_reads == expected.predecessor_reads
             && self.original_reads == expected.original_reads
             && self.input_reuse == expected.input_reuse
+            && self.fresh_evaluation == expected.fresh_evaluation
             && self.input_capture == expected.input_capture
             && self.output_equivalence == expected.output_equivalence
             && self.binding_type == expected.binding_type

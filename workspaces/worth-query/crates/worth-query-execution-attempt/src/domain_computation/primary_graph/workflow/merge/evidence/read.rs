@@ -121,6 +121,17 @@ impl EvidenceRead {
         }
     }
 
+    pub(super) fn field_image(
+        &self,
+        at: &WorkflowView<'_>,
+        locator: &AspectFieldLocator,
+    ) -> Result<Option<Vec<u8>>, Denial> {
+        Ok(at
+            .field(self.entity, locator)?
+            .as_ref()
+            .map(canonical_aspect_value_bytes))
+    }
+
     /// The revision one commit holds the fact at.
     pub(super) fn revision(&self, at: &WorkflowView<'_>) -> Result<u64, Denial> {
         let (view, execution) = at.projection();
@@ -172,10 +183,7 @@ impl EvidenceRead {
                 FactContent::Holds(held == *present && at.holds(self.entity)?)
             }
             ReadOf::Aspect(aspect, None) => FactContent::Aspect(at.aspect(self.entity, aspect)?),
-            ReadOf::Field(locator) => {
-                let held = at.field(self.entity, locator)?;
-                FactContent::Values(held.iter().map(canonical_aspect_value_bytes).collect())
-            }
+            ReadOf::Field(locator) => FactContent::Field(self.field_image(at, locator)?),
             ReadOf::Adjacency(kind, direction) => {
                 FactContent::Edges(at.edges(self.entity, *kind, *direction)?)
             }
@@ -197,7 +205,7 @@ impl EvidenceRead {
 #[derive(Eq, PartialEq)]
 pub(super) enum FactContent {
     Holds(bool),
-    Values(Vec<Vec<u8>>),
+    Field(Option<Vec<u8>>),
     Aspect(Option<WorkflowAspect>),
     Edges(Vec<WorkflowEdge>),
 }
