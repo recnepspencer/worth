@@ -4,7 +4,8 @@
 //! same reading of the Home's runtime time source; a held
 //! `std::sync::Arc<ControlledTime>` makes them deterministic, while the
 //! default Home reads the system clock. Caller-forged dates are refused at
-//! commit, judged in the zone the application chooses.
+//! commit, judged in the zone the application chooses. A merge, cherry-pick
+//! or revert is judged at the target's trusted time as a branch settlement.
 mod courts;
 mod envelope_clock;
 mod fork_clock_court;
@@ -13,6 +14,7 @@ mod invariant;
 mod program;
 mod recovery_court;
 mod schema;
+mod settlement_court;
 
 use program::{owner, DatedHome};
 use schema::{LotView, ReadLot};

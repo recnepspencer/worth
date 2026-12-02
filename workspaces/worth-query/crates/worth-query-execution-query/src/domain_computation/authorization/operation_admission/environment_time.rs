@@ -1,7 +1,9 @@
-//! The time a fork's operations are admitted at.
+//! The time a branch's operations are admitted at.
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession;
+use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial;
 use worth_foundational::facade::CanonicalTimestamp;
+use worth_relational::facade::history::BranchId;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// The reading of the clock the operation's environment keeps, if any.
@@ -10,7 +12,25 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         &self,
         work: &WorthQueryManagedGraphWorkSession,
     ) -> Option<CanonicalTimestamp> {
-        let branch = work.branch().relational();
+        self.environment_time_of(work.branch().relational())
+    }
+
+    /// The trusted instant a branch settlement onto `branch` is admitted at:
+    /// its environment's clock reading where it keeps one, else one reading
+    /// of the Home's installed runtime time source, exactly as an operation
+    /// authored on that branch is. A source that cannot be read refuses; no
+    /// other clock stands in.
+    pub fn settlement_admitted_at(
+        &self,
+        branch: &BranchId,
+    ) -> Result<CanonicalTimestamp, WorthQueryRuntimeTimeDenial> {
+        self.environment_time_of(branch).map_or_else(
+            || self.runtime.authorization_clock.admission_timestamp(),
+            Ok,
+        )
+    }
+
+    fn environment_time_of(&self, branch: &BranchId) -> Option<CanonicalTimestamp> {
         let unix_nanos = self
             .runtime
             .product_runtime

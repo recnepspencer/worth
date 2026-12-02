@@ -160,7 +160,8 @@ pub(super) fn validate(
     let authority = runtime
         .invariant_authority()
         .with_names(&names)
-        .with_admission_time(validation_input.control().admission_time());
+        .with_admission_time(validation_input.control().admission_time())
+        .with_commit_origin(validation_input.control().commit_origin());
     let pending = authority.begin_proposed_state(
         &selected,
         mutation.state(),
@@ -217,7 +218,8 @@ pub(super) fn validate(
     let authority = runtime
         .invariant_authority()
         .with_names(&names)
-        .with_admission_time(validation_input.control().admission_time());
+        .with_admission_time(validation_input.control().admission_time())
+        .with_commit_origin(validation_input.control().commit_origin());
     let invariants = authority.enforce_proposed_state(
         &selected,
         mutation.state(),

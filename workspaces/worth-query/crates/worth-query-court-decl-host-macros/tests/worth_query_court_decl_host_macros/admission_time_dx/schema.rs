@@ -161,3 +161,26 @@ pub struct StampDecision {
 
 impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for EffectiveOn {}
 impl worth_query_decl::facade::application_schema::OperationWrites<StampLotOp> for StampedAt {}
+
+/// Records a caller-supplied stamp on a lot. On an authored commit the
+/// invariant refuses any stamp other than the trusted admission instant.
+#[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
+#[worth_query(
+    schema = DatedSchema, context = Desktop, namespace = DATED, member,
+    input = RestampLotInput, operation = RestampLotOp, binding = RestampLotBinding,
+    delivery = LotRestamped, body, program, reads(Lot)
+)]
+pub struct RestampLot {
+    #[worth_query(scope = LotId)]
+    pub lot: u64,
+    pub stamped_at: CanonicalTimestamp,
+}
+
+pub fn restamp_lot_operation(
+) -> ApplicationOperationDefinition<DatedSchema, RestampLotOp, RestampLot> {
+    RestampLotOp::reference()
+        .typed_body()
+        .assign_input(LotFacts::stamped_at(), RestampLot::stamped_at_input())
+        .finish_pure_definition()
+        .expect("restamp lot body admits")
+}

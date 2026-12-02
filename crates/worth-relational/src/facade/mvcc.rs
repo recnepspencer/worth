@@ -20,7 +20,7 @@ pub use crate::mvcc::{
     PublishRelationalCommit, RecordedMemberRestoration, RecordedMemberRestorationRefusal,
     RecordedRequiredOutputRole, RelationalBranchObservation,
     RelationalBranchTransactionAdmissionDenial, RelationalCancellationSource,
-    RelationalCancellationToken, RelationalCurrentOutputAdoption,
+    RelationalCancellationToken, RelationalCommitOrigin, RelationalCurrentOutputAdoption,
     RelationalInstalledApplicationPublicationAuthority, RelationalInterruptionBoundary,
     RelationalInterruptionCostCounters, RelationalInterruptionEvent,
     RelationalMutationInvariantEvidence, RelationalOperationControl,

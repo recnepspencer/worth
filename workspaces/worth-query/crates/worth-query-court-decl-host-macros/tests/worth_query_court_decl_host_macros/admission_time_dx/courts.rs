@@ -2,16 +2,18 @@
 //! the system-clock default, each through a real Home commit.
 use crate::time::controlled_at;
 use std::time::Duration;
-use worth_query_host::facade::runtime::time::{ControlledTime, system_time_sampler};
+use worth_query_host::facade::runtime::time::{system_time_sampler, ControlledTime};
 
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind as Kind, WorthQueryApplicationUncommitted,
 };
 use worth_query_host::facade::WorthQuerySessionRunDenial;
 
-use super::invariant::{backdated_message, expired_message, mountain, BACKDATED, EXPIRED};
+use super::invariant::{
+    backdated_message, expired_message, mountain, BACKDATED, EXPIRED, MISMATCH,
+};
 use super::program::{open, owner};
-use super::schema::StampLot;
+use super::schema::{RestampLot, StampLot};
 use super::{assert_refusal, at, date, lot};
 
 /// 18:30 on 26 November in Mountain time, already 27 November in UTC.
@@ -91,6 +93,33 @@ fn the_handler_and_the_invariant_observe_one_instant_that_moves_only_with_the_cl
     clock.advance(Duration::from_secs(3_600));
     session.run(stamp).expect("second stamp commits");
     assert_eq!(lot(&home).stamped_at, at(2026, 11, 27, 2, 30));
+}
+
+/// An ordinary commit is `Authored`: its stamp must be its own admission
+/// instant, so a caller-supplied earlier stamp is refused while the exact
+/// instant the installed clock reads is admitted.
+#[test]
+fn an_authored_commit_admits_only_its_own_admission_instant_as_a_stamp() {
+    let clock = thanksgiving_evening();
+    let home = open(Some(clock.clone()));
+    let session = home.session(owner(&home));
+    let restamp = |stamped_at| RestampLot { lot: 1, stamped_at };
+    let unstamped = lot(&home);
+
+    let denial = session
+        .run(restamp(at(2026, 11, 26, 12, 0)))
+        .expect_err("an earlier stamp is refused");
+    assert_refusal(
+        denial.domain_refusal(),
+        MISMATCH,
+        "The handler stamped another instant.",
+    );
+    assert_eq!(lot(&home), unstamped);
+
+    session
+        .run(restamp(at(2026, 11, 27, 1, 30)))
+        .expect("the installed clock's instant is admitted");
+    assert_eq!(lot(&home).stamped_at, at(2026, 11, 27, 1, 30));
 }
 
 fn sampled_wall_micros() -> i64 {

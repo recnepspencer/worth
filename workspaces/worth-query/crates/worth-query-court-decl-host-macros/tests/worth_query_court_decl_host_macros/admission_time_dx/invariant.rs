@@ -1,14 +1,17 @@
 //! `TrustedDates`: a commit-boundary invariant judging each touched lot's
-//! caller-supplied dates against the trusted admission instant, converted to
-//! the Mountain civil date, and checking the handler's stamp is that instant.
+//! dates against the trusted admission instant, converted to the Mountain
+//! civil date. An authored commit's stamp must be that instant and its
+//! effective date not backdated; a branch settlement carries stamps and dates
+//! already judged when authored, so only an expired lot refuses it.
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::application_contribution::WorthQueryApplicationContributionSetup;
 use worth_query_host::facade::application_invariants::{
-    WorthQueryApplicationInvariantContext, WorthQueryApplicationInvariantEntity,
-    WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantError,
-    WorthQueryApplicationInvariantFieldBinding, WorthQueryApplicationInvariantRule,
-    WorthQueryApplicationInvariantSchemaResolver, WorthQueryApplicationInvariantScopePlanner,
-    WorthQueryApplicationInvariantVerdict, WorthQueryDomainRefusal, WorthQueryDomainRefusalBinding,
+    RelationalCommitOrigin, WorthQueryApplicationInvariantContext,
+    WorthQueryApplicationInvariantEntity, WorthQueryApplicationInvariantEntityBinding,
+    WorthQueryApplicationInvariantError, WorthQueryApplicationInvariantFieldBinding,
+    WorthQueryApplicationInvariantRule, WorthQueryApplicationInvariantSchemaResolver,
+    WorthQueryApplicationInvariantScopePlanner, WorthQueryApplicationInvariantVerdict,
+    WorthQueryDomainRefusal, WorthQueryDomainRefusalBinding,
 };
 use worth_query_host::facade::local_calendar::WorthQueryTimeZone;
 use worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial;
@@ -144,17 +147,21 @@ impl WorthQueryApplicationInvariantRule<DatedSchema> for Rule {
                 "Today's date is unavailable.",
             ));
         };
+        let authored = context.commit_origin() == RelationalCommitOrigin::Authored;
         let proposed = context.proposed();
         for lot in lots {
             let id = proposed.field(&self.lot_id, lot)?.unwrap_or_default();
             // An unstamped (seeded, epoch-zero) lot carries no handler stamp.
             let stamped = proposed.field(&self.stamped_at, lot)?;
-            if stamped.is_some_and(|at| at.micros_since_unix_epoch != 0 && at != admitted_at) {
+            if authored
+                && stamped.is_some_and(|at| at.micros_since_unix_epoch != 0 && at != admitted_at)
+            {
                 return Ok(violation(MISMATCH, "The handler stamped another instant."));
             }
-            if proposed
-                .field(&self.effective_on, lot)?
-                .is_none_or(|on| on < today)
+            if authored
+                && proposed
+                    .field(&self.effective_on, lot)?
+                    .is_none_or(|on| on < today)
             {
                 return Ok(violation(BACKDATED, &backdated_message(id)));
             }

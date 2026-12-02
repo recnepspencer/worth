@@ -17,6 +17,7 @@ use worth_query_host::facade::{
         WorthQueryFeatureDefinition,
     },
     application_installation::ApplicationBuildIdentity,
+    branches::BranchAuthorization,
     domain::WorthQueryInstalledApplicationSchema,
     eligibility::WorthQueryEligibilityQuestion,
     forks::ForkAuthorization,
@@ -42,6 +43,9 @@ worth_query_application_program! {
     pub feature DatedActions<DatedSchema> for DatedFeature => DatedRuntime {
         query(ReadLotBinding) { definition: ReadLotQuery::definition(); };
         action stamp(StampLotBinding, LotStamped, StampLotHandler) as StampLotAction {};
+        body_action(RestampLotBinding, LotRestamped) as RestampLotAction {
+            operation: restamp_lot_operation();
+        };
     }
 }
 
@@ -89,6 +93,7 @@ impl WorthQueryFeatureDefinition<DatedSchema> for DatedDefinition {
 
 fixture_owner_authorization!(FixtureOwnerAuthorization for DatedSchema in Records, Owner;
     StampLotOp,
+    RestampLotOp,
 );
 
 worth_query_application_program! {
@@ -115,23 +120,39 @@ fn identity() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(DatedIssuer, "owner").unwrap()
 }
 
-/// The owner forks its own Home.
+/// The owner forks its own Home and governs its branches.
 impl worth_query_host::InstallableProgram for DatedProgram {
     type Schema = DatedSchema;
 
     fn fork_authorization() -> Option<ForkAuthorization<DatedSchema>> {
-        Some(ForkAuthorization::forking(
-            WorthQueryEligibilityQuestion::new(
-                Desktop,
-                ApplicationAbilityRef::<DatedSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
-                    "RunFixtureOperations",
-                    Owner::reference().name(),
-                ),
-                OwnerFacts::owner_id(),
-                1,
-            ),
-        ))
+        Some(ForkAuthorization::forking(owns()))
     }
+
+    fn branch_authorization() -> Option<BranchAuthorization<DatedSchema>> {
+        Some(
+            BranchAuthorization::reading(owns())
+                .creating(owns())
+                .deleting(owns())
+                .tagging(owns())
+                .merging(owns())
+                .administering(owns()),
+        )
+    }
+}
+
+type OwnerQuestion =
+    WorthQueryEligibilityQuestion<DatedSchema, Desktop, FixtureOwnerAuthorization, OwnerId>;
+
+fn owns() -> OwnerQuestion {
+    WorthQueryEligibilityQuestion::new(
+        Desktop,
+        ApplicationAbilityRef::<DatedSchema, FixtureOwnerAuthorization, Owner>::from_schema_identifiers(
+            "RunFixtureOperations",
+            Owner::reference().name(),
+        ),
+        OwnerFacts::owner_id(),
+        1,
+    )
 }
 
 fn seed(

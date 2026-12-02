@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 
 use worth_execution::ExecutionRequest;
+use worth_foundational::facade::CanonicalTimestamp;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -16,7 +17,10 @@ use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::content::RelationalContentRecord;
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::{EntityId, RelationId};
-use worth_relational::facade::mvcc::{RelationalTransactionIntent, ValidatedRelationalProposal};
+use worth_relational::facade::mvcc::{
+    RelationalCommitOrigin, RelationalOperationControl, RelationalTransactionIntent,
+    ValidatedRelationalProposal,
+};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{
     CommitExecutionDenialKind, CommitResult, ConflictClass, CreateIntent, EntityMutationIntent,
@@ -100,17 +104,25 @@ pub(super) enum ChangeContent<'a> {
     Transported(&'a [RelationalContentRecord]),
 }
 
-/// Judge the merged records by every rule a commit on the target meets.
+/// Judge the merged records by every rule a commit on the target meets, as a
+/// branch settlement admitted when the target's own operations would be now.
 pub(super) fn judge(
     runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     (target, content): (&AdmittedRelationalBranchBasis, ChangeContent<'_>),
-    batch: Option<WorkerIntentBatch>,
-    naming: Option<worth_relational::facade::lineage::CommitNamingPlan>,
+    (batch, naming): (
+        Option<WorkerIntentBatch>,
+        Option<worth_relational::facade::lineage::CommitNamingPlan>,
+    ),
+    admitted_at: Option<CanonicalTimestamp>,
     factory: Option<&dyn PredicatePreparationFactoryPort>,
 ) -> Result<JudgedMerge, Denial> {
     let mut transaction = runtime
-        .begin_branch_transaction(target, RelationalTransactionIntent::carrying_identities())
+        .begin_branch_transaction_with_control(
+            target,
+            RelationalTransactionIntent::carrying_identities(),
+            settlement_control(admitted_at),
+        )
         .map_err(|_| Denial::Moved)?;
     if let Some(batch) = batch {
         let references = content_references(&batch);
@@ -141,6 +153,15 @@ pub(super) fn judge(
     match result {
         Ok(proposal) => Ok(JudgedMerge::Admitted(proposal)),
         Err(error) => refusal(error).map(JudgedMerge::Violates),
+    }
+}
+
+fn settlement_control(admitted_at: Option<CanonicalTimestamp>) -> RelationalOperationControl {
+    let control = RelationalOperationControl::uninterrupted()
+        .with_commit_origin(RelationalCommitOrigin::BranchSettlement);
+    match admitted_at {
+        Some(admitted_at) => control.with_admission_time(admitted_at),
+        None => control,
     }
 }
 

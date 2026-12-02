@@ -3,6 +3,9 @@ use std::sync::Arc;
 pub mod reservation_latch;
 use reservation_latch::PatchPositionReservationLatch;
 
+pub mod commit_origin;
+pub use commit_origin::RelationalCommitOrigin;
+
 pub mod interruption_event;
 pub use interruption_event::{
     RelationalInterruptionBoundary, RelationalInterruptionEvent, RelationalOperationInterruption,
@@ -30,6 +33,7 @@ pub struct RelationalOperationControl {
     patch_position_reservation_pause: Option<RelationalPatchPositionReservationPause>,
     boundary_pause: Option<RelationalBoundaryPause>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
+    commit_origin: RelationalCommitOrigin,
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +117,17 @@ impl RelationalOperationControl {
         self.admission_time
     }
 
+    /// The caller's declaration of how this attempt's commit holds its
+    /// records. Installed invariants observe exactly this value.
+    pub fn with_commit_origin(mut self, origin: RelationalCommitOrigin) -> Self {
+        self.commit_origin = origin;
+        self
+    }
+
+    pub fn commit_origin(&self) -> RelationalCommitOrigin {
+        self.commit_origin
+    }
+
     pub fn interruption(&self) -> Option<RelationalOperationInterruption> {
         if self.cancellation.requested.load(Ordering::Acquire) {
             return Some(RelationalOperationInterruption::Cancelled);
@@ -165,6 +180,7 @@ impl From<RelationalCancellationToken> for RelationalOperationControl {
             patch_position_reservation_pause: None,
             boundary_pause: None,
             admission_time: None,
+            commit_origin: RelationalCommitOrigin::Authored,
         }
     }
 }

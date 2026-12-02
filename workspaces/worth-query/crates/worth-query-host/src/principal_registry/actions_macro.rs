@@ -4,8 +4,9 @@
 #[macro_export]
 macro_rules! __worth_query_principal_registry_actions {
     ($Schema:ident, $Context:ident,
-     $Principal:ident, $PrincipalKey:ident, $PrincipalFacts:ident :: $principal_id:ident,
-     $Directory:ident, $DirectoryKey:ident, $DirectoryFacts:ident :: $directory_id:ident) => {
+     $Principal:ident, [$($PrincipalKey:tt)+], [$($principal_id:tt)+],
+     $Directory:ident, [$($DirectoryKey:tt)+], [$($directory_id:tt)+],
+     [$($directory_scope:tt)+]) => {
         const ONBOARD_NAMESPACE: $crate::facade::declaration::application_identity::ApplicationIdentityNamespace =
             $crate::facade::worth_query_identity_namespace!("worth.principal_registry.onboard.v1");
         const STATUS_NAMESPACE: $crate::facade::declaration::application_identity::ApplicationIdentityNamespace =
@@ -26,19 +27,19 @@ macro_rules! __worth_query_principal_registry_actions {
             result = UnitApplicationValueBinding, decision = OnboardDecision, program,
             access(
                 read_entities: [$Directory, PrincipalAccount, $Principal];
-                read_fields: [$DirectoryFacts::$directory_id(),
-                    PrincipalAccountFacts::external_identity(), $PrincipalFacts::$principal_id()];
+                read_fields: [$($directory_id)+,
+                    PrincipalAccountFacts::external_identity(), $($principal_id)+];
                 writes: [PrincipalAccountFacts::external_identity(), PrincipalAccountFacts::status(),
-                    $PrincipalFacts::$principal_id()];
+                    $($principal_id)+];
                 creates: [PrincipalAccount, $Principal];
                 links: [PrincipalAccountTarget, PrincipalDirectory];
             )
         )]
         pub struct OnboardPrincipal {
-            #[worth_query(scope = $DirectoryKey)]
-            pub directory: <$DirectoryKey as RecordSelection>::Value,
+            #[worth_query(scope = $($directory_scope)+)]
+            pub directory: <$($DirectoryKey)+ as RecordSelection>::Value,
             pub identity: WorthQueryExternalPrincipalIdentity,
-            pub principal: <$PrincipalKey as RecordSelection>::Value,
+            pub principal: <$($PrincipalKey)+ as RecordSelection>::Value,
         }
 
         /// The keys of a fresh account and principal, neither of which exists
@@ -65,7 +66,7 @@ macro_rules! __worth_query_principal_registry_actions {
                     RegistryError,
                 > {
                     let directory = reader.resolve_entity(
-                        $DirectoryFacts::$directory_id(),
+                        $($directory_id)+,
                         input.directory.clone(),
                     )?;
                     let account = reader.resolve_optional_entity(
@@ -78,7 +79,7 @@ macro_rules! __worth_query_principal_registry_actions {
                         ));
                     }
                     let principal = reader.resolve_optional_entity(
-                        $PrincipalFacts::$principal_id(),
+                        $($principal_id)+,
                         input.principal.clone(),
                     )?;
                     if principal.is_some() {
@@ -119,7 +120,7 @@ macro_rules! __worth_query_principal_registry_actions {
                 };
                 (|| -> ::core::result::Result<(), RegistryError> {
                     let principal = writer.create_entity($Principal::reference(), principal_key)?;
-                    writer.initialize_field(&principal, $PrincipalFacts::$principal_id(), input.principal.clone())?;
+                    writer.initialize_field(&principal, $($principal_id)+, input.principal.clone())?;
                     let account = writer.create_entity(PrincipalAccount::reference(), account_key)?;
                     writer.initialize_field(
                         &account,
@@ -157,15 +158,15 @@ macro_rules! __worth_query_principal_registry_actions {
             program,
             access(
                 read_entities: [$Directory, PrincipalAccount, $Principal];
-                read_fields: [$DirectoryFacts::$directory_id(),
+                read_fields: [$($directory_id)+,
                     PrincipalAccountFacts::external_identity(), PrincipalAccountFacts::status()];
                 read_relations: [PrincipalAccountTarget, PrincipalDirectory];
                 writes: [PrincipalAccountFacts::status()];
             )
         )]
         pub struct SetPrincipalStatus {
-            #[worth_query(scope = $DirectoryKey)]
-            pub directory: <$DirectoryKey as RecordSelection>::Value,
+            #[worth_query(scope = $($directory_scope)+)]
+            pub directory: <$($DirectoryKey)+ as RecordSelection>::Value,
             pub identity: WorthQueryExternalPrincipalIdentity,
             pub enabled: bool,
         }
@@ -201,7 +202,7 @@ macro_rules! __worth_query_principal_registry_actions {
                         let principal = target.into_to();
                         for joined in reader.relations_from(PrincipalDirectory::reference(), &principal)? {
                             let directory = joined.into_to();
-                            let key = reader.field(&directory, $DirectoryFacts::$directory_id())?;
+                            let key = reader.field(&directory, $($directory_id)+)?;
                             if key.as_ref() == ::core::option::Option::Some(&input.directory) {
                                 return ::core::result::Result::Ok(true);
                             }

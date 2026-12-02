@@ -19,9 +19,9 @@ pub(crate) mod validation;
 
 pub(crate) use crate::durability::RecordedReplayResultSchema;
 pub use crate::runtime::{
-    RelationalCancellationSource, RelationalCancellationToken, RelationalInterruptionBoundary,
-    RelationalInterruptionCostCounters, RelationalInterruptionEvent, RelationalOperationControl,
-    RelationalOperationInterruption,
+    RelationalCancellationSource, RelationalCancellationToken, RelationalCommitOrigin,
+    RelationalInterruptionBoundary, RelationalInterruptionCostCounters,
+    RelationalInterruptionEvent, RelationalOperationControl, RelationalOperationInterruption,
 };
 pub use observation::RelationalBranchObservation;
 pub use publication::RelationalInstalledApplicationPublicationAuthority;

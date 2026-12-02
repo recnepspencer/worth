@@ -47,6 +47,8 @@ mod multi_operation_dx;
 mod owned_children_dx;
 #[path = "worth_query_court_decl_host_macros/owned_view_dx/mod.rs"]
 mod owned_view_dx;
+#[path = "worth_query_court_decl_host_macros/principal_registry_nominal_dx/mod.rs"]
+mod principal_registry_nominal_dx;
 #[path = "worth_query_court_decl_host_macros/producer_fragment_dx/mod.rs"]
 mod producer_fragment_dx;
 #[path = "worth_query_court_decl_host_macros/program_home_dispatch_dx/mod.rs"]
