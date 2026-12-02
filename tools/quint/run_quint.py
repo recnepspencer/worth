@@ -85,15 +85,19 @@ def replay(spec: pathlib.Path, traces: list[pathlib.Path]) -> int:
         )
         runs.append(f"  // {path.name}\n  run trace{index}Test = start{steps}\n")
     with tempfile.TemporaryDirectory(prefix="quint-trace-") as tmp:
-        for sibling in spec.parent.glob("*.qnt"):
-            shutil.copy2(sibling, tmp)
-        module = pathlib.Path(tmp) / "Replay.qnt"
+        # Every model directory beside the spec's, so an import of another owner's
+        # model (`../<owner>/<Model>`) resolves as it does in the tree.
+        root = pathlib.Path(tmp) / spec.parent.parent.name
+        shutil.copytree(spec.parent.parent, root, ignore=shutil.ignore_patterns("*.json"))
+        module = root / spec.parent.name / "Replay.qnt"
         module.write_text(
             f'module Replay {{\n  import {spec.stem}.* from "./{spec.stem}"\n\n'
             + "\n".join(runs) + "}\n",
             encoding="utf-8",
         )
-        return quint("test", str(module), "--main=Replay", "--max-samples=1")
+        # The Rust evaluator stops on a run of a few dozen chained steps; a replay
+        # is one deterministic sample, which the TypeScript evaluator takes whole.
+        return quint("test", str(module), "--main=Replay", "--max-samples=1", "--backend=typescript")
 
 
 def main(argv: list[str]) -> int:

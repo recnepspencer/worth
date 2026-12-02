@@ -65,6 +65,8 @@ mod rebac_transitive_dx;
 mod recurring_rule_dx;
 #[path = "worth_query_court_decl_host_macros/scope_access_dx/mod.rs"]
 mod scope_access_dx;
+#[path = "worth_query_court_decl_host_macros/semantic_git_trace.rs"]
+mod semantic_git_trace;
 #[path = "worth_query_court_decl_host_macros/session_reading/mod.rs"]
 mod session_reading;
 #[path = "worth_query_court_decl_host_macros/session_schedule.rs"]

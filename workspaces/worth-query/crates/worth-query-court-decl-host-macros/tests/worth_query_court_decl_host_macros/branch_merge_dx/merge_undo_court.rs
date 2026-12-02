@@ -8,7 +8,7 @@ use super::reviewing::*;
 use super::*;
 
 /// A head is its own only merge base, which names its commit.
-fn head_commit(room: &Stockroom, branch: Branch) -> CommitId {
+pub(super) fn head_commit(room: &Stockroom, branch: Branch) -> CommitId {
     *room
         .session()
         .branches()

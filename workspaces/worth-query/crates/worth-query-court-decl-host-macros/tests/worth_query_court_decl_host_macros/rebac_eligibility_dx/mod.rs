@@ -15,6 +15,8 @@ mod eligibility_court;
 mod fork_ceiling_court;
 mod fork_ceiling_trace;
 mod fork_lease_court;
+mod fork_scaling;
+mod fork_trace;
 mod forked_home;
 mod frontier_tag_court;
 mod installed_authorization_court;

@@ -1,34 +1,62 @@
-# Semantic Git model
+# Semantic Git model: migrated to Quint
 
-`SemanticGit.tla` models World merge history and the parents Relational
-records for it. `SemanticGitTrace.tla` replays an NDJSON trace against it.
+The TLA+ model that lived here (`SemanticGit.tla`, its trace module and the
+`SemanticGitWitnessSharedProjection` witness) is replaced by the composed Quint
+model in [`specs/quint/semantic_git/`](../../quint/semantic_git/). Nothing in the
+tree instances the TLA+ files any longer, so they are deleted rather than kept
+beside their successor.
 
-    python tools/tla/run_tlc.py check specs/tla/semantic_git/SemanticGit.tla 4
-    python tools/tla/run_tlc.py trace specs/tla/semantic_git/SemanticGitTrace.tla <trace.ndjson>
+## What moved where
 
-`SemanticGitWitnessSharedProjection` must report `NoSharedProjection`
-violated. That shows the model reaches the deduplication case.
+| TLA+ (deleted) | Quint |
+|---|---|
+| `SemanticGit.tla`: World parents, selected Relational commit, receipts | `SemanticGit.qnt`, module `SemanticGit`: `Commit.parents`, `Commit.selected`, `Git.receipts` |
+| `TypeOK`, `WorldParentsValid`, `ReceiptParentsValid`, `NoDanglingParent`, `ProjectionFaithful` | the invariants of the same names (`NoDanglingParent` now also holds a promoted parent local after its fork is discarded, Inv 12) |
+| `PublishOrdinary`, `AdvanceOtherComponent`, `PublishMergeCommit` | `Edit` (an `"other"` edit selects its parent's Relational commit), `Step(_, _, "publish")` |
+| `SemanticGitWitnessSharedProjection.tla` (`NoSharedProjection` must be violated) | witness `SharedProjection`, reached by `sharedProjectionTest` |
+| `SemanticGitTrace.tla` + `run_tlc.py trace` (no Rust emitter existed) | `SemanticGitTrace.qnt` + `run_quint.py trace`, fed by the owner-emitted ITF traces of the `semantic_git_trace` courts |
 
-    python tools/tla/run_tlc.py check specs/tla/semantic_git/SemanticGitWitnessSharedProjection.tla 2
+The composition the old README listed as still to add is now in the model. Every
+request is one Store commit of `StoreDurability.qnt` (a Quint port of the commit
+barriers and recovery of `specs/tla/store_m3/StoreDurability.tla`); main and the
+personal workspace are each a `ProductRefDurability.qnt` (a port of
+`specs/tla/host_custody/ProductRefDurability.tla`) integrated by gesture across
+those barriers; WorkflowMerge (`specs/quint/workflow_merge/WorkflowMerge.qnt`) is
+imported as it is and prepared and published with each merge between main and
+eco; the Persistent Naming 7B lineage fold is the naming slice
+(`LineageReplayExact`). The TLA+ owner models stay the authority for the parts of
+their protocols no Semantic Git shared action binds.
 
-## Scope
-
-The model covers parent validity on both layers, dangling parents, and the
-projection of World merge parents onto a receipt. No Rust path publishes a
-World merge yet, so no Rust court emits a trace for the Trace module. The
-constructors are proved on the production bodies in
-`crates/worth-relational-contracts/src/history/data/receipt_parents/kernel/mod.rs`.
-`proofs/lean/semantic_git` proves the projection law.
-
-## Composition still to add
-
-`run_tlc.py` resolves sibling directories, so these owners can be instanced.
-Nothing here does so yet.
-
-| Shared action | Owner modules | State it still has to bind |
+| Shared action (§9.4) | Quint actions | Bound owners |
 |---|---|---|
-| `PublishMergeCommit` | `store_m3/StoreDurability`, `host_custody/ProductRefDurability`, `persistent_naming/PersistentNaming` | durable commit, product head move, protection permit, merge session, naming lineage |
-| `PublishForkPin`, `ExpireForkLease` | `store_m3/StoreDurability` | root capture, pin durability and reader loans |
-| `ImportAndPromoteFork` | `store_m3/StoreDurability` | imported closure before settlement, and the promotion fate |
-| `RetireBranchRef` | `store_m3/StoreDurability` | deletion protection and its epoch |
-| `CrashAndReopen` | all three | loss of volatile state and replay of recorded fates |
+| `PublishMergeCommit` | `Step(_, _, "publish")` across `Flush`, `Seal` | Store commit, `MainRef` gesture, WorkflowMerge prepare/publish, naming fold, audit |
+| `PublishForkPin`, `ExpireForkLease` | `ForkEnvironment`, `ExpireForkLease`, `DiscardFork`, `Reclaim`, `OpenLoan`, `CloseLoan` | Store commit and segment custody |
+| `ImportAndPromoteFork`, `ExportImportArchive` | `Promote`, `RecoverPromotion`, `ExportArchive`, `TamperArchive`, `ImportArchive` | Store commit carrying import, settlement and PromotionKey fate |
+| `RetireBranchRef` | `Retire` | Store commit, protection epoch and `forbid_delete` |
+| `CrashAndReopen` | `Crash`, `BeginRecover`, `Resolve(resolved, _)`, `Reopen` | every owner: one recovery choice applies or drops the staged commit everywhere |
+| `EraseAndMerge` | none | forward compatibility: WORTH has no record erasure, so Inv 19, S21 and M16 have nothing to bind |
+
+## Checking it
+
+Quint 0.31 with its Apalache 0.51.1 server:
+
+    quint typecheck specs/quint/semantic_git/SemanticGit.qnt
+    quint test specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound --max-samples=1
+    quint run specs/quint/semantic_git/SemanticGit.qnt --main=SemanticGitSound --invariant=inv \
+      --max-samples=200000 --max-steps=40
+    quint test specs/quint/semantic_git/SemanticGitMutants.qnt --main=<Mutant> --max-samples=1
+    quint verify specs/quint/semantic_git/StoreDurability.qnt --main=StoreDurabilityChecked \
+      --invariant=inv --max-steps=10
+    quint verify specs/quint/semantic_git/ProductRefDurability.qnt \
+      --main=ProductRefDurabilityChecked --invariant=inv --max-steps=10
+
+`SemanticGitSound`'s runs drive a Home into each of the eight non-vacuity
+witnesses and every scenario a mutant breaks, checking every invariant after
+every barrier; each module of `SemanticGitMutants.qnt` turns one rule off and its
+run reaches the invariant that falls.
+
+Owner-emitted traces of real Homes on both media:
+
+    WORTH_DST_TRACE_DIR=<dir> cargo test --manifest-path workspaces/worth-query/Cargo.toml \
+      -p worth-query-court-decl-host-macros --test worth_query_court_decl_host_macros -- _trace
+    python3 tools/quint/run_quint.py trace specs/quint/semantic_git/SemanticGitTrace.qnt <dir>/*.itf.json
