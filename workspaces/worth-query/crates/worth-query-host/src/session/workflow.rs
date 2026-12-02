@@ -2,7 +2,9 @@
 use super::WorthQueryHostSession;
 
 mod birth;
+mod operation;
 pub use birth::{WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial};
+pub use operation::WorthQuerySessionWorkflowOperationDenial;
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec, application_schema::ApplicationSchema,

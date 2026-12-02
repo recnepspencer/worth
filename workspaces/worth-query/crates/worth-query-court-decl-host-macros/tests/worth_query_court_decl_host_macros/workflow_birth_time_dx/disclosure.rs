@@ -34,6 +34,10 @@ worth_query_operation!(pub DefinitionReadOp for BirthSchema, input CompanyContro
 /// A capability over one request, with the grant action it requires.
 pub trait SubjectAction: ApplicationCapabilityMarkerIdentity<Schema = BirthSchema> {
     const ACTION: &'static str;
+
+    fn recorded_actor() -> ApplicationCapabilityRecordedActorRule {
+        ApplicationCapabilityRecordedActorRule::not_applicable()
+    }
 }
 impl SubjectAction for SubjectReadCapability {
     const ACTION: &'static str = READ;
@@ -122,7 +126,7 @@ where
         capability,
         operation,
         Cap::ACTION,
-        allow,
+        grants::composition(allow, Cap::recorded_actor()),
         resource,
         field(RequestFacts::company_code()),
     )

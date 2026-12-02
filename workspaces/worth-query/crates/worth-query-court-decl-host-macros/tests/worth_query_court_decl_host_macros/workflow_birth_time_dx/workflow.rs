@@ -12,6 +12,7 @@ use worth_query_host::facade::runtime::time::ControlledTime;
 
 use worth_query_host::facade::WorthQueryApplicationHome;
 
+use super::approval::ApproveBinding;
 use super::control::{Author, AuthorOp, CompanyControl};
 use super::creator::{CreatedRequest, OpenRequestBinding};
 use super::disclosure::RequestSubject;
@@ -39,7 +40,9 @@ impl ApplicationWorkflowSpec for RequestWorkflow {
         )
     }
     fn actor_policy() -> ApplicationWorkflowActorPolicy {
-        ApplicationWorkflowActorPolicy::not_applicable()
+        ApplicationWorkflowActorPolicy::for_operation::<Self, ApproveBinding>(
+            worth_query_decl::facade::application_capability::ApplicationWorkflowRecordedActorSource::BoundProposal,
+        )
     }
 }
 
@@ -52,7 +55,7 @@ pub struct World {
     _signing: SigningOwner,
 }
 
-fn components() -> ApplicationWorkflowComponentLimits {
+pub(super) fn components() -> ApplicationWorkflowComponentLimits {
     ApplicationWorkflowComponentLimits::new(8, 2, 32, 64, 64).unwrap()
 }
 
@@ -89,18 +92,20 @@ pub(super) fn install_vocabulary(
     >,
 ) -> WorthQueryInstalledApplicationWorkflowSpec<BirthSchema, RequestWorkflow> {
     installation
-    .operation::<ReviewBinding>()
-    .expect("the review slot is installed")
-    .birth_operation::<OpenRequestBinding, CreatedRequest>()
-    .expect("the creator is installed as a birth")
-    .authoring_capability::<AuthorCapability, AuthorOp, CompanyControl>()
-    .expect("the authoring capability is installed")
-    .instance_start_capability::<StartCapability, StartOp, RequestSubject>()
-    .expect("the instance-start capability is installed")
-    .advance_capability::<AdvanceCapability, AdvanceOp, RequestSubject>()
-    .expect("the advance capability is installed")
-    .finish()
-    .expect("the request vocabulary is valid")
+        .operation::<ReviewBinding>()
+        .expect("the review slot is installed")
+        .operation::<ApproveBinding>()
+        .expect("the approval body is installed")
+        .birth_operation::<OpenRequestBinding, CreatedRequest>()
+        .expect("the creator is installed as a birth")
+        .authoring_capability::<AuthorCapability, AuthorOp, CompanyControl>()
+        .expect("the authoring capability is installed")
+        .instance_start_capability::<StartCapability, StartOp, RequestSubject>()
+        .expect("the instance-start capability is installed")
+        .advance_capability::<AdvanceCapability, AdvanceOp, RequestSubject>()
+        .expect("the advance capability is installed")
+        .finish()
+        .expect("the request vocabulary is valid")
 }
 
 /// The lineage every revision of the request workflow is published under.

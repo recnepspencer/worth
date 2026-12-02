@@ -106,6 +106,7 @@ pub use gesture::{
 };
 pub use workflow::{
     SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
+    WorthQuerySessionWorkflowOperationDenial,
 };
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;

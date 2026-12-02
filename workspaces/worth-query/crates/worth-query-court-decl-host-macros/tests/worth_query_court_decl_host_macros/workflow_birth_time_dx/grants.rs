@@ -73,7 +73,10 @@ fn company_path() -> ApplicationCapabilityGraphClause {
     )
 }
 
-fn composition(allow: ApplicationCapabilityGraphClause) -> ApplicationCapabilityComposition {
+pub(super) fn composition(
+    allow: ApplicationCapabilityGraphClause,
+    recorded_actor: ApplicationCapabilityRecordedActorRule,
+) -> ApplicationCapabilityComposition {
     ApplicationCapabilityComposition::new(
         ApplicationCapabilityDecisionComposition::new(
             ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([allow])),
@@ -83,7 +86,7 @@ fn composition(allow: ApplicationCapabilityGraphClause) -> ApplicationCapability
         ApplicationCapabilityActorComposition::new(
             ApplicationCapabilitySeparationOfDutyRule::not_applicable(),
             ApplicationCapabilityDistinctActorRule::not_applicable(),
-            ApplicationCapabilityRecordedActorRule::not_applicable(),
+            recorded_actor,
         ),
         ApplicationCapabilityPropagationComposition::new(
             ApplicationCapabilityDelegationRule::forbidden(),
@@ -110,7 +113,10 @@ where
         capability,
         operation,
         action,
-        company_path(),
+        composition(
+            company_path(),
+            ApplicationCapabilityRecordedActorRule::not_applicable(),
+        ),
         resource,
         company,
     )
@@ -122,7 +128,7 @@ pub fn scoped_contract<Cap, Op, Input>(
     capability: ApplicationCapabilityRef<BirthSchema, Cap>,
     operation: ApplicationOperationRef<BirthSchema, Op, Input>,
     action: &str,
-    allow: ApplicationCapabilityGraphClause,
+    composition: ApplicationCapabilityComposition,
     resource: impl Into<ApplicationCapabilityResourcePath>,
     workflow: ApplicationCapabilityFieldBinding,
 ) -> ApplicationCapabilityContract<BirthSchema, Cap, Op, Input>
@@ -164,7 +170,7 @@ where
             field(GrantFacts::delegation_limit()),
             CompanyWorkflowProvenance::reference(),
         ))
-        .composition(composition(allow))
+        .composition(composition)
         .elevation(ApplicationCapabilityElevationRule::not_applicable())
         .build()
 }

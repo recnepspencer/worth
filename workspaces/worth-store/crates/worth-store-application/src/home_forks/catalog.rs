@@ -14,6 +14,8 @@ use worth_runtime_world::facade::{
 };
 use worth_store::physical_runtime::ServingPhysicalRuntime;
 
+mod listing;
+
 /// The Home's own root pins, as a fork consumes them.
 #[derive(Clone, Debug)]
 pub enum HomeForkRetention {
@@ -197,10 +199,6 @@ impl HomeForkCatalog {
             Medium::Directory { journal, .. } => Ok(journal.require_admitted(admitted, request)?),
             Medium::Memory(_) => Ok(()),
         }
-    }
-
-    pub fn entries(&self) -> Result<Vec<HomeForkEntry>, Denial> {
-        self.read(|ledger| Ok(ledger.entries()))
     }
 
     pub fn entry(&self, id: HomeForkId) -> Result<HomeForkEntry, Denial> {

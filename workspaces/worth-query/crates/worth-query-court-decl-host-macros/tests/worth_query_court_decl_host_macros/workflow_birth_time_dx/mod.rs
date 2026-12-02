@@ -8,6 +8,7 @@
 //! `birth_operation`, and births run through the public request API. The
 //! born request links to its company, so a company grant reaches it through
 //! the governed subject read that `subject_lookup` reacquires it by.
+mod approval;
 mod birth;
 mod born_cancellation;
 mod control;
@@ -20,6 +21,7 @@ mod home_lifecycle;
 mod invariant;
 mod program;
 mod schema;
+mod session_approval;
 mod signing;
 mod start_reaches_birth_subject;
 mod subject_control;

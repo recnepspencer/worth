@@ -24,6 +24,7 @@ use worth_query_host::facade::{
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
+use super::approval::{approve_operation, ApproveBinding, RequestApproved, APPROVE};
 use super::control::AuthorBinding;
 use super::creator::{open_request_operation, OpenRequestBinding, RequestOpened};
 use super::grants::{self, ADVANCE, AUTHOR, ENUMERATE, OPEN, READ, REVIEW, START};
@@ -48,6 +49,9 @@ worth_query_application_program! {
         body_action(OpenRequestBinding, RequestOpened) as OpenRequestAction {
             operation: open_request_operation();
         };
+        body_action(ApproveBinding, RequestApproved) as ApproveRequestAction {
+            operation: approve_operation();
+        };
         invariant(BornAtAdmission) {
             definition: invariant::definition();
             rule: invariant::resolve;
@@ -68,11 +72,13 @@ impl ApplicationFeatureDefinition<BirthSchema> for BirthDefinition {
     ) -> ApplicationSchemaDeclarationBuilder<BirthSchema> {
         let schema = <Actions as ApplicationFeatureDefinition<BirthSchema>>::members(schema);
         let schema = disclosure::declare(grants::declare(control::declare(schema)));
-        subject_control::declare(schema)
+        super::approval::declare(subject_control::declare(schema))
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         vec![ApplicationFeatureSpec::root::<BirthSchema, BirthFeature>()
             .action::<OpenRequestBinding, RequestOpened>()
+            .finish_action()
+            .action::<ApproveBinding, RequestApproved>()
             .finish_action()
             .native_action::<AuthorBinding>()
             .finish_action()
@@ -200,7 +206,7 @@ fn seed(
                 .field(CompanyFacts::company_id(), company.to_owned()),
         )?;
     }
-    let commands = [AUTHOR, START, REVIEW, ADVANCE, OPEN];
+    let commands = [AUTHOR, START, REVIEW, ADVANCE, OPEN, APPROVE];
     for action in commands.into_iter().chain([READ, ENUMERATE]) {
         grant(graph, OWNER, COMPANY, action)?;
     }

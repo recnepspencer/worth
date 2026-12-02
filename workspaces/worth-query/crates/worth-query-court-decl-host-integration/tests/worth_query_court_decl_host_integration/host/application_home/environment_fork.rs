@@ -2,6 +2,7 @@
 //! and nothing at all unless its recorded isolation sends effects. Decided by
 //! the fork's branch, on both media, across execution and reopening.
 mod isolation;
+mod listing;
 mod reopening_isolation;
 use super::*;
 use std::path::{Path, PathBuf};

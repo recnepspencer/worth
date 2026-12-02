@@ -2,7 +2,7 @@
 use super::candidate_checkpoint::{admit_candidate_record, CandidateRefusal, CandidateStep};
 use super::record::HomeForkRecord;
 use super::{HomeForkDenial as Denial, HomeForkManifest};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use worth_runtime_world::facade::PinId;
 
@@ -44,7 +44,7 @@ pub(super) struct HomeForkLedger {
     position: u64,
     digest: [u8; 32],
     entries: HashMap<HomeForkId, HomeForkEntry>,
-    live_names: HashMap<String, HomeForkId>,
+    live_names: BTreeMap<String, HomeForkId>,
     unsettled: BTreeSet<HomeForkId>,
 }
 
@@ -204,5 +204,16 @@ impl HomeForkLedger {
             CandidateRefusal::AlreadyPrepared => Denial::DryRunPrepared,
             CandidateRefusal::NothingPrepared => Denial::Malformed,
         })
+    }
+
+    /// Walk only the live name index, starting immediately after the cursor.
+    pub(super) fn live_entries_after(
+        &self,
+        after: Option<&str>,
+    ) -> impl Iterator<Item = &HomeForkEntry> {
+        use std::ops::Bound::{Excluded, Unbounded};
+        self.live_names
+            .range::<str, _>((after.map_or(Unbounded, Excluded), Unbounded))
+            .map(|(_, id)| &self.entries[id])
     }
 }

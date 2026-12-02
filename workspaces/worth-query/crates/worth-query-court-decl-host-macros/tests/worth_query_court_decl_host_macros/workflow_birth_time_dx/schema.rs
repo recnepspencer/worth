@@ -144,6 +144,7 @@ pub struct RequestRow {
     /// Copied from the birth scope; a subject grant's workflow names it.
     #[worth_query(equality, read_only)]
     pub company_code: String,
+    pub approved: bool,
 }
 
 /// The typed dimensions every workflow capability contract reads.
@@ -192,6 +193,8 @@ pub struct RequestView {
     pub id: u64,
     #[worth_query(field = CreatedAt)]
     pub created_at: CanonicalTimestamp,
+    #[worth_query(field = Approved)]
+    pub approved: bool,
 }
 
 #[derive(Clone, Debug, WorthQuery)]

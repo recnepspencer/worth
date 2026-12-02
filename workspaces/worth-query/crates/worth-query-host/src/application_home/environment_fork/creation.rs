@@ -201,7 +201,7 @@ fn build<S: ApplicationSchema>(
 }
 
 /// The Home's own wall clock. A fork's clock never stands in for it.
-pub(super) fn maintenance_time<S: ApplicationSchema>(
+pub(in crate::application_home) fn maintenance_time<S: ApplicationSchema>(
     graph: &WorthQueryPrimaryGraphApplicationRuntime<S>,
 ) -> Result<u64, ForkDenial> {
     let now = graph

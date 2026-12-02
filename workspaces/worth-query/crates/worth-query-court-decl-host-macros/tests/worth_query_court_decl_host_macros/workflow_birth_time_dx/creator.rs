@@ -108,6 +108,7 @@ pub fn open_request_operation(
         .initialize_input(RequestFacts::request_id(), request_input())
         .initialize_from_admission_time(RequestFacts::created_at())
         .initialize_from_scope(CompanyFacts::company_id(), RequestFacts::company_code())
+        .initialize(RequestFacts::approved(), false)
         .link_to_scope(RequestCompany::reference(), "company")
         .into_inner()
         .expect("the creation admits");
