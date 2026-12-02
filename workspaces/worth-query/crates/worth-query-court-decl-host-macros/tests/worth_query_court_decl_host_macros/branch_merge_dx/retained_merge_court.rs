@@ -67,7 +67,7 @@ fn reclamation_preserves_divergence_and_an_open_review_through_reopen() {
     });
 }
 
-fn reclaim(room: &Stockroom) {
+pub(super) fn reclaim(room: &Stockroom) {
     room.home
         .runtime()
         .with_host_advancement(|phase| {

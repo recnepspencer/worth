@@ -1,5 +1,6 @@
 //! S22 and M17: a branch whose effect awaits its callback is refused a merge until
-//! the callback settles it, and a commit that sent an effect is never reverted.
+//! the callback settles it, and a commit that sent an effect is never reverted,
+//! on a Memory Home and a Directory Home alike.
 use super::*;
 use dispatch::inbound_action::InboundNoticeIntent;
 use worth_query_host::facade::branches::{
@@ -50,6 +51,24 @@ fn emit_on(home: &Home, branch: Branch, key: u64, scope: &WorthQueryRequestScope
     }
 }
 
+/// A seeded Home and its rail on each medium in turn.
+fn on_each_medium(
+    outcomes: &[Outcome],
+    court: impl Fn(&Owners, Arc<Home>, Arc<ScriptedRail>, worth_execution::ExecutionRequest<'_, '_>),
+) {
+    for directory in [false, true] {
+        let owners = Owners::new();
+        let lease = checkpoint_capture::lease(128 << 20);
+        let execution = worth_execution::ExecutionRequest::leased(&lease);
+        let (home, rail) = if directory {
+            owners.open(execution, true, outcomes)
+        } else {
+            owners.open_memory(execution, outcomes)
+        };
+        court(&owners, home, rail, execution);
+    }
+}
+
 /// What previewing the merge of `from` into `into` answers.
 fn previewed(
     session: &Session<'_>,
@@ -61,10 +80,15 @@ fn previewed(
 
 #[test]
 fn a_branch_whose_effect_awaits_its_callback_is_admitted_once_the_callback_settles_it() {
-    let owners = Owners::new();
-    let lease = checkpoint_capture::lease(128 << 20);
-    let execution = worth_execution::ExecutionRequest::leased(&lease);
-    let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
+    on_each_medium(&[Outcome::Acknowledged], awaits_its_callback);
+}
+
+fn awaits_its_callback(
+    owners: &Owners,
+    home: Arc<Home>,
+    rail: Arc<ScriptedRail>,
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+) {
     let route = Route::install(&home, "branch-custody-audience");
     let (_, scope) = pending_support::scope();
     let session = owner(&home, &scope);
@@ -94,7 +118,7 @@ fn a_branch_whose_effect_awaits_its_callback_is_admitted_once_the_callback_settl
     );
 
     assert_eq!(
-        receive(&home, &route, &route.message(&owners, &effect, 71)),
+        receive(&home, &route, &route.message(owners, &effect, 71)),
         Ok(Posture::Performed)
     );
     // Settled, the branch is merged as any other: a notice changes no record of
@@ -110,10 +134,15 @@ fn a_branch_whose_effect_awaits_its_callback_is_admitted_once_the_callback_settl
 
 #[test]
 fn a_commit_that_sent_an_effect_is_not_reverted() {
-    let owners = Owners::new();
-    let lease = checkpoint_capture::lease(128 << 20);
-    let execution = worth_execution::ExecutionRequest::leased(&lease);
-    let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
+    on_each_medium(&[Outcome::Acknowledged], never_reverted);
+}
+
+fn never_reverted(
+    owners: &Owners,
+    home: Arc<Home>,
+    rail: Arc<ScriptedRail>,
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+) {
     let route = Route::install(&home, "effect-rewind-audience");
     let (_, scope) = pending_support::scope();
     let session = owner(&home, &scope);
@@ -139,7 +168,7 @@ fn a_commit_that_sent_an_effect_is_not_reverted() {
         "nothing moved"
     );
     assert_eq!(
-        receive(&home, &route, &route.message(&owners, &effect, 72)),
+        receive(&home, &route, &route.message(owners, &effect, 72)),
         Ok(Posture::Performed)
     );
     let completed = session.branches().observe(main).unwrap().revision();

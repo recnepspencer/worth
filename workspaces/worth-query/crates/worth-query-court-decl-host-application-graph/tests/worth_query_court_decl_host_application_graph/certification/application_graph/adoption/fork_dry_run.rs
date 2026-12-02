@@ -376,4 +376,5 @@ fn a_published_dry_run_is_one_after_every_reopening() {
 }
 
 mod adoption_fence;
+mod program_version_merge;
 mod reopen_trace;

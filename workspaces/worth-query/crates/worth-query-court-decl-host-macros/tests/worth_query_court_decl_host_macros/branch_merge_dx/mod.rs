@@ -26,6 +26,7 @@ mod patched_set_court;
 mod patching;
 mod policy_declaration_court;
 mod program;
+mod pruned_history_court;
 mod record_lifecycle_court;
 mod reference_court;
 mod reference_workflow_court;

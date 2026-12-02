@@ -1,5 +1,5 @@
-//! The document's owner forks a Home of either retention program, and governs the
-//! branches of the workflow owner's.
+//! The document's owner forks a Home of either retention program, and governs its
+//! branches and the workflow owner's.
 use super::super::retention_entry::{SetRetentionDenialBinding, DOCUMENT_IDENTITY};
 use super::super::schema::{
     Document, DocumentFacts, DocumentIdentityField, DocumentPrincipalBinding,
@@ -60,17 +60,19 @@ fn owner_forks() -> ForkAuthorization<DocumentRetentionSchema> {
     ForkAuthorization::forking(owns_the_document())
 }
 
+fn owner_branches() -> BranchAuthorization<DocumentRetentionSchema> {
+    BranchAuthorization::reading(owns_the_document())
+        .creating(owns_the_document())
+        .deleting(owns_the_document())
+        .tagging(owns_the_document())
+        .merging(owns_the_document())
+}
+
 impl worth_query_host::InstallableProgram for WorkflowOwnerProgram {
     type Schema = DocumentRetentionSchema;
 
     fn branch_authorization() -> Option<BranchAuthorization<DocumentRetentionSchema>> {
-        Some(
-            BranchAuthorization::reading(owns_the_document())
-                .creating(owns_the_document())
-                .deleting(owns_the_document())
-                .tagging(owns_the_document())
-                .merging(owns_the_document()),
-        )
+        Some(owner_branches())
     }
 }
 
@@ -80,6 +82,10 @@ impl worth_query_host::InstallableProgram for RetentionProgramP0 {
     fn fork_authorization() -> Option<ForkAuthorization<DocumentRetentionSchema>> {
         Some(owner_forks())
     }
+
+    fn branch_authorization() -> Option<BranchAuthorization<DocumentRetentionSchema>> {
+        Some(owner_branches())
+    }
 }
 
 impl worth_query_host::InstallableProgram for RetentionProgramP1 {
@@ -87,5 +93,9 @@ impl worth_query_host::InstallableProgram for RetentionProgramP1 {
 
     fn fork_authorization() -> Option<ForkAuthorization<DocumentRetentionSchema>> {
         Some(owner_forks())
+    }
+
+    fn branch_authorization() -> Option<BranchAuthorization<DocumentRetentionSchema>> {
+        Some(owner_branches())
     }
 }

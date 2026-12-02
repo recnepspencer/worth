@@ -11,6 +11,7 @@ use worth_query_host::facade::primary_graph::{
 use worth_query_host::facade::runtime::time::{
     system_time_sampler, ControlledTime, RawClockAdapter,
 };
+use worth_query_host::facade::WorthQueryApplicationHomeLocation;
 
 pub(super) struct Owners {
     pub location: std::path::PathBuf,
@@ -49,8 +50,31 @@ impl Owners {
         outcomes: &[Outcome],
         clock: WorthQueryAdmissionClock,
     ) -> (Arc<Home>, Arc<ScriptedRail>) {
-        let request = dispatch::request(
-            self.location.clone(),
+        let location = WorthQueryApplicationHomeLocation::Directory(self.location.clone());
+        self.open_at(location, execution, seed, outcomes, clock)
+    }
+
+    /// A seeded Home on Memory, which keeps nothing after it closes.
+    pub fn open_memory(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        outcomes: &[Outcome],
+    ) -> (Arc<Home>, Arc<ScriptedRail>) {
+        let location = WorthQueryApplicationHomeLocation::MemoryOnly;
+        let clock = WorthQueryAdmissionClock::system();
+        self.open_at(location, execution, true, outcomes, clock)
+    }
+
+    fn open_at(
+        &self,
+        location: WorthQueryApplicationHomeLocation,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        seed: bool,
+        outcomes: &[Outcome],
+        clock: WorthQueryAdmissionClock,
+    ) -> (Arc<Home>, Arc<ScriptedRail>) {
+        let request = dispatch::request_at_location(
+            location,
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
             self.handlers.clone(),
             seed,
@@ -63,7 +87,7 @@ impl Owners {
         })
         .unwrap()
         .unwrap_or_else(|refused| {
-            super::super::super::reopening::opening_failed("inbound Directory Home", &refused)
+            super::super::super::reopening::opening_failed("inbound Home", &refused)
         });
         let home = Arc::new(home);
         let rail = ScriptedRail::answering(outcomes);

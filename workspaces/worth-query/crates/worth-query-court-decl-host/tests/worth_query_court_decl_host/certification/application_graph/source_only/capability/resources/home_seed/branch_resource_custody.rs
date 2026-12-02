@@ -1,11 +1,19 @@
-//! A live Memory resource keeps only its owning branch in custody.
+//! A live resource keeps only its owning branch in custody, on Memory and Directory.
 use super::*;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
+use worth_query_host::facade::branches::BranchName;
 use worth_query_host::facade::product::WorthQueryApplicationProductBranchCloseDenial;
-use worth_query_host::facade::world_management::*;
 
 #[test]
-fn a_memory_resource_blocks_its_branch_close_and_leaves_a_sibling_free() {
+fn a_resource_blocks_its_branch_close_and_leaves_a_sibling_free() {
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("resource-branch-close-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    blocks_its_branch_close(WorthQueryApplicationHomeLocation::MemoryOnly);
+    blocks_its_branch_close(WorthQueryApplicationHomeLocation::Directory(path));
+}
+
+fn blocks_its_branch_close(location: WorthQueryApplicationHomeLocation) {
     let serial = SerialRequest::from_memory(
         SerialMemoryBudget::new(Some(256 << 20)),
         CancellationSource::new().token(),
@@ -14,12 +22,8 @@ fn a_memory_resource_blocks_its_branch_close_and_leaves_a_sibling_free() {
     let execution = ExecutionRequest::serial(&serial);
     let contacts = Arc::new(Contacts::default());
     let home = with_bootstrap_advancement_from_request(execution, |phase| {
-        request_at(
-            WorthQueryApplicationHomeLocation::MemoryOnly,
-            contacts.clone(),
-            Arc::new(AtomicUsize::new(0)),
-        )
-        .open_in_advancement(&phase)
+        request_at(location, contacts.clone(), Arc::new(AtomicUsize::new(0)))
+            .open_in_advancement(&phase)
     })
     .unwrap()
     .unwrap_or_else(|refused| panic!("{}", refused.phase().detail()));
@@ -27,50 +31,15 @@ fn a_memory_resource_blocks_its_branch_close_and_leaves_a_sibling_free() {
     let actor = authenticate(&home, 1, &scope);
     let session = home.session(&actor);
     let graph = home.primary_graph();
-    let [held, sibling] = {
-        let inventory = home
-            .branches()
-            .observe_installed_product_branches(&session)
-            .unwrap();
-        let [source] = inventory.branches() else {
-            panic!("one serving branch before forking");
-        };
-        ["resource-held", "resource-clear"].map(|name| {
-            let intent = ProductBranchCreationIntent::from_source(
-                name,
-                ProductBranchCreationPlans::new(
-                    RelationalBranchCreationPlan::ForkExact {
-                        target: BranchId(name.into()),
-                    },
-                    SignalBranchCreationPlan::fork_exact_named(name).unwrap(),
-                ),
-            )
-            .unwrap();
-            let outcome = home
-                .branches()
-                .fork_retained_branch(
-                    &session,
-                    source,
-                    intent,
-                    &RuntimeWorldCancellationSource::new().token(),
-                )
-                .unwrap();
-            assert!(matches!(
-                outcome,
-                WorthQueryProductBranchCreationOutcome::Performed(_)
-            ));
-            graph
-                .with_execution_request_advancement(execution, |phase| {
-                    graph
-                        .branches()
-                        .inventory(&phase)
-                        .unwrap()
-                        .find_by_name(name)
-                        .unwrap()
-                })
-                .unwrap()
-        })
-    };
+    let branches = session.branches();
+    let main = session.branch();
+    let [held, sibling] = ["resource-held", "resource-clear"].map(|name| {
+        let at = branches.observe(main).unwrap().revision();
+        branches
+            .create_branch(main, &BranchName::new(name).unwrap(), at)
+            .unwrap()
+            .branch()
+    });
 
     let inside = session.on_branch(held);
     let resources = inside.resources();

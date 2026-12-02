@@ -94,3 +94,74 @@ fn a_reopened_home_answers_each_time_from_its_recorded_occurrences() {
     );
     journey.fixture.finish(&request);
 }
+
+/// S14b on Directory: frontiers published at one wall time answer the last of
+/// them; once that answer is reclaimed its times are refused, never answered by
+/// an older survivor; a clock stepped back keeps the last effective time; and
+/// after a reboot the reopened Home answers every time the same.
+#[test]
+fn frontiers_at_one_time_answer_the_last_of_them_through_a_reboot() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut journey =
+        Journey::from_fixture(super::super::artifact_source::Fixture::journal(&request));
+    let root = match journey.fixture.offer(&request, "primary") {
+        WorldDurableBootstrapOutcome::Performed(value) => value.product_branch().clone(),
+        other => panic!("real bootstrap: {other:?}"),
+    };
+    let clock = journey.fixture.clock.clone();
+    let head = |journey: &Journey| {
+        journey
+            .fixture
+            .world
+            .observation_port()
+            .observe_root_product_branch()
+            .unwrap()
+    };
+    let at = |journey: &Journey, seconds| {
+        journey
+            .fixture
+            .world
+            .frontier_at_time(&request, second(seconds))
+    };
+    clock.advance(Duration::from_secs(10));
+    journey.advance(&request, root, 2);
+    for _ in 0..2 {
+        let before = head(&journey);
+        journey.advance(&request, before, 2);
+    }
+    let tied = at(&journey, 10).expect("the newest of the tie answers");
+    assert_eq!(tied.sequence(), 3);
+    assert_eq!(
+        tied.root().commit_ordinal(),
+        head(&journey).selected_commit().ordinal()
+    );
+
+    clock.advance(Duration::from_secs(10));
+    let before = head(&journey);
+    journey.advance(&request, before, 2);
+    clock.step_wall_back(Duration::from_secs(15));
+    let before = head(&journey);
+    journey.advance(&request, before, 2);
+    let unretained = Err(FrontierAtTimeDenial::AsOf(
+        AsOfTimeDenial::HistoryUnavailable { sequence: 3 },
+    ));
+    assert_eq!(at(&journey, 10), unretained);
+    assert_eq!(at(&journey, 19), unretained);
+    assert_eq!(
+        at(&journey, 5),
+        Err(FrontierAtTimeDenial::AsOf(
+            AsOfTimeDenial::NoFrontierBeforeTime
+        )),
+        "the stepped-back frontier keeps the time it latched"
+    );
+    let newest = at(&journey, 20).expect("the newest frontier answers");
+    assert_eq!(newest.sequence(), 5);
+    assert_eq!(newest.effective_time(), second(20).unix_nanos());
+
+    let live = answers(&journey.fixture.world, &request);
+    clock.reboot_epoch();
+    let reopened = journey.fixture.reopen(&request);
+    assert_eq!(answers(&reopened.world, &request), live);
+    reopened.finish(&request);
+}
