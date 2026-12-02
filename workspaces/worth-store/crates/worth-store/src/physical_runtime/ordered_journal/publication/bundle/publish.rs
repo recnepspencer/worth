@@ -341,7 +341,10 @@ impl OrderedJournalBundle<'_> {
                     })
                     .collect();
                 ordered.sort_unstable_by_key(|(staging_idx, _)| *staging_idx);
-                let entries = ordered.into_iter().map(|(_, item)| item).collect();
+                let entries: Vec<_> = ordered.into_iter().map(|(_, item)| item).collect();
+                self.runtime
+                    .ordered_journal_state()
+                    .record_committed(&entries);
                 Ok(OrderedJournalBundlePublished {
                     entries,
                     achieved: Some(done.completed_breadth().achieved_durability()),

@@ -28,13 +28,17 @@ pub(crate) fn inspect(
     request.consult().map_err(Denial::Execution)?;
     let native = owner.acknowledged_native();
     let world = world.acknowledged_positions().map_err(Denial::World)?;
+    let covered = [native[0], native[1], world[0], world[1], world[2]];
     let cadence = super::cadence::inspect(
         serving,
-        [native[0], native[1], world[0], world[1], world[2]],
+        covered,
         owner.uncovered_wal_bytes(serving),
         limits,
         request,
     )?;
+    if let Some(memo) = super::cadence::CadenceMemo::after_inspection(serving, covered, &cadence) {
+        owner.retain_cadence_memo(memo);
+    }
     Ok(ApplicationHomeCheckpointInspection {
         journals: cadence.journals,
         native_canonical_body_reads,

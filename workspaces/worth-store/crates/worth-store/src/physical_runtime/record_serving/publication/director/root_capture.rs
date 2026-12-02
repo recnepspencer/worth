@@ -17,6 +17,13 @@ impl RecordPublicationDirector {
         self.root_owner.capture_recovery_retained_root()
     }
 
+    /// The selected root's record anchors, or `None` while the root is busy.
+    pub(in crate::physical_runtime) fn try_record_anchors(
+        &self,
+    ) -> Option<worth_store_physical_format::RecordAnchorTable> {
+        self.root_owner.try_record_anchors()
+    }
+
     pub(in crate::physical_runtime) fn current_root(&self) -> DurablePhysicalRootManifest {
         self.root_owner.snapshot().0
     }

@@ -10,6 +10,8 @@ mod checkpoint_accounting;
 mod discard_derived;
 #[path = "readmission/maintenance_allowance.rs"]
 mod maintenance_allowance;
+#[path = "readmission/not_due_maintenance.rs"]
+mod not_due_maintenance;
 #[path = "readmission/selected_source.rs"]
 mod selected_source;
 

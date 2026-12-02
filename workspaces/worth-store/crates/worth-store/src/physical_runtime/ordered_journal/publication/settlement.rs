@@ -120,11 +120,14 @@ impl JournalPublicationShared {
             published,
             failure,
         });
-        if unresolved && let Some(owner) = self.owner.upgrade() {
-            owner
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .mark_unresolved_position(self.source.journal, self.source.position);
+        if let Some(owner) = self.owner.upgrade() {
+            let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(published) = published {
+                state.record_committed(&[(self.source.journal, published)]);
+            }
+            if unresolved {
+                state.mark_unresolved_position(self.source.journal, self.source.position);
+            }
         }
         let mut s = self.state();
         s.terminal = Some(terminal);
