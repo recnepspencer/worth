@@ -120,6 +120,7 @@
     "facade::branch::RelationalBranchLifecyclePosture",
     "facade::branch::RelationalBranchMutationAuthority",
     "facade::branch::RelationalBranchMutationAuthorityMarker",
+    "facade::branch::RelationalBranchNavigationDenial",
     "facade::branch::RelationalBranchObservation",
     "facade::branch::RelationalBranchObservationAuthority",
     "facade::branch::RelationalBranchObservationAuthorityMarker",
