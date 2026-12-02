@@ -9,7 +9,9 @@
 /// Optional overrides, in their usual positions: `idempotency Key, identity
 /// "..",`, `denial Binding,` and the complete principal group `principal ..,
 /// mapping .., principal_entity .., principal_identity .., identity_binding
-/// ..,`. Scope is `field F, value V,` or `principal_field F,`.
+/// ..,`. Scope is `scope Selected, field F, value V,`, `scope Selected,
+/// principal_field F,`, or a record column: `scope Row::COL.field, value V,`
+/// or `scope Row::COL.field, principal,`.
 ///
 /// `intent Intent => input_of,` directly after the context binds a distinct
 /// intent type to a binding whose input is shared by several intents: the
@@ -39,8 +41,7 @@ macro_rules! __worth_query_contextual_mutation_binding {
         $(source $SourceExpectation:ty,)?
         $(principal $PrincipalBinding:ty, mapping $Mapping:ty, principal_entity $Principal:ty,
             principal_identity $PrincipalIdentity:ty, identity_binding $PrincipalIdentityBinding:ty,)?
-        scope $Selected:ty,
-        $($scope:tt)*
+        scope $($scope:tt)*
     ) => {
         $crate::worth_query_mutation_binding!(@binding
             $vis $Binding for $Input, schema $Schema,
@@ -71,15 +72,15 @@ macro_rules! __worth_query_contextual_mutation_binding {
                 $Context, $Schema, PrincipalIdentity),
             identity_binding $crate::__worth_query_binding_context!(
                 @type [$($PrincipalIdentityBinding)?] $Context, $Schema, PrincipalIdentityBinding),
-            scope_binding $crate::__worth_query_binding_context!(@mutation_scope [$Selected] $($scope)*),
-            scope_field_type $Selected,
-            scope_field $crate::__worth_query_binding_context!(@scope_field $($scope)*),
+            scope_binding $crate::__worth_query_mutation_scope!(@binding [] $($scope)*),
+            scope_field_type $crate::__worth_query_mutation_scope!(@selected [] $($scope)*),
+            scope_field $crate::__worth_query_mutation_scope!(@field [] $($scope)*),
             principal_reference $crate::__worth_query_binding_context!(
                 @principal_reference [$($PrincipalBinding)?] $Context, $Schema),
 
         );
-        $crate::__worth_query_binding_context!(
-            @mutation_intent $Binding, $Input, $Schema, [$($Intent => $intent_input)?]; $($scope)*
+        $crate::__worth_query_mutation_scope!(
+            @intent [$Binding, $Input, $Schema, [$($Intent => $intent_input)?]] $($scope)*
         );
     };
 }

@@ -165,6 +165,12 @@ where
     Schema: ApplicationSchema + 'static,
     Program: ApplicationProgramDefinition<Schema> + 'static,
 {
+    /// [`WorthQueryHostSession::principal`]: the proof this session was
+    /// created with. A renewing session acts under [`Self::current_principal`].
+    pub const fn principal(&self) -> &WorthQueryAuthenticatedExternalPrincipal<Schema> {
+        &self.settings.principal
+    }
+
     /// [`WorthQueryHostSession::current_principal`]: the proof the next call
     /// acts under, renewed first when due.
     pub fn current_principal(&self) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {

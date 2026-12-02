@@ -9,7 +9,7 @@ use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
 use proc_macro2::TokenStream;
 use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
-use syn::{DeriveInput, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
+use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
 
 mod identity;
 mod scope;
@@ -49,6 +49,7 @@ const STRUCT_KEYS: &[&str] = &[
     "inspection_disclosure",
     "body",
     "program",
+    "workflow_requirements",
     "access",
     "authorize",
     "principal_only",
@@ -84,6 +85,9 @@ pub(super) struct ActionDeclaration {
     pub(super) validate: Option<Path>,
     pub(super) body: bool,
     pub(super) program: bool,
+    /// The requirements a workflow's authority must meet before this action
+    /// runs, forwarded as `workflow_authority required, workflow_requirements`.
+    pub(super) workflow_requirements: Option<Expr>,
     pub(super) access: Option<TokenStream>,
     pub(super) abilities: Vec<Type>,
     pub(super) principal_only: bool,
@@ -126,6 +130,7 @@ struct Keys {
     principal_only: Once<bool>,
     scope: StructScopeKeys,
     validate: Once<Path>,
+    workflow_requirements: Once<Expr>,
     body: bool,
     program: bool,
     capabilities: Vec<(Ident, Vec<Type>)>,
@@ -142,6 +147,10 @@ impl ActionDeclaration {
         keys.composition.refuse_unless(
             keys.delivery.is_set(),
             "an action without a delivery marker",
+        )?;
+        keys.workflow_requirements.refuse_unless(
+            !keys.program,
+            "an action marked `program`, which workflow requirements already imply",
         )?;
         let access = keys.access.optional();
         let principal_only = keys.principal_only.is_set();
@@ -238,6 +247,7 @@ impl ActionDeclaration {
             validate: keys.validate.optional(),
             body: keys.body,
             program: keys.program,
+            workflow_requirements: keys.workflow_requirements.optional(),
             access,
             abilities: keys.abilities.optional().unwrap_or_default(),
             principal_only,
@@ -272,6 +282,7 @@ impl Keys {
             principal_only: Once::new("principal_only"),
             scope: StructScopeKeys::new(),
             validate: Once::new("validate"),
+            workflow_requirements: Once::new("workflow_requirements"),
             body: false,
             program: false,
             capabilities: Vec::new(),
@@ -315,6 +326,7 @@ impl Keys {
             "validate" => self.validate.set(meta, validator(meta)?),
             "body" => flag(meta).map(|body| self.body = body),
             "program" => flag(meta).map(|program| self.program = program),
+            "workflow_requirements" => self.workflow_requirements.set(meta, value(meta)?),
             _ if CAPABILITIES.contains(&key) => self.capability(meta, key),
             _ => Err(unknown_key(meta, DERIVE, STRUCT_KEYS)),
         }

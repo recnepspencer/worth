@@ -9,7 +9,10 @@
 //! optional `inspection_disclosure = SourceDisclosure` (the
 //! `ApplicationSourceDisclosureBinding` explaining what the action wrote), the
 //! flags `body` (the handler is the operation's authored body) and `program`
-//! (execution requires the application program), the forwarded `access(..)`
+//! (execution requires the application program), `workflow_requirements =
+//! expr` (execution requires a workflow's authority meeting those
+//! `ApplicationWorkflowExecutionRequirements`, which implies the program),
+//! the forwarded `access(..)`
 //! block (which may `include: [path::to::fragment];` clauses shared through
 //! `worth_query_access_fragment!`), inline capability lists such as
 //! `reads(Task)` and an optional
@@ -44,6 +47,8 @@ mod grammar;
 mod serde_names;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod workflow_posture_tests;
 
 pub(crate) const DERIVE: &str = "WorthQueryAction";
 

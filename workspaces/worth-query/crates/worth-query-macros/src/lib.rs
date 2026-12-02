@@ -30,6 +30,8 @@
 //!   scalar binding.
 //! - `WorthQueryAbilities`: one ability marker per variant, scoped to one
 //!   entity, for role-matrix installation.
+//! - `WorthQueryRecurringRule`: a desktop recurring rule's fire operation,
+//!   invoker and conditional binding, from one unit marker.
 //!
 //! Identities derive from an `ApplicationIdentityNamespace`; its role
 //! overrides, explicit `name`, `column` and `slot` keys keep existing wire
@@ -72,6 +74,7 @@ mod query;
 mod read_operation;
 mod reading;
 mod record;
+mod recurring_rule;
 mod relation;
 mod resource;
 mod schema;
@@ -263,6 +266,13 @@ pub fn derive_derived(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthQueryContext, attributes(worth_query))]
 pub fn derive_context(input: TokenStream) -> TokenStream {
     expand(input, context::expand)
+}
+
+/// Declares a desktop recurring rule: its fire operation, invoker and
+/// conditional binding, bound to one rule record (`recurring_rule.rs`).
+#[proc_macro_derive(WorthQueryRecurringRule, attributes(worth_query))]
+pub fn derive_recurring_rule(input: TokenStream) -> TokenStream {
+    expand(input, recurring_rule::expand)
 }
 
 /// Declares invariant meaning with an explicit applicability contract.

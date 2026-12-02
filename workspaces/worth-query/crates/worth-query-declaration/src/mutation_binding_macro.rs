@@ -8,6 +8,11 @@
 /// several operations).
 /// Identity positions accept any `&'static str` constant expression,
 /// including `worth_query_identity!`.
+///
+/// The scope is a nameable selection type (`scope Selected, field F, value
+/// read,` or `scope Selected, principal_field F,`) or a record column, as
+/// `#[derive(WorthQueryAction)]` takes it: `scope Row::COL.field, value read,`
+/// or `scope Row::COL.field, principal,`.
 #[macro_export]
 macro_rules! worth_query_mutation_binding {
     ($vis:vis $Binding:ident for $Input:ty, schema $Schema:ty, context $($rest:tt)*) => {
@@ -130,10 +135,7 @@ macro_rules! worth_query_mutation_binding {
         outputs $Output:ty,
         principal $PrincipalBinding:ty, mapping $Mapping:ty, principal_entity $Principal:ty,
             principal_identity $PrincipalIdentity:ty, identity_binding $PrincipalIdentityBinding:ty,
-        scope $Selected:ty,
-        field $scope_field:expr_2021,
-        value $scope_value:path,
-
+        scope $($scope:tt)*
     ) => {
         $crate::worth_query_mutation_binding!(@binding
             $vis $Binding for $Input, schema $Schema,
@@ -149,90 +151,12 @@ macro_rules! worth_query_mutation_binding {
             outputs $Output,
             principal $PrincipalBinding, mapping $Mapping, principal_entity $Principal,
             principal_identity $PrincipalIdentity, identity_binding $PrincipalIdentityBinding,
-            scope_binding $crate::facade::application_operation::ApplicationMutationFieldScope<
-                $Selected
-            >,
-            scope_field_type $Selected,
-            scope_field $scope_field,
+            scope_binding $crate::__worth_query_mutation_scope!(@binding [] $($scope)*),
+            scope_field_type $crate::__worth_query_mutation_scope!(@selected [] $($scope)*),
+            scope_field $crate::__worth_query_mutation_scope!(@field [] $($scope)*),
 
         );
-
-        impl $crate::facade::application_operation::ApplicationMutationIntent<$Schema> for $Input {
-            type Binding = $Binding;
-
-            fn input(&self) -> &Self {
-                self
-            }
-
-            fn scope_binding(
-                &self,
-            ) -> <$Binding as $crate::facade::application_operation::ApplicationMutationBinding<$Schema>>::ScopeBinding {
-                $crate::facade::application_operation::ApplicationMutationFieldScope::new(
-                    $scope_field,
-                    ($scope_value)(self),
-                )
-            }
-        }
-    };
-    (
-        $vis:vis $Binding:ident for $Input:ty, schema $Schema:ty,
-        identity $identity:expr,
-        input $InputBinding:path,
-        operation $Operation:path,
-        result $ResultBinding:path,
-        idempotency $IdempotencyKey:ty, identity $idempotency_identity:expr,
-        decision $Decision:ty, denial $DenialBinding:ty,
-        handler identity $handler_identity:expr,
-        $(admission $Admission:ty,)?
-        $(program $program_requirement:ident,)?
-        $(workflow_authority $workflow_authority:ident,)?
-        $(workflow_requirements $workflow_requirements:expr_2021,)?
-        $(inspection_disclosure $InspectionDisclosure:ty,)?
-        $(coupled_outputs |$coupled_visitor:ident| $coupled_outputs:block,)?
-        outputs $Output:ty,
-        principal $PrincipalBinding:ty, mapping $Mapping:ty, principal_entity $Principal:ty,
-            principal_identity $PrincipalIdentity:ty, identity_binding $PrincipalIdentityBinding:ty,
-        scope $Selected:ty,
-        principal_field $scope_field:expr_2021,
-
-    ) => {
-        $crate::worth_query_mutation_binding!(@binding
-            $vis $Binding for $Input, schema $Schema,
-            identity $identity, input $InputBinding, operation $Operation, result $ResultBinding,
-            idempotency $IdempotencyKey, identity $idempotency_identity,
-            decision $Decision, denial $DenialBinding, handler identity $handler_identity,
-            $(admission $Admission,)?
-            program $($program_requirement)?,
-            workflow_authority $($workflow_authority)?,
-            workflow_requirements $($workflow_requirements)?,
-            inspection_disclosure $($InspectionDisclosure)?,
-            coupled_outputs $(|$coupled_visitor| $coupled_outputs)?,
-            outputs $Output,
-            principal $PrincipalBinding, mapping $Mapping, principal_entity $Principal,
-            principal_identity $PrincipalIdentity, identity_binding $PrincipalIdentityBinding,
-            scope_binding $crate::facade::application_operation::ApplicationMutationPrincipalScope<
-                $Selected
-            >,
-            scope_field_type $Selected,
-            scope_field $scope_field,
-
-        );
-
-        impl $crate::facade::application_operation::ApplicationMutationIntent<$Schema> for $Input {
-            type Binding = $Binding;
-
-            fn input(&self) -> &Self {
-                self
-            }
-
-            fn scope_binding(
-                &self,
-            ) -> <$Binding as $crate::facade::application_operation::ApplicationMutationBinding<$Schema>>::ScopeBinding {
-                $crate::facade::application_operation::ApplicationMutationPrincipalScope::new(
-                    $scope_field,
-                )
-            }
-        }
+        $crate::__worth_query_mutation_scope!(@intent [$Binding, $Input, $Schema, []] $($scope)*);
     };
     (@binding
         $vis:vis $Binding:ident $(generics [$($parameters:tt)*] [$($arguments:tt)*] [$($constraints:tt)*])? for $Input:ty, schema $Schema:ty,

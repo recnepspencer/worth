@@ -1,4 +1,7 @@
 //! Desktop temporal registration and bounded caller-pumped catch-up.
+//!
+//! A recurring rule is declared with [`WorthQueryRecurringRule`] on a unit
+//! marker and pumped with `session.schedule().catch_up_until::<Rule>(..)`.
 
 pub use crate::temporal_contribution::{
     install_desktop_temporal_clock_operation, install_desktop_temporal_operation,
@@ -30,6 +33,8 @@ pub use crate::temporal_contribution::{
     WorthQueryRecurringRuleRefusal, WorthQueryRecurringScheduleDecision,
     WorthQueryRecurringTargetedFireHook,
 };
+
+pub use worth_query_macros::WorthQueryRecurringRule;
 
 pub use worth_query_declaration::facade::conditional::*;
 pub use worth_query_installation::facade::{
