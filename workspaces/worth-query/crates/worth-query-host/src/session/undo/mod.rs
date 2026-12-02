@@ -17,6 +17,7 @@
 mod crash_cut;
 pub(crate) mod denial;
 mod labeled;
+mod labeled_workflows;
 mod navigation;
 mod watch;
 
@@ -24,6 +25,7 @@ mod watch;
 pub use crash_cut::WorkspaceStepCutForTest;
 pub use denial::{UndoDenial, UndoRewindBarrier};
 pub use labeled::{LabeledSession, OwnedLabeledSession};
+pub use labeled_workflows::{LabeledSessionWorkflows, OwnedLabeledSessionWorkflows};
 pub use watch::{UndoWatch, UndoWatchEvent};
 
 use worth_runtime_world::facade::{

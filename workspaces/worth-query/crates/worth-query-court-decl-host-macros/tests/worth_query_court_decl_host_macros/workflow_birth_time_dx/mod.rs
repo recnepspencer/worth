@@ -19,6 +19,7 @@ mod grants;
 mod home_facade;
 mod home_lifecycle;
 mod invariant;
+mod labeled_undo;
 mod program;
 mod schema;
 mod session_approval;

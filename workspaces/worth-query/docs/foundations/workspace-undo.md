@@ -48,6 +48,12 @@ A step is one commit, or one adopted modal group.
   that `run` writes. A label is 1 to 256 bytes of text with no control
   characters (`InvalidLabel` otherwise). If the label cannot be recorded, the
   commit still stands and undoes unlabelled.
+- Use `with_step_label("Create PO")?.workflows().enroll_birth::<Spec, Role, _>(definition, intent, &key)`
+  to label the creator commit that enrolls a workflow. The same workflow
+  handle labels commits from `execute_operation` and
+  `execute_capability_operation`. Use `run_with_key` to label an ordinary
+  mutation with a caller-supplied idempotency key. Owned sessions offer the
+  same labelled calls.
 - `undo().begin_group("Edit Sketch")` opens a workspace gesture. Edits made
   through it land on the gesture's own branch. `adopt()` records the whole
   group as one undo step with the group's label. `cancel()` discards it and

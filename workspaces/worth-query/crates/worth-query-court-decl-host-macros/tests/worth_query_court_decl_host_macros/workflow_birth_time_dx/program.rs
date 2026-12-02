@@ -20,7 +20,9 @@ use worth_query_host::facade::{
         WorthQueryFeatureDefinition,
     },
     application_installation::ApplicationBuildIdentity,
+    branches::BranchAuthorization,
     domain::WorthQueryInstalledApplicationSchema,
+    eligibility::WorthQueryEligibilityQuestion,
     primary_graph::*,
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
@@ -37,6 +39,9 @@ use super::{control, disclosure, subject_control, COMPANY};
 worth_query_decl::facade::worth_query_authentication_method!(BirthMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(BirthAudience);
 worth_query_decl::facade::worth_query_principal_issuer!(BirthIssuer);
+
+worth_query_decl::facade::worth_query_ability!(pub GovernWorkspace scoped_to Owner, in BirthSchema);
+worth_query_decl::facade::worth_query_policy!(pub WorkspacePolicy in BirthSchema);
 
 pub struct BirthFeature;
 impl ApplicationFeature<BirthSchema> for BirthFeature {
@@ -74,6 +79,16 @@ impl ApplicationFeatureDefinition<BirthSchema> for BirthDefinition {
         let schema = <Actions as ApplicationFeatureDefinition<BirthSchema>>::members(schema);
         let schema = disclosure::declare(grants::declare(control::declare(schema)));
         super::approval::declare(subject_control::declare(schema))
+            .policy(WorkspacePolicy::reference())
+            .ability(GovernWorkspace::reference())
+            .ability_policy(
+                GovernWorkspace::reference(),
+                WorkspacePolicy::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .allow(Owner::reference()),
+                ],
+            )
             .policy(OpenedRequestPolicy::reference())
             .ability(ReadOpenedRequest::reference())
             .ability_policy(
@@ -245,6 +260,18 @@ pub fn open(
 
 impl worth_query_host::InstallableProgram for BirthProgram {
     type Schema = BirthSchema;
+
+    fn branch_authorization() -> Option<BranchAuthorization<BirthSchema>> {
+        let governs = || {
+            WorthQueryEligibilityQuestion::new(
+                Desktop,
+                GovernWorkspace::reference(),
+                OwnerFacts::owner_id(),
+                1_u64,
+            )
+        };
+        Some(BranchAuthorization::reading(governs()).merging(governs()))
+    }
 }
 
 pub(super) fn config(
