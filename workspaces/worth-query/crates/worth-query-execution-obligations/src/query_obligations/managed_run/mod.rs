@@ -115,6 +115,18 @@ impl QueryManagedRunPosture {
             _ => false,
         }
     }
+    /// The run completed, its cleanup completed and every resource it held
+    /// was released: nothing is left to observe, recover or retry.
+    pub const fn completed_cleanly(self) -> bool {
+        matches!(
+            self,
+            Self::DirectCleanup {
+                terminal: WorthQueryManagedRunTerminalKind::Completed,
+                disposition: WorthQueryManagedRunCleanupDisposition::CleanupComplete,
+                resources,
+            } if resources.released()
+        )
+    }
     pub const fn resources_released(self) -> bool {
         match self {
             Self::DirectCleanup { resources, .. }

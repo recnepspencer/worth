@@ -327,8 +327,10 @@ def main(argv=None):
     parser.add_argument("--dir", type=Path, help="parent of the shared temp directory (local NVMe)")
     parser.add_argument("--measured", type=int, default=100, help="measured single-row commits")
     parser.add_argument("--sustained-commits", type=int, default=1000,
-                        help="sustained_commits_tail commits; on ef13e33a16 a Directory Home "
-                             "stops committing near 1,430 consecutive commits (OpenAttemptRetained)")
+                        help="sustained_commits_tail commits; on ea6aebda41 a Directory Home "
+                             "stopped near 1,444 commits (retired extents deferred until "
+                             "PublicationGrowth). It now commits 2,000, but the closing "
+                             "checkpoint after them is still refused, so 1,000 stays the default")
     parser.add_argument("--workloads", nargs="*", help="restrict to these workload names")
     parser.add_argument("--allow-debug", action="store_true", help="forward to a debug probe")
     parser.add_argument("--json-out", type=Path)

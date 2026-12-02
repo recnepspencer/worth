@@ -89,3 +89,50 @@ fn full_index_admits_coalescing_release_but_not_a_new_isolated_range() {
         .admit_durable_release(range(1, 20480, 4096))
         .unwrap();
 }
+
+/// `headroomVectors` of `specs/lean/sustained_commit_retention`: (free
+/// ranges, ranges after the release, in-flight reservations, budget, retires).
+/// The release is isolated (one more range), extends the last hole (same
+/// count) or bridges the first two holes (one fewer).
+#[test]
+fn release_headroom_reproduces_the_lean_model_vectors() {
+    assert_eq!(arena_range_budget(64 * 1024), 15);
+    assert_eq!(arena_range_budget(1 << 20), 255);
+    assert_eq!(batch_range_share(15), 7);
+    assert_eq!(batch_range_share(255), 7);
+    let vectors: [(u64, u64, usize, usize, bool); 8] = [
+        (8, 9, 0, 15, false),
+        (7, 8, 0, 15, true),
+        (8, 8, 0, 15, true),
+        (8, 7, 0, 15, true),
+        (247, 248, 0, 255, true),
+        (248, 249, 0, 255, false),
+        (200, 201, 48, 255, false),
+        (200, 201, 47, 255, true),
+    ];
+    for (holes, after, reservations, budget, retires) in vectors {
+        let mut owner =
+            ExtentArenaAllocationOwner::new(ExtentArenaCapacity::DEFAULT, 4096, budget, 2).unwrap();
+        // Each 4 KiB reservation consumes one 4 KiB hole exactly, leaving
+        // `holes` free ranges beside `reservations` in-flight claims.
+        let restored = holes + reservations as u64;
+        for hole in 0..restored {
+            owner
+                .restore_free_range(range(1, hole * 8192, 4096))
+                .unwrap();
+        }
+        for _ in 0..reservations {
+            owner.reserve(4096).unwrap();
+        }
+        let release = match after.cmp(&holes) {
+            std::cmp::Ordering::Greater => range(1, restored * 8192 + 4096 * 3, 4096),
+            std::cmp::Ordering::Equal => range(1, (restored - 1) * 8192 + 4096, 4096),
+            std::cmp::Ordering::Less => range(1, 4096, 4096),
+        };
+        assert_eq!(
+            owner.release_keeps_allocation_headroom(release),
+            retires,
+            "{holes} holes, {after} after, {reservations} reservations, budget {budget}"
+        );
+    }
+}

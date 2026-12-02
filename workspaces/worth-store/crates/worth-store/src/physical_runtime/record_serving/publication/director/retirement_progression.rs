@@ -183,7 +183,7 @@ impl RecordPublicationDirector {
         outcome
     }
 
-    /// Whether retiring `artifact` leaves the arena allocator half its range
+    /// Whether retiring `artifact` leaves the arena allocator the batch share of its range
     /// budget for batch reservations, the headroom anchored member batches
     /// plan with. Segment and arena retirements free no arena range.
     fn extent_release_keeps_allocation_headroom(&self, artifact: RetiredArtifact) -> bool {

@@ -20,6 +20,10 @@ A Directory Home's installed Relational primary records managed work before
 handing it to a caller. The logical identity, original and current attempts,
 World original when assigned, first failure and actual terminal remain visible
 through `managed_run_obligations()`. Abandoned work remains Failed after reopen.
+A run that completes, completes its cleanup and releases every resource, with
+no recorded failure or cold release, has nothing left to report: its release
+record discharges it in the same publication. The ledger therefore holds only
+live runs and runs with a terminal to report, never one row per commit.
 
 Release the original live resources before graceful close. A refused release
 keeps close refused; an empty fresh arena cannot settle it. After reopen,
