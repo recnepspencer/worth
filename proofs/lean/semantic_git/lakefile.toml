@@ -27,6 +27,8 @@ srcDir = "../../../specs/lean/rebac_predicates"
 # worth-court-runtime-world; `environments <dir>` the `fork_dry_run::reopen_trace`
 # court of worth-query-court-decl-host-application-graph and the
 # `fork_ceiling_trace` court of worth-query-court-decl-host-macros.
+# `lake exe conformance atomic-settlement <dir>` checks the Memory and Directory
+# traces from causal_merge_dx::atomic_merge_court (WORTH_DST_TRACE_DIR).
 [[lean_exe]]
 name = "conformance"
 root = "Conformance"

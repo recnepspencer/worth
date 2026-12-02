@@ -1,4 +1,8 @@
 //! What each side added since each merge base, and what each commit touched.
+mod shared_derivation;
+
+use shared_derivation::{SharedOrigins, TouchOrigin, TouchesByOrigin};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
@@ -269,13 +273,11 @@ impl TouchReader<'_> {
             through,
             maximum_commits: WALKED_COMMITS.get(),
         };
-        let (mut touched, mut coupled) = (TouchedRecords::default(), TouchedRecords::default());
-        let (mut dependent, mut families) = (TouchedRecords::default(), BTreeSet::new());
+        let mut classified_touches = TouchesByOrigin::default();
         let mut refused = None;
-        let mut shared = BTreeMap::<TouchedRecord, bool>::new();
+        let mut shared = BTreeMap::<TouchedRecord, SharedOrigins>::new();
         let feed = self.runtime.publication().commit_touches();
         let read = feed.read_span(self.execution, range, &mut |read| {
-            let aside = self.shown.is_whole() && self.derived.sets_aside(read.produced);
             // A caller shown part of the product never learns which commits a
             // producer wrote alone: every output member is set aside alike.
             let members = !self.shown.is_whole() && self.derived.sets_aside_members();
@@ -302,58 +304,33 @@ impl TouchReader<'_> {
                         TouchedRecord::Relation(_, kind) => self.elevation.relation_by_kind(kind),
                     }
                 };
-                let emergency = if let Some(emergency) = classified {
-                    emergency
-                } else {
-                    *shared.entry(record).or_default() |= read.publishes_derived_output;
+                let Some(emergency) = classified else {
+                    shared
+                        .entry(record)
+                        .or_default()
+                        .note(read.commit, TouchOrigin::of(&read, &record.record_ref()));
                     continue;
                 };
                 let visible = shown && (self.shown.is_whole() || !emergency);
-                if read.settlement_coupled && self.shown.is_whole() && !emergency {
-                    let noted = touched.note_settlement_coupled(
-                        self.layout,
-                        self.derived,
-                        read.derived_origins,
-                        record,
-                        visible,
-                        &mut dependent,
-                        &mut families,
-                    );
-                    refused = refused.take().or(noted.err());
-                    continue;
-                }
-                if let (Some(produced), true, false) = (read.produced, aside, emergency) {
-                    let noted = touched.set_aside(self.layout, record, produced);
-                    refused = refused.take().or(noted.err());
-                    continue;
-                }
-                let mut noted = touched.note(self.layout, record, visible, emergency);
-                if read.publishes_derived_output {
-                    let held = match read.produced {
-                        Some(meaning) => {
-                            families.insert(meaning.family.clone());
-                            &mut dependent
-                        }
-                        None => &mut coupled,
-                    };
-                    noted = noted.and(held.note(self.layout, record, visible, emergency));
-                }
+                let origin = if self.shown.is_whole() && !emergency {
+                    TouchOrigin::of(&read, &record.record_ref())
+                } else {
+                    TouchOrigin::uncoupled(&read)
+                };
+                let route = origin.route(self.derived, self.shown.is_whole(), emergency);
+                let noted = classified_touches.note(self.layout, record, visible, emergency, route);
                 refused = refused.take().or(noted.err());
             }
         })?;
-        self.classify_shared(one, shared, (&mut touched, &mut coupled))?;
+        self.classify_shared(one, shared, &mut classified_touches)?;
+        if self.shown.is_whole() {
+            if let Some(denial) = classified_touches.denial(self.derived) {
+                return Err(denial);
+            }
+        }
         match (read, refused) {
-            // Whether a commit derived anything depends on all it changed, so
-            // only a caller shown the whole product is told. One that derived no
-            // record of the application left nothing to merge.
-            _ if coupled.touches_application() && self.shown.is_whole() => {
-                Err(Denial::DerivedOutputMergeNotYetAdmitted)
-            }
-            _ if dependent.touches_application() && self.shown.is_whole() => {
-                Err(self.derived.refusal(families.first()))
-            }
             (_, Some(refused)) => Err(refused),
-            (CommitTouchRangeOutcome::Whole, None) => Ok(touched),
+            (CommitTouchRangeOutcome::Whole, None) => Ok(classified_touches.touched),
             (CommitTouchRangeOutcome::Unretained, None) => Err(Denial::HistoryUnavailable),
         }
     }
@@ -361,8 +338,8 @@ impl TouchReader<'_> {
     fn classify_shared(
         &self,
         one: &RetainedRangeCommit,
-        shared: BTreeMap<TouchedRecord, bool>,
-        (touched, derived): (&mut TouchedRecords, &mut TouchedRecords),
+        shared: BTreeMap<TouchedRecord, SharedOrigins>,
+        classified: &mut TouchesByOrigin,
     ) -> Result<(), Denial> {
         if shared.is_empty() {
             return Ok(());
@@ -379,16 +356,15 @@ impl TouchReader<'_> {
             )
         };
         let (before, after) = (open(one.mainline())?, open(one.commit())?);
-        for (record, publishes_derived) in shared {
+        for (record, origins) in shared {
             let matches = |at: &CommitRecords<'_>| match record {
                 TouchedRecord::Entity(id, _) => at.is_elevation_entity(id),
                 TouchedRecord::Relation(id, _) => at.is_elevation_relation(id),
             };
             let emergency = matches(&before)? || matches(&after)?;
             let visible = self.shown.is_whole() || !emergency;
-            touched.note(self.layout, record, visible, emergency)?;
-            if publishes_derived {
-                derived.note(self.layout, record, visible, emergency)?;
+            for route in origins.routes(self.derived, self.shown.is_whole(), emergency) {
+                classified.note(self.layout, record, visible, emergency, route)?;
             }
         }
         Ok(())

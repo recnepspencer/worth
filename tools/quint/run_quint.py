@@ -98,7 +98,7 @@ def refute(options: argparse.Namespace) -> int:
     return 1
 
 
-def replay(spec: pathlib.Path, traces: list[pathlib.Path]) -> int:
+def replay(spec: pathlib.Path, traces: list[pathlib.Path], trace_module: str) -> int:
     runs = []
     for index, path in enumerate(traces):
         states = json.loads(path.read_text(encoding="utf-8"))["states"][1:]
@@ -116,7 +116,7 @@ def replay(spec: pathlib.Path, traces: list[pathlib.Path]) -> int:
         shutil.copytree(spec.parent.parent, root, ignore=shutil.ignore_patterns("*.json"))
         module = root / spec.parent.name / "Replay.qnt"
         module.write_text(
-            f'module Replay {{\n  import {spec.stem}.* from "./{spec.stem}"\n\n'
+            f'module Replay {{\n  import {trace_module}.* from "./{spec.stem}"\n\n'
             + "\n".join(runs) + "}\n",
             encoding="utf-8",
         )
@@ -143,12 +143,13 @@ def main(argv: list[str]) -> int:
     tracing = modes.add_parser("trace")
     tracing.add_argument("spec", type=pathlib.Path)
     tracing.add_argument("traces", type=pathlib.Path, nargs="+")
+    tracing.add_argument("--module", help="Trace module name (defaults to the spec file stem)")
     options = parser.parse_args(argv[1:])
     if options.mode == "check":
         return check(options)
     if options.mode == "refute":
         return refute(options)
-    return replay(options.spec.resolve(), options.traces)
+    return replay(options.spec.resolve(), options.traces, options.module or options.spec.stem)
 
 
 if __name__ == "__main__":

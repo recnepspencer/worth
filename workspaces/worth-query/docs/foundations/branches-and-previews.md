@@ -297,9 +297,10 @@ of a removed record, the cause of a workflow's, and what stale evidence read. A
 created record carries every value it is created with. A diff has no policy to name.
 `ConflictKind::code()` and its like do not change with a name.
 
-A merge, approval, promotion, pick or revert carries what authors wrote and none
-of what producers derived. A commit that one producer published alone is set
-aside when every producer of its output family declares fresh evaluation:
+A merge, approval, promotion, pick or revert carries authored changes and
+derives eligible outputs on the target. Producer-owned records from a
+producer-only commit or a settlement with recorded producer origins are set
+aside when every producer of their family declares fresh evaluation:
 `fresh_evaluation = true` on `WorthQueryProducer`, or `FRESH_EVALUATION` on its
 producer binding. The target keeps its own outputs. `preview.derived_outputs()`
 names each output either side derived since the merge bases. Installation binds
@@ -313,11 +314,12 @@ output it overwrites with
 cannot tell a read that only guards the overwrite from one whose value feeds it:
 a producer that adds to the field it writes, such as a running count, must not
 declare fresh evaluation. A producer that needs history to survive a merge
-models that history as an authored input. Such a commit of any other family is
+models that history as an authored input. History-dependent output can be
 refused with `DerivedOutputDependsOnHistory { family }`. The coupled sheet
 producer is an example: its recut retains whether it settled a draft, so equal
-panel dimensions can still give different sheets. A commit that derived records
-beside what its author wrote is refused with `DerivedOutputMergeNotYetAdmitted`.
+panel dimensions can still give different sheets. Mixed commits without
+settlement-coupled origin records can be refused with
+`DerivedOutputMergeNotYetAdmitted`.
 A record that a producer derived and an author also wrote is refused with
 `DerivedOutputAuthored`. A caller shown part of the product sees no output
 record as a change, whichever commit derived it, so a scoped preview never
@@ -336,28 +338,23 @@ fn merge_recomputation() -> MergeRecomputation<Self> {
 }
 ```
 
-Once the move settles, each declared output whose reads moved is demanded on
-the target as the session's principal, in declared order. An output whose reads
-are as they were is not run again. `recomputed_outputs()` on a merge or patch
-outcome, a promotion settlement or an `ApprovedMerge` lists the outputs a
-producer ran for. `RecomputedOutputs::unsettled()` lists any whose demand was
-refused, with its code. Such an output stays marked out of date, and the next
-demand derives it. The outcome's `revision` is the target's revision after the
-outputs were derived again, so it is the revision the next move expects. Its
-`commit` (`settled_commit()` on an approval or promotion) is the settling commit
-itself, which reverting the merge names; the outputs derived after it are
-commits of their own.
+Merge, cherry-pick, revert, and merge approval publish affected
+settlement-coupled outputs with the authored changes in one composite commit.
+A coupled producer refusal leaves the branch head unchanged. Recovery can
+finish an interrupted atomic publication once, and subscriber callbacks run
+after branch coordination is released.
 
-Derivation is a second step after the settling commit. The settlement releases
-the turn every branch movement takes before its consumers are woken, since a
-consumer may itself move a branch, and the outputs are derived after that: a
-movement between the two is settled as any other, and the revision answered is
-the head the derivation left. An ordinary query between them reads derived
-records as they are stored, as it does after any authored edit until the output
-is demanded: currentness is a demand's, and a demand for a marked output
-derives it again.
-What a settlement set aside is read again from the target's history, so nothing
-of it needs to survive a crash. `branches().recompute_outputs(branch)` finishes
+Remaining uncoupled outputs whose reads moved can be demanded on the target as
+the session's principal, in declared order, after the settlement releases the
+branch-movement turn. Those demands can publish separate commits.
+`recomputed_outputs()` reports the outputs recomputed. Follow-up refusals are
+reported in `RecomputedOutputs::unsettled()`. A refused output stays out of date,
+and the next demand can derive it. The outcome's `revision` accounts for any
+follow-up publications. Its `commit` (`settled_commit()` on an approval or
+promotion) identifies the settlement itself.
+
+For outstanding uncoupled outputs, settlement evidence can be read again from
+the target's history. `branches().recompute_outputs(branch)` finishes
 the latest settlement's recomputation, and approving or promoting again under
 the same key, or `recover_promotion(key)`, finishes theirs and answers the
 revision reached. `recompute_outputs` needs `ReadBranches` and refuses a fork's

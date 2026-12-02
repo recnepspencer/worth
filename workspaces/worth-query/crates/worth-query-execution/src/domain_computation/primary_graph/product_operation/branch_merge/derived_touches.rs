@@ -65,6 +65,14 @@ impl WorthQueryDerivedOutput {
 pub(super) struct FreshFamilies(BTreeMap<String, (String, String, String)>);
 
 impl FreshFamilies {
+    #[cfg(test)]
+    pub(super) fn measure_fixture() -> Self {
+        Self(BTreeMap::from([(
+            "measure".into(),
+            ("part".into(), "shape".into(), "key".into()),
+        )]))
+    }
+
     pub(super) fn installed<Schema: ApplicationSchema>(
         application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Self {
@@ -203,34 +211,5 @@ impl TouchedRecords {
             key: None,
         });
         Ok(())
-    }
-
-    /// Classify one touch of a settlement-coupled commit: set aside fresh
-    /// derived records, mark history-dependent ones, and note authored ones.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn note_settlement_coupled(
-        &mut self,
-        layout: &WorthQueryPrimaryGraphLayout,
-        derived: DerivedTouches<'_>,
-        origins: &[(worth_relational::facade::transactions::RecordRef, &Produced)],
-        record: TouchedRecord,
-        visible: bool,
-        dependent: &mut Self,
-        families: &mut BTreeSet<String>,
-    ) -> Result<(), Denial> {
-        let origin = origins
-            .iter()
-            .find(|(id, _)| *id == record.record_ref())
-            .map(|(_, meaning)| *meaning);
-        match origin {
-            Some(meaning) if derived.sets_aside(Some(meaning)) => {
-                self.set_aside(layout, record, meaning)
-            }
-            Some(meaning) => {
-                families.insert(meaning.family.clone());
-                dependent.note(layout, record, visible, false)
-            }
-            None => self.note(layout, record, visible, false),
-        }
     }
 }

@@ -150,6 +150,17 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   promotes only the fork head it was allocated at; recovering an unused key
   records it as never committed.
 
+### Atomic derived settlement
+
+Merge, cherry-pick, revert, and merge approval publish authored changes and
+settlement-coupled producer outputs in one composite commit. A producer refusal
+leaves the branch head unchanged and the settlement can be retried. Recovery
+finishes an interrupted publication once. Subscriber callbacks run after branch
+coordination is released.
+[Merge court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/atomic_merge_court.rs),
+[pick, revert, and approval court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/patch_court.rs),
+[publication and recovery courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/settlement_publication_court.rs).
+
 ### Branch merge limits
 
 - Branches retain the common history needed to merge. An open merge review owns a Store frontier pin that survives Directory reopen. Store releases that pin when the review settles or is cancelled.
@@ -227,13 +238,14 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - Histories that require materializing an already-retired incoming carrier
   remain conflicted. Rerunning a producer with a new discriminator requires
   derived-output recomputation.
-- A side whose producers derived application records is merged without them
-  where every producer of the family declares fresh evaluation, and the target
-  derives them again. Otherwise it is refused with
-  `DerivedOutputDependsOnHistory`, or with `DerivedOutputMergeNotYetAdmitted`
-  where a commit derived records beside authored ones. Both branches run one program at
-  one revision. A branch on another revision is refused with
-  `ProgramVersionMismatch` until it adopts the target's.
+- Branch settlement carries authored changes and derives eligible outputs on the
+  target. Fresh-evaluation outputs are set aside when their producer wrote the
+  whole commit or their origin is recorded by atomic settlement. History-dependent
+  families remain subject to `DerivedOutputDependsOnHistory`. Mixed commits
+  without settlement-coupled origin records can still be refused with
+  `DerivedOutputMergeNotYetAdmitted`. Both branches run one program at one revision.
+  A branch on another revision is refused with `ProgramVersionMismatch` until it
+  adopts the target's.
 - A source with an inbound-capable dispatch still awaiting its completion is refused
   with `ExternalDispatchUnsettled` until the callback settles it where it was sent. A
   plain outbound-only dispatch has no per-branch settlement record yet and is not
@@ -254,23 +266,16 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 ### Open capability gaps
 
-- **Causal merge settlement.** Derived output is set aside only when one producer
-  published the whole commit and every producer of its family declares fresh
-  evaluation. A coupled commit that derived records beside authored ones is
-  refused with `DerivedOutputMergeNotYetAdmitted`. Recomputation runs after
-  the settling commit, not inside it, once the settlement has released the
-  branch-movement turn its woken consumers may need; an ordinary query between
-  the two reads derived records as stored, as after any authored edit, and the
-  outcome's revision is the one after recomputation.
-  What was set aside is read again from history, so `recompute_outputs(branch)`
-  finishes one a crash cut short, except a pick of a commit outside the
-  target's history. Settling both in one commit needs a Native seam that lets a
-  merge write producer-owned outputs. Installation cannot tell a read that
-  guards an overwrite from one that feeds it, so a producer that adds to a
-  field it overwrites must not declare fresh evaluation.
-  `preview_merge_impact(..)` compares declared read contracts;
-  a governed comparison of downstream query results on an unpublished merge
-  candidate is not provided.
+- **Causal merge settlement.** After atomic settlement, any remaining uncoupled
+  outputs are demanded after branch coordination is released and can publish
+  separate commits. `recompute_outputs(branch)` can finish outstanding work
+  when settlement evidence is available in the target's history. History-dependent
+  producers need to model any history that must survive a merge as authored
+  input. Installation cannot tell a read that guards an overwrite from one that
+  feeds it, so a producer that adds to a field it overwrites must not declare
+  fresh evaluation. `preview_merge_impact(..)` compares declared read contracts.
+  A governed comparison of downstream query results on an unpublished merge
+  candidate remains open.
 - **Conditional nodes in a merge.** A conditional operation's inputs merge as
   authored records, and the merged commit drives its selected arm through the
   Signal clock as any commit does. A branch that still holds a checked-out

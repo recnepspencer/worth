@@ -1,3 +1,4 @@
+import SemanticGit.Conformance.AtomicDerivedSettlement
 import SemanticGit.Conformance.WorkspaceUndo
 import SemanticGit.Conformance.MergeAlgebra
 import SemanticGit.Conformance.Naming
@@ -321,6 +322,10 @@ def checkArchiveAuditTrace (path : String) : IO (Except String Nat) := do
     return cases.length
 
 def main (args : List String) : IO UInt32 := do
+  if let ["atomic-settlement", dir] := args then
+    match ← SemanticGit.Conformance.AtomicDerivedSettlement.check dir with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok () => IO.println "conformance OK: Memory and Directory atomic settlement"; return 0
   if let ["workspace-undo", path] := args then
     let contents ← IO.FS.readFile path
     match (Json.parse contents).bind SemanticGit.Conformance.WorkspaceUndo.check with

@@ -2058,3 +2058,110 @@ module SemanticGitSound {
     outcome == "Merged", PublicationAtomic, namingLog == 2,
     nameHolder.gen == 2, tip(git, "main").nameValue == 1 })
 }
+
+// One settlement on an already admitted target/source pair. The commit list
+// counts World publications relative to the original target head. Cutover
+// resumes against the same World occurrence.
+module AtomicDerivedSettlement {
+  const SPLIT: bool
+  type Row = { width: int, depth: int }
+  type Commit = { authored: Row, derived: int }
+  var commits: List[Commit]
+  var candidate: Row
+  var phase: str
+
+  action init = all {
+    commits' = [],
+    candidate' = { width: 4, depth: 3 },
+    phase' = "retryable",
+  }
+
+  action prepare(width: int, depth: int): bool = all {
+    phase == "retryable",
+    phase' = "prepared",
+    candidate' = { width: width, depth: depth },
+    commits' = commits,
+  }
+
+  action refuse = all {
+    phase == "prepared",
+    phase' = "retryable",
+    candidate' = candidate,
+    commits' = commits,
+  }
+
+  action publish = all {
+    phase == "prepared",
+    phase' = "pending",
+    candidate' = candidate,
+    commits' = commits.append({
+      authored: candidate,
+      derived: if (SPLIT) 0 else candidate.width * candidate.depth,
+    }),
+  }
+
+  action cutover = all {
+    phase == "pending" or phase == "installed" or phase == "released" or phase == "woken",
+    phase' = if (phase == "pending") "installed" else phase,
+    candidate' = candidate,
+    commits' = commits,
+  }
+
+  action release = all {
+    phase == "installed",
+    phase' = "released",
+    candidate' = candidate,
+    commits' = commits,
+  }
+
+  action wake = all {
+    phase == "released",
+    phase' = "woken",
+    candidate' = candidate,
+    commits' = commits,
+  }
+
+  action reopen = all {
+    phase == "woken",
+    phase' = phase,
+    candidate' = candidate,
+    commits' = commits,
+  }
+
+  action step = any {
+    {
+      nondet width = oneOf(1.to(4))
+      nondet depth = oneOf(1.to(7))
+      prepare(width, depth)
+    },
+    refuse, publish, cutover, release, wake, reopen,
+  }
+
+  val settlementAtomic = and {
+    if (phase == "prepared" or phase == "retryable") commits == [] else commits.length() == 1,
+    commits.indices().forall(i => {
+      val commit = commits[i]
+      commit.authored == candidate and
+        commit.derived == commit.authored.width * commit.authored.depth
+    }),
+  }
+
+  action refusedThenRetried = init.then(prepare(4, 7)).then(refuse)
+    .expect(and { settlementAtomic, commits == [] })
+    .then(prepare(4, 7))
+
+  action published = refusedThenRetried.then(publish)
+}
+
+module AtomicDerivedSettlementSound {
+  import AtomicDerivedSettlement(SPLIT = false).*
+
+  run interruptedCutoverTest = published
+    .expect(and { settlementAtomic, phase == "pending" })
+    .then(cutover).then(cutover)
+    .expect(and { settlementAtomic, phase == "installed" })
+    .then(release).then(wake).then(reopen)
+    .expect(and { settlementAtomic, phase == "woken", commits[0].derived == 28 })
+
+  run prematureWakeRefusedTest = published.then(cutover).then(wake).fail()
+}
