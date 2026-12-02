@@ -149,14 +149,58 @@ closed parent or revoked grant cannot inherit retained commit authority.
 relation bindings remain accepted by the same target constructor with unchanged
 canonical meaning and member-tag-7 encoding. Rooted paths have distinct
 canonical meaning and archive member tag 33; cold admission validates their
-declared relations, continuity, context slot and matching Allow anchors.
+declared relations, continuity, single-hop step mode, context slot and matching
+Allow anchors.
 
-The rooted profile currently refuses delegated propagation, governed elevation,
-delegation activation and capability-revocation programs. Actor-wide deny rules
+Rooted paths compose with delegated propagation, delegation activation,
+governed emergency elevation (with `elevation.resource_relation()` and
+`review.scope()` targeting `target.resource_path().scope_entity()`), and
+capability-revocation programs (which bind the grant's indexed root parent
+entity while admitting against the descendant scope). Actor-wide deny rules
 remain independent prohibitions. Do not infer child ownership, currentness or
 parent state merely from the presence of a path type: author the actual relations
 and predicates. This capability does not implement Reopen, terminal workflow
 revival, approval authority or a multi-operation Submit transaction.
+
+### Recursive ReBAC paths, universal steps, and single-pass subject reachability
+
+`ApplicationAuthorizationPathBuilder` supports bounded transitive self-relation
+steps (`transitive_forward`, `transitive_reverse`, `transitive_forward_strict`,
+`transitive_reverse_strict` with `ApplicationAuthorizationTransitiveDepth` in
+`1..=64`) and non-vacuous fail-closed universal steps (`forward_all`,
+`reverse_all`, where an empty predecessor set always fails closed). Legacy
+single-hop paths keep their canonical identity and archive tags 1–4; paths with
+transitive or universal steps encode under archive tags 5 (allow) and 6 (deny).
+
+For multi-scope UI checks and authorized list scoping, `WorthQueryHostSession`,
+`SessionAuthority`, and `WorthQuerySessionSnapshot` expose:
+
+- `eligible_scopes(&question, &candidates)` (`check_many`): computes the
+  asking principal's reachable scope set once, walking every policy path with
+  the same evaluator a point check uses, short-circuiting outsiders with an
+  empty allow set before reading deny paths or keys, and reusing a reach set
+  kept per home while `CommitTouchSpan` proves no commit since touched its
+  read footprint. A candidate is eligible when some reachable scope carries it
+  as its key; candidates are never looked up among unreachable scopes, so the
+  verdicts disclose nothing about them.
+- `accessible_scopes(&question, width, after)` (`lookup_resources`): reads
+  only the key field of reachable scopes and pages their distinct keys in
+  ascending order, so a key several scopes share is listed once and never
+  skipped at a page boundary. Pinned snapshots are honored.
+
+Inside a fork both narrow the reach set by every ceiling basis exactly as a
+point check on each scope is narrowed: a scope survives only where the origin
+frontiers, live production and every forker also reach it (a scope that is the
+acting principal itself is judged on the forker's own record), and a ceiling
+check that refuses withholds every scope, as it denies a point check.
+
+Deny paths take single hops only. A bounded transitive step stops matching past
+its depth and an `all` step stops matching on an empty predecessor set, so in a
+deny path either would silently let an allow path grant; declaration closure
+refuses them (`DenyPathExtendedTraversal`), as it refuses deny conditions on
+optional fields. A field comparison that reaches back across an `all` step is
+refused too (`ConstraintAcrossAllTraversal`), because `all` keeps one witness
+per entity it reaches.
 
 ### Emergency elevation progression
 

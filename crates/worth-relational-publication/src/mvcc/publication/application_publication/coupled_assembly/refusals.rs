@@ -29,6 +29,7 @@ pub fn reject_extra_owner(
         super::super::CoupledSource::Restoration { .. } => "restoration",
         super::super::CoupledSource::MemberEditRetirement { .. } => "member-edit-retirement",
         super::super::CoupledSource::MemberEditRestoration { .. } => "member-edit-restoration",
+        super::super::CoupledSource::Settlement { .. } => "settlement",
     };
     let mut error =
         contracts::publication::data::publication_error::PublicationError::authored_retirement(

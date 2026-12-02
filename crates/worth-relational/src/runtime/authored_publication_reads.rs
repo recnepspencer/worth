@@ -152,6 +152,20 @@ impl RelationalRuntime {
             .readmit_edit_coupled_owners(execution, installed, basis, source)
     }
 
+    /// Admit synchronous writers for the sources a settlement commit writes,
+    /// including sources it carries in. No current owner must republish, and
+    /// only `bind_settlement_coupled_producers` binds them.
+    pub fn readmit_settlement_coupled_owners(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        installed: &RelationalInstalledApplicationPublicationAuthority,
+        basis: &AdmittedRelationalBranchBasis,
+        sources: &[EntityId],
+    ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
+        AuthoredPublicationReads::new(self.into())
+            .readmit_settlement_coupled_owners(execution, installed, basis, sources)
+    }
+
     /// Bind the admitted edit source to an already-issued member closure.
     /// Retirement/restoration evidence and mandatory linked writers stay exact;
     /// new operand routes use the edit's ordinary current-owner admission.

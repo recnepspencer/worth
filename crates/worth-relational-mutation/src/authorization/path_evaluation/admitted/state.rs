@@ -8,14 +8,15 @@ use crate::authorization::{
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use crate::contracts::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
+use std::collections::BTreeSet;
 use worth_foundational::facade::AspectFieldLocator;
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) struct Witness {
+pub(in crate::internal_port::authorization) struct Witness {
     pub(super) entities: Vec<EntityId>,
 }
 impl Witness {
-    pub(super) fn current(&self) -> EntityId {
+    pub(in crate::internal_port::authorization) fn current(&self) -> EntityId {
         *self
             .entities
             .last()
@@ -24,18 +25,39 @@ impl Witness {
     pub(super) fn entity_at(&self, ordinal: usize) -> Option<EntityId> {
         self.entities.get(ordinal).copied()
     }
+    /// Insert this witness extended by `next` into `target`, admitting the copy.
+    pub(super) fn extend_into<A: RelationalAuthorizationObservationAdmission>(
+        &self,
+        next: EntityId,
+        target: &mut BTreeSet<Witness>,
+        state: &mut State<'_, A>,
+    ) -> ObservationResult<(), A> {
+        let count = self
+            .entities
+            .len()
+            .checked_add(1)
+            .ok_or(RelationalAuthorizationBudgetedObservationStop::AccountingOverflow)?;
+        admission::ordered_insert::<A, Witness>(state.admission, target.len(), count, 0)?;
+        admission::array::<A, EntityId>(state.admission, count)?;
+        let mut entities = Vec::with_capacity(count);
+        entities.extend_from_slice(&self.entities);
+        entities.push(next);
+        target.insert(Witness { entities });
+        Ok(())
+    }
 }
-pub(super) struct Context<'r, 'v> {
-    pub(super) aspect_plans: &'r AspectContractPlanCatalog,
-    pub(super) view: &'v VisibilityProjectionView,
+pub(in crate::internal_port::authorization) struct Context<'r, 'v> {
+    pub(in crate::internal_port::authorization) aspect_plans: &'r AspectContractPlanCatalog,
+    pub(in crate::internal_port::authorization) view: &'v VisibilityProjectionView,
 }
-pub(super) struct State<'a, A> {
+pub(in crate::internal_port::authorization) struct State<'a, A> {
     pub(super) dependencies: RelationalAuthorizationDependencySets,
-    pub(super) counters: &'a mut RelationalAuthorizationObservationCounters,
-    pub(super) admission: &'a mut A,
+    pub(in crate::internal_port::authorization) counters:
+        &'a mut RelationalAuthorizationObservationCounters,
+    pub(in crate::internal_port::authorization) admission: &'a mut A,
 }
 impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
-    pub(super) fn new(
+    pub(in crate::internal_port::authorization) fn new(
         principal: EntityId,
         counters: &'a mut RelationalAuthorizationObservationCounters,
         admission: &'a mut A,
@@ -110,7 +132,9 @@ impl<'a, A: RelationalAuthorizationObservationAdmission> State<'a, A> {
         self.dependencies.fields.insert((entity, field.clone()));
         Ok(())
     }
-    pub(super) fn finish(self) -> ObservationResult<RelationalAuthorizationPathDependencies, A> {
+    pub(in crate::internal_port::authorization) fn finish(
+        self,
+    ) -> ObservationResult<RelationalAuthorizationPathDependencies, A> {
         admission::array::<A, EntityId>(self.admission, self.dependencies.entities.len())?;
         admission::array::<A, RelationId>(self.admission, self.dependencies.relations.len())?;
         admission::array::<A, RelationalAuthorizationAdjacencyDependency>(

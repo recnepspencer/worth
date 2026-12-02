@@ -8,10 +8,11 @@ use worth_relational::facade::authorization::{
     RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
 };
 
-use super::field_binding;
+use super::{field_binding, WorthQueryCapabilityContextAnchor};
 use crate::domain_computation::authorization::capability_binding_lowering::{
-    field_locator, relation,
+    field_locator, kind, relation,
 };
+use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 
@@ -22,6 +23,11 @@ pub struct WorthQueryCapabilityDelegationBindings {
     pub grantee: RelationalAuthorizationTraversal,
     pub grantee_from_grant: RelationalAuthorizationTraversal,
     pub resource: RelationalAuthorizationTraversal,
+    /// Continuation traversals from `resource`'s target to the descendant scope
+    /// when this capability uses a context-rooted `ApplicationCapabilityResourcePath`.
+    pub resource_extent: Vec<RelationalAuthorizationTraversal>,
+    /// Context anchor for the root parent entity of a rooted resource path.
+    pub resource_root_anchor: Option<WorthQueryCapabilityContextAnchor>,
     pub related: Option<RelationalAuthorizationTraversal>,
     pub action: AspectFieldLocator,
     pub purpose: AspectFieldLocator,
@@ -129,6 +135,29 @@ impl WorthQueryCapabilityDelegationBindings {
                 contract.target().resource(),
                 RelationalAuthorizationTraversalDirection::Forward,
             )?,
+            resource_extent: contract
+                .target()
+                .resource_path()
+                .traversals()
+                .iter()
+                .map(|step| lower_authorization_traversal(layout, step))
+                .collect::<Result<Vec<_>, _>>()?,
+            resource_root_anchor: contract
+                .target()
+                .resource_path()
+                .root_slot()
+                .map(|slot| {
+                    Ok(WorthQueryCapabilityContextAnchor {
+                        ordinal: 2,
+                        kind: kind(layout, slot.entity())?,
+                        context: slot.context().into(),
+                        context_type: slot.context_identity().as_str().into(),
+                        slot: slot.slot().into(),
+                        slot_type: slot.slot_identity().as_str().into(),
+                        entity: slot.entity().into(),
+                    })
+                })
+                .transpose()?,
             related: match contract.target().relation() {
                 ApplicationCapabilityRelationDimension::NotApplicable => None,
                 ApplicationCapabilityRelationDimension::Bound(binding) => Some(relation(

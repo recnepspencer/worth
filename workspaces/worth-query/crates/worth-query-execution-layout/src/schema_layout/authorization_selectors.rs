@@ -108,13 +108,31 @@ fn lower_capability_selectors(
             }
         }
         include_entity_fields(equality_fields, selected, contract.target().resource().to());
+        include_entity_fields(
+            equality_fields,
+            selected,
+            contract.target().resource_path().scope_entity(),
+        );
     }
     if let Some(elevation) = contract.elevation().definition() {
-        // Lifecycle resource selection follows the declared resource relation.
-        if let Some(resource) = elevation.resource_relation() {
-            for transition in elevation.lifecycle().transitions() {
-                if let Some(selected) = operations.get_mut(transition.operation().operation()) {
+        // Lifecycle resource selection follows the declared resource relation and
+        // any context-rooted capability resource path.
+        for transition in elevation.lifecycle().transitions() {
+            if let Some(selected) = operations.get_mut(transition.operation().operation()) {
+                if let Some(resource) = elevation.resource_relation() {
                     include_entity_fields(equality_fields, selected, resource.to());
+                }
+                if contract.target().resource_path().root_slot().is_some() {
+                    include_entity_fields(
+                        equality_fields,
+                        selected,
+                        contract.target().resource().to(),
+                    );
+                    include_entity_fields(
+                        equality_fields,
+                        selected,
+                        contract.target().resource_path().scope_entity(),
+                    );
                 }
             }
         }

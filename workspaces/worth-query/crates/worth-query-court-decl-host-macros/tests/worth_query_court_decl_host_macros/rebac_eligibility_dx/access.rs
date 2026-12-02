@@ -2,7 +2,8 @@
 //! assignment: approvers approve unless they also author (a deny path),
 //! approvers and authors see the approver roster, site admins manage
 //! operators, site readers page the site's documents and review each of them,
-//! and a document's approvers oversee the site that publishes it.
+//! a document's approvers oversee the site that publishes it, and an approver
+//! may act on its own operator record (an ability scoped to the principal).
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
@@ -18,6 +19,7 @@ worth_query_ability!(pub ManageOperators scoped_to Site, in QmsSchema);
 worth_query_ability!(pub ReadDocuments scoped_to Site, in QmsSchema);
 worth_query_ability!(pub AuditBranches scoped_to Site, in QmsSchema);
 worth_query_ability!(pub MergeBranches scoped_to Site, in QmsSchema);
+worth_query_ability!(pub ApproverSelfService scoped_to Operator, in QmsSchema);
 worth_query_policy!(pub ApprovalPolicy in QmsSchema);
 worth_query_policy!(pub RosterPolicy in QmsSchema);
 worth_query_policy!(pub ReviewPolicy in QmsSchema);
@@ -26,6 +28,7 @@ worth_query_policy!(pub AdministrationPolicy in QmsSchema);
 worth_query_policy!(pub ReadingPolicy in QmsSchema);
 worth_query_policy!(pub AuditPolicy in QmsSchema);
 worth_query_policy!(pub MergePolicy in QmsSchema);
+worth_query_policy!(pub SelfServicePolicy in QmsSchema);
 
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ApproveDocumentOp>
     for Approve
@@ -83,6 +86,7 @@ impl Registration<QmsSchema> for QmsAccess {
             .ability(ReadDocuments::reference())
             .ability(AuditBranches::reference())
             .ability(MergeBranches::reference())
+            .ability(ApproverSelfService::reference())
             .policy(ApprovalPolicy::reference())
             .policy(RosterPolicy::reference())
             .policy(ReviewPolicy::reference())
@@ -91,6 +95,7 @@ impl Registration<QmsSchema> for QmsAccess {
             .policy(ReadingPolicy::reference())
             .policy(AuditPolicy::reference())
             .policy(MergePolicy::reference())
+            .policy(SelfServicePolicy::reference())
             .ability_policy(
                 Approve::reference(),
                 ApprovalPolicy::reference(),
@@ -146,6 +151,13 @@ impl Registration<QmsSchema> for QmsAccess {
                     on_site("admin").allow(Site::reference()),
                     on_site("branch-merger").allow(Site::reference()),
                 ],
+            )
+            .ability_policy(
+                ApproverSelfService::reference(),
+                SelfServicePolicy::reference(),
+                [holding("approver")
+                    .reverse(Holds::reference())
+                    .allow(Operator::reference())],
             )
             .operation_requires_ability(ApproveDocumentOp::reference(), Approve::reference())
             .operation_requires_ability(

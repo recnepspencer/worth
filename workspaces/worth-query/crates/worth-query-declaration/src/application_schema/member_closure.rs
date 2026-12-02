@@ -6,7 +6,7 @@ use crate::authentication::{
 
 use super::authorization_policy::{
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
-    ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
 };
 use super::{
     ApplicationOperationDependencyLocus as Locus, ApplicationSchemaDeclarationDenial,
@@ -290,11 +290,11 @@ impl<'a> ClosureIndex<'a> {
                 Err(ApplicationSchemaDeclarationDenial::MissingAbilityPolicyDependency)
             }
             ApplicationSchemaMember::AbilityPolicy { paths, .. }
-                if paths.iter().any(|path| self.deny_reads_absent_value(path).is_some()) =>
+                if paths.iter().any(|path| self.deny_path_refusal(path).is_some()) =>
             {
                 Err(paths
                     .iter()
-                    .find_map(|path| self.deny_reads_absent_value(path))
+                    .find_map(|path| self.deny_path_refusal(path))
                     .map_or(ApplicationSchemaDeclarationDenial::InvalidAbilityPolicy, Into::into))
             }
             ApplicationSchemaMember::AbilityPolicy {
@@ -338,6 +338,13 @@ impl<'a> ClosureIndex<'a> {
             if !self
                 .relations
                 .contains(&(traversal.relation(), traversal.from(), traversal.to()))
+            {
+                return false;
+            }
+            if matches!(
+                traversal.mode(),
+                ApplicationAuthorizationTraversalMode::Transitive { .. }
+            ) && traversal.from() != traversal.to()
             {
                 return false;
             }

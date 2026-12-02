@@ -43,6 +43,13 @@ impl crate::mvcc::validation::validated_proposal::ValidatedRelationalProposal {
                 "required-output publication has a foreign or repeated installed owner",
             ));
         }
+        // Only `bind_settlement_coupled_producers`, under the installed owner's
+        // `AdmittedSettlementCoupling`, admits an output to such a commit.
+        if self.state.validation_input.intent().carries_identities() {
+            return Err(origin_denial(
+                "an identity-carrying commit publishes outputs only under its settlement coupling",
+            ));
+        }
         if !installed.source_scope_ownership().is_empty()
             && let Some(source) = publication.ownership_subject(installed)
         {

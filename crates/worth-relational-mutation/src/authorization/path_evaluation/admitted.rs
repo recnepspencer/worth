@@ -1,10 +1,10 @@
 use crate::authorization::admission::{self, ObservationResult};
 use crate::authorization::{
-    RelationalAuthorizationBudgetedObservationStop, RelationalAuthorizationObservationAdmission,
+    RelationalAuthorizationObservationAdmission,
     RelationalAuthorizationObservationCounters, RelationalAuthorizationObservationPlan,
     RelationalAuthorizationPathObservation, RelationalAuthorizationPathPlan,
     RelationalAuthorizationPathWitness, RelationalAuthorizationTraversal,
-    RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalMode,
 };
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 use worth_relational_contracts::internal_port::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 pub mod constraints;
 pub mod field;
+mod modes;
 pub mod relations;
 pub mod state;
 use state::{Context, State, Witness};
@@ -30,39 +31,7 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
 ) -> ObservationResult<RelationalAuthorizationPathObservation, A> {
     let context = Context { aspect_plans, view };
     let mut state = State::new(plan.principal(), counters, admission)?;
-    admission::ordered_insert::<A, Witness>(
-        state.admission,
-        0,
-        1,
-        std::mem::size_of::<EntityId>(),
-    )?;
-    let mut frontier = BTreeSet::from([Witness {
-        entities: vec![plan.principal()],
-    }]);
-    state.counters.paths_evaluated += 1;
-    state.counters.maximum_frontier_width =
-        state.counters.maximum_frontier_width.max(frontier.len());
-    constraints::apply(execution, &context, path, 0, &mut frontier, &mut state)?;
-    for (index, traversal) in path.traversals().iter().enumerate() {
-        admission::prepare(state.admission, 1 + path.entity_anchors().len() as u64, 0)?;
-        let anchor = super::unique_anchor_at(path, index + 1);
-        frontier = traverse(
-            execution, &context, traversal, anchor, &frontier, &mut state,
-        )?;
-        constraints::apply(
-            execution,
-            &context,
-            path,
-            index + 1,
-            &mut frontier,
-            &mut state,
-        )?;
-        state.counters.maximum_frontier_width =
-            state.counters.maximum_frontier_width.max(frontier.len());
-        if frontier.is_empty() {
-            break;
-        }
-    }
+    let frontier = reach(execution, &context, plan.principal(), path, &mut state)?;
     let mut witness = None;
     for candidate in &frontier {
         admission::prepare(state.admission, 1, 0)?;
@@ -83,7 +52,76 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
     ))
 }
 
+/// Every witness `path` reaches from `principal`, with each step's
+/// constraints applied. Point checks and subject reach share this walk.
+pub(in crate::internal_port::authorization) fn reach<
+    A: RelationalAuthorizationObservationAdmission,
+>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    principal: EntityId,
+    path: &RelationalAuthorizationPathPlan,
+    state: &mut State<'_, A>,
+) -> ObservationResult<BTreeSet<Witness>, A> {
+    admission::ordered_insert::<A, Witness>(
+        state.admission,
+        0,
+        1,
+        std::mem::size_of::<EntityId>(),
+    )?;
+    let mut frontier = BTreeSet::from([Witness {
+        entities: vec![principal],
+    }]);
+    state.counters.paths_evaluated += 1;
+    state.counters.maximum_frontier_width =
+        state.counters.maximum_frontier_width.max(frontier.len());
+    constraints::apply(execution, context, path, 0, &mut frontier, state)?;
+    for (index, traversal) in path.traversals().iter().enumerate() {
+        admission::prepare(state.admission, 1 + path.entity_anchors().len() as u64, 0)?;
+        let anchor = super::unique_anchor_at(path, index + 1);
+        frontier = traverse(execution, context, traversal, anchor, &frontier, state)?;
+        constraints::apply(execution, context, path, index + 1, &mut frontier, state)?;
+        state.counters.maximum_frontier_width =
+            state.counters.maximum_frontier_width.max(frontier.len());
+        if frontier.is_empty() {
+            break;
+        }
+    }
+    Ok(frontier)
+}
+
 fn traverse<A: RelationalAuthorizationObservationAdmission>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    traversal: &RelationalAuthorizationTraversal,
+    anchor: Option<EntityId>,
+    frontier: &BTreeSet<Witness>,
+    state: &mut State<'_, A>,
+) -> ObservationResult<BTreeSet<Witness>, A> {
+    match traversal.mode() {
+        RelationalAuthorizationTraversalMode::Single => {
+            traverse_single(execution, context, traversal, anchor, frontier, state)
+        }
+        RelationalAuthorizationTraversalMode::Transitive {
+            include_self,
+            max_depth,
+        } => modes::traverse_transitive(
+            execution,
+            context,
+            traversal,
+            include_self,
+            max_depth,
+            anchor,
+            frontier,
+            state,
+        ),
+        RelationalAuthorizationTraversalMode::All => {
+            modes::traverse_all(execution, context, traversal, anchor, frontier, state)
+        }
+    }
+}
+
+fn traverse_single<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     traversal: &RelationalAuthorizationTraversal,
@@ -96,20 +134,7 @@ fn traverse<A: RelationalAuthorizationObservationAdmission>(
         admission::prepare(state.admission, 1, 0)?;
         let current = witness.current();
         let ids = if let Some(anchor) = anchor {
-            let inverse = RelationalAuthorizationTraversal::new(
-                traversal.relation_kind(),
-                traversal.from_kind(),
-                traversal.to_kind(),
-                match traversal.direction() {
-                    RelationalAuthorizationTraversalDirection::Forward => {
-                        RelationalAuthorizationTraversalDirection::Reverse
-                    }
-                    RelationalAuthorizationTraversalDirection::Reverse => {
-                        RelationalAuthorizationTraversalDirection::Forward
-                    }
-                },
-            );
-            relations::collect(execution, context, anchor, &inverse, state)?
+            relations::collect(execution, context, anchor, &traversal.inverse(), state)?
         } else {
             relations::collect(execution, context, current, traversal, state)?
         };
@@ -126,16 +151,7 @@ fn traverse<A: RelationalAuthorizationObservationAdmission>(
             }
             state.entity(candidate.0)?;
             if field::live(execution, context, candidate.0, candidate.1, state)? {
-                let count =
-                    witness.entities.len().checked_add(1).ok_or(
-                        RelationalAuthorizationBudgetedObservationStop::AccountingOverflow,
-                    )?;
-                admission::ordered_insert::<A, Witness>(state.admission, next.len(), count, 0)?;
-                admission::array::<A, EntityId>(state.admission, count)?;
-                let mut entities = Vec::with_capacity(count);
-                entities.extend_from_slice(&witness.entities);
-                entities.push(candidate.0);
-                next.insert(Witness { entities });
+                witness.extend_into(candidate.0, &mut next, state)?;
             }
         }
     }

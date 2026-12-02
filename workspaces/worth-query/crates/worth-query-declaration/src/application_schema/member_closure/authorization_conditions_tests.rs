@@ -1,5 +1,5 @@
-//! Deny paths read only always-present values; ordered comparisons close only
-//! on order-faithful families.
+//! Deny paths read only always-present values and take single hops only;
+//! ordered comparisons close only on order-faithful families.
 use worth_foundational::facade::{
     AbsenceLaw, AspectContractRevision, AspectIdentity, AspectValue, ScalarAspectType,
 };
@@ -8,10 +8,14 @@ use super::super::super::{
     ApplicationAuthorizationComparison as Comparison, ApplicationAuthorizationFieldConstraint,
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect as Effect,
     ApplicationAuthorizationPredicate, ApplicationAuthorizationRuleDenial as RuleDenial,
-    ApplicationFieldPresence, ApplicationSchemaMember,
+    ApplicationAuthorizationTransitiveDepth, ApplicationAuthorizationTraversal,
+    ApplicationAuthorizationTraversalDirection as Direction,
+    ApplicationAuthorizationTraversalMode as Mode, ApplicationFieldPresence,
+    ApplicationSchemaMember,
     WorthQueryPortableApplicationAuthorizationFieldConstraintParts as ConstraintParts,
     WorthQueryPortableApplicationAuthorizationPathParts as PathParts,
     WorthQueryPortableApplicationAuthorizationPredicateParts as PredicateParts,
+    WorthQueryPortableApplicationAuthorizationTraversalParts as TraversalParts,
 };
 use super::super::ClosureIndex;
 use crate::archive_decode_authority::ARCHIVE_DECODE;
@@ -114,7 +118,7 @@ fn a_deny_path_reads_only_required_fields_of_required_aspects() {
     let members = members();
     let closure = ClosureIndex::new(&members);
     assert_eq!(
-        closure.deny_reads_absent_value(&path(Effect::Deny, "Base", None)),
+        closure.deny_path_refusal(&path(Effect::Deny, "Base", None)),
         None
     );
     for (aspect, why) in [
@@ -122,7 +126,7 @@ fn a_deny_path_reads_only_required_fields_of_required_aspects() {
         ("Seeded", "its aspect can be absent"),
     ] {
         assert_eq!(
-            closure.deny_reads_absent_value(&path(Effect::Deny, aspect, None)),
+            closure.deny_path_refusal(&path(Effect::Deny, aspect, None)),
             Some(RuleDenial::DenyConditionOnOptionalField {
                 path: "Case".to_owned(),
                 condition: format!("Case.{aspect}.Level ({why})"),
@@ -131,16 +135,57 @@ fn a_deny_path_reads_only_required_fields_of_required_aspects() {
         assert!(!closure.path_conditions_are_closed(&path(Effect::Deny, aspect, None), &["Case"]));
         // An allow path over the same value fails closed on absence and is admitted.
         assert_eq!(
-            closure.deny_reads_absent_value(&path(Effect::Allow, aspect, None)),
+            closure.deny_path_refusal(&path(Effect::Allow, aspect, None)),
             None
         );
     }
     // The principal side of a constraint is read too.
     assert!(matches!(
-        closure.deny_reads_absent_value(&path(Effect::Deny, "Base", Some("Escalation"))),
+        closure.deny_path_refusal(&path(Effect::Deny, "Base", Some("Escalation"))),
         Some(RuleDenial::DenyConditionOnOptionalField { condition, .. })
             if condition == "Case.Escalation.Level (its aspect can be absent)"
     ));
+}
+
+/// A bounded transitive step stops matching past its depth and an `all` step
+/// stops matching on an empty predecessor set; in a deny path either would let
+/// an allow path grant, so a deny path takes single hops only.
+#[test]
+fn a_deny_path_refuses_transitive_and_all_traversals() {
+    let members = members();
+    let closure = ClosureIndex::new(&members);
+    let through = |effect, mode| {
+        let mut parts = path(effect, "Base", None).parts();
+        parts.traversals = vec![ApplicationAuthorizationTraversal::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            TraversalParts {
+                relation: "Parent".into(),
+                from: "Case".into(),
+                to: "Case".into(),
+                direction: Direction::Forward,
+                mode,
+            },
+        )];
+        ApplicationAuthorizationPath::from_untrusted_parts(ARCHIVE_DECODE, parts)
+    };
+    let transitive = Mode::Transitive {
+        include_self: true,
+        max_depth: ApplicationAuthorizationTransitiveDepth::new(3).expect("within the ceiling"),
+    };
+    for mode in [transitive, Mode::All] {
+        assert!(matches!(
+            closure.deny_path_refusal(&through(Effect::Deny, mode)),
+            Some(RuleDenial::DenyPathExtendedTraversal { relation, .. }) if relation == "Parent"
+        ));
+        assert_eq!(
+            closure.deny_path_refusal(&through(Effect::Allow, mode)),
+            None
+        );
+    }
+    assert_eq!(
+        closure.deny_path_refusal(&through(Effect::Deny, Mode::Single)),
+        None
+    );
 }
 
 #[test]
@@ -154,7 +199,7 @@ fn an_optional_field_of_a_required_aspect_is_refused_in_a_deny_path() {
     members.remove(1);
     let closure = ClosureIndex::new(&members);
     assert!(matches!(
-        closure.deny_reads_absent_value(&path(Effect::Deny, "Base", None)),
+        closure.deny_path_refusal(&path(Effect::Deny, "Base", None)),
         Some(RuleDenial::DenyConditionOnOptionalField { condition, .. })
             if condition == "Case.Base.Level (the field can be absent)"
     ));

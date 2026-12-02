@@ -5,6 +5,7 @@ use worth_foundational::facade::{
 use super::{
     ApplicationAuthorizationComparison, ApplicationAuthorizationPath,
     ApplicationAuthorizationPathEffect, ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationTraversalMode,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -47,6 +48,23 @@ pub fn application_authorization_path_canonical_components(
             format!("{prefix}.direction"),
             direction_name(traversal.direction()),
         );
+        // Single is the legacy meaning; extended modes add components.
+        if traversal.mode() != ApplicationAuthorizationTraversalMode::Single {
+            text(
+                &mut components,
+                format!("{prefix}.mode"),
+                traversal.mode().canonical_name(),
+            );
+            if let ApplicationAuthorizationTraversalMode::Transitive { max_depth, .. } =
+                traversal.mode()
+            {
+                unsigned(
+                    &mut components,
+                    format!("{prefix}.max-depth"),
+                    max_depth.maximum() as usize,
+                );
+            }
+        }
     }
     unsigned(&mut components, "predicate-count", path.predicates().len());
     for (ordinal, predicate) in path.predicates().iter().enumerate() {

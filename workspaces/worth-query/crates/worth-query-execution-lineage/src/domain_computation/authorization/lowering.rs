@@ -1,4 +1,6 @@
-use worth_query_declaration::facade::application_schema::ApplicationAuthorizationComparison;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationAuthorizationComparison, ApplicationAuthorizationTraversalMode,
+};
 use worth_query_installation::facade::{
     ApplicationAuthorizationPath, ApplicationAuthorizationTraversalDirection,
 };
@@ -6,7 +8,7 @@ use worth_relational::facade::authorization::{
     RelationalAuthorizationFieldComparison, RelationalAuthorizationFieldConstraint,
     RelationalAuthorizationFieldOperand, RelationalAuthorizationPathPlan,
     RelationalAuthorizationPredicate, RelationalAuthorizationTraversal,
-    RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalDirection, RelationalAuthorizationTraversalMode,
 };
 
 use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
@@ -136,7 +138,7 @@ pub fn lower_authorization_traversal(
             "authorization traversal endpoints changed",
         ));
     }
-    Ok(RelationalAuthorizationTraversal::new(
+    Ok(RelationalAuthorizationTraversal::with_mode(
         relation.kind,
         from,
         to,
@@ -147,6 +149,19 @@ pub fn lower_authorization_traversal(
             ApplicationAuthorizationTraversalDirection::Reverse => {
                 RelationalAuthorizationTraversalDirection::Reverse
             }
+        },
+        match traversal.mode() {
+            ApplicationAuthorizationTraversalMode::Single => {
+                RelationalAuthorizationTraversalMode::Single
+            }
+            ApplicationAuthorizationTraversalMode::Transitive {
+                include_self,
+                max_depth,
+            } => RelationalAuthorizationTraversalMode::Transitive {
+                include_self,
+                max_depth: max_depth.maximum(),
+            },
+            ApplicationAuthorizationTraversalMode::All => RelationalAuthorizationTraversalMode::All,
         },
     ))
 }

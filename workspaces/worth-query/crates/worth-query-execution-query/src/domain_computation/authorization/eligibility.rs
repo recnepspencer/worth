@@ -6,11 +6,17 @@
 //! always admitted (and any roster disclosed) at the branch head. A verdict
 //! is not authority: acting still admits the actor freshly.
 
+mod batch;
 mod capability;
 pub(in crate::domain_computation::authorization) use capability::FactFreeCapabilityObservation;
 mod inventory;
 mod observation;
 mod prepared;
+
+pub use batch::{
+    WorthQueryAccessibleScopePage, WorthQueryScopeEligibilityBatch,
+    WorthQueryScopeEligibilityQuestion,
+};
 
 pub use capability::{
     WorthQueryCapabilityEligibility, WorthQueryCapabilityEligibilityQuestion,

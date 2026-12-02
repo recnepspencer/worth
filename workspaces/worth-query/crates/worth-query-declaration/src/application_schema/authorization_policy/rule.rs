@@ -194,6 +194,7 @@ impl<Schema, Principal, Scope> ApplicationAuthorizationRule<Schema, Principal, S
                     from: from.to_owned(),
                     to: to.to_owned(),
                     direction,
+                    mode: super::ApplicationAuthorizationTraversalMode::Single,
                 }],
                 predicates: Vec::new(),
                 field_constraints: Vec::new(),

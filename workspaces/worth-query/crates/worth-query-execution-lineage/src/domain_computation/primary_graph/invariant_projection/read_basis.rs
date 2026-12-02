@@ -2,8 +2,10 @@
 //! mutable runtime or acquire the graph owner's lock during Native preparation.
 use super::*;
 pub mod footprint;
+pub mod kept_answers;
 pub mod selection;
 pub use footprint::{CapturedReadFootprint, ReadFootprintRecorder};
+pub use kept_answers::{KeptAnswer, KeptAnswers};
 pub use selection::ProjectionEntitySelection;
 use worth_relational::facade::{
     runtime::{

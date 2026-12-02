@@ -3,11 +3,13 @@ use crate::tests::support::{
     runtime_with_test_schema,
 };
 
-use super::{forward_traversal, ENTITY_KIND};
+use super::{forward_traversal, ENTITY_KIND, RELATION_KIND};
 use crate::authorization::{
     RelationalAuthorizationFieldComparison, RelationalAuthorizationFieldConstraint,
     RelationalAuthorizationFieldOperand, RelationalAuthorizationObservationPlan,
-    RelationalAuthorizationPathPlan,
+    RelationalAuthorizationPathPlan, RelationalAuthorizationPlanDenial,
+    RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalMode,
 };
 
 #[test]
@@ -48,6 +50,69 @@ fn field_comparison_cannot_join_values_from_different_path_witnesses() {
     );
     let evidence = observe_same_witness_names(execution, &runtime, principal, scope);
     assert!(evidence.paths()[0].matched());
+}
+
+/// An `all` step keeps one witness per entity it reaches, so a comparison
+/// between an entity reached before that step and one reached after would see
+/// an arbitrary predecessor and could drop a matching witness. Such a plan is
+/// refused; comparisons with the shared principal or with entities reached at
+/// or after the `all` step stay admissible.
+#[test]
+fn field_comparison_reaching_back_across_an_all_step_is_refused() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
+    let runtime = runtime_with_test_schema();
+    let principal = create_entity(execution, &runtime, "all-principal");
+    let scope = create_entity(execution, &runtime, "all-scope");
+    let snapshot = runtime
+        .visibility_authority()
+        .snapshot()
+        .expect("current snapshot fixture is admitted");
+    let name = aspect_field_locator(aspect_key("name"), field_key("name"));
+    let all = RelationalAuthorizationTraversal::with_mode(
+        RELATION_KIND,
+        ENTITY_KIND,
+        ENTITY_KIND,
+        RelationalAuthorizationTraversalDirection::Forward,
+        RelationalAuthorizationTraversalMode::All,
+    );
+    let plan = |left: usize, right: usize| {
+        let path = RelationalAuthorizationPathPlan::new(
+            [forward_traversal(), all.clone(), forward_traversal()],
+            [],
+        )
+        .with_field_constraints([RelationalAuthorizationFieldConstraint::new(
+            RelationalAuthorizationFieldOperand::new(left, ENTITY_KIND, name.clone()),
+            RelationalAuthorizationFieldComparison::Equal,
+            RelationalAuthorizationFieldOperand::new(right, ENTITY_KIND, name.clone()),
+        )]);
+        RelationalAuthorizationObservationPlan::try_new(
+            snapshot.clone(),
+            principal,
+            scope,
+            ENTITY_KIND,
+            ENTITY_KIND,
+            [path],
+        )
+    };
+    assert_eq!(
+        plan(1, 3).err(),
+        Some(
+            RelationalAuthorizationPlanDenial::ConstraintAcrossAllTraversal {
+                path: 0,
+                constraint: 0,
+                traversal: 1,
+            }
+        )
+    );
+    assert!(
+        plan(0, 3).is_ok(),
+        "the principal is shared by every witness"
+    );
+    assert!(
+        plan(2, 3).is_ok(),
+        "both entities are reached at or after `all`"
+    );
 }
 
 fn observe_same_witness_names(

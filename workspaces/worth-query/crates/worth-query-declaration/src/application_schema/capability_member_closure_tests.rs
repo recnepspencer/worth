@@ -75,6 +75,8 @@ mod fixture_members;
 mod population_budget;
 #[path = "capability_member_closure_tests/portable_reconstruction.rs"]
 mod portable_reconstruction;
+#[path = "capability_member_closure_tests/rooted_composition.rs"]
+mod rooted_composition;
 #[path = "capability_member_closure_tests/standing_tenure.rs"]
 mod standing_tenure;
 

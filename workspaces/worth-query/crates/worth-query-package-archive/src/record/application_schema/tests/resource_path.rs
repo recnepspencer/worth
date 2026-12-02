@@ -78,6 +78,7 @@ fn rooted_resource_member_preserves_order_direction_and_context_slot_without_nor
                     from: head.to().into(),
                     to: "Leaf".into(),
                     direction: Direction::Forward,
+                    mode: Default::default(),
                 },
             ),
             ApplicationAuthorizationTraversal::from_untrusted_parts(
@@ -87,6 +88,7 @@ fn rooted_resource_member_preserves_order_direction_and_context_slot_without_nor
                     from: "Scope".into(),
                     to: "Leaf".into(),
                     direction: Direction::Reverse,
+                    mode: Default::default(),
                 },
             ),
         ],

@@ -9,6 +9,7 @@ use super::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationDenial,
     RelationalAuthorizationObservationEvidence, RelationalAuthorizationObservationPlan,
+    RelationalAuthorizationSubjectReach, RelationalAuthorizationSubjectReachPlan,
 };
 
 use super::evaluation::RelationalAuthorizationEvaluation;
@@ -46,6 +47,50 @@ impl RelationalRuntime {
     ) -> Result<RelationalAuthorizationObservationEvidence, RelationalAuthorizationObservationDenial>
     {
         self.observe_authorization_budgeted(plan, &mut UnrestrictedObservation, execution)
+            .map_err(admission::legacy_stop)
+    }
+
+    pub fn observe_subject_reach_budgeted<A: RelationalAuthorizationObservationAdmission>(
+        &self,
+        plan: RelationalAuthorizationSubjectReachPlan,
+        admission: &mut A,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<RelationalAuthorizationSubjectReach, Stop<A::Stop>> {
+        execution.check_live().map_err(|stop| {
+            Stop::Native(RelationalAuthorizationObservationDenial::Execution(
+                stop.into(),
+            ))
+        })?;
+        admission::prepare(admission, 1, 0)?;
+        if (*plan.snapshot().owner_runtime_instance_id()) != self.runtime_instance_id() {
+            return Err(Stop::Native(
+                RelationalAuthorizationObservationDenial::ForeignRuntime {
+                    expected_runtime_instance_id: self.runtime_instance_id(),
+                    actual_runtime_instance_id: (*plan.snapshot().owner_runtime_instance_id()),
+                },
+            ));
+        }
+        let view = self
+            .read_truth()
+            .project_snapshot(plan.snapshot())
+            .ok_or(Stop::Native(
+                RelationalAuthorizationObservationDenial::SnapshotUnavailable,
+            ))?;
+        super::reachability::evaluate_subject_reach(
+            execution,
+            self.aspect_plan_catalog(),
+            &view,
+            &plan,
+            admission,
+        )
+    }
+
+    pub fn observe_subject_reach(
+        &self,
+        plan: RelationalAuthorizationSubjectReachPlan,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<RelationalAuthorizationSubjectReach, RelationalAuthorizationObservationDenial> {
+        self.observe_subject_reach_budgeted(plan, &mut UnrestrictedObservation, execution)
             .map_err(admission::legacy_stop)
     }
 

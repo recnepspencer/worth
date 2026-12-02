@@ -82,6 +82,25 @@ pub enum RelationalAuthorizationPlanDenial {
         expected: KindId,
         actual: KindId,
     },
+    InvalidTransitiveTraversal {
+        path: usize,
+        traversal: usize,
+    },
+    /// A field constraint reads an entity reached before an `All` step and is
+    /// judged after it. `All` keeps one witness per reached entity, so the
+    /// constraint would see an arbitrary predecessor and could drop a match.
+    ConstraintAcrossAllTraversal {
+        path: usize,
+        constraint: usize,
+        traversal: usize,
+    },
+    /// A deny path may only use single hops. A bounded transitive step stops
+    /// at its depth bound and an `All` step fails closed on an empty
+    /// predecessor set; inside a deny either would let an allow path grant.
+    ExtendedTraversalInDenyPath {
+        path: usize,
+        traversal: usize,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

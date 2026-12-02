@@ -18,7 +18,7 @@ use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDe
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
+    WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal, WorthQueryPrimaryGraph,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionDenial,
     WorthQueryPrincipalResolutionMode, WorthQuerySelectedProductOperation,
 };
@@ -35,6 +35,7 @@ use worth_query_installation::facade::{
     WorthQueryInstalledPrincipalBinding,
 };
 use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::runtime::RelationalRuntime;
 
 pub(super) type InstalledBinding<Schema, Context> = WorthQueryInstalledPrincipalBinding<
     Schema,
@@ -227,28 +228,23 @@ pub(super) fn observe_ability_on<Schema: ApplicationSchema, Scope>(
     principal_entity_id: EntityId,
     requirement: &WorthQueryInstalledAbilityRequirement,
 ) -> Result<WorthQueryInstalledPolicyDecision, Denial> {
-    let graph =
-        site.runtime.runtime.primary_graph().ok_or_else(|| {
-            authorization(AuthorizationRefusal::ForeignRuntime, requirement.policy())
-        })?;
     let snapshot = site.selected.application_basis().snapshot_handle().clone();
-    native
-        .with_runtime(
-            graph,
-            site.execution,
-            || foreign_runtime(requirement.policy()),
-            |relational| {
-                WorthQueryInstalledPolicySubject {
-                    relational,
-                    snapshot,
-                    principal_entity_id,
-                    scope_identity: scope,
-                    binding_identity: site.binding_identity,
-                }
-                .decide(site.execution, site.runtime, requirement)
-            },
-        )
-        .map_err(Denial::Authorization)
+    with_relational(
+        site.runtime,
+        site.execution,
+        native,
+        requirement.policy(),
+        |_, relational| {
+            WorthQueryInstalledPolicySubject {
+                relational,
+                snapshot,
+                principal_entity_id,
+                scope_identity: scope,
+                binding_identity: site.binding_identity,
+            }
+            .decide(site.execution, site.runtime, requirement)
+        },
+    )
 }
 
 /// Retain only the inventory's projected verdicts; raw decisions stay inside
@@ -259,22 +255,25 @@ pub(super) fn scan_abilities_on<'r, Schema: ApplicationSchema, Scope, T>(
     scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
     principal_entity_id: EntityId,
     requirements: impl IntoIterator<Item = &'r WorthQueryInstalledAbilityRequirement>,
-    mut project: impl FnMut(&WorthQueryInstalledAbilityRequirement, WorthQueryInstalledPolicyDecision) -> T,
+    mut project: impl FnMut(
+        &WorthQueryInstalledAbilityRequirement,
+        WorthQueryInstalledPolicyDecision,
+    ) -> T,
 ) -> Result<Vec<T>, Denial> {
     use crate::domain_computation::authorization::admission::requirement_observation::{
         scan_installed_abilities, AuthorizationMode,
     };
     let mut requirements = requirements.into_iter().peekable();
-    let Some(&first) = requirements.peek() else { return Ok(Vec::new()) };
+    let Some(&first) = requirements.peek() else {
+        return Ok(Vec::new());
+    };
     let subject_name = first.policy();
-    let graph = site.runtime.runtime.primary_graph().ok_or_else(|| {
-        authorization(AuthorizationRefusal::ForeignRuntime, subject_name)
-    })?;
-    native.with_runtime(
-        graph,
+    with_relational(
+        site.runtime,
         site.execution,
-        || foreign_runtime(subject_name),
-        |relational| {
+        native,
+        subject_name,
+        |_, relational| {
             let subject = WorthQueryInstalledPolicySubject {
                 relational,
                 snapshot: site.selected.application_basis().snapshot_handle().clone(),
@@ -290,8 +289,34 @@ pub(super) fn scan_abilities_on<'r, Schema: ApplicationSchema, Scope, T>(
                 AuthorizationMode::exact_scope(),
                 |requirement, decision| Ok(project(requirement, decision)),
             )
-        }
-    ).map_err(Denial::Authorization)
+        },
+    )
+}
+
+/// Read the primary graph and its relational runtime through the one native
+/// access an eligibility observation holds.
+pub(super) fn with_relational<Schema: ApplicationSchema, T>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    native: &mut ApplicationQueryNativeAccess<'_>,
+    subject: &str,
+    read: impl FnOnce(
+        &WorthQueryPrimaryGraph,
+        &RelationalRuntime,
+    ) -> Result<T, WorthQueryOperationAuthorizationDenial>,
+) -> Result<T, Denial> {
+    let graph = runtime
+        .runtime
+        .primary_graph()
+        .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, subject))?;
+    native
+        .with_runtime(
+            graph,
+            execution,
+            || foreign_runtime(subject),
+            |relational| read(graph, relational),
+        )
+        .map_err(Denial::Authorization)
 }
 
 /// The installed requirement for `ability`, whose policy paths must all start
