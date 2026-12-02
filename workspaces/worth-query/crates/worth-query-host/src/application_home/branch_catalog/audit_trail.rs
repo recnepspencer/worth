@@ -1,7 +1,7 @@
 //! Every branch operation, settled or refused, leaves a principal-attributed
 //! audit record in its Home's branch custody.
 
-use worth_execution::report::Reportable as _;
+use worth_execution::report::Reportable;
 use worth_query_execution::facade::application_home_integration::{
     home_branch_observation, home_product_branch,
 };
@@ -193,6 +193,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: revision.map(ProductRevision::get),
             refusal,
         };
+        let refusing: Option<&dyn Reportable> = match (&outcome, substantive_refusal) {
+            (_, Some(cause)) => Some(cause),
+            (Err(denial), None) => Some(denial),
+            (Ok(_), None) => None,
+        };
+        self.tap(&audit, refusing, true);
         // A settled operation keeps its published fate. Refused custody can
         // report an audit failure because it published no product change.
         let recorded = self.custody().record_audit(self.execution, audit);
@@ -222,6 +228,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: Some(revision.get()),
             refusal: None,
         };
+        self.tap(&audit, None, false);
         // As in `audited`: the settlement stands whatever this write does.
         let _ = self.custody().record_audit(self.execution, audit);
     }
@@ -233,20 +240,19 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         outcome: Result<T, BranchDenial>,
     ) -> Result<T, BranchDenial> {
         if let Err(denial) = &outcome {
-            let code = match denial {
-                BranchDenial::Merge(cause) => cause.report_code(),
-                denial => denial.report_code(),
+            let refusing: &dyn Reportable = match denial {
+                BranchDenial::Merge(cause) => cause,
+                denial => denial,
             };
-            self.custody().record_audit(
-                self.execution,
-                HomeBranchAudit {
-                    principal: self.custody_principal(),
-                    operation: operation.code().to_owned(),
-                    branch: self.label(branch),
-                    revision: None,
-                    refusal: Some(code.as_str().to_owned()),
-                },
-            )?;
+            let audit = HomeBranchAudit {
+                principal: self.custody_principal(),
+                operation: operation.code().to_owned(),
+                branch: self.label(branch),
+                revision: None,
+                refusal: Some(refusing.report_code().as_str().to_owned()),
+            };
+            self.tap(&audit, Some(refusing), true);
+            self.custody().record_audit(self.execution, audit)?;
         }
         outcome
     }

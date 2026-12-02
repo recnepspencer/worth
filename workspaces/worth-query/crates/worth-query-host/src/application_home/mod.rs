@@ -7,6 +7,7 @@ mod checkpoint;
 mod close;
 mod close_policy;
 mod desktop_open;
+pub(crate) mod diagnostics;
 mod home_config;
 pub use home_config::WorthQueryHomeConfig;
 mod discard;

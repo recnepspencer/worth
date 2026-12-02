@@ -46,6 +46,11 @@ worth_query_application_program! {
     }
 }
 
+/// The program's ordinary Host entry; it names no branch or merge policy.
+impl worth_query_host::InstallableProgram for SparseProgram {
+    type Schema = SparseSchema;
+}
+
 pub type SparseHome = WorthQueryApplicationHome<SparseSchema, SparseProgram>;
 
 fn owner_identity() -> WorthQueryExternalPrincipalIdentity {

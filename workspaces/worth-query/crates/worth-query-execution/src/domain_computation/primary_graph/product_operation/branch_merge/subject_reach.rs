@@ -44,6 +44,10 @@ impl WorthQueryReachKey {
     pub fn of<Key: RecordSelection>(key: Key) -> Self {
         Self(key.identity())
     }
+
+    pub(super) const fn column(&self) -> &ColumnIdentity {
+        &self.0
+    }
 }
 
 /// Which side's commits since the merge bases count as touching.

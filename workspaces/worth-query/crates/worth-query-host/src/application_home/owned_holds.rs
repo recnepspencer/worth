@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::{Rc, Weak as LocalWeak};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::ThreadId;
 
 /// A handle holding a clone of its Home's runtime until released.
@@ -80,14 +80,46 @@ impl Drop for EnvironmentForkCloseLease {
     }
 }
 
+static NEXT_INSTANCE_ID: AtomicU64 = AtomicU64::new(1);
+
 /// Every owned handle a Home has issued and not seen dropped.
-#[derive(Default)]
 pub(crate) struct OwnedRuntimeHolds {
     holds: Mutex<Vec<HoldEntry>>,
     environment_forks: AtomicUsize,
+    /// Seals the opaque handles this Home incarnation's inspections issue.
+    inspect_secret: OnceLock<[u8; 32]>,
+    /// Names this Home incarnation; no other open, nor a reopen, reuses it.
+    instance_id: u64,
+}
+
+impl Default for OwnedRuntimeHolds {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl OwnedRuntimeHolds {
+    pub(crate) fn new() -> Self {
+        Self {
+            holds: Mutex::default(),
+            environment_forks: AtomicUsize::new(0),
+            inspect_secret: OnceLock::new(),
+            instance_id: NEXT_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
+        }
+    }
+
+    /// The process-unique number of this Home incarnation.
+    pub(crate) const fn instance_id(&self) -> u64 {
+        self.instance_id
+    }
+
+    /// The secret this Home incarnation seals keyless inspection handles
+    /// with, drawn on first use: no other Home, nor this one reopened, has it.
+    pub(crate) fn inspect_secret(&self) -> &[u8; 32] {
+        self.inspect_secret
+            .get_or_init(super::branch_catalog::inspect::draw_secret)
+    }
+
     /// Records a thread-safe `hold` so closing the Home releases it.
     pub(crate) fn register_shared(&self, hold: Weak<dyn OwnedRuntimeHold + Send + Sync>) {
         self.push(HoldEntry::Shared(hold));

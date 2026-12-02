@@ -90,6 +90,12 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
     >,
 )]
 pub struct PartProgram;
+
+/// The program's ordinary Host entry; it names no branch or merge policy.
+impl worth_query_host::InstallableProgram for PartProgram {
+    type Schema = PartSchema;
+}
+
 pub type PartHome = WorthQueryApplicationHome<PartSchema, PartProgram>;
 
 /// A seeded part of base 1, its cap, and the shape it starts with.

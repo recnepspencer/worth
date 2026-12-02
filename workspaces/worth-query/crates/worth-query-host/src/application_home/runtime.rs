@@ -73,6 +73,8 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
 pub struct HomeInner<Schema, Program> {
     pub(super) query: WorthQueryProgramApplicationRuntime<Schema, Program>,
     pub(super) directory: Option<ErasedDirectoryHome>,
+    /// The filesystem directory of a Directory Home, recorded once it opens.
+    pub(super) directory_path: OnceLock<std::path::PathBuf>,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) open_disposition: WorthQueryHomeOpenDisposition,
     pub(crate) scope_access_sequence: Mutex<crate::shared_access::ScopeAccessSequence>,
@@ -82,6 +84,9 @@ pub struct HomeInner<Schema, Program> {
     pub(crate) owned: std::sync::Arc<super::owned_holds::OwnedRuntimeHolds>,
     /// Commit callbacks of this Home and their notifier.
     pub(crate) commit_watch: std::sync::Arc<crate::background::commit_watch::CommitWatchRegistry>,
+    /// Operator transaction taps of this Home and their notifier.
+    pub(crate) transaction_taps:
+        std::sync::Arc<crate::application_home::diagnostics::TransactionTapRegistry>,
     /// The forks of this Home, which govern its branches.
     pub(crate) environments:
         std::sync::Arc<crate::application_home::environment_fork::EnvironmentForks>,
@@ -207,6 +212,14 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
     pub fn is_directory(&self) -> bool {
         self.directory.is_some()
+    }
+    /// The filesystem directory this Home opened from; `None` for a Memory Home.
+    pub(crate) fn directory_path(&self) -> Option<&std::path::Path> {
+        self.directory_path.get().map(std::path::PathBuf::as_path)
+    }
+    /// Set once, by the opening that produced this Directory Home.
+    pub(super) fn record_directory_path(&self, path: std::path::PathBuf) {
+        let _already_recorded = self.directory_path.set(path);
     }
     /// Reports whether this opening created a new Home or reopened an existing one.
     pub fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {

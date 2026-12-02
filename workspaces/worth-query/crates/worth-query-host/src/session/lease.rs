@@ -182,3 +182,16 @@ fn map_lease_denial(denial: LeaseDenial) -> WorthQueryAdvancementDenial {
     };
     WorthQueryAdvancementDenial::Resource(resource)
 }
+
+impl<Schema: ApplicationSchema, Program> super::WorthQueryHostSession<'_, Schema, Program> {
+    /// This session under the Home's default policy, counting no work of its
+    /// caller. An inspection asks reach of records its caller may not be shown,
+    /// so what that costs is the inspection's own: it neither exhausts the
+    /// caller's budget nor appears in the caller's work ledger.
+    pub(crate) fn inspecting(&self) -> Self {
+        let installed = self.home.graph_runtime().installed_execution_policy();
+        let mut session = self.clone().with_policy(default_session_policy(installed));
+        session.settings.work_ledger = None;
+        session
+    }
+}

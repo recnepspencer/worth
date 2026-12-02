@@ -34,6 +34,7 @@ mod entity_draft;
 mod explained;
 mod field_merge;
 mod impact;
+mod inspection;
 mod intents;
 mod naming;
 pub(super) mod obligation_custody;
@@ -97,8 +98,18 @@ pub use explained::{
 pub use impact::{
     merge_impact, WorthQueryImpactReads, WorthQueryImpactedRead, WorthQueryMergeImpact,
 };
+pub use inspection::{
+    admit_inspection, inspect_edges, inspect_records, WorthQueryInspectedEdge,
+    WorthQueryInspectedField, WorthQueryInspectedKey, WorthQueryInspectedKind,
+    WorthQueryInspectedRecord, WorthQueryInspectedTarget, WorthQueryInspectedValue,
+    WorthQueryInspection,
+};
 pub use obligation_custody::{branch_obligations_open, lock_branch_obligation_fence};
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
+pub use policies::description::{
+    DeclaredColumnOwner, DeclaredColumnPolicy, DeclaredColumnPolicySummary,
+    DeclaredSetPolicySummary, MergePoliciesDescription,
+};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,

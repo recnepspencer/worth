@@ -94,6 +94,7 @@ pub struct WorthQueryEditStageDomainDenial {
     pub(super) binding: &'static str,
     pub(super) brand: Arc<()>,
     pub(super) outcome: Option<WorthQueryApplicationUncommitted>,
+    pub(super) domain_refusal_code: Option<String>,
 }
 impl std::fmt::Debug for WorthQueryEditStageDomainDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -116,6 +117,12 @@ impl WorthQueryEditStageDomainDenial {
     }
     pub fn binding(&self) -> &'static str {
         self.binding
+    }
+    /// The refusing handler's structural code when its binding denies with the
+    /// stock `WorthQueryOperationBodyDenial` or `WorthQueryDomainRefusal`;
+    /// `None` for an application's own denial type. Never its message.
+    pub fn domain_refusal_code(&self) -> Option<&str> {
+        self.domain_refusal_code.as_deref()
     }
     pub fn denial<'stage, R, D>(
         &'stage self,
@@ -202,7 +209,7 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
     }
 }
 
-pub(super) fn settled<D, R>(
+pub(super) fn settled<D: 'static, R>(
     stage: usize,
     identity: ApplicationEditStageIdentity,
     binding: &'static str,
@@ -223,12 +230,15 @@ pub(super) fn settled<D, R>(
         Outcome::Cancelled => WorthQueryEditEnvelopeOutcome::Cancelled { stage },
         Outcome::DeadlineExceeded => WorthQueryEditEnvelopeOutcome::DeadlineExceeded { stage },
         Outcome::DomainDenied(denial) => {
+            let domain_refusal_code =
+                crate::domain_refusal_code::stock_domain_refusal_code(&denial);
             values.retain_denial(denial);
             WorthQueryEditEnvelopeOutcome::DomainDenied(WorthQueryEditStageDomainDenial {
                 identity,
                 binding,
                 brand,
                 outcome: None,
+                domain_refusal_code,
             })
         }
         Outcome::Committed { .. } => unreachable!("preparation never publishes a candidate"),

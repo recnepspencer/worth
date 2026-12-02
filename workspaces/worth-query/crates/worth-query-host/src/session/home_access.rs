@@ -9,6 +9,7 @@ use worth_query_execution::facade::{
 };
 
 use crate::application_home::branch_catalog::BranchAuthorization;
+use crate::application_home::diagnostics::TransactionTapRegistry;
 use crate::application_home::environment_fork::{EnvironmentForks, ForkAuthorization};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::WorthQueryApplicationHome;
@@ -18,6 +19,7 @@ pub(crate) struct SessionHome<'home, Schema, Program> {
     runtime: &'home WorthQueryProgramApplicationRuntime<Schema, Program>,
     holds: &'home Arc<OwnedRuntimeHolds>,
     commit_watch: &'home Arc<CommitWatchRegistry>,
+    transaction_taps: &'home Arc<TransactionTapRegistry>,
     environments: &'home Arc<EnvironmentForks>,
     home: Option<&'home WorthQueryApplicationHome<Schema, Program>>,
     installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
@@ -38,6 +40,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             runtime: home.runtime(),
             holds: &home.owned,
             commit_watch: &home.commit_watch,
+            transaction_taps: &home.transaction_taps,
             environments: &home.environments,
             home: Some(home),
             installed_branch_authorization: home.branch_authorization.as_ref(),
@@ -50,6 +53,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         runtime: &'home WorthQueryProgramApplicationRuntime<Schema, Program>,
         holds: &'home Arc<OwnedRuntimeHolds>,
         commit_watch: &'home Arc<CommitWatchRegistry>,
+        transaction_taps: &'home Arc<TransactionTapRegistry>,
         environments: &'home Arc<EnvironmentForks>,
         installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
         installed_fork_authorization: Option<&'home Arc<ForkAuthorization<Schema>>>,
@@ -58,6 +62,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             runtime,
             holds,
             commit_watch,
+            transaction_taps,
             environments,
             home: None,
             installed_branch_authorization,
@@ -93,6 +98,10 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
 
     pub(crate) const fn commit_watch(&self) -> &'home Arc<CommitWatchRegistry> {
         self.commit_watch
+    }
+
+    pub(crate) const fn transaction_taps(&self) -> &'home Arc<TransactionTapRegistry> {
+        self.transaction_taps
     }
 
     pub(crate) const fn environments(&self) -> &'home Arc<EnvironmentForks> {

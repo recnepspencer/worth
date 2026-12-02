@@ -15,6 +15,8 @@ use worth_relational::facade::identity::KindId;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 
+pub(super) mod description;
+
 /// How a set of relations merges.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQuerySetDiscipline {

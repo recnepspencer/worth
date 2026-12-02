@@ -5,6 +5,7 @@ mod corrupt_court;
 mod exclusivity;
 mod exclusivity_court;
 mod faces;
+mod inspection_court;
 mod kind;
 mod kind_court;
 mod note;

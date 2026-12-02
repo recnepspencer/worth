@@ -70,6 +70,14 @@ mod operator_safety;
 pub use summary::{
     WorthQueryRefusalCategory, WorthQueryRefusalSummary, WorthQueryUserFacingRefusal,
 };
+
+/// The category a refusal's own report classifies it under, without
+/// rendering any sentence.
+pub(crate) fn refusal_category(
+    denial: &dyn worth_execution::report::Reportable,
+) -> WorthQueryRefusalCategory {
+    WorthQueryRefusalSummary::from_denial(denial).category()
+}
 pub use worth_query_execution::facade::domain_refusal::{
     WorthQueryDomainRefusal, WorthQueryDomainRefusalCarrier, WorthQueryDomainRefusalDenial,
     WORTH_QUERY_DOMAIN_REFUSAL_CODE_MAXIMUM_BYTES,

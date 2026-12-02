@@ -29,10 +29,12 @@ pub fn staged_work_identity<'a>(stage: Option<&str>, node: &'a str) -> Cow<'a, s
     }
 }
 
+type Counts = BTreeMap<WorkLedgerEvent, BTreeMap<Box<str>, u64>>;
+
 /// Counts by event and declared identity. It never holds a row or a value.
 #[derive(Debug, Default)]
 pub struct WorkLedgerSink {
-    counts: Mutex<BTreeMap<WorkLedgerEvent, BTreeMap<Box<str>, u64>>>,
+    counts: Mutex<Counts>,
 }
 
 impl WorkLedgerSink {
@@ -48,6 +50,7 @@ impl WorkLedgerSink {
         }
     }
 
+    /// How many times `identity` has recorded `event` on this ledger.
     pub fn count(&self, event: WorkLedgerEvent, identity: &str) -> u64 {
         let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         counts
@@ -55,6 +58,55 @@ impl WorkLedgerSink {
             .and_then(|counts| counts.get(identity))
             .copied()
             .unwrap_or(0)
+    }
+
+    /// Every count so far, copied out sorted by event and identity.
+    /// Complexity: O(identities).
+    pub fn snapshot(&self) -> WorkLedgerSnapshot {
+        let counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+        WorkLedgerSnapshot {
+            counts: counts.clone(),
+        }
+    }
+}
+
+/// A ledger's counts at one moment. Holds identities and counts only.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WorkLedgerSnapshot {
+    counts: Counts,
+}
+
+impl WorkLedgerSnapshot {
+    /// The work recorded after `earlier` was taken from the same ledger.
+    /// Identities whose count did not grow are left out.
+    pub fn delta_since(&self, earlier: &Self) -> Self {
+        let mut counts = Counts::new();
+        for (event, identity, count) in self.entries() {
+            let grown = count.saturating_sub(earlier.count(event, identity));
+            if grown > 0 {
+                let identities = counts.entry(event).or_default();
+                identities.insert(identity.into(), grown);
+            }
+        }
+        Self { counts }
+    }
+
+    /// How many times `identity` recorded `event` in this snapshot.
+    pub fn count(&self, event: WorkLedgerEvent, identity: &str) -> u64 {
+        self.counts
+            .get(&event)
+            .and_then(|counts| counts.get(identity))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Each `(event, identity, count)`, sorted by event then identity.
+    pub fn entries(&self) -> impl Iterator<Item = (WorkLedgerEvent, &str, u64)> + '_ {
+        self.counts.iter().flat_map(|(event, identities)| {
+            identities
+                .iter()
+                .map(move |(identity, count)| (*event, &**identity, *count))
+        })
     }
 }
 
@@ -71,5 +123,47 @@ impl ExecutionResourceLease<'_> {
     /// The call's ledger, when its host asked for one.
     pub fn work_ledger(&self) -> Option<&WorkLedgerSink> {
         self.node.work_ledger.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WorkLedgerEvent as Event, WorkLedgerSink};
+
+    #[test]
+    fn delta_since_keeps_only_work_recorded_after_the_earlier_snapshot() {
+        let sink = WorkLedgerSink::default();
+        sink.record(Event::InvariantEvaluated, "stock");
+        sink.record(Event::ManagedIndexUpdated, "by_sku");
+        let before = sink.snapshot();
+        sink.record(Event::InvariantEvaluated, "stock");
+        sink.record(Event::ProducerCutOff, "summary");
+        let delta = sink.snapshot().delta_since(&before);
+        let entries: Vec<_> = delta.entries().collect();
+        assert_eq!(
+            entries,
+            [
+                (Event::InvariantEvaluated, "stock", 1),
+                (Event::ProducerCutOff, "summary", 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn consecutive_deltas_sum_to_the_whole_ledger() {
+        let sink = WorkLedgerSink::default();
+        let start = sink.snapshot();
+        sink.record(Event::ReadingComputed, "a");
+        let middle = sink.snapshot();
+        sink.record(Event::ReadingComputed, "a");
+        sink.record(Event::ReadingCacheHit, "a");
+        let end = sink.snapshot();
+        let first = middle.delta_since(&start);
+        let second = end.delta_since(&middle);
+        for (event, identity, total) in end.entries() {
+            let parts = first.count(event, identity) + second.count(event, identity);
+            assert_eq!(parts, total);
+        }
+        assert_eq!(second.count(Event::ReadingComputed, "a"), 1);
     }
 }

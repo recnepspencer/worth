@@ -4,6 +4,8 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryAppliedPolicy, WorthQueryAuthorityChange, WorthQueryAuthorizationImpact,
     WorthQueryBranchMergeDenial, WorthQueryComparedValues, WorthQueryConflictKind,
     WorthQueryConflictReviewDigest, WorthQueryConflictReviewPacket, WorthQueryConflictSubject,
+    DeclaredColumnOwner, DeclaredColumnPolicy, DeclaredColumnPolicySummary,
+    DeclaredSetPolicySummary, MergePoliciesDescription,
     WorthQueryConflictValues, WorthQueryCounterTerm, WorthQueryCounterTerms,
     WorthQueryCustomPolicyIdentity, WorthQueryDerivedOutput, WorthQueryDiffCursor,
     WorthQueryDiffPage, WorthQueryDisclosureScope, WorthQueryEvidenceConflict,

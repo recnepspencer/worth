@@ -46,6 +46,7 @@ pub use authority::{
     ExecutionRequest, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
     ExecutionResourceLease, ExecutionResultMemory, LeaseDenial, LeaseRequest, MemoryLimitDenial,
     MemoryLimitLevel, SerialMemoryBudget, SerialRequest, WorkLedgerEvent, WorkLedgerSink,
+    WorkLedgerSnapshot,
 };
 pub use oracle::{compare_canonical_values, CanonicalBits};
 

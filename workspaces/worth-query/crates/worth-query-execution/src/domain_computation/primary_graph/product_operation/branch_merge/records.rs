@@ -286,7 +286,7 @@ impl<'a> HistoricalRecords<'a> {
 }
 
 /// A scalar aspect holds no named field, and no application column is one.
-fn fields(
+pub(super) fn fields(
     state: Option<&AuthoritativeRecordAspectState>,
     shown: impl Fn(&FieldRef) -> bool,
 ) -> Fields {

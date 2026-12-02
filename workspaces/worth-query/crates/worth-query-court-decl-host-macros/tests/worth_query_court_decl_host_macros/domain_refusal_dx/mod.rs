@@ -12,6 +12,7 @@ mod invariant_court;
 mod optional_record;
 mod program;
 mod schema;
+mod transaction_tap_court;
 
 use std::path::PathBuf;
 

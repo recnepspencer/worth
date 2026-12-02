@@ -42,7 +42,9 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        map_mutation_outcome(self.advance_auto_intent(intent, AutoMutationMode::Publish)?)
+        self.tapped_action::<Intent::Binding>(|session| {
+            map_mutation_outcome(session.advance_auto_intent(intent, AutoMutationMode::Publish)?)
+        })
     }
 
     /// Run a sourceless intent through Query and Native preparation and discard

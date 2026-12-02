@@ -113,16 +113,17 @@ where
             &super::WorthQueryAdvancementPhase<'_>,
         ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>,
     ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial> {
-        let session = self.session;
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let request = session.request_as(&principal, &scope);
-        let lease = session.open_lease(&scope).map_err(Self::execution_denial)?;
-        session.home.graph_runtime().with_funded_application_completion(
-            &scope,
-            ExecutionAllocationPolicy::Execution(&lease),
-            |phase| execute(request.edit_envelope(), &phase),
-        ).map_err(Self::execution_denial)?
+        self.session.tapped_batch(|session| {
+            let scope = session.fresh_scope();
+            let principal = session.call_principal();
+            let request = session.request_as(&principal, &scope);
+            let lease = session.open_lease(&scope).map_err(Self::execution_denial)?;
+            session.home.graph_runtime().with_funded_application_completion(
+                &scope,
+                ExecutionAllocationPolicy::Execution(&lease),
+                |phase| execute(request.edit_envelope(), &phase),
+            ).map_err(Self::execution_denial)?
+        })
     }
 
     fn execution_denial(

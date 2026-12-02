@@ -1,0 +1,19 @@
+[package]
+name = "worth-devtools"
+description = "A docked Chrome-DevTools-style inspector for any WORTH Home<P> drawn with spenstar-ui"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+worth-query-host = { path = "../../../worth-query/crates/worth-query-host" }
+spenstar-ui = { git = "https://github.com/recnepspencer/spenstar-ui.git", rev = "c0afea827db4b05227e15c6405f7d449c42ef79e" }
+
+[dev-dependencies]
+worth-query-decl = { path = "../../../worth-query/crates/worth-query-decl" }
+serde = { version = "1.0.228", features = ["derive"] }
+
+[lints]
+workspace = true
