@@ -15,6 +15,7 @@ fn extent_rewrite_preserves_identity_and_bytes_then_retires_the_source_generatio
     let appended = completed(prepare(&serving, placement, [61; 32], &payload).execute());
     let identity = appended.persisted_records()[0];
     let record = appended.into_acknowledgment().record_ids().next().unwrap();
+    serving.certification_publish_committed_root(); // routes are read from media
     let source = current_extent_route(&root, identity);
     let before = serving.certification_charged_growth_bytes();
 
@@ -60,6 +61,7 @@ fn extent_rewrite_preserves_identity_and_bytes_then_retires_the_source_generatio
         .record_ids()
         .next()
         .unwrap();
+    serving.certification_publish_committed_root();
     let reused = current_extent_route(&root, replacement_identity);
     assert_eq!(
         (reused.arena, reused.offset, reused.length),
@@ -166,6 +168,7 @@ fn a_live_reader_protects_the_displaced_extent_generation() {
     let payload = extent_payload();
     let appended = completed(prepare(&serving, placement, [67; 32], &payload).execute());
     let identity = appended.persisted_records()[0];
+    serving.certification_publish_committed_root(); // routes are read from media
     let source = current_extent_route(&root, identity);
     let record = appended.into_acknowledgment().record_ids().next().unwrap();
     let source_reader = serving.records().unwrap();
@@ -196,6 +199,7 @@ fn a_published_predecessor_invalidates_a_prepared_extent_rewrite() {
     let (_, placement, _) = configuration();
     let appended = completed(prepare(&serving, placement, [69; 32], &extent_payload()).execute());
     let identity = appended.persisted_records()[0];
+    serving.certification_publish_committed_root(); // routes are read from media
     let source = current_extent_route(&root, identity);
     let record = appended.into_acknowledgment().record_ids().next().unwrap();
     let rewrite = prepare_extent_rewrite(&serving, placement, [70; 32], record);
@@ -260,6 +264,7 @@ fn rewriting_one_of_several_extents_charges_and_retires_only_its_source() {
     for material in [75, 76, 77] {
         let appended = completed(prepare(&serving, placement, [material; 32], &payload).execute());
         identities.push(appended.persisted_records()[0]);
+        serving.certification_publish_committed_root(); // routes are read from media
         routes.push(current_extent_route(&root, *identities.last().unwrap()));
         records.push(appended.into_acknowledgment().record_ids().next().unwrap());
     }

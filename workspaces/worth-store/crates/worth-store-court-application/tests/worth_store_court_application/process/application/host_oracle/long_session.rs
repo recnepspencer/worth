@@ -28,10 +28,16 @@ fn repeated_automatic_checkpoints_then_close_reopen_from_disk() {
 
 #[test]
 fn long_single_session_closes_with_a_checkpoint_and_reopens_from_disk() {
-    let automatic = session(Limits::default(), 300, true);
+    // One plain commit is one WAL member (#608 slice 3B), so 300 commits stay
+    // under every count bound of the default limits (4096 entries, a binding
+    // budget near 819). The physical WAL bound is what a long session grows;
+    // with it at 4 MiB (the default is one 64 MiB segment) upkeep spaces itself
+    // across the session.
+    let limits = Limits::default().with_wal_bytes(std::num::NonZeroU64::new(4 << 20).unwrap());
+    let automatic = session(limits, 300, true);
     assert!(
         automatic >= 3,
-        "default cadence must space physical upkeep across 300 commits (saw {automatic})"
+        "the WAL-byte cadence must space physical upkeep across 300 commits (saw {automatic})"
     );
 }
 

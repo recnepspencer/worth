@@ -56,8 +56,7 @@ impl RootProtectionRegistry {
         {
             let protected = state
                 .roots
-                .entry(root.generation())
-                .or_insert_with(|| ProtectedRoot {
+                .get_or_insert_with(root.generation(), || ProtectedRoot {
                     manifest: root.clone(),
                     acquisitions: 0,
                 });
@@ -68,7 +67,7 @@ impl RootProtectionRegistry {
             protected.acquisitions += 1;
         }
         if let Some(tail) = tail {
-            *state.inline_tails.entry(tail).or_insert(0) += 1;
+            *state.inline_tails.get_or_insert_with(tail, || 0) += 1;
         }
         state.free = state.slots[slot].next_free;
         state.slots[slot] = RegistrationSlot {

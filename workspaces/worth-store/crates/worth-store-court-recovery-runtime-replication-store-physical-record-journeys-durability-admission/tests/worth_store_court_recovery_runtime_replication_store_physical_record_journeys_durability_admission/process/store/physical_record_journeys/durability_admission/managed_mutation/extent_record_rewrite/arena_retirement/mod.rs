@@ -32,6 +32,7 @@ fn selected_copy_releases_its_entire_source_arena() {
     let append = completed(prepare(&serving, placement, [21; 32], &payload).execute());
     let identity = append.persisted_records()[0];
     let record = append.into_acknowledgment().record_ids().next().unwrap();
+    serving.certification_publish_committed_root(); // routes are read from media
     let source_route = current_extent_route(&root, identity);
     assert_eq!(source_route.arena, 1);
     let source_arena_bytes = std::fs::metadata(&arena).unwrap().len();

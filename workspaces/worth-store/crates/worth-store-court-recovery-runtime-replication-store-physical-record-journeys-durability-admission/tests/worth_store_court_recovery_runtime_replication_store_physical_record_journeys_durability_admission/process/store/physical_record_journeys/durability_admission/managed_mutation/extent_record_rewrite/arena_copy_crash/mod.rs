@@ -22,6 +22,9 @@ fn copy_bytes_before_final_child() {
     let payload = vec![73; 40_000];
     let append = completed(prepare(&serving, placement, [241; 32], &payload).execute());
     let identity = append.persisted_records()[0];
+    // The baseline is the root on media before the copy: publish the
+    // WAL-first append, which the copy would otherwise publish first.
+    serving.certification_publish_committed_root();
     std::fs::write(
         directory.join("baseline-catalog"),
         std::fs::read(root.join("families/records/bootstrap.catalog")).unwrap(),

@@ -23,8 +23,7 @@ impl RootProtectionRegistry {
                     inline_tail,
                 } => {
                     state.index_probes = state.index_probes.saturating_add(2);
-                    let (visited, protected) =
-                        state.roots.find_key(|root| (first..=last).contains(root));
+                    let (visited, protected) = state.roots.first_in(first..=last);
                     let (tail_visited, tail) = match inline_tail {
                         Some(inline_tail) => {
                             let (visited, tail) = state.inline_tails.consult(&inline_tail);
@@ -48,7 +47,7 @@ impl RootProtectionRegistry {
                 }
                 ReachWindow::RootsAtOrBelow(generation) => {
                     state.index_probes = state.index_probes.saturating_add(1);
-                    let (visited, witness) = state.roots.find_key(|root| *root <= generation);
+                    let (visited, witness) = state.roots.first_in(..=generation);
                     state.examined_entries = state.examined_entries.saturating_add(visited);
                     if let Some(root) = witness {
                         reach.protect_root(root);
@@ -70,7 +69,7 @@ impl RootProtectionRegistry {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         state.index_probes = state.index_probes.saturating_add(1);
-        let (visited, protected) = state.roots.find_key(|root| (first..=last).contains(root));
+        let (visited, protected) = state.roots.first_in(first..=last);
         state.examined_entries = state.examined_entries.saturating_add(visited);
         protected.is_some()
     }

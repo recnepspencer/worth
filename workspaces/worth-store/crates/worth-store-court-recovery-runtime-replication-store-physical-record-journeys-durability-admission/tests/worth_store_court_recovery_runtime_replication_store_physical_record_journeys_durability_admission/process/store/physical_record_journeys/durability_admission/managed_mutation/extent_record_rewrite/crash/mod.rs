@@ -326,6 +326,7 @@ fn chained_crash_inside_release_resume_never_double_frees_the_reallocated_range(
     );
     let (_, placement, _) = configuration();
     let fresh = completed(prepare(&serving, placement, [153; 32], &extent_payload()).execute());
+    serving.certification_publish_committed_root(); // routes are read from media
     let fresh = current_extent_route(&root, fresh.persisted_records()[0]);
     assert!(
         fresh.arena != range[0]
@@ -360,6 +361,7 @@ fn extent_release_child() {
         if seam == 0 {
             completed(prepare(&serving, placement, [118; 32], &extent_payload()).execute());
             completed(prepare(&serving, placement, [119; 32], &extent_payload()).execute());
+            serving.certification_publish_committed_root(); // the parent reads it from media
             std::fs::write(marker.join("reached"), b"1").unwrap();
             loop {
                 std::thread::park();

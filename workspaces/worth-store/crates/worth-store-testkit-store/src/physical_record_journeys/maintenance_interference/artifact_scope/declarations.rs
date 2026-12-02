@@ -34,6 +34,9 @@ pub fn select_and_rewrite(count: u32) {
     let serving = open_one_page_segments(&root);
     let policy = one_page_placement();
     let ids = publish_one_record_per_segment(&serving, &policy, PUBLISHED_ARTIFACTS);
+    // WAL-first appends reach media at checkpoint; the artifact files are read
+    // from media below.
+    serving.certification_publish_committed_root();
     assert_eq!(
         crate::physical_record_journeys::maintenance_interference::segment_ids(&root).len(),
         PUBLISHED_ARTIFACTS as usize,

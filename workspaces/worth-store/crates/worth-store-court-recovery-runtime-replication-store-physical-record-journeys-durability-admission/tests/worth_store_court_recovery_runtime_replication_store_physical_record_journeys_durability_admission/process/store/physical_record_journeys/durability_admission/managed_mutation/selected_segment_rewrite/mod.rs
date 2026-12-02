@@ -64,6 +64,9 @@ fn reopened_store_keeps_the_published_page_charge() {
     let page_bytes = u64::from(format.declaration().page_size().bytes());
     completed(prepare(&serving, placement, [42; 32], b"reopen-charge").execute());
     completed(prepare(&serving, placement, [44; 32], b"reopen-charge-again").execute());
+    // The sealed page is charged once its root is published; WAL-first commits
+    // publish at checkpoint, which close would otherwise run.
+    serving.certification_publish_committed_root();
     let charged = serving.certification_charged_growth_bytes();
     serving.close();
     let serving = worth_store_testkit_store::physical_record_journeys::serving_from_open(&root);
