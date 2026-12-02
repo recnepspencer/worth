@@ -133,9 +133,15 @@ where
             .contracts()
             .capability_revocation_proposal_canonical_work_budget()
             .ok_or_else(|| rejected(operation.operation()))?;
+        let resource = match capability.contract().target().resource_path().root_slot() {
+            Some(slot) => access
+                .resolved_context_entity(slot)
+                .ok_or_else(|| rejected(slot.slot()))?,
+            None => access.resource_entity_id(),
+        };
         let (proposal_identity, work) = proposal_identity(
             *capability.identity().bytes(),
-            access.resource_entity_id(),
+            resource,
             installed.grant_kind(),
             installed.delegation().resource.relation_kind(),
             projection.target(),
@@ -146,7 +152,6 @@ where
         )?;
         let identity_value = projection.target().value().clone();
         let target_entity = projection.target().entity().to_owned();
-        let resource = access.resource_entity_id();
         let admitted = progress_capability_operation(
             execution,
             self,

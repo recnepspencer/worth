@@ -232,6 +232,54 @@ impl ForkCeiling<'_> {
         Ok(())
     }
 
+    /// Visits every `(snapshot, commit_id, subject)` ceiling basis that must
+    /// also permit an authority granted inside this fork.
+    pub fn each_site<Schema: ApplicationSchema>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        kind: KindId,
+        subject: &str,
+        mut visit: impl FnMut(
+            &SnapshotHandle,
+            Option<worth_relational::facade::history::CommitId>,
+            CeilingSubject,
+        ) -> Result<(), Denial>,
+    ) -> Result<(), Denial> {
+        for origin in &self.origins {
+            visit(
+                &origin.snapshot,
+                origin
+                    .observation
+                    .basis()
+                    .relational_basis()
+                    .observation()
+                    .commit_id(),
+                CeilingSubject::Acting,
+            )?;
+        }
+        let production_commit = self
+            .production
+            .observation
+            .basis()
+            .relational_basis()
+            .observation()
+            .commit_id();
+        visit(
+            &self.production.snapshot,
+            production_commit,
+            CeilingSubject::Acting,
+        )?;
+        for forker in self.forkers(execution, runtime, kind, subject)? {
+            visit(
+                &self.production.snapshot,
+                production_commit,
+                CeilingSubject::Forker(forker),
+            )?;
+        }
+        Ok(())
+    }
+
     /// Every forker, as the principal it still is in live production.
     fn forkers<Schema: ApplicationSchema>(
         &self,

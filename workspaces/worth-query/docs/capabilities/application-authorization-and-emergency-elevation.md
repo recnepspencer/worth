@@ -149,14 +149,43 @@ closed parent or revoked grant cannot inherit retained commit authority.
 relation bindings remain accepted by the same target constructor with unchanged
 canonical meaning and member-tag-7 encoding. Rooted paths have distinct
 canonical meaning and archive member tag 33; cold admission validates their
-declared relations, continuity, context slot and matching Allow anchors.
+declared relations, continuity, single-hop step mode, context slot and matching
+Allow anchors.
 
-The rooted profile currently refuses delegated propagation, governed elevation,
-delegation activation and capability-revocation programs. Actor-wide deny rules
+Rooted paths compose with delegated propagation, delegation activation,
+governed emergency elevation (with `elevation.resource_relation()` and
+`review.scope()` targeting `target.resource_path().scope_entity()`), and
+capability-revocation programs (which bind the grant's indexed root parent
+entity while admitting against the descendant scope). Actor-wide deny rules
 remain independent prohibitions. Do not infer child ownership, currentness or
 parent state merely from the presence of a path type: author the actual relations
 and predicates. This capability does not implement Reopen, terminal workflow
 revival, approval authority or a multi-operation Submit transaction.
+
+### Recursive ReBAC paths, universal steps, and single-pass subject reachability
+
+`ApplicationAuthorizationPathBuilder` supports bounded transitive self-relation
+steps (`transitive_forward`, `transitive_reverse`, `transitive_forward_strict`,
+`transitive_reverse_strict` with `ApplicationAuthorizationTransitiveDepth` in
+`1..=64`) and non-vacuous fail-closed universal steps (`forward_all`,
+`reverse_all`, where an empty predecessor set always fails closed). Legacy
+single-hop paths keep their canonical identity and archive tags 1–4; paths with
+transitive or universal steps encode under archive tags 5 (allow) and 6 (deny).
+
+For multi-scope UI checks and authorized list scoping, `WorthQueryHostSession`,
+`SessionAuthority`, and `WorthQuerySessionSnapshot` expose:
+
+- `eligible_scopes(&question, &candidates)` (`check_many`): evaluates the
+  asking principal's reachable scope set in one single-pass reachability walk
+  (selecting `AcyclicMemoized` or cycle-safe `FixedPointTabulated` structurally),
+  short-circuiting outsiders with an empty allow set before evaluating deny
+  paths or resolving candidate scopes, and reusing an ephemeral per-scope
+  `SubjectReachCache` validated by `CommitTouchSpan` against the captured read
+  footprint.
+- `accessible_scopes(&question, width, after)` (`lookup_resources`): projects
+  only the scope key field on reachable scope entities in deterministic keyset
+  order without scanning unauthorized table rows, honoring pinned snapshots and
+  fork-ceiling intersections.
 
 ### Emergency elevation progression
 

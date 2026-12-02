@@ -178,6 +178,7 @@ impl<Schema, Current> ApplicationCapabilityResourcePathBuilder<Schema, Current> 
                 from: from.into(),
                 to: to.into(),
                 direction,
+                mode: crate::application_schema::ApplicationAuthorizationTraversalMode::Single,
             },
         ));
         ApplicationCapabilityResourcePathBuilder {

@@ -90,6 +90,7 @@ mod resources;
 pub use resources::{SessionResourceCloseDenial, SessionResources};
 mod schedule;
 pub use schedule::{SessionSchedule, SessionScheduleDenial};
+mod scope_eligibility;
 mod settings;
 use settings::SessionSettings;
 mod snapshot;

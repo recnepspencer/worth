@@ -13,9 +13,10 @@ use crate::domain_computation::authorization::capability_binding_lowering::{
     field_locator, kind, relation,
 };
 use crate::domain_computation::authorization::capability_registry::{
-    WorthQueryCapabilityElevationBindings, WorthQueryCapabilityElevationLifecycleBindings,
-    WorthQueryCapabilityElevationTemporalBindings,
+    WorthQueryCapabilityContextAnchor, WorthQueryCapabilityElevationBindings,
+    WorthQueryCapabilityElevationLifecycleBindings, WorthQueryCapabilityElevationTemporalBindings,
 };
+use crate::domain_computation::authorization::lowering::lower_authorization_traversal;
 use crate::domain_computation::authorization::{
     authorization_denial, WorthQueryOperationAuthorizationDenial,
 };
@@ -137,7 +138,8 @@ struct ElevationRelations {
     approver_reverse: RelationalAuthorizationTraversal,
     approver_forward: RelationalAuthorizationTraversal,
     grant: RelationalAuthorizationTraversal,
-    resource: RelationalAuthorizationTraversal,
+    resource_extent: Vec<RelationalAuthorizationTraversal>,
+    resource_root_anchor: Option<WorthQueryCapabilityContextAnchor>,
 }
 
 impl ElevationRelations {
@@ -149,6 +151,23 @@ impl ElevationRelations {
         grant_kind: KindId,
         scope_kind: KindId,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let mut current = grant_kind;
+        let mut extent_valid = !self.resource_extent.is_empty();
+        for step in &self.resource_extent {
+            let (from, to) = match step.direction() {
+                RelationalAuthorizationTraversalDirection::Forward => {
+                    (step.from_kind(), step.to_kind())
+                }
+                RelationalAuthorizationTraversalDirection::Reverse => {
+                    (step.to_kind(), step.from_kind())
+                }
+            };
+            if current != from {
+                extent_valid = false;
+                break;
+            }
+            current = to;
+        }
         if self.requester.from_kind() != principal_kind
             || self.requester.to_kind() != elevation_kind
             || self.approver_forward.from_kind() != principal_kind
@@ -157,8 +176,8 @@ impl ElevationRelations {
             || self.approver_reverse.to_kind() != elevation_kind
             || self.grant.from_kind() != elevation_kind
             || self.grant.to_kind() != grant_kind
-            || self.resource.from_kind() != grant_kind
-            || self.resource.to_kind() != scope_kind
+            || !extent_valid
+            || current != scope_kind
         {
             return Err(authorization_denial(
                 contract.name(),
@@ -175,6 +194,28 @@ fn lower_relations(
     elevation: &ApplicationCapabilityElevationDefinition,
 ) -> Result<ElevationRelations, WorthQueryOperationAuthorizationDenial> {
     let lower = |binding, direction| relation(layout, binding, direction);
+    let path = contract.target().resource_path();
+    let mut resource_extent = vec![lower(
+        contract.target().resource(),
+        RelationalAuthorizationTraversalDirection::Forward,
+    )?];
+    for step in path.traversals() {
+        resource_extent.push(lower_authorization_traversal(layout, step)?);
+    }
+    let resource_root_anchor = path
+        .root_slot()
+        .map(|slot| {
+            Ok(WorthQueryCapabilityContextAnchor {
+                ordinal: 0,
+                kind: kind(layout, slot.entity())?,
+                context: slot.context().into(),
+                context_type: slot.context_identity().as_str().into(),
+                slot: slot.slot().into(),
+                slot_type: slot.slot_identity().as_str().into(),
+                entity: slot.entity().into(),
+            })
+        })
+        .transpose()?;
     Ok(ElevationRelations {
         requester: lower(
             elevation.requester(),
@@ -192,9 +233,7 @@ fn lower_relations(
             elevation.grant(),
             RelationalAuthorizationTraversalDirection::Forward,
         )?,
-        resource: lower(
-            contract.target().resource(),
-            RelationalAuthorizationTraversalDirection::Forward,
-        )?,
+        resource_extent,
+        resource_root_anchor,
     })
 }

@@ -5,7 +5,7 @@ use super::{
     ApplicationAuthorizationComparison, ApplicationAuthorizationFieldConstraint,
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
     ApplicationAuthorizationPredicate, ApplicationAuthorizationTraversal,
-    ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -14,6 +14,7 @@ pub struct WorthQueryPortableApplicationAuthorizationTraversalParts {
     pub from: String,
     pub to: String,
     pub direction: ApplicationAuthorizationTraversalDirection,
+    pub mode: ApplicationAuthorizationTraversalMode,
 }
 
 impl ApplicationAuthorizationTraversal {
@@ -26,6 +27,7 @@ impl ApplicationAuthorizationTraversal {
             from: parts.from,
             to: parts.to,
             direction: parts.direction,
+            mode: parts.mode,
         }
     }
 
@@ -35,6 +37,7 @@ impl ApplicationAuthorizationTraversal {
             from: self.from.clone(),
             to: self.to.clone(),
             direction: self.direction,
+            mode: self.mode,
         }
     }
 }

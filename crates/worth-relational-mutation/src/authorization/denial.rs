@@ -82,6 +82,10 @@ pub enum RelationalAuthorizationPlanDenial {
         expected: KindId,
         actual: KindId,
     },
+    InvalidTransitiveTraversal {
+        path: usize,
+        traversal: usize,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

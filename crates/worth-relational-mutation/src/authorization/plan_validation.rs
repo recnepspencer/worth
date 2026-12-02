@@ -4,6 +4,7 @@ use super::{
     RelationalAuthorizationFieldOperand, RelationalAuthorizationObservationPlan,
     RelationalAuthorizationPathPlan, RelationalAuthorizationPlanDenial,
     RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalMode,
 };
 
 pub(super) fn validate_plan(
@@ -23,7 +24,16 @@ fn validate_path(
     path_index: usize,
     path: &RelationalAuthorizationPathPlan,
 ) -> Result<(), RelationalAuthorizationPlanDenial> {
-    let kinds = path_kinds(plan, path_index, path)?;
+    validate_path_for_kinds(plan.principal_kind(), plan.scope_kind(), path_index, path)
+}
+
+pub(super) fn validate_path_for_kinds(
+    principal_kind: KindId,
+    scope_kind: KindId,
+    path_index: usize,
+    path: &RelationalAuthorizationPathPlan,
+) -> Result<(), RelationalAuthorizationPlanDenial> {
+    let kinds = path_kinds_for(principal_kind, scope_kind, path_index, path)?;
     validate_predicates(path_index, path, &kinds)?;
     validate_field_constraints(path_index, path, &kinds)?;
     validate_entity_anchors(path_index, path, &kinds)?;
@@ -31,13 +41,14 @@ fn validate_path(
     validate_exact_adjacencies(path_index, path, &kinds)
 }
 
-fn path_kinds(
-    plan: &RelationalAuthorizationObservationPlan,
+fn path_kinds_for(
+    principal_kind: KindId,
+    scope_kind: KindId,
     path_index: usize,
     path: &RelationalAuthorizationPathPlan,
 ) -> Result<Vec<KindId>, RelationalAuthorizationPlanDenial> {
     let mut kinds = Vec::with_capacity(path.traversals().len() + 1);
-    kinds.push(plan.principal_kind());
+    kinds.push(principal_kind);
     for (traversal_index, traversal) in path.traversals().iter().enumerate() {
         let expected = kinds[traversal_index];
         let (actual, next) = traversal_kinds(traversal);
@@ -49,13 +60,27 @@ fn path_kinds(
                 actual,
             });
         }
+        if let RelationalAuthorizationTraversalMode::Transitive { max_depth, .. } = traversal.mode()
+        {
+            if traversal.from_kind() != traversal.to_kind()
+                || max_depth == 0
+                || max_depth > RelationalAuthorizationTraversalMode::MAXIMUM_TRANSITIVE_DEPTH
+            {
+                return Err(
+                    RelationalAuthorizationPlanDenial::InvalidTransitiveTraversal {
+                        path: path_index,
+                        traversal: traversal_index,
+                    },
+                );
+            }
+        }
         kinds.push(next);
     }
     let final_kind = *kinds.last().expect(/* Proof: Witness and plan construction seed the principal before appending path entries; no operation removes that initial entry. */ "principal kind is always present");
-    if final_kind != plan.scope_kind() {
+    if final_kind != scope_kind {
         return Err(RelationalAuthorizationPlanDenial::PathEndsAtWrongKind {
             path: path_index,
-            expected: plan.scope_kind(),
+            expected: scope_kind,
             actual: final_kind,
         });
     }

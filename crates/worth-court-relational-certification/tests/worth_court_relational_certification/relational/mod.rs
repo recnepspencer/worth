@@ -1,4 +1,6 @@
 mod augmented_index;
+mod authorization_reachability;
+mod authorization_reachability_oracle;
 mod authored_retirement;
 
 mod authored_write_history;

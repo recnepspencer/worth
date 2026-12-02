@@ -4,7 +4,7 @@ use crate::authorization::{
     RelationalAuthorizationObservationCounters, RelationalAuthorizationObservationPlan,
     RelationalAuthorizationPathObservation, RelationalAuthorizationPathPlan,
     RelationalAuthorizationPathWitness, RelationalAuthorizationTraversal,
-    RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalDirection, RelationalAuthorizationTraversalMode,
 };
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 use worth_relational_contracts::internal_port::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 pub mod constraints;
 pub mod field;
+pub mod modes;
 pub mod relations;
 pub mod state;
 use state::{Context, State, Witness};
@@ -84,6 +85,37 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
 }
 
 fn traverse<A: RelationalAuthorizationObservationAdmission>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    traversal: &RelationalAuthorizationTraversal,
+    anchor: Option<EntityId>,
+    frontier: &BTreeSet<Witness>,
+    state: &mut State<'_, A>,
+) -> ObservationResult<BTreeSet<Witness>, A> {
+    match traversal.mode() {
+        RelationalAuthorizationTraversalMode::Single => {
+            traverse_single(execution, context, traversal, anchor, frontier, state)
+        }
+        RelationalAuthorizationTraversalMode::Transitive {
+            include_self,
+            max_depth,
+        } => modes::traverse_transitive(
+            execution,
+            context,
+            traversal,
+            include_self,
+            max_depth,
+            anchor,
+            frontier,
+            state,
+        ),
+        RelationalAuthorizationTraversalMode::All => {
+            modes::traverse_all(execution, context, traversal, anchor, frontier, state)
+        }
+    }
+}
+
+fn traverse_single<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     traversal: &RelationalAuthorizationTraversal,

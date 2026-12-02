@@ -104,11 +104,18 @@ where
             return Err(rejected(installed));
         }
         let activation_context = self.resolve_activation_context(execution, installed, proposed)?;
+        let grant_resource = match target_capability.contract().target().resource_path().root_slot()
+        {
+            Some(slot) => target
+                .context_entity(slot)
+                .ok_or_else(|| rejected(installed))?,
+            None => target.resource_entity_id(),
+        };
         Ok(WorthQueryDelegationResolvedRequest {
             parent: parent.entity_id(),
             grantor: self.principal,
             grantee: grantee.entity_id(),
-            resource: target.resource_entity_id(),
+            resource: grant_resource,
             related: target.related(),
             activation_context,
         })
@@ -153,11 +160,18 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             proposed.target(),
             &target,
         );
+        let grant_resource = match target_capability.contract().target().resource_path().root_slot()
+        {
+            Some(slot) => target
+                .context_entity(slot)
+                .ok_or_else(|| rejected(installed))?,
+            None => target.resource_entity_id(),
+        };
         let resolved = WorthQueryDelegationResolvedRequest {
             parent: parent.entity_id(),
             grantor: self.principal,
             grantee: grantee.entity_id(),
-            resource: target.resource_entity_id(),
+            resource: grant_resource,
             related: target.related(),
             activation_context,
         };

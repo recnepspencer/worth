@@ -37,8 +37,9 @@ use super::condition::{NoActor, PrincipalActor, ResolvedCondition};
 use super::{
     expansion, ApplicationAuthorizationCondition, ApplicationAuthorizationPath,
     ApplicationAuthorizationPathEffect as Effect, ApplicationAuthorizationPathSet,
-    ApplicationAuthorizationPredicate, ApplicationAuthorizationTraversal,
-    ApplicationAuthorizationTraversalDirection as Direction,
+    ApplicationAuthorizationPredicate, ApplicationAuthorizationTransitiveDepth,
+    ApplicationAuthorizationTraversal, ApplicationAuthorizationTraversalDirection as Direction,
+    ApplicationAuthorizationTraversalMode as TraversalMode,
 };
 use crate::application_schema::references::{ApplicationEntityRef, ApplicationRelationRef};
 use crate::application_schema::{
@@ -103,6 +104,7 @@ impl<Schema, Principal, Current, Mode>
             relation.from(),
             relation.to(),
             Direction::Forward,
+            TraversalMode::Single,
         )
     }
 
@@ -115,6 +117,115 @@ impl<Schema, Principal, Current, Mode>
             relation.from(),
             relation.to(),
             Direction::Reverse,
+            TraversalMode::Single,
+        )
+    }
+
+    /// Bounded reflexive-transitive forward traversal (`0..=max_depth` hops)
+    /// over a self-relation, evaluated with cycle-safe fixed-point reachability.
+    pub fn transitive_forward<Relation>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Current>,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Current, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Forward,
+            TraversalMode::Transitive {
+                include_self: true,
+                max_depth,
+            },
+        )
+    }
+
+    /// Bounded reflexive-transitive reverse traversal (`0..=max_depth` hops)
+    /// over a self-relation, evaluated with cycle-safe fixed-point reachability.
+    pub fn transitive_reverse<Relation>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Current>,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Current, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Reverse,
+            TraversalMode::Transitive {
+                include_self: true,
+                max_depth,
+            },
+        )
+    }
+
+    /// Bounded positive transitive forward traversal (`1..=max_depth` hops)
+    /// over a self-relation, evaluated with cycle-safe fixed-point reachability.
+    pub fn transitive_forward_strict<Relation>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Current>,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Current, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Forward,
+            TraversalMode::Transitive {
+                include_self: false,
+                max_depth,
+            },
+        )
+    }
+
+    /// Bounded positive transitive reverse traversal (`1..=max_depth` hops)
+    /// over a self-relation, evaluated with cycle-safe fixed-point reachability.
+    pub fn transitive_reverse_strict<Relation>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Current>,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Current, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Reverse,
+            TraversalMode::Transitive {
+                include_self: false,
+                max_depth,
+            },
+        )
+    }
+
+    /// Non-vacuous fail-closed universal forward step (`throughAll`): target
+    /// `Next` is reached iff it has at least one live incoming `relation` edge
+    /// and every such source entity was reached at the preceding step.
+    pub fn forward_all<Relation, Next>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Next>,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Next, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Forward,
+            TraversalMode::All,
+        )
+    }
+
+    /// Non-vacuous fail-closed universal reverse step (`throughAll`): target
+    /// `Previous` is reached iff it has at least one live outgoing `relation`
+    /// edge and every such related entity was reached at the preceding step.
+    pub fn reverse_all<Relation, Previous>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Previous, Current>,
+    ) -> ApplicationAuthorizationPathBuilder<Schema, Previous, Principal, Mode> {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Reverse,
+            TraversalMode::All,
         )
     }
 
@@ -134,12 +245,14 @@ impl<Schema, Principal, Current, Mode>
         from: &str,
         to: &str,
         direction: Direction,
+        mode: TraversalMode,
     ) -> ApplicationAuthorizationPathBuilder<Schema, Next, Principal, Mode> {
         self.traversals.push(ApplicationAuthorizationTraversal {
             relation: relation.to_string(),
             from: from.to_string(),
             to: to.to_string(),
             direction,
+            mode,
         });
         self.into_mode()
     }

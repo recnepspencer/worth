@@ -1,5 +1,7 @@
 //! Forwards fact-free ability eligibility onto `worth-query-execution-query`.
 
+use std::num::NonZeroUsize;
+
 use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_admission::facade::authenticated_principal::{
@@ -12,7 +14,8 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
     WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial, WorthQueryAbilityKey,
-    WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryAccessibleScopePage, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryScopeEligibilityBatch, WorthQueryScopeEligibilityQuestion,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -54,5 +57,46 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         self.inner.observe_roster_eligibility(
             phase, basis, asker, request, question, disclosure, candidates,
         )
+    }
+
+    /// Batch scope eligibility (`check_many`); see the execution-query owner.
+    pub fn observe_scope_batch_eligibility<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        basis: WorthQueryEligibilityBasis<'_>,
+        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        candidates: &[Field::Value],
+    ) -> Result<WorthQueryScopeEligibilityBatch<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone,
+    {
+        self.inner.observe_scope_batch_eligibility(
+            phase, basis, asker, request, question, candidates,
+        )
+    }
+
+    /// Branch-pruned, keyset-paginated accessible scopes (`lookup_resources`);
+    /// see the execution-query owner.
+    pub fn observe_accessible_scopes<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        basis: WorthQueryEligibilityBasis<'_>,
+        asker: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        request: &WorthQueryRequestScope,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        width: NonZeroUsize,
+        after: Option<&Field::Value>,
+    ) -> Result<WorthQueryAccessibleScopePage<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        self.inner
+            .observe_accessible_scopes(phase, basis, asker, request, question, width, after)
     }
 }

@@ -9,7 +9,7 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, ContractValidatedAspectValueView,
 };
 
-pub(super) fn live<A: RelationalAuthorizationObservationAdmission>(
+pub(in crate::internal_port::authorization) fn live<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     entity: EntityId,
@@ -29,7 +29,7 @@ pub(super) fn live<A: RelationalAuthorizationObservationAdmission>(
         .unwrap_or(false))
 }
 
-pub(super) fn observe<A: RelationalAuthorizationObservationAdmission>(
+pub(in crate::internal_port::authorization) fn observe<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     entity: EntityId,

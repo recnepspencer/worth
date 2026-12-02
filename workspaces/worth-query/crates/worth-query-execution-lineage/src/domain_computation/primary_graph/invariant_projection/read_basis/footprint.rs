@@ -55,6 +55,10 @@ impl ReadFootprintRecorder {
         self.record(Key::EntityLifecycle(entity));
     }
 
+    pub fn relation(&self, relation: RelationId) {
+        self.record(Key::RelationLifecycle(relation));
+    }
+
     pub fn aspect(&self, entity: EntityId, aspect: &AspectKey) {
         self.entity(entity);
         self.record(Key::AspectRevision {

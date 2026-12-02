@@ -120,12 +120,24 @@ fn describe(
     push_conditions(&mut text, 0);
     for (index, traversal) in path.traversals.iter().enumerate() {
         let relation = &traversal.relation;
+        let label = match traversal.mode {
+            super::ApplicationAuthorizationTraversalMode::Single => relation.clone(),
+            super::ApplicationAuthorizationTraversalMode::Transitive {
+                include_self: true,
+                max_depth,
+            } => format!("{relation}*<={}", max_depth.maximum()),
+            super::ApplicationAuthorizationTraversalMode::Transitive {
+                include_self: false,
+                max_depth,
+            } => format!("{relation}+<={}", max_depth.maximum()),
+            super::ApplicationAuthorizationTraversalMode::All => format!("all({relation})"),
+        };
         text.push_str(&match traversal.direction {
             ApplicationAuthorizationTraversalDirection::Forward => {
-                format!(" -{relation}-> {}", traversal.to)
+                format!(" -{label}-> {}", traversal.to)
             }
             ApplicationAuthorizationTraversalDirection::Reverse => {
-                format!(" <-{relation}- {}", traversal.from)
+                format!(" <-{label}- {}", traversal.from)
             }
         });
         push_conditions(&mut text, index + 1);

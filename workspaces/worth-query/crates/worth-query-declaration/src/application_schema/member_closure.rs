@@ -6,7 +6,7 @@ use crate::authentication::{
 
 use super::authorization_policy::{
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect,
-    ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
 };
 use super::{
     ApplicationOperationDependencyLocus as Locus, ApplicationSchemaDeclarationDenial,
@@ -338,6 +338,13 @@ impl<'a> ClosureIndex<'a> {
             if !self
                 .relations
                 .contains(&(traversal.relation(), traversal.from(), traversal.to()))
+            {
+                return false;
+            }
+            if matches!(
+                traversal.mode(),
+                ApplicationAuthorizationTraversalMode::Transitive { .. }
+            ) && traversal.from() != traversal.to()
             {
                 return false;
             }

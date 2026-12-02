@@ -9,6 +9,7 @@ use worth_relational::facade::authorization::{
 use super::super::super::capability_registry::{
     WorthQueryCapabilityLineageBindings, WorthQueryInstalledCapabilityPlan,
 };
+use super::super::super::operation_progression::WorthQueryCapabilityContextKey;
 use super::super::super::retained_capability_request::WorthQueryRetainedCapabilityRequest;
 use super::super::super::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
@@ -28,36 +29,96 @@ pub(super) fn observe_transition(
     child: worth_relational::facade::identity::EntityId,
     parent: worth_relational::facade::identity::EntityId,
 ) -> Result<ObservedDelegationTransition, WorthQueryOperationAuthorizationDenial> {
-    let lineage = installed
-        .delegation()
-        .delegable_lineage(installed.contract().name())?;
-    let narrowing = RelationalAuthorizationPathPlan::new(
-        [
-            lineage.parent.clone(),
-            installed.delegation().resource.clone(),
-        ],
-        parent_predicates(installed, sample),
-    )
-    .with_entity_anchors([RelationalAuthorizationEntityAnchor::new(
+    let delegation = installed.delegation();
+    let lineage = delegation.delegable_lineage(installed.contract().name())?;
+    let root_anchor = delegation
+        .resource_root_anchor
+        .as_ref()
+        .map(|anchor| {
+            request
+                .context()
+                .get(&WorthQueryCapabilityContextKey::from_anchor(anchor))
+                .copied()
+                .map(|entity| (anchor.kind, entity))
+                .ok_or_else(|| {
+                    denial(
+                        WorthQueryOperationAuthorizationDenialKind::Refused(
+                            AuthorizationRefusal::DelegationRejected,
+                        ),
+                        installed.contract().name(),
+                    )
+                })
+        })
+        .transpose()?;
+    let extent = &delegation.resource_extent;
+    let narrowing_traversals = [lineage.parent.clone(), delegation.resource.clone()]
+        .into_iter()
+        .chain(extent.iter().cloned())
+        .collect::<Vec<_>>();
+    let scope_ordinal = narrowing_traversals.len();
+    let mut narrowing_anchors = vec![RelationalAuthorizationEntityAnchor::new(
         1,
         installed.grant_kind(),
         parent,
-    )])
-    .with_field_constraints(narrowing_constraints(installed, lineage))
-    .with_related_entities(related_constraint(installed, request));
-    let link = RelationalAuthorizationPathPlan::new(
-        [
-            lineage.grantor.clone(),
-            installed.delegation().grantee.clone(),
-            installed.delegation().resource.clone(),
-        ],
-        [],
+    )];
+    if let Some((root_kind, root_entity)) = root_anchor {
+        narrowing_anchors.push(RelationalAuthorizationEntityAnchor::new(
+            2,
+            root_kind,
+            root_entity,
+        ));
+        narrowing_anchors.push(RelationalAuthorizationEntityAnchor::new(
+            scope_ordinal,
+            installed.scope_kind(),
+            request.resource(),
+        ));
+    }
+    let narrowing = RelationalAuthorizationPathPlan::new(
+        narrowing_traversals,
+        parent_predicates(installed, sample),
     )
-    .with_entity_anchors([RelationalAuthorizationEntityAnchor::new(
+    .with_entity_anchors(narrowing_anchors)
+    .with_field_constraints(narrowing_constraints(installed, lineage, scope_ordinal))
+    .with_related_entities(related_constraint(installed, request));
+
+    let link_traversals = [
+        lineage.grantor.clone(),
+        delegation.grantee.clone(),
+        delegation.resource.clone(),
+    ]
+    .into_iter()
+    .chain(extent.iter().cloned())
+    .collect::<Vec<_>>();
+    let mut link_anchors = vec![RelationalAuthorizationEntityAnchor::new(
         2,
         installed.grant_kind(),
         parent,
-    )]);
+    )];
+    if let Some((root_kind, root_entity)) = root_anchor {
+        link_anchors.push(RelationalAuthorizationEntityAnchor::new(
+            3,
+            root_kind,
+            root_entity,
+        ));
+        link_anchors.push(RelationalAuthorizationEntityAnchor::new(
+            link_traversals.len(),
+            installed.scope_kind(),
+            request.resource(),
+        ));
+    }
+    let link = RelationalAuthorizationPathPlan::new(link_traversals, [])
+        .with_entity_anchors(link_anchors);
+    if extent.len() > 1 {
+        verify_unique_grantor(
+            execution,
+            relational,
+            snapshot.clone(),
+            installed,
+            lineage,
+            child,
+            parent,
+        )?;
+    }
     let plan = RelationalAuthorizationObservationPlan::try_new(
         snapshot,
         child,
@@ -84,11 +145,12 @@ pub(super) fn observe_transition(
         return Err(invalid_policy(installed.contract().name()));
     };
     let grantor = link.witness().and_then(|witness| witness.entity_at(1));
+    let frontier_exceeded = extent.len() <= 1 && evidence.counters().maximum_frontier_width > 1;
     if !narrowing.matched()
         || !link.matched()
         || !narrowing.exhaustive()
         || !link.exhaustive()
-        || evidence.counters().maximum_frontier_width > 1
+        || frontier_exceeded
         || grantor.is_none()
     {
         return Err(denial(
@@ -102,6 +164,60 @@ pub(super) fn observe_transition(
         evidence,
         grantor: grantor.expect("checked above"),
     })
+}
+
+fn verify_unique_grantor(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    relational: &worth_relational::facade::runtime::RelationalRuntime,
+    snapshot: worth_relational::facade::snapshots::SnapshotHandle,
+    installed: &WorthQueryInstalledCapabilityPlan,
+    lineage: &WorthQueryCapabilityLineageBindings,
+    child: worth_relational::facade::identity::EntityId,
+    parent: worth_relational::facade::identity::EntityId,
+) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+    let grantor_path = RelationalAuthorizationPathPlan::new(
+        [lineage.grantor.clone(), installed.delegation().grantee.clone()],
+        [],
+    )
+    .with_entity_anchors([RelationalAuthorizationEntityAnchor::new(
+        2,
+        installed.grant_kind(),
+        parent,
+    )]);
+    let plan = RelationalAuthorizationObservationPlan::try_new(
+        snapshot,
+        child,
+        parent,
+        installed.grant_kind(),
+        installed.grant_kind(),
+        [grantor_path],
+    )
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
+    let evidence = relational
+        .observe_authorization(plan, execution)
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
+                installed.contract().name(),
+                cause,
+            )
+        })?;
+    let [path] = evidence.paths() else {
+        return Err(invalid_policy(installed.contract().name()));
+    };
+    if !path.matched() || !path.exhaustive() || evidence.counters().maximum_frontier_width > 1 {
+        return Err(denial(
+            WorthQueryOperationAuthorizationDenialKind::Refused(
+                AuthorizationRefusal::DelegationRejected,
+            ),
+            installed.contract().name(),
+        ));
+    }
+    Ok(())
 }
 
 fn parent_predicates(
@@ -143,6 +259,7 @@ fn parent_predicates(
 fn narrowing_constraints(
     installed: &WorthQueryInstalledCapabilityPlan,
     lineage: &WorthQueryCapabilityLineageBindings,
+    scope_ordinal: usize,
 ) -> Vec<RelationalAuthorizationFieldConstraint> {
     let bindings = &installed.delegation();
     let mut constraints = vec![
@@ -205,7 +322,7 @@ fn narrowing_constraints(
         ),
         RelationalAuthorizationFieldComparison::Equal,
         RelationalAuthorizationFieldOperand::new(
-            2,
+            scope_ordinal,
             installed.scope_kind(),
             lineage.resource_workflow.clone(),
         ),

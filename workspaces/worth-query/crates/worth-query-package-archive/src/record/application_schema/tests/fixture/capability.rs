@@ -245,6 +245,7 @@ pub(super) fn authorization_path() -> ApplicationAuthorizationPath {
                     from: text("Principal"),
                     to: text("Entity"),
                     direction: ApplicationAuthorizationTraversalDirection::Forward,
+                    mode: Default::default(),
                 },
             )],
             predicates: vec![ApplicationAuthorizationPredicate::from_untrusted_parts(

@@ -8,6 +8,7 @@ pub use home_incarnation::refuse_stale_home_authority;
 pub use worth_query_execution_lineage::facade::domain_computation::authorization::{
     admitted_request, bridge_binding, capability_binding_lowering, capability_lowering,
     capability_registry, denial, home_incarnation, lowering, operation_scope_binding,
+    subject_reach_cache,
 };
 pub mod authorization_revalidation;
 pub mod bridge_observation;
