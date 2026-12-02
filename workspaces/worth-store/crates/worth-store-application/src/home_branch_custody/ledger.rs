@@ -2,6 +2,7 @@
 use super::import_vocabulary::{HomeImportedReview, HomeReviewImport};
 use super::occurrences::{HomeMergeOccurrence, MergeOccurrences};
 use super::record::CustodyRecord;
+use super::undo::UndoCustody;
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind as Kind, HomePromotionEntry,
     HomePromotionFate as Fate, HomePromotionKey, HomeReviewEntry, HomeReviewId, HomeReviewOpening,
@@ -27,6 +28,7 @@ pub(super) struct CustodyLedger {
     occurrences: MergeOccurrences,
     imports: Vec<HomeImportedReview>,
     audit: Vec<HomeBranchAudit>,
+    undo: UndoCustody,
 }
 
 impl CustodyLedger {
@@ -42,8 +44,17 @@ impl CustodyLedger {
         self.reviews.get(&id).ok_or(Denial::ReviewUnknown)
     }
 
-    pub(super) fn active_review_pins(&self) -> &BTreeSet<PinId> {
-        &self.review_pins
+    /// Every frontier pin a live record names: open reviews' and redo tips'.
+    pub(super) fn active_frontier_pins(&self) -> BTreeSet<PinId> {
+        self.review_pins
+            .iter()
+            .copied()
+            .chain(self.undo.pins())
+            .collect()
+    }
+
+    pub(super) const fn undo(&self) -> &UndoCustody {
+        &self.undo
     }
 
     pub(super) fn requested(&self, key: &[u8; 32]) -> Option<&HomeReviewEntry> {
@@ -278,6 +289,11 @@ impl CustodyLedger {
                 self.occurrences.reconcile(branch, revision);
             }
             CustodyRecord::Audit(audit) => self.audit.push(audit),
+            undo @ (CustodyRecord::UndoStepRecorded(_)
+            | CustodyRecord::RedoTipPinned { .. }
+            | CustodyRecord::RedoTipReleased { .. }) => {
+                self.undo.apply(undo);
+            }
         }
         self.position = position;
         self.digest = digest;

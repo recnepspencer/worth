@@ -39,11 +39,27 @@ impl HomeBranchCustody {
         request: &ExecutionRequest<'_, '_>,
         record: impl FnOnce(PinId) -> CustodyRecord,
     ) -> Result<HomeReviewId, Denial> {
+        self.write_pinned(request, |_| None, |pin| (record(pin), ()))
+            .map(|(position, ())| HomeReviewId(position))
+    }
+
+    /// Capture a whole-frontier pin and write the record naming it, unless
+    /// `existing` answers from the ledger first. A pin whose record did not
+    /// certainly write is released; reopening expires one of unknown fate.
+    pub(in super::super) fn write_pinned<T>(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        existing: impl FnOnce(&CustodyLedger) -> Option<T>,
+        record: impl FnOnce(PinId) -> (CustodyRecord, T),
+    ) -> Result<(u64, T), Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
+        if let Some(found) = existing(&state.ledger) {
+            return Ok((state.ledger.position(), found));
+        }
         let frontier_pin = self.capture_review_frontier().map_err(Denial::Frontier)?;
-        let record = record(frontier_pin);
+        let (record, value) = record(frontier_pin);
         let outcome = state
             .ledger
             .check(&record)
@@ -54,7 +70,7 @@ impl HomeBranchCustody {
         }
         drop(slot);
         self.recorded.notify_all();
-        outcome.map(HomeReviewId)
+        outcome.map(|position| (position, value))
     }
 
     /// Require every live review's frontier and release the others before
@@ -74,7 +90,7 @@ impl HomeBranchCustody {
             .map_err(Denial::Frontier)?
             .into_iter()
             .collect();
-        let live = state.ledger.active_review_pins();
+        let live = &state.ledger.active_frontier_pins();
         for &pin in live {
             if !installed.contains(&pin) {
                 return Err(Denial::Malformed);

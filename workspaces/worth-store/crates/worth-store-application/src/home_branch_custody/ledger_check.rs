@@ -149,6 +149,14 @@ impl CustodyLedger {
                 true => Ok(()),
                 false => Err(Denial::Malformed),
             },
+            CustodyRecord::RedoTipPinned { tip, .. }
+                if self.active_frontier_pins().contains(&tip.frontier_pin) =>
+            {
+                Err(Denial::Malformed)
+            }
+            CustodyRecord::UndoStepRecorded(_)
+            | CustodyRecord::RedoTipPinned { .. }
+            | CustodyRecord::RedoTipReleased { .. } => self.undo.check(record),
         }
     }
 
@@ -159,7 +167,7 @@ impl CustodyLedger {
     ) -> Result<(), Denial> {
         if !opening.proposer.fits()
             || opening.sealed.is_some() != (opening.conflicts == 0)
-            || self.review_pins.contains(frontier_pin)
+            || self.active_frontier_pins().contains(frontier_pin)
         {
             return Err(Denial::Malformed);
         }
@@ -241,6 +249,9 @@ impl CustodyLedger {
             CustodyRecord::Provenance(made) => self.occurrences.holds(made),
             CustodyRecord::ProvenanceReconciled { branch, revision } => {
                 self.occurrences.reconciled_through(*branch) >= *revision
+            }
+            CustodyRecord::UndoStepRecorded(_) | CustodyRecord::RedoTipPinned { .. } => {
+                self.undo.holds(record)
             }
             _ => false,
         }

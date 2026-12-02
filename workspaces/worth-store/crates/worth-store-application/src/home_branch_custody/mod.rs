@@ -17,12 +17,14 @@ mod occurrences;
 mod record;
 mod record_decode;
 mod session_state;
+mod undo;
 mod vocabulary;
 
 pub use catalog::HomeBranchCustody;
 pub use denial::HomeBranchCustodyDenial;
 pub use import_vocabulary::{HomeImportedReview, HomeReviewImport};
 pub use occurrences::HomeMergeOccurrence;
+pub use undo::{HomeRedoTip, HomeUndoStep, HomeUndoStepLabel};
 pub use vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
     HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewEntry,
@@ -41,3 +43,5 @@ mod occurrence_tests;
 mod occurrence_trace_tests;
 #[cfg(test)]
 mod session_trace_tests;
+#[cfg(test)]
+mod undo_tests;

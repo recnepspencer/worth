@@ -4,6 +4,7 @@ use super::import_vocabulary::{
     HomeReviewImport, MAXIMUM_IMPORTED_COMMITS, MAXIMUM_IMPORTED_RESOLUTIONS,
 };
 use super::record::{kind_tag, CustodyRecord, CHECKSUM_BYTES, MAGIC, VERSION};
+use super::undo::{HomeRedoTip, HomeUndoStep, HomeUndoStepLabel};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
     HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
@@ -86,6 +87,30 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
         15 => CustodyRecord::ProvenanceReconciled {
             branch: input.u64()?,
             revision: input.u64()?,
+        },
+        18 => {
+            let [branch, commit, base] = [input.u64()?, input.u64()?, input.u64()?];
+            let label = match (input.byte()?, input.text()?) {
+                (0, text) if text.is_empty() => None,
+                (1, text) => Some(HomeUndoStepLabel::new(text).map_err(|_| Denial::Malformed)?),
+                _ => return Err(Denial::Malformed),
+            };
+            CustodyRecord::UndoStepRecorded(HomeUndoStep {
+                branch,
+                commit,
+                base,
+                label,
+            })
+        }
+        19 => CustodyRecord::RedoTipPinned {
+            branch: input.u64()?,
+            tip: HomeRedoTip {
+                tip_commit: input.u64()?,
+                frontier_pin: PinId::from_retention_owner(input.u64()?),
+            },
+        },
+        20 => CustodyRecord::RedoTipReleased {
+            branch: input.u64()?,
         },
         _ => return Err(Denial::Malformed),
     })

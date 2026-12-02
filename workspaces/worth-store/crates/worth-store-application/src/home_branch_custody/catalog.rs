@@ -216,7 +216,7 @@ impl HomeBranchCustody {
         self.read(|ledger| Ok(ledger.review(review)?.revision))
     }
 
-    fn record(
+    pub(super) fn record(
         &self,
         request: &ExecutionRequest<'_, '_>,
         record: CustodyRecord,
@@ -245,6 +245,7 @@ impl HomeBranchCustody {
             let frontier = match &earlier {
                 CustodyRecord::ReviewOpened { frontier_pin, .. }
                 | CustodyRecord::ReviewImported { frontier_pin, .. } => Some(*frontier_pin),
+                CustodyRecord::RedoTipPinned { tip, .. } => Some(tip.frontier_pin),
                 _ => None,
             };
             match self.write(request, state, earlier) {
@@ -289,6 +290,11 @@ impl HomeBranchCustody {
             | CustodyRecord::SettlementLanded { review, .. } => {
                 Some(state.ledger.review(*review)?.frontier_pin)
             }
+            CustodyRecord::RedoTipReleased { branch } => state
+                .ledger
+                .undo()
+                .redo_tip(*branch)
+                .map(|tip| tip.frontier_pin),
             _ => None,
         };
         (state.ledger).apply(position, record::digest(&frame), record)?;
@@ -296,7 +302,10 @@ impl HomeBranchCustody {
         Ok(position)
     }
 
-    fn read<T>(&self, read: impl FnOnce(&CustodyLedger) -> Result<T, Denial>) -> Result<T, Denial> {
+    pub(super) fn read<T>(
+        &self,
+        read: impl FnOnce(&CustodyLedger) -> Result<T, Denial>,
+    ) -> Result<T, Denial> {
         read(&(self.state().as_ref().ok_or(Denial::OwnerUnavailable)?).ledger)
     }
 

@@ -232,7 +232,7 @@ fn a_review_holds_its_own_frontier_until_it_is_cancelled() {
     let mut ledger = CustodyLedger::default();
     let review = HomeReviewId(record(&mut ledger, opened(2, 1)).unwrap());
     let pin = ledger.review(review).unwrap().frontier_pin;
-    assert!(ledger.active_review_pins().contains(&pin));
+    assert!(ledger.active_frontier_pins().contains(&pin));
     let shared = CustodyRecord::ReviewOpened {
         opening: opening(2, 2),
         frontier_pin: pin,
@@ -248,5 +248,5 @@ fn a_review_holds_its_own_frontier_until_it_is_cancelled() {
     };
     record(&mut ledger, cancelled.clone()).unwrap();
     assert!(ledger.holds(&cancelled), "a lost reply replays");
-    assert!(ledger.active_review_pins().is_empty());
+    assert!(ledger.active_frontier_pins().is_empty());
 }

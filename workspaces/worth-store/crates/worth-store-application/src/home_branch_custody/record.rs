@@ -2,6 +2,7 @@
 use super::import_vocabulary::{
     HomeReviewImport, MAXIMUM_IMPORTED_COMMITS, MAXIMUM_IMPORTED_RESOLUTIONS,
 };
+use super::undo::{HomeRedoTip, HomeUndoStep};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
     HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
@@ -101,6 +102,16 @@ pub(super) enum CustodyRecord {
         revision: u64,
     },
     Audit(HomeBranchAudit),
+    /// What one undo of a workspace commit reverses, and its label.
+    UndoStepRecorded(HomeUndoStep),
+    /// The tip a rewound workspace can redo to, pinned before it moved off it.
+    RedoTipPinned {
+        branch: u64,
+        tip: HomeRedoTip,
+    },
+    RedoTipReleased {
+        branch: u64,
+    },
 }
 
 pub(super) fn digest(frame: &[u8]) -> [u8; 32] {
@@ -230,6 +241,20 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         CustodyRecord::Audit(audit) => {
             out.tag(13);
             encode_audit(audit, &mut out);
+        }
+        CustodyRecord::UndoStepRecorded(step) => {
+            out.tag(18);
+            [step.branch, step.commit, step.base].map(|value| out.u64(value));
+            out.tag(u8::from(step.label.is_some()));
+            out.text(step.label.as_ref().map_or("", |label| label.as_str()));
+        }
+        CustodyRecord::RedoTipPinned { branch, tip } => {
+            out.tag(19);
+            [*branch, tip.tip_commit, tip.frontier_pin.ordinal()].map(|value| out.u64(value));
+        }
+        CustodyRecord::RedoTipReleased { branch } => {
+            out.tag(20);
+            out.u64(*branch);
         }
     }
     let checksum = Sha256::digest(&out.0);

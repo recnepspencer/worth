@@ -44,8 +44,9 @@ pub use crate::historical_cursor::{
 pub use crate::home_branch_custody::{
     HomeBranchAudit, HomeBranchCustody, HomeBranchCustodyDenial, HomeCommitProvenance,
     HomeCommitProvenanceKind, HomeCustodyPrincipal, HomeImportedReview, HomeMergeOccurrence,
-    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeReviewEntry,
-    HomeReviewId, HomeReviewImport, HomeReviewOpening, HomeReviewPhase, HomeReviewSettlement,
+    HomePromotionEntry, HomePromotionFate, HomePromotionIntent, HomePromotionKey, HomeRedoTip,
+    HomeReviewEntry, HomeReviewId, HomeReviewImport, HomeReviewOpening, HomeReviewPhase,
+    HomeReviewSettlement, HomeUndoStep, HomeUndoStepLabel,
 };
 pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,
