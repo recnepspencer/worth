@@ -250,6 +250,10 @@ fn lost_ownership_seals_in_flight_append_handle_restore() {
 }
 
 #[test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "category: coordinated storage-owner unit-test harness; exercises concurrent append and removal synchronization across two OS threads"
+)]
 fn concurrent_append_and_removal_never_leaves_stale_cached_handle() {
     let parent = tempfile::tempdir().unwrap();
     let media = std::sync::Arc::new(qualified(

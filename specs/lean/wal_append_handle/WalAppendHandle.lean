@@ -45,7 +45,7 @@ is free to take it, so no job waits behind a running one.
     releasing every parked worker leaves no thread.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:61-115 sha256:0eaa8ec031856a2aeed85dc8b96ed1f0f1b9aa51b3d8eb3bfe5e0d8bfc82699a
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:61-116 sha256:05f1457100b3625fccd2d0a9ae6f3ce72818d718f2776f7e0a944343b3076d51
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:58-115 sha256:700bfe9dd02341b6a4882aaa8f8ec4ff43d378c7a4d326a38c1c8d6268e63098
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-70 sha256:f6436b2aefe5645727661476aaeccba3d6ae5e48519edddea6bf1e8ee462b420
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:b6912730564bc2c8bbb5c830e472ffe2913b48e082e5ab56ab7f997307a5bd99

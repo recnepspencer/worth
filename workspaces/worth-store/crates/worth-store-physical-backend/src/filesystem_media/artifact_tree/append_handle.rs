@@ -86,12 +86,13 @@ impl ArtifactAppendHandleCache {
         handle: CachedArtifactAppend,
     ) {
         let mut slot = self.slot();
-        if !slot.sealed && slot.epoch == lease.epoch {
-            slot.cached = Some(handle);
-            return;
-        }
+        let closed = if !slot.sealed && slot.epoch == lease.epoch {
+            slot.cached.replace(handle)
+        } else {
+            Some(handle)
+        };
         drop(slot);
-        drop(handle);
+        drop(closed);
     }
 
     /// Closes the cached handle before an admitted mutation takes effect.
