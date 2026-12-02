@@ -286,6 +286,13 @@ pub(crate) trait RuntimeWorldBranchService:
         candidate: &ProductBranchObservation,
     ) -> Result<(), super::ProductRootAdoptionDenial>;
 
+    fn navigate_product_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        target: &ProductBranchObservation,
+    ) -> Result<ProductBranchObservation, super::ProductBranchNavigationDenial>;
+
     fn with_home_program_binding(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

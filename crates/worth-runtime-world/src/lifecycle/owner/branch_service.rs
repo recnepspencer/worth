@@ -24,6 +24,7 @@ mod identity_issuance;
 mod install_control;
 mod memory_creation;
 mod merge_base;
+mod navigation;
 mod observation;
 mod original_publication;
 mod port;

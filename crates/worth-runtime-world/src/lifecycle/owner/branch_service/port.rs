@@ -121,6 +121,15 @@ where
         RuntimeWorldOwnerRoot::adopt_product_root(self, request, expected, candidate)
     }
 
+    fn navigate_product_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        target: &ProductBranchObservation,
+    ) -> Result<ProductBranchObservation, crate::lifecycle::ProductBranchNavigationDenial> {
+        RuntimeWorldOwnerRoot::navigate_product_branch(self, request, expected, target)
+    }
+
     fn with_home_program_binding(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

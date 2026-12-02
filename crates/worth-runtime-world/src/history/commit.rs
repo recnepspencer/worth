@@ -16,6 +16,7 @@ use super::{CompositeCommitAncestry, DirectedPatch, MergeParents, OrdinaryParent
 #[path = "commit/component_evidence.rs"]
 mod component_evidence;
 mod creation_readmission;
+mod navigation;
 mod readmission;
 pub(crate) use readmission::ReadmittedWorldCommitDenial;
 
@@ -79,7 +80,7 @@ pub(crate) enum CompositeCommitConstructionDenial {
     ParentMismatch,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum RelationalComponentEvidence {
     RetainedExact {
         basis: worth_relational::facade::branch::RelationalBranchBasisAdmissionIdentity,
@@ -94,7 +95,7 @@ enum RelationalComponentEvidence {
     },
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum SignalComponentEvidence {
     RetainedExact {
         basis: SignalBranchBasisAdmissionIdentity,
@@ -123,13 +124,13 @@ impl CompositeSignalPublicationIdentity {
 /// Component evidence is a coherent sum: a component is either retained at
 /// the admitted basis or carries the owner-issued result of its movement.
 /// There is no independent posture or correspondence field to mix in.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompositeComponentEvidence {
     relational: RelationalComponentEvidence,
     signal: SignalComponentEvidence,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct CompositeCommitLineage {
     ancestry: CompositeCommitAncestry,
     provenance: CompositeCommitProvenance,

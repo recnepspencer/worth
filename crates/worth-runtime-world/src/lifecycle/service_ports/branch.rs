@@ -64,6 +64,22 @@ impl RuntimeWorldBranchPort {
             .adopt_product_root(request, expected, candidate)
     }
 
+    /// Move a personal workspace reference one undo or redo step to `target`:
+    /// its head's first parent, or a retained commit whose first parent is its
+    /// head. No commit is authored; the reference's generation advances by one.
+    /// A protected or shared reference refuses.
+    pub fn navigate_product_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &crate::branch::ProductBranchObservation,
+        target: &crate::branch::ProductBranchObservation,
+    ) -> Result<crate::branch::ProductBranchObservation, super::super::ProductBranchNavigationDenial>
+    {
+        self.service()
+            .map_err(|_| super::super::ProductBranchNavigationDenial::OwnerUnavailable)?
+            .navigate_product_branch(request, expected, target)
+    }
+
     /// Burn a descriptive name coordinate from the actual branch-incarnation
     /// issuer. Creation reserves its destination later from that same issuer;
     /// its durable original therefore bounds every name used for owner effects.

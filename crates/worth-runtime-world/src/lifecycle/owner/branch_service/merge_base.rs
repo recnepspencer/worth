@@ -50,6 +50,29 @@ where
         }
     }
 
+    fn observe_redo_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        use CompositeMergeBaseDenial as Denial;
+        let history = &self.state.history;
+        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
+        let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
+        if step.parent().mainline() != Some(head.selected_commit()) {
+            return Err(Denial::EmptyIntersection);
+        }
+        history::observe_retained(
+            self,
+            (head.branch_identity(), head.lifecycle_incarnation()),
+            head.reference_generation(),
+            step,
+        )
+        .map_err(|_| Denial::HistoryUnavailable)
+    }
+
     fn observe_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,

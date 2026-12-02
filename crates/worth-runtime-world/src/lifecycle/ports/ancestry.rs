@@ -24,6 +24,16 @@ pub(crate) trait RuntimeWorldAncestryService {
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
         budget: NonZeroUsize,
     ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial>;
+    /// A retained commit whose first parent is `head`'s commit, observed on
+    /// the head's branch at the head's revision: one redo step.
+    fn observe_redo_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+
     fn observe_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,

@@ -6,6 +6,7 @@ use worth_proof::{
 use worth_runtime_world::facade::*;
 
 mod governed;
+mod navigation;
 mod protection_trace;
 use governed::*;
 

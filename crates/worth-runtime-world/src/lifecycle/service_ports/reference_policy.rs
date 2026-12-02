@@ -129,6 +129,20 @@ impl RuntimeWorldBranchPort {
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
+    /// A retained commit whose first parent is `head`'s commit, observed on
+    /// the head's branch at the head's revision: the target of one redo step.
+    pub fn observe_redo_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .observe_redo_step(request, head, commit, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
     /// Locate a transported coordinate in the receiving World's own retained
     /// ancestry. The caller still verifies the retained component fingerprint.
     pub fn observe_archive_ancestor(

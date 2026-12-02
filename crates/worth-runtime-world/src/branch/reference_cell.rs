@@ -36,6 +36,7 @@ pub(crate) use policy::{ReferencePolicyState, ReferenceRevisions, WorldProductPo
 pub use protection_gate::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState, WorkspaceCustodyMode,
 };
+mod navigation;
 mod publication;
 #[cfg(test)]
 pub(crate) mod publication_unwind;
