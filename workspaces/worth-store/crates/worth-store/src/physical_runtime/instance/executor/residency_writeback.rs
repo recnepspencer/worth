@@ -24,10 +24,20 @@ impl PhysicalWorkExecutor {
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let writeback = PhysicalScheduledWriteback::admit(claim, plan)
             .expect("canonical writeback command was validated before dispatch");
-        // Every dirty frame is a root candidate's frame (`AdmittedDirtyFrame`),
-        // written where no durable root reads.
-        let prepared =
-            self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?;
+        // Only `CandidateArtifactTail` appends into an unpublished candidate
+        // file; `ExistingRange` may overwrite reachable bytes in place and
+        // keeps its pre-effect recovery obligation record.
+        let prepared = match writeback.range_posture() {
+            worth_store_buffer_pool::PhysicalWritebackRangePosture::CandidateArtifactTail => {
+                self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?
+            }
+            worth_store_buffer_pool::PhysicalWritebackRangePosture::ExistingRange => self
+                .prepare_effect_recovery(
+                    &dispatched,
+                    crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
+                    Some(payload_digest),
+                )?,
+        };
         let physical = writeback.execute_effect(
             &PhysicalRecordArtifactTree::new(&self.media),
             BackendQueueExecutionAdaptation::None,

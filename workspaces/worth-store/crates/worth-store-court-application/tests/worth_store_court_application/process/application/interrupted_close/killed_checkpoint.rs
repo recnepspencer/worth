@@ -63,7 +63,7 @@ fn a_close_killed_at_any_barrier_of_its_checkpoint_publication_reopens_to_the_co
     );
     assert!(
         unpublished > 0,
-        "some kill in {first}..{end} leaves a candidate root without its manifest"
+        "some kill in {first}..{end} leaves an unpublished candidate root"
     );
 }
 
@@ -144,8 +144,8 @@ fn killed_at(barrier: u64) -> Fell {
 fn unpublished_candidate_root(location: &std::path::Path) -> bool {
     use worth_store_physical_format::{DurableRootSelector, RecordArtifactFile};
     let records = location.join("families").join("records");
-    let selector = std::fs::read(records.join(RecordArtifactFile::CurrentRootSelector.file_name()))
-        .unwrap();
+    let selector =
+        std::fs::read(records.join(RecordArtifactFile::CurrentRootSelector.file_name())).unwrap();
     let published = DurableRootSelector::decode(&selector)
         .unwrap()
         .root_generation();
