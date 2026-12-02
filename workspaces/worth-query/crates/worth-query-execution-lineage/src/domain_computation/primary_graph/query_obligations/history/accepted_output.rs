@@ -41,6 +41,131 @@ impl QueryObligationHistory {
         }
         driver.publish(medium.as_ref(), row, request)
     }
+    /// Commit one original World publication's accepted rows in one frame.
+    pub fn record_accepted_output_group(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        rows: Vec<QueryAcceptedOutputRecord>,
+    ) -> Result<(), QueryObligationDenial> {
+        let Some(medium) = self.medium.get() else {
+            return Ok(());
+        };
+        let driver = self.lock_publication()?;
+        match driver.finish_pending(medium.as_ref(), request) {
+            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
+            Err(cause) => return Err(cause),
+        }
+        let already_known = self.state().journal.as_ref().is_some_and(|journal| {
+            let output = ledger_inspect::output(&journal.ledger);
+            !rows.is_empty()
+                && !output.prepared_settlements.contains_key(&rows[0].commit)
+                && rows.iter().all(|row| {
+                    output
+                        .accepted
+                        .get(&(
+                            row.branch.clone(),
+                            row.producer.clone(),
+                            row.scope,
+                            row.partition,
+                        ))
+                        .is_some_and(|existing| {
+                            existing == row
+                                || (existing.commit.owner() == row.commit.owner()
+                                    && existing.commit.ordinal() > row.commit.ordinal())
+                        })
+                })
+        });
+        if already_known {
+            return Ok(());
+        }
+        driver.publish(
+            medium.as_ref(),
+            QueryObligationRecord::AcceptedOutputGroup(rows),
+            request,
+        )
+    }
+
+    /// Persist the whole group's recovery material before its World movement.
+    /// The records become eligible only against the matching durable World
+    /// occurrence. They do not supersede any original accepted output yet.
+    pub fn record_prepared_settlement_outputs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        rows: Vec<QueryAcceptedOutputRecord>,
+    ) -> Result<(), QueryObligationDenial> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let medium = self
+            .medium
+            .get()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        self.lock_publication()?.publish(
+            medium.as_ref(),
+            QueryObligationRecord::PreparedSettlementOutputs(rows),
+            request,
+        )
+    }
+
+    /// Clear recovery custody after World proves the original was released.
+    pub fn discharge_prepared_settlement_outputs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        original: &worth_runtime_world::facade::WorldReleasedOriginal,
+    ) -> Result<(), QueryObligationDenial> {
+        let Some(commit) = original.reserved_commit_identity().and_then(|commit| {
+            Some(
+                worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
+                    commit.owner_identity().durable()?,
+                    commit.ordinal(),
+                ),
+            )
+        }) else {
+            return Ok(());
+        };
+        let is_prepared = || {
+            self.state().journal.as_ref().is_some_and(|journal| {
+                ledger_inspect::output(&journal.ledger)
+                    .prepared_settlements
+                    .contains_key(&commit)
+            })
+        };
+        if !is_prepared() {
+            return Ok(());
+        }
+        let medium = self
+            .medium
+            .get()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?;
+        let driver = self.lock_publication()?;
+        match driver.finish_pending(medium.as_ref(), request) {
+            Ok(()) | Err(QueryObligationDenial::PublicationNoEffect) => {}
+            Err(cause) => return Err(cause),
+        }
+        if is_prepared() {
+            driver.publish(
+                medium.as_ref(),
+                QueryObligationRecord::DischargedSettlementOutputs(commit),
+                request,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn prepared_settlement_outputs(&self) -> Vec<Vec<QueryAcceptedOutputRecord>> {
+        self.state()
+            .journal
+            .as_ref()
+            .map(|journal| {
+                ledger_inspect::output(&journal.ledger)
+                    .prepared_settlements
+                    .values()
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn accepted_outputs(&self) -> Vec<QueryAcceptedOutputRecord> {
         self.state()
             .journal

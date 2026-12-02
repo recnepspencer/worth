@@ -75,7 +75,7 @@ pub(super) fn rounds(members: &[CoupledApplicationMember]) -> Vec<Round<'_>> {
 /// changes made by members that sequentially run after it; any other change
 /// refuses, attributed to its writer.
 pub(super) fn changed(
-    reader: &WorthQueryPrimaryGraphApplicationAttempt,
+    authored: Option<&(super::ApplicationEditStageIdentity, &'static str)>,
     source: worth_relational::facade::identity::EntityId,
     position: usize,
     members: &[CoupledApplicationMember],
@@ -115,8 +115,7 @@ pub(super) fn changed(
             Err(cause) => return require_answer(Err(cause), source, String::new),
             Ok(Some(_)) if settles(&round) => settled = true,
             Ok(Some(locator)) => {
-                let reader = reader
-                    .coupled_authored_subject()
+                let reader = authored
                     .map(|(stage, binding)| format!("authored stage {} {binding}", stage.ordinal()))
                     .unwrap_or_else(|| format!("reader {source:?}"));
                 let later = match &writer.kind {

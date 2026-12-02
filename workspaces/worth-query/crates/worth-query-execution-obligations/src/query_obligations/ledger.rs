@@ -126,6 +126,9 @@ impl QueryObligationLedger {
                 return self.adoption.mentions(record, revision)
             }
             QueryObligationRecord::AcceptedOutput(_)
+            | QueryObligationRecord::AcceptedOutputGroup(_)
+            | QueryObligationRecord::PreparedSettlementOutputs(_)
+            | QueryObligationRecord::DischargedSettlementOutputs(_)
             | QueryObligationRecord::ColdRelease(_)
             | QueryObligationRecord::Resource(_)
             | QueryObligationRecord::OwnedAsync(_)
@@ -250,20 +253,17 @@ impl QueryObligationLedger {
             QueryObligationRecord::ManagedRun(record) => self.apply_managed_run(record),
             QueryObligationRecord::ConditionalDecision(record) => self.apply_conditional(record),
             QueryObligationRecord::Adoption(record) => self.adoption.apply(record),
-            QueryObligationRecord::AcceptedOutput(row) => {
-                let key = (
-                    row.branch.clone(),
-                    row.producer.clone(),
-                    row.scope,
-                    row.partition,
-                );
-                let superseded = self.output.accepted.get(&key).is_some_and(|existing| {
-                    existing.commit.owner().home() == row.commit.owner().home()
-                        && existing.commit.ordinal() > row.commit.ordinal()
-                });
-                if !superseded {
-                    self.output.accepted.insert(key, row);
-                }
+            QueryObligationRecord::AcceptedOutput(row) => self.output.apply_accepted(row),
+            QueryObligationRecord::AcceptedOutputGroup(rows) => {
+                self.output.apply_accepted_group(rows);
+            }
+            QueryObligationRecord::DischargedSettlementOutputs(commit) => {
+                self.output.discharge_settlement(commit);
+            }
+            QueryObligationRecord::PreparedSettlementOutputs(rows) => {
+                self.output
+                    .prepared_settlements
+                    .insert(rows[0].commit, rows);
             }
             QueryObligationRecord::ProgramSupport(record) => self.apply_support(record),
             QueryObligationRecord::ManagedCleanup(record) => self.cleanup.apply(record),
@@ -339,13 +339,16 @@ impl QueryObligationLedger {
                 Ok(())
             }
             QueryObligationRecord::AcceptedOutput(row) => {
-                if row.commit.owner().home() != self.home {
-                    return Err(QueryObligationDenial::ForeignHome);
-                }
-                if row.branch.is_empty() || row.producer.is_empty() || row.payload.is_empty() {
-                    return Err(QueryObligationDenial::MalformedFrame);
-                }
-                Ok(())
+                self.output.validate_accepted_single(row, self.home)
+            }
+            QueryObligationRecord::AcceptedOutputGroup(rows) => {
+                self.output.validate_accepted_group(rows, self.home)
+            }
+            QueryObligationRecord::DischargedSettlementOutputs(commit) => self
+                .output
+                .validate_settlement_discharge(*commit, self.home),
+            QueryObligationRecord::PreparedSettlementOutputs(rows) => {
+                self.output.validate_accepted(rows, self.home)
             }
             QueryObligationRecord::ProgramSupport(record) => {
                 self.validate_support(record, position)

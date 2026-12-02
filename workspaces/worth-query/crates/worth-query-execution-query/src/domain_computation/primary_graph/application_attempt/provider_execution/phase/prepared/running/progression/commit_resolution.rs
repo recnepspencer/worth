@@ -1,6 +1,7 @@
 //! Resolving one authorized compare-and-commit into a progression outcome.
 
 use crate::domain_computation::primary_graph::CommitAuthorityBindingExt;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
@@ -41,7 +42,7 @@ pub struct WorthQueryAuthorizedCompareContext<'a> {
     authority_binding: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitAuthorityBinding,
     provider_session:
         crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding,
-    coordination: Option<&'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>>,
+    coordination: &'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>,
 }
 
 /// One-shot permission for the receipt owner to join a fresh provider commit
@@ -81,7 +82,7 @@ impl<'a> WorthQueryAuthorizedCompareContext<'a> {
     where
         Input: Clone + Send + Sync + 'static,
     {
-        let mut context = Self::from_admission(
+        Self::from_admission(
             authority.provider(),
             authority.original_completion,
             authority.admission(),
@@ -90,9 +91,8 @@ impl<'a> WorthQueryAuthorizedCompareContext<'a> {
             dispatch_outbox,
             authority.aftermath_causality().cloned(),
             provider_session,
-        );
-        context.coordination = Some(authority.coordination());
-        context
+            authority.coordination(),
+        )
     }
     pub fn from_admission<Schema, Operation, Input, Scope>(
         provider: &'a crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
@@ -105,6 +105,7 @@ impl<'a> WorthQueryAuthorizedCompareContext<'a> {
             crate::domain_computation::application_aftermath::WorthQueryPendingAftermathCausality,
         >,
         provider_session: crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding,
+        coordination: &'a crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'a>,
     ) -> Self
     where
         Input: Clone + Send + Sync + 'static,
@@ -133,7 +134,7 @@ impl<'a> WorthQueryAuthorizedCompareContext<'a> {
                     idempotency,
                 ),
             provider_session,
-            coordination: None,
+            coordination,
         }
     }
 }
@@ -154,11 +155,7 @@ pub fn finish_authorized_compare(
                     recovery_evidence::unknown_commit_recovery_evidence(
                         "output adoption belongs to another provider session"));
             }
-            let Some(coordination) = context.coordination else {
-                return crate::domain_computation::primary_graph::application_attempt::provider_execution::outcome::progression_denied(
-                    crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialStage::ProviderCommit);
-            };
-            match adoption.publish(execution, context.provider, coordination) {
+            match adoption.publish(execution, context.provider, context.coordination) {
                 Ok(adoption) => WorthQueryProviderProgressionOutcome::OutputAdopted(adoption),
                 Err(stop) => WorthQueryProviderProgressionOutcome::Deferred(
                     crate::domain_computation::primary_graph::WorthQueryApplicationCommitDeferred::from_provider_session(
@@ -281,11 +278,14 @@ fn resolve_indeterminate_commit(
             |resolved| seal_committed_outcome(context, resolved),
         );
     }
-    let resolution = context.provider.resolve_idempotency_binding_at_product(
-        execution,
-        context.idempotency,
-        &context.product,
-    );
+    let resolution = PredicatePreparationRetirement::in_branch(context.coordination, |retired| {
+        context.provider.resolve_idempotency_binding_at_product(
+            execution,
+            context.idempotency,
+            &context.product,
+            retired,
+        )
+    });
     if let Some(completed) = context.original_completion.take(&context.provider_session) {
         return resolve_committed_components(&context, completed).map_or_else(
             |denial| {

@@ -24,6 +24,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
@@ -36,6 +37,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome;
     fn authorize_coupled_writer(
@@ -117,13 +119,14 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
         >,
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome,
     > {
-        writer.prepare::<Schema, Binding::Operation>(execution, phase, runtime)
+        writer.prepare::<Schema, Binding::Operation>(execution, phase, runtime, coordination)
     }
     fn complete_coupled_writer(
         &self,
@@ -131,9 +134,16 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<'_>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome {
-        writer.complete::<Schema, Binding::Operation>(execution, phase, runtime, unpublished)
+        writer.complete::<Schema, Binding::Operation>(
+            execution,
+            phase,
+            runtime,
+            coordination,
+            unpublished,
+        )
     }
     fn authorize_coupled_writer(
         &self,

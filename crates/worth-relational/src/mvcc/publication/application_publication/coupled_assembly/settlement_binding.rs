@@ -28,6 +28,9 @@ impl BranchBoundRelationalTransaction {
                 owners.source().subject(),
             ));
         }
+        self.control = self
+            .control
+            .with_commit_origin(crate::mvcc::RelationalCommitOrigin::BranchSettlement);
         self.authored_coupling = Some(Arc::new(BoundAuthoredCoupling {
             owners,
             applied: std::sync::Mutex::new(None),

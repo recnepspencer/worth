@@ -1,10 +1,12 @@
 //! Exact product-branch coordination for application commit progression.
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
 use std::sync::TryLockError;
 use std::sync::Weak;
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::ProductBranchIncarnation;
 use worth_runtime_world::facade::ProductBranchObservation;
 pub mod contention;
@@ -23,7 +25,9 @@ pub struct WorthQueryApplicationBranchCommitLane {
 }
 pub struct WorthQueryApplicationBranchCommitCoordination<'lane> {
     occurrence: ProductBranchIncarnation,
+    // Drop fields in this order so subscriber code may reenter the branch.
     _guard: MutexGuard<'lane, ()>,
+    deferred: DeferredPublicationWakes,
 }
 impl WorthQueryApplicationBranchCommitCoordinator {
     pub fn new() -> Self {
@@ -89,6 +93,7 @@ impl WorthQueryApplicationBranchCommitLane {
         Some(WorthQueryApplicationBranchCommitCoordination {
             occurrence: self.occurrence,
             _guard: guard,
+            deferred: DeferredPublicationWakes::default(),
         })
     }
 
@@ -114,11 +119,25 @@ impl WorthQueryApplicationBranchCommitLane {
         WorthQueryApplicationBranchCommitCoordination {
             occurrence: self.occurrence,
             _guard: guard,
+            deferred: DeferredPublicationWakes::default(),
         }
     }
 }
 
+#[derive(Default)]
+struct DeferredPublicationWakes(RefCell<BridgeLivePublicationWakes>);
+
+impl Drop for DeferredPublicationWakes {
+    fn drop(&mut self) {
+        std::mem::take(self.0.get_mut()).wake();
+    }
+}
+
 impl WorthQueryApplicationBranchCommitCoordination<'_> {
+    pub fn defer_publication_wakes(&self, wakes: BridgeLivePublicationWakes) {
+        self.deferred.0.borrow_mut().extend(wakes);
+    }
+
     pub fn admits(&self, observation: &ProductBranchObservation) -> bool {
         self.occurrence == observation.lifecycle_incarnation()
     }

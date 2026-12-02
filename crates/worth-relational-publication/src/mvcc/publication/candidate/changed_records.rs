@@ -2,6 +2,25 @@
 use super::PreparedRelationalCommitCandidate;
 
 impl PreparedRelationalCommitCandidate {
+    /// The canonical commit selected by this exact prepared candidate.
+    pub fn prepared_commit_id(
+        &self,
+    ) -> Option<worth_relational_contracts::internal_port::history::data::coordinates::CommitId>
+    {
+        let payload = self
+            ._payload
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Some(
+            payload
+                .as_ref()?
+                .execution
+                .canonical_envelope()
+                .commit
+                .commit_id,
+        )
+    }
+
     /// The shared storage-owned canonical change for this exact live candidate.
     /// Cost: one candidate lock and an Arc retain; no change re-projection.
     pub fn commit_change(

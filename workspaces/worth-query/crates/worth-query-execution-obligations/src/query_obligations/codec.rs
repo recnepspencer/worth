@@ -63,6 +63,18 @@ pub(super) fn encode(
             bytes.push(5);
             adoption::codec::encode(&mut bytes, record);
         }
+        QueryObligationRecord::DischargedSettlementOutputs(commit) => {
+            bytes.push(24);
+            output_custody::codec::encode_commit(&mut bytes, *commit);
+        }
+        QueryObligationRecord::PreparedSettlementOutputs(rows) => {
+            bytes.push(23);
+            output_custody::codec::encode_accepted_group(&mut bytes, rows);
+        }
+        QueryObligationRecord::AcceptedOutputGroup(rows) => {
+            bytes.push(22);
+            output_custody::codec::encode_accepted_group(&mut bytes, rows);
+        }
         QueryObligationRecord::AcceptedOutput(row) => {
             bytes.push(4);
             output_custody::codec::encode_accepted(&mut bytes, row);
@@ -221,6 +233,15 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
         3 => {
             QueryObligationRecord::OutputDemand(output_custody::codec::decode_demand(&mut reader)?)
         }
+        24 => QueryObligationRecord::DischargedSettlementOutputs(
+            output_custody::codec::decode_commit(&mut reader)?,
+        ),
+        23 => QueryObligationRecord::PreparedSettlementOutputs(
+            output_custody::codec::decode_accepted_group(&mut reader)?,
+        ),
+        22 => QueryObligationRecord::AcceptedOutputGroup(
+            output_custody::codec::decode_accepted_group(&mut reader)?,
+        ),
         4 => QueryObligationRecord::AcceptedOutput(output_custody::codec::decode_accepted(
             &mut reader,
         )?),

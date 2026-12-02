@@ -1,6 +1,8 @@
 //! All participants prepare against one Native candidate and one planned successor.
 use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+mod completion;
+pub(in super::super) use completion::{build_member_session, finish_group_origins_into};
 pub mod support;
 use super::durable_custody::QueryCandidatePreparationDenial as Denial;
 use crate::domain_computation::primary_graph::provider::CoupledApplicationMember;
@@ -10,19 +12,27 @@ use worth_relational::facade::{
     mvcc::PreparedRelationalCommitCandidate, snapshots::SnapshotHandle,
 };
 
-pub(super) fn prepare_members(
+pub(in super::super) enum CoupledSupportRoot<'a> {
+    Application(&'a WorthQueryPrimaryGraphApplicationAttempt),
+    Settlement(&'a [crate::domain_computation::primary_graph::provider::RetainedCandidateRead]),
+}
+
+pub(in super::super) fn prepare_members(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,
-    root: &WorthQueryPrimaryGraphApplicationAttempt,
+    root: CoupledSupportRoot<'_>,
     members: &mut [CoupledApplicationMember],
     candidate: &mut PreparedRelationalCommitCandidate,
     before: &SnapshotHandle,
     policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<(), Denial> {
-    let complete = if members.is_empty()
-        && root.candidate_read_support().is_empty()
-        && root.coupled_after_own().is_none()
-    {
+    let root_empty = match root {
+        CoupledSupportRoot::Application(attempt) => {
+            attempt.candidate_read_support().is_empty() && attempt.coupled_after_own().is_none()
+        }
+        CoupledSupportRoot::Settlement(reads) => reads.is_empty(),
+    };
+    let complete = if members.is_empty() && root_empty {
         None
     } else {
         Some(
@@ -33,20 +43,42 @@ pub(super) fn prepare_members(
         )
     };
     if let Some(complete) = &complete {
-        if root.coupled_after_own().is_some() {
-            let scope = root.affinity().operation_scope().scope();
-            let source = worth_relational::facade::identity::EntityId::new(
-                worth_relational::facade::identity::PartitionId::new(scope.partition_id()),
-                scope.local_slot(),
-                scope.generation(),
-            );
-            support::require(
-                execution, provider, root, before, complete, source, None, 0, members,
-            )
-            .map_err(Denial::CoupledSupport)?;
+        match root {
+            CoupledSupportRoot::Application(attempt) => {
+                if attempt.coupled_after_own().is_some() {
+                    let scope = attempt.affinity().operation_scope().scope();
+                    let source = worth_relational::facade::identity::EntityId::new(
+                        worth_relational::facade::identity::PartitionId::new(scope.partition_id()),
+                        scope.local_slot(),
+                        scope.generation(),
+                    );
+                    support::require(
+                        execution, provider, attempt, before, complete, source, None, 0, members,
+                    )
+                    .map_err(Denial::CoupledSupport)?;
+                }
+                support::require_read_support(
+                    execution,
+                    provider,
+                    support::RetainedReader::attempt(attempt),
+                    before,
+                    complete,
+                    members,
+                )
+                .map_err(Denial::CoupledSupport)?;
+            }
+            CoupledSupportRoot::Settlement(reads) => {
+                support::require_read_support(
+                    execution,
+                    provider,
+                    support::RetainedReader::settlement(reads),
+                    before,
+                    complete,
+                    members,
+                )
+                .map_err(Denial::CoupledSupport)?;
+            }
         }
-        support::require_read_support(execution, provider, root, before, complete, members)
-            .map_err(Denial::CoupledSupport)?;
         for member in members.iter() {
             let source = member.source();
             let owned = member.owned.as_ref().expect("atomic group extraction");
@@ -68,7 +100,7 @@ pub(super) fn prepare_members(
             support::require_read_support(
                 execution,
                 provider,
-                &owned.attempt,
+                support::RetainedReader::attempt(&owned.attempt),
                 before,
                 complete,
                 members,
@@ -130,7 +162,7 @@ pub(super) fn prepare_members(
     Ok(())
 }
 
-pub(super) fn prepare_lineage(
+pub(in super::super) fn prepare_lineage(
     provider: &WorthQueryPrimaryGraphProvider,
     members: &mut [CoupledApplicationMember],
     planned: &worth_runtime_world::facade::PlannedProductReferenceSuccessor,
@@ -238,85 +270,25 @@ fn slot_denial(
         }
     }
 }
-impl WorthQueryCommittedApplicationSession {
-    pub(super) fn finish_group_origins(&mut self) {
-        let Some(prepared) = self.prepared_group_publications.take() else {
-            return;
-        };
-        for publication in prepared
-            .finish(&self.committed)
-            .expect("group custody finishes only its performed Native envelope")
-            .into_publications()
-        {
-            if let Some(member) = self.members.iter_mut().find(|member| {
-                member.producer_route().is_some_and(|(producer, meaning)| {
-                    producer == publication.producer() && meaning == publication.meaning()
-                })
-            }) {
-                let slot = &mut member
-                    .owned
-                    .as_mut()
-                    .expect("actual extracted writer")
-                    .commit
-                    .as_mut()
-                    .expect("prepared writer")
-                    .publication;
-                assert!(
-                    slot.replace(publication).is_none(),
-                    "one performed origin for each admitted writer"
-                );
-            }
-        }
-        assert!(
-            self.members.iter().all(|member| {
-                let prepared = member
-                    .owned
-                    .as_ref()
-                    .expect("actual participant")
-                    .commit
-                    .as_ref()
-                    .expect("prepared participant");
-                prepared.publication.is_some() == prepared.publication_required
-            }),
-            "Native finishes exactly the owned participants; ordinary writers have no origin"
-        );
+pub(in super::super) fn prepare_settlement_emissions(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    members: &[CoupledApplicationMember],
+) -> Result<
+    Option<crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch>,
+    crate::domain_computation::WorthQueryProviderSessionCommitStop,
+>{
+    if members.is_empty() {
+        return Ok(None);
     }
-    pub(super) fn take_member_session(
-        &self,
-        member: &mut CoupledApplicationMember,
-    ) -> WorthQueryCommittedApplicationSession {
-        let owned = member
+    let batches = members.iter().map(|member| {
+        member
             .owned
-            .take()
-            .expect("one transfer from extracted writer to performed evidence");
-        let prepared = owned.commit.expect("pre-effect writer preparation");
-        WorthQueryCommittedApplicationSession {
-            attempt: owned.attempt,
-            work: owned.work,
-            members: Vec::new(),
-            prepared_group_publications: None,
-            group_evidence: None,
-            group_emissions: None,
-            own_publication: prepared.publication,
-            own_records: Some(prepared.records),
-            predicate: None,
-            index_maintenance_work: Default::default(),
-            retained_preimage: prepared.retained_preimage,
-            preimage_retention_work: prepared.preimage_work,
-            before: self.before.clone(),
-            next_basis: self.next_basis.clone(),
-            committed: std::sync::Arc::clone(&self.committed),
-            published_snapshot_custody: PublishedSnapshotCustody::SettledReleased,
-            prepared_touched_records: prepared.touched,
-            product_publication: self.product_publication.clone(),
-            managed_views: None,
-            source_fact_rebase: prepared.rebase,
-            required_prerequisites: prepared.required,
-            prepared_lineage_slot: prepared.slot,
-            prepared_output_witness: prepared.witness,
-            coupled_deletions: self.coupled_deletions.clone(),
-        }
-    }
+            .as_ref()
+            .expect("extracted writer")
+            .attempt
+            .admitted_emissions()
+    });
+    crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch::combine(execution, batches).map(Some)
 }
 
 pub(super) fn prepare_emissions(execution: &worth_execution::ExecutionRequest<'_, '_>, root: &WorthQueryPrimaryGraphApplicationAttempt, members: &[CoupledApplicationMember]) -> Result<Option<crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch>, crate::domain_computation::WorthQueryProviderSessionCommitStop>{

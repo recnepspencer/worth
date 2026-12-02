@@ -78,7 +78,7 @@ pub(super) fn install(
             basis.owner_inner().root.schema_authority().registry(),
             context,
         )?;
-        let sources = super::coupled_source::install(
+        let mut sources = super::coupled_source::install(
             envelope,
             execution,
             runtime,
@@ -93,6 +93,14 @@ pub(super) fn install(
             context,
         )?;
         let mut participants = Vec::with_capacity(group.parts.len());
+        let settlement_commands = sources
+            .settlement_sources()
+            .map(|_| {
+                settlement_commands::RevalidationWriters::capture(
+                    execution, envelope, &group, context,
+                )
+            })
+            .transpose()?;
         for part in group.parts {
             let crate::mvcc::publication::application_publication::RelationalCoupledProducerPosture::Publication(publication) =
                 part.publication
@@ -160,6 +168,14 @@ pub(super) fn install(
                 retirement: (*envelope.owner_producer_cascade_retirement_mut()).take(),
                 participation,
             });
+        }
+        if let coupled_authored::CanonicalCoupledAuthoredSources::Settlement {
+            body_commands, ..
+        } = &mut sources
+        {
+            *body_commands = settlement_commands
+                .expect("settlement retains its revalidation writers")
+                .body_positions(envelope, &participants, context)?;
         }
         let event = CanonicalCoupledAuthoredPublication {
             _decoded_memory: source_memory,

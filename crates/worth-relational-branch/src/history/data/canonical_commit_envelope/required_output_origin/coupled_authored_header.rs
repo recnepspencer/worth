@@ -29,7 +29,8 @@ impl CanonicalCommitEnvelopeBody {
             return Err("mixed or empty coupled authored publication".into());
         }
         match &event.sources {
-            CanonicalCoupledAuthoredSources::Edit { .. } => {}
+            CanonicalCoupledAuthoredSources::Edit { .. }
+            | CanonicalCoupledAuthoredSources::Settlement { .. } => {}
             CanonicalCoupledAuthoredSources::Retirement { prefix, .. }
             | CanonicalCoupledAuthoredSources::MemberEditRetirement { prefix, .. } => {
                 self.validate_authored_retirement_components(prefix, true, context)?;
@@ -39,10 +40,43 @@ impl CanonicalCommitEnvelopeBody {
                 self.validate_authored_restoration_components(prefix, true, context)?;
             }
         }
+        let settlement = event.sources.settlement_sources();
+        let allows_producer_birth = event.sources.is_edit() || settlement.is_some();
+        if let Some(sources) = settlement {
+            charge(context, sources.len())?;
+            if sources.is_empty() || sources.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(
+                    "coupled settlement sources must be nonempty and strictly ordered".into(),
+                );
+            }
+        }
+        if let CanonicalCoupledAuthoredSources::Settlement { body_commands, .. } = &event.sources {
+            charge(context, body_commands.len())?;
+            if body_commands.is_empty()
+                || body_commands.windows(2).any(|pair| pair[0] >= pair[1])
+                || body_commands.last().is_some_and(|&position| {
+                    super::settlement_body::command_at(&self.merged_plan.merged_intents, position)
+                        .is_none()
+                })
+            {
+                return Err("coupled settlement commands do not describe an ordered body".into());
+            }
+        }
         for part in &event.participants {
-            if (matches!(event.sources, CanonicalCoupledAuthoredSources::Edit { .. })
-                && part.is_required())
-                || (!event.sources.is_edit() && !part.is_required())
+            if let Some(sources) = settlement {
+                charge(
+                    context,
+                    (usize::BITS - sources.len().leading_zeros()) as usize,
+                )?;
+                if sources
+                    .binary_search(&part.origin.meaning.source_scope)
+                    .is_err()
+                {
+                    return Err("coupled settlement participant has an unnamed source".into());
+                }
+            }
+            if (event.sources.allows_optional_producers() && part.is_required())
+                || (!allows_producer_birth && !part.is_required())
             {
                 return Err("coupled participant has a different source obligation".into());
             }
@@ -50,13 +84,13 @@ impl CanonicalCommitEnvelopeBody {
             let producing = matches!(
                 part.origin.publication,
                 CanonicalOutputPublication::Preserve { .. }
-            ) || (event.sources.is_edit()
+            ) || (allows_producer_birth
                 && matches!(
                     part.origin.publication,
                     CanonicalOutputPublication::Birth
                         | CanonicalOutputPublication::BirthAfterCodecRetirement { .. }
                 ));
-            if (!part.origin.source_scope_owned && !event.sources.is_edit()) || !producing {
+            if (!part.origin.source_scope_owned && !allows_producer_birth) || !producing {
                 return Err("coupled participant is not an opted-in producing origin".into());
             }
             self.validate_producer_retirement_components(
@@ -101,3 +135,7 @@ impl CanonicalCommitEnvelopeBody {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "settlement_header_tests.rs"]
+mod settlement_header_tests;

@@ -16,7 +16,8 @@ pub(super) fn validate_ancestry(
     for envelope in ancestry.iter().rev() {
         if let Some(group) = &envelope.coupled_authored_publication {
             match &group.sources {
-                CanonicalCoupledAuthoredSources::Edit { .. } => {}
+                CanonicalCoupledAuthoredSources::Edit { .. }
+                | CanonicalCoupledAuthoredSources::Settlement { .. } => {}
                 CanonicalCoupledAuthoredSources::Retirement {
                     prefix: source,
                     later,
@@ -222,16 +223,12 @@ fn include_later<'a>(
 ) -> Result<(), Failure> {
     for source in later {
         for owner in later_source_owners(*source, preceding, context)? {
-            for other_family_bytes in retired
-                .clone()
-                .map(|item| item.meaning.family.len())
-                .chain(
-                    required
-                        .iter()
-                        .chain(optional.iter())
-                        .map(|item| item.origin.meaning.family.len()),
-                )
-            {
+            for other_family_bytes in retired.clone().map(|item| item.meaning.family.len()).chain(
+                required
+                    .iter()
+                    .chain(optional.iter())
+                    .map(|item| item.origin.meaning.family.len()),
+            ) {
                 charge(
                     context,
                     owner.origin.meaning.family.len() + other_family_bytes + 65,
@@ -261,7 +258,8 @@ fn exact<'a, 'b>(
     preserve: bool,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<(), Failure> {
-    let succeeds = |before: &CanonicalRequiredOutputOrigin, after: &CanonicalRequiredOutputOrigin| {
+    let succeeds = |before: &CanonicalRequiredOutputOrigin,
+                    after: &CanonicalRequiredOutputOrigin| {
         let valid = if preserve {
             matches!(after.publication, CanonicalOutputPublication::Preserve { predecessor } if predecessor == before.commit.commit_id)
         } else {

@@ -92,7 +92,7 @@ fn publish_retained(
     Ok(WorthQueryPublishedApplicationCommit { _private: () })
 }
 
-fn prepare_pending(
+pub(in super::super) fn prepare_pending(
     provider: &WorthQueryPrimaryGraphProvider,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     committed: WorthQueryCommittedApplicationSession,

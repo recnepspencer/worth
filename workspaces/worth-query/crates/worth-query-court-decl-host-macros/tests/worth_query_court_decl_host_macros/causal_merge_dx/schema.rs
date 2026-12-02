@@ -163,7 +163,7 @@ pub struct FootprintView {
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
     result = PartView, root = Part, scope = PartRow::COL.id,
-    cardinality = ExactlyOne, limits = 8,
+    cardinality = ExactlyOne, limits = 8, live = whole_result,
 )]
 pub struct ReadPart {
     #[worth_query(scope)]

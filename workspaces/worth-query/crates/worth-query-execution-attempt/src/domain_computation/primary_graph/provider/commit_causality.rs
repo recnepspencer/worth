@@ -25,23 +25,6 @@ impl WorthQueryPrimaryGraphProvider {
         self.live_delivery.reserve(execution, product)
     }
 
-    pub fn publish_application_commit_causality(
-        &self,
-        reservation: crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
-        publication: crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication,
-        emissions: WorthQueryAdmittedApplicationEmissionBatch,
-        predicate: Option<crate::domain_computation::primary_graph::application_query::derived_view::PreparedPredicatePublication>,
-    ) -> usize {
-        let (emitted, wakes) = self.enqueue_application_commit_causality(
-            reservation,
-            publication,
-            emissions,
-            predicate,
-        );
-        wakes.wake();
-        emitted
-    }
-
     pub fn enqueue_application_commit_causality(
         &self,
         reservation: crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,

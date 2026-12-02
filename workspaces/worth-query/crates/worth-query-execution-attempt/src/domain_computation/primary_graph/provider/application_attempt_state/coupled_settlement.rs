@@ -12,6 +12,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         original: &crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
         session: WorthQueryProviderSessionView<'_>,
         product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
+        coordination: &super::super::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> Result<WorthQueryProviderTerminalDescription, Stop> {
         if !terminal.admits_session_view(session) {
@@ -33,16 +34,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             });
         }
         if !original.has_completion(terminal) {
-            let mut retired = crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default();
-            self.graph
-                .with_runtime(execution, |runtime| {
-                    self.resume_pending_application_publication(
-                        execution,
-                        runtime,
-                        product.observation().lifecycle_incarnation(),
-                        &mut retired,
-                    )
-                })
+            self.resume_pending_on_branch(execution, product.observation(), coordination)
                 .map_err(Stop::Denied)?;
         }
         if !original.has_completion(terminal) {

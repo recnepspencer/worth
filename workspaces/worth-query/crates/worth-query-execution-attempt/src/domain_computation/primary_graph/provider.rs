@@ -104,7 +104,11 @@ pub use unpublished_idempotency::WorthQueryUnpublishedIdempotencyReservation;
 
 pub use super::application_attempt::WorthQueryPrimaryGraphApplicationAttempt;
 use super::WorthQueryPrimaryGraphIntegrationHandle;
-pub use application_attempt_state::WorthQueryPrimaryGraphCommittedApplication;
+pub use application_attempt_state::{
+    WorthQueryPreparedSettlementCommit, WorthQueryPrimaryGraphCommittedApplication,
+    WorthQueryPublishedSettlement, WorthQueryReservedSettlementCommit,
+    WorthQuerySettlementCompletion, WorthQuerySettlementPublicationDenial,
+};
 pub use application_attempt_work::WorthQueryApplicationAttemptWorkSnapshot;
 pub use application_decision_fact::ApplicationFactTable;
 pub use application_decision_fact::CompletedApplicationFacts;

@@ -14,12 +14,12 @@ pub(in crate::query_obligations) fn encode_source(
             sources,
         } => {
             bytes.push(2);
-            commit(bytes, *original);
+            encode_commit(bytes, *original);
             encode_bindings(bytes, Some(sources));
         }
         QueryOutputSourceRecord::Retain(row) => {
             bytes.push(0);
-            commit(bytes, row.commit);
+            encode_commit(bytes, row.commit);
             bytes.extend_from_slice(row.revision.bytes());
             blob(bytes, row.root.as_bytes());
             blob(bytes, row.branch.as_bytes());
@@ -38,7 +38,7 @@ pub(in crate::query_obligations) fn encode_source(
         }
         QueryOutputSourceRecord::Discharge { commit: identity } => {
             bytes.push(1);
-            commit(bytes, *identity);
+            encode_commit(bytes, *identity);
         }
     }
 }
@@ -47,7 +47,7 @@ pub(in crate::query_obligations) fn decode_source(
 ) -> Result<QueryOutputSourceRecord, Denial> {
     Ok(match reader.take::<1>()?[0] {
         0 => QueryOutputSourceRecord::Retain(QueryOutputSourceObligation {
-            commit: read_commit(reader)?,
+            commit: decode_commit(reader)?,
             revision: CanonicalDigestId::new(reader.take()?),
             root: text(reader)?,
             branch: text(reader)?,
@@ -68,11 +68,11 @@ pub(in crate::query_obligations) fn decode_source(
             bindings: decode_bindings(reader)?,
         }),
         2 => QueryOutputSourceRecord::Bind {
-            commit: read_commit(reader)?,
+            commit: decode_commit(reader)?,
             sources: decode_bindings(reader)?.ok_or(Denial::MalformedFrame)?,
         },
         1 => QueryOutputSourceRecord::Discharge {
-            commit: read_commit(reader)?,
+            commit: decode_commit(reader)?,
         },
         _ => return Err(Denial::MalformedFrame),
     })
@@ -98,13 +98,13 @@ pub(in crate::query_obligations) fn encode_demand(
                 blob(bytes, value.as_bytes());
             }
             bytes.extend_from_slice(&row.query);
-            commit(bytes, row.basis);
+            encode_commit(bytes, row.basis);
             bytes.extend_from_slice(&row.root);
             blob(bytes, &row.parameters);
             blob(bytes, &row.scope);
             bytes.extend_from_slice(&(row.performed_sources.len() as u64).to_le_bytes());
             for source in &row.performed_sources {
-                commit(bytes, *source);
+                encode_commit(bytes, *source);
             }
             bytes.extend_from_slice(&(row.prerequisites.len() as u64).to_le_bytes());
             for prerequisite in &row.prerequisites {
@@ -122,7 +122,7 @@ pub(in crate::query_obligations) fn encode_demand(
             bytes.extend_from_slice(&acquire_position.get().to_le_bytes());
             bytes.extend_from_slice(&(performed_sources.len() as u64).to_le_bytes());
             for source in performed_sources {
-                commit(bytes, *source);
+                encode_commit(bytes, *source);
             }
             bytes.extend_from_slice(&(prerequisites.len() as u64).to_le_bytes());
             for prerequisite in prerequisites {
@@ -152,13 +152,13 @@ pub(in crate::query_obligations) fn decode_demand(
             let producer = text(reader)?;
             let branch = text(reader)?;
             let query = reader.take()?;
-            let basis = read_commit(reader)?;
+            let basis = decode_commit(reader)?;
             let root = reader.take()?;
             let parameters = read_blob(reader)?.to_vec();
             let scope = read_blob(reader)?.to_vec();
             let source_count = count(reader, 32)?;
             let performed_sources = (0..source_count)
-                .map(|_| read_commit(reader))
+                .map(|_| decode_commit(reader))
                 .collect::<Result<_, _>>()?;
             let prerequisite_count = count(reader, 8)?;
             let prerequisites = (0..prerequisite_count)
@@ -184,7 +184,7 @@ pub(in crate::query_obligations) fn decode_demand(
         2 => {
             let source_count = count(reader, 32)?;
             let performed_sources = (0..source_count)
-                .map(|_| read_commit(reader))
+                .map(|_| decode_commit(reader))
                 .collect::<Result<_, _>>()?;
             let prerequisite_count = count(reader, 8)?;
             let prerequisites = (0..prerequisite_count)
@@ -200,12 +200,17 @@ pub(in crate::query_obligations) fn decode_demand(
         _ => return Err(Denial::MalformedFrame),
     })
 }
-fn commit(bytes: &mut Vec<u8>, value: DurableCompositeCommitIdentity) {
+pub(in crate::query_obligations) fn encode_commit(
+    bytes: &mut Vec<u8>,
+    value: DurableCompositeCommitIdentity,
+) {
     bytes.extend_from_slice(&value.owner().home().bytes());
     bytes.extend_from_slice(&value.owner().slot().get().to_le_bytes());
     bytes.extend_from_slice(&value.ordinal().to_le_bytes());
 }
-fn read_commit(reader: &mut Reader<'_>) -> Result<DurableCompositeCommitIdentity, Denial> {
+pub(in crate::query_obligations) fn decode_commit(
+    reader: &mut Reader<'_>,
+) -> Result<DurableCompositeCommitIdentity, Denial> {
     let home =
         HomeIdentity::from_observed_bytes(reader.take()?).map_err(|_| Denial::MalformedFrame)?;
     let slot = WorldOwnerSlotIdentity::from_recorded(u64::from_le_bytes(reader.take()?));
@@ -246,7 +251,7 @@ pub(in crate::query_obligations) fn encode_accepted(
     bytes: &mut Vec<u8>,
     row: &QueryAcceptedOutputRecord,
 ) {
-    commit(bytes, row.commit);
+    encode_commit(bytes, row.commit);
     blob(bytes, row.branch.as_bytes());
     blob(bytes, row.producer.as_bytes());
     bytes.extend_from_slice(&row.scope.0.to_le_bytes());
@@ -259,7 +264,7 @@ pub(in crate::query_obligations) fn decode_accepted(
     reader: &mut Reader<'_>,
 ) -> Result<QueryAcceptedOutputRecord, Denial> {
     Ok(QueryAcceptedOutputRecord {
-        commit: read_commit(reader)?,
+        commit: decode_commit(reader)?,
         branch: text(reader)?,
         producer: text(reader)?,
         scope: (
@@ -270,6 +275,24 @@ pub(in crate::query_obligations) fn decode_accepted(
         partition: reader.take()?,
         payload: read_blob(reader)?.to_vec(),
     })
+}
+
+pub(in crate::query_obligations) fn encode_accepted_group(
+    bytes: &mut Vec<u8>,
+    rows: &[QueryAcceptedOutputRecord],
+) {
+    bytes.extend_from_slice(&(rows.len() as u64).to_le_bytes());
+    for row in rows {
+        encode_accepted(bytes, row);
+    }
+}
+
+pub(in crate::query_obligations) fn decode_accepted_group(
+    reader: &mut Reader<'_>,
+) -> Result<Vec<QueryAcceptedOutputRecord>, Denial> {
+    // Commit, lengths, scope, and partition are present in every row.
+    let size = count(reader, 104)?;
+    (0..size).map(|_| decode_accepted(reader)).collect()
 }
 
 fn encode_bindings(bytes: &mut Vec<u8>, bindings: Option<&[([u8; 32], (u32, u64, u32))]>) {

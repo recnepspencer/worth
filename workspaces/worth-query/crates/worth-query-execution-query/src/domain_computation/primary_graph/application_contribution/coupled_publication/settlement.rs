@@ -58,4 +58,110 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         }
         Ok(settles(true))
     }
+
+    /// Complete or abort every coupled producer writer assembled under a
+    /// settlement root once the merge commit's fate is known.
+    ///
+    /// When `published` is `Some` (or `unpublished` is `Some`, or the branch
+    /// still holds pending publication custody), each prepared producer writer
+    /// completes through the shared World publication and records its live
+    /// contact observation. Otherwise every prepared writer is aborted cleanly
+    /// so zero provider attempts or lineage custody leak.
+    pub fn settle_settlement_writers(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        published: Option<
+            &crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication,
+        >,
+        unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
+    ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>
+    {
+        use crate::domain_computation::primary_graph::{
+            application_attempt::WorthQueryApplicationCleanupRequired,
+            WorthQueryApplicationUncommitted as Uncommitted,
+        };
+        let mut failure: Option<Uncommitted> = None;
+        for writer in self.writers.borrow_mut().drain(..) {
+            let Some(CoupledWriterStage::Prepared(prepared)) = writer.stage else {
+                if let Some(CoupledWriterStage::Inspected(inspected)) = writer.stage {
+                    self.retain_abort_outcome(inspected.abort(
+                        execution,
+                        self.phase,
+                        self.application,
+                    ));
+                }
+                continue;
+            };
+            let completion = prepared.completion();
+            let provider = &self.application.runtime.primary_provider;
+            let effected = published.is_some()
+                || unpublished.is_some()
+                || prepared.has_original_completion()
+                || provider
+                    .inspect_pending_application_idempotency(
+                        self.before.observation().lifecycle_incarnation(),
+                    )
+                    .is_some();
+            let outcome = if effected {
+                writer.producer.coupled_executor().complete_coupled_writer(
+                    execution,
+                    self.phase,
+                    self.application,
+                    prepared,
+                    self.coordination,
+                    unpublished,
+                )
+            } else {
+                self.retain_abort_outcome(prepared.abort(execution, self.phase, self.application));
+                continue;
+            };
+            let uncommitted = match outcome.landed() {
+                Ok(landed) => {
+                    if let crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Live { receipt } = &landed {
+                        execution::contact_observation::record_live_completion(
+                            self.application,
+                            execution,
+                            &writer.producer.declaration.identity,
+                            completion.source().root(),
+                            receipt,
+                            self.before,
+                            published,
+                        );
+                    }
+                    completion.complete(landed);
+                    continue;
+                }
+                Err(Uncommitted::ProductUnpublished(_)) => continue,
+                Err(failure) => failure,
+            };
+            failure = Some(match (failure.take(), uncommitted) {
+                (Some(prior), Uncommitted::CleanupRequired(cleanup)) => {
+                    let (_, cleanup) = cleanup.into_parts();
+                    Uncommitted::CleanupRequired(WorthQueryApplicationCleanupRequired::from_parts(
+                        prior.into(),
+                        cleanup,
+                    ))
+                }
+                (Some(prior), _) => prior,
+                (None, failure) => failure,
+            });
+        }
+        for abort_failure in self.abort_failures.borrow_mut().drain(..) {
+            failure = Some(match (failure.take(), abort_failure) {
+                (Some(prior), Uncommitted::CleanupRequired(cleanup)) => {
+                    let (_, cleanup) = cleanup.into_parts();
+                    Uncommitted::CleanupRequired(WorthQueryApplicationCleanupRequired::from_parts(
+                        prior.into(),
+                        cleanup,
+                    ))
+                }
+                (Some(prior), _) => prior,
+                (None, failure) => failure,
+            });
+        }
+        match failure {
+            Some(err) => Err(err),
+            None => Ok(()),
+        }
+    }
 }

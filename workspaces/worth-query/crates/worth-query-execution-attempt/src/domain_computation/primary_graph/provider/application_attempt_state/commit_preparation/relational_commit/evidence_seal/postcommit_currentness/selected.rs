@@ -28,6 +28,9 @@ pub struct SelectedRebase {
     _resolution_memory: Option<ExecutionMemoryReservation>,
 }
 impl SelectedRebase {
+    pub(super) fn original_facts(&self) -> (&FactPayload, &[usize]) {
+        (&self.facts, &self.moved)
+    }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn prepare(
         facts: FactPayload,

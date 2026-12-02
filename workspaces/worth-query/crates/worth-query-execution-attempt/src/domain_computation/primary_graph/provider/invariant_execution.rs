@@ -13,7 +13,7 @@ pub use receipt_closure::ClosedCoupledInvariantReceipts;
 pub mod relational_validation;
 pub mod settlement_coupling;
 pub mod settlement_sources;
-pub use settlement_coupling::WorthQuerySettlementCoupledCandidate;
+pub use settlement_coupling::{WorthQuerySettlementCoupledCandidate, WorthQuerySettlementCoupling};
 pub use settlement_sources::settlement_coupled_sources;
 pub(in crate::domain_computation::primary_graph) mod validation_control;
 pub use authored_coupling::CoupledProducerAssembly;

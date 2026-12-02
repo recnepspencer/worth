@@ -80,6 +80,17 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn runtime_for_test(&self) -> &WorthQueryApplicationRuntimeCore {
         &self.inner.runtime
     }
+
+    /// Borrow the same inner runtime used by a Host's coupled assembly.
+    #[doc(hidden)]
+    pub fn settlement_assembly_runtime_for_test(
+        &self,
+    ) -> (
+        &worth_query_execution_query::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        &WorthQueryApplicationRuntimeCore,
+    ){
+        (self.inner(), &self.inner.runtime)
+    }
 }
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {

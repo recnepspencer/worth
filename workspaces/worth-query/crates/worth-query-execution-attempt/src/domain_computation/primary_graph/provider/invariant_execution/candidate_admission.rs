@@ -40,6 +40,7 @@ impl WorthQueryPrimaryGraphProvider {
                 candidate.invariant_evidence(),
                 &material.requirements,
                 semantic_work,
+                receipt_closure::UnrequestedReceipts::Inapplicable,
             )?,
             CandidateInvariantJudgment::GroupOwner(receipts) => semantic_work
                 .checked_add(receipts.native_work())

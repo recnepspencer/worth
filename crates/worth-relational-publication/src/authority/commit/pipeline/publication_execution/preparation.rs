@@ -1,3 +1,4 @@
+use crate::publication::ownership::required_output_origin::coupled_source;
 use contracts::transactions::data::outcomes::commit_preparation::CommitPreparationErrorOwnerPort as _;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use worth_relational_contracts::internal_port as contracts;
@@ -130,6 +131,7 @@ pub(super) fn prepare_publication_phase<
                 ),
             );
         }
+        let settlement_body = coupled_source::authored_plan(required_output_publication.as_ref());
         let mut live_inputs =
             crate::publication::live_publication_inputs::LivePublicationInputs::default();
         let mut output_positions = contracts::execution::request_work::transaction_stage(
@@ -175,6 +177,11 @@ pub(super) fn prepare_publication_phase<
                 current_ownership.as_deref(),
                 &canonical_commit_envelope,
                 &adjacency_deltas,
+            )?;
+            coupled_source::validate_body(
+                execution,
+                &canonical_commit_envelope,
+                settlement_body.as_deref(),
             )
         };
         contracts::execution::request_work::transaction_stage(execution, work, check_custody)?;

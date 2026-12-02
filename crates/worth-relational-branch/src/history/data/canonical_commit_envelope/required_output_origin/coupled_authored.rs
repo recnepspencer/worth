@@ -24,8 +24,26 @@ pub enum CanonicalCoupledAuthoredSources {
         sources: Vec<crate::identity::data::EntityId>,
         prefix: Arc<CanonicalAuthoredRestoration>,
     },
+    /// The distinct sources written by the settlement body, in ascending order.
+    Settlement {
+        sources: Vec<crate::identity::data::EntityId>,
+        /// Ascending positions of every authored command in the commit.
+        /// Replay independently checks the partition against the output roster.
+        body_commands: Vec<u64>,
+    },
 }
 impl CanonicalCoupledAuthoredSources {
+    pub fn settlement_sources(&self) -> Option<&[crate::identity::data::EntityId]> {
+        match self {
+            Self::Settlement { sources, .. } => Some(sources),
+            _ => None,
+        }
+    }
+
+    pub(super) fn allows_optional_producers(&self) -> bool {
+        matches!(self, Self::Edit { .. } | Self::Settlement { .. })
+    }
+
     pub fn edit_sources(&self) -> Option<&[crate::identity::data::EntityId]> {
         match self {
             Self::Edit { sources }
@@ -80,7 +98,8 @@ impl CanonicalCoupledAuthoredPublication {
             | CanonicalCoupledAuthoredSources::MemberEditRestoration { prefix, .. } => {
                 &prefix.publications
             }
-            CanonicalCoupledAuthoredSources::Edit { .. } => &[],
+            CanonicalCoupledAuthoredSources::Edit { .. }
+            | CanonicalCoupledAuthoredSources::Settlement { .. } => &[],
         };
         sources
             .iter()

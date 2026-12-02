@@ -198,11 +198,12 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             let Some(CoupledWriterStage::Inspected(inspected)) = writer.stage.take() else {
                 unreachable!("retained authored stage")
             };
-            match writer
-                .capture
-                .executor
-                .prepare_commit(inspected, execution, &context)
-            {
+            match writer.capture.executor.prepare_commit(
+                inspected,
+                execution,
+                &context,
+                self.coordination,
+            ) {
                 Ok(prepared) => writer.stage = Some(CoupledWriterStage::Prepared(prepared)),
                 Err(outcome) => {
                     let detail = format!(
@@ -253,7 +254,13 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             if let Err(cause) = writer
                 .capture
                 .executor
-                .complete(prepared, execution, &context, unpublished)
+                .complete(
+                    prepared,
+                    execution,
+                    &context,
+                    self.coordination,
+                    unpublished,
+                )
                 .landed()
             {
                 match (failure.take(), cause) {

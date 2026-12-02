@@ -10,6 +10,7 @@ use graph::application_attempt::{
 use graph::provider::WorthQueryProviderIdempotencyResolution;
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::SessionPrepareOutcomeInternalPort as _;
@@ -140,10 +141,11 @@ where
     Input: Clone + Send + Sync + 'static,
 {
     let provider_session = candidate.provider_session_terminal_binding();
-    match authority
-        .provider()
-        .resolve_application_idempotency(execution, &provider_session)
-    {
+    match PredicatePreparationRetirement::in_branch(authority.coordination(), |retired| {
+        authority
+            .provider()
+            .resolve_application_idempotency(execution, &provider_session, retired)
+    }) {
         Ok(WorthQueryProviderIdempotencyResolution::PreparationBusy)
         | Err(IdempotencyDenial::PreparationBusy) => {
             candidate.discard();

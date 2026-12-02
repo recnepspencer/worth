@@ -31,11 +31,37 @@ struct RequirementFact<'a> {
     maximum_work: Option<u64>,
 }
 
+/// Who answers for a receipt no requirement names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum UnrequestedReceipts {
+    /// An authored root declares every rule its operation runs: a rule it did
+    /// not declare may only have found itself inapplicable.
+    Inapplicable,
+    /// A settlement is not an operation and declares no rule. Its body meets
+    /// every rule the target enforces, so a rule no producer lists that the
+    /// body passed (or that does not apply) is the settlement's own, and its
+    /// work is charged to the settlement.
+    SettlementOwned,
+}
+
+impl UnrequestedReceipts {
+    fn admits(self, decision: InvariantDecisionKind) -> bool {
+        match self {
+            Self::Inapplicable => decision == InvariantDecisionKind::NotApplicable,
+            Self::SettlementOwned => matches!(
+                decision,
+                InvariantDecisionKind::Passed | InvariantDecisionKind::NotApplicable
+            ),
+        }
+    }
+}
+
 /// Consumes the owner's exact invocation set, including unrequested extra rules.
 pub(super) fn validate_receipt_closure(
     evidence: &RelationalMutationInvariantEvidence,
     requirements: &[WorthQueryInstalledInvariantExecutionRequirement],
     semantic_work: u64,
+    unrequested: UnrequestedReceipts,
 ) -> Result<u64, WorthQueryInvariantExecutionFailure> {
     let receipts = evidence
         .custom_invariant_execution_receipts()
@@ -58,44 +84,52 @@ pub(super) fn validate_receipt_closure(
         ),
         maximum_work,
     });
-    close(&receipts, &requirements, semantic_work)
+    close(&receipts, &requirements, semantic_work, unrequested)
 }
 
 fn close(
     receipts: &[ReceiptFact<'_>],
     requirements: &[RequirementFact<'_>],
     semantic_work: u64,
+    unrequested: UnrequestedReceipts,
 ) -> Result<u64, WorthQueryInvariantExecutionFailure> {
+    let requested = |receipt: &ReceiptFact<'_>| {
+        requirements
+            .iter()
+            .any(|required| required.key == receipt.key)
+    };
     if receipts.windows(2).any(|pair| pair[0].key >= pair[1].key)
         || receipts.iter().any(|receipt| {
-            !receipt.bound
-                || (receipt.decision != InvariantDecisionKind::NotApplicable
-                    && !requirements
-                        .iter()
-                        .any(|required| required.key == receipt.key))
+            !receipt.bound || (!requested(receipt) && !unrequested.admits(receipt.decision))
         })
     {
         return Err(super::closure_failure(
             "Relational custom invariant receipts do not match the installed invocation set",
         ));
     }
+    let owned_work = match unrequested {
+        UnrequestedReceipts::Inapplicable => semantic_work,
+        UnrequestedReceipts::SettlementOwned => receipts
+            .iter()
+            .filter(|receipt| !requested(receipt))
+            .try_fold(semantic_work, |total, receipt| {
+                total.checked_add(receipt.work)
+            })
+            .ok_or_else(super::owner_failure)?,
+    };
     let mut counted = std::collections::BTreeSet::new();
-    requirements
-        .iter()
-        .try_fold(semantic_work, |total, required| {
-            let index = receipts
-                .binary_search_by(|receipt| receipt.key.cmp(&required.key))
-                .map_err(|_| {
-                    super::closure_failure("required custom invariant receipt is absent")
-                })?;
-            let work = validate_required_receipt(receipts[index], *required)?;
-            let work = if counted.insert(required.key) {
-                work
-            } else {
-                0
-            };
-            total.checked_add(work).ok_or_else(super::owner_failure)
-        })
+    requirements.iter().try_fold(owned_work, |total, required| {
+        let index = receipts
+            .binary_search_by(|receipt| receipt.key.cmp(&required.key))
+            .map_err(|_| super::closure_failure("required custom invariant receipt is absent"))?;
+        let work = validate_required_receipt(receipts[index], *required)?;
+        let work = if counted.insert(required.key) {
+            work
+        } else {
+            0
+        };
+        total.checked_add(work).ok_or_else(super::owner_failure)
+    })
 }
 
 fn validate_required_receipt(

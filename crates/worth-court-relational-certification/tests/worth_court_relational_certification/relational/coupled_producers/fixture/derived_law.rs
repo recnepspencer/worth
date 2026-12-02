@@ -159,7 +159,9 @@ impl World {
             coupled_reads: false,
             aggregate_graph: None,
         };
-        Self::with_aspects(execution, true, true, false, false, false, extra, RETAIN)
+        Self::with_aspects(
+            execution, true, true, false, false, false, extra, RETAIN, None,
+        )
     }
 }
 
@@ -171,6 +173,8 @@ impl World {
             coupled_reads: true,
             aggregate_graph: None,
         };
-        Self::with_aspects(execution, true, true, false, false, false, extra, RETAIN)
+        Self::with_aspects(
+            execution, true, true, false, false, false, extra, RETAIN, None,
+        )
     }
 }

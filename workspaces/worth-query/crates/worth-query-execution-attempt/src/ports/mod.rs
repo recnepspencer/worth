@@ -134,24 +134,8 @@ impl PredicatePreparationOwner {
     }
 }
 
-/// Created outside Native/registry gates, filled only when exact custody retires.
-#[must_use]
-#[derive(Default)]
-pub struct PredicatePreparationRetirement {
-    owner: Option<PredicatePreparationOwner>,
-}
-
-impl PredicatePreparationRetirement {
-    pub fn retire(&mut self, owner: &mut Option<PredicatePreparationOwner>) {
-        if owner.is_some() {
-            assert!(
-                self.owner.is_none(),
-                "one operation retires one actual predicate preparation"
-            );
-            self.owner = owner.take();
-        }
-    }
-}
+mod predicate_retirement;
+pub use predicate_retirement::PredicatePreparationRetirement;
 
 pub trait PredicatePreparationFactoryPort: ManagedIndexSourceContextFactory + Send + Sync {
     fn as_context_factory(&self) -> &dyn ManagedIndexSourceContextFactory;
@@ -341,7 +325,6 @@ pub use authoring_savepoint::*;
 pub mod authenticated_and_recovery_port;
 pub mod commit_and_retirement;
 mod complete_read_set_methods_port;
-pub mod workflow_read_set;
 pub mod complete_read_set_port;
 mod effect_program_builder_port;
 mod effect_program_methods_port;
@@ -352,6 +335,7 @@ pub mod read_attempt_admission;
 mod recovery_handle_binding_port;
 pub mod runtime_ports;
 mod specialized_program_port;
+pub mod workflow_read_set;
 pub use {
     admitted_operation_port::{AdmittedOperationExecutionPort, OperationAdmission},
     authenticated_and_recovery_port::*,

@@ -13,6 +13,7 @@ mod atomic;
 mod atomicity;
 mod authority;
 mod producers;
+mod recovery;
 use producers::{Producers, Writer};
 
 const OWNED: &str = "owned";
@@ -29,7 +30,10 @@ struct Settled {
 
 impl Settled {
     fn new(execution: &ExecutionRequest<'_, '_>) -> Self {
-        let world = World::new(execution, true, true);
+        Self::from_world(execution, World::new(execution, true, true))
+    }
+
+    fn from_world(execution: &ExecutionRequest<'_, '_>, world: World) -> Self {
         let prior = world.birth(execution, OWNED, "owned-output");
         let unrelated = birth_on(&world, execution, world.carrier, "carrier-output");
         fork(execution, &world.runtime, "side");

@@ -14,6 +14,7 @@ use worth_relational::facade::mvcc::{
 
 pub trait CoupledProducerAssembly: RelationalAuthoredCoupledProducerAssembly {
     fn is_authored_edit(&self) -> bool;
+    fn settlement_root(&self) -> Option<&super::super::WorthQuerySettlementCoupledRoot>;
     fn authored_stage_sources(&self) -> Vec<worth_relational::facade::identity::EntityId>;
     fn prepared_members(&self) -> Vec<super::super::CoupledApplicationMember>;
     fn invariant_requirements(

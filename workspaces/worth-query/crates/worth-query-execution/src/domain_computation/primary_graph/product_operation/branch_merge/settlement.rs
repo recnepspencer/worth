@@ -238,7 +238,7 @@ pub(super) struct CreatedRecords {
 }
 
 impl CreatedRecords {
-    fn of(result: &CommitResult) -> Self {
+    pub(super) fn of(result: &CommitResult) -> Self {
         let created = result.semantic_result();
         Self {
             commit: Some(created.receipt().commit_id),
@@ -371,7 +371,7 @@ pub(super) fn publish<Schema: ApplicationSchema>(
     }
 }
 
-fn clock_mismatch() -> Denial {
+pub(super) fn clock_mismatch() -> Denial {
     use crate::domain_computation::primary_graph::{
         WorthQueryAdvancementDenial as Advancement,
         WorthQueryManagedComputationResourceDenial as Resource,
@@ -379,7 +379,7 @@ fn clock_mismatch() -> Denial {
     Denial::Advancement(Advancement::Resource(Resource::ForeignAdmissionClock))
 }
 
-fn publication_refusal(
+pub(super) fn publication_refusal(
     denial: PublicationDenial<worth_runtime_world::facade::NoEffectCompositePublication>,
 ) -> Denial {
     match denial {
@@ -389,7 +389,7 @@ fn publication_refusal(
     }
 }
 
-fn open_refusal(refusal: WorldOpenAttemptRefusal) -> Denial {
+pub(super) fn open_refusal(refusal: WorldOpenAttemptRefusal) -> Denial {
     match refusal {
         WorldOpenAttemptRefusal::Reservation(no_effect) => no_effect.cause().clone().into(),
         WorldOpenAttemptRefusal::Durable(

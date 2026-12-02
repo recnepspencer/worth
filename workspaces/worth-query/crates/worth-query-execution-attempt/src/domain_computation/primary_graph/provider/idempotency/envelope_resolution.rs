@@ -2,6 +2,7 @@
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use super::*;
+use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use crate::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 impl WorthQueryPrimaryGraphProvider {
@@ -11,6 +12,7 @@ impl WorthQueryPrimaryGraphProvider {
         candidates: &EnvelopeCandidates<'_>,
         product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
         purpose: AuthoredEnvelopeResolutionPurpose,
+        retired: &mut PredicatePreparationRetirement,
     ) -> Result<
         WorthQueryProviderIdempotencyResolution,
         WorthQueryProviderIdempotencyResolutionDenial,
@@ -46,7 +48,6 @@ impl WorthQueryPrimaryGraphProvider {
                 | WorthQueryProviderIdempotencyResolution::Unpublished,
             ) => {}
         }
-        let mut retired = crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default();
         self.graph.with_runtime(execution, |runtime| {
             if binding.correction_identity().is_some()
                 && self
@@ -76,7 +77,7 @@ impl WorthQueryPrimaryGraphProvider {
                     execution,
                     runtime,
                     product.observation().lifecycle_incarnation(),
-                    &mut retired,
+                    retired,
                 )
                 .map_err(pending_publication_denial)?;
             }

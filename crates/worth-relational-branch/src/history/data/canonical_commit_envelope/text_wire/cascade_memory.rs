@@ -31,7 +31,8 @@ impl<Symbols> CanonicalEnvelopeWire<Symbols> {
             let event = Arc::get_mut(event).ok_or("decoded coupled publication already aliased")?;
             event._decoded_memory = memory.clone();
             match &mut event.sources {
-                CanonicalCoupledAuthoredSources::Edit { .. } => {}
+                CanonicalCoupledAuthoredSources::Edit { .. }
+                | CanonicalCoupledAuthoredSources::Settlement { .. } => {}
                 CanonicalCoupledAuthoredSources::Retirement { prefix: source, .. }
                 | CanonicalCoupledAuthoredSources::MemberEditRetirement {
                     prefix: source, ..

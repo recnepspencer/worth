@@ -68,16 +68,30 @@ impl WorldPendingOpenAttempt {
         super::PlannedProductReferenceSuccessor::from_expected(
             self.original.identity.clone(),
             self.original.resolved.expected(),
+            self.unpublished_recovery_handle(),
         )
     }
+    pub fn reserved_commit_identity(&self) -> crate::identity::CompositeCommitIdentity {
+        self.original.custody.reserved_commit_identity()
+    }
+
     pub fn expected_head(&self) -> &crate::branch::ProductBranchObservation {
         self.original.resolved.expected()
     }
 
     /// Transfer this same pending original into the World's retained catalog.
     /// Its durable fate remains unresolved until owner settlement decides it.
-    pub fn retain(self) -> crate::recovery::ProductUnpublishedOwnerEffects {
+    pub fn retain(mut self) -> crate::recovery::ProductUnpublishedOwnerEffects {
+        self.install_durable_custody();
         self.original.custody.retain_open()
+    }
+
+    fn install_durable_custody(&mut self) {
+        if !self.original.custody.has_durable_open() {
+            self.original
+                .custody
+                .retain_durable_open(Some(self.original.durable_custody.clone()));
+        }
     }
     /// Keep this same conditional-definition original as its typed unpublished outcome.
     pub fn retain_conditional_definition(
@@ -90,8 +104,15 @@ impl WorldPendingOpenAttempt {
     pub fn unpublished_recovery_handle(&self) -> crate::recovery::ProductUnpublishedRecoveryHandle {
         self.original.custody.unpublished_recovery_handle()
     }
+    /// A caller retaining its own recovery material before Native executes
+    /// needs an acknowledged original, with its identities already durable.
+    pub fn require_acknowledged_open(mut self) -> Self {
+        self.original.coalesce = false;
+        self
+    }
     pub fn advance(mut self, execution: &ExecutionRequest<'_, '_>) -> WorldOpenAttemptOutcome {
         use crate::durability::Submitted;
+        self.install_durable_custody();
         let submitted = if self.original.coalesce {
             self.original
                 .binding

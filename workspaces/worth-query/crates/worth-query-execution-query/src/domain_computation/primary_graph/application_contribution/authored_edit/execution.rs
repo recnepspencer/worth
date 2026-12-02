@@ -285,10 +285,11 @@ where
         writer: InspectedCoupledWriter<'run>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<CommitPreparedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome> {
         writer
             .approve(execution, context.phase, context.application)?
-            .prepare::<S, B>(execution, context.phase, context.application)
+            .prepare::<S, B>(execution, context.phase, context.application, coordination)
     }
     fn authorize(
         &self,
@@ -305,10 +306,16 @@ where
         writer: CommitPreparedCoupledWriter<'_>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
         unpublished: Option<&crate::domain_computation::WorthQueryProductUnpublishedApplication>,
     ) -> WorthQueryApplicationCommitOutcome {
-        let outcome =
-            writer.complete::<S, B>(execution, context.phase, context.application, unpublished);
+        let outcome = writer.complete::<S, B>(
+            execution,
+            context.phase,
+            context.application,
+            coordination,
+            unpublished,
+        );
         if let WorthQueryApplicationCommitOutcome::Committed(receipt) = &outcome
             && let Some(value) = self
                 .result

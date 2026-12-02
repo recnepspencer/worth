@@ -64,6 +64,10 @@ pub(super) fn roundtrips() -> Vec<(Vec<u8>, Sources)> {
             },
         ]);
     }
+    values.push(Sources::Settlement {
+        sources: vec![scope, EntityId::new(PartitionId(1), 9, 1)],
+        body_commands: vec![3, 5],
+    });
     values
         .into_iter()
         .map(|source| {
@@ -120,10 +124,34 @@ pub(super) fn malformed_inputs() -> Vec<(String, Vec<u8>)> {
             "missing edit prefix",
             serde_json::json!({"Edit":{"sources":[]}}),
         ),
+        (
+            "missing settlement sources",
+            serde_json::json!({"Settlement":{"body_commands":[0]}}),
+        ),
+        (
+            "empty settlement sources",
+            serde_json::json!({"Settlement":{"sources":[],"body_commands":[0]}}),
+        ),
+        (
+            "missing settlement body",
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()]}}),
+        ),
+        (
+            "empty settlement body",
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"body_commands":[]}}),
+        ),
+        (
+            "malformed settlement body",
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"body_commands":"zero"}}),
+        ),
         ("unknown semantic kind", serde_json::json!({"Unknown":{}})),
     ] {
         let value = serde_json::json!({"sources":sources,"participants":[]});
         cases.push((label.into(), rmp_serde::to_vec_named(&value).unwrap()));
     }
     cases
+}
+
+fn scope_for_wire() -> serde_json::Value {
+    serde_json::to_value(EntityId::new(PartitionId(1), 8, 1)).unwrap()
 }

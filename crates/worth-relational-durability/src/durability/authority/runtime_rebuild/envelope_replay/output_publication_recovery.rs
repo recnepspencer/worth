@@ -67,6 +67,74 @@ impl RecordedOutputPublication {
         .then_some(recorded))
     }
 
+    /// Recompute settlement sources from the attributed canonical commands and
+    /// the predecessor's exact relation endpoints before admitting ownership.
+    pub fn validate_settlement_sources(
+        &self,
+        body: &CanonicalCommitEnvelopeBody,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        mut prior_endpoints: impl FnMut(
+            worth_relational_contracts::internal_port::identity::data::record_ids::RelationId,
+        ) -> Result<
+            Option<[EntityId; 2]>,
+            crate::durability::data::RelationalRecoveryStop,
+        >,
+    ) -> Result<(), crate::durability::data::RelationalRecoveryStop> {
+        use crate::durability::data::{DurabilityError, RecoveryFailureClass, RelationalRecoveryStop};
+        use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body;
+        let Some(event) = &self.coupled else {
+            return Ok(());
+        };
+        let CanonicalCoupledAuthoredSources::Settlement {
+            sources,
+            body_commands,
+        } = &event.sources
+        else {
+            return Ok(());
+        };
+        let touched = request
+            .run_native_with_checkpoint(|context| {
+                // Live admission checked these read commands against their
+                // writers. Replay independently rederives the write partition.
+                let mut recorded = body_commands.iter().copied().peekable();
+                let positions = settlement_body::authored_positions(
+                    body,
+                    &event.participants,
+                    |position, _| {
+                        while recorded.next_if(|&earlier| earlier < position).is_some() {}
+                        Ok(recorded.next_if_eq(&position).is_some())
+                    },
+                    context,
+                )?;
+                if &positions != body_commands {
+                    return Err(worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                        "canonical settlement command partition omits or misattributes a body command",
+                    ));
+                }
+                let intents = &body.merged_plan.merged_intents;
+                settlement_body::touches(context, positions.iter().map(|&position| &intents[position as usize]))
+            })
+            .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?
+            .0
+            .map_err(|cause| {
+                let detail = format!("invalid canonical settlement command partition: {cause:?}");
+                super::commit_stop::replay_commit_stop(cause, detail)
+            })?;
+        let roster = || {
+            DurabilityError::new(
+                RecoveryFailureClass::ReplayFailure,
+                "settlement source roster differs from the canonical body's writes",
+            )
+        };
+        let expected = settlement_body::sources(touched, |relation| {
+            prior_endpoints(relation)?.ok_or_else(|| RelationalRecoveryStop::from(roster()))
+        })?;
+        if !expected.into_iter().eq(sources.iter().copied()) {
+            return Err(roster().into());
+        }
+        Ok(())
+    }
+
     /// A coupled publication admits sources only when they predate it.
     pub fn is_coupled(&self) -> bool {
         self.coupled.is_some()
@@ -77,8 +145,8 @@ impl RecordedOutputPublication {
     pub fn ownership_seeds(&self, into: &mut Vec<RecordRef>) {
         let mut seed = |scope: EntityId| into.push(RecordRef::Entity(scope));
         if let Some(coupled) = &self.coupled {
-            // A decoded coupled header always names its authored prefix source;
-            // a corrupt one selects less and fails replay's allocation parity.
+            // Use the same distinguished source as live preparation. A
+            // settlement records its ordered roster rather than an edit prefix.
             if let Some(subject) = coupled_subject(&coupled.sources) {
                 seed(subject);
             }
@@ -162,10 +230,11 @@ fn validate_authored_births(
         .0
 }
 
-/// The authored prefix source a coupled group was admitted under.
+/// The first settlement source or the authored prefix for a coupled group.
 fn coupled_subject(sources: &CanonicalCoupledAuthoredSources) -> Option<EntityId> {
     match sources {
         CanonicalCoupledAuthoredSources::Edit { sources }
+        | CanonicalCoupledAuthoredSources::Settlement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRetirement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRestoration { sources, .. } => {
             sources.first().copied()

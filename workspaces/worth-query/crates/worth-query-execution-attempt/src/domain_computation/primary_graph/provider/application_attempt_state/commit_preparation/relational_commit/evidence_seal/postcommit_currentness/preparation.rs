@@ -18,6 +18,45 @@ pub(super) enum Preparation {
     Selected(selected::SelectedRebase),
 }
 impl PreparedSourceFactRebase {
+    /// Recovery retains the immutable pre-effect facts, and rebases them on
+    /// the exact performed settlement rather than trusting a provisional pin.
+    pub(crate) fn settlement_checkpoint_seed(&self) -> (Option<Vec<u8>>, &[usize]) {
+        use crate::domain_computation::primary_graph::application_checkpoint::facts::encode;
+        match &self.preparation {
+            Preparation::Full(full) => (encode(&full.facts), &full.moved_by_own_effect),
+            Preparation::FullPayload { facts, moved }
+            | Preparation::Pending { facts, moved, .. } => (encode(facts), moved),
+            Preparation::Selected(selected) => {
+                let (facts, moved) = selected.original_facts();
+                (encode(facts), moved)
+            }
+        }
+    }
+
+    pub fn prepare_settlement_recovery(
+        facts: FactPayload,
+        moved: Arc<[usize]>,
+        control: StorageControl<'_, '_>,
+    ) -> Result<Self, PreparedRebaseDenial> {
+        // Checkpoint facts have opaque storage. Reconstruct a native body
+        // under the recovery request before asking for a selected patch.
+        let mut native = NativeFactPayloadBuilder::allocate(facts.len(), control)?;
+        for fact in facts.iter() {
+            control.check_live()?;
+            native.push(fact.clone())?;
+        }
+        Ok(Self {
+            preparation: Preparation::Selected(selected::SelectedRebase::prepare_full(
+                native.seal()?,
+                moved,
+                control,
+            )?),
+            performed_input_facts: None,
+            retain_output_field_evidence: false,
+            predecessor: None,
+        })
+    }
+
     pub fn with_predecessor(
         mut self,
         predecessor: Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>,

@@ -104,6 +104,32 @@ impl WorldQueryNativePreparation {
     }
 }
 
+impl super::WorldPendingOpenAttempt {
+    /// Bind the original association before submission, while dropping the
+    /// initial reservation can still release it without any journal effect.
+    pub fn bind_unsubmitted_query_proposal(
+        &self,
+        proposal: ValidatedRelationalProposal,
+    ) -> Result<
+        ValidatedRelationalProposal,
+        worth_relational::facade::transactions::TransactionCommitError,
+    > {
+        bind_association(self.original.association_bytes.elements(), proposal)
+    }
+}
+
+fn bind_association(
+    bytes: &[u8],
+    proposal: ValidatedRelationalProposal,
+) -> Result<
+    ValidatedRelationalProposal,
+    worth_relational::facade::transactions::TransactionCommitError,
+> {
+    let association = RelationalCallerAssociation::from_bytes(bytes)
+        .expect("World's bounded canonical association satisfies the Native opaque contract");
+    proposal.bind_caller_association(association)
+}
+
 impl WorldOpenedPublicationAttempt {
     /// Closed Query preparation consumes the actual open and original proposal.
     /// Candidate-dependent Query work then uses Native's one prepared candidate.
@@ -132,9 +158,7 @@ impl WorldOpenedPublicationAttempt {
         ValidatedRelationalProposal,
         worth_relational::facade::transactions::TransactionCommitError,
     > {
-        let association = RelationalCallerAssociation::from_bytes(self.caller_association_bytes())
-            .expect("World's bounded canonical association satisfies the Native opaque contract");
-        proposal.bind_caller_association(association)
+        bind_association(self.caller_association_bytes(), proposal)
     }
 
     /// Seal one consumed, already-validated handler result using Native's
@@ -166,7 +190,8 @@ impl WorldOpenedPublicationAttempt {
         self.complete_native_preparation(candidate, request)
     }
 
-    fn complete_native_preparation(
+    /// Finish lowering the candidate bound to this exact open's association.
+    pub fn complete_native_preparation(
         self,
         candidate: PreparedRelationalCommitCandidate,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -243,6 +268,17 @@ impl WorldOpenedPublicationAttempt {
             original.deadline,
         );
         Ok(attempt)
+    }
+
+    /// Withdraw an open staged for coalescing when the medium can still prove
+    /// no effect. Otherwise preserve its genuine recovery custody.
+    pub fn refuse_before_native_effect(
+        mut self,
+    ) -> Result<(), crate::recovery::ProductUnpublishedOwnerEffects> {
+        if self.original.custody.withdraw_staged_open() {
+            return Ok(());
+        }
+        Err(self.retain())
     }
 
     pub fn retain(self) -> crate::recovery::ProductUnpublishedOwnerEffects {

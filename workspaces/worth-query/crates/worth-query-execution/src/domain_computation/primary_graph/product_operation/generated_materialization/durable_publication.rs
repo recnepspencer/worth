@@ -42,8 +42,9 @@ pub(super) fn open_if_home(
     request: &WorthQueryRequestScope,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<DurableMaterializationOpen, DurableOpenDenial> {
-    let home = super::super::program_adoption::publication::preparation::query_home_binding(binding)
-        .map_err(map_open_refusal)?;
+    let home =
+        super::super::program_adoption::publication::preparation::query_home_binding(binding)
+            .map_err(map_open_refusal)?;
     if home.is_none() {
         return Ok(DurableMaterializationOpen::Memory);
     }
@@ -61,7 +62,10 @@ pub(super) fn open_if_home(
     }
 }
 
-pub(in crate::domain_computation::primary_graph::product_operation) fn prepare_and_execute_opened<Schema: ApplicationSchema, Completion>(
+pub(in crate::domain_computation::primary_graph::product_operation) fn prepare_and_execute_opened<
+    Schema: ApplicationSchema,
+    Completion,
+>(
     application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     binding: &WorthQueryProductPublicationBinding,
     opened: WorldOpenedPublicationAttempt,
@@ -165,7 +169,7 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn advance_o
     }
 }
 
-fn execute_durable(
+pub(in crate::domain_computation::primary_graph::product_operation) fn execute_durable(
     publication: RuntimeWorldPublicationPort<(), (), (), (), ()>,
     prepared: WorldPreparedPublicationWithoutSignal,
     control: &WorthQueryProductPublicationRequestControl,
@@ -206,9 +210,13 @@ pub(super) fn finish_suspension_outcome<Schema: ApplicationSchema>(
         crate::domain_computation::primary_graph::WorthQueryApplicationOutputCorrespondence,
     >,
     producer: super::ProducerQualification,
-    completion: Option<worth_relational::facade::branch::RelationalMaterializationSuspensionCompletion>,
-) -> Result<super::WorthQuerySuspendedGeneratedOutput, super::WorthQueryGeneratedOutputSuspensionFailure>
-{
+    completion: Option<
+        worth_relational::facade::branch::RelationalMaterializationSuspensionCompletion,
+    >,
+) -> Result<
+    super::WorthQuerySuspendedGeneratedOutput,
+    super::WorthQueryGeneratedOutputSuspensionFailure,
+> {
     match outcome {
         Ok(PublicationOutcome::Performed(performed)) => {
             let commit = performed

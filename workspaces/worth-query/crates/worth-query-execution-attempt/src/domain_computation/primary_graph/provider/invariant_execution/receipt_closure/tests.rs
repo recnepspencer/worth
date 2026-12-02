@@ -1,6 +1,6 @@
 use worth_relational::facade::runtime::{InvariantDecisionKind, InvariantExecutionPoint};
 
-use super::{close, ReceiptFact, RequirementFact};
+use super::{ReceiptFact, RequirementFact, UnrequestedReceipts};
 
 const REQUIRED: (&str, u16, u16, InvariantExecutionPoint) =
     ("required", 1, 0, InvariantExecutionPoint::CommitBoundary);
@@ -17,6 +17,32 @@ fn receipt(
         bound: true,
         work: 1,
     }
+}
+
+fn close(
+    receipts: &[ReceiptFact<'_>],
+    requirements: &[RequirementFact<'_>],
+    work: u64,
+) -> Result<u64, crate::domain_computation::WorthQueryInvariantExecutionFailure> {
+    super::close(
+        receipts,
+        requirements,
+        work,
+        UnrequestedReceipts::Inapplicable,
+    )
+}
+
+fn settle(
+    receipts: &[ReceiptFact<'_>],
+    requirements: &[RequirementFact<'_>],
+    work: u64,
+) -> Result<u64, crate::domain_computation::WorthQueryInvariantExecutionFailure> {
+    super::close(
+        receipts,
+        requirements,
+        work,
+        UnrequestedReceipts::SettlementOwned,
+    )
 }
 
 fn required() -> RequirementFact<'static> {
@@ -144,4 +170,36 @@ fn shared_group_invocation_counts_once_and_satisfies_every_actor_bound() {
     for requirements in [[required(), tighter], [tighter, required()]] {
         assert!(close(&[passed], &requirements, 0).is_err());
     }
+}
+
+#[test]
+fn a_settlement_owns_a_passed_rule_no_member_requires() {
+    // A merge body ran a rule no producer lists. An authored root never
+    // declared it and refuses; the settlement owns it and pays its work.
+    let receipts = [
+        receipt(REQUIRED, InvariantDecisionKind::Passed),
+        receipt(EXTRA, InvariantDecisionKind::Passed),
+    ];
+    assert!(close(&receipts, &[required()], 0).is_err());
+    assert_eq!(settle(&receipts, &[required()], 0).unwrap(), 2);
+    // Owning a rule never admits a failed or unbound one, nor a missing
+    // member requirement.
+    for decision in [
+        InvariantDecisionKind::Violated,
+        InvariantDecisionKind::Advisory,
+    ] {
+        let receipts = [
+            receipt(REQUIRED, InvariantDecisionKind::Passed),
+            receipt(EXTRA, decision),
+        ];
+        assert!(settle(&receipts, &[required()], 0).is_err());
+    }
+    let unbound = ReceiptFact {
+        bound: false,
+        ..receipt(EXTRA, InvariantDecisionKind::Passed)
+    };
+    let receipts = [receipt(REQUIRED, InvariantDecisionKind::Passed), unbound];
+    assert!(settle(&receipts, &[required()], 0).is_err());
+    let receipts = [receipt(EXTRA, InvariantDecisionKind::Passed)];
+    assert!(settle(&receipts, &[required()], 0).is_err());
 }

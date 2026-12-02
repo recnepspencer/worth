@@ -61,6 +61,58 @@ impl WorthQueryPrimaryGraphApplicationAttemptStore {
         ))
     }
 
+    /// Atomically extract all coupled producer writers for a settlement commit
+    /// (which has no root application attempt). Every member must be a distinct,
+    /// registered, coupled-ready producer; all checks precede every transfer.
+    pub(super) fn take_settlement_members(
+        &mut self,
+        members: &mut [super::coupled_preparation::CoupledApplicationMember],
+        attempts: SharedApplicationAttemptStore,
+    ) -> bool {
+        for (ordinal, member) in members.iter().enumerate() {
+            if member.producer_route().is_none() {
+                return false;
+            }
+            let member_key = WorthQueryApplicationAttemptLookupKey::from_identity(
+                member.terminal.affinity_identity(),
+            );
+            if members[..ordinal]
+                .iter()
+                .any(|prior| prior.terminal.same_session(&member.terminal))
+            {
+                return false;
+            }
+            let Some(WorthQueryApplicationAttemptEntry::Registered { state, .. }) =
+                self.attempts.get(&member_key)
+            else {
+                return false;
+            };
+            if !state.is_coupled_ready()
+                || !state.attempt().affinity().same_session(&member.terminal)
+            {
+                return false;
+            }
+        }
+        for member in members {
+            let member_key = WorthQueryApplicationAttemptLookupKey::from_identity(
+                member.terminal.affinity_identity(),
+            );
+            let (identity, state) = self.take_registered(member_key);
+            let (attempt, work) = state.take_coupled_parts();
+            member.owned = Some(OwnedCoupledContribution {
+                attempt,
+                work,
+                commit: None,
+                _completion: WorthQueryApplicationAttemptCompletion::new(
+                    attempts.clone(),
+                    member_key,
+                    identity,
+                ),
+            });
+        }
+        true
+    }
+
     fn take_registered(
         &mut self,
         key: WorthQueryApplicationAttemptLookupKey,

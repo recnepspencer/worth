@@ -151,7 +151,7 @@ fn log_work(entries: usize) -> usize {
 impl WorthQueryPrimaryGraphApplicationAttempt {
     /// The retained reads this registered root's coupled wave holds.
     pub fn candidate_read_support(&self) -> &[RetainedCandidateRead] {
-        &self.candidate_read_support.values
+        self.candidate_read_support.retained()
     }
     /// The registered root's own support store, for its coupled wave.
     pub(in crate::domain_computation::primary_graph) fn candidate_read_supports_mut(
@@ -162,6 +162,10 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
 }
 /// Retained-read rules hold for the store whichever root owns it.
 impl CandidateReadSupports {
+    /// The reads the wave retained, in retention order.
+    pub fn retained(&self) -> &[RetainedCandidateRead] {
+        &self.values
+    }
     /// Discovery evidence a reopened task retained ends at its invalidator.
     pub(in crate::domain_computation::primary_graph) fn supersede_owned_candidate_support(
         &mut self,

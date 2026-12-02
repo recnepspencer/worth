@@ -1,6 +1,7 @@
 //! A settlement couples the producers of the sources its candidate writes,
 //! against real Native installation, branches and coupled assembly.
 use worth_query_execution_query::facade::domain_computation::primary_graph::provider::invariant_execution::settlement_coupling::binding::bind_settlement_coupling;
+use worth_query_execution_query::facade::domain_computation::primary_graph::provider::invariant_execution::settlement_coupled_sources;
 use std::ops::ControlFlow;
 use worth_execution::ExecutionRequest;
 use worth_proof::{
@@ -189,11 +190,14 @@ impl Settled {
             .owner
             .admit_settlement_coupling(&self.moves.authority(), &admitted)
             .expect("an admitted merge couples");
+        let merging = self.merging(execution);
+        let sources = settlement_coupled_sources(execution, &self.runtime, &merging).unwrap();
         let bound = bind_settlement_coupling(
             &self.runtime,
             execution,
             &self.installed,
-            self.merging(execution),
+            merging,
+            &sources,
             coupling,
         )?;
         let assembly = Producers {
@@ -333,7 +337,7 @@ fn created(key: &str) -> RequiredOutputRoleTarget {
     }
 }
 
-fn merge_move() -> ReferenceMoveDecision {
+pub(super) fn merge_move() -> ReferenceMoveDecision {
     ReferenceMoveDecision {
         scope: ReferenceMoveScope {
             home_incarnation: 0,

@@ -1,7 +1,7 @@
 //! A settlement's producer outputs publish in its one commit, and only theirs.
 use super::*;
 
-fn writers(settled: &Settled) -> Vec<Writer> {
+pub(super) fn writers(settled: &Settled) -> Vec<Writer> {
     vec![
         Writer::Birth {
             source: settled.carried[0],
@@ -29,6 +29,16 @@ fn a_settlement_publishes_every_coupled_output_in_its_one_commit() {
     assert_eq!(proposal.coupled_participants().count(), 3);
     let result = settled.world.publish(execution, proposal);
     let receipt = result.semantic_result().receipt().clone();
+    let mut sources = settled.sources();
+    sources.sort_unstable();
+    assert_eq!(
+        result.publication().coupled_settlement_sources(),
+        Some(sources.as_slice())
+    );
+    assert!(result
+        .publication()
+        .coupled_authored_stage_sources()
+        .is_none());
     assert_eq!(receipt.parents.as_slice(), [before], "one commit on main");
     assert_eq!(
         settled.world.basis().observation().commit_id(),
@@ -54,8 +64,6 @@ fn a_settlement_publishes_every_coupled_output_in_its_one_commit() {
         })
         .collect::<Vec<_>>();
     anchored.sort();
-    let mut sources = settled.sources();
-    sources.sort();
     assert_eq!(
         anchored
             .iter()
@@ -132,81 +140,23 @@ fn a_settlement_requires_no_current_owner_and_admits_only_named_sources() {
     assert!(settled.current(execution, settled.carried[1]).is_none());
 }
 
-/// The checkpoint carries the settlement's coupled outputs. WAL replay is not
-/// the oracle here: it already refuses this world's earlier owned-output
-/// Birth commit (`ReplayEvidenceRemaining`), before any settlement.
 #[test]
-fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
+fn a_settlement_roster_must_include_an_edited_source_without_a_participant() {
     let host = request();
     let execution = &ExecutionRequest::serial(&host);
     let settled = Settled::new(execution);
-    let proposal = settled.settle(execution, writers(&settled)).unwrap();
-    let result = settled.world.publish(execution, proposal);
-    let commit = result.semantic_result().receipt().commit_id;
-    release_test_commit_snapshot(&settled.world.runtime, &result);
-    let (reopened, installed) = super::super::cold::reopen(&settled.world, execution, true);
-    let basis = reopened
-        .observe_branch(&reopened.main_branch_identity())
-        .unwrap()
-        .1;
-    assert_eq!(basis.observation().commit_id(), Some(commit));
-    let current = |source| {
-        reopened
-            .readmit_current_owned_output_successor(
-                execution,
-                &installed,
-                &basis,
-                OWNED,
-                &settled.meaning(source),
-            )
-            .unwrap()
-            .expect("a current output")
-            .authority()
-            .publication_coordinate()
-    };
-    let mut slots = settled
-        .sources()
-        .into_iter()
-        .map(|source| {
-            let (anchor, slot) = current(source);
-            assert_eq!(anchor, commit.0);
-            slot
-        })
-        .collect::<Vec<_>>();
-    slots.sort();
-    slots.dedup();
-    assert_eq!(slots.len(), 3);
-    assert_eq!(
-        current(settled.world.carrier),
-        settled.unrelated.authority().publication_coordinate()
-    );
-}
-
-#[test]
-fn a_settlement_naming_only_carried_sources_publishes_their_outputs() {
-    let host = request();
-    let execution = &ExecutionRequest::serial(&host);
-    let settled = Settled::new(execution);
-    // Neither named source is live at main's head: no current owner exists.
     let carried = settled.carried;
-    let proposal = settled
+    let before = settled.world.basis();
+    let error = settled
         .settle_named(
             execution,
             &carried,
             writers(&settled).into_iter().take(2).collect(),
         )
-        .unwrap();
-    assert_eq!(proposal.coupled_participants().count(), 2);
-    let result = settled.world.publish(execution, proposal);
-    let commit = result.semantic_result().receipt().commit_id;
-    release_test_commit_snapshot(&settled.world.runtime, &result);
-    for source in carried {
-        let current = settled.current(execution, source).unwrap();
-        assert_eq!(current.authority().publication_coordinate().0, commit.0);
-    }
-    let edited = settled.current(execution, settled.world.source).unwrap();
+        .unwrap_err();
     assert!(
-        edited.same_origin(&settled.prior),
-        "an unnamed source keeps its output"
+        format!("{error:?}").contains("settlement source roster differs"),
+        "{error:?}"
     );
+    assert_eq!(settled.world.basis(), before);
 }

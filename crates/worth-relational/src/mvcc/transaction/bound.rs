@@ -106,6 +106,31 @@ impl BranchBoundRelationalTransaction {
         &self.footprint
     }
 
+    /// Explicit deletion and retargeting of existing relations, before validation.
+    pub fn staged_relation_endpoint_changes(
+        &self,
+    ) -> impl Iterator<
+        Item = (
+            crate::identity::data::RelationId,
+            Option<[&crate::transactions::data::EntityReference; 2]>,
+        ),
+    > + '_ {
+        use crate::transactions::data::{MutationIntent, RelationMutationIntent};
+        self.overlay
+            .batches()
+            .iter()
+            .flat_map(|batch| &batch.intents)
+            .filter_map(|intent| match intent {
+                MutationIntent::Relation(RelationMutationIntent::Delete(delete)) => {
+                    Some((delete.relation_id, None))
+                }
+                MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(update)) => {
+                    Some((update.relation_id, Some([&update.source, &update.target])))
+                }
+                _ => None,
+            })
+    }
+
     /// Attaches a commit-time persistent naming and lineage posture plan to be
     /// validated and minted by Relational's commit finalization authority
     /// against Relational's own branch lineage state.

@@ -50,10 +50,16 @@ impl WorthQueryApplicationIdempotencyBasis {
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         provider: &super::super::WorthQueryPrimaryGraphProvider,
+        retired: &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement,
     ) -> Result<
         super::super::WorthQueryProviderIdempotencyResolution,
         super::super::WorthQueryProviderIdempotencyResolutionDenial,
     > {
-        provider.resolve_idempotency_binding_at_product(execution, self.binding, &self.product)
+        provider.resolve_idempotency_binding_at_product(
+            execution,
+            self.binding,
+            &self.product,
+            retired,
+        )
     }
 }

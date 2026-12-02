@@ -16,6 +16,7 @@ fn a_failing_or_refused_second_producer_publishes_nothing() {
     let settled = Settled::new(execution);
     let second = settled.carried[1];
     let before = settled.world.basis();
+    let retained_before = settled.world.runtime.retention().active_snapshot_count();
     let failing = settled
         .settle(
             execution,
@@ -46,6 +47,11 @@ fn a_failing_or_refused_second_producer_publishes_nothing() {
         .unwrap_err();
     require_refusal(refused, Cause::ForeignCoupledOwner);
     assert_eq!(settled.world.basis(), before, "no commit and no record");
+    assert_eq!(
+        settled.world.runtime.retention().active_snapshot_count(),
+        retained_before,
+        "a refused settlement releases every candidate read snapshot",
+    );
     for source in settled.carried {
         assert!(settled.absent(execution, source), "no output of {source:?}");
     }

@@ -82,7 +82,7 @@ pub(super) fn require(
         let answer = compare(after_own, complete);
         if matches!(answer, Ok(false)) {
             changed(
-                attempt,
+                attempt.coupled_authored_subject().as_ref(),
                 source,
                 position,
                 members,
@@ -110,17 +110,43 @@ pub(super) fn require(
     }
     Ok(())
 }
+/// Whose retained reads final support checks: a registered attempt's, or a
+/// settlement root's, which authors no stage. Only an authored stage's reads
+/// settle by position; every other reader stays strict.
+pub(super) struct RetainedReader<'r> {
+    pub(super) reads:
+        &'r [crate::domain_computation::primary_graph::provider::RetainedCandidateRead],
+    pub(super) authored: Option<(ApplicationEditStageIdentity, &'static str)>,
+}
+type ApplicationEditStageIdentity =
+    worth_query_declaration::facade::application_operation::ApplicationEditStageIdentity;
+impl<'r> RetainedReader<'r> {
+    pub(super) fn attempt(attempt: &'r WorthQueryPrimaryGraphApplicationAttempt) -> Self {
+        Self {
+            reads: attempt.candidate_read_support(),
+            authored: attempt.coupled_authored_subject(),
+        }
+    }
+    pub(super) fn settlement(
+        reads: &'r [crate::domain_computation::primary_graph::provider::RetainedCandidateRead],
+    ) -> Self {
+        Self {
+            reads,
+            authored: None,
+        }
+    }
+}
 pub(super) fn require_read_support(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,
-    attempt: &WorthQueryPrimaryGraphApplicationAttempt,
+    reader: RetainedReader<'_>,
     before: &SnapshotHandle,
     complete: &Candidate,
     members: &[CoupledApplicationMember],
 ) -> Result<(), CoupledSupportPreparationDenial> {
     // Each retained read is attributed from its own observed image, so an
     // ordinary root without a coupled post-own pin validates the same way.
-    for retained in attempt.candidate_read_support() {
+    for retained in reader.reads {
         let (source, position, support) = (&retained.source, &retained.position, &retained.support);
         let compare = |earlier: &Candidate, image: &Candidate| {
             provider.graph.with_runtime(execution, |runtime| {
@@ -138,14 +164,14 @@ pub(super) fn require_read_support(
         match compare(support.pin(), complete) {
             Ok(None) => {}
             Ok(Some(fact)) => changed(
-                attempt,
+                reader.authored.as_ref(),
                 *source,
                 *position,
                 members,
                 support.pin(),
                 |writer| match stage_window {
                     Some(stage) => writer.runs_from_stage(stage),
-                    None => settles_read_support(attempt, support, *position, members, writer),
+                    None => settles_read_support(&reader, support, *position, members, writer),
                 },
                 |earlier, image| {
                     compare(earlier, image).map(|fact| fact.map(|fact| fact.locator_identity()))
@@ -173,13 +199,13 @@ pub(super) fn require_read_support(
 /// a later authored stage's change to its support that it then re-derives. So
 /// no stale output can commit.
 fn settles_read_support(
-    reader: &WorthQueryPrimaryGraphApplicationAttempt,
+    reader: &RetainedReader<'_>,
     support: &CandidateReadSupport,
     position: usize,
     members: &[CoupledApplicationMember],
     writer: &Round<'_>,
 ) -> bool {
-    if reader.coupled_authored_subject().is_none() || !writer.settles_after(position) {
+    if reader.authored.is_none() || !writer.settles_after(position) {
         return false;
     }
     let CandidateReadSupport::Parent(parent) = support else {

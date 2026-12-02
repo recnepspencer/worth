@@ -96,6 +96,7 @@ pub(crate) struct CanonicalPublicationEnvelope {
 #[derive(Debug)]
 pub(crate) struct PerformedPublicationFacts {
     pub(crate) movement: ProductBranchReferenceMovement,
+    pub(crate) decision: Option<worth_proof::ReferenceMoveDecision>,
     pub(crate) component_results: CompositeOwnerExecutionResults,
     pub(crate) late_cancellation: CompositeLateCancellationPosture,
     pub(crate) cost_counters: CompositePublicationCostCounters,
@@ -252,6 +253,7 @@ impl PreparedPublicationRecord {
     pub(crate) fn stage(
         mut self,
         movement: &ProductBranchReferenceMovement,
+        decision: Option<worth_proof::ReferenceMoveDecision>,
     ) -> StagedPublicationRecord {
         assert_eq!(movement.before(), &self.envelope.expected);
         assert_eq!(
@@ -266,6 +268,7 @@ impl PreparedPublicationRecord {
         self.cost_counters.record_cas_win();
         let facts = PerformedPublicationFacts {
             movement: movement.clone(),
+            decision,
             component_results: self.component_results,
             late_cancellation: self.late_cancellation,
             cost_counters: self.cost_counters,
