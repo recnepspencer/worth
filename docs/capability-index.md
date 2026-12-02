@@ -158,7 +158,8 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   under whole-product disclosure. It answers the bytes and the digest to send
   by a path the importer trusts, and records an audit entry. A source whose
   history picks, reverts, was imported, touches workflow or persistently named
-  records, or derives output refuses `ReviewSourceNotPortable`.
+  records, rewrites an existing relation's fields, or derives output refuses
+  `ReviewSourceNotPortable`.
 - `import_review_archive(bytes, digest)` admits an archive only under a digest
   the caller trusts and the target's own program epoch. The Home must retain
   the exact history it stands on, at the reviewed target head: an unrelated

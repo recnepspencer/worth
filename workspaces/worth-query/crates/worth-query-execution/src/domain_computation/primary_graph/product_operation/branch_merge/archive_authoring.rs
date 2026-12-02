@@ -214,7 +214,8 @@ impl Authoring<'_, '_> {
             self.intents.delete_relation(&held);
             return Ok(());
         }
-        // A merge never rewrites a relation's payload, so no source carries one.
+        // An archive carries no payload rewrite of an existing relation: export
+        // refuses one as `RelationPayload`.
         let moved = one.endpoints.iter().filter(|(from, to)| {
             (self.records.entity(*from), self.records.entity(*to)) != (held.from, held.to)
         });
