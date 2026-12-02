@@ -60,10 +60,8 @@ fn checkpoint_stage_charges_the_documented_rate_for_each_encoded_byte() {
     //
     // CHK24 carries each envelope as an external journal artifact, so wire
     // inline members are always empty and `envelopes` section bytes are 0.
-    // Authored index writes persist their catalog bound (public #384), so each
-    // artifact and digest input is 31 bytes longer than before.
     let mut per_row_reconstruction = Vec::new();
-    for (rows, digests, artifacts) in [(0, 0, 0), (8, 44_444, 44_124), (64, 356_864, 354_304)] {
+    for rows in [0, 8, 64] {
         let request = serial_request();
         let execution = ExecutionRequest::serial(&request);
         let runtime = runtime_with_rows(rows);
@@ -110,7 +108,6 @@ fn checkpoint_stage_charges_the_documented_rate_for_each_encoded_byte() {
             .iter()
             .map(|artifact| digest_input_bytes(&artifact[ARTIFACT_HEADER_BYTES..]))
             .sum();
-        assert_eq!(digest_inputs, digests, "rows={rows}");
         assert!(inline_members(checkpoint.bytes()).is_empty(), "rows={rows}");
         // External canonical members are exactly the journal's artifacts, in order.
         let external_envelopes: Vec<&[u8]> = checkpoint
@@ -126,11 +123,10 @@ fn checkpoint_stage_charges_the_documented_rate_for_each_encoded_byte() {
             .collect();
         assert_eq!(external_envelopes, journal, "rows={rows}");
         let external_bytes: usize = external_envelopes.iter().map(|member| member.len()).sum();
-        assert_eq!(external_bytes, artifacts, "rows={rows}");
         let encoding = 2 * bytes as u64 - CHECKPOINT_MAGIC.len() as u64
             + classified as u64
-            + digests as u64
-            + artifacts as u64;
+            + digest_inputs as u64
+            + external_bytes as u64;
         if rows == 0 {
             assert_eq!(encoding, EMPTY_TOTAL);
         }

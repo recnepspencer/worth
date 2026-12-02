@@ -26,14 +26,17 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_attemp
 pub use crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::capture::EffectProgramSynchronousOutputsExt;
 
 pub use crate::domain_computation::primary_graph::application_installation::WorthQueryBoundProgramRecoverySource;
+pub use crate::domain_computation::primary_graph::QueryLocalOperationHold;
 
 pub mod inbound_completion {
-    use std::sync::Arc;
     use crate::facade::primary_graph::{
         WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerifierHandle,
         WorthQueryInboundVerifierInstallationDenial, WorthQueryPrimaryGraphApplicationRuntime,
     };
-    use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationOperation};
+    use std::sync::Arc;
+    use worth_query_installation::facade::{
+        ApplicationSchema, WorthQueryInstalledApplicationOperation,
+    };
 
     pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::atomic::{
         InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
@@ -168,11 +171,12 @@ pub mod authored_edit {
     pub use crate::domain_computation::primary_graph::application_contribution::authored_edit::{
         order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
         AuthoredEditStageAdmission, AuthoredEditStageCapture, AuthoredEditStageContext,
-        AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredEnvelopeResolutionPurpose, AuthoredStageRun, AuthoredStageRunSlot,
-        AuthoredStageExecutionCause, AuthoredStageExecutionDenial, CapturedAuthoredEditStage,
-        DeclaredEditDependency, DeclaredEditOrderRefusal, DeclaredEditParticipant,
-        DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead,
-        RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
+        AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
+        AuthoredEnvelopeResolutionPurpose, AuthoredStageExecutionCause,
+        AuthoredStageExecutionDenial, AuthoredStageRun, AuthoredStageRunSlot,
+        CapturedAuthoredEditStage, DeclaredEditDependency, DeclaredEditOrderRefusal,
+        DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage,
+        DeclaredQueryRead, RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
     };
 }
 

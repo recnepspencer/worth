@@ -1,10 +1,10 @@
 //! Original description DATA joins the existing Query obligation and native World custody.
 use super::*;
-pub(super) use worth_query_execution::facade::domain_computation::primary_graph::QueryLocalOperationHold;
 use worth_query_execution::publication_boundary::original_operation::{
     QueryOriginalOperationData, QueryOriginalOperationPosition, WorthQueryOriginalOperationDenial,
     WorthQueryOriginalOperationOwner, WorthQueryOriginalSourceData,
 };
+pub(super) use worth_query_execution::publication_boundary::QueryLocalOperationHold;
 mod fork_settlement;
 mod readmission;
 pub(super) use fork_settlement::settlement_report;
