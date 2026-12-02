@@ -22,7 +22,8 @@
 //! ```
 //!
 //! Raw case strings (`&["Lenght"]` or `&[]`), empty selections, foreign cases,
-//! and type-alias duplicates all refuse to compile:
+//! type-alias duplicates, and cross-group variance coercions all refuse to
+//! compile:
 //!
 //! ```compile_fail,E0308
 //! # use worth_query_declaration::facade::application_query::ApplicationQueryOneOfRef;
@@ -70,6 +71,15 @@
 //! type LengthAlias = Length;
 //! let _ = worth_query_one_of_cases!(Kinds => LengthAlias, Length);
 //! ```
+//!
+//! ```compile_fail,E0308
+//! # use std::marker::PhantomData;
+//! # use worth_query_declaration::facade::application_query::OneOfCaseSelection;
+//! struct Group<T>(PhantomData<T>);
+//! fn coerce(s: OneOfCaseSelection<Group<fn(&())>>) -> OneOfCaseSelection<Group<fn(&'static ())>> {
+//!     s
+//! }
+//! ```
 use super::result_slot_key::ApplicationQueryResultFieldSlotContract;
 use super::{
     ApplicationQueryMarkerIdentity, ApplicationQueryResultFieldPresence,
@@ -103,7 +113,7 @@ impl<T: sealed::OneOfGroupKind> OneOfGroupKind for T {}
 /// A compile-time verified case aspect name belonging to `G::Cases`.
 pub struct OneOfCaseName<G> {
     name: &'static str,
-    marker: PhantomData<fn() -> G>,
+    marker: PhantomData<fn(G) -> G>,
 }
 
 impl<G> Copy for OneOfCaseName<G> {}
@@ -142,6 +152,7 @@ where
 /// time.
 pub struct OneOfCaseSelection<G: 'static> {
     cases: &'static [OneOfCaseName<G>],
+    marker: PhantomData<fn(G) -> G>,
 }
 
 impl<G: 'static> Copy for OneOfCaseSelection<G> {}
@@ -173,7 +184,10 @@ impl<G: DeclaredOneOf> OneOfCaseSelection<G> {
             }
             i += 1;
         }
-        Self { cases }
+        Self {
+            cases,
+            marker: PhantomData,
+        }
     }
 
     /// The verified case names selected for this slot.
