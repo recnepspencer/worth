@@ -28,6 +28,7 @@ use crate::facade::storage::HomeStorage;
 mod checkpoint;
 mod close;
 mod observation;
+mod shared_access;
 mod workflow;
 
 pub use close::{HomeCloseRefused, HomeCloseWithRefused};

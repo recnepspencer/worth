@@ -691,9 +691,9 @@ opening a second writer on the Directory:
   is the worked example. A custom grant schema implements the trait or uses
   the macro's explicit `read`/`watch`/`grant`/`revoke` form.
 - **Native commit-backed grants and revocations:**
-  `WorthQueryApplicationHome::grant_scope_access` and
-  `WorthQueryApplicationHome::revoke_scope_access` execute your declared mutation
-  intents directly through WORTH's own mutation runtime and refuse unless a
+  On an owner Home, including the program-typed `Home<P>`,
+  `home.grant_scope_access(..)` and `home.revoke_scope_access(..)` execute your
+  declared mutation intents through WORTH's mutation runtime and refuse unless a
   published commit receipt with non-zero durable record changes is produced.
   Grants and revocations survive graceful close and reopen. On reopen, every
   request (including `WatchPoll` and `WatchClose`) authenticates first — so
