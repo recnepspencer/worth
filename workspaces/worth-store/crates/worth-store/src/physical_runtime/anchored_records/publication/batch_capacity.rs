@@ -49,11 +49,12 @@ impl BatchCapacity {
             .get();
         let ranges = arena_range_budget(u64::from(placement.arena_index_bytes().get()));
         let share = ranges / ARENA_RANGE_SHARE_DIVISOR;
-        let extents = runtime
-            .arena_range_occupancy()
-            .map_or(share, |(used, maximum)| {
-                share.min(maximum.saturating_sub(used + FRESH_ARENA_TAIL_RANGES))
-            });
+        let extents = runtime.arena_range_occupancy().map_or(
+            share.saturating_sub(FRESH_ARENA_TAIL_RANGES),
+            |(used, maximum)| {
+                share.min(maximum.saturating_sub(used.saturating_add(FRESH_ARENA_TAIL_RANGES)))
+            },
+        );
         Self {
             records: access.append_record_limit().get() as usize,
             bytes: u64::from(access.append_byte_limit().get())

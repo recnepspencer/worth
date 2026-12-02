@@ -50,8 +50,10 @@ impl RecordPublicationDirector {
     > {
         // The copy's intent names its source root, and its publication stacks
         // a root on it: as every root-changing transition does, it starts
-        // from a root on media, so WAL-first commits are published first.
-        self.publish_committed_chain()
+        // from a root on media, so WAL-first commits are fenced and published
+        // across the source-root and snapshot capture.
+        let install_fence = self
+            .fence_and_publish_committed_chain()
             .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
         let mut slot = self.extent_copy.lock().unwrap_or_else(|e| e.into_inner());
         if slot.is_some() {
@@ -76,6 +78,7 @@ impl RecordPublicationDirector {
         }
         let cursor = self.copy_source_cursor(selected, &allocation)?;
         let (current, free) = self.root_owner.snapshot();
+        drop(install_fence);
         if arena_tier_at_epoch(free.tier_epoch_start(), selected.arena_range().arena())
             != selected.tier_class()
         {
