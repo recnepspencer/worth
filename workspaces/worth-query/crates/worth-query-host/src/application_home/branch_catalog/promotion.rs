@@ -149,6 +149,36 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// `RebacReachInsufficient`. Promoting again under the key returns where the
     /// first promotion landed. A promotion that conflicts, or is otherwise refused
     /// before it lands, keeps its key allocated to settle later.
+    ///
+    /// Only a promotable fork promotes, so nothing promotes a dry run:
+    ///
+    /// ```
+    /// use worth_query_host::facade::branches::{ProductRevision, PromotionKey};
+    /// use worth_query_host::facade::forks::{Fork, Promotable, Sandboxed};
+    /// use worth_query_host::{InstallableProgram, Session};
+    /// fn promote<P: InstallableProgram>(
+    ///     approver: &Session<'_, P>,
+    ///     fork: &Fork<P, Sandboxed, Promotable>,
+    ///     expected: ProductRevision,
+    ///     key: PromotionKey,
+    /// ) {
+    ///     let _ = approver.branches().promote_from_fork(fork, approver.branch(), expected, key);
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0308
+    /// use worth_query_host::facade::branches::{ProductRevision, PromotionKey};
+    /// use worth_query_host::facade::forks::{DryRunOnly, Fork, Sandboxed};
+    /// use worth_query_host::{InstallableProgram, Session};
+    /// fn promote<P: InstallableProgram>(
+    ///     approver: &Session<'_, P>,
+    ///     fork: &Fork<P, Sandboxed, DryRunOnly>,
+    ///     expected: ProductRevision,
+    ///     key: PromotionKey,
+    /// ) {
+    ///     let _ = approver.branches().promote_from_fork(fork, approver.branch(), expected, key);
+    /// }
+    /// ```
     pub fn promote_from_fork<Posture>(
         &self,
         fork: &Fork<P, Posture, Promotable>,

@@ -166,3 +166,23 @@ fn whole_product_review_binds_the_payload_that_an_added_edge_carries() {
         assert_eq!(read(&room, main), (4, "reviewed".into()));
     });
 }
+
+/// A Home's runtime identity and its readers' projection identities are minted
+/// from separate process-wide counters. Retaining another projection authority
+/// first moves one counter alone; an edge payload write still holds, as it does
+/// under concurrently opened Homes.
+#[test]
+fn an_edge_payload_write_does_not_depend_on_the_homes_runtime_identity() {
+    in_memory(|skewing| drop(skewing.home.retain_invariant_projection_authority()));
+    in_memory(|room| {
+        pin(&room);
+        let main = room.main();
+        room.edit(
+            main,
+            "bolt",
+            Edit::PinCaption("heavy".into(), "skewed".into()),
+        );
+        room.edit(main, "bolt", Edit::PinTally("heavy".into(), 2));
+        assert_eq!(read(&room, main), (5, "skewed".into()));
+    });
+}

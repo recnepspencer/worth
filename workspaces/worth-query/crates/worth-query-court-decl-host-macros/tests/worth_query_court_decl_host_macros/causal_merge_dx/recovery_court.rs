@@ -195,3 +195,69 @@ fn a_revert_of_a_merge_commit_cut_short_is_finished_against_the_parent_it_named(
     assert!(finished.is_complete(), "{finished:?}");
     assert_eq!(footprint(&session, 2), Some(WIDTH * DEPTH));
 }
+
+/// Reverting a merge against what was merged into it (`Mainline(1)`) undoes the
+/// target's own change, not the source's. Finishing that revert derives what
+/// the revert moved, against the parent its settlement named: the part main
+/// widened, and not the source's part the merge still owes.
+#[test]
+fn a_revert_of_a_merge_against_its_merged_source_is_finished_against_that_parent() {
+    use super::program::{DEPTH, WIDTH};
+    use super::sizing::Widen;
+    use worth_query_host::facade::branches::{CherryPickParent, PatchOutcome, RefSpec};
+
+    let workshop = Workshop::open(None);
+    let session = workshop.session();
+    let (branches, main) = (session.branches(), session.branch());
+    let head = |of| branches.observe(of).unwrap().revision();
+    let side = side_with_a_measured_part(&workshop, &session);
+    session.run(Widen { part: 2, width: 4 }).unwrap();
+    assert_eq!(measure(&workshop, &session, 2), 1);
+    let preview = match branches.preview_merge(main, side) {
+        Ok(PreviewOutcome::Preview(preview)) => preview,
+        other => panic!("the preview decides: {other:?}"),
+    };
+    let merged = refusing_to_measure(|| branches.merge(main, side, preview.review().unwrap()));
+    let Ok(MergeOutcome::Merged {
+        commit: Some(merge),
+        recomputed,
+        ..
+    }) = merged
+    else {
+        panic!("the branches merge: {merged:?}");
+    };
+    let merge_owes = owed(&recomputed);
+    assert!(
+        merge_owes.contains(&&AspectValue::UInt64(4)),
+        "{merge_owes:?}"
+    );
+
+    let undo = RefSpec::History(merge);
+    let reverted = refusing_to_measure(|| {
+        branches.revert_commit(main, head(main), &undo, CherryPickParent::Mainline(1))
+    });
+    let Ok(PatchOutcome::Applied { recomputed, .. }) = &reverted else {
+        panic!("the merge is reverted against its source: {reverted:?}");
+    };
+    assert_eq!(
+        owed(recomputed),
+        [&AspectValue::UInt64(2)],
+        "{recomputed:?}"
+    );
+    assert_eq!(part(&session, 2).width, WIDTH, "main's widening is undone");
+    assert_eq!(
+        part(&session, 4).width,
+        NEW_PART.width,
+        "the source's part stays"
+    );
+
+    let finished = branches.recompute_outputs(main);
+    assert_eq!(keys(&finished), [&AspectValue::UInt64(2)], "{finished:?}");
+    assert!(finished.is_complete(), "{finished:?}");
+    assert_eq!(footprint(&session, 2), Some(WIDTH * DEPTH));
+    assert_eq!(
+        footprint(&session, 4),
+        None,
+        "the merge's debt is not the revert's"
+    );
+}

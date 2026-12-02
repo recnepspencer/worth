@@ -9,6 +9,7 @@ use worth_query_execution_lineage::facade::{
     primary_graph::application_attempt::WorthQueryApplicationObservedRelation,
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog;
+use worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification as ReadQualification;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>
@@ -28,10 +29,17 @@ impl<Schema, Operation, Input, Scope>
     {
         let from = target.from().native_identity();
         let to = target.to().native_identity();
-        let authority = self.read_set.admission.runtime_authority().as_u64();
+        // An endpoint's authority is its reader's projection namespace, which the
+        // reader checked when it observed this edge's field; the edge is then
+        // bound to that observation in the sealed read set below. This attempt
+        // has no projection authority of its own to compare it with, and its
+        // runtime authority is another namespace.
         let phase = self.read_set.lease.applied_qualification();
-        if !from.local_to(authority, phase, field.from())
-            || !to.local_to(authority, phase, field.to())
+        let local = |name: &str, read_at: Option<ReadQualification>, entity: &str| {
+            name == entity && read_at.is_none_or(|read_at| Some(read_at) == phase)
+        };
+        if !local(from.entity.as_ref(), from.phase, field.from())
+            || !local(to.entity.as_ref(), to.phase, field.to())
         {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,

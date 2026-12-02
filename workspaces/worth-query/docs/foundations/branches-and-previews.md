@@ -360,8 +360,13 @@ What a settlement set aside is read again from the target's history, so nothing
 of it needs to survive a crash. `branches().recompute_outputs(branch)` finishes
 the latest settlement's recomputation, and approving or promoting again under
 the same key, or `recover_promotion(key)`, finishes theirs and answers the
-revision reached. A pick of a commit outside the target's history cannot be read
-again from it, and is reported in `undecided()`. The
+revision reached. `recompute_outputs` needs `ReadBranches` and refuses a fork's
+branch with `ForkConfined`. It returns `RecomputedOutputs` rather than a
+`Result`: a refused ability, a fork branch, or a settlement that cannot be read
+again derives nothing and reports the refusal's code in `undecided()`, so check
+`is_complete()` before treating the outputs as current. A pick of a commit
+outside the target's history cannot be read again from it, and is reported in
+`undecided()` the same way. The
 [causal merge courts](../../crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/mod.rs)
 cover Memory and Directory Homes, reopen, and a recomputation a crash cut short.
 

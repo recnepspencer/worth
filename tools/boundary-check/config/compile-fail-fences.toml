@@ -421,8 +421,8 @@ fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/w
 expected_codes = ["E0277"]
 law = "A writing view unlinks only relations its own fragment declares."
 
-# Semantic Git. The contract-crate fences move to the real Fork and
-# MergeSession types as their phases ship them.
+# Semantic Git fences on the shipped receipt, Fork, MergeSession and
+# promotion types.
 
 [[fences]]
 id = "semantic_git.receipt_parents_private"
@@ -454,8 +454,8 @@ runner = "rustdoc"
 workspace_manifest = "workspaces/worth-query/Cargo.toml"
 crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
 fixture = "workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/fork.rs"
-expected_codes = ["E0308", "E0382", "E0599"]
-law = "Neither a Home nor a live fork has captured outbound or a fork clock, a discarded fork cannot be used again, and a dry run is not a promotable fork."
+expected_codes = ["E0382", "E0599"]
+law = "Neither a Home nor a live fork has captured outbound or a fork clock, and a discarded fork cannot be used again."
 
 [[fences]]
 id = "semantic_git.merge_session_seals_before_submit"
@@ -471,11 +471,11 @@ law = "An open merge session can neither submit a proposal nor complete before i
 [[fences]]
 id = "semantic_git.dry_run_fork_cannot_be_promoted"
 milestone = "semantic-git"
-phase = "Phase 1"
+phase = "Phase 6"
 runner = "rustdoc"
-workspace_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
-crate_manifest = "docs/dx-reference/semantic_git_contract/Cargo.toml"
-fixture = "docs/dx-reference/semantic_git_contract/src/typestate_fences.rs"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/promotion.rs"
 expected_codes = ["E0308"]
 law = "A dry-run fork cannot be promoted into any Home."
 
