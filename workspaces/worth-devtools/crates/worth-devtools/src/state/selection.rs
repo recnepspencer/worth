@@ -65,6 +65,7 @@ impl Selection {
         self.transaction = None;
         self.pinned.clear();
         self.graph_pages = 0;
+        self.diff_mode = DiffMode::default();
         self.diff_filter = DiffFilter::default();
     }
 }

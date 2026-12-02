@@ -48,8 +48,8 @@ impl Placed {
 /// Every edge first, then every dot above them.
 pub fn paint(painter: &Painter, graph: &BranchGraph, placed: &Placed) {
     for (index, row) in graph.rows.iter().enumerate() {
-        for parent in &row.parents {
-            edge(painter, graph, placed, (index, row), *parent);
+        for (nth, parent) in row.parents.iter().enumerate() {
+            edge(painter, graph, placed, (index, row), (nth, *parent));
         }
     }
     for (index, row) in graph.rows.iter().enumerate() {
@@ -57,10 +57,22 @@ pub fn paint(painter: &Painter, graph: &BranchGraph, placed: &Placed) {
     }
 }
 
-fn edge(painter: &Painter, graph: &BranchGraph, placed: &Placed, child: (usize, &GraphCommitRow), parent: u64) {
+/// The `nth` parent's edge. Only the mainline (first) parent past the loaded
+/// window dangles: a merged-in branch that is not on show draws nothing, never
+/// a dashed tail over the merging lane's solid rail.
+fn edge(
+    painter: &Painter,
+    graph: &BranchGraph,
+    placed: &Placed,
+    child: (usize, &GraphCommitRow),
+    (nth, parent): (usize, u64),
+) {
     let (index, row) = child;
     let from = placed.at(index, row.lane);
     let Some(parent_index) = graph.row_of(parent) else {
+        if nth > 0 {
+            return;
+        }
         let tail = Pos2::new(from.x, placed.bottom);
         let stroke = Stroke::new(1.5, lane_color(row.lane).gamma_multiply(0.55));
         painter.extend(Shape::dashed_line(&[from, tail], stroke, 3., 3.));

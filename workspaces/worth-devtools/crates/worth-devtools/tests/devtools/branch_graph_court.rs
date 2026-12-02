@@ -171,3 +171,41 @@ fn the_diff_filter_narrows_pages_and_resets_on_a_new_pair() {
     state.select_branches(&main, "spare");
     assert_eq!(state.diff_filter(), &DiffFilter::default(), "a new pair starts afresh");
 }
+
+#[test]
+fn entering_raw_diff_drops_conflicts_only_so_every_raw_hunk_stays_on_show() {
+    let board = Board::open("graph-raw-scope");
+    let mut state = DevToolsState::default();
+    diverged(&board, &mut state);
+    state.set_diff_filter(DiffFilter { conflicts_only: true, ..DiffFilter::default() });
+    state.set_diff_mode(DiffMode::RawDiff);
+    state.refresh(&board.home, &board.owner());
+    let hunks = &detail(&state).hunks;
+    assert!(!hunks.is_empty(), "the heads differ");
+    assert!(!state.diff_filter().conflicts_only, "a raw diff has no conflicts to narrow to");
+    let shown = filter_hunks(hunks, state.diff_filter());
+    assert_eq!(shown.matched, hunks.len(), "no raw hunk is hidden: {hunks:?}");
+}
+
+#[test]
+fn a_counter_moved_on_one_branch_is_attributed_to_that_branch_alone() {
+    let board = Board::open("graph-one-sided-counter");
+    let mut state = DevToolsState::default();
+    let main = board.main();
+    let side = board.cut(main, "side");
+    board.relabel(main, "UX-1", "main-label");
+    board.log_hours(side, "OPS-1", 5);
+    let owner = board.owner();
+    state.refresh(&board.home, &owner);
+    let main_name = serving(&state);
+    state.select_branches(&main_name, "side");
+    state.refresh(&board.home, &owner);
+    let ops = hunk(&state, "OPS-1");
+    let sum = ops.lines.iter().find_map(|line| match line {
+        HunkLine::Counter { sum, .. } => Some(sum),
+        _ => None,
+    });
+    let sum = sum.unwrap_or_else(|| panic!("hours add up as a MonotonicCounter: {ops:?}"));
+    assert_eq!((sum.ours, sum.theirs), (0, 5), "only side logged hours");
+    assert_eq!(sum.origin(), ChangeOrigin::Source, "not both branches: {sum:?}");
+}

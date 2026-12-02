@@ -18,7 +18,7 @@ use spenstar_ui::feedback::Tone;
 
 use super::intent::Intent;
 use super::widgets::notice;
-use crate::capture::branches::{filter_hunks, BranchesDetail, BranchesView};
+use crate::capture::branches::{filter_hunks, BranchesDetail, BranchesView, DiffFilter, DiffMode};
 use crate::state::Selection;
 
 const WITHHELD: &str = "Whole-product operator authority (ReadBranches) required to read branches";
@@ -63,14 +63,18 @@ fn right_pane(
     size: Vec2,
     intents: &mut Vec<Intent>,
 ) {
-    let shown = filter_hunks(&detail.hunks, &selection.diff_filter);
+    // A raw diff has no conflicts: `Conflicts only` never hides its hunks.
+    let raw = detail.mode == DiffMode::RawDiff;
+    let conflicts_only = selection.diff_filter.conflicts_only && !raw;
+    let filter = DiffFilter { conflicts_only, ..selection.diff_filter.clone() };
+    let shown = filter_hunks(&detail.hunks, &filter);
     ui.allocate_ui_with_layout(size, Layout::top_down(Align::Min), |ui| {
         ui.set_min_width(size.x);
         ui.set_max_width(size.x);
         compare::draw(ui, detail, intents);
         ui.add_space(5.);
         if !detail.hunks.is_empty() {
-            filter::draw(ui, detail.mode, &selection.diff_filter, &shown, intents);
+            filter::draw(ui, detail.mode, &filter, &shown, intents);
             ui.add_space(5.);
         }
         let remaining = ui.available_height().max(80.);

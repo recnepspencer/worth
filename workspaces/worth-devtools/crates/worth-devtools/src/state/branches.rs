@@ -18,11 +18,15 @@ impl DevToolsState {
         self.stale = true;
     }
 
-    /// Shows the 3-way merge preview or the raw 2-branch diff.
+    /// Shows the 3-way merge preview or the raw 2-branch diff. A raw diff
+    /// has no conflicts, so entering it drops `Conflicts only`.
     pub fn set_diff_mode(&mut self, mode: DiffMode) {
         if self.selection.diff_mode != mode {
             self.selection.diff_mode = mode;
             self.selection.diff_filter.page = 0;
+            if mode == DiffMode::RawDiff {
+                self.selection.diff_filter.conflicts_only = false;
+            }
             self.stale = true;
         }
     }

@@ -86,16 +86,19 @@ fn base(ui: &mut Ui, field: &str, value: &str) {
     });
 }
 
-/// `  EffortMins  30  (base)` over `+ EffortMins  30  +15 (primary)  +25 (side)  →  70`.
+/// `  EffortMins  30  (base)` over `+ EffortMins  30  +15 (primary)  +25 (side)  →  70`;
+/// a branch that left the counter alone adds no `+0` term.
 fn counter(ui: &mut Ui, field: &str, sum: &CounterSumView, sides: &Sides<'_>) {
     base(ui, field, &sum.base.to_string());
     let rule = rule_text(PolicyBadge::MonotonicCounter).unwrap_or_default();
-    let marks = [sides.origin(ChangeOrigin::Both), Mark::Text(rule.to_owned(), MUTED)];
+    let marks = [sides.origin(sum.origin()), Mark::Text(rule.to_owned(), MUTED)];
     row(ui, Tint::Added, field, &marks, |ui| {
         ui.spacing_mut().item_spacing.x = 10.;
         text(ui, &sum.base.to_string(), TEXT);
-        text(ui, &format!("{:+} ({})", sum.ours, sides.target), sides.target_color);
-        text(ui, &format!("{:+} ({})", sum.theirs, sides.source), sides.source_color);
+        let terms = [(sum.ours, sides.target, sides.target_color), (sum.theirs, sides.source, sides.source_color)];
+        for (delta, branch, color) in terms.into_iter().filter(|(delta, ..)| *delta != 0) {
+            text(ui, &format!("{delta:+} ({branch})"), color);
+        }
         let merged = RichText::new(format!("→  {}", sum.merged)).monospace().size(11.5).strong();
         ui.label(merged.color(GREEN));
     });

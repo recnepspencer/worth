@@ -28,7 +28,8 @@ pub(super) fn draw(ui: &mut Ui, detail: &BranchesDetail, intents: &mut Vec<Inten
             placed.ys.push(commit_row(ui, row, width, intents));
         }
     });
-    let truncated = graph.rows.iter().flat_map(|row| &row.parents).any(|p| graph.row_of(*p).is_none());
+    // Only a mainline parent past the window dangles (see `graph::edge`).
+    let truncated = graph.rows.iter().filter_map(|row| row.parents.first()).any(|p| graph.row_of(*p).is_none());
     placed.bottom = placed.ys.last().copied().unwrap_or_default() + ROW_H * 0.9;
     paint(ui.painter(), graph, &placed);
     if truncated || graph.has_older {

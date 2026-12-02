@@ -54,6 +54,18 @@ pub struct CounterSumView {
     pub merged: i64,
 }
 
+impl CounterSumView {
+    /// Which branch moved the counter since the base: both only when each
+    /// side has its own non-zero delta.
+    pub const fn origin(&self) -> ChangeOrigin {
+        match (self.ours != 0, self.theirs != 0) {
+            (true, true) => ChangeOrigin::Both,
+            (true, false) => ChangeOrigin::Target,
+            _ => ChangeOrigin::Source,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FieldDiffRow {
     pub field: String,
