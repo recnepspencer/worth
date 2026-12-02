@@ -30,7 +30,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
     ) -> Result<(), CoupledSourceReadStop> {
         let provider = &self.application.runtime.primary_provider;
         if !provider
-            .has_live_selection_support(&self.root_session)
+            .has_live_selection_support(&self.root)
             .map_err(CoupledSourceReadStop::capture)?
         {
             return Ok(());
@@ -39,14 +39,14 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         if stage {
             // Every earlier root's stage ends at this authored stage's append.
             provider
-                .end_root_selections(execution, &self.root_session, first_root, invalidator)
+                .end_root_selections(execution, &self.root, first_root, invalidator)
                 .map_err(CoupledSourceReadStop::capture)?;
         }
         let current = candidate.pin_source(execution)?;
         let owners = provider
             .changed_selection_owners(
                 execution,
-                &self.root_session,
+                &self.root,
                 self.before,
                 &current,
                 invalidator,

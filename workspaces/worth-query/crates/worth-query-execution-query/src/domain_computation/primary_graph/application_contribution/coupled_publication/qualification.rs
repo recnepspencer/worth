@@ -8,10 +8,10 @@ use super::*;
 mod refusal;
 mod selection;
 mod work;
-pub(in crate::domain_computation::primary_graph::application_contribution) use selection::ReopenTarget;
-use work::{charge, ledger_stop};
 use crate::domain_computation::primary_graph::application_attempt::fact::touch_key;
 use crate::domain_computation::primary_graph::provider::{ParentRead, RetainedReadRequalification};
+pub(in crate::domain_computation::primary_graph::application_contribution) use selection::ReopenTarget;
+use work::{charge, ledger_stop};
 
 /// The member whose append is being marked.
 pub(in crate::domain_computation::primary_graph::application_contribution) enum AppendedMember {
@@ -73,7 +73,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         self.application
             .runtime
             .primary_provider
-            .supersede_owned_candidate_support(execution, &self.root_session, task, invalidator)
+            .supersede_owned_candidate_support(execution, &self.root, task, invalidator)
             .map_err(execution::denial::candidate_support_denied)
     }
     /// Register a Verified parent the assembly retained, keyed by its proofs.
@@ -181,7 +181,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
             self.application
                 .runtime
                 .primary_provider
-                .supersede_retained_parent(execution, &self.root_session, read, invalidator)
+                .supersede_retained_parent(execution, &self.root, read, invalidator)
                 .map_err(CoupledSourceReadStop::capture)?;
         }
         Ok(())
@@ -370,7 +370,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
             .primary_provider
             .requalify_retained_parent(
                 execution,
-                &self.root_session,
+                &self.root,
                 self.before,
                 read,
                 current,

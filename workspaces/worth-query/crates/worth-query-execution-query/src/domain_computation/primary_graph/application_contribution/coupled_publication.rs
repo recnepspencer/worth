@@ -54,7 +54,7 @@ pub struct CoupledApplicationAssembly<
     pub before: &'a crate::basis::WorthQueryProductBranchLease,
     pub request: &'a WorthQueryRequestScope,
     demands: &'a DeclaredCoupledOutputDemands,
-    root_session: crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding,
+    root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot, // attempt or settlement
     rounds: RefCell<synchronous_outputs::rounds::limits::ProducerRoundBudget>,
     writers: RefCell<Vec<CoupledWriter<'run, S>>>,
     authored: RefCell<Vec<AuthoredWriter<'run, S>>>,
@@ -149,7 +149,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         before: &'a crate::basis::WorthQueryProductBranchLease,
         request: &'a WorthQueryRequestScope,
         demands: &'a DeclaredCoupledOutputDemands,
-        root_session: crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding,
+        root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot,
     ) -> Self {
         Self {
             phase,
@@ -160,7 +160,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             before,
             request,
             demands,
-            root_session,
+            root,
             rounds: RefCell::new(
                 synchronous_outputs::rounds::limits::ProducerRoundBudget::new(demands.round_limits),
             ),
@@ -204,7 +204,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             .primary_provider
             .retain_candidate_read_support(
                 execution,
-                &self.root_session,
+                &self.root,
                 source,
                 self.applied_position(),
                 self.discovering.get(),
@@ -223,7 +223,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         self.application
             .runtime
             .primary_provider
-            .refresh_outgoing_read_support(execution, &self.root_session, self.before, current)
+            .refresh_outgoing_read_support(execution, &self.root, self.before, current)
             .map_err(execution::denial::candidate_support_denied)
     }
     pub fn take_denial(&self) -> Option<WorthQueryOutputDemandDenial> {
@@ -378,7 +378,7 @@ impl<S: ApplicationSchema> RelationalAuthoredCoupledProducerAssembly
             .application
             .runtime
             .primary_provider
-            .reset_candidate_read_support(&self.root_session)
+            .reset_candidate_read_support(&self.root)
             .map_err(|cause| {
                 CoupledSourceReadStop::Query(
                     execution::denial::candidate_support_denied(cause).into(),

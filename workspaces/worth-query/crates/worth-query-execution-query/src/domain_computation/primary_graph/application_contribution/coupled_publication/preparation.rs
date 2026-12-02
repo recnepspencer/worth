@@ -54,7 +54,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 .primary_provider
                 .retain_authored_prefix_after_own(
                     execution,
-                    &self.root_session,
+                    &self.root,
                     prefix.identity,
                     prefix.binding,
                     pin,
