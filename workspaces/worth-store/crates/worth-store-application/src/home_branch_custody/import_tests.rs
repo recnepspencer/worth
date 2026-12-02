@@ -63,7 +63,11 @@ fn an_imported_review_is_proposed_with_its_sides_and_audited_in_one_frame() {
         panic!("one import")
     };
     assert_eq!((held.review, held.import.root), (review, [4; 32]));
-    let again = record(&mut ledger, imported(opening, import(vec![(0, 1), (1, 0)])));
+    let mut again = imported(opening, import(vec![(0, 1), (1, 0)]));
+    if let CustodyRecord::ReviewImported { frontier_pin, .. } = &mut again {
+        *frontier_pin = PinId::from_retention_owner(8);
+    }
+    let again = record(&mut ledger, again);
     assert!(matches!(again, Err(Denial::RequestKeyInUse)));
     assert_eq!(ledger.audit().len(), 1, "a refused import audits nothing");
 }

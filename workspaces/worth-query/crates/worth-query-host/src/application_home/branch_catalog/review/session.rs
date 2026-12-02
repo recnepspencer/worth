@@ -13,6 +13,7 @@ use super::super::audit_trail::{BranchAuditOperation as Operation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::BranchDenial;
 use super::proposal::MergeProposal;
+use super::session_choice::{FieldResolution, NamingResolution, UnresolvedConflict};
 use super::{MergeReviewId, ReviewHandleHome};
 use crate::program::{InstallableProgram, Session};
 
@@ -94,101 +95,6 @@ impl<Schema, State> MergeSession<Schema, State> {
     pub const fn session_revision(&self) -> u64 {
         self.revision
     }
-}
-
-/// One conflict of a session, owned, so the session stays free to resolve it.
-/// It is bound to the session revision it was read at.
-#[derive(Clone, Debug)]
-pub struct UnresolvedConflict<Schema> {
-    review: HomeReviewId,
-    revision: u64,
-    home: ReviewHandleHome,
-    index: u32,
-    conflict: WorthQueryMergeConflict,
-    schema: PhantomData<fn() -> Schema>,
-}
-
-impl<Schema> UnresolvedConflict<Schema> {
-    /// Its index in the session's unresolved draft.
-    pub const fn index(&self) -> u32 {
-        self.index
-    }
-
-    pub const fn conflict(&self) -> &WorthQueryMergeConflict {
-        &self.conflict
-    }
-
-    /// Keep the source's side of the field. Only a field takes a side.
-    pub fn take_source(self) -> Result<FieldResolution<Schema>, BranchDenial> {
-        self.keep(WorthQueryResolvedSide::Source)
-    }
-
-    /// Keep the target's side of the field. Only a field takes a side.
-    pub fn take_target(self) -> Result<FieldResolution<Schema>, BranchDenial> {
-        self.keep(WorthQueryResolvedSide::Target)
-    }
-
-    /// Choose which lineage an occurrence keeps.
-    pub fn naming(
-        self,
-        posture: WorthQueryNamingResolutionPosture,
-    ) -> Result<NamingResolution<Schema>, BranchDenial> {
-        if !matches!(
-            self.conflict.subject(),
-            WorthQueryConflictSubject::Naming { .. }
-        ) {
-            return Err(BranchDenial::ConflictNotResolvable);
-        }
-        Ok(NamingResolution {
-            review: self.review,
-            revision: self.revision,
-            home: self.home,
-            index: self.index,
-            posture,
-            schema: PhantomData,
-        })
-    }
-
-    fn keep(self, side: WorthQueryResolvedSide) -> Result<FieldResolution<Schema>, BranchDenial> {
-        let resolvable = match self.conflict.subject() {
-            WorthQueryConflictSubject::Field { entity, .. } => entity.identity().is_some(),
-            WorthQueryConflictSubject::RelationField { relation, .. } => relation.is_some(),
-            _ => false,
-        };
-        if !resolvable {
-            return Err(BranchDenial::ConflictNotResolvable);
-        }
-        Ok(FieldResolution {
-            review: self.review,
-            revision: self.revision,
-            home: self.home,
-            index: self.index,
-            side,
-            schema: PhantomData,
-        })
-    }
-}
-
-/// The side chosen for one field conflict, bound to the revision it was read at.
-#[derive(Clone, Debug)]
-pub struct FieldResolution<Schema> {
-    review: HomeReviewId,
-    revision: u64,
-    home: ReviewHandleHome,
-    index: u32,
-    side: WorthQueryResolvedSide,
-    schema: PhantomData<fn() -> Schema>,
-}
-
-/// An occurrence's selected lineage, bound to its unresolved draft revision.
-#[derive(Clone, Debug)]
-pub struct NamingResolution<Schema> {
-    review: HomeReviewId,
-    revision: u64,
-    home: ReviewHandleHome,
-    index: u32,
-    posture: WorthQueryNamingResolutionPosture,
-    schema: PhantomData<fn() -> Schema>,
 }
 
 impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Open> {

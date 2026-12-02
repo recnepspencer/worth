@@ -57,15 +57,15 @@ mod provenance;
 mod reconcile;
 mod recovery;
 mod session;
+mod session_choice;
 
 pub use approval::CompleteRefused;
 pub use archive::{ReviewArchive, ReviewArchiveDigest};
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};
 pub use provenance::{CommitProvenance, CommitProvenanceKind, MergeOccurrenceState};
-pub use session::{
-    FieldResolution, MergeSession, NamingResolution, Open, Resolved, UnresolvedConflict,
-};
+pub use session::{MergeSession, Open, Resolved};
+pub use session_choice::{FieldResolution, NamingResolution, UnresolvedConflict};
 
 use std::sync::{Arc, Weak};
 use worth_store_application::HomeReviewId;

@@ -220,19 +220,17 @@ impl Portable<'_> {
 
     /// The sealed bodies `commit` spans since `mainline`, oldest first, once
     /// another Home can author each again. Retirement may have spliced out the
-    /// commits between them; their bodies are the commit's change too. A
-    /// branch's creation has none.
+    /// commits between them, behind an authored commit or a branch's creation;
+    /// their bodies are the commit's change too.
     fn span(
         &self,
         runtime: &RelationalRuntime,
         execution: &ExecutionRequest<'_, '_>,
         (commit, mainline): (&CompositeRuntimeWorldCommit, &CompositeRuntimeWorldCommit),
     ) -> Result<Vec<(CommitId, RelationalCanonicalCommitArtifact)>, Denial> {
-        if commit.relational_publication_identity().is_none() {
-            return match commit.relational_fork_target_identity() {
-                Some(_) => Ok(Vec::new()),
-                None => Err(Denial::HistoryUnavailable),
-            };
+        let authored = commit.relational_publication_identity().is_some();
+        if !authored && commit.relational_fork_target_identity().is_none() {
+            return Err(Denial::HistoryUnavailable);
         }
         let native = |held: &CompositeRuntimeWorldCommit| {
             held.basis().relational_basis().observation().commit_id()
@@ -240,6 +238,11 @@ impl Portable<'_> {
         let (Some(after), Some(through)) = (native(mainline), native(commit)) else {
             return Err(Denial::HistoryUnavailable);
         };
+        // A branch's creation authors nothing, but retirement may have spliced
+        // its parent's commits in behind it: those it spans all the same.
+        if after == through {
+            return Ok(Vec::new());
+        }
         let range = CommitTouchRange {
             after,
             through,

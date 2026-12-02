@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use worth_proof::ReferenceMoveKind;
 use worth_query_execution::facade::application_home_integration::{
-    author_archived_commit, create_retained_branch, home_product_branch,
+    author_archived_commit, create_named_branch, create_retained_branch, home_product_branch,
     WorthQueryAdmittedArchiveSource, WorthQueryImportedRecords,
 };
 use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
@@ -119,13 +119,25 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             0 => name.to_owned(),
             more => format!("{name}/{more}"),
         };
-        if opened.is_empty() || self.installed(&name)?.is_none() {
-            let (graph, phase) = (self.graph, self.phase);
-            let cut = create_retained_branch(graph, phase, self.execution, from, &name)?;
-            let branch = home_product_branch(cut);
-            opened.push(branch);
-            return Ok((self.observe(branch)?, branch));
+        if !opened.is_empty() && self.installed(&name)?.is_some() {
+            return Err(BranchDenial::BranchAlreadyExists);
         }
-        Err(BranchDenial::BranchAlreadyExists)
+        let (graph, phase, execution) = (self.graph, self.phase, self.execution);
+        // A head is copied as `create_branch` copies one; only history behind
+        // a head is forked from what it retains.
+        let holder = home_product_branch(from.lifecycle_incarnation());
+        let at_head = self.is_head(holder, from)?;
+        let cut = match at_head {
+            true => create_named_branch(graph, phase, execution, holder, &name)?,
+            false => create_retained_branch(graph, phase, execution, from, &name)?,
+        };
+        let branch = home_product_branch(cut);
+        opened.push(branch);
+        let observed = self.observe(branch)?;
+        // The head moved before the branch was cut from it.
+        if observed.parent_commit() != Some(from.selected_commit()) {
+            return Err(BranchDenial::Moved);
+        }
+        Ok((observed, branch))
     }
 }

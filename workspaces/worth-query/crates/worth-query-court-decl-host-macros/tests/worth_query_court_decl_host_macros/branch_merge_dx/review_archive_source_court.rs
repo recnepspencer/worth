@@ -51,35 +51,37 @@ fn a_source_that_merged_another_branch_imports_and_approves_the_same_merge() {
     assert_eq!(state(&target), expected);
 }
 
-/// The import of `archive`, and a branch cut from it with an edit of its own.
-fn neither_travels_again(room: &Stockroom, archive: &ReviewArchive) {
-    let imported = import(room, archive.bytes(), archive.digest()).expect("imported");
-    let not_portable = |refused: Result<ReviewArchive, BranchDenial>| {
-        let refused = refused.err().expect("an imported source never exports");
-        assert!(
-            matches!(
-                refused,
-                BranchDenial::Merge(MergeDenial::ReviewSourceNotPortable(Unportable::Imported))
-            ),
-            "{refused:?}"
-        );
-    };
-    let session = room.session();
-    not_portable(session.branches().export_review_archive(imported.id()));
-    let name = format!(
-        "import-{}",
-        archive
-            .digest()
-            .bytes()
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
+fn import_branch(archive: &ReviewArchive) -> String {
+    let digest = archive.digest().bytes();
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("import-{hex}")
+}
+
+fn not_portable(refused: Result<ReviewArchive, BranchDenial>) {
+    let refused = refused.err().expect("an imported source never exports");
+    assert!(
+        matches!(
+            refused,
+            BranchDenial::Merge(MergeDenial::ReviewSourceNotPortable(Unportable::Imported))
+        ),
+        "{refused:?}"
     );
-    let descendant = room.cut(room.branch(&name), "after-import");
+}
+
+/// Import `archive`, cut a branch from it with an edit of its own, reopen, and
+/// refuse to export either again.
+fn neither_travels_again(room: Stockroom, archive: &ReviewArchive) {
+    let imported = import(&room, archive.bytes(), archive.digest())
+        .expect("imported")
+        .id();
+    let descendant = room.cut(room.branch(&import_branch(archive)), "after-import");
     room.edit(descendant, "nut", retitle("wing nut"));
     let main = room.main();
-    let proposal = proposed(propose(room, main, descendant, "after-import"));
-    not_portable(session.branches().export_review_archive(proposal.id()));
+    let proposal = proposed(propose(&room, main, descendant, "after-import")).id();
+    let room = room.reopened();
+    let session = room.session();
+    not_portable(session.branches().export_review_archive(imported));
+    not_portable(session.branches().export_review_archive(proposal));
 }
 
 #[test]
@@ -89,8 +91,7 @@ fn an_imported_review_and_a_branch_cut_from_it_never_export_again() {
     let (origin, path) = SharedOrigin::save(room);
     let source = Stockroom::open(Some(path), 0);
     let (archive, _) = offline_review(&source);
-    let target = origin.restore(source);
-    neither_travels_again(&target, &archive);
+    neither_travels_again(origin.restore(source), &archive);
 
     let memory = Stockroom::open(None, 0);
     memory.edit(memory.main(), "bolt", retitle("shared bolt"));
@@ -104,5 +105,48 @@ fn an_imported_review_and_a_branch_cut_from_it_never_export_again() {
         .branches()
         .delete_branch(&named("offline"))
         .unwrap();
-    neither_travels_again(&memory, &archive);
+    neither_travels_again(memory, &archive);
+}
+
+/// An unedited branch cut from the import, once the import's review is
+/// cancelled and its branch deleted, still spans what the import authored.
+fn unedited_child_of_a_deleted_import_does_not_travel(room: &Stockroom, archive: &ReviewArchive) {
+    let imported = import(room, archive.bytes(), archive.digest()).expect("imported");
+    let name = import_branch(archive);
+    let unedited = room.cut(room.branch(&name), "unedited-import");
+    let session = room.session();
+    imported
+        .cancel(&session)
+        .map_err(|(_, denial)| denial)
+        .unwrap();
+    session.branches().delete_branch(&named(&name)).unwrap();
+    let main = room.main();
+    let proposal = proposed(propose(room, main, unedited, "unedited-import"));
+    not_portable(session.branches().export_review_archive(proposal.id()));
+}
+
+#[test]
+fn an_unedited_branch_carries_the_commits_of_its_deleted_parent() {
+    let room = Stockroom::open(Some(home_path("archive-spliced-parent")), 0);
+    room.edit(room.main(), "bolt", retitle("shared bolt"));
+    let (origin, path) = SharedOrigin::save(room);
+    let source = Stockroom::open(Some(path), 0);
+    let main = source.main();
+    let feature = source.cut(main, "feature");
+    source.edit(feature, "bolt", Edit::Receive(5));
+    let unedited = source.cut(feature, "unedited");
+    let session = source.session();
+    session.branches().delete_branch(&named("feature")).unwrap();
+    let proposal = proposed(propose(&source, main, unedited, "spliced-parent"));
+    let archive = exported(&source, &proposal);
+    drop(session);
+
+    let target = origin.restore(source);
+    unedited_child_of_a_deleted_import_does_not_travel(&target, &archive);
+    let target = origin.restore(target);
+    let at = head(&target, target.main());
+    let imported = import(&target, archive.bytes(), archive.digest()).expect("imported");
+    let reviewed = digest(&target, &imported);
+    approve(&target, &imported, reviewed, at, "spliced").expect("approved");
+    assert_eq!(target.on_hand(target.main(), "bolt"), 105);
 }
