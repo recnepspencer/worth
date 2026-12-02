@@ -213,24 +213,13 @@ fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close
     {
         let scope = document::operator_identity::request_scope();
         let principal = authenticate(&home, &scope);
-        let result = home
-            .runtime()
-            .request(&principal, &scope)
-            .mutate(Intent(input()))
-            .without_source()
-            .idempotency(&405u64)
-            .for_workflow_operation(home.workflow_vocabulary::<Spec>().unwrap(), &required)
-            .unwrap()
-            .advanced()
-            .execute_in_program(
-                home.runtime(),
-                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-            )
+        let session = home.session(&principal).on_branch(required.branch());
+        let commit = session
+            .workflows()
+            .execute_operation::<Spec, _>(&required, Intent(input()), &405)
             .unwrap();
-        let WorthQueryApplicationMutationOutcome::Committed { receipt, .. } = result else {
-            panic!("native preservation: {result:?}")
-        };
-        assert!(receipt
+        assert!(commit
+            .receipt()
             .outputs_of::<Outputs>()
             .unwrap()
             .entity::<DocumentOutput>()

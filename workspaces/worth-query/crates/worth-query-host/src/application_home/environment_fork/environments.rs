@@ -51,7 +51,7 @@ pub(crate) struct EnvironmentForks {
 }
 
 /// The branch that stays where the fork of `branch` starts.
-pub(super) fn origin_branch(branch: &str) -> String {
+pub(in crate::application_home) fn origin_branch(branch: &str) -> String {
     format!("{branch}-origin")
 }
 
