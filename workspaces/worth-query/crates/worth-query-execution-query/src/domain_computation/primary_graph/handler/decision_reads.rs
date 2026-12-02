@@ -1,7 +1,7 @@
 mod components;
 mod content;
 mod orbit;
-use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
+use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, WorthQueryApplicationOutputRole,
@@ -11,11 +11,13 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeBinding},
     application_schema::ApplicationEntityMarkerIdentity,
 };
+use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
 use worth_query_installation::facade::{
     ApplicationEntityRef, ApplicationReadableScalarValueBinding, ApplicationRelationRef,
     ApplicationSchema, OperationReads,
 };
 
+use super::super::application_contribution::QueryRequestExecution;
 use super::super::invariant_projection::WorthQueryPriorOutputRead;
 use super::super::{
     HandlerExecutionDenial, WorthQueryAdvancementDenial, WorthQueryCurrentOutputSelection,
@@ -31,8 +33,8 @@ mod owned_children;
 pub use indexed_selection::resolution_denial;
 mod derived_relation;
 mod prepared_selection;
-mod relation_field;
 mod prior_member;
+mod relation_field;
 mod structural_walk;
 
 impl<Schema, Binding> DecisionReader<'_, '_, '_, Schema, Binding>
@@ -40,18 +42,6 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
 {
-    fn with_execution_request<T, E>(
-        &mut self,
-        deny: impl FnOnce(WorthQueryAdvancementDenial) -> E,
-        read: impl FnOnce(&mut Self) -> Result<T, E>,
-    ) -> Result<T, E> {
-        let _execution = self
-            .execution()
-            .execution_request()
-            .map_err(|cause| deny(WorthQueryAdvancementDenial::Resource(cause)))?;
-        read(self)
-    }
-
     /// Resolve the entity `Family` currently outputs for `producer` through
     /// Query-owned lineage.
     #[allow(clippy::type_complexity)]
@@ -68,12 +58,10 @@ where
             ApplicationEntityMarkerIdentity<Schema> + OperationReads<Binding::Operation> + 'static,
         Family::Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .current_output::<Family, Producer>(producer)
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .current_output::<Family, Producer>(producer)
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Resolve the fixed role `Role` that `PriorBinding` last committed for
@@ -91,12 +79,10 @@ where
         Role: WorthQueryApplicationOutputRole<Schema = Schema, Contract = PriorBinding::Output>,
         Role::Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .prior_output::<PriorBinding, Role>()
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .prior_output::<PriorBinding, Role>()
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// The outer `None` means `PriorBinding` has not published at the
@@ -111,12 +97,10 @@ where
         Role: WorthQueryApplicationOutputRole<Schema = Schema, Contract = PriorBinding::Output>,
         Role::Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .prior_output_if_present::<PriorBinding, Role>()
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .prior_output_if_present::<PriorBinding, Role>()
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Read the latest publication of this installed family's preserve/create
@@ -143,9 +127,8 @@ where
             Cardinality = WorthQueryExactlyOneOutput,
         >,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader.reader.prior_output_preserved_or_created::<PreserveBinding, Preserved, CreateBinding, Created>()
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader.prior_output_preserved_or_created::<PreserveBinding, Preserved, CreateBinding, Created>()
     }
 
     /// Resolve the complete live inventory of the family `Family` that
@@ -163,12 +146,10 @@ where
             WorthQueryApplicationOutputRoleFamily<Schema = Schema, Contract = PriorBinding::Output>,
         Family::Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .prior_output_family::<PriorBinding, Family>()
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .prior_output_family::<PriorBinding, Family>()
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Resolve a complete prior family when `PriorBinding` has correspondence.
@@ -185,12 +166,10 @@ where
             WorthQueryApplicationOutputRoleFamily<Schema = Schema, Contract = PriorBinding::Output>,
         Family::Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .prior_output_family_if_present::<PriorBinding, Family>()
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .prior_output_family_if_present::<PriorBinding, Family>()
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Read a value while retaining its exact field dependency for the attempt.
@@ -208,12 +187,10 @@ where
         >,
         Field::Binding: ApplicationReadableScalarValueBinding,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .decision_field(identity, field)
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .decision_field(identity, field)
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Read the complete admitted outgoing adjacency and retain absence as a
@@ -230,10 +207,8 @@ where
     where
         Relation: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_relations_from(relation, source),
-        )
+        let _execution = traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_relations_from(relation, source)
     }
 
     /// Read the complete admitted incoming adjacency and retain absence as a
@@ -250,10 +225,8 @@ where
     where
         Relation: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, relation.name()),
-            |reader| reader.reader.decision_relations_to(relation, target),
-        )
+        let _execution = traversal_execution(self.execution(), relation.name())?;
+        self.reader.decision_relations_to(relation, target)
     }
 
     /// Read the one target promised by an exactly-one outgoing cardinality
@@ -326,6 +299,7 @@ where
 
     /// Observe the entity as a decision dependency. Retirement requires this
     /// entity fact in addition to any fields used to select or inspect it.
+    #[inline(always)]
     pub fn entity<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -334,17 +308,16 @@ where
     where
         Entity: OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .require_decision_entity(identity, entity)
-                .map_err(HandlerExecutionDenial::new)
-        })
+        let _execution = decision_execution(self.execution())?;
+        self.reader
+            .require_decision_entity(identity, entity)
+            .map_err(HandlerExecutionDenial::new)
     }
 
     /// Admit an observed entity as a target for the candidate phase of this
     /// exact operation attempt. Writing a field of it still requires that
     /// field's decision read; [`Self::write_target`] records those reads.
+    #[inline(always)]
     pub fn mutation_target<Entity>(
         &mut self,
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
@@ -375,12 +348,24 @@ where
     }
 }
 
-fn traversal_execution_denial(
-    cause: WorthQueryAdvancementDenial,
+fn decision_execution<'a>(
+    execution: &'a QueryRequestExecution<'_>,
+) -> Result<ExecutionRequest<'a, 'a>, HandlerExecutionDenial> {
+    execution
+        .execution_request()
+        .map_err(|cause| HandlerExecutionDenial::new(WorthQueryAdvancementDenial::Resource(cause)))
+}
+
+fn traversal_execution<'a>(
+    execution: &'a QueryRequestExecution<'_>,
     subject: &str,
-) -> WorthQueryInvariantProjectionTraversalDenial {
-    WorthQueryInvariantProjectionTraversalDenial::new(
-        crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(cause),
-        subject,
-    )
+) -> Result<ExecutionRequest<'a, 'a>, WorthQueryInvariantProjectionTraversalDenial> {
+    execution.execution_request().map_err(|cause| {
+        WorthQueryInvariantProjectionTraversalDenial::new(
+            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
+                WorthQueryAdvancementDenial::Resource(cause),
+            ),
+            subject,
+        )
+    })
 }

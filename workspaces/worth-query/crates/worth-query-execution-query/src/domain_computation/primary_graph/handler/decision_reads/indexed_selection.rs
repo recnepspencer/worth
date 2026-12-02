@@ -45,11 +45,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .decision_select_entities(field, value, candidate_limit)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        self.reader
+            .decision_select_entities(field, value, candidate_limit)
     }
 
     /// Resolve one identity while retaining both its field and complete
@@ -99,9 +97,8 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         >,
         Field::Binding: ApplicationReadableScalarValueBinding,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader.reader.resolve_optional_decision_entity(field, value)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        self.reader.resolve_optional_decision_entity(field, value)
     }
 }
 

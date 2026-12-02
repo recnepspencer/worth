@@ -27,9 +27,8 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader.reader.prepare_entity_selection(field)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        self.reader.prepare_entity_selection(field)
     }
 
     pub fn select_entities_prepared<Entity, Aspect, Field, Value>(
@@ -45,11 +44,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .decision_select_entities_prepared(prepared, value, candidate_limit)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        self.reader
+            .decision_select_entities_prepared(prepared, value, candidate_limit)
     }
 
     /// The same zero-or-one contract as ordinary resolution, including the

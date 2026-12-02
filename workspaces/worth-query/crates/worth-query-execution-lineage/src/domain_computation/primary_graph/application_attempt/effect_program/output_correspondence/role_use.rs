@@ -55,14 +55,29 @@ impl OutputRoleUse {
         Action: WorthQueryApplicationOutputAction,
     {
         const { declared_member::<Family, Action>() };
+        Self::named_member(
+            Family::member_name(suffix),
+            Action::POSTURE,
+            <Family::Entity as ApplicationEntityMarkerIdentity<Family::Schema>>::IDENTIFIER,
+            TypeId::of::<Family::Entity>(),
+            TypeId::of::<Family::Contract>(),
+        )
+    }
+
+    fn named_member(
+        name: Result<String, WorthQueryApplicationOutputRoleNameDenial>,
+        posture: ApplicationMutationOutputPosture,
+        entity_name: &'static str,
+        entity_type: TypeId,
+        contract_type: TypeId,
+    ) -> Result<Self, WorthQueryApplicationOutputRoleNameDenial> {
         Ok(Self {
-            name: Family::member_name(suffix)?,
-            posture: Action::POSTURE,
+            name: name?,
+            posture,
             cardinality: ApplicationMutationOutputRoleCardinality::ExactlyOne,
-            entity_name:
-                <Family::Entity as ApplicationEntityMarkerIdentity<Family::Schema>>::IDENTIFIER,
-            entity_type: TypeId::of::<Family::Entity>(),
-            contract_type: TypeId::of::<Family::Contract>(),
+            entity_name,
+            entity_type,
+            contract_type,
         })
     }
 }

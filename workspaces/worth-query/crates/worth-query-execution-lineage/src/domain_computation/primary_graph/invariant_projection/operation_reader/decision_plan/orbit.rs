@@ -28,8 +28,12 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
             };
             let admission = self.admission_identity.ok_or_else(denied)?;
             let contracts = self.admitted_contracts.clone().ok_or_else(denied)?;
-            self.admit_decision_target(&relation_target(&relation))
-                .map_err(|denial| decision_traversal_denial(&denial))?;
+            self.admit_decision_target(&relation_target(
+                relation.name(),
+                relation.from(),
+                relation.to(),
+            ))
+            .map_err(|denial| decision_traversal_denial(&denial))?;
             let orbit = self.reader.orbit(relation, member)?;
             if !orbit.walk().issued_at(
                 &self.reader.native.origin(self.reader.snapshot),

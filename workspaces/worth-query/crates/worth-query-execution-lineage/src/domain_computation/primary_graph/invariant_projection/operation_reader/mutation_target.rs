@@ -9,6 +9,33 @@ use crate::domain_computation::{
 };
 use std::{marker::PhantomData, sync::Arc};
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
+pub(super) fn projection_target(
+    identity: NativeIdentity<'_>,
+    projection: &super::super::read_basis::NativeProjectionRead<'_>,
+    authority: u64,
+    runtime: WorthQueryRuntimeAuthorityIdentity,
+    binding: &ApplicationSchemaBindingIdentity,
+    admission: Option<WorthQueryOperationAdmissionIdentity>,
+    opaque_read_only: bool,
+) -> Result<WorthQueryInvariantMutationTarget<(), ()>, WorthQueryInvariantProjectionTraversalDenial>
+{
+    if opaque_read_only {
+        return Err(
+            WorthQueryInvariantProjectionTraversalDenial::mutation_target_unavailable(
+                identity.entity.as_ref(),
+            ),
+        );
+    }
+    target(
+        identity,
+        authority,
+        projection.candidate_identity().map(|id| id.qualification()),
+        runtime,
+        binding,
+        admission,
+    )
+}
+
 pub fn target(
     identity: NativeIdentity<'_>,
     authority: u64,

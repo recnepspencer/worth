@@ -1,4 +1,5 @@
-use std::marker::PhantomData;
+use super::relation_identity::type_relations;
+use worth_query_declaration::facade::application_schema::RelationDirection;
 
 use worth_query_installation::facade::ApplicationRelationRef;
 use worth_query_installation::facade::ApplicationSchema;
@@ -24,23 +25,13 @@ where
         Vec<WorthQueryInvariantRelation<Schema, Relation, From, To>>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let mut relations = Vec::new();
-        self.native_read().relations(
+        Ok(type_relations(self.native_read().collect_relations(
             relation.name(),
             relation.from(),
             relation.to(),
             from.native_identity(),
-            worth_query_declaration::facade::application_schema::RelationDirection::Forward,
-            &mut |relation_id, from, to| {
-                relations.push(WorthQueryInvariantRelation {
-                    relation_id,
-                    from: from.into_typed(),
-                    to: to.into_typed(),
-                    _relation: PhantomData,
-                });
-            },
-        )?;
-        Ok(relations)
+            RelationDirection::Forward,
+        )?))
     }
 
     #[inline(always)]
@@ -53,23 +44,13 @@ where
         Vec<WorthQueryInvariantRelation<Schema, Relation, From, To>>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let mut relations = Vec::new();
-        self.native_read().relations(
+        Ok(type_relations(self.native_read().collect_relations(
             relation.name(),
             relation.from(),
             relation.to(),
             to.native_identity(),
-            worth_query_declaration::facade::application_schema::RelationDirection::Reverse,
-            &mut |relation_id, from, to| {
-                relations.push(WorthQueryInvariantRelation {
-                    relation_id,
-                    from: from.into_typed(),
-                    to: to.into_typed(),
-                    _relation: PhantomData,
-                });
-            },
-        )?;
-        Ok(relations)
+            RelationDirection::Reverse,
+        )?))
     }
 
     pub(crate) fn admit_adjacency_list(

@@ -28,11 +28,9 @@ where
         Key: 'static,
         <Relation::Fragment as Fragment>::Bindings: Scalar<Key>,
     {
-        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
-            reader
-                .reader
-                .decision_owned_child_by_key::<Relation, Key>(owner, key)
-        })
+        let _execution = super::decision_execution(self.execution())?;
+        self.reader
+            .decision_owned_child_by_key::<Relation, Key>(owner, key)
     }
 
     /// Read every child of `owner` in `(key, child identity)` order, the same
@@ -50,9 +48,7 @@ where
     where
         Relation: OwnedRelation<Schema> + OperationReads<Binding::Operation>,
     {
-        self.with_execution_request(
-            |cause| traversal_execution_denial(cause, Relation::NAME),
-            |reader| reader.reader.decision_owned_children::<Relation>(owner),
-        )
+        let _execution = super::traversal_execution(self.execution(), Relation::NAME)?;
+        self.reader.decision_owned_children::<Relation>(owner)
     }
 }

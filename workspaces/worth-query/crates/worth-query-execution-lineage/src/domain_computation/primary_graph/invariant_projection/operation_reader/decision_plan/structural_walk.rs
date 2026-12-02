@@ -96,8 +96,12 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
                     bytes,
                 )
                 .map_err(|cause| self.reader.walk_stop(cause, relation.name()))?;
-            self.admit_decision_target(&relation_target(&relation))
-                .map_err(|denial| decision_traversal_denial(&denial))?;
+            self.admit_decision_target(&relation_target(
+                relation.name(),
+                relation.from(),
+                relation.to(),
+            ))
+            .map_err(|denial| decision_traversal_denial(&denial))?;
             let walk = self.reader.read_walk(relation, direction, roots, limits)?;
             if !walk.issued_at(
                 &self.reader.native.origin(self.reader.snapshot),
