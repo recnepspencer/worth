@@ -157,7 +157,8 @@ impl CustodyLedger {
         }
     }
 
-    /// The review, while it is in one of `phases` at `revision`.
+    /// The review, while it is in one of `phases` at `revision`. A settled or
+    /// cancelled review is in none.
     pub(super) fn at(
         &self,
         review: HomeReviewId,
@@ -165,14 +166,10 @@ impl CustodyLedger {
         phases: &[Phase],
     ) -> Result<&HomeReviewEntry, Denial> {
         let entry = self.review(review)?;
-        if entry.revision != revision {
-            return Err(Denial::ReviewRevisionMoved {
-                current: entry.revision,
-            });
-        }
-        match phases.contains(&entry.phase) {
-            true => Ok(entry),
-            false => Err(Denial::ReviewPhase(entry.phase)),
+        match admit_at(entry.revision, revision, entry.phase, phases) {
+            Ok(()) => Ok(entry),
+            Err(Refusal::RevisionMoved { current }) => Err(Denial::ReviewRevisionMoved { current }),
+            Err(Refusal::Phase(phase)) => Err(Denial::ReviewPhase(phase)),
         }
     }
 
@@ -258,3 +255,5 @@ impl CustodyLedger {
         }
     }
 }
+
+use super::super::session_state::{admit_at, ReviewStepRefusal as Refusal};

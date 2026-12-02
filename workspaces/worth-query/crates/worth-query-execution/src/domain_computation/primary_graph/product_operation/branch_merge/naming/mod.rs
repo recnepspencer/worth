@@ -9,7 +9,8 @@ mod reach;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_merge_algebra::naming::{decide_naming, NamingVerdict};
+use worth_merge_algebra::naming::NamingVerdict;
+use worth_merge_algebra::naming_replay::{decide_binding, decide_transition, shared_birth};
 use worth_relational::facade::lineage::{
     CommitNamingPlan, LineageRecordTarget as Record, PersistentNameKey as Key,
 };
@@ -201,13 +202,8 @@ impl NamingDraft {
             let source = self.source.binding(name);
             let target_changed = bases.iter().any(|base| base.binding(name) != target);
             let source_changed = bases.iter().any(|base| base.binding(name) != source);
-            if decide_naming(
-                target_changed,
-                source_changed,
-                target == source,
-                false,
-                false,
-            ) == NamingVerdict::Conflict
+            if decide_binding(target_changed, source_changed, target == source)
+                == NamingVerdict::Conflict
             {
                 let affected = conflicts.entry(name).or_default();
                 affected.extend(self.target.live.get(&name).copied());
@@ -250,13 +246,7 @@ impl NamingDraft {
                     let opposing = contested.get(&parent.name).map_or(&[][..], Vec::as_slice);
                     let same = opposing.contains(&transition);
                     let amend = touched.contains(&parent.record);
-                    let verdict = decide_naming(
-                        is_target || !opposing.is_empty(),
-                        !is_target || !opposing.is_empty(),
-                        same,
-                        !is_target && amend,
-                        is_target && amend,
-                    );
+                    let verdict = decide_transition(is_target, !opposing.is_empty(), same, amend);
                     if verdict == NamingVerdict::Conflict {
                         let affected = conflicts.entry(parent.name).or_default();
                         affected.extend(transition.records());
@@ -269,8 +259,10 @@ impl NamingDraft {
     }
 
     pub(super) fn holds_shared_birth(&self, record: Record) -> bool {
-        matches!((self.target.held.get(&record), self.source.held.get(&record)),
-            (Some((target, true)), Some((source, true))) if target == source)
+        let (target, source) = (self.target.held.get(&record), self.source.held.get(&record));
+        let born = |held: Option<&(Key, bool)>| held.is_some_and(|(_, born)| *born);
+        let name = |held: Option<&(Key, bool)>| held.map(|(name, _)| *name);
+        shared_birth(born(target), born(source), name(target) == name(source))
     }
 
     pub(super) fn restores(&self, record: Record) -> bool {

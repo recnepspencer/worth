@@ -480,6 +480,17 @@ expected_codes = ["E0308"]
 law = "A dry-run fork cannot be promoted into any Home."
 
 [[fences]]
+id = "semantic_git.merge_authority_owner_issued"
+milestone = "semantic-git"
+phase = "Phase 7"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/merge_authority.rs"
+expected_codes = ["E0451", "E0599"]
+law = "A ReBAC-admitted merge scope, a causal recomputation plan and an approved emergency elevation are issued only by their owners and cannot be forged, defaulted or duplicated outside them."
+
+[[fences]]
 id = "semantic_git.legacy_merge_retired"
 milestone = "semantic-git"
 phase = "Phase 1"

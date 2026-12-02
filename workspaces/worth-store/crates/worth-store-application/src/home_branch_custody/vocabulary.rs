@@ -65,19 +65,7 @@ pub struct HomeReviewOpening {
     pub sealed: Option<[u8; 32]>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HomeReviewPhase {
-    /// Conflicts remain to resolve.
-    Open,
-    /// Every conflict is resolved and the draft is fixed.
-    Sealed,
-    /// Submitted for approval.
-    Proposed,
-    /// An approval began to settle it; its fate is the target's to tell.
-    Settling,
-    Settled,
-    Cancelled,
-}
+pub use super::session_state::HomeReviewPhase;
 
 /// An approval of one review: under which key, by whom, and where it landed.
 #[derive(Clone, Debug, Eq, PartialEq)]

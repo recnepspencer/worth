@@ -17,6 +17,11 @@ use worth_store_application::{
     HomeBranchCustody, HomeForkCatalog, HomeForkDenial, HomeForkEntry, HomeForkId, HomeForkPhase,
 };
 
+mod overlay_store;
+
+pub(super) use overlay_store::posture_admitted;
+use overlay_store::{program_adoption_admitted, write_delta_admitted};
+
 /// One branch a fork owns.
 #[derive(Clone, Debug)]
 struct GovernedBranch {
@@ -258,26 +263,33 @@ impl EnvironmentGovernance for EnvironmentForks {
     fn admits_program_adoption(&self, branch: &str, target: &[u8; 32]) -> bool {
         let branches = self.read();
         let Some(governed) = branches.get(branch) else {
-            return true;
+            return program_adoption_admitted(false, false, false, false);
         };
-        !governed.is_origin
-            && self.catalog.entry(governed.fork).is_ok_and(|entry| {
-                entry.phase == HomeForkPhase::Published
-                    && entry.dry_run_target.as_ref() == Some(target)
-            })
+        let entry = self.catalog.entry(governed.fork).ok();
+        program_adoption_admitted(
+            true,
+            governed.is_origin,
+            entry
+                .as_ref()
+                .is_some_and(|entry| entry.phase == HomeForkPhase::Published),
+            entry.is_some_and(|entry| entry.dry_run_target.as_ref() == Some(target)),
+        )
     }
 
     /// A declared branch is created once, from the one branch it names.
     fn admits_derivation(&self, source: &str, target: &str) -> bool {
         let branches = self.read();
-        match (branches.get(source), branches.get(target)) {
-            (None, None) => true,
-            (Some(_), None) => false,
-            (source_branch, Some(target)) => {
-                let from = source_branch.map(|_| source);
-                target.source.as_deref() == from && self.is_declared(target.fork)
-            }
-        }
+        let source_branch = branches.get(source);
+        let Some(governed) = branches.get(target) else {
+            return write_delta_admitted(source_branch.is_some(), false, false, false);
+        };
+        let from = source_branch.map(|_| source);
+        write_delta_admitted(
+            source_branch.is_some(),
+            true,
+            governed.source.as_deref() == from,
+            self.is_declared(governed.fork),
+        )
     }
 }
 

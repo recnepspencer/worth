@@ -16,6 +16,7 @@ mod ledger;
 mod occurrences;
 mod record;
 mod record_decode;
+mod session_state;
 mod vocabulary;
 
 pub use catalog::HomeBranchCustody;

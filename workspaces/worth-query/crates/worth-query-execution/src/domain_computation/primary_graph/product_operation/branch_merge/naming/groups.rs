@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_foundational::facade::AggregateIdentity as Group;
-use worth_merge_algebra::naming::{decide_naming, NamingVerdict};
+use worth_merge_algebra::naming::NamingVerdict;
+use worth_merge_algebra::naming_replay::decide_binding;
 use worth_relational::facade::aggregate_identity::{
     AggregateGroupScheme, AggregateMemberRole, CanonicalGroupMemberIdentity,
     CommittedGroupTransition,
@@ -231,12 +232,10 @@ fn scope_decision(
     bases: &[Partition],
 ) -> NamingVerdict {
     let equal = |a: &Partition, b: &Partition| component.iter().all(|id| a.get(id) == b.get(id));
-    decide_naming(
+    decide_binding(
         bases.iter().any(|base| !equal(base, target)),
         bases.iter().any(|base| !equal(base, source)),
         equal(target, source),
-        false,
-        false,
     )
 }
 

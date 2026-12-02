@@ -22,6 +22,7 @@ pub mod conditional_node_merge;
 pub mod custody_gate;
 pub mod disclosure;
 pub mod naming;
+pub mod naming_replay;
 pub mod rebac_merge_gate;
 pub mod reconciler;
 mod signed_delta;

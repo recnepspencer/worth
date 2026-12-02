@@ -18,6 +18,9 @@ use worth_runtime_world::facade::ProductBranchObservation;
 use super::super::decision::BranchOperation;
 use super::super::BranchDenial;
 use crate::program::InstallableProgram;
+use import_mapper::{remap_identities, CarriedCommit, ParentSlots};
+
+mod import_mapper;
 
 /// The archive's own history as this Home holds it.
 pub(super) struct ImportedHistory {
@@ -44,17 +47,19 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         nodes: BTreeMap<WorthQueryArchiveCommitOrigin, ImportedCommit>,
         (name, opened): (&str, &mut Vec<WorthQueryProductBranch>),
     ) -> Result<(ImportedHistory, WorthQueryProductBranch), BranchDenial> {
+        let unknown = || BranchDenial::Merge(MergeDenial::ReviewArchiveForged);
+        // Each commit binds once, after every parent it names.
+        let parents = bind_carried(&nodes, delta).ok_or_else(unknown)?;
+        let mut bound: Vec<ImportedCommit> = nodes.values().cloned().collect();
         let mut history = ImportedHistory {
             records: WorthQueryImportedRecords::default(),
             nodes,
             commits: Vec::new(),
         };
-        let unknown = || BranchDenial::Merge(MergeDenial::ReviewArchiveForged);
         let mut last = None;
-        for (index, commit) in delta.commits.iter().enumerate() {
-            let node = |origin| history.nodes.get(&origin).cloned().ok_or_else(unknown);
-            let mainline = node(commit.mainline)?;
-            let merged = commit.merged_source.map(node).transpose()?;
+        for ((index, commit), (first, second)) in delta.commits.iter().enumerate().zip(parents) {
+            let mainline = bound[first].clone();
+            let merged = second.map(|slot| bound[slot].clone());
             let bodies = source.bodies(index);
             // A merge is never spliced: it authors its one change itself.
             if bodies > 1 && merged.is_some() {
@@ -90,12 +95,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 }
                 head = self.observe(branch)?;
             }
-            let observed = head;
-            let branch = Some(branch);
-            last = branch;
-            history
-                .nodes
-                .insert(commit.origin, ImportedCommit { observed, branch });
+            let imported = ImportedCommit {
+                observed: head,
+                branch: Some(branch),
+            };
+            last = imported.branch;
+            bound.push(imported.clone());
+            history.nodes.insert(commit.origin, imported);
         }
         Ok((history, last.ok_or_else(unknown)?))
     }
@@ -140,4 +146,25 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         Ok((observed, branch))
     }
+}
+
+/// Rank every origin the frontier and the delta name, equal origins equally,
+/// and bind the delta's commits after the frontier.
+fn bind_carried(
+    frontier: &BTreeMap<WorthQueryArchiveCommitOrigin, ImportedCommit>,
+    delta: &WorthQueryArchiveBranchDelta<'_>,
+) -> Option<Vec<ParentSlots>> {
+    let mut ranks = BTreeMap::new();
+    let mut rank = |origin: WorthQueryArchiveCommitOrigin| {
+        let next = ranks.len() as u64;
+        *ranks.entry(origin).or_insert(next)
+    };
+    let bound: Vec<u64> = frontier.keys().map(|origin| rank(*origin)).collect();
+    let carried: Vec<CarriedCommit> = (delta.commits.iter())
+        .map(|commit| {
+            let merged = commit.merged_source.map(&mut rank);
+            (rank(commit.origin), rank(commit.mainline), merged)
+        })
+        .collect();
+    remap_identities(ranks.len(), &bound, &carried)
 }

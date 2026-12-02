@@ -51,8 +51,8 @@ pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,
 };
 pub use crate::home_forks::{
-    HomeForkCatalog, HomeForkDenial, HomeForkEntry, HomeForkForker, HomeForkId, HomeForkManifest,
-    HomeForkPhase, HomeForkRetention,
+    select_candidate, CandidateSelection, HomeForkCatalog, HomeForkDenial, HomeForkEntry,
+    HomeForkForker, HomeForkId, HomeForkManifest, HomeForkPhase, HomeForkRetention,
 };
 pub use crate::home_request::ApplicationHomeRequest;
 #[cfg(feature = "certification-test-authority")]
