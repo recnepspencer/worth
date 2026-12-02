@@ -21,8 +21,7 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         read: impl FnOnce(&RelationalRuntime, &super::WorthQueryPrimaryGraphLayout) -> T,
     ) -> T {
-        self.source_owner
-            .with_runtime(execution, |runtime| read(runtime, &self.layout))
+        self.with_runtime(execution, |runtime| read(runtime, &self.layout))
     }
 }
 

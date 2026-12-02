@@ -31,6 +31,18 @@ pub enum WorthQueryApplicationDisclosed<Value> {
 }
 
 impl WorthQueryApplicationOmission {
+    pub(super) fn lookup(
+        governance: &dyn crate::ports::QueryGovernancePort,
+        slot: &worth_query_declaration::facade::application_query::ApplicationQueryResultSlotKey,
+    ) -> Option<Self> {
+        governance
+            .omission(slot)
+            .map(|(classification, required_disclosure)| Self {
+                classification: classification.to_string(),
+                required_disclosure: required_disclosure.clone(),
+            })
+    }
+
     pub fn classification(&self) -> &str {
         &self.classification
     }
@@ -302,14 +314,7 @@ impl<'row, Schema, Query> WorthQueryApplicationProjectionRow<'row, Schema, Query
         &self,
         slot: &worth_query_declaration::facade::application_query::ApplicationQueryResultSlotKey,
     ) -> Option<WorthQueryApplicationOmission> {
-        self.governance
-            .omission(slot)
-            .map(
-                |(classification, required_disclosure)| WorthQueryApplicationOmission {
-                    classification: classification.to_string(),
-                    required_disclosure: required_disclosure.clone(),
-                },
-            )
+        WorthQueryApplicationOmission::lookup(self.governance, slot)
     }
 }
 

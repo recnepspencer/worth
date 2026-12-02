@@ -7,7 +7,7 @@ use super::{
 use crate::application_schema::{
     fragment::RecordSelection, ApplicationFieldBindingRecipe, ApplicationScalarValueBinding,
 };
-use crate::portable_identity::WorthQueryPortableType;
+use crate::portable_identity::{WorthQueryPortableType, WorthQueryPortableTypeIdentity};
 use std::marker::PhantomData;
 use worth_foundational::facade::ScalarAspectType;
 
@@ -96,16 +96,34 @@ impl<Query, Slot, Schema, Field: RecordSelection>
             self.contract(),
         )
     }
-    fn contract(&self) -> ApplicationQueryResultFieldSlotContract<'_> {
-        ApplicationQueryResultFieldSlotContract {
-            entity: self.entity(),
-            aspect: self.aspect(),
-            field: self.field(),
-            output_name: self.output_name,
-            scalar_family: Field::Binding::SCALAR_FAMILY,
-            value_type: Field::Binding::IDENTITY,
-            presence: self.presence(),
-            relation_field: false,
-        }
+    pub(super) fn contract(&self) -> ApplicationQueryResultFieldSlotContract<'static> {
+        optional_aspect_contract(
+            self.entity(),
+            self.aspect(),
+            self.field(),
+            self.output_name,
+            Field::Binding::SCALAR_FAMILY,
+            Field::Binding::IDENTITY,
+        )
+    }
+}
+
+fn optional_aspect_contract(
+    entity: &'static str,
+    aspect: &'static str,
+    field: &'static str,
+    output_name: &'static str,
+    scalar_family: ScalarAspectType,
+    value_type: WorthQueryPortableTypeIdentity,
+) -> ApplicationQueryResultFieldSlotContract<'static> {
+    ApplicationQueryResultFieldSlotContract {
+        entity,
+        aspect,
+        field,
+        output_name,
+        scalar_family,
+        value_type,
+        presence: ApplicationQueryResultFieldPresence::OptionalAspect,
+        relation_field: false,
     }
 }

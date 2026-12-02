@@ -70,6 +70,16 @@ impl RelationalRuntimeHandle {
     /// Run `read` against the runtime, holding a shared runtime's mutex for
     /// the whole closure. See the type's locking rules.
     pub fn with_runtime<T>(&self, read: impl FnOnce(&RelationalRuntime) -> T) -> T {
+        let mut read = Some(read);
+        let mut output = None;
+        self.with_runtime_erased(&mut |runtime| {
+            let read = read.take().expect("runtime reader is called once");
+            output = Some(read(runtime));
+        });
+        output.expect("runtime reader completed")
+    }
+
+    fn with_runtime_erased(&self, read: &mut dyn FnMut(&RelationalRuntime)) {
         match &self.ownership {
             RuntimeOwnership::Immutable(runtime) => read(runtime),
             RuntimeOwnership::Shared(runtime) => {
