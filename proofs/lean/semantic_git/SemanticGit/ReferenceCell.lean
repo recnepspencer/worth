@@ -1,0 +1,342 @@
+/-!
+# `ProtectionAtCAS` (Inv 13)
+
+A branch reference moves or ends only under its cell's lock, and there the
+rules are judged against the reference as it is at that instant:
+`verify_move_permit`, deciding through the verified kernel `verify_move`, binds a decision to the reference's incarnation, its
+revision, the move kind, the protection epoch and the revision of the
+authority it was decided on. Publication (`replace_expected_permitted`),
+retirement (`retire_judged`, `begin_durable_retirement`) and a protection
+change (`begin_protection_change`) all judge there. Readmission after a crash
+(`restore_readmitted`) replays a recorded movement and never judges again.
+
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:73-91 sha256:5c5355d5b9f950e7e3165f2a7dd0966102762af4d9890f806a9882126daf0b72
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:127-170 sha256:3f4d02fdff6d8cb5e26b0d4b69682b634c18544358a94ba57f64b6b273e758ad
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:96-152 sha256:a3a2b16375608531f7c43678dab9271b8e4bd297a6c3fb45f24c915b84ecaa02
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/publication.rs:22-79 sha256:b80263b8ff25ee5047dc4ec33d83087daea92c1b23e37177dd45fd0e27abeaad
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/retirement.rs:154-189 sha256:044338299957b3919c490b9dc3f3aac09fb2dccc25bca89859aa106a9bb33c4a
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/retirement.rs:194-222 sha256:5afe36b81980e51ffa25f984cb7b247bb90a57bc747bf47242f365d574c851c0
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/readmission.rs:1-33 sha256:bdfa59b953ed3568c36f0e6c20d52a430547e1c90618ead687b004937b664142
+-/
+
+namespace SemanticGit.ReferenceCell
+
+deriving instance DecidableEq for Except
+
+inductive MoveKind where
+  | write | merge | fastForward | retire | administer
+  deriving DecidableEq, Repr
+
+/-- `BranchProtection`, as its canonical bits name it. -/
+structure Rules where
+  forbidDirectWrites : Bool
+  forbidDelete : Bool
+  requireMergeAbility : Bool
+  requireBoundReview : Bool
+  deriving DecidableEq, Repr
+
+def Rules.ofBits (bits : Nat) : Rules :=
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3⟩
+
+structure Abilities where
+  merge : Bool
+  boundReview : Bool
+  administer : Bool
+  deriving DecidableEq, Repr
+
+def Abilities.ofBits (bits : Nat) : Abilities :=
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2⟩
+
+/-- What a decision was made for. -/
+structure Scope where
+  refIncarnation : Nat
+  expectedRevision : Nat
+  kind : MoveKind
+  protectionEpoch : Nat
+  authorityRef : Nat
+  authEpoch : Nat
+  deriving DecidableEq, Repr
+
+structure Decision where
+  scope : Scope
+  abilities : Abilities
+  deriving DecidableEq, Repr
+
+/-- The abilities a move carries: none without a decision. -/
+def abilitiesOf : Option Decision → Abilities
+  | none => ⟨false, false, false⟩
+  | some decision => decision.abilities
+
+/-- `MovedReference`: the reference as the gate finds it under its lock. -/
+structure Moved where
+  refIncarnation : Nat
+  revision : Nat
+  rules : Rules
+  epoch : Nat
+  tagged : Bool
+  deriving DecidableEq, Repr
+
+inductive Denial where
+  | immutableTag | directWriteForbidden | deleteForbidden | mergeAbilityRequired
+  | boundReviewRequired | administerAbilityRequired | permitMismatch
+  | staleProtectionEpoch | staleAuthority
+  deriving DecidableEq, Repr
+
+/-- Whether a decision still names this exact move of this reference. -/
+def checkScope (reference : Moved) (kind : MoveKind) (serving : Nat → Option Nat) :
+    Option Decision → Except Denial Unit
+  | none => .ok ()
+  | some decision =>
+    let scope := decision.scope
+    if scope.refIncarnation ≠ reference.refIncarnation ∨
+        scope.expectedRevision ≠ reference.revision ∨ scope.kind ≠ kind then
+      .error .permitMismatch
+    else if scope.protectionEpoch ≠ reference.epoch then .error .staleProtectionEpoch
+    else if serving scope.authorityRef ≠ some scope.authEpoch then .error .staleAuthority
+    else .ok ()
+
+/-- Whether the rules admit `kind` with these abilities. -/
+def checkRules (rules : Rules) (abilities : Abilities) : MoveKind → Except Denial Unit
+  | .write => if rules.forbidDirectWrites then .error .directWriteForbidden else .ok ()
+  | .retire => if rules.forbidDelete then .error .deleteForbidden else .ok ()
+  | .merge | .fastForward =>
+    if (rules.forbidDirectWrites || rules.requireMergeAbility) && !abilities.merge then
+      .error .mergeAbilityRequired
+    else if rules.requireBoundReview && !abilities.boundReview then .error .boundReviewRequired
+    else .ok ()
+  | .administer => if !abilities.administer then .error .administerAbilityRequired else .ok ()
+
+/-- `verify_move_permit`. -/
+def verifyMovePermit (reference : Moved) (kind : MoveKind) (decision : Option Decision)
+    (serving : Nat → Option Nat) : Except Denial Unit :=
+  if reference.tagged then .error .immutableTag
+  else match checkScope reference kind serving decision with
+    | .error denial => .error denial
+    | .ok () =>
+      checkRules reference.rules (abilitiesOf decision) kind
+
+/-- One branch reference cell: its head, generation and policy. -/
+structure Cell where
+  incarnation : Nat
+  revision : Nat
+  head : Nat
+  rules : Rules
+  epoch : Nat
+  tagged : Bool
+  retired : Bool
+  deriving DecidableEq, Repr
+
+def Cell.moved (cell : Cell) : Moved :=
+  ⟨cell.incarnation, cell.revision, cell.rules, cell.epoch, cell.tagged⟩
+
+inductive CellDenial where
+  | retired | expectedHeadMismatch | fastForwardRequired
+  | protection (denial : Denial)
+  deriving DecidableEq, Repr
+
+/-- `replace_expected_permitted` without a durable permit: compare the
+expected head, judge at that instant, then accept only the next generation
+whose first parent is the current head. -/
+def Cell.publish (cell : Cell) (expected : Nat) (kind : MoveKind) (decision : Option Decision)
+    (serving : Nat → Option Nat) (successor mainline : Nat) : Except CellDenial Cell :=
+  if cell.retired then .error .retired
+  else if expected ≠ cell.revision then .error .expectedHeadMismatch
+  else match verifyMovePermit cell.moved kind decision serving with
+    | .error denial => .error (.protection denial)
+    | .ok () =>
+      if mainline ≠ cell.head then .error .fastForwardRequired
+      else .ok { cell with revision := cell.revision + 1, head := successor }
+
+/-- `retire_judged` and `begin_durable_retirement`. -/
+def Cell.retire (cell : Cell) (decision : Option Decision) (serving : Nat → Option Nat) :
+    Except CellDenial Cell :=
+  if cell.retired then .error .retired
+  else match verifyMovePermit cell.moved .retire decision serving with
+    | .error denial => .error (.protection denial)
+    | .ok () => .ok { cell with retired := true }
+
+/-- `begin_protection_change`: judged as an administration, then a new epoch. -/
+def Cell.protect (cell : Cell) (rules : Rules) (decision : Decision)
+    (serving : Nat → Option Nat) : Except CellDenial Cell :=
+  if cell.retired then .error .retired
+  else match verifyMovePermit cell.moved .administer (some decision) serving with
+    | .error denial => .error (.protection denial)
+    | .ok () => .ok { cell with rules := rules, epoch := cell.epoch + 1 }
+
+/-- `restore_readmitted`: the recorded movement replayed, never judged. -/
+def Cell.readmit (cell : Cell) (before successor mainline : Nat) : Option Cell :=
+  if ¬cell.retired ∧ before = cell.revision ∧ mainline = cell.head then
+    some { cell with revision := cell.revision + 1, head := successor }
+  else none
+
+/-- Every new movement that publishes was admitted by the rules as they stood
+at the instant it published. -/
+theorem publish_judged_at_linearization (cell next : Cell) (expected : Nat) (kind : MoveKind)
+    (decision : Option Decision) (serving : Nat → Option Nat) (successor mainline : Nat)
+    (published : cell.publish expected kind decision serving successor mainline = .ok next) :
+    verifyMovePermit cell.moved kind decision serving = .ok () ∧ expected = cell.revision := by
+  unfold Cell.publish at published
+  by_cases r : cell.retired <;> simp [r] at published
+  by_cases e : expected = cell.revision <;> simp [e] at published
+  cases v : verifyMovePermit cell.moved kind decision serving with
+  | error denial => simp [v] at published
+  | ok u => exact ⟨rfl, e⟩
+
+/-- Every retirement that takes effect was admitted by the rules at its instant. -/
+theorem retire_judged_at_linearization (cell next : Cell) (decision : Option Decision)
+    (serving : Nat → Option Nat) (retired : cell.retire decision serving = .ok next) :
+    verifyMovePermit cell.moved .retire decision serving = .ok () := by
+  unfold Cell.retire at retired
+  by_cases r : cell.retired <;> simp [r] at retired
+  cases v : verifyMovePermit cell.moved .retire decision serving with
+  | error denial => simp [v] at retired
+  | ok u => rfl
+
+/-- Both linearization points, publication and retirement. -/
+theorem ProtectionAtCAS (cell next : Cell) (decision : Option Decision)
+    (serving : Nat → Option Nat) :
+    (∀ expected kind successor mainline,
+      cell.publish expected kind decision serving successor mainline = .ok next →
+        verifyMovePermit cell.moved kind decision serving = .ok ()) ∧
+    (cell.retire decision serving = .ok next →
+        verifyMovePermit cell.moved .retire decision serving = .ok ()) :=
+  ⟨fun expected kind successor mainline published =>
+      (publish_judged_at_linearization cell next expected kind decision serving successor mainline
+        published).1,
+    retire_judged_at_linearization cell next decision serving⟩
+
+/-- A tag never moves and never ends. -/
+theorem tag_never_moves (reference : Moved) (kind : MoveKind) (decision : Option Decision)
+    (serving : Nat → Option Nat) (tagged : reference.tagged = true) :
+    verifyMovePermit reference kind decision serving = .error .immutableTag := by
+  simp [verifyMovePermit, tagged]
+
+/-- No decision ends a branch whose rules forbid deleting it. -/
+theorem forbid_delete_refuses_every_retirement (reference : Moved) (decision : Option Decision)
+    (serving : Nat → Option Nat) (forbids : reference.rules.forbidDelete = true) :
+    verifyMovePermit reference .retire decision serving ≠ .ok () := by
+  unfold verifyMovePermit
+  by_cases t : reference.tagged <;> simp [t]
+  cases checkScope reference .retire serving decision <;> simp [checkRules, forbids]
+
+theorem checkRules_merging (rules : Rules) (abilities : Abilities) (kind : MoveKind)
+    (merging : kind = .merge ∨ kind = .fastForward)
+    (admitted : checkRules rules abilities kind = .ok ()) :
+    ((rules.forbidDirectWrites || rules.requireMergeAbility) = true → abilities.merge = true) ∧
+      (rules.requireBoundReview = true → abilities.boundReview = true) := by
+  obtain ⟨a, b, c, d⟩ := rules
+  obtain ⟨m, br, ad⟩ := abilities
+  rcases merging with rfl | rfl <;> cases a <;> cases b <;> cases c <;> cases d <;>
+    cases m <;> cases br <;> simp_all [checkRules]
+
+/-- A protected merge or fast-forward needs the abilities its rules name, and a
+move without a decision carries none. -/
+theorem merge_needs_its_abilities (reference : Moved) (kind : MoveKind) (decision : Option Decision)
+    (serving : Nat → Option Nat) (merging : kind = .merge ∨ kind = .fastForward)
+    (admitted : verifyMovePermit reference kind decision serving = .ok ()) :
+    ((reference.rules.forbidDirectWrites || reference.rules.requireMergeAbility) = true →
+        (abilitiesOf decision).merge = true) ∧
+      (reference.rules.requireBoundReview = true → (abilitiesOf decision).boundReview = true) := by
+  unfold verifyMovePermit at admitted
+  by_cases t : reference.tagged <;> simp [t] at admitted
+  cases s : checkScope reference kind serving decision with
+  | error denial => simp [s] at admitted
+  | ok u =>
+    simp only [s] at admitted
+    exact checkRules_merging _ _ kind merging admitted
+
+/-- A protection change voids every decision made under the earlier epoch. -/
+theorem protection_change_voids_decisions (cell next : Cell) (rules : Rules) (admin : Decision)
+    (serving : Nat → Option Nat) (changed : cell.protect rules admin serving = .ok next)
+    (decision : Decision) (kind : MoveKind) (serving' : Nat → Option Nat)
+    (forCell : decision.scope.refIncarnation = cell.incarnation)
+    (atRevision : decision.scope.expectedRevision = cell.revision)
+    (ofKind : decision.scope.kind = kind) (earlier : decision.scope.protectionEpoch = cell.epoch) :
+    verifyMovePermit next.moved kind (some decision) serving' = .error .staleProtectionEpoch := by
+  unfold Cell.protect at changed
+  by_cases r : cell.retired <;> simp [r] at changed
+  cases v : verifyMovePermit cell.moved .administer (some admin) serving with
+  | error denial => simp [v] at changed
+  | ok u =>
+    simp only [v, Except.ok.injEq] at changed
+    subst changed
+    have untagged : cell.tagged = false := by
+      cases t : cell.tagged
+      · rfl
+      · simp [verifyMovePermit, Cell.moved, t] at v
+    simp [verifyMovePermit, Cell.moved, untagged, checkScope, forCell, atRevision, ofKind,
+      earlier]
+
+/-- A decision made on authority data that has since moved is refused. -/
+theorem moved_authority_voids_decision (reference : Moved) (kind : MoveKind) (decision : Decision)
+    (serving : Nat → Option Nat) (untagged : reference.tagged = false)
+    (forReference : decision.scope.refIncarnation = reference.refIncarnation)
+    (atRevision : decision.scope.expectedRevision = reference.revision)
+    (ofKind : decision.scope.kind = kind) (current : decision.scope.protectionEpoch = reference.epoch)
+    (moved : serving decision.scope.authorityRef ≠ some decision.scope.authEpoch) :
+    verifyMovePermit reference kind (some decision) serving = .error .staleAuthority := by
+  simp [verifyMovePermit, untagged, checkScope, forReference, atRevision, ofKind, current, moved]
+
+/-- The move a decision was for spends it: the reference is one revision on. -/
+theorem decision_spent_by_its_move (cell next : Cell) (kind : MoveKind) (decision : Decision)
+    (serving : Nat → Option Nat) (successor mainline : Nat)
+    (published : cell.publish cell.revision kind (some decision) serving successor mainline = .ok next)
+    (serving' : Nat → Option Nat) :
+    verifyMovePermit next.moved kind (some decision) serving' ≠ .ok () := by
+  have judged := (publish_judged_at_linearization cell next _ kind _ serving successor mainline
+    published).1
+  unfold Cell.publish at published
+  by_cases r : cell.retired <;> simp [r] at published
+  simp only [judged] at published
+  by_cases f : mainline = cell.head <;> simp [f] at published
+  subst published
+  have untagged : cell.tagged = false := by
+    cases t : cell.tagged
+    · rfl
+    · simp [verifyMovePermit, Cell.moved, t] at judged
+  have atRevision : decision.scope.expectedRevision = cell.revision := by
+    unfold verifyMovePermit at judged
+    simp only [Cell.moved, untagged] at judged
+    by_cases m : decision.scope.refIncarnation ≠ cell.incarnation ∨
+        decision.scope.expectedRevision ≠ cell.revision ∨ decision.scope.kind ≠ kind
+    · simp [checkScope, m] at judged
+    · simp only [not_or, Ne, Decidable.not_not] at m
+      exact m.2.1
+  simp [verifyMovePermit, Cell.moved, untagged, checkScope, atRevision]
+
+/-- Readmission consults neither the rules, the epoch nor any authority: a
+movement recorded under an approver later revoked is still restored. -/
+theorem readmission_never_rejudges (cell : Cell) (rules : Rules) (epoch before successor mainline : Nat) :
+    ({ cell with rules := rules, epoch := epoch }).readmit before successor mainline =
+      (cell.readmit before successor mainline).map fun next => { next with rules := rules, epoch := epoch } := by
+  unfold Cell.readmit
+  by_cases h : ¬cell.retired ∧ before = cell.revision ∧ mainline = cell.head <;> simp [h]
+
+/-- Under rules that refuse a direct write, the live move is refused while the
+recorded one is readmitted. -/
+def writeProtected : Cell := ⟨1, 4, 9, Rules.ofBits 1, 2, false, false⟩
+
+theorem readmitted_fate_survives_revocation :
+    writeProtected.publish 4 .write none (fun _ => none) 10 9 =
+        .error (.protection .directWriteForbidden) ∧
+      writeProtected.readmit 4 10 9 = some { writeProtected with revision := 5, head := 10 } := by
+  decide
+
+/-- A reviewed merge onto a branch that forbids direct writes and requires a
+bound review publishes; the same move without the review does not. -/
+def reviewProtected : Cell := ⟨1, 4, 9, Rules.ofBits 9, 2, false, false⟩
+
+def mergeScope : Scope := ⟨1, 4, .merge, 2, 0, 7⟩
+
+def servingAuthority (authority : Nat) : Option Nat := if authority = 0 then some 7 else none
+
+theorem reviewed_merge_publishes :
+    reviewProtected.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 3⟩) servingAuthority 10 9 =
+        .ok { reviewProtected with revision := 5, head := 10 } ∧
+      reviewProtected.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 1⟩) servingAuthority 10
+          9 = .error (.protection .boundReviewRequired) := by
+  decide
+
+end SemanticGit.ReferenceCell

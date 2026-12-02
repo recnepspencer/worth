@@ -578,11 +578,11 @@
     },
     {
       "name": "SemanticGit.NamingMerge.lineage_replay_exact",
-      "type": "∀ (before tail : List SemanticGit.NamingMerge.Event) (name : Nat), SemanticGit.NamingMerge.fold (SemanticGit.NamingMerge.fold (fun _ => none) before) tail name = SemanticGit.NamingMerge.fold (fun _ => none) (before ++ tail) name"
+      "type": "∀ (events : List (Nat × Nat)) (since basis successor : Nat), successor ∈ SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild events) since basis ↔ ∃ (commit : Nat), SemanticGit.NamingMerge.latestEvent events basis = Option.some commit ∧ since ≤ commit ∧ (commit, successor) ∈ events"
     },
     {
       "name": "SemanticGit.NamingMerge.skipped_transfer_changes_binding",
-      "type": "SemanticGit.NamingMerge.fold (fun _ => none) [SemanticGit.NamingMerge.Event.bind 1 2] 1 = some 2 ∧ SemanticGit.NamingMerge.fold (fun _ => none) [SemanticGit.NamingMerge.Event.bind 1 2, SemanticGit.NamingMerge.Event.bind 1 3] 1 = some 3"
+      "type": "SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild [(2, 2)]) 2 5 = [2] ∧ SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild [(2, 2), (4, 3)]) 2 5 = [3] ∧ SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild [(2, 2), (4, 3)]) 6 7 = [] ∧ Option.map (SemanticGit.NamingMerge.rebuild [(2, 2), (4, 3)]) (SemanticGit.NamingMerge.prevKey (SemanticGit.NamingMerge.rebuild [(2, 2), (4, 3)]) 7) = Option.some [3]"
     },
     {
       "name": "SemanticGit.ArchiveReadmissionSoundness.ArchiveReadmissionSound",
@@ -635,6 +635,386 @@
     {
       "name": "SemanticGit.CausalMergeSoundness.FreshAdmissionReadsOnlyOverwrittenFields",
       "type": "∀ (reads : List (SemanticGit.CausalMergeSoundness.OutputRead × (Nat → Bool))) (external : Bool), SemanticGit.CausalMergeSoundness.admitsOperation reads external = true → external = false ∧ (∀ written, (SemanticGit.CausalMergeSoundness.OutputRead.unbounded, written) ∉ reads) ∧ ∀ whole paths written, (SemanticGit.CausalMergeSoundness.OutputRead.fields whole paths, written) ∈ reads → whole = false ∧ ∀ path ∈ paths, written path = true"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.SourceAlreadyMergedIsNoop",
+      "type": "∀ (target source : Nat) (bases : List Nat), SemanticGit.MergeOccurrence.classify Option.none target source bases = SemanticGit.MergeOccurrence.Outcome.alreadyCurrent ↔ target = source ∨ source ∈ bases"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.previously_undone_never_noop",
+      "type": "∀ (undo target source : Nat) (bases : List Nat), SemanticGit.MergeOccurrence.classify (Option.some undo) target source bases = SemanticGit.MergeOccurrence.Outcome.previouslyUndone undo"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.revert_of_carrier_undoes",
+      "type": "∀ (l : SemanticGit.MergeOccurrence.Ledger) (commit origin merge : Nat), l.provenance commit = Option.none → l.carriers origin = Option.some merge → (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).occurrence merge = Option.some (SemanticGit.MergeOccurrence.Occurrence.undone commit) ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).undone merge = Option.some commit ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).undoing commit = Option.some merge"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.revert_of_undo_restores",
+      "type": "∀ (l : SemanticGit.MergeOccurrence.Ledger) (commit origin merge : Nat), l.provenance commit = Option.none → l.carriers origin = Option.none → l.undoing origin = Option.some merge → (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).occurrence merge = Option.some SemanticGit.MergeOccurrence.Occurrence.active ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).undone merge = Option.none ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.revert, origin := origin }).carriers commit = Option.some merge"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.reapply_of_undo_restores",
+      "type": "∀ (l : SemanticGit.MergeOccurrence.Ledger) (commit origin merge : Nat), l.provenance commit = Option.none → l.undoing origin = Option.some merge → (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.reapply, origin := origin }).occurrence merge = Option.some (SemanticGit.MergeOccurrence.Occurrence.reapplied commit) ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.reapply, origin := origin }).undone merge = Option.none ∧ (l.note { commit := commit, kind := SemanticGit.MergeOccurrence.Kind.reapply, origin := origin }).carriers commit = Option.some merge"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.known_commit_keeps_standing",
+      "type": "∀ (l : SemanticGit.MergeOccurrence.Ledger) (made held : SemanticGit.MergeOccurrence.Made), l.provenance made.commit = Option.some held → made.kind ≠ SemanticGit.MergeOccurrence.Kind.reapply → (l.note made).standing = l.standing ∧ (l.note made).undone = l.undone"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.undone_merge_is_reachable",
+      "type": "(SemanticGit.MergeOccurrence.fold SemanticGit.MergeOccurrence.undoneHistory).occurrence 10 = Option.some (SemanticGit.MergeOccurrence.Occurrence.undone 11) ∧ SemanticGit.MergeOccurrence.undoneMatch ((SemanticGit.MergeOccurrence.fold SemanticGit.MergeOccurrence.undoneHistory).undoneMerges 16) 60 [60] = Option.some 11"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.undone_checked_before_ancestry",
+      "type": "SemanticGit.MergeOccurrence.classify (SemanticGit.MergeOccurrence.undoneMatch ((SemanticGit.MergeOccurrence.fold SemanticGit.MergeOccurrence.undoneHistory).undoneMerges 16) 60 [60]) 12 60 [60] = SemanticGit.MergeOccurrence.Outcome.previouslyUndone 11"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.ancestor_first_drops_reapplication",
+      "type": "SemanticGit.MergeOccurrence.classifyAncestorFirst (SemanticGit.MergeOccurrence.undoneMatch ((SemanticGit.MergeOccurrence.fold SemanticGit.MergeOccurrence.undoneHistory).undoneMerges 16) 60 [60]) 12 60 [60] = SemanticGit.MergeOccurrence.Outcome.alreadyCurrent"
+    },
+    {
+      "name": "SemanticGit.MergeOccurrence.revert_chain_alternates",
+      "type": "(SemanticGit.MergeOccurrence.fold (SemanticGit.MergeOccurrence.undoneHistory ++ [(SemanticGit.MergeOccurrence.Made.mk 12 SemanticGit.MergeOccurrence.Kind.revert 11)])).occurrence 10 = Option.some SemanticGit.MergeOccurrence.Occurrence.active ∧ (SemanticGit.MergeOccurrence.fold (SemanticGit.MergeOccurrence.undoneHistory ++ [(SemanticGit.MergeOccurrence.Made.mk 12 SemanticGit.MergeOccurrence.Kind.revert 11), (SemanticGit.MergeOccurrence.Made.mk 13 SemanticGit.MergeOccurrence.Kind.revert 12)])).occurrence 10 = Option.some (SemanticGit.MergeOccurrence.Occurrence.undone 13) ∧ (SemanticGit.MergeOccurrence.fold (SemanticGit.MergeOccurrence.undoneHistory ++ [(SemanticGit.MergeOccurrence.Made.mk 12 SemanticGit.MergeOccurrence.Kind.reapply 11), (SemanticGit.MergeOccurrence.Made.mk 13 SemanticGit.MergeOccurrence.Kind.revert 12)])).occurrence 10 = Option.some (SemanticGit.MergeOccurrence.Occurrence.undone 13)"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.publish_judged_at_linearization",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (expected : Nat) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat) (successor mainline : Nat), cell.publish expected kind decision serving successor mainline = Except.ok next → SemanticGit.ReferenceCell.verifyMovePermit cell.moved kind decision serving = Except.ok () ∧ expected = cell.revision"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.retire_judged_at_linearization",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), cell.retire decision serving = Except.ok next → SemanticGit.ReferenceCell.verifyMovePermit cell.moved SemanticGit.ReferenceCell.MoveKind.retire decision serving = Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.ProtectionAtCAS",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), (∀ (expected : Nat) (kind : SemanticGit.ReferenceCell.MoveKind) (successor mainline : Nat), cell.publish expected kind decision serving successor mainline = Except.ok next → SemanticGit.ReferenceCell.verifyMovePermit cell.moved kind decision serving = Except.ok ()) ∧ (cell.retire decision serving = Except.ok next → SemanticGit.ReferenceCell.verifyMovePermit cell.moved SemanticGit.ReferenceCell.MoveKind.retire decision serving = Except.ok ())"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.tag_never_moves",
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), reference.tagged = Bool.true → SemanticGit.ReferenceCell.verifyMovePermit reference kind decision serving = Except.error SemanticGit.ReferenceCell.Denial.immutableTag"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.forbid_delete_refuses_every_retirement",
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), reference.rules.forbidDelete = Bool.true → SemanticGit.ReferenceCell.verifyMovePermit reference SemanticGit.ReferenceCell.MoveKind.retire decision serving ≠ Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.checkRules_merging",
+      "type": "∀ (rules : SemanticGit.ReferenceCell.Rules) (abilities : SemanticGit.ReferenceCell.Abilities) (kind : SemanticGit.ReferenceCell.MoveKind), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.checkRules rules abilities kind = Except.ok () → ((rules.forbidDirectWrites || rules.requireMergeAbility) = Bool.true → abilities.merge = Bool.true) ∧ (rules.requireBoundReview = Bool.true → abilities.boundReview = Bool.true)"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.merge_needs_its_abilities",
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.verifyMovePermit reference kind decision serving = Except.ok () → ((reference.rules.forbidDirectWrites || reference.rules.requireMergeAbility) = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).merge = Bool.true) ∧ (reference.rules.requireBoundReview = Bool.true → (SemanticGit.ReferenceCell.abilitiesOf decision).boundReview = Bool.true)"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.protection_change_voids_decisions",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (rules : SemanticGit.ReferenceCell.Rules) (admin : SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), cell.protect rules admin serving = Except.ok next → ∀ (decision : SemanticGit.ReferenceCell.Decision) (kind : SemanticGit.ReferenceCell.MoveKind) (serving' : Nat → Option Nat), decision.scope.refIncarnation = cell.incarnation → decision.scope.expectedRevision = cell.revision → decision.scope.kind = kind → decision.scope.protectionEpoch = cell.epoch → SemanticGit.ReferenceCell.verifyMovePermit next.moved kind (Option.some decision) serving' = Except.error SemanticGit.ReferenceCell.Denial.staleProtectionEpoch"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.moved_authority_voids_decision",
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), reference.tagged = Bool.false → decision.scope.refIncarnation = reference.refIncarnation → decision.scope.expectedRevision = reference.revision → decision.scope.kind = kind → decision.scope.protectionEpoch = reference.epoch → serving decision.scope.authorityRef ≠ Option.some decision.scope.authEpoch → SemanticGit.ReferenceCell.verifyMovePermit reference kind (Option.some decision) serving = Except.error SemanticGit.ReferenceCell.Denial.staleAuthority"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.decision_spent_by_its_move",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat) (successor mainline : Nat), cell.publish cell.revision kind (Option.some decision) serving successor mainline = Except.ok next → ∀ (serving' : Nat → Option Nat), SemanticGit.ReferenceCell.verifyMovePermit next.moved kind (Option.some decision) serving' ≠ Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.readmission_never_rejudges",
+      "type": "∀ (cell : SemanticGit.ReferenceCell.Cell) (rules : SemanticGit.ReferenceCell.Rules) (epoch before successor mainline : Nat), (SemanticGit.ReferenceCell.Cell.mk cell.incarnation cell.revision cell.head rules epoch cell.tagged cell.retired).readmit before successor mainline = Option.map (fun (next : SemanticGit.ReferenceCell.Cell) => SemanticGit.ReferenceCell.Cell.mk next.incarnation next.revision next.head rules epoch next.tagged next.retired) (cell.readmit before successor mainline)"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.readmitted_fate_survives_revocation",
+      "type": "SemanticGit.ReferenceCell.writeProtected.publish 4 SemanticGit.ReferenceCell.MoveKind.write Option.none (fun (x : Nat) => Option.none) 10 9 = Except.error (SemanticGit.ReferenceCell.CellDenial.protection SemanticGit.ReferenceCell.Denial.directWriteForbidden) ∧ SemanticGit.ReferenceCell.writeProtected.readmit 4 10 9 = Option.some (have __src := SemanticGit.ReferenceCell.writeProtected; { incarnation := __src.incarnation, revision := 5, head := 10, rules := __src.rules, epoch := __src.epoch, tagged := __src.tagged, retired := __src.retired })"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.step_monotone",
+      "type": "∀ (serving : Nat → Option Nat) (cell : SemanticGit.ReferenceCell.Cell) (op : SemanticGit.ReferenceCell.Op), cell.revision ≤ (SemanticGit.ReferenceCell.Cell.step serving cell op).revision ∧ (SemanticGit.ReferenceCell.Cell.step serving cell op).incarnation = cell.incarnation"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.RevisionMonotone",
+      "type": "∀ (serving : Nat → Option Nat) (ops : List SemanticGit.ReferenceCell.Op) (cell : SemanticGit.ReferenceCell.Cell), cell.revision ≤ (List.foldl (SemanticGit.ReferenceCell.Cell.step serving) cell ops).revision ∧ (List.foldl (SemanticGit.ReferenceCell.Cell.step serving) cell ops).incarnation = cell.incarnation"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.movement_advances_by_one",
+      "type": "∀ (cell next : SemanticGit.ReferenceCell.Cell) (expected : Nat) (kind : SemanticGit.ReferenceCell.MoveKind) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat) (successor mainline : Nat), cell.publish expected kind decision serving successor mainline = Except.ok next → next.revision = cell.revision + 1 ∧ mainline = cell.head ∧ next.head = successor"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.reviewed_merge_publishes",
+      "type": "SemanticGit.ReferenceCell.reviewProtected.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 3 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.ok (have __src := SemanticGit.ReferenceCell.reviewProtected; { incarnation := __src.incarnation, revision := 5, head := 10, rules := __src.rules, epoch := __src.epoch, tagged := __src.tagged, retired := __src.retired }) ∧ SemanticGit.ReferenceCell.reviewProtected.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some { scope := SemanticGit.ReferenceCell.mergeScope, abilities := SemanticGit.ReferenceCell.Abilities.ofBits 1 }) SemanticGit.ReferenceCell.servingAuthority 10 9 = Except.error (SemanticGit.ReferenceCell.CellDenial.protection SemanticGit.ReferenceCell.Denial.boundReviewRequired)"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.at_admits",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (revision : Nat) (phases : List SemanticGit.SessionDurableCompletesOnce.Phase), review.at revision phases = Except.ok () → review.revision = revision ∧ review.phase ∈ phases"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.drafting_needs_an_open_session",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), ((∃ (r : Nat), ∃ (c : Nat), ∃ (x : Nat), step = SemanticGit.SessionDurableCompletesOnce.Step.resolve r c x) ∨ ∃ (r : Nat), ∃ (d : Nat), step = SemanticGit.SessionDurableCompletesOnce.Step.sealDraft r d) → review.check step = Except.ok () → review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.open_"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.admitted_advances_by_one",
+      "type": "∀ (review next : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.accept step = Except.ok next → next.revision = review.revision + 1"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.cas_needs_current_revision",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step) (revision : Nat), SemanticGit.SessionDurableCompletesOnce.casRevision step = Option.some revision → revision ≠ review.revision → review.check step = Except.error (SemanticGit.SessionDurableCompletesOnce.Denial.revisionMoved review.revision)"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.SessionDurableCompletesOnce",
+      "type": "∀ (review first : SemanticGit.SessionDurableCompletesOnce.Review) (winner loser : SemanticGit.SessionDurableCompletesOnce.Step), review.accept winner = Except.ok first → SemanticGit.SessionDurableCompletesOnce.casRevision loser = Option.some review.revision → first.accept loser = Except.error (SemanticGit.SessionDurableCompletesOnce.Denial.revisionMoved (review.revision + 1))"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.sealed_draft_is_immutable",
+      "type": "∀ (review next : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → review.accept step = Except.ok next → next.digest = review.digest ∧ next.resolutions = review.resolutions ∧ next.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.sealed_draft_survives_every_history",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (steps : List SemanticGit.SessionDurableCompletesOnce.Step), review.phase ≠ SemanticGit.SessionDurableCompletesOnce.Phase.open_ → (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps).digest = review.digest ∧ (List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step review steps).resolutions = review.resolutions"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.check_needs_live_session",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.check step = Except.ok () → review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.open_ ∨ review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.sealed ∨ review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.proposed ∨ review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.settling"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.ended_session_is_final",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.settled ∨ review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.cancelled → ∃ (denial : SemanticGit.SessionDurableCompletesOnce.Denial), review.accept step = Except.error denial"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.landing_settles",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (step : SemanticGit.SessionDurableCompletesOnce.Step), review.lands step = Bool.true → (review.step step).phase = SemanticGit.SessionDurableCompletesOnce.Phase.settled"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.session_settles_at_most_once",
+      "type": "∀ (review : SemanticGit.SessionDurableCompletesOnce.Review) (steps : List SemanticGit.SessionDurableCompletesOnce.Step), SemanticGit.SessionDurableCompletesOnce.landings review steps ≤ if review.phase = SemanticGit.SessionDurableCompletesOnce.Phase.settled then 0 else 1"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.lost_landing_reply_is_held",
+      "type": "∀ (review next : SemanticGit.SessionDurableCompletesOnce.Review) (revision commit : Nat), review.accept (SemanticGit.SessionDurableCompletesOnce.Step.land revision commit) = Except.ok next → next.holds (SemanticGit.SessionDurableCompletesOnce.Step.land revision commit) = Bool.true ∧ next.accept (SemanticGit.SessionDurableCompletesOnce.Step.land revision commit) = Except.error SemanticGit.SessionDurableCompletesOnce.Denial.malformed"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.final_fate_is_kept",
+      "type": "∀ (fate : SemanticGit.SessionDurableCompletesOnce.Fate) (step : SemanticGit.SessionDurableCompletesOnce.PromotionStep), fate.isFinal = Bool.true → fate.accept step = Option.none"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.final_fate_survives_every_history",
+      "type": "∀ (fate : SemanticGit.SessionDurableCompletesOnce.Fate) (steps : List SemanticGit.SessionDurableCompletesOnce.PromotionStep), fate.isFinal = Bool.true → List.foldl SemanticGit.SessionDurableCompletesOnce.Fate.step fate steps = fate"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.PromotionKeySettlesAtMostOnce",
+      "type": "∀ (fate : SemanticGit.SessionDurableCompletesOnce.Fate) (steps : List SemanticGit.SessionDurableCompletesOnce.PromotionStep), SemanticGit.SessionDurableCompletesOnce.promotionLandings fate steps ≤ if fate.isFinal = Bool.true then 0 else 1"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.competing_resumers_are_reachable",
+      "type": "SemanticGit.SessionDurableCompletesOnce.refusal (SemanticGit.SessionDurableCompletesOnce.twoConflicts.accept (SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 1)) = Option.none ∧ SemanticGit.SessionDurableCompletesOnce.refusal ((SemanticGit.SessionDurableCompletesOnce.twoConflicts.fold (SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 1)).accept (SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 0)) = Option.some (SemanticGit.SessionDurableCompletesOnce.Denial.revisionMoved 1)"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.settled_session_is_reachable",
+      "type": "List.foldl SemanticGit.SessionDurableCompletesOnce.Review.step SemanticGit.SessionDurableCompletesOnce.twoConflicts [SemanticGit.SessionDurableCompletesOnce.Step.resolve 0 0 1, SemanticGit.SessionDurableCompletesOnce.Step.resolve 1 1 0, SemanticGit.SessionDurableCompletesOnce.Step.sealDraft 2 3, SemanticGit.SessionDurableCompletesOnce.Step.submit 3, SemanticGit.SessionDurableCompletesOnce.Step.begin 4, SemanticGit.SessionDurableCompletesOnce.Step.land 5 50] = { phase := SemanticGit.SessionDurableCompletesOnce.Phase.settled, revision := 6, conflicts := 2, resolutions := [(0, 1), (1, 0)], digest := Option.some 3, settling := Bool.true, landed := Option.some (5, 50) }"
+    },
+    {
+      "name": "SemanticGit.SessionDurableCompletesOnce.settled_promotion_is_reachable",
+      "type": "List.foldl SemanticGit.SessionDurableCompletesOnce.Fate.step SemanticGit.SessionDurableCompletesOnce.Fate.allocated [SemanticGit.SessionDurableCompletesOnce.PromotionStep.begin, SemanticGit.SessionDurableCompletesOnce.PromotionStep.land 5 50, SemanticGit.SessionDurableCompletesOnce.PromotionStep.void, SemanticGit.SessionDurableCompletesOnce.PromotionStep.begin] = SemanticGit.SessionDurableCompletesOnce.Fate.settled 5 50"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.step_consistent",
+      "type": "∀ (owned : Nat) (state : SemanticGit.DryRunAtomic.Durable) (step : SemanticGit.DryRunAtomic.Step), SemanticGit.DryRunAtomic.Consistent owned state → SemanticGit.DryRunAtomic.Consistent owned (SemanticGit.DryRunAtomic.Durable.step owned state step)"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.run_consistent",
+      "type": "∀ (owned : Nat) (steps : List SemanticGit.DryRunAtomic.Step), SemanticGit.DryRunAtomic.Consistent owned (SemanticGit.DryRunAtomic.run owned steps)"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.DryRunAtomic",
+      "type": "∀ (owned : Nat) (steps : List SemanticGit.DryRunAtomic.Step), ((SemanticGit.DryRunAtomic.openFork owned (SemanticGit.DryRunAtomic.run owned steps)).fst = SemanticGit.DryRunAtomic.Opened.intact ∧ ∀ (successor : Nat), successor ≠ owned → SemanticGit.DryRunAtomic.openDryRun owned successor (SemanticGit.DryRunAtomic.run owned steps) = Bool.false) ∨ (SemanticGit.DryRunAtomic.openFork owned (SemanticGit.DryRunAtomic.run owned steps)).fst = SemanticGit.DryRunAtomic.Opened.dryRunOnly ∧ ∃ (successor : Nat), successor ≠ owned ∧ SemanticGit.DryRunAtomic.openDryRun owned successor (SemanticGit.DryRunAtomic.run owned steps) = Bool.true"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.stopped_run_reopens_intact",
+      "type": "∀ (owned successor : Nat), successor ≠ owned → SemanticGit.DryRunAtomic.openFork owned (SemanticGit.DryRunAtomic.run owned [SemanticGit.DryRunAtomic.Step.prepare successor]) = (SemanticGit.DryRunAtomic.Opened.intact, { target := Option.none, selected := owned }) ∧ SemanticGit.DryRunAtomic.openDryRun owned successor (SemanticGit.DryRunAtomic.run owned [SemanticGit.DryRunAtomic.Step.prepare successor]) = Bool.false"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.published_run_reopens_as_dry_run",
+      "type": "∀ (owned successor : Nat), successor ≠ owned → (SemanticGit.DryRunAtomic.openFork owned (SemanticGit.DryRunAtomic.run owned [SemanticGit.DryRunAtomic.Step.prepare successor, SemanticGit.DryRunAtomic.Step.publish successor])).fst = SemanticGit.DryRunAtomic.Opened.dryRunOnly ∧ SemanticGit.DryRunAtomic.openDryRun owned successor (SemanticGit.DryRunAtomic.run owned [SemanticGit.DryRunAtomic.Step.prepare successor, SemanticGit.DryRunAtomic.Step.publish successor]) = Bool.true"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.mixed_generation_is_unreachable",
+      "type": "∀ (owned successor mixed : Nat), mixed ≠ owned → mixed ≠ successor → ∀ (steps : List SemanticGit.DryRunAtomic.Step), SemanticGit.DryRunAtomic.run owned steps ≠ { target := Option.some successor, selected := mixed }"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.mixed_generation_opens_as_neither",
+      "type": "(SemanticGit.DryRunAtomic.openFork 1 { target := Option.some 2, selected := 3 }).fst = SemanticGit.DryRunAtomic.Opened.migrationUnsettled ∧ SemanticGit.DryRunAtomic.openDryRun 1 2 { target := Option.some 2, selected := 3 } = Bool.false"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.checkAll_ok",
+      "type": "∀ (answers : List SemanticGit.ForkGrantCeiling.Answer), SemanticGit.ForkGrantCeiling.checkAll answers = Except.ok () ↔ ∀ (answer : SemanticGit.ForkGrantCeiling.Answer), answer ∈ answers → answer = SemanticGit.ForkGrantCeiling.Answer.grants"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.resolveAll_ok",
+      "type": "∀ (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)) (forkers principals : List Nat), SemanticGit.ForkGrantCeiling.resolveAll resolve forkers = Except.ok principals → principals.length = forkers.length ∧ ∀ (forker : Nat), forker ∈ forkers → ∃ (principal : Nat), principal ∈ principals ∧ resolve forker = Except.ok (Option.some principal)"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.ForkGrantCeiling",
+      "type": "∀ (environment : SemanticGit.ForkGrantCeiling.Environment) (acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), SemanticGit.ForkGrantCeiling.require environment acting permits resolve = Except.ok () ↔ environment.origins ≠ [] ∧ (∀ (origin : Nat), origin ∈ environment.origins → permits (SemanticGit.ForkGrantCeiling.Basis.origin origin) SemanticGit.ForkGrantCeiling.Subject.acting = SemanticGit.ForkGrantCeiling.Answer.grants) ∧ permits SemanticGit.ForkGrantCeiling.Basis.production SemanticGit.ForkGrantCeiling.Subject.acting = SemanticGit.ForkGrantCeiling.Answer.grants ∧ ∃ (principals : List Nat), SemanticGit.ForkGrantCeiling.resolveAll resolve environment.forkers = Except.ok principals ∧ ∀ (principal : Nat), principal ∈ principals → SemanticGit.ForkGrantCeiling.forkerAnswer acting permits principal = SemanticGit.ForkGrantCeiling.Answer.grants"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.production_revocation_restricts_the_fork",
+      "type": "∀ (local_ : Bool) (environment : SemanticGit.ForkGrantCeiling.Environment) (acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), permits SemanticGit.ForkGrantCeiling.Basis.production SemanticGit.ForkGrantCeiling.Subject.acting = SemanticGit.ForkGrantCeiling.Answer.withholds → SemanticGit.ForkGrantCeiling.admitted local_ environment acting permits resolve = Bool.false"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.unestablished_evidence_refuses",
+      "type": "∀ (environment : SemanticGit.ForkGrantCeiling.Environment) (acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)) (basis : SemanticGit.ForkGrantCeiling.Basis), permits basis SemanticGit.ForkGrantCeiling.Subject.acting = SemanticGit.ForkGrantCeiling.Answer.unestablished → (basis = SemanticGit.ForkGrantCeiling.Basis.production ∨ ∃ (origin : Nat), origin ∈ environment.origins ∧ basis = SemanticGit.ForkGrantCeiling.Basis.origin origin) → SemanticGit.ForkGrantCeiling.require environment acting permits resolve ≠ Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.unknown_forker_refuses",
+      "type": "∀ (environment : SemanticGit.ForkGrantCeiling.Environment) (acting forker : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), forker ∈ environment.forkers → resolve forker = Except.ok Option.none → SemanticGit.ForkGrantCeiling.require environment acting permits resolve ≠ Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.nested_fork_never_widens",
+      "type": "∀ (parent : SemanticGit.ForkGrantCeiling.Environment) (origin forker acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), parent.origins ≠ [] → SemanticGit.ForkGrantCeiling.require (parent.nest origin forker) acting permits resolve = Except.ok () → SemanticGit.ForkGrantCeiling.require parent acting permits resolve = Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.nested_ceiling_at_any_depth",
+      "type": "∀ (environment : SemanticGit.ForkGrantCeiling.Environment) (chain : List (Nat × Nat)) (acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), environment.origins ≠ [] → SemanticGit.ForkGrantCeiling.require (List.foldl (fun (env : SemanticGit.ForkGrantCeiling.Environment) (level : Nat × Nat) => env.nest level.fst level.snd) environment chain) acting permits resolve = Except.ok () → SemanticGit.ForkGrantCeiling.require environment acting permits resolve = Except.ok ()"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.unbound_ancestry_refuses",
+      "type": "∀ (forkers : List Nat) (acting : Nat) (permits : SemanticGit.ForkGrantCeiling.Basis → SemanticGit.ForkGrantCeiling.Subject → SemanticGit.ForkGrantCeiling.Answer) (resolve : Nat → Except SemanticGit.ForkGrantCeiling.Verdict (Option Nat)), SemanticGit.ForkGrantCeiling.require { origins := [], forkers := forkers } acting permits resolve = Except.error SemanticGit.ForkGrantCeiling.Verdict.refused"
+    },
+    {
+      "name": "SemanticGit.ForkGrantCeiling.ceiling_admits_and_revokes",
+      "type": "SemanticGit.ForkGrantCeiling.admitted Bool.true SemanticGit.ForkGrantCeiling.grandchild 9 SemanticGit.ForkGrantCeiling.everyone SemanticGit.ForkGrantCeiling.known = Bool.true ∧ SemanticGit.ForkGrantCeiling.admitted Bool.true SemanticGit.ForkGrantCeiling.grandchild 9 SemanticGit.ForkGrantCeiling.revokedForker SemanticGit.ForkGrantCeiling.known = Bool.false ∧ SemanticGit.ForkGrantCeiling.admitted Bool.false SemanticGit.ForkGrantCeiling.grandchild 9 SemanticGit.ForkGrantCeiling.everyone SemanticGit.ForkGrantCeiling.known = Bool.false"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.installedIn_mem",
+      "type": "∀ (parent : Option Nat) (installed : List Nat) (commit : Nat), SemanticGit.NoDanglingParent.parentInstalled parent installed = Bool.true → parent = Option.some commit → commit ∈ installed"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.install_closed",
+      "type": "∀ (catalog : SemanticGit.NoDanglingParent.Catalog) (commit : Nat) (mainline merged : Option Nat), SemanticGit.NoDanglingParent.Closed catalog → SemanticGit.NoDanglingParent.Closed (catalog.install commit mainline merged)"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.reclaim_closed",
+      "type": "∀ (catalog : SemanticGit.NoDanglingParent.Catalog) (commit : Nat), SemanticGit.NoDanglingParent.Closed catalog → SemanticGit.NoDanglingParent.Closed (catalog.reclaim commit)"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.fold_closed",
+      "type": "∀ (catalog : SemanticGit.NoDanglingParent.Catalog) (commit : Nat), SemanticGit.NoDanglingParent.Closed catalog → SemanticGit.NoDanglingParent.Closed (catalog.fold commit)"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.step_closed",
+      "type": "∀ (catalog : SemanticGit.NoDanglingParent.Catalog) (op : SemanticGit.NoDanglingParent.Op), SemanticGit.NoDanglingParent.Closed catalog → SemanticGit.NoDanglingParent.Closed (catalog.step op)"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.NoDanglingParent",
+      "type": "∀ (catalog : SemanticGit.NoDanglingParent.Catalog) (ops : List SemanticGit.NoDanglingParent.Op), SemanticGit.NoDanglingParent.Closed catalog → SemanticGit.NoDanglingParent.Closed (List.foldl SemanticGit.NoDanglingParent.Catalog.step catalog ops)"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.empty_closed",
+      "type": "SemanticGit.NoDanglingParent.Closed SemanticGit.NoDanglingParent.Catalog.empty"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.promoted_parent_survives_discard",
+      "type": "∀ (ops : List SemanticGit.NoDanglingParent.Op) (merge head : Nat), (List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty ops).merged merge = Option.some head → merge ∈ (List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty ops).installed → head ∈ (List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty ops).installed"
+    },
+    {
+      "name": "SemanticGit.NoDanglingParent.kept_head_survives_and_unkept_head_does_not",
+      "type": "(List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty (SemanticGit.NoDanglingParent.promotion ++ SemanticGit.NoDanglingParent.compaction)).installed.contains 2 = Bool.true ∧ (List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty (SemanticGit.NoDanglingParent.promotion ++ SemanticGit.NoDanglingParent.compaction)).installed.contains 1 = Bool.false ∧ (List.foldl SemanticGit.NoDanglingParent.Catalog.step SemanticGit.NoDanglingParent.Catalog.empty (List.take 6 SemanticGit.NoDanglingParent.promotion ++ SemanticGit.NoDanglingParent.compaction)).installed.contains 2 = Bool.false"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.OnChain.trans",
+      "type": "∀ {firstParent : Nat → Option Nat} {a b c : Nat}, SemanticGit.WorkspaceRefPreserved.OnChain firstParent a b → SemanticGit.WorkspaceRefPreserved.OnChain firstParent b c → SemanticGit.WorkspaceRefPreserved.OnChain firstParent a c"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.reaches_onChain",
+      "type": "∀ (firstParent : Nat → Option Nat) (target fuel commit : Nat), SemanticGit.WorkspaceRefPreserved.reaches firstParent target fuel commit = Bool.true → SemanticGit.WorkspaceRefPreserved.OnChain firstParent target commit"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.relation_onChain",
+      "type": "∀ (firstParent : Nat → Option Nat) (fuel expected candidate : Nat), SemanticGit.WorkspaceRefPreserved.relation firstParent fuel expected candidate ≠ SemanticGit.WorkspaceRefPreserved.Relation.notFirstParent → SemanticGit.WorkspaceRefPreserved.OnChain firstParent expected candidate"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.admits_onChain",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (fuel expected candidate : Nat), home.admits fuel expected candidate = Bool.true → SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent (home.head expected) (home.head candidate)"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.adopt_keeps_chain",
+      "type": "∀ (home next : SemanticGit.WorkspaceRefPreserved.Home) (fuel expected candidate : Nat), home.adopt fuel expected candidate = Except.ok next → SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent home.current next.current ∧ next.head = home.head ∧ next.firstParent = home.firstParent ∧ home.root = expected"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.publish_keeps_chain",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (commit : Nat), SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent home.current (home.publish commit).current ∧ (home.publish commit).firstParent = home.firstParent ∧ (home.publish commit).root = home.root"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.step_keeps_chain",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (op : SemanticGit.WorkspaceRefPreserved.Op), SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent home.current (home.step op).current ∧ (home.step op).firstParent = home.firstParent"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.WorkspaceRefPreserved",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (ops : List SemanticGit.WorkspaceRefPreserved.Op), SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent home.current (List.foldl SemanticGit.WorkspaceRefPreserved.Home.step home ops).current ∧ (List.foldl SemanticGit.WorkspaceRefPreserved.Home.step home ops).firstParent = home.firstParent"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.ExternalEffectCannotRewind",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (ops : List SemanticGit.WorkspaceRefPreserved.Op) (effect : Nat), SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent effect home.current → SemanticGit.WorkspaceRefPreserved.OnChain home.firstParent effect (List.foldl SemanticGit.WorkspaceRefPreserved.Home.step home ops).current"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.revert_of_sent_effect_refused",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (commit : Nat), home.revert commit Bool.true = Except.error (SemanticGit.WorkspaceRefPreserved.Denial.custody SemanticGit.PlatformCustodySoundness.Verdict.externalEffectCannotRewind)"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.stale_expected_root_refused",
+      "type": "∀ (home : SemanticGit.WorkspaceRefPreserved.Home) (fuel expected candidate : Nat), home.root ≠ expected → home.adopt fuel expected candidate = Except.error SemanticGit.WorkspaceRefPreserved.Denial.rootReplaced"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.replaced_branch_is_kept",
+      "type": "∀ (home next : SemanticGit.WorkspaceRefPreserved.Home) (fuel expected candidate : Nat), home.adopt fuel expected candidate = Except.ok next → next.head = home.head"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.gesture_adopts_and_second_parent_does_not",
+      "type": "SemanticGit.WorkspaceRefPreserved.outcome (SemanticGit.WorkspaceRefPreserved.gestures.adopt 8 0 1) = Option.some 1 ∧ SemanticGit.WorkspaceRefPreserved.outcome (SemanticGit.WorkspaceRefPreserved.gestures.adopt 8 0 2) = Option.none ∧ SemanticGit.WorkspaceRefPreserved.outcome (SemanticGit.WorkspaceRefPreserved.gestures.adopt 8 1 1) = Option.none"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.mem_insertSorted",
+      "type": "∀ (successor x : Nat) (held : List Nat), x ∈ SemanticGit.NamingMerge.insertSorted successor held ↔ x = successor ∨ x ∈ held"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.mem_rebuild_from",
+      "type": "∀ (events : List (Nat × Nat)) (start : Nat → List Nat) (commit x : Nat), x ∈ List.foldl (fun (edges : Nat → List Nat) (event : Nat × Nat) => SemanticGit.NamingMerge.addEdge edges event.fst event.snd) start events commit ↔ x ∈ start commit ∨ (commit, x) ∈ events"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.mem_rebuild",
+      "type": "∀ (events : List (Nat × Nat)) (commit x : Nat), x ∈ SemanticGit.NamingMerge.rebuild events commit ↔ (commit, x) ∈ events"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.rebuild_empty",
+      "type": "∀ (events : List (Nat × Nat)) (commit : Nat), SemanticGit.NamingMerge.rebuild events commit = [] ↔ (events.any fun (x : Nat × Nat) => Decidable.decide (x.fst = commit)) = Bool.false"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.prevKey_rebuild",
+      "type": "∀ (events : List (Nat × Nat)) (basis : Nat), SemanticGit.NamingMerge.prevKey (SemanticGit.NamingMerge.rebuild events) basis = SemanticGit.NamingMerge.latestEvent events basis"
+    },
+    {
+      "name": "SemanticGit.NamingMerge.replay_ignores_order_and_duplicates",
+      "type": "∀ (events other : List (Nat × Nat)), (∀ (event : Nat × Nat), event ∈ events ↔ event ∈ other) → ∀ (since basis successor : Nat), successor ∈ SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild events) since basis ↔ successor ∈ SemanticGit.NamingMerge.selectedEdges (SemanticGit.NamingMerge.rebuild other) since basis"
+    },
+    {
+      "name": "SemanticGit.ReferenceCell.revision_advances_only_by_accepted_moves",
+      "type": "(List.foldl (SemanticGit.ReferenceCell.Cell.step SemanticGit.ReferenceCell.servingAuthority) SemanticGit.ReferenceCell.reviewProtected [SemanticGit.ReferenceCell.Op.publish 4 SemanticGit.ReferenceCell.MoveKind.merge (Option.some (SemanticGit.ReferenceCell.Decision.mk SemanticGit.ReferenceCell.mergeScope (SemanticGit.ReferenceCell.Abilities.ofBits 3))) 10 9, SemanticGit.ReferenceCell.Op.readmit 5 11 10, SemanticGit.ReferenceCell.Op.publish 6 SemanticGit.ReferenceCell.MoveKind.write Option.none 12 11]).revision = 6"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.admitCandidateRecord_prepare",
+      "type": "∀ (pending : Bool), SemanticGit.DryRunAtomic.admitCandidateRecord pending Bool.true = !pending"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.admitCandidateRecord_void",
+      "type": "∀ (pending : Bool), SemanticGit.DryRunAtomic.admitCandidateRecord pending Bool.false = pending"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.programAdoptionAdmitted_working",
+      "type": "∀ (recorded : Bool), SemanticGit.DryRunAtomic.programAdoptionAdmitted Bool.true Bool.false Bool.true recorded = recorded"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.openFork_cases",
+      "type": "∀ (owned : Nat) (state : SemanticGit.DryRunAtomic.Durable), SemanticGit.DryRunAtomic.openFork owned state = match state.target with | Option.none => (if state.selected = owned then SemanticGit.DryRunAtomic.Opened.intact else SemanticGit.DryRunAtomic.Opened.migrationUnsettled, state) | Option.some target => if state.selected = target then (SemanticGit.DryRunAtomic.Opened.dryRunOnly, state) else if state.selected ≠ owned then (SemanticGit.DryRunAtomic.Opened.migrationUnsettled, state) else (SemanticGit.DryRunAtomic.Opened.intact, { target := Option.none, selected := state.selected })"
+    },
+    {
+      "name": "SemanticGit.DryRunAtomic.openDryRun_cases",
+      "type": "∀ (owned successor : Nat) (state : SemanticGit.DryRunAtomic.Durable), SemanticGit.DryRunAtomic.openDryRun owned successor state = (Decidable.decide (state.target = Option.some successor) && Decidable.decide (state.selected = successor))"
     }
   ]
 }

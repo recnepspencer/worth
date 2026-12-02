@@ -18,3 +18,12 @@ import SemanticGit.WorkflowMerge
 import SemanticGit.NamingMerge
 import SemanticGit.StructuralFootprintSoundness
 import SemanticGit.ArchiveReadmissionSoundness
+import SemanticGit.MergeOccurrence
+import SemanticGit.ReferenceCell
+import SemanticGit.ReferenceCell.Revision
+import SemanticGit.SessionDurableCompletesOnce
+import SemanticGit.SessionDurableCompletesOnce.PromotionKey
+import SemanticGit.DryRunAtomic
+import SemanticGit.ForkGrantCeiling
+import SemanticGit.NoDanglingParent
+import SemanticGit.WorkspaceRefPreserved
