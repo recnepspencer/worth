@@ -130,6 +130,22 @@ impl RelationalBranchBasisPort {
             .export_recorded_retained_component(execution, basis)
     }
 
+    /// `export_recorded_retained_component` for the successor this runtime
+    /// just published, answered from its live journal entry when that entry
+    /// authenticated the basis's own envelope; otherwise the full export.
+    pub fn export_live_published_component(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+    ) -> Result<
+        crate::branch::RecordedRelationalComponentReference,
+        crate::branch::RelationalRecordedComponentRefusal,
+    > {
+        self.admitted_runtime()
+            .map_err(crate::branch::RelationalRecordedComponentRefusal::Basis)?
+            .export_live_published_component(execution, basis)
+    }
+
     /// Record one exact current component for durable composition. This is
     /// descriptive export only; readmission still belongs to Native recovery.
     pub fn export_recorded_current_component(
