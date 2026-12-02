@@ -1,8 +1,10 @@
 mod backing;
+mod instance_reuse;
 mod operation_compilation;
 mod reinstallation_match;
 mod retention;
 mod view;
+pub(crate) use instance_reuse::InstalledOperationReuse;
 pub use retention::{InstalledOperationCatalog, InstalledOperationSource};
 pub use view::InstalledOperationView;
 
@@ -83,7 +85,7 @@ pub(crate) trait WorthQueryOperationAftermathInstallationSource:
 }
 
 pub struct WorthQueryInstalledApplicationOperation<Schema, Operation, Input> {
-    core: backing::InstalledOperationBacking,
+    core: Arc<backing::InstalledOperationBacking>,
     _marker: PhantomData<fn(Input) -> (Schema, Operation)>,
 }
 
@@ -136,12 +138,16 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: 'static,
     {
+        if let Some(reused) = Self::reused(&schema.installed_operations, operation) {
+            return Ok(reused);
+        }
         let declaration =
             resolve_operation_declaration::<Schema, Operation, Input>(schema, operation)?;
         let installed = Self::install_executable_operation(schema, &declaration)?;
         schema
             .operation_catalog
             .register(installed.retain_for_reentry())?;
+        installed.remember_in(&schema.installed_operations, operation);
         Ok(installed)
     }
 
@@ -275,7 +281,7 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
             std::any::TypeId::of::<Input>(),
         );
         Ok(Self {
-            core: backing::InstalledOperationBacking {
+            core: Arc::new(backing::InstalledOperationBacking {
                 binding_identity,
                 owner: schema.owner().to_string(),
                 schema_name: schema.schema_name().to_string(),
@@ -290,7 +296,7 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
                 definition_identity,
                 operation_type_id,
                 input_type_id,
-            },
+            }),
             _marker: PhantomData,
         })
     }
@@ -365,23 +371,23 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
     /// committed before a restore or reopen still matches the same request
     /// after it.
     #[doc(hidden)]
-    pub const fn definition_identity_bytes(&self) -> [u8; 32] {
+    pub fn definition_identity_bytes(&self) -> [u8; 32] {
         self.core.definition_identity
     }
 
     /// The `Operation` and `Input` type identities, captured where both are
     /// `'static`, so an admission's brand is compared with them by value.
     #[doc(hidden)]
-    pub const fn operation_type_id(&self) -> std::any::TypeId {
+    pub fn operation_type_id(&self) -> std::any::TypeId {
         self.core.operation_type_id
     }
 
     #[doc(hidden)]
-    pub const fn input_type_id(&self) -> std::any::TypeId {
+    pub fn input_type_id(&self) -> std::any::TypeId {
         self.core.input_type_id
     }
 
-    pub const fn graph_obligations(&self) -> WorthQueryInstalledGraphObligationInspection<'_> {
+    pub fn graph_obligations(&self) -> WorthQueryInstalledGraphObligationInspection<'_> {
         self.core.obligations.inspect()
     }
 

@@ -78,14 +78,9 @@ impl InstalledOperationCatalog {
     }
 }
 
-impl super::backing::InstalledOperationBacking {
-    fn retain(&self) -> Arc<dyn InstalledOperationSource> {
-        Arc::new(self.clone())
-    }
-}
-
 impl<S, O, I> WorthQueryInstalledApplicationOperation<S, O, I> {
+    /// Shares the operation's own immutable backing; nothing is copied.
     pub(super) fn retain_for_reentry(&self) -> Arc<dyn InstalledOperationSource> {
-        self.core.retain()
+        Arc::clone(&self.core) as Arc<dyn InstalledOperationSource>
     }
 }

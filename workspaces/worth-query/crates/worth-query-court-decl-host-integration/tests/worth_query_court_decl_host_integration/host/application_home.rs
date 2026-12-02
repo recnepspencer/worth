@@ -10,6 +10,7 @@ pub(crate) mod managed_runs;
 mod original_fixed;
 mod program_support;
 mod single_wal_member;
+mod warm_commit_allocations;
 pub(crate) mod temporal;
 mod workflow_configuration;
 use std::{
