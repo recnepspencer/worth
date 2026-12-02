@@ -260,20 +260,18 @@ where
             identities.product_unpublished_identity,
             operation,
         );
-        let mut custody = crate::publication::ActiveAttemptCustody::register(
+        let custody = crate::publication::ActiveAttemptCustody::register(
             identities.attempt_identity.clone(),
             expected,
             deadline,
             capacities,
         );
-        // Installation precedes adapter submission and survives every unwind.
         let durable_custody = crate::durability::WorldDurableOpenCustody::submitted(
             binding.clone(),
             subject.clone(),
             execution,
         )
         .map_err(Refusal::Durable)?;
-        custody.retain_durable_open(Some(durable_custody.clone()));
         Ok(WorldPendingOpenAttempt {
             original: crate::publication::WorldOpenAttemptOriginal {
                 binding,

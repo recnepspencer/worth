@@ -66,42 +66,34 @@ impl WorthQueryApplicationOutputLineage {
         Ok(())
     }
 
-    /// Record coupled outputs committed by World in retryable owner custody so
-    /// an interruption or lost commit answer never drops unwritten members.
-    /// Entries for the same `(branch, producer, scope, partition)` advance
-    /// monotonically by World commit identity so a delayed older commit cannot
-    /// overwrite a newer same-slot commit.
+    /// Keep every member of each original commit together until its frame is
+    /// acknowledged. The durable ledger handles superseded slots across groups.
     pub fn enqueue_pending_coupled_outputs(&mut self, records: Vec<PendingCoupledOutputRecord>) {
         for record in records {
-            if let Some(existing) = self
+            if !self
                 .pending_coupled
-                .iter_mut()
-                .find(|entry| entry.matches_slot(&record))
+                .iter()
+                .any(|entry| entry.matches_exact(&record))
             {
-                if existing.commit.owner().home() == record.commit.owner().home()
-                    && existing.commit.ordinal() > record.commit.ordinal()
-                {
-                    continue;
-                }
-                *existing = record;
-            } else {
                 self.pending_coupled.push(record);
             }
         }
     }
 
-    pub fn peek_pending_coupled_output(&self) -> Option<PendingCoupledOutputRecord> {
-        self.pending_coupled.first().cloned()
+    pub fn peek_pending_coupled_group(&self) -> Vec<PendingCoupledOutputRecord> {
+        let Some(first) = self.pending_coupled.first() else {
+            return Vec::new();
+        };
+        self.pending_coupled
+            .iter()
+            .filter(|record| record.commit == first.commit && record.branch == first.branch)
+            .cloned()
+            .collect()
     }
 
-    pub fn complete_pending_coupled_output(&mut self, completed: &PendingCoupledOutputRecord) {
-        if self
-            .pending_coupled
-            .first()
-            .is_some_and(|head| head.matches_exact(completed))
-        {
-            self.pending_coupled.remove(0);
-        }
+    pub fn complete_pending_coupled_group(&mut self, completed: &[PendingCoupledOutputRecord]) {
+        self.pending_coupled
+            .retain(|record| !completed.iter().any(|item| record.matches_exact(item)));
     }
 
     pub fn has_pending_coupled_outputs(&self) -> bool {
@@ -156,39 +148,28 @@ mod tests {
     }
 
     #[test]
-    fn delayed_older_pending_coupled_record_cannot_overwrite_newer_same_slot_commit() {
+    fn overlapping_settlements_keep_each_original_group_intact_until_acknowledged() {
         let home = HomeIdentity::from_observed_bytes([0x22; 16]).unwrap();
         let owner = DurableWorldOwnerIdentity::from_recorded(
             home,
             WorldOwnerSlotIdentity::from_recorded(1),
         );
         let mut lineage = WorthQueryApplicationOutputLineage::default();
+        let first = record(owner, 5, "producer.a", 5);
+        let second = record(owner, 5, "producer.b", 5);
 
-        lineage.enqueue_pending_coupled_outputs(vec![record(owner, 5, "producer.a", 5)]);
-        lineage.enqueue_pending_coupled_outputs(vec![record(owner, 3, "producer.a", 3)]);
-
-        let head = lineage
-            .peek_pending_coupled_output()
-            .expect("newer commit remains queued");
-        assert_eq!(head.commit.ordinal(), 5);
-        assert_eq!(head.identity.idempotency_key, [5; 32]);
-
-        // Newer commit for the same slot replaces ordinal 5.
+        lineage.enqueue_pending_coupled_outputs(vec![first.clone(), second]);
         lineage.enqueue_pending_coupled_outputs(vec![record(owner, 7, "producer.a", 7)]);
-        let head = lineage
-            .peek_pending_coupled_output()
-            .expect("newest commit replaces older queued commit");
-        assert_eq!(head.commit.ordinal(), 7);
-        assert_eq!(head.identity.idempotency_key, [7; 32]);
+        lineage.enqueue_pending_coupled_outputs(vec![first]);
 
-        // Independent producer slot is preserved alongside ordinal 7.
-        lineage.enqueue_pending_coupled_outputs(vec![record(owner, 2, "producer.b", 2)]);
-        assert_eq!(lineage.pending_coupled.len(), 2);
-        lineage.complete_pending_coupled_output(&head);
-        let second = lineage
-            .peek_pending_coupled_output()
-            .expect("second slot remains after first pops");
-        assert_eq!(second.identity.producer.as_str(), "producer.b");
-        assert_eq!(second.commit.ordinal(), 2);
+        let group = lineage.peek_pending_coupled_group();
+        assert_eq!(group.len(), 2);
+        assert!(group.iter().all(|row| row.commit.ordinal() == 5));
+        lineage.complete_pending_coupled_group(&group);
+
+        let next = lineage.peek_pending_coupled_group();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].commit.ordinal(), 7);
+        assert_eq!(next[0].identity.idempotency_key, [7; 32]);
     }
 }

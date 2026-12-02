@@ -115,7 +115,10 @@ pub use review_packet::{
 };
 pub use review_packet_transport::WorthQueryTransportedReview;
 pub use settled_outputs::settled_outputs;
-pub use settlement_coupled::publish_settlement_coupled;
+pub use settlement_coupled::{
+    publish_settlement_coupled, settlement_merge_publication_binding,
+    WorthQueryCoupledSettlementFailure, WorthQueryUnpublishedSettlement,
+};
 pub use subject_reach::{
     touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
     WorthQueryTouchingSides,

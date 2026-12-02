@@ -22,6 +22,7 @@ fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
     assert!(coverage.replayed_tail_commits > 0);
     assert_current(execution, &settled, &reopened, &installed, commit);
     assert_corrupt_publication_refused(execution, &medium, commit);
+    assert_resealed_untouched_source_refused(execution, &settled, &medium, commit);
 
     super::super::super::durable_publication::branch_history_recovery::checkpoint(
         execution,
@@ -149,4 +150,64 @@ fn assert_corrupt_publication_refused(
         ),
         "{refusal:?}",
     );
+}
+
+fn assert_resealed_untouched_source_refused(
+    execution: &ExecutionRequest<'_, '_>,
+    settled: &Settled,
+    medium: &std::sync::Arc<TestDurableMedium>,
+    commit: worth_relational::facade::history::CommitId,
+) {
+    use crate::messagepack_value_spans::field;
+    use worth_relational::facade::durability::RelationalCanonicalCommitArtifact as Artifact;
+    let original = medium
+        .committed_artifacts()
+        .unwrap()
+        .into_iter()
+        .find(|artifact| artifact.commit_id() == commit)
+        .unwrap();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(original.as_bytes());
+    let wire = &bytes[66..];
+    let event = field(field(wire, "canonical"), "coupled_authored_publication");
+    let roster = field(field(field(event, "sources"), "Settlement"), "sources");
+    let mut sources: Vec<worth_relational::facade::identity::EntityId> =
+        rmp_serde::from_slice(roster).unwrap();
+    let untouched = settled.world.carrier;
+    let index = sources
+        .binary_search(&untouched)
+        .expect_err("carrier is untouched");
+    sources.insert(index, untouched);
+    let start = roster.as_ptr() as usize - bytes.as_ptr() as usize;
+    let end = start + roster.len();
+    bytes.splice(start..end, rmp_serde::to_vec_named(&sources).unwrap());
+    crate::canonical_commit_frame::reseal(&mut bytes);
+    Artifact::readmit(&bytes, execution).expect("the changed header is structurally valid");
+    medium.replace_artifact(Artifact::from_untrusted_bytes(bytes).unwrap());
+
+    let mut target = RelationalRuntimeApi::builder()
+        .schema_registry(settled.world.registry.clone().unwrap())
+        .build_durable(medium.attachment())
+        .unwrap();
+    target
+        .prepare_initial_schema_installation()
+        .unwrap()
+        .install(worth_relational::facade::schema::RelationalSchemaRegistry::new())
+        .unwrap();
+    let plan = target
+        .durability()
+        .recovery_plan_from_source(
+            execution,
+            medium.recovery_source(),
+            RecoveryVerificationMode::NormalRecoveryVerification,
+        )
+        .expect("the sealed WAL is readable");
+    let refusal = target
+        .durability_recovery()
+        .recover(execution, plan)
+        .unwrap_err();
+    assert!(
+        format!("{refusal:?}").contains("settlement source roster differs"),
+        "{refusal:?}"
+    );
+    medium.replace_artifact(original);
 }

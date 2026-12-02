@@ -107,6 +107,8 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .execution_request_for(self.application.inner.runtime.product_runtime_ref())
             .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
         let mut retirements = OwnerCleanupRetirements::default();
+        let mut settlement_retirements =
+            worth_query_execution_attempt::facade::ports::PredicatePreparationRetirement::default();
         let occurrence = self.branch.occurrence();
         let runtime = self.application.inner.runtime.product_runtime_ref();
         let lease = runtime
@@ -176,7 +178,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             .inner
             .runtime
             .primary_provider_ref()
-            .settle_before_product_retirement(&execution, occurrence)
+            .settle_before_product_retirement(&execution, occurrence, &mut settlement_retirements)
             .map_err(|_| {
                 WorthQueryApplicationProductBranchCloseDenial::ApplicationSettlementPending
             })?;
@@ -204,6 +206,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
         branch_custody.record_retirement();
         drop(_coordination);
         drop(_command);
+        drop(settlement_retirements);
         release_retired_pin();
         self.application
             .inner

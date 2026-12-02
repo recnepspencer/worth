@@ -21,15 +21,10 @@ impl WorthQueryPrimaryGraphProvider {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+        retired: &mut crate::ports::PredicatePreparationRetirement,
     ) -> Result<(), crate::domain_computation::WorthQueryProviderSessionFailure> {
-        let mut retired = crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default();
         self.graph.with_runtime(execution, |runtime| {
-            self.resume_pending_application_publication(
-                execution,
-                runtime,
-                occurrence,
-                &mut retired,
-            )
+            self.resume_pending_application_publication(execution, runtime, occurrence, retired)
         })
     }
 

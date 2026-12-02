@@ -91,6 +91,8 @@ pub enum QueryObligationRecord {
     OutputSource(QueryOutputSourceRecord),
     OutputDemand(QueryOutputDemandRecord),
     AcceptedOutput(QueryAcceptedOutputRecord),
+    AcceptedOutputGroup(Vec<QueryAcceptedOutputRecord>),
+    PreparedSettlementOutputs(Vec<QueryAcceptedOutputRecord>),
     ColdRelease(QueryColdRelease),
 }
 impl From<QueryColdRelease> for QueryObligationRecord {

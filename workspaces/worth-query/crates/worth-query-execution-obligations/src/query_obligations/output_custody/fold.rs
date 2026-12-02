@@ -7,6 +7,8 @@ use worth_foundational::facade::HomeIdentity;
 
 #[derive(Clone, Debug, Default)]
 pub struct OutputCustodyFold {
+    pub prepared_settlements:
+        BTreeMap<DurableCompositeCommitIdentity, Vec<QueryAcceptedOutputRecord>>,
     pub accepted: BTreeMap<(String, String, (u32, u64, u32), [u8; 32]), QueryAcceptedOutputRecord>,
     pub sources: BTreeMap<DurableCompositeCommitIdentity, QueryOutputSourceObligation>,
     pub demands: BTreeMap<NonZeroU64, QueryOutputDemandObligation>,
@@ -15,6 +17,97 @@ pub struct OutputCustodyFold {
     pub subjects: BTreeMap<OutputDemandSubject, NonZeroU64>,
 }
 impl OutputCustodyFold {
+    pub(in crate::query_obligations) fn validate_accepted(
+        &self,
+        rows: &[QueryAcceptedOutputRecord],
+        home: HomeIdentity,
+    ) -> Result<(), Denial> {
+        let first = rows.first().ok_or(Denial::MalformedFrame)?;
+        let mut slots = std::collections::BTreeSet::new();
+        for row in rows {
+            if row.commit.owner().home() != home {
+                return Err(Denial::ForeignHome);
+            }
+            if row.branch.is_empty()
+                || row.producer.is_empty()
+                || row.payload.is_empty()
+                || row.commit != first.commit
+                || row.branch != first.branch
+                || !slots.insert((&row.producer, row.scope, row.partition))
+            {
+                return Err(Denial::MalformedFrame);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::query_obligations) fn validate_accepted_single(
+        &self,
+        row: &QueryAcceptedOutputRecord,
+        home: HomeIdentity,
+    ) -> Result<(), Denial> {
+        self.validate_accepted(std::slice::from_ref(row), home)?;
+        if self.prepared_settlements.contains_key(&row.commit) {
+            return Err(Denial::ObligationSubjectMismatch);
+        }
+        Ok(())
+    }
+
+    pub(in crate::query_obligations) fn validate_accepted_group(
+        &self,
+        rows: &[QueryAcceptedOutputRecord],
+        home: HomeIdentity,
+    ) -> Result<(), Denial> {
+        self.validate_accepted(rows, home)?;
+        if let Some(prepared) = self.prepared_settlements.get(&rows[0].commit) {
+            fn slot(row: &QueryAcceptedOutputRecord) -> (&str, &str, (u32, u64, u32), [u8; 32]) {
+                (
+                    row.branch.as_str(),
+                    row.producer.as_str(),
+                    row.scope,
+                    row.partition,
+                )
+            }
+            let slots = rows
+                .iter()
+                .map(slot)
+                .collect::<std::collections::BTreeSet<_>>();
+            if prepared.len() != rows.len()
+                || !prepared.iter().all(|row| slots.contains(&slot(row)))
+            {
+                return Err(Denial::ObligationSubjectMismatch);
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::query_obligations) fn apply_accepted(&mut self, row: QueryAcceptedOutputRecord) {
+        let key = (
+            row.branch.clone(),
+            row.producer.clone(),
+            row.scope,
+            row.partition,
+        );
+        let superseded = self.accepted.get(&key).is_some_and(|existing| {
+            existing.commit.owner().home() == row.commit.owner().home()
+                && existing.commit.ordinal() > row.commit.ordinal()
+        });
+        if !superseded {
+            self.accepted.insert(key, row);
+        }
+    }
+
+    pub(in crate::query_obligations) fn apply_accepted_group(
+        &mut self,
+        rows: Vec<QueryAcceptedOutputRecord>,
+    ) {
+        let commit = rows[0].commit;
+        for row in rows {
+            self.apply_accepted(row);
+        }
+        self.prepared_settlements.remove(&commit);
+    }
+
     pub fn count(&self, revision: &CanonicalDigestId) -> usize {
         self.sources
             .values()

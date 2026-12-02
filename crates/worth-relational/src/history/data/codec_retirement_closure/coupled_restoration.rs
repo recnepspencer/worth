@@ -111,7 +111,7 @@ impl RelationalRuntime {
                     prefix.anchor
                 }
                 CanonicalCoupledAuthoredSources::Edit { sources }
-                | CanonicalCoupledAuthoredSources::Settlement { sources } => {
+                | CanonicalCoupledAuthoredSources::Settlement { sources, .. } => {
                     *sources.first().ok_or_else(|| {
                         crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
                             "coupled source list is empty",

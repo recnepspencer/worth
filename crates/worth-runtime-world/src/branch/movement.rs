@@ -49,6 +49,18 @@ impl ProductBranchObservation {
         Ok(self.drawing_on(source, MovementRole::Merged))
     }
 
+    /// The source head of the incoming merge under this exact admitted decision.
+    pub fn settlement_merge_source(
+        &self,
+        decision: &ReferenceMoveDecision,
+    ) -> Option<&CompositeCommitIdentity> {
+        let source = self.movement_source()?;
+        (decision.scope.move_kind == ReferenceMoveKind::Merge
+            && self.move_decision() == Some(decision)
+            && matches!(source.role, MovementRole::Merged))
+        .then(|| source.observed.selected_commit())
+    }
+
     /// The selected commit's second parent: the head a merge recorded it from.
     pub fn merged_source(&self) -> Option<&CompositeCommitIdentity> {
         self.snapshot().commit().parent().merged_source()
@@ -84,6 +96,7 @@ impl ProductBranchObservation {
 
     fn drawing_on(mut self, observed: Self, role: MovementRole) -> Self {
         self.movement.source = Some(Box::new(MovementSource { observed, role }));
+        self.movement.decision = None;
         self
     }
 

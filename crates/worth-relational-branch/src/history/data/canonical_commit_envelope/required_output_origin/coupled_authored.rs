@@ -27,12 +27,15 @@ pub enum CanonicalCoupledAuthoredSources {
     /// The distinct sources written by the settlement body, in ascending order.
     Settlement {
         sources: Vec<crate::identity::data::EntityId>,
+        /// Ascending positions in the decoded commit body that carry the
+        /// settlement's source-changing commands.
+        body_commands: Vec<u64>,
     },
 }
 impl CanonicalCoupledAuthoredSources {
     pub fn settlement_sources(&self) -> Option<&[crate::identity::data::EntityId]> {
         match self {
-            Self::Settlement { sources } => Some(sources),
+            Self::Settlement { sources, .. } => Some(sources),
             _ => None,
         }
     }

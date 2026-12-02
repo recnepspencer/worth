@@ -10,6 +10,7 @@ mod program;
 mod recovery_court;
 mod schema;
 mod scoped_court;
+mod settlement_publication_court;
 mod sizing;
 
 use std::path::{Path, PathBuf};

@@ -147,13 +147,43 @@ pub(super) fn replay_ordinary_commit(
         Some(mode) => options.with_materialization_mode(mode),
         None => options,
     };
-    // Replay holds no application authority; it re-admits what the commit recorded.
-    let options = match crate::durability::RecordedOutputPublication::readmit(
+    // Replay holds no application authority. Readmit what the commit recorded
+    // against the predecessor and verify any settlement roster before seeding.
+    let recorded = crate::durability::RecordedOutputPublication::readmit(
         execution,
         envelope,
         options.basis(),
         (&*restored).into(),
-    )? {
+    )?;
+    if let Some(recorded) = &recorded {
+        let mut observation = None;
+        recorded.validate_settlement_sources(envelope, execution, |relation| {
+            let exact = match &observation {
+                Some(exact) => exact,
+                None => {
+                    let basis =
+                        recovered_branch_basis((&*restored).into(), &envelope.branch_context)?;
+                    observation.insert(basis.observation())
+                }
+            };
+            restored
+                .relation_record_at_observation(execution, exact, relation)
+                .map(|record| record.map(|record| [record.source, record.target]))
+                .map_err(|denial| match denial {
+                    crate::change_source::RelationalObservationReadDenial::Execution(cause) => {
+                        RelationalRecoveryStop::Request(cause)
+                    }
+                    crate::change_source::RelationalObservationReadDenial::ForeignObservation => {
+                        DurabilityError::new(
+                            RecoveryFailureClass::ReplayFailure,
+                            "settlement predecessor belongs to another runtime",
+                        )
+                        .into()
+                    }
+                })
+        })?;
+    }
+    let options = match recorded {
         Some(recorded) => options.with_recorded_output_publication(recorded),
         None => options,
     };

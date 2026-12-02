@@ -16,7 +16,8 @@ pub(super) fn quote(
                         add(
                             &mut sources,
                             match variant {
-                                "Edit" | "Settlement" => written_sources(event, request)?,
+                                "Edit" => written_sources(event, request, false)?,
+                                "Settlement" => written_sources(event, request, true)?,
                                 "Retirement" => corrective_sources(
                                     event,
                                     request,
@@ -115,10 +116,19 @@ fn corrective_sources(
 fn written_sources(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,
+    settlement: bool,
 ) -> Result<OwnerAllocation, Refusal> {
     let mut bytes = OwnerAllocation::default();
     let (mut field_seen, mut source_seen) = (false, false);
+    let mut command_seen = false;
     value.fields(request, |field, value| {
+        if field == "body_commands" && settlement && !command_seen {
+            let commands = vector::<u64>(value, request, |_| {
+                command_seen = true;
+                Ok(OwnerAllocation::default())
+            })?;
+            return add(&mut bytes, commands);
+        }
         if field != "sources" || field_seen {
             return Err(Refusal::NonCanonicalPayload);
         }
@@ -131,7 +141,7 @@ fn written_sources(
         })?;
         add(&mut bytes, sources)
     })?;
-    if !source_seen {
+    if !source_seen || settlement != command_seen {
         return Err(Refusal::NonCanonicalPayload);
     }
     Ok(bytes)

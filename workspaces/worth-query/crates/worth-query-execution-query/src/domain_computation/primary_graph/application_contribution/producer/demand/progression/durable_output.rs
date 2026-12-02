@@ -163,27 +163,24 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
             worth_execution::ExecutionWorkCeiling::new(execution.work_ceiling())
                 .run_with_checkpoint(lease, None, |context| {
                     loop {
-                        let item = {
+                        let group = {
                             lineage_lock
                                 .lock()
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                                .peek_pending_coupled_output()
+                                .peek_pending_coupled_group()
                         };
-                        let Some(item) = item else {
+                        if group.is_empty() {
                             break;
-                        };
-                        context
-                            .checkpoint(1)
-                            .map_err(|stop| map_stop(worth_execution::WorkCeilingDenial::Stopped(stop)))?;
-                        let payload = checkpoint::accepted_output::encode(
-                            &item.identity,
-                            execution.allocation_policy(),
-                        )
-                        .map_err(|_| unavailable())?;
-                        support
-                            .lifecycle()
-                            .record_accepted_output(
-                                execution,
+                        }
+                        let mut records = Vec::with_capacity(group.len());
+                        for item in &group {
+                            context.checkpoint(1).map_err(|stop| {
+                                map_stop(worth_execution::WorkCeilingDenial::Stopped(stop))
+                            })?;
+                            let payload = checkpoint::accepted_output::encode(
+                                &item.identity, execution.allocation_policy(),
+                            ).map_err(|_| unavailable())?;
+                            records.push(
                                 crate::domain_computation::primary_graph::query_obligations::QueryAcceptedOutputRecord {
                                     commit: item.commit,
                                     branch: item.branch.clone(),
@@ -195,8 +192,10 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
                                     ),
                                     partition: item.identity.source_partition,
                                     payload,
-                                },
-                            )
+                                }
+                            );
+                        }
+                        support.lifecycle().record_accepted_output_group(execution, records)
                             .map_err(|cause| {
                                 WorthQueryOutputDemandDenial::new(
                                     WorthQueryOutputDemandDenialKind::ObligationPublication(cause),
@@ -206,7 +205,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
                         lineage_lock
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .complete_pending_coupled_output(&item);
+                            .complete_pending_coupled_group(&group);
                     }
                     Ok(())
                 })

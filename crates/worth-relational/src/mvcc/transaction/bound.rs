@@ -106,16 +106,29 @@ impl BranchBoundRelationalTransaction {
         &self.footprint
     }
 
-    /// Explicit relation deletions staged in this candidate, before validation.
-    pub fn staged_relation_deletions(
+    /// Explicit deletion and retargeting of existing relations, before validation.
+    pub fn staged_relation_endpoint_changes(
         &self,
-    ) -> impl Iterator<Item = crate::identity::data::RelationId> + '_ {
-        use worth_relational_contracts::internal_port::transactions::data::intents::mutation_intent::MutationIntentOwnerPort as _;
+    ) -> impl Iterator<
+        Item = (
+            crate::identity::data::RelationId,
+            Option<[&crate::transactions::data::EntityReference; 2]>,
+        ),
+    > + '_ {
+        use crate::transactions::data::{MutationIntent, RelationMutationIntent};
         self.overlay
             .batches()
             .iter()
-            .flat_map(|batch| batch.intents.iter())
-            .filter_map(|intent| intent.deleted_relation())
+            .flat_map(|batch| &batch.intents)
+            .filter_map(|intent| match intent {
+                MutationIntent::Relation(RelationMutationIntent::Delete(delete)) => {
+                    Some((delete.relation_id, None))
+                }
+                MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(update)) => {
+                    Some((update.relation_id, Some([&update.source, &update.target])))
+                }
+                _ => None,
+            })
     }
 
     /// Attaches a commit-time persistent naming and lineage posture plan to be

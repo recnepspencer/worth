@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub mod authored_cascade;
 pub mod coupled_authored;
 pub mod coupled_authored_header;
+pub mod settlement_body;
 pub use coupled_authored::{CanonicalCoupledAuthoredPublication, CanonicalCoupledAuthoredSources};
 pub mod authored_restoration;
 pub mod historical_selection;

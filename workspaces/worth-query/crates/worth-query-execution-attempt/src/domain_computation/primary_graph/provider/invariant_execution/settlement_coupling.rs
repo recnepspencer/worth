@@ -9,11 +9,34 @@ use worth_relational::facade::mvcc::{
 };
 pub mod binding;
 
+use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
+
+pub(in super::super) struct SettlementMove {
+    decision: worth_proof::ReferenceMoveDecision,
+    target: CompositeCommitIdentity,
+    source: CompositeCommitIdentity,
+}
+
+impl SettlementMove {
+    pub(in super::super) fn matches(&self, binding: &ProductBranchObservation) -> bool {
+        binding.selected_commit() == &self.target
+            && binding.settlement_merge_source(&self.decision) == Some(&self.source)
+    }
+    pub(in super::super) fn matches_performed(
+        &self,
+        performed: &worth_runtime_world::facade::PerformedCompositePublication,
+    ) -> bool {
+        performed.old_product_head().selected_commit() == &self.target
+            && performed.commit().parent().merged_source() == Some(&self.source)
+    }
+}
+
 /// A settlement candidate validated with the producers it couples. The
 /// candidate carries its assembly's discovery reads. Dropping it releases
 /// them and publishes nothing. Its writers stay with the assembly until
 /// publication extracts them from the provider.
 pub struct WorthQuerySettlementCoupledCandidate {
+    pub(in super::super) movement: SettlementMove,
     pub(in super::super) native: ValidatedRelationalProposal,
     pub(in super::super) members: Vec<super::super::CoupledApplicationMember>,
     pub(in super::super) root_reads: CandidateReadSupports,
@@ -68,6 +91,7 @@ impl WorthQueryPrimaryGraphProvider {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         transaction: BranchBoundRelationalTransaction,
         coupling: worth_proof::AdmittedSettlementCoupling,
+        admitted_head: &ProductBranchObservation,
         assembly: &dyn CoupledProducerAssembly,
         factory: Option<&dyn crate::ports::PredicatePreparationFactoryPort>,
     ) -> Result<WorthQuerySettlementCoupling, WorthQueryInvariantExecutionFailure> {
@@ -84,6 +108,20 @@ impl WorthQueryPrimaryGraphProvider {
         let root = assembly
             .settlement_root()
             .ok_or_else(|| closure_failure("a settlement requires its own coupled root"))?;
+        let decision = *coupling.decision();
+        let merged_source = admitted_head
+            .settlement_merge_source(&decision)
+            .ok_or_else(|| closure_failure("settlement requires its admitted merge movement"))?;
+        if transaction.basis() != admitted_head.basis().relational_basis() {
+            return Err(closure_failure(
+                "settlement belongs to a different merge target",
+            ));
+        }
+        let movement = SettlementMove {
+            decision,
+            target: admitted_head.selected_commit().clone(),
+            source: merged_source.clone(),
+        };
         let sources = self
             .graph
             .with_runtime(execution, |runtime| {
@@ -148,6 +186,7 @@ impl WorthQueryPrimaryGraphProvider {
         super::super::coupled_members::require_complete(execution, &candidate, &members)?;
         Ok(WorthQuerySettlementCoupling::Coupled(
             WorthQuerySettlementCoupledCandidate {
+                movement,
                 native: candidate,
                 members,
                 root_reads: root.take_candidate_read_support(),

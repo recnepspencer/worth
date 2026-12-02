@@ -272,6 +272,24 @@ pub(in crate::query_obligations) fn decode_accepted(
     })
 }
 
+pub(in crate::query_obligations) fn encode_accepted_group(
+    bytes: &mut Vec<u8>,
+    rows: &[QueryAcceptedOutputRecord],
+) {
+    bytes.extend_from_slice(&(rows.len() as u64).to_le_bytes());
+    for row in rows {
+        encode_accepted(bytes, row);
+    }
+}
+
+pub(in crate::query_obligations) fn decode_accepted_group(
+    reader: &mut Reader<'_>,
+) -> Result<Vec<QueryAcceptedOutputRecord>, Denial> {
+    // Commit, lengths, scope, and partition are present in every row.
+    let size = count(reader, 104)?;
+    (0..size).map(|_| decode_accepted(reader)).collect()
+}
+
 fn encode_bindings(bytes: &mut Vec<u8>, bindings: Option<&[([u8; 32], (u32, u64, u32))]>) {
     bytes.push(u8::from(bindings.is_some()));
     let Some(bindings) = bindings else {

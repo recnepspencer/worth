@@ -1632,9 +1632,14 @@ dependencies = [
  "worth-dst",
  "worth-execution",
  "worth-foundational",
+ "worth-proof",
  "worth-query-decl",
  "worth-query-execution",
+ "worth-query-execution-attempt",
+ "worth-query-execution-lineage",
+ "worth-query-execution-query",
  "worth-query-host",
+ "worth-query-installation",
  "worth-relational",
 ]
 

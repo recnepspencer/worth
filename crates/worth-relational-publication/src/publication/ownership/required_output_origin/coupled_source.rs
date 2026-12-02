@@ -122,6 +122,11 @@ pub(super) fn install(
         }),
         CoupledSource::Settlement { sources } => Ok(Sources::Settlement {
             sources: sources.clone(),
+            body_commands: worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::settlement_body::attribute(
+                context,
+                &group.authored_commands.plan().merged_intents,
+                &envelope.merged_plan.merged_intents,
+            )?,
         }),
         CoupledSource::Restoration { plan, .. }
         | CoupledSource::MemberEditRestoration { plan, .. } => {

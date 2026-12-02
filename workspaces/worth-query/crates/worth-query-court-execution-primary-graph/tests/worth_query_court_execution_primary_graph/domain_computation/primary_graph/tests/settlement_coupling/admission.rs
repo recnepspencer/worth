@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::ops::ControlFlow;
 use worth_execution::ExecutionRequest;
-use worth_proof::{AdmittedSettlementCoupling, InstalledReferenceMoveOwner};
+use worth_proof::AdmittedSettlementCoupling;
 use worth_query_execution_query::facade::domain_computation::primary_graph::provider::invariant_execution::WorthQuerySettlementCoupling;
 use worth_query_execution_query::facade::domain_computation::primary_graph::provider::{
     ClosedCoupledInvariantReceipts, CoupledApplicationMember, CoupledProducerAssembly,
@@ -27,7 +27,7 @@ use worth_testkit_relational::shared_relational_certification_test_execution_pol
 
 /// An assembly that records whether Native ever ran it.
 #[derive(Default)]
-struct Assembly {
+pub(super) struct Assembly {
     settlement_root: WorthQuerySettlementCoupledRoot,
     authored_edit: bool,
     stages: Vec<EntityId>,
@@ -79,21 +79,23 @@ impl CoupledProducerAssembly for Assembly {
     }
 }
 
-fn provider(world: &AuthorizationWorld) -> &WorthQueryPrimaryGraphProvider {
+pub(super) fn provider(world: &AuthorizationWorld) -> &WorthQueryPrimaryGraphProvider {
     (*world.application.runtime_for_test()).primary_provider_for_test()
 }
 
-/// The installed owner's coupling for a freshly admitted merge.
-fn coupling(world: &AuthorizationWorld) -> AdmittedSettlementCoupling {
-    let moves = InstalledReferenceMoveOwner::fresh();
-    let admitted = moves.admit_move(super::coupling::merge_move());
-    provider(world)
-        .admit_settlement_coupling(&moves.authority(), &admitted)
-        .expect("the installed owner couples an admitted merge")
+fn admitted_merge(
+    world: &AuthorizationWorld,
+    execution: &ExecutionRequest<'_, '_>,
+) -> (
+    AdmittedSettlementCoupling,
+    worth_runtime_world::facade::ProductBranchObservation,
+) {
+    let moves = super::publication::MoveAuthority::install(world);
+    moves.fork_and_admit(execution, "side")
 }
 
 /// A settlement body on main that writes nothing yet.
-fn body(
+pub(super) fn body(
     world: &AuthorizationWorld,
     execution: &ExecutionRequest<'_, '_>,
 ) -> BranchBoundRelationalTransaction {
@@ -123,6 +125,8 @@ fn an_edit_assembly_cannot_settle() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
+    let moves = super::publication::MoveAuthority::install(&world);
+    let source = moves.fork(execution, "side");
     let staged = EntityId::new(PartitionId::main(), 1, 1);
     for assembly in [
         Assembly {
@@ -134,11 +138,13 @@ fn an_edit_assembly_cannot_settle() {
             ..Assembly::default()
         },
     ] {
+        let (coupling, movement) = moves.admit(&source);
         let refused = provider(&world)
             .admit_settlement_coupled_candidate(
                 execution,
                 body(&world, execution),
-                coupling(&world),
+                coupling,
+                &movement,
                 &assembly,
                 None,
             )
@@ -160,11 +166,12 @@ fn a_settlement_that_writes_no_source_comes_back_uncoupled() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
+    let (coupling, movement) = admitted_merge(&world, execution);
     let body = body(&world, execution);
     let before = body.basis().descriptor().clone();
     let assembly = Assembly::default();
     let admitted = provider(&world)
-        .admit_settlement_coupled_candidate(execution, body, coupling(&world), &assembly, None)
+        .admit_settlement_coupled_candidate(execution, body, coupling, &movement, &assembly, None)
         .unwrap_or_else(|failure| panic!("no empty roster is bound: {failure:?}"));
     let WorthQuerySettlementCoupling::Uncoupled {
         transaction,
@@ -181,7 +188,14 @@ fn a_settlement_that_writes_no_source_comes_back_uncoupled() {
     );
     // Nothing was consumed: the same body and coupling admit again.
     let again = provider(&world)
-        .admit_settlement_coupled_candidate(execution, transaction, coupling, &assembly, None)
+        .admit_settlement_coupled_candidate(
+            execution,
+            transaction,
+            coupling,
+            &movement,
+            &assembly,
+            None,
+        )
         .unwrap_or_else(|failure| panic!("the returned coupling still binds: {failure:?}"));
     assert!(matches!(
         again,
@@ -273,7 +287,28 @@ fn retain_authored_prefix_after_own_refuses_a_settlement_root_with_foreign_phase
         .unwrap()
         .edit_stage_identity()
         .expect("envelope stage identity");
-    let account = world
+    let account = account(&world);
+    let tx = deletion(&world, execution, account);
+    let probe = RetainPrefixProbe {
+        provider: provider(&world),
+        root: WorthQueryCoupledRoot::settlement(),
+        stage,
+        refusal: Cell::new(None),
+    };
+    let (coupling, movement) = admitted_merge(&world, execution);
+    let admitted = provider(&world)
+        .admit_settlement_coupled_candidate(execution, tx, coupling, &movement, &probe, None)
+        .unwrap_or_else(|failure| panic!("settlement coupling should reach assembly: {failure:?}"));
+    assert!(matches!(admitted, WorthQuerySettlementCoupling::Coupled(_)));
+    assert_eq!(
+        probe.refusal.get(),
+        Some(WorthQueryApplicationAttemptDenialKind::ForeignPhase),
+        "retain_authored_prefix_after_own must refuse a Settlement root with ForeignPhase"
+    );
+}
+
+pub(super) fn account(world: &AuthorizationWorld) -> EntityId {
+    world
         .application
         .with_host_advancement(|phase| {
             let host_custody = phase.test_host_request_for_test();
@@ -301,48 +336,22 @@ fn retain_authored_prefix_after_own_refuses_a_settlement_root_with_foreign_phase
                 .unwrap()
                 .entity_id_for_test()
         })
-        .expect("resolve seeded account");
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .expect("the world installs its primary graph");
-    let tx = graph
-        .integration_handle_for_test()
-        .with_runtime(execution, |runtime| {
-            let (_, basis) = runtime
-                .observe_branch(&runtime.main_branch_identity())
-                .unwrap();
-            let mut tx = runtime
-                .begin_branch_transaction(
-                    &basis,
-                    RelationalTransactionIntent::carrying_identities(),
-                )
-                .unwrap();
-            let batch = worth_relational::facade::transactions::WorkerIntentBatch::new("touch")
-                .push(
-                    worth_relational::facade::transactions::MutationIntent::Entity(
-                        worth_relational::facade::transactions::EntityMutationIntent::Delete(
-                            worth_relational::facade::transactions::DeleteEntityIntent {
-                                entity_id: account,
-                            },
-                        ),
-                    ),
-                );
-            tx.push_batch(batch, execution.allocation_policy()).unwrap();
-            tx
-        });
-    let probe = RetainPrefixProbe {
-        provider: provider(&world),
-        root: WorthQueryCoupledRoot::settlement(),
-        stage,
-        refusal: Cell::new(None),
-    };
-    let admitted = provider(&world)
-        .admit_settlement_coupled_candidate(execution, tx, coupling(&world), &probe, None)
-        .unwrap_or_else(|failure| panic!("settlement coupling should reach assembly: {failure:?}"));
-    assert!(matches!(admitted, WorthQuerySettlementCoupling::Coupled(_)));
-    assert_eq!(
-        probe.refusal.get(),
-        Some(WorthQueryApplicationAttemptDenialKind::ForeignPhase),
-        "retain_authored_prefix_after_own must refuse a Settlement root with ForeignPhase"
-    );
+        .expect("resolve seeded account")
+}
+
+pub(super) fn deletion(
+    world: &AuthorizationWorld,
+    execution: &ExecutionRequest<'_, '_>,
+    account: EntityId,
+) -> BranchBoundRelationalTransaction {
+    use worth_relational::facade::transactions as native;
+    let mut transaction = body(world, execution);
+    let batch =
+        native::WorkerIntentBatch::new("retire-account").push(native::MutationIntent::Entity(
+            native::EntityMutationIntent::Delete(native::DeleteEntityIntent { entity_id: account }),
+        ));
+    transaction
+        .push_batch(batch, execution.allocation_policy())
+        .unwrap();
+    transaction
 }

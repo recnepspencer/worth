@@ -135,6 +135,7 @@ pub(super) fn finish_settlement(
     provider: &WorthQueryPrimaryGraphProvider,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     pending: &mut WorthQueryPendingApplicationPublication,
+    retired: &mut PredicatePreparationRetirement,
     member_settlements: &[Arc<
         crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
     >],
@@ -148,7 +149,6 @@ pub(super) fn finish_settlement(
         product_publication,
         before_observation,
         causality_delivery,
-        wakes,
     } = *root;
     pending.release_before(runtime);
     let publication =
@@ -170,7 +170,7 @@ pub(super) fn finish_settlement(
         emissions,
         notices,
     );
-    let _ = wakes.set(live_wakes);
+    retired.retain_wakes(live_wakes);
     if let Some(owner) = settled.owner_identity().durable() {
         let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
             owner,

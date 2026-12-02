@@ -103,7 +103,7 @@ impl WorthQueryPrimaryGraphProvider {
         };
         let result = slot
             .with_pending(|pending| {
-                let result = resume(execution, self, runtime, pending);
+                let result = resume(execution, self, runtime, pending, retired);
                 if result.is_err() {
                     pending.release_before(runtime);
                 }
@@ -129,6 +129,7 @@ fn resume(
     provider: &WorthQueryPrimaryGraphProvider,
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     pending: &mut WorthQueryPendingApplicationPublication,
+    retired: &mut PredicatePreparationRetirement,
 ) -> Result<CompositeCommitIdentity, WorthQueryProviderSessionFailure> {
     let commit_id = pending.committed.envelope().commit.commit_id;
     if provider.take_failed_post_commit_snapshot() {
@@ -147,7 +148,9 @@ fn resume(
             )
             .with_recovery_posture(WorthQueryProviderSessionRecoveryPosture::RecoveryRequired)
         })?;
-    let result = publish_with_snapshot(execution, provider, runtime, pending, &after, commit_id);
+    let result = publish_with_snapshot(
+        execution, provider, runtime, pending, &after, commit_id, retired,
+    );
     crate::relational_snapshot_release::release_query_snapshot(runtime, &after);
     result
 }
@@ -159,6 +162,7 @@ fn publish_with_snapshot(
     pending: &mut WorthQueryPendingApplicationPublication,
     after: &worth_relational::facade::snapshots::SnapshotHandle,
     commit_id: worth_relational::facade::history::CommitId,
+    retired: &mut PredicatePreparationRetirement,
 ) -> Result<CompositeCommitIdentity, WorthQueryProviderSessionFailure> {
     if pending.next_basis.observation().commit_id() != Some(commit_id) {
         return Err(failure(
@@ -246,6 +250,7 @@ fn publish_with_snapshot(
             provider,
             runtime,
             pending,
+            retired,
             &member_settlements,
         ));
     }

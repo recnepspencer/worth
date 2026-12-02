@@ -12,6 +12,8 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::WorldCheckpointBranchStatus;
 
+mod settlement_recovery;
+
 pub(super) fn restore<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -160,6 +162,7 @@ pub(in crate::domain_computation::primary_graph) fn readmit_journal<
         }
     }
     let mut accepted = Vec::new();
+    settlement_recovery::readmit(application, originals, execution, &mut observe_head)?;
     let mut records = support.lifecycle().accepted_outputs();
     for (commit, branch, payload) in support.lifecycle().output_checkpoint_prerequisites() {
         let checkpoint =

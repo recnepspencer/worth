@@ -50,6 +50,18 @@ impl CanonicalCommitEnvelopeBody {
                 );
             }
         }
+        if let CanonicalCoupledAuthoredSources::Settlement { body_commands, .. } = &event.sources {
+            charge(context, body_commands.len())?;
+            if body_commands.is_empty()
+                || body_commands.windows(2).any(|pair| pair[0] >= pair[1])
+                || body_commands.last().is_some_and(|&position| {
+                    super::settlement_body::command_at(&self.merged_plan.merged_intents, position)
+                        .is_none()
+                })
+            {
+                return Err("coupled settlement commands do not describe an ordered body".into());
+            }
+        }
         for part in &event.participants {
             if let Some(sources) = settlement {
                 charge(
@@ -123,3 +135,7 @@ impl CanonicalCommitEnvelopeBody {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "settlement_header_tests.rs"]
+mod settlement_header_tests;

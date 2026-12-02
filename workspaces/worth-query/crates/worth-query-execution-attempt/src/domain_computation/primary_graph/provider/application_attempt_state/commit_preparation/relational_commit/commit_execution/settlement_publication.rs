@@ -5,41 +5,37 @@
 //! real registered writers whose lineage, invalidation currentness, output
 //! witnesses, and durable accepted-output records commit atomically with the
 //! merge commit.
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
-use worth_query_execution_lineage::facade::ports::{
-    CommittedProductPublicationInternalPort as _, PrimaryGraphIntegrationHandleInternalPort as _,
-};
-use worth_query_execution_runtime::facade::ports::{
-    ProductPublicationBindingInternalPort as _, ProductPublicationReceiptInternalPort as _,
-};
+use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_relational::facade::mvcc::{
     PreparedRelationalCommitCandidate, RelationalPreparedOutputPublications,
     ValidatedRelationalProposal,
 };
 use worth_relational::facade::transactions::CommitResult;
-use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
-use worth_runtime_world::facade::{PlannedProductReferenceSuccessor, ProductBranchObservation};
+use worth_runtime_world::facade::{
+    PerformedCompositePublication, PlannedProductReferenceSuccessor, ProductBranchObservation,
+};
 
-use super::super::evidence_seal;
 use super::durable_custody::QueryCandidatePreparationDenial as CandidateDenial;
 use super::precommit_snapshot::WorthQueryPrecommitSnapshot;
-use super::{consumed_output, correspondence, coupled, managed_views, publication, stops};
+use super::{consumed_output, correspondence, coupled, managed_views, stops};
 use crate::domain_computation::execution_runtime::product_world::{
-    WorthQueryProductPublicationBinding, WorthQueryProductPublicationReceipt,
+    WorthQueryProductPublicationBinding, WorthQueryReservedProductPublicationReceipt,
 };
 use crate::domain_computation::primary_graph::application_attempt::provider_binding::registration::provider_registration::candidate_read_support::CandidateReadSupports;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch;
 use crate::domain_computation::primary_graph::application_query::derived_view::{
-    PredicatePreparationOwner, PredicatePreparationRetirement,
+    PredicatePreparationOwner,
 };
 use crate::domain_computation::primary_graph::live_delivery::{
     WorthQueryLiveAdmissionDenial, WorthQueryLivePublicationReservation,
 };
 use crate::domain_computation::primary_graph::provider::invariant_execution::WorthQuerySettlementCoupledCandidate;
 use crate::domain_computation::primary_graph::provider::pending_application_publication::{
-    WorthQueryApplicationPublicationRecoveryReservation, WorthQueryPendingApplicationPublication,
+    WorthQueryApplicationPublicationRecoveryReservation,
 };
 use crate::domain_computation::primary_graph::provider::{
     CoupledApplicationMember, WorthQueryPrimaryGraphProvider,
@@ -53,7 +49,6 @@ use crate::domain_computation::{
 /// Outcome of publishing a settlement-coupled commit.
 pub struct WorthQueryPublishedSettlement {
     pub publication: WorthQueryCommittedProductPublication,
-    pub wakes: BridgeLivePublicationWakes,
     pub committed: Arc<CommitResult>,
 }
 
@@ -67,16 +62,20 @@ pub enum WorthQuerySettlementPublicationDenial {
     /// World committed the merge, and post-commit publication paused in pending
     /// custody (`resume_pending_application_publication` completes it).
     PendingRecovery(WorthQueryProviderSessionFailure),
+    /// The World delivery does not belong to this reserved Relational candidate.
+    ForeignPerformed(PerformedCompositePublication),
 }
 
 /// Pre-effect custody for a settlement-coupled commit: extracted producer
 /// writers, retained settlement discovery reads, pending recovery reservation,
 /// causality delivery reservation, and pre-commit snapshot.
 ///
-/// Dropping this value before [`Self::finish_performed`] releases every
+/// Dropping this value before publication releases every
 /// reservation, snapshot, prepared lineage slot, and extracted member attempt
 /// without leaving pending state behind.
 pub struct WorthQueryPreparedSettlementCommit {
+    transaction: worth_relational::facade::transactions::TransactionId,
+    movement: crate::domain_computation::primary_graph::provider::invariant_execution::settlement_coupling::SettlementMove,
     members: Vec<CoupledApplicationMember>,
     root_reads: CandidateReadSupports,
     predicate: Option<PredicatePreparationOwner>,
@@ -88,6 +87,22 @@ pub struct WorthQueryPreparedSettlementCommit {
     prepared_group_publications: Option<RelationalPreparedOutputPublications>,
     managed_views: Option<managed_views::PreparedViewPublication>,
 }
+
+/// Query custody after qualifying the exact Native candidate.
+pub struct WorthQueryQualifiedSettlementCommit {
+    prepared: WorthQueryPreparedSettlementCommit,
+    commit: worth_relational::facade::history::CommitId,
+}
+
+/// Query custody with all lineage slots reserved for one World attempt.
+pub struct WorthQueryReservedSettlementCommit {
+    qualified: WorthQueryQualifiedSettlementCommit,
+    planned: PlannedProductReferenceSuccessor,
+    receipt: WorthQueryReservedProductPublicationReceipt,
+}
+
+mod checkpoint_seed;
+mod completion;
 
 impl WorthQueryPreparedSettlementCommit {
     /// Extract all registered coupled producer members atomically and reserve
@@ -102,10 +117,17 @@ impl WorthQueryPreparedSettlementCommit {
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(ValidatedRelationalProposal, Self), WorthQuerySettlementPublicationDenial> {
         let WorthQuerySettlementCoupledCandidate {
+            movement,
             native,
             mut members,
             root_reads,
         } = candidate;
+        if !movement.matches(binding.observation()) {
+            return Err(WorthQuerySettlementPublicationDenial::PreEffect(
+                pre_effect_failure("settlement candidate belongs to a different merge move"),
+            ));
+        }
+        let transaction = native.proposal_identity().transaction_id();
         let attempts = provider.attempts.clone();
         let extracted = {
             provider
@@ -157,6 +179,8 @@ impl WorthQueryPreparedSettlementCommit {
         Ok((
             native,
             Self {
+                transaction,
+                movement,
                 members,
                 root_reads,
                 predicate,
@@ -176,19 +200,33 @@ impl WorthQueryPreparedSettlementCommit {
     /// admit member correspondence, and prepare managed views before World
     /// commits.
     pub fn prepare_candidate(
-        &mut self,
+        mut self,
         execution: &ExecutionRequest<'_, '_>,
         provider: &WorthQueryPrimaryGraphProvider,
         binding: &WorthQueryProductPublicationBinding,
-        candidate: &mut PreparedRelationalCommitCandidate,
+        mut candidate: PreparedRelationalCommitCandidate,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<(), WorthQuerySettlementPublicationDenial> {
+    ) -> Result<
+        (
+            PreparedRelationalCommitCandidate,
+            WorthQueryQualifiedSettlementCommit,
+        ),
+        WorthQuerySettlementPublicationDenial,
+    > {
+        let commit = candidate
+            .prepared_commit_id()
+            .filter(|_| candidate.transaction_id() == self.transaction)
+            .ok_or_else(|| {
+                WorthQuerySettlementPublicationDenial::PreEffect(pre_effect_failure(
+                    "settlement qualification needs its exact Native candidate",
+                ))
+            })?;
         coupled::prepare_members(
             execution,
             provider,
             coupled::CoupledSupportRoot::Settlement(self.root_reads.retained()),
             &mut self.members,
-            candidate,
+            &mut candidate,
             self.before.as_snapshot(),
             allocation_policy,
         )
@@ -214,18 +252,27 @@ impl WorthQueryPreparedSettlementCommit {
             correspondence::admit_members(&mut self.members, prepared)
                 .map_err(|cause| candidate_denial(CandidateDenial::Correspondence(cause)))?;
         }
-        self.managed_views = managed_views::prepare(execution, provider, binding, candidate);
-        Ok(())
+        self.managed_views = managed_views::prepare(execution, provider, binding, &candidate);
+        Ok((
+            candidate,
+            WorthQueryQualifiedSettlementCommit {
+                prepared: self,
+                commit,
+            },
+        ))
     }
+}
 
+impl WorthQueryQualifiedSettlementCommit {
     /// Reserve each coupled producer's output lineage slot against World's
     /// planned successor before World commits.
     pub fn prepare_lineage(
-        &mut self,
+        mut self,
         provider: &WorthQueryPrimaryGraphProvider,
         planned: &PlannedProductReferenceSuccessor,
-    ) -> Result<(), WorthQuerySettlementPublicationDenial> {
-        coupled::prepare_lineage(provider, &mut self.members, planned).map_err(|denial| {
+        receipt: WorthQueryReservedProductPublicationReceipt,
+    ) -> Result<WorthQueryReservedSettlementCommit, WorthQuerySettlementPublicationDenial> {
+        coupled::prepare_lineage(provider, &mut self.prepared.members, planned).map_err(|denial| {
             use crate::domain_computation::provider_session::CommitDeferredPrimaryExt;
             WorthQuerySettlementPublicationDenial::Stopped(
                 WorthQueryProviderSessionCommitStop::Deferred(
@@ -235,88 +282,11 @@ impl WorthQueryPreparedSettlementCommit {
                     ),
                 ),
             )
-        })
-    }
-
-    /// Settle every coupled producer member and the settlement root atomically
-    /// through pending publication custody after World performed the merge.
-    pub fn finish_performed(
-        mut self,
-        execution: &ExecutionRequest<'_, '_>,
-        provider: &WorthQueryPrimaryGraphProvider,
-        receipt: WorthQueryProductPublicationReceipt,
-        retired: &mut PredicatePreparationRetirement,
-    ) -> Result<WorthQueryPublishedSettlement, WorthQuerySettlementPublicationDenial> {
-        let next_basis = receipt
-            .publication()
-            .commit()
-            .basis()
-            .relational_basis()
-            .clone();
-        let committed = receipt
-            .publication()
-            .component_results()
-            .retain_relational_commit_result()
-            .expect("World performed a prepared Relational settlement candidate");
-        if let Some(managed_views) = self.managed_views.take() {
-            managed_views.apply(Some(&committed), &next_basis, &receipt);
-        }
-        coupled::finish_group_origins_into(
-            &mut self.members,
-            self.prepared_group_publications.take(),
-            &committed,
-        );
-        let coupled_deletions = evidence_seal::postcommit_currentness::coupled_deletions::CoupledCommitDeletions::default();
-        let wakes = Arc::new(OnceLock::new());
-        let publication_result = provider.graph.with_runtime(execution, |runtime| {
-            for member in &mut self.members {
-                let mut session = coupled::build_member_session(
-                    member,
-                    self.before.as_snapshot(),
-                    &next_basis,
-                    &committed,
-                    &receipt,
-                    &coupled_deletions,
-                );
-                let evidence = evidence_seal::seal_on_runtime(execution, runtime, &mut session);
-                let mut pending =
-                    publication::prepare_pending(provider, runtime, session, evidence);
-                pending.omit_shared_before_lease();
-                member.pending = Some(pending);
-            }
-            let mut pending = WorthQueryPendingApplicationPublication::new_settlement(
-                self.before.into_publication(),
-                next_basis,
-                Arc::clone(&committed),
-                receipt.clone(),
-                self.before_observation,
-                self.delivery,
-                Arc::clone(&wakes),
-            );
-            pending.retain_members(self.members, self.group_emissions);
-            let result = provider.install_and_publish_application(
-                execution,
-                runtime,
-                self.recovery,
-                pending,
-                &mut self.predicate,
-                retired,
-            );
-            crate::relational_snapshot_release::release_query_snapshot(
-                runtime,
-                &committed.snapshot,
-            );
-            result
-        });
-        publication_result.map_err(WorthQuerySettlementPublicationDenial::PendingRecovery)?;
-        let wakes = Arc::try_unwrap(wakes)
-            .ok()
-            .and_then(OnceLock::into_inner)
-            .unwrap_or_default();
-        Ok(WorthQueryPublishedSettlement {
-            publication: WorthQueryCommittedProductPublication::from_receipt(receipt),
-            wakes,
-            committed,
+        })?;
+        Ok(WorthQueryReservedSettlementCommit {
+            qualified: self,
+            planned: planned.clone(),
+            receipt,
         })
     }
 }

@@ -1,7 +1,7 @@
 //! Exact pending publication custody survives every retry and terminal cutover.
 use super::{WorthQueryPrimaryGraphApplicationAttempt, WorthQueryPrimaryGraphCommittedApplication};
 use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationOwner;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
 
 /// What roots a pending publication: an authored application attempt, a
@@ -32,7 +32,6 @@ pub(super) struct PendingSettlementRoot {
     pub(super) before_observation: worth_runtime_world::facade::ProductBranchObservation,
     pub(super) causality_delivery:
         crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
-    pub(super) wakes: Arc<OnceLock<worth_runtime_bridge::facade::BridgeLivePublicationWakes>>,
 }
 
 pub struct WorthQueryPendingApplicationPublication {
@@ -100,7 +99,6 @@ impl WorthQueryPendingApplicationPublication {
         product_publication: crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
         before_observation: worth_runtime_world::facade::ProductBranchObservation,
         causality_delivery: crate::domain_computation::primary_graph::live_delivery::WorthQueryLivePublicationReservation,
-        wakes: Arc<OnceLock<worth_runtime_bridge::facade::BridgeLivePublicationWakes>>,
     ) -> Self {
         let product_incarnation = product_publication
             .publication()
@@ -119,7 +117,6 @@ impl WorthQueryPendingApplicationPublication {
                 product_publication,
                 before_observation,
                 causality_delivery,
-                wakes,
             })),
         }
     }

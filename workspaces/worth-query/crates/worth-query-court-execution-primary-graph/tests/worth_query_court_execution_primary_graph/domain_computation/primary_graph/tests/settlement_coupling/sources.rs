@@ -210,6 +210,100 @@ fn a_settlement_that_retires_a_relation_couples_both_endpoints() {
     );
 }
 
+#[test]
+fn a_retargeted_relation_couples_its_prior_and_new_sources() {
+    let host = serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let fixture = AspectSchemaFixture::with_default_declared_aspects(
+        CascadeDeletePolicy::RetainDanglingForAudit,
+    );
+    let runtime = fixture.build_runtime();
+    let mut batch = WorkerIntentBatch::new("held");
+    for key in ["old-source", "old-target", "new-source"] {
+        batch = batch.push(entity(ClientKey::raw(key), key));
+    }
+    let batch = batch.push(MutationIntent::Create(CreateIntent::Relation(
+        RelationSpec {
+            partition_id: PartitionId::main(),
+            kind_id: fixture.relation_kind_id,
+            client_key: ClientKey::raw("link"),
+            source: created(&fixture, "old-source"),
+            target: created(&fixture, "old-target"),
+            fields: AspectFieldPatch::default(),
+        },
+    )));
+    let mut transaction = begin_main_transaction(&runtime);
+    transaction
+        .push_batch(batch, execution.allocation_policy())
+        .unwrap();
+    let outcome = transaction.commit(execution, &runtime).unwrap();
+    let entities = outcome.semantic_result().created_entities();
+    let new_source = entities
+        .iter()
+        .find(|row| row.key.client_key == "new-source")
+        .unwrap()
+        .assigned;
+    let link = outcome.semantic_result().created_relations()[0].assigned;
+    let carried = {
+        let (_, fork) = runtime
+            .observe_fork_source(&worth_relational::facade::history::BranchId("main".into()))
+            .unwrap();
+        let side = worth_relational::facade::history::BranchId("side".into());
+        runtime.fork_branch(execution, side.clone(), fork).unwrap();
+        let basis = runtime
+            .admit_branch_basis(&runtime.branch_identity(&side).unwrap())
+            .unwrap();
+        let mut transaction = runtime
+            .begin_branch_transaction(&basis, RelationalTransactionIntent::ordinary())
+            .unwrap();
+        transaction
+            .push_batch(
+                WorkerIntentBatch::new("carry")
+                    .push(entity(ClientKey::raw("carried-target"), "target")),
+                execution.allocation_policy(),
+            )
+            .unwrap();
+        let committed = transaction.commit(execution, &runtime).unwrap();
+        let carried = committed.semantic_result().created_entities()[0].assigned;
+        release_test_commit_snapshot(&runtime, &committed);
+        carried
+    };
+    release_test_commit_snapshot(&runtime, &outcome);
+    let before = runtime
+        .admit_branch_basis(&runtime.main_branch_identity())
+        .unwrap();
+    let mut merge = runtime
+        .begin_branch_transaction(&before, RelationalTransactionIntent::carrying_identities())
+        .unwrap();
+    let carried_key = ClientKey::carried(&RecordRef::Entity(carried));
+    let batch = WorkerIntentBatch::new("retarget")
+        .push(entity(carried_key.clone(), "carried-target"))
+        .push(MutationIntent::Relation(
+            RelationMutationIntent::UpdateEndpoints(
+                worth_relational::facade::transactions::UpdateRelationEndpointsIntent {
+                    relation_id: link,
+                    kind_id: fixture.relation_kind_id,
+                    source: EntityReference::Existing(new_source),
+                    target: EntityReference::Created(CreatedEntityRef {
+                        partition_id: carried.partition_id,
+                        kind_id: fixture.entity_kind_id,
+                        client_key: carried_key,
+                    }),
+                },
+            ),
+        ));
+    merge
+        .push_batch(batch, execution.allocation_policy())
+        .unwrap();
+    let mut expected = entities.iter().map(|row| row.assigned).collect::<Vec<_>>();
+    expected.push(carried);
+    expected.sort_unstable();
+    assert_eq!(
+        settlement_coupled_sources(execution, &runtime, &merge).unwrap(),
+        expected
+    );
+}
+
 fn created(fixture: &AspectSchemaFixture, key: &str) -> EntityReference {
     EntityReference::Created(CreatedEntityRef {
         partition_id: PartitionId::main(),
