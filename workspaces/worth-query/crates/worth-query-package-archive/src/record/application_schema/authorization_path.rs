@@ -2,7 +2,8 @@ use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_schema::{
     ApplicationAuthorizationComparison, ApplicationAuthorizationPath,
     ApplicationAuthorizationPathEffect, ApplicationAuthorizationPredicate,
-    ApplicationAuthorizationTraversal, ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationTransitiveDepth, ApplicationAuthorizationTraversal,
+    ApplicationAuthorizationTraversalDirection, ApplicationAuthorizationTraversalMode,
     WorthQueryPortableApplicationAuthorizationPathParts,
     WorthQueryPortableApplicationAuthorizationPredicateParts,
     WorthQueryPortableApplicationAuthorizationTraversalParts,
@@ -24,18 +25,23 @@ mod authorization_constraint;
 #[path = "authorization_path_tests.rs"]
 mod tests;
 
-/// Paths using only equality predicates keep the legacy tags 1 (allow) and 2
-/// (deny) and their exact bytes. A path with another comparison or a
-/// principal-field constraint is tagged 3 (allow) or 4 (deny) and appends
-/// one comparison per predicate and its constraints; an older reader refuses
-/// those tags rather than misreading them.
+/// Paths using only equality predicates and single-hop traversals keep legacy
+/// tags 1 (allow) and 2 (deny) and their exact bytes. Paths with extended
+/// comparisons or principal-field constraints use tags 3 (allow) and 4 (deny).
+/// Paths with transitive or universal (`all`) traversals use tags 5 (allow) and
+/// 6 (deny) and append one mode record per traversal plus extended conditions.
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     path: &ApplicationAuthorizationPath,
 ) -> Result<(), Denial> {
     let parts = path.parts();
-    let extended = path.uses_extended_conditions();
-    output.u16(effect_tag(parts.effect, extended))?;
+    let extended_traversals = path.uses_extended_traversals();
+    let extended_conditions = path.uses_extended_conditions();
+    output.u16(effect_tag(
+        parts.effect,
+        extended_conditions,
+        extended_traversals,
+    ))?;
     output.text(&parts.principal_entity)?;
     output.text(&parts.scope_entity)?;
     write_sequence(output, &parts.traversals, |output, traversal| {
@@ -44,12 +50,17 @@ pub(super) fn write(
     write_sequence(output, &parts.predicates, |output, predicate| {
         write_predicate(output, predicate)
     })?;
-    if extended {
+    if extended_conditions || extended_traversals {
         write_sequence(output, &parts.predicates, |output, predicate| {
             output.u16(comparison_tag(predicate.comparison()))
         })?;
         write_sequence(output, &parts.field_constraints, |output, constraint| {
             authorization_constraint::write(output, constraint)
+        })?;
+    }
+    if extended_traversals {
+        write_sequence(output, &parts.traversals, |output, traversal| {
+            write_traversal_mode(output, traversal.mode())
         })?;
     }
     Ok(())
@@ -59,13 +70,13 @@ pub(super) fn decode(
     input: &mut BinaryInput<'_>,
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ApplicationAuthorizationPath, Denial> {
-    let (effect, extended) = effect_from_tag(input.u16()?)?;
+    let (effect, extended_conditions, extended_traversals) = effect_from_tag(input.u16()?)?;
     let principal_entity = input.text()?.to_owned();
     let scope_entity = input.text()?.to_owned();
-    let traversals = decode_sequence(input, budget, 16, |input, _| decode_traversal(input))?;
+    let mut traversals = decode_sequence(input, budget, 16, |input, _| decode_traversal(input))?;
     let mut predicates = decode_sequence(input, budget, 18, |input, _| decode_predicate(input))?;
     let mut field_constraints = Vec::new();
-    if extended {
+    if extended_conditions || extended_traversals {
         let comparisons = decode_sequence(input, budget, 2, |input, _| {
             comparison_from_tag(input.u16()?)
         })?;
@@ -85,6 +96,21 @@ pub(super) fn decode(
             authorization_constraint::decode(input)
         })?;
     }
+    if extended_traversals {
+        let modes = decode_sequence(input, budget, 2, |input, _| decode_traversal_mode(input))?;
+        if modes.len() != traversals.len() {
+            return Err(Denial::new(Kind::UnsupportedRecordVariant));
+        }
+        traversals = traversals
+            .into_iter()
+            .zip(modes)
+            .map(|(traversal, mode)| {
+                let mut parts = traversal.parts();
+                parts.mode = mode;
+                ApplicationAuthorizationTraversal::from_untrusted_parts(ARCHIVE_DECODE, parts)
+            })
+            .collect();
+    }
     let path = ApplicationAuthorizationPath::from_untrusted_parts(
         ARCHIVE_DECODE,
         WorthQueryPortableApplicationAuthorizationPathParts {
@@ -96,8 +122,14 @@ pub(super) fn decode(
             field_constraints,
         },
     );
-    // One meaning, one encoding: an extended tag must carry an extended path.
-    if extended != path.uses_extended_conditions() {
+    // One meaning, one encoding: the decoded path must select the exact tag.
+    let expected_tag = effect_tag(
+        path.effect(),
+        path.uses_extended_conditions(),
+        path.uses_extended_traversals(),
+    );
+    let actual_tag = effect_tag(effect, extended_conditions, extended_traversals);
+    if expected_tag != actual_tag {
         return Err(Denial::new(Kind::UnsupportedRecordVariant));
     }
     Ok(path)
@@ -124,8 +156,59 @@ pub(super) fn decode_traversal(
             from: input.text()?.to_owned(),
             to: input.text()?.to_owned(),
             direction: decode_direction(input)?,
+            mode: ApplicationAuthorizationTraversalMode::Single,
         },
     ))
+}
+
+fn write_traversal_mode(
+    output: &mut dyn BinaryEncodingSink,
+    mode: ApplicationAuthorizationTraversalMode,
+) -> Result<(), Denial> {
+    match mode {
+        ApplicationAuthorizationTraversalMode::Single => output.u16(1),
+        ApplicationAuthorizationTraversalMode::Transitive {
+            include_self: true,
+            max_depth,
+        } => {
+            output.u16(2)?;
+            output.u32(max_depth.maximum())
+        }
+        ApplicationAuthorizationTraversalMode::Transitive {
+            include_self: false,
+            max_depth,
+        } => {
+            output.u16(3)?;
+            output.u32(max_depth.maximum())
+        }
+        ApplicationAuthorizationTraversalMode::All => output.u16(4),
+    }
+}
+
+fn decode_traversal_mode(
+    input: &mut BinaryInput<'_>,
+) -> Result<ApplicationAuthorizationTraversalMode, Denial> {
+    match input.u16()? {
+        1 => Ok(ApplicationAuthorizationTraversalMode::Single),
+        2 => {
+            let max_depth = ApplicationAuthorizationTransitiveDepth::new(input.u32()?)
+                .ok_or_else(|| Denial::new(Kind::UnsupportedRecordVariant))?;
+            Ok(ApplicationAuthorizationTraversalMode::Transitive {
+                include_self: true,
+                max_depth,
+            })
+        }
+        3 => {
+            let max_depth = ApplicationAuthorizationTransitiveDepth::new(input.u32()?)
+                .ok_or_else(|| Denial::new(Kind::UnsupportedRecordVariant))?;
+            Ok(ApplicationAuthorizationTraversalMode::Transitive {
+                include_self: false,
+                max_depth,
+            })
+        }
+        4 => Ok(ApplicationAuthorizationTraversalMode::All),
+        _ => Err(Denial::new(Kind::UnsupportedRecordVariant)),
+    }
 }
 
 fn write_predicate(
@@ -156,21 +239,29 @@ fn decode_predicate(
     ))
 }
 
-const fn effect_tag(value: ApplicationAuthorizationPathEffect, extended: bool) -> u16 {
-    match (value, extended) {
-        (ApplicationAuthorizationPathEffect::Allow, false) => 1,
-        (ApplicationAuthorizationPathEffect::Deny, false) => 2,
-        (ApplicationAuthorizationPathEffect::Allow, true) => 3,
-        (ApplicationAuthorizationPathEffect::Deny, true) => 4,
+const fn effect_tag(
+    value: ApplicationAuthorizationPathEffect,
+    extended_conditions: bool,
+    extended_traversals: bool,
+) -> u16 {
+    match (value, extended_conditions, extended_traversals) {
+        (ApplicationAuthorizationPathEffect::Allow, false, false) => 1,
+        (ApplicationAuthorizationPathEffect::Deny, false, false) => 2,
+        (ApplicationAuthorizationPathEffect::Allow, true, false) => 3,
+        (ApplicationAuthorizationPathEffect::Deny, true, false) => 4,
+        (ApplicationAuthorizationPathEffect::Allow, _, true) => 5,
+        (ApplicationAuthorizationPathEffect::Deny, _, true) => 6,
     }
 }
 
-fn effect_from_tag(tag: u16) -> Result<(ApplicationAuthorizationPathEffect, bool), Denial> {
+fn effect_from_tag(tag: u16) -> Result<(ApplicationAuthorizationPathEffect, bool, bool), Denial> {
     match tag {
-        1 => Ok((ApplicationAuthorizationPathEffect::Allow, false)),
-        2 => Ok((ApplicationAuthorizationPathEffect::Deny, false)),
-        3 => Ok((ApplicationAuthorizationPathEffect::Allow, true)),
-        4 => Ok((ApplicationAuthorizationPathEffect::Deny, true)),
+        1 => Ok((ApplicationAuthorizationPathEffect::Allow, false, false)),
+        2 => Ok((ApplicationAuthorizationPathEffect::Deny, false, false)),
+        3 => Ok((ApplicationAuthorizationPathEffect::Allow, true, false)),
+        4 => Ok((ApplicationAuthorizationPathEffect::Deny, true, false)),
+        5 => Ok((ApplicationAuthorizationPathEffect::Allow, false, true)),
+        6 => Ok((ApplicationAuthorizationPathEffect::Deny, false, true)),
         _ => Err(Denial::new(Kind::UnsupportedRecordVariant)),
     }
 }

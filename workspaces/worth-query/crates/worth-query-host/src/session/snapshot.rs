@@ -7,7 +7,9 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_execution::facade::eligibility::{
-    WorthQueryAbilityEligibility, WorthQueryAbilityKey, WorthQueryEligibilityQuestion,
+    WorthQueryAbilityEligibility, WorthQueryAbilityKey, WorthQueryAccessibleScopePage,
+    WorthQueryEligibilityQuestion, WorthQueryScopeEligibilityBatch,
+    WorthQueryScopeEligibilityQuestion,
 };
 use worth_query_publication::facade::{
     application_entry::{
@@ -155,6 +157,48 @@ impl<'home, Schema: ApplicationSchema, Program>
             question,
             disclosure,
             candidates,
+        )
+    }
+
+    /// [`WorthQueryHostSession::eligible_scopes`] as of [`Self::selected_commit`]:
+    /// batch scope verdicts for this principal at the pinned basis.
+    pub fn eligible_scopes<Context, Ability, Field>(
+        &self,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        candidates: &[Field::Value],
+    ) -> Result<WorthQueryScopeEligibilityBatch<Field::Value>, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        super::scope_eligibility::observe_scope_batch(
+            self.session,
+            Some(&self.observation),
+            question,
+            candidates,
+        )
+    }
+
+    /// [`WorthQueryHostSession::accessible_scopes`] as of [`Self::selected_commit`]:
+    /// branch-pruned keyset-paginated accessible scopes at one consistent commit.
+    pub fn accessible_scopes<Context, Ability, Field>(
+        &self,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        width: std::num::NonZeroUsize,
+        after: Option<&Field::Value>,
+    ) -> Result<WorthQueryAccessibleScopePage<Field::Value>, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        super::scope_eligibility::observe_accessible_scopes(
+            self.session,
+            Some(&self.observation),
+            question,
+            width,
+            after,
         )
     }
 

@@ -49,6 +49,7 @@ fn path(
             from: "User".into(),
             to: "Assignment".into(),
             direction: Direction::Forward,
+            mode: Default::default(),
         },
     );
     ApplicationAuthorizationPath::from_untrusted_parts(
@@ -191,4 +192,76 @@ fn non_canonical_and_mismatched_extended_encodings_refuse() {
     unknown.extend_from_slice(&9_u16.to_be_bytes());
     unknown.extend_from_slice(&0_u32.to_be_bytes());
     assert_eq!(decoded(&unknown), Err(Kind::UnsupportedRecordVariant));
+}
+
+#[test]
+fn transitive_and_all_modes_round_trip_under_tags_five_and_six() {
+    use worth_query_declaration::facade::application_schema::{
+        ApplicationAuthorizationTransitiveDepth as Depth,
+        ApplicationAuthorizationTraversalMode as Mode,
+    };
+    let build_with_mode = |effect: Effect, mode: Mode| {
+        let traversal = ApplicationAuthorizationTraversal::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            TraversalParts {
+                relation: "ParentFolder".into(),
+                from: "Folder".into(),
+                to: "Folder".into(),
+                direction: Direction::Forward,
+                mode,
+            },
+        );
+        ApplicationAuthorizationPath::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            PathParts {
+                effect,
+                principal_entity: "Folder".into(),
+                scope_entity: "Folder".into(),
+                traversals: vec![traversal],
+                predicates: vec![predicate(Comparison::AtMost)],
+                field_constraints: vec![constraint()],
+            },
+        )
+    };
+    for (effect, tag) in [(Effect::Allow, 5_u16), (Effect::Deny, 6)] {
+        for mode in [
+            Mode::Transitive {
+                include_self: true,
+                max_depth: Depth::new(8).unwrap(),
+            },
+            Mode::Transitive {
+                include_self: false,
+                max_depth: Depth::new(Depth::PLATFORM_MAXIMUM).unwrap(),
+            },
+            Mode::All,
+        ] {
+            let ext = build_with_mode(effect, mode);
+            assert!(ext.uses_extended_traversals());
+            let bytes = encoded(&ext);
+            assert_eq!(bytes[..2], tag.to_be_bytes());
+            assert_eq!(decoded(&bytes), Ok(ext));
+        }
+    }
+
+    // Tag 5 over a Single-only path is refused to preserve canonical tag uniqueness.
+    let single_only = build_with_mode(Effect::Allow, Mode::Single);
+    let mut non_canonical = legacy_layout(&single_only, 5);
+    non_canonical.extend_from_slice(&1_u32.to_be_bytes());
+    non_canonical.extend_from_slice(&1_u16.to_be_bytes()); // Equal
+    non_canonical.extend_from_slice(&0_u32.to_be_bytes()); // field constraints
+    non_canonical.extend_from_slice(&1_u32.to_be_bytes()); // modes len
+    non_canonical.extend_from_slice(&1_u16.to_be_bytes()); // Single
+    assert_eq!(decoded(&non_canonical), Err(Kind::UnsupportedRecordVariant));
+
+    // Out-of-range transitive depth (0 and > 64) must be refused on decode.
+    for bad_depth in [0_u32, Depth::PLATFORM_MAXIMUM + 1] {
+        let mut bad = legacy_layout(&single_only, 5);
+        bad.extend_from_slice(&1_u32.to_be_bytes());
+        bad.extend_from_slice(&1_u16.to_be_bytes());
+        bad.extend_from_slice(&0_u32.to_be_bytes());
+        bad.extend_from_slice(&1_u32.to_be_bytes());
+        bad.extend_from_slice(&2_u16.to_be_bytes()); // Transitive reflexive
+        bad.extend_from_slice(&bad_depth.to_be_bytes());
+        assert_eq!(decoded(&bad), Err(Kind::UnsupportedRecordVariant));
+    }
 }

@@ -22,12 +22,39 @@ pub enum RelationalAuthorizationTraversalDirection {
     Reverse,
 }
 
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum RelationalAuthorizationTraversalMode {
+    #[default]
+    Single,
+    Transitive {
+        include_self: bool,
+        max_depth: u32,
+    },
+    All,
+}
+
+impl RelationalAuthorizationTraversalMode {
+    pub const MAXIMUM_TRANSITIVE_DEPTH: u32 = 64;
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelationalAuthorizationTraversal {
     relation_kind: KindId,
     from_kind: KindId,
     to_kind: KindId,
     direction: RelationalAuthorizationTraversalDirection,
+    mode: RelationalAuthorizationTraversalMode,
 }
 
 impl RelationalAuthorizationTraversal {
@@ -37,11 +64,28 @@ impl RelationalAuthorizationTraversal {
         to_kind: KindId,
         direction: RelationalAuthorizationTraversalDirection,
     ) -> Self {
+        Self::with_mode(
+            relation_kind,
+            from_kind,
+            to_kind,
+            direction,
+            RelationalAuthorizationTraversalMode::Single,
+        )
+    }
+
+    pub fn with_mode(
+        relation_kind: KindId,
+        from_kind: KindId,
+        to_kind: KindId,
+        direction: RelationalAuthorizationTraversalDirection,
+        mode: RelationalAuthorizationTraversalMode,
+    ) -> Self {
         Self {
             relation_kind,
             from_kind,
             to_kind,
             direction,
+            mode,
         }
     }
 
@@ -59,6 +103,23 @@ impl RelationalAuthorizationTraversal {
 
     pub const fn direction(&self) -> RelationalAuthorizationTraversalDirection {
         self.direction
+    }
+
+    pub const fn mode(&self) -> RelationalAuthorizationTraversalMode {
+        self.mode
+    }
+
+    /// One hop along the same relation, read from the other endpoint.
+    pub(crate) fn inverse(&self) -> Self {
+        let direction = match self.direction {
+            RelationalAuthorizationTraversalDirection::Forward => {
+                RelationalAuthorizationTraversalDirection::Reverse
+            }
+            RelationalAuthorizationTraversalDirection::Reverse => {
+                RelationalAuthorizationTraversalDirection::Forward
+            }
+        };
+        Self::new(self.relation_kind, self.from_kind, self.to_kind, direction)
     }
 }
 

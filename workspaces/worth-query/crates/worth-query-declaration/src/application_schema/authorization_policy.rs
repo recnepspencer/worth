@@ -1,5 +1,6 @@
 //! Declared ReBAC paths: typed traversals from the admitted principal to a
 //! scope, with field predicates and principal-field constraints.
+use std::num::NonZeroU32;
 use worth_foundational::facade::AspectValue;
 
 mod builder;
@@ -69,12 +70,71 @@ impl ApplicationAuthorizationComparison {
     }
 }
 
+/// Installed upper bound for one transitive authorization traversal step.
+///
+/// Analogous to `ApplicationCapabilityDelegationDepth`, this is contract
+/// meaning rather than a caller-selected execution limit. The platform ceiling
+/// keeps every recursive ReBAC rule finite and cycle-safe.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ApplicationAuthorizationTransitiveDepth(NonZeroU32);
+
+impl ApplicationAuthorizationTransitiveDepth {
+    pub const PLATFORM_MAXIMUM: u32 = 64;
+
+    pub const fn new(maximum: u32) -> Option<Self> {
+        match NonZeroU32::new(maximum) {
+            Some(maximum) if maximum.get() <= Self::PLATFORM_MAXIMUM => Some(Self(maximum)),
+            Some(_) | None => None,
+        }
+    }
+
+    pub const fn maximum(self) -> u32 {
+        self.0.get()
+    }
+}
+
+/// How one traversal step in an authorization path expands across edges.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ApplicationAuthorizationTraversalMode {
+    /// One single hop (existential): `∃ v, E(u, v)`.
+    #[default]
+    Single,
+    /// Bounded transitive closure on a self-relation (`0..=max_depth` when
+    /// `include_self` is true, `1..=max_depth` when false), evaluated via
+    /// cycle-safe least fixed-point reachability.
+    Transitive {
+        include_self: bool,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    },
+    /// Non-vacuous fail-closed universal traversal (`throughAll`): a target
+    /// entity is reached iff its live predecessor set along this step is
+    /// non-empty and every such live predecessor was reached.
+    All,
+}
+
+impl ApplicationAuthorizationTraversalMode {
+    pub const fn canonical_name(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Transitive {
+                include_self: true, ..
+            } => "transitive-reflexive",
+            Self::Transitive {
+                include_self: false,
+                ..
+            } => "transitive-strict",
+            Self::All => "all",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct ApplicationAuthorizationTraversal {
     relation: String,
     from: String,
     to: String,
     direction: ApplicationAuthorizationTraversalDirection,
+    mode: ApplicationAuthorizationTraversalMode,
 }
 
 impl ApplicationAuthorizationTraversal {
@@ -92,6 +152,10 @@ impl ApplicationAuthorizationTraversal {
 
     pub const fn direction(&self) -> ApplicationAuthorizationTraversalDirection {
         self.direction
+    }
+
+    pub const fn mode(&self) -> ApplicationAuthorizationTraversalMode {
+        self.mode
     }
 }
 
@@ -211,12 +275,20 @@ impl ApplicationAuthorizationPath {
     }
 
     /// Whether the path uses anything beyond equality predicates. Legacy
-    /// encodings and identities apply exactly when this is false.
+    /// encodings and identities apply exactly when this is false and
+    /// `uses_extended_traversals` is false.
     pub fn uses_extended_conditions(&self) -> bool {
         !self.field_constraints.is_empty()
             || self
                 .predicates
                 .iter()
                 .any(|predicate| predicate.comparison != ApplicationAuthorizationComparison::Equal)
+    }
+
+    /// Whether any traversal uses bounded transitive or universal (`all`) mode.
+    pub fn uses_extended_traversals(&self) -> bool {
+        self.traversals
+            .iter()
+            .any(|traversal| traversal.mode != ApplicationAuthorizationTraversalMode::Single)
     }
 }

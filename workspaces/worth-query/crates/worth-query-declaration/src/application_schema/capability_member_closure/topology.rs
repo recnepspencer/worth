@@ -108,14 +108,14 @@ fn elevation_topology_is_valid(contract: &ErasedApplicationCapabilityContract) -
         && elevation.grant().to() == contract.grant_entity()
         && elevation.resource_relation().is_none_or(|relation| {
             relation.from() == elevation_entity
-                && relation.to() == contract.target().resource().to()
+                && relation.to() == contract.target().resource_path().scope_entity()
         })
         && review.relation().from() == elevation_entity
         && review.relation().to() == review_entity
         && review_entity != elevation_entity
         && review.kind().field().entity() == review_entity
         && review.scope().from() == review_entity
-        && review.scope().to() == contract.target().resource().to()
+        && review.scope().to() == contract.target().resource_path().scope_entity()
         && review.status().entity() == review_entity
         && review.reviewer().from() == principal
         && review.reviewer().to() == review_entity

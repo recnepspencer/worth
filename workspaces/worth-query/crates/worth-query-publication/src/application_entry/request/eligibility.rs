@@ -3,6 +3,8 @@
 //! The request's principal asks; the verdicts come from the installed policy
 //! decision admission uses. No decision fact, grant or commit results.
 
+use std::num::NonZeroUsize;
+
 use super::{WorthQueryApplicationRequest, WorthQueryApplicationRetainedRequest};
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::ApplicationBindingContext;
@@ -10,7 +12,8 @@ use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipal
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_execution::facade::eligibility::{
     WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial, WorthQueryAbilityKey,
-    WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryAccessibleScopePage, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryScopeEligibilityBatch, WorthQueryScopeEligibilityQuestion,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -63,6 +66,56 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
             candidates,
         )
     }
+
+    /// Batch scope eligibility (`check_many`) for this request principal at
+    /// this request's branch head.
+    pub fn observe_scope_batch_eligibility<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        candidates: &[Field::Value],
+    ) -> Result<WorthQueryScopeEligibilityBatch<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        let basis = WorthQueryEligibilityBasis::Current(self.branch);
+        self.application.observe_scope_batch_eligibility(
+            phase,
+            basis,
+            self.principal,
+            self.scope,
+            question,
+            candidates,
+        )
+    }
+
+    /// Branch-pruned, keyset-paginated accessible scopes (`lookup_resources`)
+    /// for this request principal at this request's branch head.
+    pub fn observe_accessible_scopes<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        width: NonZeroUsize,
+        after: Option<&Field::Value>,
+    ) -> Result<WorthQueryAccessibleScopePage<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        let basis = WorthQueryEligibilityBasis::Current(self.branch);
+        self.application.observe_accessible_scopes(
+            phase,
+            basis,
+            self.principal,
+            self.scope,
+            question,
+            width,
+            after,
+        )
+    }
 }
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationRetainedRequest<'_, '_, '_, Schema> {
@@ -112,6 +165,56 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRetainedRequest<'_, '_, '_,
             question,
             disclosure,
             candidates,
+        )
+    }
+
+    /// Batch scope eligibility (`check_many`) as of the pinned commit; the
+    /// principal is still admitted at the branch head.
+    pub fn observe_scope_batch_eligibility<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        candidates: &[Field::Value],
+    ) -> Result<WorthQueryScopeEligibilityBatch<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        let basis = WorthQueryEligibilityBasis::Retained(&self.observation);
+        self.application.observe_scope_batch_eligibility(
+            phase,
+            basis,
+            self.principal,
+            self.scope,
+            question,
+            candidates,
+        )
+    }
+
+    /// Branch-pruned, keyset-paginated accessible scopes (`lookup_resources`)
+    /// as of the pinned commit; the principal is still admitted at the head.
+    pub fn observe_accessible_scopes<Context, Ability, Field>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        question: &WorthQueryScopeEligibilityQuestion<Schema, Context, Ability, Field>,
+        width: NonZeroUsize,
+        after: Option<&Field::Value>,
+    ) -> Result<WorthQueryAccessibleScopePage<Field::Value>, WorthQueryAbilityEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone + Ord,
+    {
+        let basis = WorthQueryEligibilityBasis::Retained(&self.observation);
+        self.application.observe_accessible_scopes(
+            phase,
+            basis,
+            self.principal,
+            self.scope,
+            question,
+            width,
+            after,
         )
     }
 }

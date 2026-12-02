@@ -266,6 +266,30 @@ impl ForkCeiling<'_> {
     pub fn environment(&self) -> &GovernedEnvironment {
         &self.environment
     }
+
+    /// Where `snapshot` sits in this ceiling: whether it is live production
+    /// (`true`) or a fixed origin frontier, and the commit it reads. `None`
+    /// for a snapshot this ceiling does not hold.
+    pub fn basis_of(
+        &self,
+        snapshot: &SnapshotHandle,
+    ) -> Option<(bool, Option<worth_relational::facade::history::CommitId>)> {
+        let commit = |basis: &CeilingBasis<'_>| {
+            basis
+                .observation
+                .basis()
+                .relational_basis()
+                .observation()
+                .commit_id()
+        };
+        if *snapshot == self.production.snapshot {
+            return Some((true, commit(&self.production)));
+        }
+        self.origins
+            .iter()
+            .find(|origin| origin.snapshot == *snapshot)
+            .map(|origin| (false, commit(origin)))
+    }
 }
 
 impl CeilingBasis<'_> {

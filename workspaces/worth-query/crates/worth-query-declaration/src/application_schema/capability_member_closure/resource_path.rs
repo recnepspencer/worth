@@ -1,10 +1,8 @@
 //! Cold admission of a resource extent; a supplied parent identity is not authority.
 use super::{DeclaredCapabilityDimensions, ErasedApplicationCapabilityContract};
-use crate::application_capability::{
-    ApplicationCapabilityDelegationRule, ApplicationCapabilityElevationRule,
-};
 use crate::application_schema::{
-    ApplicationAuthorizationTraversalDirection as Direction, ApplicationSchemaMember,
+    ApplicationAuthorizationTraversalDirection as Direction,
+    ApplicationAuthorizationTraversalMode as Mode, ApplicationSchemaMember,
 };
 
 pub(super) fn is_closed(
@@ -24,21 +22,14 @@ pub(super) fn is_closed(
         || slot.context() != contract.constraints().context()
         || slot.context_identity().as_str() != contract.constraints().context_type()
         || !dimensions.entity_slot_exists(slot)
-        || !matches!(
-            contract.composition().propagation().delegation(),
-            ApplicationCapabilityDelegationRule::Forbidden
-        )
-        || !matches!(
-            contract.elevation(),
-            ApplicationCapabilityElevationRule::NotApplicable
-        )
-        || contract.delegation().activation().is_some()
-        || contract.delegation().revocation().is_some()
     {
         return false;
     }
     let mut current = path.head().to();
     for step in path.traversals() {
+        if step.mode() != Mode::Single {
+            return false;
+        }
         let (from, to) = match step.direction() {
             Direction::Forward => (step.from(), step.to()),
             Direction::Reverse => (step.to(), step.from()),

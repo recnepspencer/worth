@@ -19,6 +19,7 @@ use super::capability_registry::{
     WorthQueryInstalledCapabilityPlan, WorthQueryInstalledCapabilityRegistry,
 };
 use super::lowering::lower_authorization_path;
+use super::subject_reach_cache::SubjectReachCache;
 use super::{authorization_denial, WorthQueryOperationAuthorizationDenial};
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 
@@ -55,6 +56,23 @@ impl WorthQueryInstalledAuthorizationPolicy {
         &self.relational_paths
     }
 
+    pub fn split_allow_deny_paths(
+        &self,
+    ) -> (
+        Vec<RelationalAuthorizationPathPlan>,
+        Vec<RelationalAuthorizationPathPlan>,
+    ) {
+        let (mut allow, mut deny) = (Vec::new(), Vec::new());
+        for (binding, path) in self.bridge_path_bindings.iter().zip(&self.relational_paths) {
+            if binding.rule_effect == BridgeAuthorizationRuleEffect::Required {
+                allow.push(path.clone());
+            } else {
+                deny.push(path.clone());
+            }
+        }
+        (allow, deny)
+    }
+
     pub const fn principal_kind(&self) -> worth_relational::facade::identity::KindId {
         self.principal_kind
     }
@@ -89,6 +107,7 @@ pub struct WorthQueryInstalledAuthorizationRegistry {
     bridge: BridgeAuthorizationRuntime,
     policies: BTreeMap<PolicyKey, WorthQueryInstalledAuthorizationPolicy>,
     capabilities: WorthQueryInstalledCapabilityRegistry,
+    subject_reach_cache: SubjectReachCache,
 }
 
 impl WorthQueryInstalledAuthorizationRegistry {
@@ -139,6 +158,7 @@ impl WorthQueryInstalledAuthorizationRegistry {
             bridge,
             policies,
             capabilities,
+            subject_reach_cache: SubjectReachCache::default(),
         })
     }
 
@@ -176,6 +196,10 @@ impl WorthQueryInstalledAuthorizationRegistry {
 
     pub const fn bridge(&self) -> &BridgeAuthorizationRuntime {
         &self.bridge
+    }
+
+    pub const fn subject_reach_cache(&self) -> &SubjectReachCache {
+        &self.subject_reach_cache
     }
 
     pub fn capability_plan<Schema, Capability, Operation, Input>(

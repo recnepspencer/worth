@@ -12,7 +12,8 @@ use crate::domain_computation::authorization::capability_binding_lowering::predi
 use crate::domain_computation::authorization::capability_lowering::accumulator::WorthQueryCapabilityRuleLoweringAccumulator;
 use crate::domain_computation::authorization::capability_lowering::clause_identity;
 use crate::domain_computation::authorization::capability_registry::{
-    WorthQueryCapabilityPathTemplate, WorthQueryCapabilityRequestGuard,
+    WorthQueryCapabilityContextAnchor, WorthQueryCapabilityPathTemplate,
+    WorthQueryCapabilityRequestGuard,
 };
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
@@ -93,15 +94,17 @@ fn active_path(
     path_index: usize,
     relations: &ElevationRelations,
 ) -> Result<WorthQueryCapabilityPathTemplate, WorthQueryOperationAuthorizationDenial> {
+    let traversals = [
+        relations.requester.clone(),
+        relations.approver_reverse.clone(),
+        relations.approver_forward.clone(),
+        relations.grant.clone(),
+    ]
+    .into_iter()
+    .chain(relations.resource_extent.iter().cloned());
     Ok(WorthQueryCapabilityPathTemplate {
         plan: RelationalAuthorizationPathPlan::new(
-            [
-                relations.requester.clone(),
-                relations.approver_reverse.clone(),
-                relations.approver_forward.clone(),
-                relations.grant.clone(),
-                relations.resource.clone(),
-            ],
+            traversals,
             [predicate(
                 layout,
                 1,
@@ -114,7 +117,7 @@ fn active_path(
         grant_ordinal: Some(4),
         elevation_ordinals: vec![1, 3],
         elevation_resource_ordinal: elevation.resource_relation().map(|_| 1),
-        context_anchors: Vec::new(),
+        context_anchors: root_anchors(relations, 5),
     })
 }
 
@@ -123,21 +126,17 @@ fn temporal_path(
     path_index: usize,
     relations: &ElevationRelations,
 ) -> WorthQueryCapabilityPathTemplate {
+    let traversals = [relations.requester.clone(), relations.grant.clone()]
+        .into_iter()
+        .chain(relations.resource_extent.iter().cloned());
     WorthQueryCapabilityPathTemplate {
-        plan: RelationalAuthorizationPathPlan::new(
-            [
-                relations.requester.clone(),
-                relations.grant.clone(),
-                relations.resource.clone(),
-            ],
-            [],
-        ),
+        plan: RelationalAuthorizationPathPlan::new(traversals, []),
         identity: clause_identity(capability, path_index),
         guard: WorthQueryCapabilityRequestGuard::Unconditional,
         grant_ordinal: Some(2),
         elevation_ordinals: vec![1],
         elevation_resource_ordinal: Some(1),
-        context_anchors: Vec::new(),
+        context_anchors: root_anchors(relations, 3),
     }
 }
 
@@ -161,22 +160,33 @@ fn self_approval_path(
     path_index: usize,
     relations: &ElevationRelations,
 ) -> WorthQueryCapabilityPathTemplate {
+    let traversals = [relations.approver_forward.clone(), relations.grant.clone()]
+        .into_iter()
+        .chain(relations.resource_extent.iter().cloned());
     WorthQueryCapabilityPathTemplate {
-        plan: RelationalAuthorizationPathPlan::new(
-            [
-                relations.approver_forward.clone(),
-                relations.grant.clone(),
-                relations.resource.clone(),
-            ],
-            [],
-        ),
+        plan: RelationalAuthorizationPathPlan::new(traversals, []),
         identity: clause_identity(capability, path_index),
         guard: WorthQueryCapabilityRequestGuard::Unconditional,
         grant_ordinal: Some(2),
         elevation_ordinals: vec![1],
         elevation_resource_ordinal: None,
-        context_anchors: Vec::new(),
+        context_anchors: root_anchors(relations, 3),
     }
+}
+
+fn root_anchors(
+    relations: &ElevationRelations,
+    ordinal: usize,
+) -> Vec<WorthQueryCapabilityContextAnchor> {
+    relations
+        .resource_root_anchor
+        .iter()
+        .cloned()
+        .map(|mut anchor| {
+            anchor.ordinal = ordinal;
+            anchor
+        })
+        .collect()
 }
 
 fn push_path(

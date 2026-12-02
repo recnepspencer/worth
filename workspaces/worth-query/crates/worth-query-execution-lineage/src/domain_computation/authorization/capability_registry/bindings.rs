@@ -155,6 +155,7 @@ pub enum WorthQueryCapabilityRequestValueAxis {
     Magnitude,
 }
 
+#[derive(Clone)]
 pub struct WorthQueryCapabilityContextAnchor {
     pub ordinal: usize,
     pub kind: KindId,

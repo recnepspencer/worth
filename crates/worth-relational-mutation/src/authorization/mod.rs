@@ -10,6 +10,7 @@ pub mod observation_identity;
 pub mod path_evaluation;
 pub mod plan;
 pub mod plan_validation;
+pub mod reachability;
 
 pub use admission::{
     RelationalAuthorizationBudgetedObservationStop, RelationalAuthorizationObservationAdmission,
@@ -30,6 +31,10 @@ pub use plan::{
     RelationalAuthorizationObservationPlan, RelationalAuthorizationPathCloneStop,
     RelationalAuthorizationPathPlan, RelationalAuthorizationPlanAdmissionStop,
     RelationalAuthorizationTraversal, RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalMode,
+};
+pub use reachability::{
+    RelationalAuthorizationSubjectReach, RelationalAuthorizationSubjectReachPlan,
 };
 
 pub use constraint::{

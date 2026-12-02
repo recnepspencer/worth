@@ -6,7 +6,8 @@ pub use worth_query_execution_query::facade::domain_computation::authorization::
 };
 pub use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
     WorthQueryAbilityEligibility, WorthQueryAbilityEligibilityDenial, WorthQueryAbilityKey,
-    WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryAccessibleScopePage, WorthQueryEligibilityBasis, WorthQueryEligibilityQuestion,
+    WorthQueryScopeEligibilityBatch, WorthQueryScopeEligibilityQuestion,
 };
 pub use worth_query_execution_query::facade::domain_computation::authorization::eligibility::{
     WorthQueryCapabilityEligibility, WorthQueryCapabilityEligibilityQuestion,

@@ -1,7 +1,8 @@
-use super::{allow_plan, authorization_fixture};
+use super::{allow_path, allow_plan, authorization_fixture, ENTITY_KIND};
 use crate::authorization::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationFreshness,
+    RelationalAuthorizationSubjectReachPlan,
 };
 use crate::facade::history::BranchId;
 use crate::tests::support::delete_relation_on_branch;
@@ -266,4 +267,57 @@ fn reconstructed_projection_refuses_exact_borrow_without_policy_denial() {
         reconstructed.read_exact_relation_metadata(execution, fixture.role_scope_relation),
         Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired)
     );
+}
+
+/// Subject reach charges every read and allocation to the caller's budget:
+/// the exact charge reproduces the unbudgeted answer, and one unit less stops
+/// with the admission's own refusal instead of returning a partial set.
+#[test]
+fn budgeted_subject_reach_stops_closed_one_unit_below_its_charge() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
+
+    let fixture = authorization_fixture(execution);
+    let snapshot = fixture
+        .runtime
+        .visibility_authority()
+        .snapshot()
+        .expect("current snapshot fixture is admitted");
+    let plan = || {
+        RelationalAuthorizationSubjectReachPlan::try_new(
+            snapshot.clone(),
+            fixture.principal,
+            ENTITY_KIND,
+            ENTITY_KIND,
+            [allow_path()],
+            [],
+        )
+        .unwrap()
+    };
+    let ordinary = fixture
+        .runtime
+        .observe_subject_reach(plan(), execution)
+        .unwrap();
+    assert!(ordinary.contains(fixture.scope));
+    let mut unlimited = Budget::unlimited();
+    fixture
+        .runtime
+        .observe_subject_reach_budgeted(plan(), &mut unlimited, execution)
+        .unwrap();
+    let charged = unlimited.work;
+    let limited = |work_limit| Budget {
+        work_limit,
+        ..Budget::unlimited()
+    };
+    let exact = fixture
+        .runtime
+        .observe_subject_reach_budgeted(plan(), &mut limited(charged), execution)
+        .unwrap();
+    assert_eq!(exact.scopes(), ordinary.scopes());
+    let short = fixture.runtime.observe_subject_reach_budgeted(
+        plan(),
+        &mut limited(charged - 1),
+        execution,
+    );
+    assert!(matches!(short, Err(Stop::Admission(Exhausted::Work))));
 }

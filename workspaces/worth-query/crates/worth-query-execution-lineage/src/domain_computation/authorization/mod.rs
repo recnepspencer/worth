@@ -13,6 +13,7 @@ pub mod denial;
 pub mod home_incarnation;
 pub mod lowering;
 pub mod operation_scope_binding;
+pub mod subject_reach_cache;
 
 pub use crate::domain_computation::runtime_time::{
     WorthQueryRuntimeClock, WorthQueryRuntimeTimeSample,
