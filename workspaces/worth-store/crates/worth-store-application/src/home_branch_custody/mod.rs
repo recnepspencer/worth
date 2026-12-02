@@ -37,3 +37,7 @@ mod import_tests;
 mod ledger_tests;
 #[cfg(test)]
 mod occurrence_tests;
+#[cfg(test)]
+mod occurrence_trace_tests;
+#[cfg(test)]
+mod session_trace_tests;

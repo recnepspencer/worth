@@ -105,14 +105,72 @@ fn losing_the_derived_row_replays_the_latest_selected_successor() {
     assert_eq!(reopened, 3);
     let compacted = compact_entry(&rebuilt, CommitId(5));
     assert_eq!(observed(compacted.as_ref().unwrap_or(&rebuilt), 5), 3);
+}
 
+/// A row rebuilt from lineage events, in any order and with duplicates, selects
+/// the successors of the latest event at or before each basis, unless that event
+/// precedes the ending. Written for the Lean conformance executable
+/// (`NamingMerge.lineage_replay_exact`) to `naming_replay.ndjson` under
+/// `WORTH_SEMANTIC_GIT_TRACE_DIR`.
+#[test]
+fn a_rebuilt_row_selects_the_latest_successors_of_its_events() {
+    let group = |rank: u64| AggregateIdentity::from_bytes([rank as u8; 32]);
+    let (mut seed, mut trace) = (0x11e4_a6e0_u64, String::new());
+    let mut below = |bound: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % bound
+    };
+    for _ in 0..600 {
+        let events: Vec<(u64, u64)> = (0..below(7))
+            .map(|_| (1 + below(5), 1 + below(4)))
+            .collect();
+        let target = PersistentNameTarget::Group { group: group(9) };
+        let origin = NameOrigin::Group { scheme_id: None };
+        let live = LiveName {
+            target,
+            carriers: Carriers::new(),
+        };
+        let mut row = NameEntry::born(CommitId(1), origin, live);
+        for (commit, successor) in &events {
+            row.add_edge(
+                CommitId(*commit),
+                PersistentNameKey::Group(group(*successor)),
+            );
+        }
+        let mut selections = Vec::new();
+        for (since, basis) in (0..7).flat_map(|since| (0..7).map(move |basis| (since, basis))) {
+            let selected: Vec<u64> = (row.selected_edges(CommitId(since), CommitId(basis)).iter())
+                .map(|key| match key {
+                    PersistentNameKey::Group(group) => u64::from(group.bytes()[0]),
+                    other => panic!("only groups were added: {other:?}"),
+                })
+                .collect();
+            let latest = events
+                .iter()
+                .map(|event| event.0)
+                .filter(|at| *at <= basis)
+                .max();
+            let named = |at| {
+                events
+                    .iter()
+                    .filter(move |event| Some(event.0) == at)
+                    .map(|e| e.1)
+            };
+            let expected: std::collections::BTreeSet<u64> =
+                named(latest.filter(|at| *at >= since)).collect();
+            assert_eq!(selected, expected.into_iter().collect::<Vec<_>>());
+            selections.push(format!("[{since},{basis},{selected:?}]"));
+        }
+        let events: Vec<String> = events.iter().map(|(c, s)| format!("[{c},{s}]")).collect();
+        let (events, selections) = (events.join(","), selections.join(","));
+        trace.push_str(&format!(
+            "{{\"events\":[{events}],\"selected\":[{selections}]}}\n"
+        ));
+    }
     if let Some(dir) = std::env::var_os("WORTH_SEMANTIC_GIT_TRACE_DIR") {
-        let line = format!(
-            r#"{{"name":1,"events":[[2,2],[4,3]],"observed":[[3,{earlier}],[5,{chosen}],[5,{reopened}]]}}"#
-        );
         std::fs::write(
             std::path::Path::new(&dir).join("naming_replay.ndjson"),
-            line,
+            trace,
         )
         .unwrap();
     }

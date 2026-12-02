@@ -6,6 +6,7 @@ use worth_proof::{
 use worth_runtime_world::facade::*;
 
 mod governed;
+mod protection_trace;
 use governed::*;
 
 /// M7a-integrate: no publication reaches a protected reference around its rules.

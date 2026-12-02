@@ -79,7 +79,10 @@ layer = 3
 # +150 for public #480 representative-leaf peer carry over shared retired C1 intermediates.
 # +236 for Semantic Git Naming 7B retired split admission, historical successor
 # selection, and the crate-private replay conformance test.
-cap = 28436
+# +58 for the Semantic Git 7B `LineageReplayExact` rebuilt-row sweep, which
+# calls the crate-private `add_edge`/`selected_edges` and checks each selection
+# against an independent fold before writing the Rust -> Lean trace.
+cap = 28494
 floor = 7100
 depends = ["contracts", "storage", "branch"]
 

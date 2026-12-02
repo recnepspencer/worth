@@ -18,9 +18,15 @@ srcDir = "../../../specs/lean/rebac_predicates"
 # the `frontier_index`, `commit_dag` and `parent_edges` courts of
 # worth-court-runtime-world, the `conformance_trace`, `patch_trace` and
 # `workflow_trace`, `gate_trace` and `naming_trace` courts of worth-court-merge-algebra,
-# the named successor replay court of worth-relational-lineage, and the
+# the rebuilt-row court of worth-relational-lineage, and the
 # `environment_isolation` court of worth-court-foundational-certification-boundary-evidence
 # (`WORTH_SEMANTIC_GIT_TRACE_DIR=<dir>`).
+# `lake exe conformance custody <dir>` checks the `occurrence_trace_tests` and
+# `session_trace_tests` of worth-store-application; `references <dir>` the
+# `protection_trace`, `root_adoption_trace` and `retained_parents_trace` courts of
+# worth-court-runtime-world; `environments <dir>` the `fork_dry_run::reopen_trace`
+# court of worth-query-court-decl-host-application-graph and the
+# `fork_ceiling_trace` court of worth-query-court-decl-host-macros.
 [[lean_exe]]
 name = "conformance"
 root = "Conformance"
