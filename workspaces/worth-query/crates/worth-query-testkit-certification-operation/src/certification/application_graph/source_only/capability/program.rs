@@ -1,4 +1,7 @@
 pub use super::grants::*;
+#[path = "program/branch_authorization.rs"]
+mod branch_authorization;
+pub(super) use branch_authorization::declare_branch_governance;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_operation::*, declaration::application_program::*,

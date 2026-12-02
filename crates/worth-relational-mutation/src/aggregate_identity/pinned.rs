@@ -120,7 +120,7 @@ pub fn read_aggregate_scope<Projection>(
     scope: PinnedAggregateReadScope<'_, Projection>,
     retracted: Option<&RetractedAggregateRead>,
     mark_unavailable: impl Fn(EntityId),
-    named_read: impl FnOnce(
+    named_read: impl Fn(
         &super::AggregateGroupScheme,
         &NativeMemberKey,
     ) -> Result<named::NamedAggregateRead, named::NamedAggregateLookupDenial>,
@@ -141,8 +141,12 @@ pub fn read_aggregate_scope<Projection>(
                 &scope.member,
                 candidate,
                 retracted,
-                mark_unavailable,
-                named_read,
+                |entity| {
+                    if !view.state().has_read_misses() {
+                        mark_unavailable(entity);
+                    }
+                },
+                &named_read,
                 funded,
             )?;
             finish_witness(
@@ -166,7 +170,7 @@ fn read_selected(
     candidate: Option<&super::AggregateCandidateRead>,
     retracted: Option<&RetractedAggregateRead>,
     mark_unavailable: impl Fn(EntityId),
-    named_read: impl FnOnce(
+    named_read: impl Fn(
         &super::AggregateGroupScheme,
         &NativeMemberKey,
     ) -> Result<named::NamedAggregateRead, named::NamedAggregateLookupDenial>,

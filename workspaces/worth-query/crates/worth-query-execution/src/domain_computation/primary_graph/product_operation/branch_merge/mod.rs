@@ -7,6 +7,7 @@
 mod authorization_impact;
 mod canonical_order;
 mod change;
+mod change_stream;
 mod commit_patch;
 mod conflict;
 mod correspondence;
@@ -46,6 +47,9 @@ mod workflows;
 
 pub use authorization_impact::{WorthQueryAuthorityChange, WorthQueryAuthorizationImpact};
 pub use change::{WorthQueryNamingChange, WorthQueryRecordChange, WorthQuerySemanticChange};
+pub use change_stream::{
+    WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,
+};
 pub use commit_patch::{
     patch_branch, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
     WorthQueryPatchedCommit,

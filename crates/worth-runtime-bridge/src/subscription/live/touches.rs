@@ -88,6 +88,7 @@ impl RetainedTouchScope {
 pub enum BridgeLiveTouchDenial {
     RelationalSourceUnavailable,
     UnknownCommit,
+    CheckpointUnavailable,
     EmptyDeliveryWindow,
     Native(RelationalExecutionDenialCause),
 }

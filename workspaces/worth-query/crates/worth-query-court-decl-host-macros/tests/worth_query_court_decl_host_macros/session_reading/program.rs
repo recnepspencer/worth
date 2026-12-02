@@ -14,8 +14,15 @@ use worth_query_host::facade::{
     WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig,
 };
 
+use super::derived_graph::{
+    self, Artifact, CountBinding, CountCollection, CountComputation, CountOp, Counted,
+    LiveIntroductions, RelatedBodies,
+};
 use super::readings::*;
 use super::schema::*;
+use super::touch_report::{
+    self, ReportArtifact, ReportBinding, ReportComputation, ReportOp, Reported,
+};
 
 worth_query_decl::facade::worth_query_authentication_method!(BodyMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(BodyAudience);
@@ -44,7 +51,9 @@ impl ApplicationChangeShape for Editing {
 #[derive(WorthQueryFeature)]
 #[worth_query(
     schema = BodySchema, identity = "session-reading.bodies.v1",
-    actions((EditBinding, BodyEdited)), locality_and_change = (OneBody, Editing),
+    actions((EditBinding, BodyEdited), (CountBinding, Counted), (ReportBinding, Reported)), locality_and_change = (OneBody, Editing),
+    artifacts(Artifact, ReportArtifact), collections(CountCollection),
+    computations(CountComputation, ReportComputation),
 )]
 pub struct Bodies;
 
@@ -57,14 +66,35 @@ impl Registration<BodySchema> for Contracts {
     {
         let governed = GovernedRead::reference().definition();
         let edit = EditOp::reference().definition();
-        Ok(Bodies::declare_members(schema)
-            .declared_operation::<EditOp>(edit.no_external_effect().no_aftermath().finish())
-            .application_mutation_binding::<EditBinding>()
-            .declared_operation::<GovernedRead>(
-                governed.no_external_effect().no_aftermath().finish(),
-            )
-            .components(Clusters::definition())
-            .components(Groups::definition()))
+        Ok(
+            Bodies::declare_members(schema)
+                .declared_operation::<EditOp>(edit.no_external_effect().no_aftermath().finish())
+                .application_mutation_binding::<EditBinding>()
+                .declared_operation::<CountOp>(
+                    CountOp::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish(),
+                )
+                .application_mutation_binding::<CountBinding>()
+                .declared_operation::<ReportOp>(
+                    ReportOp::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish(),
+                )
+                .application_mutation_binding::<ReportBinding>()
+                .rule_readable_collection::<Bodies, CountCollection, _, _, _>(
+                    RelatedBodies::reference(),
+                )
+                .declared_operation::<GovernedRead>(
+                    governed.no_external_effect().no_aftermath().finish(),
+                )
+                .components(Clusters::definition())
+                .components(Groups::definition()),
+        )
     }
 }
 
@@ -83,12 +113,16 @@ impl ApplicationSchemaContribution<BodySchema> for BodyContribution {
         Records,
         OwnerBinding,
         Neighbours,
+        RelatedBodies,
+        LiveIntroductions,
         Contracts,
         GovernedAuthorization,
         DisplayRead,
         FaceAreaRead,
         SurroundingsRead,
         ReachableFaceGroupsRead,
+        OrbitOrderRead,
+        LiveEventTargetsRead,
     );
 }
 impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
@@ -107,6 +141,10 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
         setup.reading(DisplayRead::reference(), Display(probe.clone()))?;
         setup.reading(FaceAreaRead::reference(), FaceArea(probe.clone()))?;
         setup.reading(SurroundingsRead::reference(), Surroundings(probe.clone()))?;
+        setup.reading(OrbitOrderRead::reference(), OrbitOrder)?;
+        setup.reading(LiveEventTargetsRead::reference(), LiveEventTargets)?;
+        derived_graph::configure(setup)?;
+        touch_report::configure(setup)?;
         setup.reading(
             ReachableFaceGroupsRead::reference(),
             ReachableFaceGroups(probe.clone()),
@@ -126,6 +164,33 @@ impl WorthQueryApplicationContribution<BodySchema> for BodyContribution {
 )]
 pub struct BodyProgram;
 pub type BodyHome = WorthQueryApplicationHome<BodySchema, BodyProgram>;
+
+impl worth_query_host::InstallableProgram for BodyProgram {
+    type Schema = BodySchema;
+
+    fn branch_authorization(
+    ) -> Option<worth_query_host::facade::branches::BranchAuthorization<BodySchema>> {
+        use worth_query_host::facade::{
+            branches::BranchAuthorization, eligibility::WorthQueryEligibilityQuestion,
+        };
+        let owner = || {
+            WorthQueryEligibilityQuestion::new(
+            Desk,
+            ApplicationAbilityRef::<BodySchema, GovernedAuthorization, Owner>::from_schema_identifiers(
+                "RunFixtureOperations", Owner::reference().name(),
+            ),
+            OwnerRow::COL.id,
+            OWNERS[0],
+        )
+        };
+        Some(
+            BranchAuthorization::reading(owner())
+                .creating(owner())
+                .merging(owner())
+                .administering(owner()),
+        )
+    }
+}
 
 fn identity(owner: u64) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(BodyIssuer, format!("owner-{owner}")).unwrap()
@@ -181,6 +246,20 @@ fn seed(
             face_key(id),
         ))?;
     }
+    for (from, to) in [(1, 2), (2, 1), (3, 4), (4, 3)] {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            NextBody::reference(),
+            format!("orbit-{from}-{to}"),
+            body_key(from),
+            body_key(to),
+        ))?;
+    }
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        PreviousBodyEvent::reference(),
+        "previous-event",
+        body_key(1),
+        body_key(2),
+    ))?;
     Ok(())
 }
 
@@ -189,15 +268,51 @@ pub fn open(
     probe: &Probe,
     undisclosed: bool,
 ) -> Result<BodyHome, WorthQueryDirectoryOpenDenial<BodySchema, BodyProgram>> {
+    open_on(None, clock, probe, undisclosed)
+}
+
+pub fn open_on(
+    path: Option<&std::path::Path>,
+    clock: &WorthQueryAdmissionClock,
+    probe: &Probe,
+    undisclosed: bool,
+) -> Result<BodyHome, WorthQueryDirectoryOpenDenial<BodySchema, BodyProgram>> {
+    open_placed(
+        path,
+        clock,
+        probe,
+        undisclosed,
+        worth_execution::workers::ExecutionPlacement::Serial,
+    )
+}
+
+pub fn open_placed(
+    path: Option<&std::path::Path>,
+    clock: &WorthQueryAdmissionClock,
+    probe: &Probe,
+    undisclosed: bool,
+    placement: worth_execution::workers::ExecutionPlacement,
+) -> Result<BodyHome, WorthQueryDirectoryOpenDenial<BodySchema, BodyProgram>> {
     let build = ApplicationBuildIdentity::parse("5e555e55-5e55-4e55-8e55-5e555e555e55").unwrap();
     let installed = Installed {
         probe: probe.clone(),
         undisclosed,
     };
-    let config = WorthQueryHomeConfig::new(build, (installed,))
+    let mut config = WorthQueryHomeConfig::new(build, (installed,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
-    BodyHome::open_memory(config)
+    if matches!(
+        placement,
+        worth_execution::workers::ExecutionPlacement::Parallel { .. }
+    ) {
+        config = config
+            .with_execution_authority(crate::execution_authority::process_execution_authority())
+            .with_execution_placement(placement);
+    }
+    match path {
+        Some(path) => BodyHome::open_directory(path, config),
+        None => BodyHome::open_memory(config),
+    }
 }
 
 pub fn local(owner: u64) -> WorthQueryLocalProcessPrincipal {

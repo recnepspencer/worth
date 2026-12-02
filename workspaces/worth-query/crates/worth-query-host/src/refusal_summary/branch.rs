@@ -58,7 +58,7 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
             Self::Reference(_) | Self::Catalog(_) | Self::FastForward(_) | Self::Close(_) => {
                 say(Conflict, "The branch changed while this ran. Refresh and try again.")
             }
-            Self::Inventory(_) | Self::Retention(_) | Self::Advancement(_) | Self::Custody(_) => {
+            Self::Inventory(_) | Self::Retention(_) | Self::Advancement(_) | Self::Custody(_) | Self::ChangeStream(_) => {
                 Summary::from_denial(self)
             }
             Self::InvalidRequestKey => say(Validation, "The request key must be 1 to 128 characters."),

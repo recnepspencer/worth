@@ -5,7 +5,7 @@ use worth_relational::facade::{
     branch::RelationalBranchLifecyclePosture,
     history::CommitId,
     publication::{
-        CommitTouchEntities, CommitTouchInterest, CommitTouchWindow, PatchStreamPosition,
+        CommitTouchEntities, CommitTouchInterest, CommitTouchSpanVerdict, PatchStreamPosition,
     },
 };
 
@@ -141,7 +141,6 @@ impl RuntimeBridgeRelationalSource {
             let current_position = feed
                 .position_of(current_commit)
                 .ok_or_else(|| unavailable("live head has no publication position"))?;
-            let after = request_commit.and_then(|commit| feed.position_of(commit));
             let superseded = SupersededByRelationalCommit {
                 request_commit,
                 current_commit,
@@ -150,36 +149,20 @@ impl RuntimeBridgeRelationalSource {
             let Some(entities) = basis.dependency_entities() else {
                 return accept(superseded);
             };
-            // A discontinuous head or an unavailable live suffix cannot prove currency.
-            let start = after.map_or(0, |position| position.0);
-            if (request_commit.is_some() && after.is_none())
-                || current_position.0 <= start
-                || current_position.0 - start
-                    > crate::facade::BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY as u64
-                || runtime
-                    .history()
-                    .immutable_commit_receipt(current_commit)
-                    .is_none_or(|receipt| receipt.branch_id != *branch)
-            {
-                return accept(superseded);
-            }
-            let matched = feed
-                .touched_commits_after(
+            // The observation must be on the selected mainline. Publication
+            // order alone cannot establish continuity across a change of head.
+            let verdict = feed
+                .span_interest_verdict(
                     execution,
-                    CommitTouchWindow {
-                        branch: Some(branch),
-                        after,
-                        through: Some(current_position),
-                        maximum_commits: 0,
-                        interest: CommitTouchInterest::Entities(CommitTouchEntities::Slice(
-                            entities,
-                        )),
-                    },
+                    request_commit,
+                    current_commit,
+                    crate::facade::BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
+                    CommitTouchInterest::Entities(CommitTouchEntities::Slice(entities)),
                 )
                 .map_err(|cause| {
                     unavailable(format!("async touch selection refused: {cause:?}"))
                 })?;
-            accept(if !matched.work_remaining && matched.caught_up_to_latest {
+            accept(if verdict == CommitTouchSpanVerdict::Untouched {
                 Current
             } else {
                 superseded

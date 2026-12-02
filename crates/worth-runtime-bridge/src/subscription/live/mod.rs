@@ -1,3 +1,4 @@
+mod checkpointed;
 mod delivery;
 mod engine;
 mod publication;
@@ -8,6 +9,7 @@ mod touches;
 mod wake;
 mod window;
 
+pub use checkpointed::BridgeChangeStreamPage;
 pub use delivery::{
     BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDelivery,
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,

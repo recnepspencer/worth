@@ -2,6 +2,7 @@
 use super::canonical_history::try_patch_stream_commits_after;
 mod branch_span;
 mod live;
+mod mainline;
 mod matching;
 mod span_touches;
 use crate::runtime::state::subsystems::history::history_canonical_routes::RelationalPublicationHistory;

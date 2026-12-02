@@ -58,6 +58,7 @@ pub enum BranchDenial {
     /// A commit is disclosed from a branch, and a scope narrower than the product
     /// shows no branch's commits.
     HistoryNotDisclosed,
+    ChangeStream(super::WorthQueryChangeStreamDenial),
     /// The diff, merge, pick or revert itself refused.
     Merge(WorthQueryBranchMergeDenial),
     Close(WorthQueryApplicationProductBranchCloseDenial),
@@ -223,6 +224,7 @@ worth_query_admission::query_denial_report!(
         Self::Catalog(cause) => (from cause),
         Self::FastForward(cause) => (from cause),
         Self::Merge(cause) => (from cause),
+        Self::ChangeStream(cause) => (from cause),
         Self::Close(worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled) => (code "query.host.branch.obligation_unsettled", Conflict),
         Self::Close(_) => (code "query.host.branch.close_refused", Conflict),
         Self::Inventory(cause) => (from cause),

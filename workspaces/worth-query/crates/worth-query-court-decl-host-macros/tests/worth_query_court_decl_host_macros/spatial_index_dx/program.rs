@@ -164,18 +164,26 @@ pub(super) fn open_on(
     state: &Arc<ProviderState>,
     clock: &WorthQueryAdmissionClock,
 ) -> Home<SpatialProgram> {
+    let config = configured(edges, state, clock);
+    match path {
+        Some(path) => Home::open_directory(path, config),
+        None => Home::open_memory(config),
+    }
+    .unwrap_or_else(|denial| panic!("spatial Home opens: {denial}"))
+}
+
+pub(super) fn configured(
+    edges: super::Edges,
+    state: &Arc<ProviderState>,
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryHomeConfig<'static, SpatialSchema, SpatialProgram> {
     let runtime = SpatialRuntime::builder()
         .survey(Surveyor)
         .edge_boxes(provider(state))
         .build()
         .expect("every handler and provider is supplied");
     let build = ApplicationBuildIdentity::parse("5b0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d2b").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (runtime,))
+    WorthQueryHomeConfig::new(build, (runtime,))
         .with_clock(clock.clone())
-        .with_initial_state(move |_, graph, installed| seed(graph, installed, &edges));
-    match path {
-        Some(path) => Home::open_directory(path, config),
-        None => Home::open_memory(config),
-    }
-    .unwrap_or_else(|denial| panic!("spatial Home opens: {denial}"))
+        .with_initial_state(move |_, graph, installed| seed(graph, installed, &edges))
 }

@@ -389,5 +389,7 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+#[path = "writeback/fork_custody.rs"]
+mod fork_custody;
 #[path = "writeback/session_resources.rs"]
 mod session_resources;
