@@ -58,3 +58,16 @@ fn payload_overflow_disables_the_journal_instead_of_saturating() {
     tally.record(journal(), 2, 1);
     assert!(tally.observe(journal(), 2).is_none());
 }
+
+#[test]
+fn zero_position_and_repeated_maximum_position_disable_the_journal() {
+    let mut zero = JournalGrowthTally::default();
+    zero.record(journal(), 0, 1);
+    assert!(zero.observe(journal(), 0).is_none());
+
+    let mut max = JournalGrowthTally::default();
+    max.record(journal(), u64::MAX, 1);
+    assert!(max.observe(journal(), u64::MAX).is_some());
+    max.record(journal(), u64::MAX, 1);
+    assert!(max.observe(journal(), u64::MAX).is_none());
+}

@@ -52,7 +52,8 @@ impl ApplicationHomeCheckpointOperation {
     /// When the retained exact inspection proves nothing is pending or due,
     /// no worker starts and no journal is read: the result is the same `None`.
     pub fn automatic_checkpoint_maintenance(&self) -> Result<Option<Summary>, Denial> {
-        if self.native.cold_storage_reads().is_some()
+        if !self.owner.maintenance.is_active()
+            && self.native.cold_storage_reads().is_some()
             && self
                 .owner
                 .advancement_is_not_due(&self.serving, &self.world, self.limits)

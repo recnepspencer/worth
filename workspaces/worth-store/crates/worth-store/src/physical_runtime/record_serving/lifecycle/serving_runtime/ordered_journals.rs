@@ -46,12 +46,16 @@ impl ServingPhysicalRuntime {
     }
 
     /// One consistent observation of each named journal's committed growth,
-    /// without a request, reader or wait: `None` while either owner is busy, a
-    /// journal is unregistered, or any tally differs from the selected root.
+    /// without a request, reader or wait: `None` while serving requires
+    /// inspection, either owner is busy, a journal is unregistered, or any
+    /// tally differs from the selected root.
     pub fn ordered_journal_growth<const N: usize>(
         &self,
         journals: [OrderedJournalName; N],
     ) -> Option<[OrderedJournalGrowth; N]> {
+        if self.parts.work_runtime.health.requires_inspection() {
+            return None;
+        }
         if journals
             .iter()
             .any(|journal| !self.journal_registry.contains(*journal))

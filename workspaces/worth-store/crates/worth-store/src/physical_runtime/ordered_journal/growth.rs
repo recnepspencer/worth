@@ -51,15 +51,17 @@ impl JournalGrowthTally {
         position: u64,
         payload_bytes: u64,
     ) {
-        let restart = Tally::Counting(OrderedJournalGrowth {
-            base: position.saturating_sub(1),
-            head: position,
-            payload_bytes,
+        let restart = position.checked_sub(1).map_or(Tally::Disabled, |base| {
+            Tally::Counting(OrderedJournalGrowth {
+                base,
+                head: position,
+                payload_bytes,
+            })
         });
         let next = match self.0.get(&journal) {
             None => restart,
             Some(Tally::Disabled) => Tally::Disabled,
-            Some(Tally::Counting(growth)) if position == growth.head.saturating_add(1) => growth
+            Some(Tally::Counting(growth)) if growth.head.checked_add(1) == Some(position) => growth
                 .payload_bytes
                 .checked_add(payload_bytes)
                 .map_or(Tally::Disabled, |payload_bytes| {
