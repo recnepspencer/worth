@@ -181,3 +181,16 @@ fn resource_policy_freeze_denies_registry_digest_drift() {
         }
     );
 }
+
+#[test]
+fn built_in_registry_is_frozen_once_and_equals_a_fresh_freeze() {
+    let fresh = FrozenResourcePolicyRegistry::new(built_in_policy_registrations())
+        .expect("built-in registrations freeze");
+    let first = FrozenResourcePolicyRegistry::built_in();
+    let second = FrozenResourcePolicyRegistry::built_in();
+    assert_eq!(first, fresh, "the shared registry is the uncached freeze");
+    assert!(
+        std::ptr::eq(first.freeze_report(), second.freeze_report()),
+        "every built-in registry shares one frozen storage"
+    );
+}

@@ -20,6 +20,7 @@ impl<Schema: ApplicationSchema> WorthQueryInstalledApplicationSchema<Schema> {
         let mut installed = Self {
             identity_budget: compiled.identity_budget,
             operation_catalog: compiled.operation_catalog,
+            installed_operations: Default::default(),
             package_authority: compiled.package_authority,
             schema_name: compiled.schema_name,
             schema_identity: compiled.schema_identity,

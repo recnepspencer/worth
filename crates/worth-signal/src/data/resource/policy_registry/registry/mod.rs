@@ -74,8 +74,17 @@ impl FrozenResourcePolicyRegistry {
         })
     }
 
+    /// The built-in registry is a compile-time constant: it is frozen once per
+    /// process, and every call shares its immutable `Arc` storage.
     pub fn built_in() -> Self {
-        Self::new(built_in_policy_registrations()).expect("built-in resource policy registry")
+        static BUILT_IN: std::sync::OnceLock<FrozenResourcePolicyRegistry> =
+            std::sync::OnceLock::new();
+        BUILT_IN
+            .get_or_init(|| {
+                Self::new(built_in_policy_registrations())
+                    .expect("built-in resource policy registry")
+            })
+            .clone()
     }
 
     pub fn resolve_by_name(

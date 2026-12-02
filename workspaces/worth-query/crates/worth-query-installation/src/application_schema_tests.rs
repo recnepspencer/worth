@@ -28,6 +28,7 @@ mod declaration_provenance;
 mod derived_relation;
 mod effect_fixture;
 mod field_references;
+mod installed_operation_reuse;
 mod installed_views;
 mod mutation_binding;
 mod native_contract_catalog;
