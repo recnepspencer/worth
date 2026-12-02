@@ -107,7 +107,8 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
         policy: ExecutionRequestPolicy,
         timeout: std::time::Duration,
     ) -> Result<(), (Self, WorthQueryHomeRetirementStop)> {
-        let deadline = std::time::Instant::now() + timeout;
+        let clock = worth_execution::MonotonicClock::system();
+        let start = clock.now();
         let mut pause = RETIREMENT_FIRST_PAUSE;
         let mut retirement = self;
         loop {
@@ -118,12 +119,12 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
                 }
                 Err(refused) => refused,
             };
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let remaining = timeout.saturating_sub(clock.now().saturating_duration_since(start));
             if remaining.is_zero() {
                 return Err((owner, stop));
             }
             std::thread::sleep(pause.min(remaining));
-            pause = (pause * 2).min(RETIREMENT_PAUSE_CEILING);
+            pause = pause.saturating_mul(2).min(RETIREMENT_PAUSE_CEILING);
             retirement = owner;
         }
     }

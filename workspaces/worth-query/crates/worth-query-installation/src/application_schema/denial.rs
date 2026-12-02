@@ -47,6 +47,8 @@ pub struct WorthQueryInstalledApplicationSchemaDenial {
     subject: String,
     canonical_denial: Option<worth_foundational::facade::CanonicalDigestDerivationDenial>,
     cascade_authority: Option<super::compilation::cascade_authority::WorthQueryCascadeAuthorityGap>,
+    operation_denial:
+        Option<Box<crate::application_operation::WorthQueryApplicationOperationInstallationDenial>>,
 }
 
 impl WorthQueryInstalledApplicationSchemaDenial {
@@ -59,6 +61,7 @@ impl WorthQueryInstalledApplicationSchemaDenial {
             subject: subject.into(),
             canonical_denial: None,
             cascade_authority: None,
+            operation_denial: None,
         }
     }
 
@@ -94,6 +97,23 @@ impl WorthQueryInstalledApplicationSchemaDenial {
         denial
     }
 
+    /// The operation refusal that stopped schema compilation, kind and
+    /// operation intact (for example a missing authorization contract).
+    pub fn operation_denial(
+        &self,
+    ) -> Option<&crate::application_operation::WorthQueryApplicationOperationInstallationDenial>
+    {
+        self.operation_denial.as_deref()
+    }
+
+    pub(crate) fn with_operation_denial(
+        mut self,
+        cause: crate::application_operation::WorthQueryApplicationOperationInstallationDenial,
+    ) -> Self {
+        self.operation_denial = Some(Box::new(cause));
+        self
+    }
+
     pub(crate) fn with_canonical_denial(
         mut self,
         cause: worth_foundational::facade::CanonicalDigestDerivationDenial,
@@ -115,6 +135,9 @@ impl std::fmt::Display for WorthQueryInstalledApplicationSchemaDenial {
 
 impl std::error::Error for WorthQueryInstalledApplicationSchemaDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.canonical_denial().map(|cause| cause as _)
+        match self.operation_denial() {
+            Some(cause) => Some(cause),
+            None => self.canonical_denial().map(|cause| cause as _),
+        }
     }
 }

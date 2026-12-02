@@ -103,3 +103,10 @@ fn retirement_backoff_waits_out_an_in_flight_call_and_stops_at_its_timeout() {
     releaser.join().unwrap();
     holder.join().unwrap();
 }
+
+#[test]
+fn retirement_backoff_with_an_unbounded_timeout_retires_without_overflow() {
+    open_bound_home()
+        .retire_with_backoff(DEFAULT_HOST_EXECUTION_POLICY, Duration::MAX)
+        .expect("an idle Home retires under an unbounded timeout");
+}

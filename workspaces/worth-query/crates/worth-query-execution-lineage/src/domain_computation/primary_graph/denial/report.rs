@@ -54,9 +54,30 @@ worth_query_admission::query_denial_report!(
         Self::BranchBasis(cause) => (from cause),
         Self::NativeRecovery(worth_relational::facade::durability::RelationalRecoveryStop::Content(cause)) =>
             (from cause),
+        Self::Schema(cause) => (InvalidInput; cause),
+        Self::OperationInstallation(cause) if operation_not_installed(cause.kind()) =>
+            (NotFound; cause),
+        Self::OperationInstallation(cause) => (InvalidInput; cause),
         Self::InitialSchema(_) | Self::ValueEncoding(_) | Self::FieldEncoding { .. } |
-        Self::Schema(_) | Self::Staging(_) => (InvalidInput),
+        Self::Staging(_) => (InvalidInput),
         Self::IndexExecution(_) | Self::ManagedSource(_) | Self::NativeRecovery(_) |
         Self::RuntimeConstruction(_) | Self::TransactionAdmission(_) => (Unavailable),
     }
 );
+
+/// A binding or operation absent from the installed schema stays `NotFound`;
+/// every other operation refusal is a program defect.
+fn operation_not_installed(
+    kind: worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenialKind,
+) -> bool {
+    use worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenialKind as Kind;
+    matches!(
+        kind,
+        Kind::MutationBindingNotInstalled
+            | Kind::MutationBindingOperationNotInstalled
+            | Kind::OperationNotInstalled
+            | Kind::MutationSourceQueryNotInstalled
+            | Kind::SourceDisclosureQueryNotInstalled
+            | Kind::MutationOutputEntityNotInstalled
+    )
+}

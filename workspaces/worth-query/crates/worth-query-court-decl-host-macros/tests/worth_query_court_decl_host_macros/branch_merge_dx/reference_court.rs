@@ -12,6 +12,34 @@ fn reference(name: &str) -> RefSpec {
     RefSpec::Branch(named(name))
 }
 
+/// The value as an application UI receives it: serialized to JSON text.
+fn displayed<T: serde::Serialize>(value: &T) -> serde_json::Value {
+    let text = serde_json::to_string(value).expect("inspection values serialize for display");
+    serde_json::from_str(&text).expect("the display text is JSON")
+}
+
+/// Every value under `key`, at any depth.
+fn under<'v>(value: &'v serde_json::Value, key: &str, found: &mut Vec<&'v serde_json::Value>) {
+    match value {
+        serde_json::Value::Object(fields) => {
+            for (name, inner) in fields {
+                if name == key {
+                    found.push(inner);
+                }
+                under(inner, key, found);
+            }
+        }
+        serde_json::Value::Array(items) => items.iter().for_each(|item| under(item, key, found)),
+        _ => {}
+    }
+}
+
+fn values_under<'v>(value: &'v serde_json::Value, key: &str) -> Vec<&'v serde_json::Value> {
+    let mut found = Vec::new();
+    under(value, key, &mut found);
+    found
+}
+
 /// The preview of a merge, and the one base it is of.
 fn previewed(room: &Stockroom, into: Branch, from: Branch) -> (MergePreview, CommitId) {
     let Ok(PreviewOutcome::Preview(preview)) = room.preview(into, from) else {
@@ -146,7 +174,6 @@ fn what_each_side_did_is_read_by_their_base_and_without_a_preview() {
 /// inspection value serializes for display without a mirror type.
 #[test]
 fn a_preview_carries_the_targets_own_changes_since_its_base() {
-    fn shown<T: serde::Serialize>(_: &T) {}
     on_each_medium("target-side", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         room.edit(main, "nut", title("wing nut"));
@@ -174,9 +201,34 @@ fn a_preview_carries_the_targets_own_changes_since_its_base() {
             "the merge's own changes are unchanged"
         );
         assert_ne!(preview.target_changes(), Some(preview.changes()));
-        shown(&preview);
-        shown(&expected);
-        shown(&preview.conflicts());
-        shown(&branches.observe(main).unwrap());
+        let shown = displayed(&preview);
+        assert_eq!(
+            shown["read"]["bases"],
+            serde_json::json!([base.ordinal()]),
+            "a base is shown by its ordinal: {shown}"
+        );
+        assert!(shown["target_changes"].is_array(), "{shown}");
+        assert!(displayed(&plain).get("target_changes").is_none());
+        let diff = displayed(&expected);
+        assert!(diff.is_object(), "{diff}");
+        assert_eq!(displayed(&preview.conflicts()), serde_json::json!([]));
+        assert!(displayed(&branches.observe(main).unwrap()).is_object());
+    });
+}
+
+/// A conflict shows its column by aspect and field name; the locator, an
+/// installed identity, never leaves the platform.
+#[test]
+fn a_conflict_displays_its_column_without_the_installed_locator() {
+    on_each_medium("conflict-display", |room| {
+        let (main, side) = (room.main(), room.cut(room.main(), "side"));
+        room.edit(main, "bolt", title("long bolt"));
+        room.edit(side, "bolt", title("hex bolt"));
+        let conflicts = room.conflicts(main, side);
+        assert!(!conflicts.is_empty());
+        let shown = displayed(&conflicts);
+        assert!(values_under(&shown, "locator").is_empty(), "{shown}");
+        assert!(!values_under(&shown, "aspect").is_empty(), "{shown}");
+        assert!(!values_under(&shown, "field").is_empty(), "{shown}");
     });
 }

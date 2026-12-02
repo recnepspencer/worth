@@ -17,8 +17,9 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationInvariantRef, ApplicationSchema, ApplicationSchemaMember,
 };
 use worth_query_installation::facade::{
-    WorthQueryInstalledApplicationContribution, WorthQueryInstalledApplicationMutationBinding,
-    WorthQueryInstalledApplicationQueryBinding, WorthQueryInstalledApplicationSchema,
+    WorthQueryApplicationOperationInstallationDenial, WorthQueryInstalledApplicationContribution,
+    WorthQueryInstalledApplicationMutationBinding, WorthQueryInstalledApplicationQueryBinding,
+    WorthQueryInstalledApplicationSchema,
 };
 
 use super::super::application_entry::mutation::OperationHandler;
@@ -176,12 +177,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
         let installed = self
             .installed_schema
             .installed_mutation_binding::<Binding>()
-            .map_err(|error| {
-                WorthQueryPrimaryGraphInstallationDenial::new(
-                    WorthQueryPrimaryGraphInstallationDenialKind::BindingNotInstalled,
-                    format!("{}: {error}", Binding::IDENTITY),
-                )
-            })?;
+            .map_err(|error| binding_not_installed(Binding::IDENTITY, error))?;
         let operation_owned = self.contribution.members().any(|member| {
             matches!(member,
                 ApplicationSchemaMember::ApplicationMutation { description }
@@ -264,12 +260,7 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
         let installed = self
             .installed_schema
             .installed_mutation_binding::<Binding>()
-            .map_err(|error| {
-                WorthQueryPrimaryGraphInstallationDenial::new(
-                    WorthQueryPrimaryGraphInstallationDenialKind::BindingNotInstalled,
-                    format!("{}: {error}", Binding::IDENTITY),
-                )
-            })?;
+            .map_err(|error| binding_not_installed(Binding::IDENTITY, error))?;
         let owned = self.contribution.members().any(|member| {
             matches!(member,
                 ApplicationSchemaMember::ApplicationMutation { description }
@@ -336,6 +327,19 @@ impl<'a, Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'a, S
         }
         self.factories.bind(&installed, factory)
     }
+}
+
+/// Keeps the installed schema's typed refusal, so a missing authorization
+/// contract stays recognisable through every Home open wrapper.
+fn binding_not_installed(
+    binding: &str,
+    cause: WorthQueryApplicationOperationInstallationDenial,
+) -> WorthQueryPrimaryGraphInstallationDenial {
+    WorthQueryPrimaryGraphInstallationDenial::new(
+        WorthQueryPrimaryGraphInstallationDenialKind::BindingNotInstalled,
+        format!("{binding}: {cause}"),
+    )
+    .with_operation_installation_cause(cause)
 }
 
 fn member_denial(subject: &str) -> WorthQueryPrimaryGraphInstallationDenial {

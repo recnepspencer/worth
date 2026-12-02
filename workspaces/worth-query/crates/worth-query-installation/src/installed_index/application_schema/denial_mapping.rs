@@ -22,6 +22,10 @@ pub(super) fn map_compilation_denial(
         }
         _ => None,
     };
+    let operation_denial = match &denial {
+        ApplicationSchemaCompilationDenial::Operation(denial) => Some(denial.clone()),
+        _ => None,
+    };
     let (kind, subject) = match denial {
         ApplicationSchemaCompilationDenial::CascadeAuthority(gap) => {
             return WorthQueryInstalledApplicationSchemaDenial::missing_cascade_authority(gap);
@@ -169,9 +173,12 @@ pub(super) fn map_compilation_denial(
             (kind, subject)
         }
     };
-    let denial = WorthQueryInstalledApplicationSchemaDenial::new(kind, subject);
-    match canonical_denial {
-        Some(cause) => denial.with_canonical_denial(cause),
+    let mut denial = WorthQueryInstalledApplicationSchemaDenial::new(kind, subject);
+    if let Some(cause) = canonical_denial {
+        denial = denial.with_canonical_denial(cause);
+    }
+    match operation_denial {
+        Some(cause) => denial.with_operation_denial(cause),
         None => denial,
     }
 }
@@ -318,6 +325,24 @@ mod tests {
             assert_eq!(mapped.canonical_denial(), Some(&cause));
             assert_eq!(mapped.subject(), subject);
         }
+    }
+
+    #[test]
+    fn a_refused_operation_keeps_its_typed_denial_through_schema_mapping() {
+        use crate::application_operation::{
+            WorthQueryApplicationOperationInstallationDenial as OperationDenial,
+            WorthQueryApplicationOperationInstallationDenialKind as OperationKind,
+        };
+        use crate::application_schema::ApplicationSchemaCompilationDenial;
+        let refused = OperationDenial::new(OperationKind::MissingAuthorizationContract, "Scrap");
+        let mapped = super::map_compilation_denial(
+            "authorization-schema",
+            ApplicationSchemaCompilationDenial::Operation(refused.clone()),
+        );
+        assert_eq!(mapped.subject(), "Scrap");
+        assert_eq!(mapped.operation_denial(), Some(&refused));
+        let source = std::error::Error::source(&mapped).expect("the operation refusal");
+        assert_eq!(source.downcast_ref::<OperationDenial>(), Some(&refused));
     }
 
     #[test]
