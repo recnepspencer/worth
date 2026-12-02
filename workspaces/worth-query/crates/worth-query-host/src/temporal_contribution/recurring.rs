@@ -2,11 +2,13 @@
 //! projection from a rule row and occurrence advancement. The application
 //! binds these to its schema and owns the rule row.
 
+use super::recurring_vocabulary::WorthQueryRecurringRuleRefusal;
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryInvariantMutationTarget, WorthQueryTemporalInvocationFailure,
-    WorthQueryTemporalInvocationFailureKind, WorthQueryTemporalOccurrenceOutcome,
+    WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
+    WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
+    WorthQueryTemporalOccurrenceOutcome,
 };
 use worth_query_installation::facade::{
     WorthQueryClockCoordinate, WorthQueryConditionalNodeLocation, WorthQueryConditionalNodeRef,
@@ -195,7 +197,24 @@ impl<Rule> Default for WorthQueryRecurringInvoker<Rule> {
 /// rule and, for a rule that already exists, its target and next revision.
 pub struct WorthQueryRecurringScheduleDecision<Schema, Entity> {
     pub hub: WorthQueryInvariantMutationTarget<Schema, Entity>,
+    pub key: WorthQueryApplicationEntityKey<Schema, Entity>,
     pub existing: Option<(WorthQueryInvariantMutationTarget<Schema, Entity>, u64)>,
+}
+
+impl<Schema, Entity> WorthQueryRecurringScheduleDecision<Schema, Entity> {
+    /// Validates the entity key and the identities needed to project any occurrence.
+    #[doc(hidden)]
+    pub fn rule_key(
+        rule_id: &str,
+    ) -> Result<WorthQueryApplicationEntityKey<Schema, Entity>, WorthQueryRecurringRuleRefusal>
+    {
+        let invalid = |_| WorthQueryRecurringRuleRefusal::InvalidRuleKey;
+        WorthQueryTemporalIntentIdentity::declare(rule_id).map_err(invalid)?;
+        // Revisions and due coordinates can grow after the rule is scheduled.
+        occurrence_input_identity(rule_id, u64::MAX, u64::MAX).map_err(invalid)?;
+        WorthQueryApplicationEntityKey::new(format!("rule:{rule_id}"))
+            .map_err(|_| WorthQueryRecurringRuleRefusal::InvalidRuleKey)
+    }
 }
 
 #[doc(hidden)]
@@ -269,11 +288,18 @@ fn occurrence_identities(
 > {
     let key = (&occurrence.rule_id, occurrence.revision, occurrence.due_ns);
     let input =
-        WorthQueryTemporalOperationInputIdentity::declare(format!("{}:{}:{}", key.0, key.1, key.2))
-            .map_err(|denial| denial.to_string())?;
+        occurrence_input_identity(key.0, key.1, key.2).map_err(|denial| denial.to_string())?;
     let idempotency = WorthQueryTemporalIntentIdempotencyRelation::declare(&key)
         .map_err(|_denial| "Recurring operation refused.".to_owned())?;
     Ok((input, idempotency))
+}
+
+fn occurrence_input_identity(
+    rule_id: &str,
+    revision: u64,
+    due_ns: u64,
+) -> Result<WorthQueryTemporalOperationInputIdentity, &'static str> {
+    WorthQueryTemporalOperationInputIdentity::declare(format!("{rule_id}:{revision}:{due_ns}"))
 }
 
 #[cfg(test)]

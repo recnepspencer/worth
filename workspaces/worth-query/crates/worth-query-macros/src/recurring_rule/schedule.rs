@@ -74,6 +74,13 @@ impl Schedule {
                             #execution::new(#refusal::HubRuleIdentifier).into(),
                         );
                     }
+                    let #key = <#decision_type>::rule_key(&#input.rule_id)
+                        .map_err(#execution::new)?;
+                    if #input.lifecycle == #temporal::WorthQueryRecurringLifecycle::Hub {
+                        return ::core::result::Result::Err(
+                            #execution::new(#refusal::HubLifecycle).into(),
+                        );
+                    }
                     let #hub_target = #reader.resolve_entity(#id, ::std::string::String::from(#hub))?;
                     let #hub_target = #reader.mutation_target(&#hub_target)?;
                     let #existing = match #reader.resolve_optional_entity(
@@ -89,6 +96,7 @@ impl Schedule {
                     };
                     ::core::result::Result::Ok(#temporal::WorthQueryRecurringScheduleDecision {
                         hub: #hub_target,
+                        key: #key,
                         existing: #existing,
                     })
                 }
@@ -107,10 +115,9 @@ impl Schedule {
                         return ::core::result::Result::Ok(());
                     }
                     let #hub_target = #writer.projected_entity(&#decision.hub)?;
-                    let #key = #graph::WorthQueryApplicationEntityKey::new(
-                        ::std::format!("rule:{}", #input.rule_id),
-                    ).map_err(|_| #execution::new(#refusal::InvalidRuleKey))?;
-                    let #row = #writer.create_entity_in_context(&#hub_target, <#entity>::reference(), #key)?;
+                    let #row = #writer.create_entity_in_context(
+                        &#hub_target, <#entity>::reference(), #decision.key,
+                    )?;
                     #writer.initialize_field(&#row, #id, ::core::clone::Clone::clone(&#input.rule_id))?;
                     #writer.initialize_field(&#row, #revision, 1_u64)?;
                     #writer.initialize_field(&#row, #fired_count, 0_u64)?;

@@ -3,7 +3,10 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{application_schema::UnitApplicationValueBinding, WorthQueryAction};
 use worth_query_host::facade::{
-    temporal_contribution::WorthQueryRecurringScheduleDecision, WorthQueryHostSession,
+    application_entry::WorthQueryApplicationRequestMutationDenial as Request,
+    primary_graph::MutationHandlerExecutionDenial,
+    temporal_contribution::{WorthQueryRecurringRuleRefusal, WorthQueryRecurringScheduleDecision},
+    WorthQueryHostSession, WorthQuerySessionRunDenial as Run,
 };
 
 fn hub_scope(_: &ScheduleRecurrence) -> String {
@@ -53,9 +56,31 @@ fn catch_up(session: &Session<'_>, now: u64) -> usize {
         .fired()
 }
 
+fn assert_schedule_refused(
+    session: &Session<'_>,
+    action: ScheduleRecurrence,
+    expected: WorthQueryRecurringRuleRefusal,
+) {
+    let before = session.snapshot().unwrap().selected_commit().ordinal();
+    let denial = session.run(action).expect_err("schedule should be refused");
+    let Run::Request(Request::Handler(MutationHandlerExecutionDenial::Handler(cause))) = denial
+    else {
+        panic!("expected a schedule handler refusal, got {denial:?}");
+    };
+    assert_eq!(
+        cause.downcast::<WorthQueryRecurringRuleRefusal>().unwrap(),
+        expected
+    );
+    assert_eq!(
+        session.snapshot().unwrap().selected_commit().ordinal(),
+        before
+    );
+}
+
 #[test]
 fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
-    use WorthQueryRecurringLifecycle::{Active, Cancelled};
+    use WorthQueryRecurringLifecycle::{Active, Cancelled, Hub};
+    use WorthQueryRecurringRuleRefusal::{HubLifecycle, HubRuleIdentifier, InvalidRuleKey};
     let clock = WorthQueryAdmissionClock::system();
     let directory = TestDirectory::new("recurring-runtime-schedule");
     for path in [None, Some(directory.path())] {
@@ -84,25 +109,42 @@ fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
                 max_fires: 4,
                 lifecycle: Active,
             };
-            let before = session.snapshot().unwrap().selected_commit().ordinal();
-            let Err(refusal) = session.run(ScheduleRecurrence {
-                rule_id: "hub".into(),
-                ..action.clone()
-            }) else {
-                panic!("the schedule action accepted the hub identifier");
-            };
-            assert!(
-                format!("{refusal:?}").contains("HubRuleIdentifier"),
-                "{refusal:?}"
+            assert_schedule_refused(
+                &session,
+                ScheduleRecurrence {
+                    rule_id: "hub".into(),
+                    ..action.clone()
+                },
+                HubRuleIdentifier,
             );
-            assert_eq!(
-                session.snapshot().unwrap().selected_commit().ordinal(),
-                before
-            );
+            for rule_id in [
+                String::new(),
+                " standup".into(),
+                "a b".into(),
+                "a".repeat(215),
+            ] {
+                assert_schedule_refused(
+                    &session,
+                    ScheduleRecurrence {
+                        rule_id,
+                        ..action.clone()
+                    },
+                    InvalidRuleKey,
+                );
+            }
+            assert!(rules(&session).is_empty());
 
             session
-                .run(action)
+                .run(action.clone())
                 .expect("create the rule after opening the Home");
+            assert_schedule_refused(
+                &session,
+                ScheduleRecurrence {
+                    lifecycle: Hub,
+                    ..action
+                },
+                HubLifecycle,
+            );
             let initial = RuleView {
                 revision: 1,
                 due_ns: 10,
@@ -140,7 +182,28 @@ fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
         }
         let session = home.local_session(owner(), &clock).unwrap();
         assert_eq!(catch_up(&session, 70), 0);
-        assert_eq!(rules(&session), [expected]);
+        assert_eq!(rules(&session), [expected.clone()]);
+        session
+            .run(ScheduleRecurrence {
+                rule_id: expected.rule_id.clone(),
+                due_ns: 90,
+                interval_ns: expected.interval_ns,
+                max_fires: expected.max_fires,
+                lifecycle: Active,
+            })
+            .expect("reactivate the cancelled rule at a new due time");
+        assert_eq!(catch_up(&session, 89), 0);
+        assert_eq!(catch_up(&session, 90), 1);
+        assert_eq!(
+            rules(&session),
+            [RuleView {
+                revision: 5,
+                due_ns: 105,
+                fired_count: 2,
+                lifecycle: Active,
+                ..expected
+            }]
+        );
         drop(session);
         home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
     }
