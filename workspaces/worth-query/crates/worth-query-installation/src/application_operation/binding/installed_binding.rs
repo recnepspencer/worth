@@ -42,7 +42,7 @@ where
     Binding: ApplicationMutationBinding<Schema>,
 {
     operation: WorthQueryInstalledBoundMutationOperation<Schema, Binding>,
-    principal: WorthQueryInstalledBoundMutationPrincipal<Schema, Binding>,
+    principal: Arc<WorthQueryInstalledBoundMutationPrincipal<Schema, Binding>>,
     meaning: Arc<WorthQueryCompiledApplicationMutationBinding>,
 }
 
@@ -133,17 +133,22 @@ where
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
+        let operation_ref =
+            ApplicationOperationRef::<Schema, Binding::Operation, Binding::Input>::from_declaration;
+        if let Some((meaning, principal)) = self.mutation_bindings.reuse::<Schema, Binding>() {
+            return Ok(WorthQueryInstalledApplicationMutationBinding {
+                operation: self.installed_operation(operation_ref())?,
+                principal,
+                meaning,
+            });
+        }
         let requested = Binding::descriptor();
         let installed = self
             .mutation_catalog
             .get_binding(Binding::IDENTITY)
             .ok_or_else(|| denial(DenialKind::MutationBindingNotInstalled, Binding::IDENTITY))?;
         validate_requested_meaning(installed.descriptor(), &requested)?;
-        let operation = self.installed_operation(ApplicationOperationRef::<
-            Schema,
-            Binding::Operation,
-            Binding::Input,
-        >::from_declaration())?;
+        let operation = self.installed_operation(operation_ref())?;
         let principal = self
             .principal_binding(Binding::principal_binding())
             .map_err(|_| {
@@ -152,6 +157,9 @@ where
                     Binding::IDENTITY,
                 )
             })?;
+        let principal = Arc::new(principal);
+        self.mutation_bindings
+            .remember::<Schema, Binding>(&installed, &principal);
         Ok(WorthQueryInstalledApplicationMutationBinding {
             operation,
             principal,

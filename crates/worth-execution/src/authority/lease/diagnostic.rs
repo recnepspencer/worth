@@ -66,7 +66,7 @@ impl ExecutionResourceLease<'_> {
                     pool: self.authority.pool.clone(),
                     equivalences: self.authority.equivalences.clone(),
                     ledger: Mutex::new(Ledger {
-                        next_id: self.lineage().iter().map(|node| node.id).max().unwrap(),
+                        next_id: self.lineage().map(|node| node.id).max().unwrap(),
                         ..Ledger::default()
                     }),
                 }),

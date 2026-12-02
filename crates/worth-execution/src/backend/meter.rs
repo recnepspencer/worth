@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::{
-    authority::{CancellationToken, ExecutionResourceLease, SerialMemoryBudget},
+    authority::{ExecutionResourceLease, SerialMemoryBudget},
     report::ChargedBytes,
 };
 
@@ -39,6 +39,9 @@ pub(crate) fn active_stop() -> Option<KernelStop> {
 }
 
 mod activity;
+use activity::KernelMeterGuard;
+mod cancellation_lineage;
+mod kernel_state_pool;
 mod observation_scope;
 pub(crate) use observation_scope::ObservationScope;
 mod memory_observation;
@@ -110,7 +113,7 @@ impl<E> From<KernelStop> for KernelFailure<E> {
 #[derive(Clone)]
 pub(crate) struct RunLimits {
     work_loan_affinity: Option<Arc<work_loan::WorkLoanAffinity>>,
-    tokens: Vec<CancellationToken>,
+    cancellation: cancellation_lineage::CancellationLineage,
     deadline: Option<crate::MonotonicDeadline>,
     ceiling: Option<u64>,
     ceiling_owner: NestedStopOwner,
@@ -213,7 +216,7 @@ impl RunLimits {
     }
 
     fn safe_point(&self, stop: &mut NestedStop) -> Result<(), KernelStop> {
-        if self.tokens.iter().any(CancellationToken::is_cancelled) {
+        if self.cancellation.is_cancelled() {
             stop.record(NestedStopOwner::Request);
             return Err(KernelStop::Cancelled);
         }
@@ -337,7 +340,7 @@ impl<'a, 'lease> KernelContext<'a, 'lease> {
     pub(crate) fn new(limits: RunLimits) -> Self {
         crate::backend::setup_observation::stage_setup();
         Self {
-            meter: Rc::new(RefCell::new(KernelState {
+            meter: kernel_state_pool::acquire(KernelState {
                 issued_work_loan: None,
                 accounting: limits.accounted.then(|| KernelMeter {
                     capture: None,
@@ -348,7 +351,7 @@ impl<'a, 'lease> KernelContext<'a, 'lease> {
                 nested_stop: NestedStop::Clear,
                 pending_request_refusal: false,
                 checkpoint_stop: None,
-            })),
+            }),
             _lease: PhantomData,
         }
     }
@@ -378,8 +381,6 @@ impl<'a, 'lease> KernelContext<'a, 'lease> {
         self.meter.borrow().checkpoint_stop
     }
 }
-
-pub(crate) struct KernelMeterGuard;
 
 // The owned observation guard lends, but cannot replace, the active meter.
 pub(super) fn visit_active_meter_for_test(

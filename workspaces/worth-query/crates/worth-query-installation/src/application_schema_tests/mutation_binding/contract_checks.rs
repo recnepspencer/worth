@@ -145,7 +145,7 @@ fn typed_mutation_lookup_denies_each_changed_contract_axis() {
     );
 }
 
-fn installed_mutation_index() -> WorthQueryInstalledPackageIndex {
+pub(super) fn installed_mutation_index() -> WorthQueryInstalledPackageIndex {
     let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
         MutationSchema::OWNER,
         MutationSchema::MAJOR,

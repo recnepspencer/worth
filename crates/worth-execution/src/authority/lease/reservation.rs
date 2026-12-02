@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::{room, ExecutionResourceLease, LeaseDenial, ReservedMemory, ResourceReservation};
+use super::{room, AuthorityInner, ChargedLineage, ExecutionResourceLease, LeaseDenial};
 
 #[cfg(test)]
 mod tests;
@@ -56,11 +56,64 @@ impl From<LeaseDenial> for SlotRefusal {
     }
 }
 
+/// Workers and memory one reservation charges until it drops.
+pub(crate) struct ResourceReservation {
+    pub(super) authority: Arc<AuthorityInner>,
+    pub(super) memory: Option<ReservedMemory>,
+    pub(super) worker_lineage: ChargedLineage,
+    pub(super) worker_count_per_node: usize,
+    pub(super) process_workers: usize,
+}
+
+pub(super) struct ReservedMemory {
+    pub(super) lineage: ChargedLineage,
+    pub(super) bytes: u64,
+}
+
+impl Drop for ResourceReservation {
+    fn drop(&mut self) {
+        let mut ledger = self
+            .authority
+            .ledger
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        ledger.active_workers -= self.process_workers;
+        if let Some(memory) = &self.memory {
+            if memory.bytes != 0
+                && let Some(budget) = memory
+                    .lineage
+                    .ids()
+                    .find_map(|id| ledger.serial_budgets.get(&id))
+            {
+                let _ = budget.resize(memory.bytes, 0);
+            }
+            ledger.charged_memory_bytes -= memory.bytes;
+        }
+        for id in self.worker_lineage.ids() {
+            let usage = ledger.nodes.get_mut(&id).expect("reservation has a node");
+            usage.active_workers -= self.worker_count_per_node;
+        }
+        if let Some(memory) = &self.memory {
+            for id in memory.lineage.ids() {
+                let usage = ledger.nodes.get_mut(&id).expect("reservation has a node");
+                usage.charged_memory_bytes -= memory.bytes;
+            }
+        }
+        let memory_nodes = self.memory.iter().flat_map(|memory| memory.lineage.ids());
+        for id in self.worker_lineage.ids().chain(memory_nodes) {
+            ledger.retire_if_idle(id);
+        }
+        let retired = ledger.take_unused_nodes();
+        drop(ledger);
+        drop(retired);
+    }
+}
+
 impl ExecutionResourceLease<'_> {
     pub(super) fn reserve<Busy: OnBusy>(
         &self,
         process_workers: usize,
-        worker_nodes: Vec<u64>,
+        worker_nodes: ChargedLineage,
         worker_count_per_node: usize,
         memory_bytes: Option<u64>,
     ) -> Result<ResourceReservation, Busy::Refusal> {
@@ -68,10 +121,10 @@ impl ExecutionResourceLease<'_> {
             return Ok(ResourceReservation {
                 authority: Arc::clone(&self.authority),
                 memory: Some(ReservedMemory {
-                    lineage: Vec::new(),
+                    lineage: ChargedLineage::empty(),
                     bytes: 0,
                 }),
-                worker_lineage: Vec::new(),
+                worker_lineage: ChargedLineage::empty(),
                 worker_count_per_node: 0,
                 process_workers: 0,
             });
@@ -90,12 +143,12 @@ impl ExecutionResourceLease<'_> {
             ledger.active_workers,
             process_workers,
             config.max_workers.get(),
-        ) && lineage.iter().all(|node| {
+        ) && lineage.clone().all(|node| {
             let used = ledger
                 .nodes
                 .get(&node.id)
                 .map_or(0, |usage| usage.active_workers);
-            let added = if worker_nodes.contains(&node.id) {
+            let added = if worker_nodes.contains(node.id) {
                 worker_count_per_node
             } else {
                 0
@@ -106,7 +159,7 @@ impl ExecutionResourceLease<'_> {
             (process_workers, worker_nodes, worker_count_per_node)
         } else {
             Busy::busy()?;
-            (0, Vec::new(), 0)
+            (0, ChargedLineage::empty(), 0)
         };
         let serial_budget = self.lineage_serial_budget_node();
         if let Some(memory_bytes) = memory_bytes {
@@ -114,7 +167,7 @@ impl ExecutionResourceLease<'_> {
                 &ledger,
                 config.charged_memory_bytes,
                 0,
-                lineage.iter().map(|node| (*node, 0)),
+                lineage.clone().map(|node| (node, 0)),
                 memory_bytes,
             )
             .map_err(LeaseDenial::MemoryExhausted)?;
@@ -122,7 +175,9 @@ impl ExecutionResourceLease<'_> {
                 && let Some((_, budget)) = serial_budget
             {
                 budget.resize(0, memory_bytes).map_err(|denial| {
-                    LeaseDenial::MemoryExhausted(denial.offset_ancestor(lineage.len() as u32))
+                    LeaseDenial::MemoryExhausted(
+                        denial.offset_ancestor(lineage.clone().count() as u32),
+                    )
                 })?;
             }
         }
@@ -135,7 +190,7 @@ impl ExecutionResourceLease<'_> {
         // therefore records only the nodes it actually charges: one naming a
         // node it charged nothing would find it removed by another release.
         let worker_nodes = if worker_count_per_node == 0 {
-            Vec::new()
+            ChargedLineage::empty()
         } else {
             worker_nodes
         };
@@ -148,12 +203,10 @@ impl ExecutionResourceLease<'_> {
                 .entry(budget_node_id)
                 .or_insert_with(|| budget.clone());
         }
-        for node in lineage
-            .iter()
-            .filter(|node| charged_bytes.is_some() || worker_nodes.contains(&node.id))
+        for node in lineage.filter(|node| charged_bytes.is_some() || worker_nodes.contains(node.id))
         {
             let usage = ledger.nodes.entry(node.id).or_default();
-            if worker_nodes.contains(&node.id) {
+            if worker_nodes.contains(node.id) {
                 usage.active_workers += worker_count_per_node;
             }
             if let Some(bytes) = charged_bytes {
@@ -164,9 +217,9 @@ impl ExecutionResourceLease<'_> {
             authority: Arc::clone(&self.authority),
             memory: memory_bytes.map(|bytes| ReservedMemory {
                 lineage: if charged_bytes.is_some() {
-                    lineage.iter().map(|node| node.id).collect()
+                    ChargedLineage::whole(&self.node)
                 } else {
-                    Vec::new()
+                    ChargedLineage::empty()
                 },
                 bytes,
             }),

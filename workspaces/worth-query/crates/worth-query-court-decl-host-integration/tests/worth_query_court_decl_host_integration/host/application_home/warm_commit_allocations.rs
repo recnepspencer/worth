@@ -1,7 +1,9 @@
 //! Heap allocations of a warm ordinary local mutation on a real Directory
 //! Home. Install-time meaning is built once: the installed mutation operation
-//! is reused by its installed schema, and Signal's built-in resource policy
-//! registry is frozen once per process, so neither is rebuilt per commit.
+//! and its validated mutation binding are reused by their installed schema,
+//! and Signal's built-in resource policy registry is frozen once per process.
+//! Execution scopes share their lease lineage and cancellation sources instead
+//! of copying them, and reuse their thread's kernel state cells.
 use super::commit_media_cost::open;
 use super::pending_support::{scope, set};
 use super::*;
@@ -10,10 +12,11 @@ use worth_query_host::facade::{
 };
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
-/// A warm commit measures ~12,100 allocations here. Rebuilding its three
-/// operation installations (~1,700) or its two built-in policy registries
-/// (~1,480) per commit, as before reuse, exceeds this ceiling (15,273 measured).
-const WARM_COMMIT_ALLOCATIONS: u64 = 12_800;
+/// A warm commit measures ~8,700 allocations here. Copying each scope's lease
+/// lineage and cancellation tokens again (~2,500), allocating a kernel state
+/// cell per scope (~400) or rebuilding the mutation binding descriptor and
+/// principal binding on each lookup (~250) exceeds this ceiling.
+const WARM_COMMIT_ALLOCATIONS: u64 = 8_900;
 
 #[test]
 fn warm_local_mutation_stays_under_its_allocation_ceiling() {
@@ -39,6 +42,7 @@ fn warm_local_mutation_stays_under_its_allocation_ceiling() {
     commit(0x7761_726d, 8);
     commit(0x7761_726e, 9);
     let ((), warm) = measure_allocations(|| commit(0x7761_726f, 10));
+    assert!(warm.alloc_count > 0, "the allocation window observed the commit");
     assert!(
         warm.alloc_count <= WARM_COMMIT_ALLOCATIONS,
         "warm local mutation allocated {warm:?}, ceiling {WARM_COMMIT_ALLOCATIONS}"

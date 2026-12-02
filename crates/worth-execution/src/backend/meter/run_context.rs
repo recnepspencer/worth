@@ -3,8 +3,8 @@ use std::sync::Arc;
 use crate::authority::{ExecutionResourceLease, SerialRequest};
 
 use super::{
-    activity, NestedComputationStop, NestedStopOwner, PhysicalActivity, RunLimits, WorkerActivity,
-    ACTIVE_METER,
+    activity, cancellation_lineage::CancellationLineage, NestedComputationStop, NestedStopOwner,
+    PhysicalActivity, RunLimits, WorkerActivity, ACTIVE_METER,
 };
 
 impl RunLimits {
@@ -25,16 +25,8 @@ impl RunLimits {
         let work_loan_affinity = parent
             .as_ref()
             .and_then(|parent| parent.borrow().limits.work_loan_affinity.clone());
-        let parent_tokens = parent
-            .as_ref()
-            .map_or(0, |meter| meter.borrow().limits.tokens.len());
-        let lease_tokens = lease.map_or(0, ExecutionResourceLease::lineage_depth);
-        let mut tokens = Vec::with_capacity(
-            parent_tokens
-                .checked_add(lease_tokens)
-                .expect("checked framework context token count"),
-        );
         let (
+            cancellation,
             deadline,
             ceiling,
             ceiling_owner,
@@ -46,8 +38,8 @@ impl RunLimits {
             serial_memory,
         ) = if let Some(parent) = parent {
             let parent = parent.borrow();
-            tokens.extend(parent.limits.tokens.iter().cloned());
             (
+                parent.limits.cancellation.clone(),
                 parent.limits.deadline.clone(),
                 parent
                     .limits
@@ -69,6 +61,7 @@ impl RunLimits {
                 (None, None) => (Arc::new(PhysicalActivity::default()), true),
             };
             (
+                CancellationLineage::default(),
                 None,
                 None,
                 NestedStopOwner::Request,
@@ -82,7 +75,7 @@ impl RunLimits {
         };
         let mut limits = Self {
             work_loan_affinity,
-            tokens,
+            cancellation,
             deadline,
             ceiling,
             ceiling_owner,
@@ -95,7 +88,7 @@ impl RunLimits {
             accounted: true,
         };
         if let Some(lease) = lease {
-            limits.tokens.extend(lease.cancellation_lineage());
+            limits.cancellation = limits.cancellation.with_lease(lease);
             limits.deadline = match (limits.deadline, lease.deadline()) {
                 (Some(parent), Some(child)) => Some(parent.meet(child)),
                 (Some(parent), None) => Some(parent),
@@ -163,7 +156,7 @@ impl RunLimits {
             return self;
         };
         self.accounted |= request.memory().is_some();
-        self.tokens.push(request.cancellation.clone());
+        self.cancellation = self.cancellation.with_request(request.cancellation.clone());
         self.deadline = match (self.deadline, request.deadline.clone()) {
             (Some(parent), Some(own)) => Some(parent.meet(own)),
             (parent, own) => parent.or(own),

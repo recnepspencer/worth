@@ -32,18 +32,18 @@ impl KernelContext<'_, '_> {
         let lease = interruption_backing_lease(original_lease, leased)?;
         let result = run_invoking_preparation(|| {
             let built = (|| {
-                let (count, deadline, accounted) = {
+                let (tokens, deadline, accounted) = {
                     let meter = self.meter.borrow();
                     (
-                        meter.limits.tokens.len(),
+                        meter.limits.cancellation.clone(),
                         meter.limits.deadline.clone(),
                         meter.accounting.is_some(),
                     )
                 };
+                let count = tokens.tokens().count();
                 let mut builder =
                     InterruptionViewBuilder::allocate(lease.as_ref(), accounted, count, deadline)?;
-                for index in 0..count {
-                    let token = self.meter.borrow().limits.tokens[index].clone();
+                for token in tokens.tokens() {
                     builder.push(token)?;
                 }
                 builder.seal()
