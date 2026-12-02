@@ -97,6 +97,9 @@ pub struct WorthQueryApplicationReadAttempt<
     execution: worth_execution::ExecutionRequest<'request, 'authority>,
     value_decode: super::super::value_decode::ValueDecodeState,
     admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
+    /// The projection namespace a projected decision read in; none for an
+    /// ordinary read.
+    projection_authority: Option<u64>,
     lease: WorthQueryApplicationSnapshotLease,
     layout: Arc<super::super::schema_layout::WorthQueryPrimaryGraphLayout>,
     entity_resolution: WorthQueryInstalledEntityResolutionContext,
@@ -134,6 +137,9 @@ pub struct WorthQueryCompleteApplicationReadSet<
     pub(crate) admission:
         Box<WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>>,
     pub(crate) lease: WorthQueryApplicationSnapshotLease,
+    /// The projection namespace of the decision's identities: an effect may
+    /// name only an identity issued there. None for an ordinary read.
+    pub(crate) projection_authority: Option<u64>,
     pub(crate) application_projection: Option<Arc<CompletedFactProjection>>,
     pub(crate) original_read: Option<Arc<CompletedOriginalRead>>,
     pub(crate) installed_read_scopes: CompletedReadScopes,

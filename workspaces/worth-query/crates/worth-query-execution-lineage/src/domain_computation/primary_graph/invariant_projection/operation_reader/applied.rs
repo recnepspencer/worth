@@ -12,6 +12,9 @@ use worth_relational::facade::runtime::{
 /// The independently admitted before product supplies authorization only.
 pub struct AppliedOperationProjection<Schema, Operation> {
     pub admission: WorthQueryOperationAdmissionIdentity,
+    /// The projection namespace the decision read in; see
+    /// `WorthQueryApplicationOperationInvariantProjectionSnapshot::projection_authority`.
+    pub projection_authority: u64,
     pub read: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     pub scope: super::super::WorthQueryRealizedProjectionScope,
     pub facts: DecisionReads,
@@ -146,6 +149,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             output,
             AppliedOperationProjection {
                 admission: admission.admission_identity(),
+                projection_authority: self.authority_identity,
                 read: own_outputs.unwrap_or(candidate).clone(),
                 scope: completed.realized_scope,
                 facts,

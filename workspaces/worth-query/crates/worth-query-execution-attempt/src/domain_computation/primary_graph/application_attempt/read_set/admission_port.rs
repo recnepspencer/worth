@@ -89,6 +89,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             execution: *execution,
             value_decode: context.value_decode,
             admission,
+            projection_authority: None,
             lease,
             layout,
             entity_resolution,
@@ -157,6 +158,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             )
         })?;
         let root = admission.scope_entity_id();
+        let projection_authority = projection.projection_authority();
         let (lease, projected_scope, decision_reads, dependent_source_facts, consumed_outputs) =
             projection.into_lease_and_realized_scope();
         let (expected_facts, computation_reads) = decision_reads
@@ -175,6 +177,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             execution: *execution,
             value_decode: context.value_decode,
             admission,
+            projection_authority: Some(projection_authority),
             lease,
             layout,
             entity_resolution,
@@ -280,6 +283,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             execution: *execution,
             value_decode: context.value_decode,
             admission,
+            projection_authority: Some(projection.projection_authority),
             lease,
             layout,
             entity_resolution,
