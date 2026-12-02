@@ -84,7 +84,8 @@ theorem home_budget : rangeBudget homeIndexBytes = 255 := by decide
 theorem default_index_defers_the_ninth_hole :
     keepsHeadroom 8 9 0 (rangeBudget defaultIndexBytes) = false := by decide
 
-/-- Under the Home budget a new hole retires while at most 248 ranges are free. -/
+/-- Under the Home budget a new hole retires while fewer than 248 ranges are free
+(at most 248 after the release). -/
 theorem home_index_retires_up_to_the_batch_share (holes : Nat) (h : holes + 1 ≤ 248) :
     keepsHeadroom holes (holes + 1) 0 (rangeBudget homeIndexBytes) = true := by
   simp [keepsHeadroom, batchShare, home_budget]; omega

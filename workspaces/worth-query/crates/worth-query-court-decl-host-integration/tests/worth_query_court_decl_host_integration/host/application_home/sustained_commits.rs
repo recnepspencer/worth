@@ -8,7 +8,9 @@ use super::pending_support::{balance, scope};
 use super::single_wal_member::{commit, open_at, reopen_at};
 use super::*;
 use worth_query_host::facade::storage::StoreCommitDurability;
-use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
+use worth_query_testkit_host::facade::host::commit_cost::{
+    allocation_probe_is_installed, measure_allocations,
+};
 
 /// Consecutive commits whose fewest allocations stand for one steady commit.
 const WINDOW: u64 = 4;
@@ -31,6 +33,10 @@ fn fewest_commit_allocations(home: &Home, first: u64) -> u64 {
 
 #[test]
 fn commit_allocations_and_the_run_ledger_stay_bounded_across_commits_and_reopen() {
+    assert!(
+        allocation_probe_is_installed(),
+        "tracking global allocator must be installed"
+    );
     let location = fixture::location();
     let lease = checkpoint_capture::lease(256 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
@@ -44,6 +50,7 @@ fn commit_allocations_and_the_run_ledger_stay_bounded_across_commits_and_reopen(
         commit(&home, key, key);
     });
     let early = fewest_commit_allocations(&home, 9);
+    assert!(early > 0, "a real commit must record nonzero allocations");
     let late_first = 9 + WINDOW + ACCUMULATED;
     (9 + WINDOW..late_first).for_each(|key| {
         commit(&home, key, key);

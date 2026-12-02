@@ -46,7 +46,7 @@ Expected: `Lean kernel audit PASSED` with no `sorry` and no axiom outside
 |---|---|
 | `default_budget`, `home_budget` | the default index funds 15 ranges, the Home's 255 |
 | `default_index_defers_the_ninth_hole` | the measured cliff: with 15 ranges an isolated release after 8 holes is deferred |
-| `home_index_retires_up_to_the_batch_share` | under the Home budget a new hole retires while at most 248 ranges are free |
+| `home_index_retires_up_to_the_batch_share` | under the Home budget a new hole retires while fewer than 248 ranges are free (at most 248 after the release) |
 | `small_budget_rule_unchanged` | every budget of at most 15 ranges, the default among them, keeps exactly the old half-budget rule |
 | `batch_share_bounded` | one batch never plans more than seven extent ranges, whatever the budget |
 | `coalescing_release_always_retires` | a release that does not grow the index is never deferred |
