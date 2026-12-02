@@ -2,6 +2,8 @@
 #[derive(Debug)]
 pub enum ProductBranchNavigationDenial {
     OwnerUnavailable,
+    /// Another change of the reference is in progress.
+    Busy,
     /// The expected head is no longer the reference's head.
     HeadMoved,
     /// The target is not another commit on the head's first-parent line, or
@@ -10,9 +12,8 @@ pub enum ProductBranchNavigationDenial {
     /// A commit between the head and the target changed the Signal component.
     /// Signal retains no historical heads to return to.
     SignalComponentChanged,
-    /// The Home journals its references; journaled navigation is not yet
-    /// supported, so nothing was moved.
-    DurableHomeUnsupported,
+    /// The Home's journal refused the step's record; nothing moved.
+    Journal(crate::durability::WorldDurableMediumDenial),
     /// The reference's protection refused: it is protected, shared or a tag.
     Protection(crate::branch::BranchProtectionDenial),
     Branch(crate::branch::RuntimeWorldBranchAdmissionDenial),
@@ -21,8 +22,9 @@ pub enum ProductBranchNavigationDenial {
     Correspondence,
     /// Head retention or history protection could not be issued.
     Retention,
-    /// A component moved but the reference did not, and the component could
-    /// not be returned. The Home must recover before serving this reference.
+    /// The step's record or a moved component may disagree with the
+    /// reference. The reference refuses every move until the Home reopens,
+    /// which completes the step.
     RecoveryRequired,
 }
 
@@ -50,10 +52,15 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
         "A commit in the step changed reactive Signal state, which cannot be stepped over.",
         (Conflict, Final)
     ),
-    Self::DurableHomeUnsupported => (
-        "durable_home_unsupported",
-        "Navigation is not yet journaled on a durable Home.",
-        (Unavailable, Final)
+    Self::Busy => (
+        "busy",
+        "Another change of the branch is in progress.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::Journal(cause) => (
+        "journal",
+        "The durable World refused to record the step.",
+        (from cause)
     ),
     Self::Protection(cause) => (
         "protection",
@@ -82,7 +89,7 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
     ),
     Self::RecoveryRequired => (
         "recovery_required",
-        "A component moved without the reference; recover the Home before proceeding.",
+        "The step is not settled; reopen the Home to complete it.",
         (Indeterminate, Escalate)
     ),
 });

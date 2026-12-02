@@ -41,6 +41,16 @@ pub(crate) trait RuntimeWorldAncestryService {
         commit: &CompositeCommitIdentity,
         budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+    /// This World's own commit with a recorded ordinal, as a step target on
+    /// `head`'s first-parent line: an ancestor (undo) or a retained
+    /// descendant (redo). A durable undo record names commits by ordinal.
+    fn observe_recorded_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        ordinal: u64,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
     fn merge_bases(
         &self,
         request: &ExecutionRequest<'_, '_>,

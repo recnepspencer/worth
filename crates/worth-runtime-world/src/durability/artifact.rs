@@ -2,6 +2,8 @@ use super::WorldRelationalReleaseEvidence;
 use std::sync::Arc;
 mod creation;
 mod movement;
+mod navigation;
+pub(crate) use navigation::WorldNavigationRecord;
 mod reference_policy;
 pub(crate) use movement::{WorldMovementRole, WorldMovementSource};
 pub(crate) use reference_policy::{WorldReferencePolicyChange, WorldReferencePolicyRecord};
@@ -118,6 +120,8 @@ pub(crate) enum WorldRecord {
         publishing_incarnation: HomeIncarnation,
         movement: Option<ReferenceMoveDecision>,
     },
+    /// A workspace step: the reference selects a retained commit again.
+    Navigated(WorldNavigationRecord),
     BranchClosed {
         head: DurableWorldHead,
         retiring_incarnation: HomeIncarnation,
@@ -151,6 +155,7 @@ impl WorldRecord {
             Self::Owner { owner } => *owner,
             Self::Branch { head, .. } | Self::BranchClosed { head, .. } => head.branch.owner(),
             Self::RootAdopted { expected, .. } => expected.branch.owner(),
+            Self::Navigated(navigation) => navigation.expected.branch.owner(),
             Self::ReferencePolicy(policy) => policy.head.branch.owner(),
             Self::HistoryRetired { owner, .. } => *owner,
             Self::CreationIntent(intent) => intent.association.attempt().owner(),
@@ -171,6 +176,7 @@ impl WorldRecord {
             | Self::Branch { .. }
             | Self::BranchCreated(_)
             | Self::RootAdopted { .. }
+            | Self::Navigated(_)
             | Self::ReferencePolicy(_)
             | Self::BranchClosed { .. } => WorldDurableJournal::Branches,
             Self::OpenAttempt(_)
@@ -244,6 +250,7 @@ impl WorldDurableArtifact {
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::ReferencePolicy(_)
             | WorldRecord::HistoryRetired { .. } => None,
         }

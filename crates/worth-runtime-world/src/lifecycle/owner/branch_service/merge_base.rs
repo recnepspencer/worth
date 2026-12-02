@@ -50,6 +50,20 @@ where
         }
     }
 
+    fn observe_recorded_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        ordinal: u64,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
+        match self.observe_ancestor(request, head, &commit, budget) {
+            Ok(ancestor) => Ok(ancestor),
+            Err(_) => self.observe_redo_step(request, head, &commit, budget),
+        }
+    }
+
     fn observe_redo_step(
         &self,
         request: &ExecutionRequest<'_, '_>,

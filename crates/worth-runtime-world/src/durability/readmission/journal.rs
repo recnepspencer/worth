@@ -130,6 +130,9 @@ impl WorldCheckpointImage {
                     execution,
                 )?;
             }
+            WorldRecord::Navigated(_) => {
+                self.collect_navigation(record.clone(), position, digest, execution)?
+            }
             WorldRecord::ReferencePolicy(_) => {
                 insert(
                     &mut self.reference_policies,

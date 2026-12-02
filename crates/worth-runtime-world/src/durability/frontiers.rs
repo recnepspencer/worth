@@ -30,6 +30,7 @@ impl WorldIdentityFrontiers {
         match record {
             WorldRecord::Owner { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::ReferencePolicy(_) => Ok(()),
             WorldRecord::Branch {
                 head,

@@ -27,6 +27,10 @@ impl ProductBranchReferenceLoss {
         }
     }
 
+    pub(crate) fn cell_denial(&self) -> &ProductBranchReferenceCellDenial {
+        &self.denial
+    }
+
     pub(crate) fn protection_denial(&self) -> Option<BranchProtectionDenial> {
         match self.denial {
             ProductBranchReferenceCellDenial::Protection(denial) => Some(denial),

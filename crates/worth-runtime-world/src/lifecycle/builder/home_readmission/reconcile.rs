@@ -20,6 +20,7 @@ use recovered_references::{find, insert};
 mod root_selection;
 use root_selection::install_adopted_root;
 mod horizon;
+mod navigation;
 #[cfg(test)]
 pub(crate) use horizon::require_retained_native_predecessor;
 mod unpublished;
@@ -278,6 +279,18 @@ where
                             execution,
                         )?
                     }
+                }
+                WorldRecord::Navigated(step) => {
+                    let installed = navigation::Installed {
+                        observations: &observations,
+                        descriptors: &descriptors,
+                        ancestors: &horizon.ancestors,
+                    };
+                    let (observed, after) =
+                        navigation::install(root, step, &installed, native, authority, execution)?;
+                    let expected = (step.expected.incarnation, step.expected.generation);
+                    let point = points.get(&expected).ok_or(Denial::MissingPredecessor)?;
+                    (observed, after, point.clone())
                 }
                 WorldRecord::Owner { .. }
                 | WorldRecord::Occurrence { .. }

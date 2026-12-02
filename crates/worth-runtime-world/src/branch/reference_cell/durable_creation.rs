@@ -323,6 +323,8 @@ impl Drop for WorldProductCreationPermit {
             | ProductMovementPhase::Archived
             | ProductMovementPhase::ProtectionInFlight
             | ProductMovementPhase::ProtectionRecoveryRequired
+            | ProductMovementPhase::NavigationInFlight
+            | ProductMovementPhase::NavigationRecoveryRequired
             | ProductMovementPhase::RetirementRecoveryRequired) => original,
         };
     }

@@ -166,6 +166,20 @@ impl HorizonContext {
                 };
                 super::insert(points, key, &point, execution)?;
             }
+            // A disposed step: carry the state it installed for any later
+            // reference that names it.
+            WorldRecord::Navigated(step) => {
+                let commits = (step.expected.commit, step.selected.commit);
+                if let Some(after) =
+                    super::navigation::navigated_state(commits, descriptors, authority, execution)?
+                {
+                    super::insert(descriptors, &step.selected.commit, &after, execution)?;
+                }
+                let expected = (step.expected.incarnation, step.expected.generation);
+                if let Some(point) = points.get(&expected).cloned() {
+                    super::insert(points, key, &point, execution)?;
+                }
+            }
             _ => return Err(Denial::BranchLineage),
         }
         // If an earlier generation of a retired branch was installed (e.g.

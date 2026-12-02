@@ -165,6 +165,12 @@ pub(crate) enum WorldArtifactInput<'a> {
         publishing_incarnation: HomeIncarnation,
         movement: Option<ReferenceMoveDecision>,
     },
+    Navigated {
+        expected: WorldHeadInput<'a>,
+        selected: WorldHeadInput<'a>,
+        publishing_incarnation: HomeIncarnation,
+        movement: Option<ReferenceMoveDecision>,
+    },
     BranchClosed {
         head: WorldHeadInput<'a>,
         retiring_incarnation: HomeIncarnation,
@@ -194,6 +200,9 @@ impl WorldArtifactInput<'_> {
             | Self::BranchClosed { head, .. }
             | Self::ReferencePolicy { head, .. } => Ok(head.name.len()),
             Self::RootAdopted {
+                expected, selected, ..
+            }
+            | Self::Navigated {
                 expected, selected, ..
             } => expected
                 .name
@@ -278,6 +287,21 @@ impl WorldArtifactInput<'_> {
                 publishing_incarnation,
                 movement,
             },
+            Self::Navigated {
+                expected,
+                selected,
+                publishing_incarnation,
+                movement,
+            } => {
+                let record = super::WorldNavigationRecord {
+                    expected: expected.materialize()?,
+                    selected: selected.materialize()?,
+                    publishing_incarnation,
+                    movement,
+                };
+                record.validate_description()?;
+                WorldRecord::Navigated(record)
+            }
             Self::BranchClosed {
                 head,
                 retiring_incarnation,

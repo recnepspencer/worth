@@ -244,6 +244,7 @@ impl WorldProgramActivationHistoryEntry<'_> {
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::ReferencePolicy(_)
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::HistoryRetired { .. } => {
                 unreachable!("only admitted origins/opens own history entries")
             }
@@ -279,6 +280,7 @@ impl WorldProgramActivationHistoryEntry<'_> {
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::ReferencePolicy(_)
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::HistoryRetired { .. } => {
                 unreachable!("only admitted origins/opens own history entries")
             }
@@ -299,6 +301,7 @@ impl WorldProgramActivationHistoryEntry<'_> {
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::ReferencePolicy(_)
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::HistoryRetired { .. } => {
                 unreachable!("only admitted origins/opens own history entries")
             }

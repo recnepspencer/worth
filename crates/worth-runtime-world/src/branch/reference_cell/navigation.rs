@@ -1,46 +1,46 @@
 //! Undo and redo of a personal workspace: the reference moves to a commit
 //! History already retains, at exactly the next generation, authoring no
 //! commit. The protection gate refuses the move on any protected or shared
-//! reference, under the same lock that installs it.
+//! reference, under the same lock that fences the reference for the step.
 use super::*;
 use worth_proof::ReferenceMoveKind;
 
+/// Exclusive cell barrier held while a step is journaled and its components
+/// move. Installing the successor or proving no effect clears it; dropping it
+/// unresolved leaves a recovery-required barrier, because a journaled step or
+/// a moved component may then disagree with the reference until reopen.
+#[must_use = "a step installs its successor, or is proven to have no effect"]
+pub(crate) struct WorldProductNavigationPermit {
+    cell: ProductBranchReferenceCell,
+    expected: ProductBranchReferenceSnapshot,
+    armed: bool,
+}
+
 impl ProductBranchReferenceCell {
-    /// Install `successor` if `expected` is still exactly this cell's head and
-    /// the reference's rules admit navigation now. A refusal returns the
-    /// successor's custody untouched.
-    pub(crate) fn navigate_expected(
+    /// Fence the reference for one step if `expected` is still exactly its
+    /// head and its rules admit navigation now.
+    pub(crate) fn begin_navigation(
         &self,
         expected: &ProductBranchObservation,
-        mut successor: ProductBranchHeadProtection,
-    ) -> Result<
-        ProductBranchReferenceSnapshot,
-        (ProductBranchReferenceLoss, ProductBranchHeadProtection),
-    > {
+    ) -> Result<WorldProductNavigationPermit, ProductBranchReferenceLoss> {
         let mut current = self.state.write();
         let refused = |denial, current: &ProductBranchReferenceImage| ProductBranchReferenceLoss {
             denial,
             observed_head: current.snapshot.clone(),
         };
         if let Some(denial) = current.movement.denial() {
-            return Err((refused(denial, &current), successor));
+            return Err(refused(denial, &current));
         }
         if current.protection.is_none() {
-            return Err((
-                refused(ProductBranchReferenceCellDenial::Retired, &current),
-                successor,
-            ));
+            return Err(refused(ProductBranchReferenceCellDenial::Retired, &current));
         }
         if &current.snapshot != expected.snapshot() {
             let mismatch = expected
                 .mismatch_against_snapshot(&current.snapshot)
                 .expect("snapshot equality and observation comparison must agree");
-            return Err((
-                refused(
-                    ProductBranchReferenceCellDenial::ExpectedHeadMismatch(mismatch),
-                    &current,
-                ),
-                successor,
+            return Err(refused(
+                ProductBranchReferenceCellDenial::ExpectedHeadMismatch(mismatch),
+                &current,
             ));
         }
         if let Err(denial) = self.policy.admit(
@@ -48,24 +48,39 @@ impl ProductBranchReferenceCell {
             ReferenceMoveKind::Navigate,
             expected.move_decision(),
         ) {
-            return Err((refused(denial, &current), successor));
+            return Err(refused(denial, &current));
         }
-        if let Err(denial) = super::successor_validation::validate_successor_occurrence(
-            &current.snapshot,
-            successor.snapshot(),
-        ) {
-            return Err((refused(denial, &current), successor));
-        }
-        if successor.validate().is_err()
-            || successor.snapshot().selected_commit() == current.snapshot.selected_commit()
-        {
-            return Err((
-                refused(
-                    ProductBranchReferenceCellDenial::SuccessorProtectionMismatch,
-                    &current,
-                ),
-                successor,
-            ));
+        current.movement = ProductMovementPhase::NavigationInFlight;
+        Ok(WorldProductNavigationPermit {
+            cell: self.clone(),
+            expected: current.snapshot.clone(),
+            armed: true,
+        })
+    }
+}
+
+impl WorldProductNavigationPermit {
+    /// Install `successor`, the expected head's step at the next generation.
+    /// A refusal returns its custody untouched and keeps the barrier armed.
+    pub(crate) fn install(
+        mut self,
+        mut successor: ProductBranchHeadProtection,
+    ) -> Result<ProductBranchReferenceSnapshot, (Self, ProductBranchHeadProtection)> {
+        let mut current = self.cell.state.write();
+        let fenced = matches!(current.movement, ProductMovementPhase::NavigationInFlight)
+            && current.snapshot == self.expected
+            && current.protection.is_some();
+        let valid = fenced
+            && super::successor_validation::validate_successor_occurrence(
+                &current.snapshot,
+                successor.snapshot(),
+            )
+            .is_ok()
+            && successor.validate().is_ok()
+            && successor.snapshot().selected_commit() != current.snapshot.selected_commit();
+        if !valid {
+            drop(current);
+            return Err((self, successor));
         }
         let seated = current
             .protection
@@ -83,9 +98,31 @@ impl ProductBranchReferenceCell {
                 checkouts,
             },
         );
-        self.policy.advanced(&current);
+        self.cell.policy.advanced(&current);
+        self.armed = false;
         drop(current);
         drop(old_image);
         Ok(after)
+    }
+
+    /// Nothing moved: the reference serves its expected head again.
+    pub(crate) fn proven_no_effect(mut self) {
+        let mut current = self.cell.state.write();
+        if matches!(current.movement, ProductMovementPhase::NavigationInFlight) {
+            current.movement = ProductMovementPhase::Idle;
+        }
+        self.armed = false;
+    }
+}
+
+impl Drop for WorldProductNavigationPermit {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut current = self.cell.state.write();
+        if matches!(current.movement, ProductMovementPhase::NavigationInFlight) {
+            current.movement = ProductMovementPhase::NavigationRecoveryRequired;
+        }
     }
 }

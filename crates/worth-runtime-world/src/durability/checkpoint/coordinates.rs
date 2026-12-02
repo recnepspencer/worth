@@ -24,7 +24,12 @@ impl WorldCheckpointImage {
                 request,
             )?;
         }
-        for (position, (_, digest)) in self.root_adoptions.iter().chain(&self.reference_policies) {
+        for (position, (_, digest)) in self
+            .root_adoptions
+            .iter()
+            .chain(&self.reference_policies)
+            .chain(&self.navigations)
+        {
             insert(&mut branches, *position, *digest, request)?;
         }
         validate(&branches, &coverage.branches, request)?;

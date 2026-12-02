@@ -26,6 +26,7 @@ const MAGIC: &[u8; 8] = b"WWRLDART";
 const MAXIMUM: usize = 64 << 10;
 const BRANCH_RETIRED_TAG: u8 = 11;
 const BRANCH_ARCHIVED_TAG: u8 = 14;
+const NAVIGATED_TAG: u8 = 16;
 const fn spec(magic: &[u8; 8]) -> FramedEnvelopeSpec {
     FramedEnvelopeSpec {
         magic: *magic,
@@ -129,6 +130,7 @@ fn decode_record(
             movement: movement::read_decision(&mut read)?,
         },
         15 => WorldRecord::ReferencePolicy(movement::read_policy(&mut read)?),
+        NAVIGATED_TAG => WorldRecord::Navigated(movement::read_navigation(&mut read)?),
         12 => {
             let owner = read.owner()?;
             let retiring_incarnation =
@@ -261,6 +263,10 @@ pub(in crate::durability) fn write_record(
         WorldRecord::ReferencePolicy(policy) => {
             out(&[15])?;
             movement::write_policy(out, policy)
+        }
+        WorldRecord::Navigated(navigation) => {
+            out(&[NAVIGATED_TAG])?;
+            movement::write_navigation(out, navigation)
         }
         WorldRecord::BranchClosed {
             head: value,
