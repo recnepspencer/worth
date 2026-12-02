@@ -177,7 +177,7 @@ def run_worth(binary, config, location, allow_debug):
         argv += [f"--{flag}", str(config[flag])]
     if allow_debug:
         argv.append("--allow-debug")
-    done = subprocess.run(argv, capture_output=True, text=True)
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode:
         raise ProbeFailure(f"WORTH probe exit {done.returncode}: {done.stderr.strip()[-1500:]}")
     return json.loads(done.stdout.strip().splitlines()[-1])
@@ -240,7 +240,7 @@ def commit_shape_cell(config, worth):
     plain_ops, other_ops = sum(s["ops"] for s in plain), sum(s["ops"] for s in other)
     plain_p50 = plain[0]["p50_us"] if plain else "–"
     other_max = max((s["max_us"] for s in other), default="–")
-    other_files = sum(s["files_created"] for s in other)
+    other_files = sum(s["files_created"] * s["ops"] for s in other)
     return (f"{plain_ops} plain (p50 {plain_p50}) / {other_ops} maint "
             f"(max {other_max}, {other_files} files)")
 
@@ -250,17 +250,23 @@ def build_probe():
     env.setdefault("WORTH_IMPLEMENTATION_BUILD_ID", "11111111-1111-4111-8111-111111111111")
     argv = ["cargo", "build", "--release", "-p", "worth-query-testkit-host",
             "--bin", PROBE, "--message-format=json"]
-    done = subprocess.run(argv, cwd=QUERY_WORKSPACE, env=env, capture_output=True, text=True)
+    done = subprocess.run(
+        argv, cwd=QUERY_WORKSPACE, env=env, capture_output=True,
+        text=True, encoding="utf-8", errors="replace",
+    )
+    if done.returncode:
+        raise SystemExit(f"release probe build failed:\n{done.stderr[-4000:]}")
     executables = [message.get("executable") for message in map(json.loads, filter(None, done.stdout.splitlines()))
                    if message.get("reason") == "compiler-artifact"
                    and message.get("target", {}).get("name") == PROBE]
-    if done.returncode or not any(executables):
-        raise SystemExit(f"release probe build failed:\n{done.stderr[-4000:]}")
+    if not any(executables):
+        raise SystemExit(f"release probe build produced no executable:\n{done.stderr[-4000:]}")
     return Path(next(filter(None, executables)))
 
 
 def median_report(reports):
-    merged = dict(reports[0])
+    ordered = sorted(reports, key=lambda r: r["p50_us"])
+    merged = dict(ordered[len(ordered) // 2])
     for key in LATENCY + ("alloc_count_per_op", "alloc_bytes_per_op"):
         if merged.get(key) is not None:
             merged[key] = int(statistics.median(r[key] for r in reports))

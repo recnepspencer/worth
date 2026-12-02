@@ -25,8 +25,8 @@ worth-query-execution = { path = "../worth-query-execution" }
 worth-query-host = { workspace = true }
 worth-relational = { path = "../../../../crates/worth-relational" }
 
-# Opt-in `--release` WORTH side of scripts/bench_sqlite_parity.py; no test,
-# gate or edit lane builds it.
+# Opt-in `--release` WORTH side of scripts/bench_sqlite_parity.py; skipped by
+# default test and edit runs (`--all-targets` clippy/check still lints it).
 [[bin]]
 name = "worth_sqlite_parity_probe"
 path = "src/bin/worth_sqlite_parity_probe/main.rs"

@@ -50,7 +50,7 @@ fn bind_rows(
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(
                 fragment::entity(HomeRecords, Account),
-                WorthQueryApplicationEntityKey::new(&format!("parity-row-{id}")).unwrap(),
+                WorthQueryApplicationEntityKey::new(format!("parity-row-{id}")).unwrap(),
             )
             .field(
                 FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at(
@@ -95,9 +95,11 @@ pub(crate) fn create(
                 return Ok(());
             };
             graph.commit_seed_batch(phase)?;
-            bind_rows(graph, rows + 1, rows + batch)?;
             let started = Instant::now();
-            let (committed, allocations) = measure_allocations(|| graph.commit_seed_batch(phase));
+            let (committed, allocations) = measure_allocations(|| {
+                bind_rows(graph, rows + 1, rows + batch)?;
+                graph.commit_seed_batch(phase)
+            });
             let elapsed = started.elapsed();
             committed?;
             *slot.lock().unwrap() = Some(SeedBatch {

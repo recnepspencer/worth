@@ -1,9 +1,10 @@
 //! Opt-in WORTH side of the `--release` SQLite WAL parity benchmark
-//! (`scripts/bench_sqlite_parity.py`). A `test = false` testkit binary: no
-//! default test, gate or edit lane builds it. Each invocation runs one workload
-//! on a fresh Directory Home at `--location` and prints one JSON report line.
-//! Debug-profile runs are refused unless `--allow-debug`, and the run refuses
-//! to report allocations unless this binary's counting allocator is installed.
+//! (`scripts/bench_sqlite_parity.py`). A `test = false` testkit binary: default
+//! test and edit runs skip it (`--all-targets` clippy/check still lints it).
+//! Each invocation runs one workload on a fresh Directory Home at `--location`
+//! and prints one JSON report line. Debug-profile runs are refused unless
+//! `--allow-debug`, and the run refuses to report allocations unless this
+//! binary's counting allocator is installed.
 #![allow(clippy::disallowed_methods)]
 
 /// Attributes every allocation to the open measurement window of its thread.
@@ -43,7 +44,7 @@ fn parse(args: &[String], profile: &'static str) -> Result<Scenario, String> {
         if flag == "--allow-debug" {
             continue;
         }
-        let value = rest.next().ok_or(format!("{flag} needs a value"))?;
+        let value = rest.next().ok_or_else(|| format!("{flag} needs a value"))?;
         let number = || {
             value
                 .parse::<u64>()
@@ -54,14 +55,14 @@ fn parse(args: &[String], profile: &'static str) -> Result<Scenario, String> {
                 scenario.workload = WORKLOADS
                     .into_iter()
                     .find(|known| known == value)
-                    .ok_or(format!("unknown workload {value}; known: {WORKLOADS:?}"))?;
+                    .ok_or_else(|| format!("unknown workload {value}; known: {WORKLOADS:?}"))?;
             }
             "--location" => scenario.location = value.into(),
             "--rows" => scenario.rows = number()?,
             "--checkpoints" => scenario.prior_checkpoints = number()?,
             "--durability" => {
-                scenario.durability =
-                    ParityDurability::parse(value).ok_or(format!("unknown durability {value}"))?;
+                scenario.durability = ParityDurability::parse(value)
+                    .ok_or_else(|| format!("unknown durability {value}"))?;
             }
             "--warmup" => scenario.warmup = number()?,
             "--measured" => scenario.measured = number()?,

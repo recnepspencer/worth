@@ -10,9 +10,7 @@
 //! debug-profile benchmark numbers unless the caller explicitly allows them.
 use std::cell::Cell;
 use std::sync::Once;
-use tracking_allocator::{
-    AllocationGroupId, AllocationGroupToken, AllocationRegistry, AllocationTracker,
-};
+use tracking_allocator::{AllocationGroupId, AllocationRegistry, AllocationTracker};
 use worth_query_host::facade::storage::MediaCounterSnapshot;
 
 /// Heap allocations one measured window performed on its own thread. A
@@ -25,15 +23,15 @@ pub struct AllocDelta {
 }
 
 thread_local! {
-    static ACTIVE_GROUP: Cell<usize> = const { Cell::new(0) };
+    static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static ALLOC_COUNT: Cell<u64> = const { Cell::new(0) };
     static ALLOC_BYTES: Cell<u64> = const { Cell::new(0) };
 }
 
 struct WindowTracker;
 impl AllocationTracker for WindowTracker {
-    fn allocated(&self, _: usize, object_size: usize, _: usize, group: AllocationGroupId) {
-        if ACTIVE_GROUP.with(Cell::get) == group.as_usize().get() {
+    fn allocated(&self, _: usize, object_size: usize, _: usize, _: AllocationGroupId) {
+        if ACTIVE.with(Cell::get) {
             ALLOC_COUNT.with(|count| count.set(count.get() + 1));
             ALLOC_BYTES.with(|bytes| bytes.set(bytes.get() + object_size as u64));
         }
@@ -56,7 +54,7 @@ static INSTALL_TRACKER: Once = Once::new();
 struct WindowReset;
 impl Drop for WindowReset {
     fn drop(&mut self) {
-        ACTIVE_GROUP.with(|group| group.set(0));
+        ACTIVE.with(|active| active.set(false));
     }
 }
 
@@ -67,10 +65,10 @@ pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) 
             .expect("the process installs one allocation tracker");
         AllocationRegistry::enable_tracking();
     });
-    let mut token = AllocationGroupToken::register().expect("an allocation window group");
-    let id = token.id().as_usize().get();
-    let guard = token.enter();
-    ACTIVE_GROUP.with(|group| assert_eq!(group.replace(id), 0, "windows do not nest"));
+    ACTIVE.with(|active| {
+        assert!(!active.get(), "windows do not nest");
+        active.set(true);
+    });
     let reset = WindowReset;
     ALLOC_COUNT.with(|count| count.set(0));
     ALLOC_BYTES.with(|bytes| bytes.set(0));
@@ -80,7 +78,6 @@ pub fn measure_allocations<T>(operation: impl FnOnce() -> T) -> (T, AllocDelta) 
         alloc_bytes: ALLOC_BYTES.with(Cell::get),
     };
     drop(reset);
-    drop(guard);
     (value, delta)
 }
 

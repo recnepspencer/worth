@@ -30,12 +30,48 @@ fn allocation_window_counts_exact_heap_allocations_on_its_thread() {
         AllocDelta::default(),
         "allocation-free work counts nothing"
     );
-    let other_thread = std::thread::spawn(|| Vec::<u8>::with_capacity(64));
-    let (_, joined) = measure_allocations(|| other_thread.join().unwrap().capacity());
+    let enter = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let done = std::sync::Arc::new(std::sync::Barrier::new(2));
+    let other_enter = std::sync::Arc::clone(&enter);
+    let other_done = std::sync::Arc::clone(&done);
+    let other_thread = std::thread::spawn(move || {
+        other_enter.wait();
+        let other = std::hint::black_box(Vec::<u8>::with_capacity(64));
+        other_done.wait();
+        other.capacity()
+    });
+    let (_, joined) = measure_allocations(|| {
+        enter.wait();
+        done.wait();
+    });
+    assert_eq!(other_thread.join().unwrap(), 64);
     assert_eq!(
         joined.alloc_bytes, 0,
         "another thread's allocation never enters this window"
     );
+    let start = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let workers: Vec<_> = (0..4)
+        .map(|index| {
+            let barrier = std::sync::Arc::clone(&start);
+            std::thread::spawn(move || {
+                barrier.wait();
+                let size = 1024 + index * 256;
+                let (buf, delta) =
+                    measure_allocations(|| std::hint::black_box(Vec::<u8>::with_capacity(size)));
+                assert_eq!(buf.capacity(), size);
+                assert_eq!(
+                    delta,
+                    AllocDelta {
+                        alloc_count: 1,
+                        alloc_bytes: size as u64,
+                    }
+                );
+            })
+        })
+        .collect();
+    for worker in workers {
+        worker.join().unwrap();
+    }
 }
 
 #[test]
