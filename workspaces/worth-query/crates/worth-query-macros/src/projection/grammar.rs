@@ -2,7 +2,8 @@
 use super::DERIVE;
 use crate::grammar::field_selector::FieldSelector;
 use crate::grammar::{
-    flag, member_name, option_inner, peeled, unknown_key, value, vec_inner, visit_keys, Once,
+    flag, member_name, option_inner, peeled, type_list, unknown_key, value, vec_inner, visit_keys,
+    Once,
 };
 use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
 use proc_macro2::TokenStream;
@@ -21,6 +22,7 @@ const FIELD_KEYS: &[&str] = &[
     "reverse_from",
     "nested",
     "one_of",
+    "cases",
     "name",
     "group_name",
     "slot",
@@ -86,6 +88,7 @@ pub(super) enum SlotKind {
 pub(super) struct OneOfSlot {
     pub(super) group: Type,
     pub(super) optional: bool,
+    pub(super) cases: Option<Vec<Type>>,
 }
 
 pub(super) struct Traversal {
@@ -170,6 +173,7 @@ struct KindKeys {
     nested: Once<Type>,
     optional_aspect: Once<bool>,
     one_of: Once<Type>,
+    cases: Once<Vec<Type>>,
 }
 
 impl KindKeys {
@@ -200,6 +204,7 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
         nested: Once::new("nested"),
         optional_aspect: Once::new("optional_aspect"),
         one_of: Once::new("one_of"),
+        cases: Once::new("cases"),
     };
     let mut output = Once::<LitStr>::new("name");
     let mut explicit = Once::<LitStr>::new("slot");
@@ -213,6 +218,7 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
         "reverse_from" => kind.reverse_from.set(meta, value(meta)?),
         "nested" => kind.nested.set(meta, value(meta)?),
         "one_of" => kind.one_of.set(meta, value(meta)?),
+        "cases" => kind.cases.set(meta, type_list(meta)?),
         "name" if meta.input.peek(syn::Token![=]) => output.set(meta, value(meta)?),
         "name" => named.set(meta, flag(meta)?),
         "group_name" => grouped.set(meta, flag(meta)?),
@@ -231,6 +237,7 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
         let role = "a name slot, which projects the row's own persistent name";
         kind.refuse_other_sources(role)?;
         kind.one_of.refuse_unless(false, role)?;
+        kind.cases.refuse_unless(false, role)?;
         output.refuse_unless(false, role)?;
         explicit.refuse_unless(false, role)?;
         selector.refuse_unless(false, role)?;
@@ -261,8 +268,11 @@ fn member(field: &Field, namespace: Option<&DeclaredNamespace>) -> syn::Result<M
 fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind> {
     if keys.one_of.is_set() {
         keys.refuse_other_sources("a one-of slot")?;
+    } else {
+        keys.cases
+            .refuse_unless(false, "a slot without `one_of = Group`")?;
     }
-    if let Some(one_of) = super::one_of::parse(keys.one_of, ty) {
+    if let Some(one_of) = super::one_of::parse(keys.one_of, keys.cases, ty)? {
         return Ok(SlotKind::OneOf(one_of));
     }
     let KindKeys {
@@ -274,6 +284,7 @@ fn slot_kind(keys: KindKeys, member: &Ident, ty: &Type) -> syn::Result<SlotKind>
         nested,
         optional_aspect,
         one_of: _,
+        cases: _,
     } = keys;
     if let (Some(span), true) = (relation.span(), selection.is_set()) {
         return Err(syn::Error::new(

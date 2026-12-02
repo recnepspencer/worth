@@ -174,6 +174,18 @@ pub struct DimensionView {
     pub notes: Vec<NoteView>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
+#[worth_query(schema = SketchSchema, root = Dimension, namespace = SKETCH, member)]
+pub struct NumericDimensionView {
+    #[worth_query(field = DimensionRow::COL.id)]
+    pub id: u64,
+    #[worth_query(
+        one_of = KindCases,
+        cases(kind_cases::LengthAspect, kind_cases::AngleAspect)
+    )]
+    pub kind: Option<Kind>,
+}
+
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = SKETCH, member,
@@ -181,6 +193,17 @@ pub struct DimensionView {
     cardinality = ExactlyOne, limits = 8,
 )]
 pub struct ReadDimension {
+    #[worth_query(scope)]
+    pub dimension: u64,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = SketchSchema, context = Desktop, namespace = SKETCH, member,
+    result = NumericDimensionView, root = Dimension, scope = DimensionRow::COL.id,
+    cardinality = ExactlyOne, limits = 8,
+)]
+pub struct ReadNumericDimension {
     #[worth_query(scope)]
     pub dimension: u64,
 }

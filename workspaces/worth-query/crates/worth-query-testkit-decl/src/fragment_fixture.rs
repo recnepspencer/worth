@@ -64,6 +64,21 @@ impl OneOf for Form {
     type Row = FormValue;
     type Cases = (Measured, Named, Noted);
 }
+impl DeclaredOneOf for Form {
+    const NAME: &'static str = "Form";
+    type Fragment = Fixture;
+    type Entity = Item;
+}
+impl WorthQueryOneOfValue<Fixture, Item> for FormValue {
+    type Group = Form;
+    fn visit_case<V: OneOfCaseVisitor<Fixture>>(&self, visitor: V) -> V::Output {
+        match self {
+            Self::Measured(row) => visitor.case::<Measured>(row),
+            Self::Named(row) => visitor.case::<Named>(row),
+            Self::Noted(row) => visitor.case::<Noted>(row),
+        }
+    }
+}
 pub struct Measured;
 impl Aspect for Measured {
     const NAME: &'static str = "measured";
@@ -289,7 +304,10 @@ pub fn samples(binding: &RecordBinding) -> Vec<Box<dyn BindingSample>> {
     let value = binding.value_type();
     use super::fragment_edit_fixture::MixedNoteRow;
     if value == TypeId::of::<MixedNoteRow>() {
-        return vec![row_sample(MixedNoteRow { key: 17, content: Some(42) })];
+        return vec![row_sample(MixedNoteRow {
+            key: 17,
+            content: Some(42),
+        })];
     }
     if value == TypeId::of::<super::fragment_extension_fixture::EdgeWeightRow>() {
         return vec![row_sample(

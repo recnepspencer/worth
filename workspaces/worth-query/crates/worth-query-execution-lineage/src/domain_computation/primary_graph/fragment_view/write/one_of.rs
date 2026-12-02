@@ -59,6 +59,7 @@ impl<F: Fragment, E: Entity> OneOfCaseVisitor<F> for CaseWrite<'_, '_, '_, F, E>
                 member: A::NAME,
             });
         }
-        self.view.write_row::<E, A>(self.target, row)
+        self.view
+            .write_case_row::<E, A>(self.target, self.group, row)
     }
 }

@@ -36,6 +36,8 @@ worth_query_application_program! {
         action probe(ProbeBinding, SketchProbed, ElementHandler) as ProbeAction {};
         action ungranted_relation(UngrantedRelationBinding, RelationProbed, ElementHandler) as UngrantedRelationAction {};
         action ungranted_key(UngrantedKeyBinding, KeyProbed, ElementHandler) as UngrantedKeyAction {};
+        action retire_sketch(RetireSketchBinding, SketchRetired, ElementHandler) as RetireSketchAction {};
+        action count_elements(CountElementsBinding, ElementsCounted, ElementHandler) as CountElementsAction {};
     }
 }
 
@@ -93,6 +95,8 @@ fn config(
 ) -> WorthQueryHomeConfig<'static, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("0d0c0d0c-0e0f-4e0f-8e0f-0e0f0e0f0e0f").unwrap();
     let runtime = SketchRuntime::new(
+        ElementHandler,
+        ElementHandler,
         ElementHandler,
         ElementHandler,
         ElementHandler,

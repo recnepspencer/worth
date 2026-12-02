@@ -230,3 +230,50 @@ fn a_name_slot_projects_the_root_name_and_refuses_slot_keys() {
         assert!(message.contains(expected), "{keys}: {message}");
     }
 }
+
+#[test]
+fn a_one_of_case_subset_expands_optional_cases_and_refuses_invalid_shapes() {
+    let expanded = expansion(&format!(
+        "{HEADER} struct Row {{ \
+         #[worth_query(one_of = KindCases, cases(LengthAspect, AngleAspect))] kind: Option<Kind> }}"
+    ));
+    assert!(
+        expanded.contains("ApplicationQueryOneOfRef :: optional_cases"),
+        "{expanded}"
+    );
+    assert!(
+        expanded.contains("OneOfCaseSelection :: < KindCases > :: from_verified_cases"),
+        "{expanded}"
+    );
+    assert!(
+        expanded.contains("one_of_case_name :: < KindCases , LengthAspect , _ > ()"),
+        "{expanded}"
+    );
+    assert!(
+        expanded.contains("one_of_case_name :: < KindCases , AngleAspect , _ > ()"),
+        "{expanded}"
+    );
+    assert!(expanded.contains("optional_one_of"), "{expanded}");
+
+    for (field, expected) in [
+        (
+            "#[worth_query(one_of = KindCases, cases(LengthAspect))] kind: Kind",
+            "requires an `Option<..>` field",
+        ),
+        (
+            "#[worth_query(one_of = KindCases, cases())] kind: Option<Kind>",
+            "requires at least one case aspect",
+        ),
+        (
+            "#[worth_query(one_of = KindCases, cases(LengthAspect, LengthAspect))] kind: Option<Kind>",
+            "duplicate case aspect",
+        ),
+        (
+            "#[worth_query(field = Title, cases(LengthAspect))] kind: Option<String>",
+            "`cases` does not apply to a slot without `one_of = Group`",
+        ),
+    ] {
+        let message = refusal(&format!("{HEADER} struct Row {{ {field} }}"));
+        assert!(message.contains(expected), "{field}: {message}");
+    }
+}
