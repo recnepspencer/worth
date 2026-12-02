@@ -2,6 +2,7 @@
 mod allocated_listing;
 #[cfg(feature = "recovery-runtime-owner")]
 mod allocated_open;
+mod append_handle;
 mod artifact_append;
 mod artifact_append_outcome;
 #[cfg(feature = "recovery-runtime-owner")]
@@ -38,6 +39,7 @@ mod read_allocator;
 mod resident_read;
 mod storage_allocator;
 
+pub(in crate::filesystem_media) use append_handle::ArtifactAppendHandleCache;
 pub use artifact_append_outcome::{
     ArtifactAppendOutcome, ArtifactAppendRange, CompletedArtifactAppend,
     CompletedScheduledArtifactAppend, IndeterminateArtifactAppend, ScheduledArtifactAppendOutcome,

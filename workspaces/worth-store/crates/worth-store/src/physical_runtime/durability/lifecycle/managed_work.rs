@@ -5,6 +5,9 @@ use std::thread::JoinHandle;
 
 mod start_port;
 mod worker;
+mod worker_pool;
+#[cfg(test)]
+mod worker_pool_tests;
 pub(in crate::physical_runtime) use start_port::ExistingPhysicalMutationObservation;
 use worker::run_worker;
 
@@ -19,6 +22,7 @@ pub(in crate::physical_runtime) struct PhysicalMutationRuntimeOwner {
     director: Weak<crate::physical_runtime::record_serving::RecordPublicationDirector>,
     state: Mutex<PhysicalMutationLifecycleState>,
     yieldpoint: super::yieldpoint::PhysicalMutationYieldpointOwner,
+    worker_pool: Arc<worker_pool::MutationWorkerPool>,
 }
 
 #[derive(Clone)]
@@ -62,6 +66,7 @@ impl PhysicalMutationRuntimeOwner {
                 peak_group_members: 0,
             }),
             yieldpoint: super::yieldpoint::PhysicalMutationYieldpointOwner::new(),
+            worker_pool: Arc::default(),
         })
     }
 
@@ -138,21 +143,27 @@ impl PhysicalMutationRuntimeOwner {
         let worker_attempt = Arc::clone(&attempt);
         let prepared_slot = Arc::new(Mutex::new(Some(prepared)));
         let worker_prepared = Arc::clone(&prepared_slot);
+        let job: worker_pool::MutationJob = Box::new(move || {
+            let prepared = worker_prepared
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take()
+                .expect("one worker consumes one exact prepared mutation");
+            run_worker(weak_owner, worker_attempt, prepared);
+        });
+        let job = match self.worker_pool.dispatch(job) {
+            worker_pool::MutationDispatch::Parked => return handle,
+            worker_pool::MutationDispatch::NeedsWorker(job) => job,
+        };
+        let pool = Arc::clone(&self.worker_pool);
         let worker = std::thread::Builder::new()
-            .name(format!(
-                "worth-mutation-{}",
-                identity.operation_identity().get()
-            ))
-            .spawn(move || {
-                let prepared = worker_prepared
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take()
-                    .expect("one worker consumes one exact prepared mutation");
-                run_worker(weak_owner, worker_attempt, prepared);
-            });
+            .name("worth-mutation-worker".to_owned())
+            .spawn(move || pool.work(job));
         match worker {
-            Ok(worker) => state.workers.push(worker),
+            Ok(worker) => {
+                worker_pool::join_finished(&mut state.workers);
+                state.workers.push(worker);
+            }
             Err(_) => {
                 let prepared = prepared_slot
                     .lock()
@@ -178,6 +189,7 @@ impl PhysicalMutationRuntimeOwner {
             state.accepting = false;
             let attempts = state.attempts.values().cloned().collect::<Vec<_>>();
             let workers = std::mem::take(&mut state.workers);
+            self.worker_pool.stop();
             (attempts, workers)
         };
         for attempt in attempts {
@@ -334,5 +346,13 @@ impl PhysicalMutationRuntimeOwner {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+impl Drop for PhysicalMutationRuntimeOwner {
+    /// An owner dropped without `stop_and_drain` still releases its parked
+    /// workers; a running worker exits after its job, as a detached one did.
+    fn drop(&mut self) {
+        self.worker_pool.stop();
     }
 }

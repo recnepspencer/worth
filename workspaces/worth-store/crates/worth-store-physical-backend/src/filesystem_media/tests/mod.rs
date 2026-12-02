@@ -1,6 +1,7 @@
 mod admission_fault_interposition;
 pub(super) mod allocation_probe;
 mod arena_range_write;
+mod artifact_append_handle;
 mod artifact_directory_listing;
 mod artifact_metadata_read;
 mod artifact_mutation_coordination;
