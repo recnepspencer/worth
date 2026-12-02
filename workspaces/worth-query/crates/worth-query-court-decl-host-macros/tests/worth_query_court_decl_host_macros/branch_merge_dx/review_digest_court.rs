@@ -122,7 +122,7 @@ fn replaying_an_approval_settles_it_once_before_and_after_reopen() {
 
 #[test]
 fn a_first_proposal_against_a_moved_target_is_refused_as_moved() {
-    in_memory(|room| {
+    on_each_medium("a-first-proposal-against-a-moved-target-is-refus", |room| {
         let side = room.cut(room.main(), "side");
         room.edit(side, "bolt", retitle("side bolt"));
         let stale = head(&room, room.main());

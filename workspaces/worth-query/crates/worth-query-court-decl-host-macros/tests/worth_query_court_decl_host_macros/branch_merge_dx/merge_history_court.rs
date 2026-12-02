@@ -100,7 +100,7 @@ fn a_criss_cross_takes_only_what_every_base_agrees_on() {
 /// says another side changed the title alone.
 #[test]
 fn a_criss_cross_whose_bases_part_is_a_conflict() {
-    in_memory(|room| {
+    on_each_medium("a-criss-cross-whose-bases-part-is-a-conflict", |room| {
         let main = room.main();
         let side = room.cut(main, "side");
         room.edit(main, "bolt", title("main bolt"));

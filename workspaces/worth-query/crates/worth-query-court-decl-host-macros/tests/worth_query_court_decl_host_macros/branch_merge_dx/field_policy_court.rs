@@ -90,7 +90,7 @@ fn a_counter_sums_both_sides_even_when_their_values_are_equal() {
 /// S6: the sum is exact, and the rules judge the sum.
 #[test]
 fn a_counter_that_merges_below_its_rule_is_a_conflict_and_not_a_clamp() {
-    in_memory(|room| {
+    on_each_medium("a-counter-that-merges-below-its-rule-is-a-confli", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         for branch in [main, side] {
             room.edit(branch, "bolt", Edit::Receive(-80));
