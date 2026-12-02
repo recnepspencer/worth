@@ -48,7 +48,14 @@ impl QueryJournalPublication {
                 })
                 .map(|_| ())
         };
-        let result = if request.is_leased() {
+        let awaiting_worker =
+            matches!(&self.state().endpoint, Endpoint::Ready(op) if op.awaiting_worker());
+        let result = if awaiting_worker {
+            // The worker owns the submitted step. No caller work can advance
+            // it until terminal visibility, so check controls without funding
+            // a fresh Native scope on each poll.
+            request.consult()
+        } else if request.is_leased() {
             request.in_scope(run).and_then(|result| result)
         } else {
             run(None)

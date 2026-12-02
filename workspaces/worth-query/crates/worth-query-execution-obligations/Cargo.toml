@@ -8,6 +8,7 @@ description = "Durable Query obligation and correction-journal wire frames, code
 publish = false
 
 [dependencies]
+im = "=15.1.0"
 rmp-serde = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

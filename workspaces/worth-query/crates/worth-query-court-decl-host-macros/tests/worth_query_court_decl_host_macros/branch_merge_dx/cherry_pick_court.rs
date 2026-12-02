@@ -88,7 +88,7 @@ fn a_pick_of_a_pick_is_still_the_event_it_began_as() {
 
 #[test]
 fn a_redundant_pick_is_a_change_of_its_own_and_counts_again() {
-    in_memory(|room| {
+    on_each_medium("a-redundant-pick-is-a-change-of-its-own-and-coun", |room| {
         room.cut(room.main(), "side");
         let made = room.commit("side", "bolt", Edit::Receive(1));
         room.edit(room.branch("side"), "bolt", Edit::Label("cold".to_owned()));

@@ -151,6 +151,19 @@ impl OrderedJournalPublicationOperation {
     pub fn observe(&self) -> OrderedJournalPublicationObservation {
         self.shared.observe()
     }
+    /// The registered worker still owns this step. Polling callers may
+    /// consult their request controls until the worker publishes its terminal.
+    /// Stopped, refused, and lost-worker originals still need `step`.
+    pub fn awaiting_worker(&self) -> bool {
+        let state = self.shared.state();
+        state.mutation.is_some()
+            && state.live
+            && !state.stopped
+            && !state.unresolved_duplicate
+            && state.refusal.is_none()
+            && state.attempt.strong_count() != 0
+    }
+
     pub fn stop(mut self) -> OrderedJournalStoppedPublication {
         self.shared.stop();
         OrderedJournalStoppedPublication {

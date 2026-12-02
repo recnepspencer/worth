@@ -4,13 +4,18 @@ use worth_query_host::facade::branches::{
     BranchName, DisclosureScope, MergeImpact, MergeImpactQuery, RefSpec,
 };
 
+use crate::semantic_git_trace::{answered, observed, only, run, Held, Took};
+
 use super::schema::{Part, PartRow, PartSchema, ReadFootprint, ReadPart};
 use super::sizing::{Deepen, Widen};
 use super::*;
 
 /// A workshop whose side deepens part 2 and, where `hidden`, widens it too.
-fn impact_of(scope: &DisclosureScope<PartSchema>, hidden: bool) -> MergeImpact {
-    let workshop = Workshop::open(None);
+fn impact_of(
+    workshop: &Workshop,
+    scope: &DisclosureScope<PartSchema>,
+    hidden: bool,
+) -> MergeImpact {
     let session = workshop.session();
     let branches = session.branches();
     let main = session.branch();
@@ -40,21 +45,70 @@ fn depths() -> DisclosureScope<PartSchema> {
 }
 
 #[test]
-fn a_hidden_edit_changes_nothing_of_a_scoped_merge_impact() {
-    let (shown, paired) = (impact_of(&depths(), false), impact_of(&depths(), true));
-    assert_eq!(shown, paired);
-    assert!(shown.scope_filtered());
-    let names: Vec<_> = shown.impacted().iter().map(|read| read.name()).collect();
-    assert_eq!(names, ["part-footprint", "read_part", "read_footprint"]);
-    let footprints = &shown.impacted()[2];
-    assert_eq!(footprints.through(), ["part-footprint"]);
+fn scoped_impact_trace_keeps_hidden_width_out_of_the_footprint_causes() {
+    for directory in [false, true] {
+        let (shown, paired) = paired_impacts(directory, "depths", &depths());
+        assert_eq!(shown, paired);
+        assert!(shown.scope_filtered());
+        let names: Vec<_> = shown.impacted().iter().map(|read| read.name()).collect();
+        assert_eq!(names, ["part-footprint", "read_part", "read_footprint"]);
+        let footprints = &shown.impacted()[2];
+        assert_eq!(footprints.through(), ["part-footprint"]);
+        let medium = if directory { "directory" } else { "memory" };
+        record_impact(medium, false, &shown);
+        record_impact(medium, true, &paired);
+    }
 }
 
 #[test]
 fn a_shown_edit_is_named_as_the_cause_of_the_impact() {
     let widths = depths().column(PartRow::COL.width);
-    let (one, both) = (impact_of(&widths, false), impact_of(&widths, true));
-    assert_ne!(one, both, "a shown width edit is a cause of its own");
-    let causes = |impact: &MergeImpact| impact.impacted()[0].changes().len();
-    assert_eq!((causes(&one), causes(&both)), (1, 2));
+    for directory in [false, true] {
+        let (one, both) = paired_impacts(directory, "widths", &widths);
+        assert_ne!(one, both, "a shown width edit is a cause of its own");
+        let causes = |impact: &MergeImpact| impact.impacted()[0].changes().len();
+        assert_eq!((causes(&one), causes(&both)), (1, 2));
+    }
+}
+
+fn paired_impacts(
+    directory: bool,
+    label: &str,
+    scope: &DisclosureScope<PartSchema>,
+) -> (MergeImpact, MergeImpact) {
+    let world = |edited| {
+        let path = directory.then(|| temp_home(&format!("impact-{label}-{edited}")));
+        let workshop = Workshop::open(path.as_deref());
+        let impact = impact_of(&workshop, scope, edited);
+        workshop.close();
+        if let Some(path) = path {
+            std::fs::remove_dir_all(path).unwrap();
+        }
+        impact
+    };
+    (world(false), world(true))
+}
+
+fn record_impact(medium: &str, hidden: bool, impact: &MergeImpact) {
+    run(&format!("scoped_impact_{medium}_{hidden}"), 7, |trace| {
+        answered(trace, only("CreateBranch"), Held::reply("Created"));
+        answered(trace, Took::edit("eco", "a", 7), Held::reply("Committed"));
+        if hidden {
+            answered(trace, Took::edit("eco", "h", 9), Held::reply("Committed"));
+        }
+        observed(
+            trace,
+            Took {
+                took: "ScopedImpact",
+                branch: "main",
+                other: "eco",
+                ..Took::default()
+            },
+            Held {
+                reply: "ScopedImpact",
+                sample: impact.impacted()[0].changes().len() as i64,
+                ..Held::default()
+            },
+        );
+    });
 }

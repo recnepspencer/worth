@@ -34,7 +34,7 @@ fn adds_and_removes_of_different_members_both_survive() {
 /// S3: an add that had seen the remove is not concurrent with it.
 #[test]
 fn a_member_added_again_after_its_remove_was_merged_stays() {
-    in_memory(|room| {
+    on_each_medium("a-member-added-again-after-its-remove-was-merged", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         room.edit(side, "bolt", unlabel(HEAVY));
         room.merged(main, side);
@@ -51,7 +51,7 @@ fn a_member_added_again_after_its_remove_was_merged_stays() {
 
 #[test]
 fn an_add_and_a_remove_that_did_not_see_each_other_conflict() {
-    in_memory(|room| {
+    on_each_medium("an-add-and-a-remove-that-did-not-see-each-other-", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         room.edit(side, "bolt", unlabel(HEAVY));
         room.edit(main, "bolt", unlabel(HEAVY));
@@ -94,7 +94,7 @@ fn a_member_both_sides_added_is_one_member_and_is_removed_whole() {
 
 #[test]
 fn a_set_that_only_grows_keeps_every_add_and_refuses_a_removal() {
-    in_memory(|room| {
+    on_each_medium("a-set-that-only-grows-keeps-every-add-and-refuse", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         room.edit(main, "bolt", Edit::Restrict(HEAVY.to_owned()));
         room.edit(side, "bolt", Edit::Restrict(COLD.to_owned()));

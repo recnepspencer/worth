@@ -42,7 +42,7 @@ fn a_record_carried_by_a_merge_stays_the_same_record() {
 /// S2: two records born apart are one only by their whole unique key.
 #[test]
 fn records_created_apart_under_one_key_are_one_record() {
-    in_memory(|room| {
+    on_each_medium("records-created-apart-under-one-key-are-one-reco", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         for branch in [main, side] {
             room.edit(branch, "washer", stock("washer"));
@@ -188,7 +188,7 @@ fn a_record_replaced_under_its_own_key_is_removed_and_created() {
 /// One record cannot be two others, whichever of its keys is asked first.
 #[test]
 fn a_record_whose_keys_are_those_of_two_others_is_neither() {
-    in_memory(|room| {
+    on_each_medium("a-record-whose-keys-are-those-of-two-others-is-n", |room| {
         let (main, side) = (room.main(), room.cut(room.main(), "side"));
         let under = |barcode: &str| Edit::StockUnder {
             barcode: barcode.to_owned(),

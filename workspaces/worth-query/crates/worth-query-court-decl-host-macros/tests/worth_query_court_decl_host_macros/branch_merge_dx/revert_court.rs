@@ -68,7 +68,7 @@ fn a_reverted_event_and_its_opposite_both_stay_in_history() {
 
 #[test]
 fn a_value_reverts_to_what_it_was_and_other_fields_keep_theirs() {
-    in_memory(|room| {
+    on_each_medium("a-value-reverts-to-what-it-was-and-other-fields-", |room| {
         let made = room.commit("main", "bolt", title("hex bolt"));
         room.edit(room.main(), "bolt", Edit::Reshelve("B2".to_owned()));
         room.edit(room.main(), "nut", title("wing nut"));
@@ -99,7 +99,7 @@ fn a_value_changed_again_since_conflicts_instead_of_being_lost() {
 /// The program's rules judge a revert as they judge any commit.
 #[test]
 fn a_revert_the_rules_do_not_allow_is_a_conflict() {
-    in_memory(|room| {
+    on_each_medium("a-revert-the-rules-do-not-allow-is-a-conflict", |room| {
         let made = room.commit("main", "bolt", Edit::Receive(50));
         room.edit(room.main(), "bolt", Edit::Receive(-120));
         let conflicts = room.patch_conflicts("main", |room| {

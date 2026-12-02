@@ -1,5 +1,6 @@
 //! As-of-time answers over every frontier a Home published (`AsOfPrefixClosed`),
-//! as an index and through a memory World.
+//! as an index and through a memory World. The Directory counterparts are in
+//! `owner_evidence/publication_time.rs`.
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -246,5 +247,99 @@ fn a_memory_world_answers_the_frontier_its_publications_left_at_each_time() {
         head.selected_commit().ordinal()
     );
     drop((root, first, head, next, newest));
+    court.finish();
+}
+
+/// S14b on Memory: frontiers published at one wall time answer the last of them;
+/// once that answer is reclaimed its time is refused even while an older frontier
+/// is pinned; and a clock stepped back keeps the last effective time.
+#[test]
+fn a_memory_world_answers_a_tie_by_its_last_frontier_and_never_an_older_one() {
+    let time = Arc::new(ControlledTime::with_source_identity(
+        10,
+        ClockSourceIdentity::new(EPOCH),
+    ));
+    let clock = RuntimeWorldClock::new(Arc::new(TimeSampler::new(time.clone())));
+    let mut court =
+        crate::court::ordinary_context::CompositeSupplyChainCourt::compile_with_clock(clock);
+    let pins = PinnedPositions::default();
+    court
+        .world
+        .install_frontier_retention(Arc::new(pins.clone()))
+        .unwrap();
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let second = |seconds: u64| at(EPOCH, seconds * 1_000_000_000);
+    let answer = |seconds| court.world.frontier_at_time(&request, second(seconds));
+
+    let root = court.bootstrap();
+    let mut trace = super::frontier_trace::FrontierTrace::new();
+    let first = court.publish_cargo(&root, "5");
+    trace.publish(10);
+    let once = court.observe(&root);
+    let second_published = court.publish_cargo(&once, "6");
+    trace.publish(10);
+    let tied = court.observe(&once);
+    trace.read(10, 0, answer(10));
+    let answered = answer(10).expect("the newest of the tie answers");
+    assert_eq!(answered.sequence(), 2);
+    assert_eq!(
+        answered.root().commit_ordinal(),
+        tied.selected_commit().ordinal()
+    );
+
+    time.advance(Duration::from_secs(10));
+    let third = court.publish_cargo(&tied, "7");
+    trace.publish(20);
+    let later = court.observe(&tied);
+    pins.0.lock().unwrap().insert(1);
+    trace.read(10, 1, answer(10));
+    assert_eq!(
+        answer(10),
+        Err(FrontierAtTimeDenial::AsOf(
+            AsOfTimeDenial::HistoryUnavailable { sequence: 2 }
+        )),
+        "the pinned older frontier never stands in"
+    );
+    pins.0.lock().unwrap().insert(2);
+    trace.read(15, 2, answer(15));
+    let pinned = answer(15).expect("the pinned tie answers again");
+    assert_eq!(
+        pinned.root().commit_ordinal(),
+        tied.selected_commit().ordinal()
+    );
+
+    time.step_wall_back(Duration::from_secs(15));
+    let fourth = court.publish_cargo(&later, "8");
+    trace.publish(5);
+    let newest = court.observe(&later);
+    trace.read(20, 2, answer(20));
+    trace.read(5, 0, answer(5));
+    trace.write("attested_time_memory");
+    let latched = answer(20).expect("the newest frontier answers");
+    assert_eq!(latched.sequence(), 4);
+    assert_eq!(latched.effective_time(), second(20).unix_nanos());
+    assert_eq!(
+        latched.root().commit_ordinal(),
+        newest.selected_commit().ordinal()
+    );
+    assert_eq!(
+        answer(5),
+        Err(FrontierAtTimeDenial::AsOf(
+            AsOfTimeDenial::NoFrontierBeforeTime
+        )),
+        "the stepped-back frontier keeps the time it latched"
+    );
+    drop((
+        root,
+        first,
+        once,
+        second_published,
+        tied,
+        third,
+        later,
+        fourth,
+        newest,
+    ));
     court.finish();
 }

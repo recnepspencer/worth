@@ -1,5 +1,5 @@
 //! S22: an occurrence of a recurring rule fired on two branches lands once when
-//! they merge, and the merged target does not fire it again.
+//! they merge, and the merged target does not fire it again, on each medium.
 use super::*;
 use worth_query_host::facade::branches::{BranchName, MergeOutcome, PreviewOutcome};
 
@@ -23,18 +23,21 @@ fn fired_on(session: &worth_query_host::Session<'_, Program>) -> usize {
 #[test]
 fn an_occurrence_fired_on_both_branches_lands_once_and_is_not_fired_again() {
     let clock = WorthQueryAdmissionClock::system();
-    let home = Home::open_memory(config(&clock)).unwrap();
-    let production = home.local_session(owner(), &clock).unwrap();
+    lands_once(Home::open_memory(config(&clock)).unwrap(), &clock);
+    let directory = TestDirectory::new("recurring-merge");
+    let home = Home::open_directory(directory.path(), config(&clock));
+    lands_once(home.expect("the Directory Home opens"), &clock);
+}
+
+fn lands_once(home: Home<Program>, clock: &WorthQueryAdmissionClock) {
+    let production = home.local_session(owner(), clock).unwrap();
     let branches = production.branches();
     let main = production.branch();
     let at = branches.observe(main).unwrap().revision();
     let name = BranchName::new("draft").unwrap();
     let draft = branches.create_branch(main, &name, at).unwrap().branch();
     assert_eq!(fired_on(&production), 1, "main fires the due occurrence");
-    let on_draft = home
-        .local_session(owner(), &clock)
-        .unwrap()
-        .on_branch(draft);
+    let on_draft = home.local_session(owner(), clock).unwrap().on_branch(draft);
     assert_eq!(
         fired_on(&on_draft),
         1,
@@ -57,4 +60,6 @@ fn an_occurrence_fired_on_both_branches_lands_once_and_is_not_fired_again() {
     let merged = rule(&production);
     assert_eq!(merged.fired, 1, "the occurrence landed once: {merged:?}");
     assert_eq!(fired_on(&production), 0, "and is not fired again");
+    drop((production, on_draft));
+    home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
 }

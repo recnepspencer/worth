@@ -95,7 +95,7 @@ fn a_picked_add_removed_since_is_not_given_back_by_a_merge() {
 
 #[test]
 fn a_picked_remove_that_raced_an_add_conflicts() {
-    in_memory(|room| {
+    on_each_medium("a-picked-remove-that-raced-an-add-conflicts", |room| {
         room.cut(room.main(), "side");
         let made = room.commit("side", "bolt", unlabel(HEAVY));
         room.edit(room.main(), "bolt", unlabel(HEAVY));

@@ -1,19 +1,24 @@
 //! Semantic diff, policy-first three-way merge, and picking and reverting single
 //! commits, on each storage medium.
+mod archive_trace;
 pub(crate) mod archive_transport;
 mod cherry_pick_court;
 mod created_apart_court;
 mod diff_court;
 mod disclosure_court;
+mod disclosure_scope_court;
+mod disclosure_trace;
 mod explained_court;
 mod field_policy_court;
 mod governance_court;
 mod handler;
+mod history_trace;
 mod invariant;
 mod item_ledger;
 mod item_ledger_court;
 mod live_merge_court;
 mod merge_history_court;
+mod merge_scaling;
 mod merge_undo_court;
 mod naming;
 mod obligation_court;
@@ -23,6 +28,7 @@ mod patched_set_court;
 mod patching;
 mod policy_declaration_court;
 mod program;
+mod pruned_history_court;
 mod record_lifecycle_court;
 mod reference_court;
 mod reference_workflow_court;

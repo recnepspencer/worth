@@ -1,7 +1,9 @@
 //! What a principal may do in a fork is never more than its origin granted,
 //! the live Home grants now, and the fork's creator may do.
 use worth_query_host::facade::forks::{ForkAbility, ForkDenial, ForkPrincipalPolicy, ForkSpec};
-use worth_query_host::facade::HomeWorldAccessDenial;
+use worth_query_host::facade::{
+    HomeWorldAccessDenial, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
+};
 
 use super::forked_home::{on_each_medium, ForkedHome, SandboxFork};
 use super::program::{identity, Principal};
@@ -102,6 +104,42 @@ fn revoking_the_creators_grant_lowers_everyone_in_the_fork() {
             approves(&world.session("alice"), "D1"),
             "the Home is not a fork"
         );
+    });
+}
+
+#[test]
+fn a_fork_cursor_loses_access_when_its_creator_loses_the_live_grant() {
+    on_each_medium("fork-cursor-creator-revocation", |world| {
+        let fork = world
+            .fork("admin", ForkSpec::sandbox("reader"))
+            .expect("the owner creates a sandbox");
+        let carol = world.principal("carol");
+        let session = fork.session(&carol, &world.scope()).unwrap();
+        let documents = || SiteDocuments {
+            site: SITE.to_owned(),
+        };
+        let limit = std::num::NonZeroUsize::new(2).unwrap();
+        let first = session.query_page(documents(), limit, None).unwrap();
+        let cursor = first.next_cursor().expect("more documents remain");
+        let second = session
+            .query_page(documents(), limit, Some(cursor))
+            .unwrap();
+        assert_eq!(second.rows()[0].id, program::DOCUMENTS[2]);
+
+        revoke(&world.session("admin"), "admin-reads-site");
+
+        let denied = session
+            .query_page(documents(), limit, Some(cursor))
+            .unwrap_err();
+        assert_eq!(
+            denied.refusal_category(),
+            WorthQueryRefusalCategory::PermissionDenied
+        );
+        let live = world
+            .session("carol")
+            .query_page(documents(), limit, None)
+            .unwrap();
+        assert_eq!(live.rows()[0].id, program::DOCUMENTS[0]);
     });
 }
 
