@@ -36,6 +36,18 @@ impl PhysicalWorkExecutor {
             .map_err(|_| PhysicalWorkPreEffectDenial::RecoveryJournalUnavailable)
     }
 
+    /// Settles the obligation of an effect refused before it started.
+    pub(super) fn abandon_effect_recovery(
+        &self,
+        prepared: crate::physical_runtime::work::PreparedPhysicalEffect,
+    ) -> PhysicalEffectRecoveryObligation {
+        if self.recovery.abandon(&self.media, prepared).is_ok() {
+            PhysicalEffectRecoveryObligation::Cleared
+        } else {
+            PhysicalEffectRecoveryObligation::Retained
+        }
+    }
+
     pub(super) fn finish_effect_recovery(
         &self,
         prepared: crate::physical_runtime::work::PreparedPhysicalEffect,

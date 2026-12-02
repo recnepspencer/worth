@@ -1,6 +1,6 @@
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurableFreeSpaceManifestHeader, DurablePhysicalRootManifest,
-    DurableRootSelector, PhysicalRecordFormatDeclaration, RecordArtifactFile,
+    DurablePhysicalRootManifest, DurableRootSelector, PhysicalRecordFormatDeclaration,
+    RecordArtifactFile,
 };
 
 use super::{PlanningMemoryDenial, PlanningResidentAllowance};
@@ -9,20 +9,21 @@ use super::{
     RecoveryPublicationCandidateArtifact, RecoverySelectedSourceInventory,
 };
 use crate::entry::PhysicalRecoverySuccessorCandidateDenial;
+use canonical_successor::CanonicalCandidate;
 
 mod adoption;
+mod canonical_successor;
 mod cost;
 pub(super) mod encoding;
 mod frame_storage;
 mod frontier;
 mod historical_result;
-mod incremental_expectation;
 mod inventory;
+#[cfg(test)]
+mod own_successor_tests;
 mod protocol;
-mod recovery_rebuild_match;
 mod release_head;
 mod topology_transcript;
-mod tree;
 
 pub(crate) use historical_result::verified_historical_release_transition;
 
@@ -86,7 +87,10 @@ pub(super) fn build(
         base.actions(),
         base.segment_updates(),
         base.root_states(),
-        (selected.last_inline_record(), selected.last_inline_segment()),
+        (
+            selected.last_inline_record(),
+            selected.last_inline_segment(),
+        ),
         selected.node_capacity(),
         generation,
         maximum_staging_bytes / 40,
@@ -96,44 +100,29 @@ pub(super) fn build(
     let (root, mut build, referenced_artifacts) = match observed_successor {
         Some(observed) => {
             adoption::admit_observed(base, source, &final_inventory, &observed, allowance)?;
-            let used_before_incremental = allowance.used();
-            let (expected_root, scratch_bytes) = match incremental_expectation::derive(
-                base,
-                source,
-                &final_inventory,
-                format,
-                &observed,
-                maintenance,
-                allowance,
-            ) {
-                Ok(matched) => matched,
-                Err(
-                    conflict @ CandidateBuildDenial::SuccessorCandidate(
-                        PhysicalRecoverySuccessorCandidateDenial::Conflict { .. },
-                    ),
-                ) => {
-                    allowance.release_to_baseline(used_before_incremental);
-                    match recovery_rebuild_match::match_observed(
+            let used_before_derivation = allowance.used();
+            let matched = CanonicalCandidate::observed(format, generation, &observed.artifacts)
+                .and_then(|matcher| {
+                    canonical_successor::derive(
                         base,
                         source,
                         &final_inventory,
-                        format,
-                        &observed,
-                        maintenance,
+                        matcher,
+                        maintenance || observed.root.requires_maintenance_protocol(),
                         allowance,
-                    )? {
-                        Some(matched) => matched,
-                        None => return Err(conflict),
-                    }
-                }
-                Err(other) => {
-                    allowance.release_to_baseline(used_before_incremental);
-                    return Err(other);
+                    )
+                })
+                .and_then(|(expected_root, matcher)| Ok((expected_root, matcher.finish_match()?)));
+            let (expected_root, scratch_bytes) = match matched {
+                Ok(matched) => matched,
+                Err(denial) => {
+                    allowance.release_to_baseline(used_before_derivation);
+                    return Err(denial);
                 }
             };
             debug_assert_eq!(expected_root, observed.root);
             comparison_scratch_bytes = scratch_bytes;
-            observed_build(format, observed, allowance)?
+            observed_build(observed, allowance)?
         }
         None => {
             let (root, build) = build_new(
@@ -197,7 +186,6 @@ pub(super) fn build(
 }
 
 fn observed_build<'a>(
-    format: PhysicalRecordFormatDeclaration,
     observed: RecoveryObservedSuccessorCandidate,
     allowance: &'a mut PlanningResidentAllowance,
 ) -> Result<
@@ -209,7 +197,6 @@ fn observed_build<'a>(
     CandidateBuildDenial,
 > {
     let mut build = CandidateBuild {
-        format,
         artifacts: allowance.reserve(
             observed
                 .artifacts
@@ -280,6 +267,7 @@ fn topology_artifacts(
     Ok(allowance.charge_boxed_slice(topology)?)
 }
 
+/// Recovery's own successor: the canonical successor, kept for publication.
 fn build_new<'a>(
     base: &RecoveryBaseImagePlan,
     source: &RecoverySelectedSourceInventory,
@@ -288,96 +276,28 @@ fn build_new<'a>(
     maintenance: bool,
     allowance: &'a mut PlanningResidentAllowance,
 ) -> Result<(DurablePhysicalRootManifest, CandidateBuild<'a>), CandidateBuildDenial> {
-    let generation = base.destination_generation();
-    let selected = base.selected_root();
+    let (root, emitted) = canonical_successor::derive(
+        base,
+        source,
+        final_inventory,
+        CanonicalCandidate::emitted(format, base.destination_generation()),
+        maintenance,
+        allowance,
+    )?;
+    let emitted = emitted.into_emitted()?;
+    let emitted_bytes = PlanningResidentAllowance::vector_bytes(&emitted)?;
     let mut build = CandidateBuild {
-        format,
-        artifacts: Vec::new(),
+        artifacts: allowance.reserve(emitted.len())?,
         allowance,
     };
-    let (routing_root, next_block) = tree::root_routing(
-        &mut build,
-        &final_inventory.placements,
-        selected.tree_identity(),
-        generation,
-        final_inventory.capacity,
-        selected.next_block(),
-    )?;
-    let (segment_root, next_segment_block) = tree::segment_routing(
-        &mut build,
-        &final_inventory.segments,
-        selected.tree_identity(),
-        generation,
-        final_inventory.capacity,
-        selected.next_segment_block(),
-    )?;
-    let (free_root, next_free_block) = tree::free_space_routing(
-        &mut build,
-        &final_inventory.free,
-        source.free_space.tree_identity(),
-        generation,
-        final_inventory.capacity,
-        source.free_space.next_block(),
-    )?;
-    let free_space = DurableFreeSpaceManifestHeader::new_with_tier_epoch(
-        generation,
-        source.free_space.tree_identity(),
-        final_inventory.capacity,
-        source.free_space.segment_page_capacity(),
-        final_inventory.free.len() as u64,
-        final_inventory.next_segment,
-        final_inventory.next_page,
-        final_inventory.next_extent,
-        final_inventory.next_arena,
-        source.free_space.tier_epoch_start(),
-        source.free_space.arena_capacity(),
-        source.free_space.arena_alignment(),
-        next_free_block,
-        free_root,
-    )
-    .ok_or(CandidateBuildDenial::Invalid)?;
-    let free_bytes = encoding::free_header(&free_space, format, build.allowance)?;
-    let free_checksum = durable_artifact_checksum(&free_bytes);
-    build.push(
-        RecordArtifactFile::FreeSpaceManifest { generation },
-        free_bytes,
-    )?;
-    let root = DurablePhysicalRootManifest::builder(
-        generation,
-        selected.tree_identity(),
-        final_inventory.capacity,
-        free_checksum,
-    )
-    .record_count(final_inventory.placements.len() as u64)
-    .next_block(next_block)
-    .next_segment_block(next_segment_block)
-    .routing_root(routing_root)
-    .segment_root(segment_root)
-    .free_space_root(free_root)
-    .release_custody_head_root(release_head::result_fields(base).0)
-    .next_release_custody_head_block(release_head::result_fields(base).1)
-    .latest_blob_publication(base.latest_blob_publication())
-    .latest_blob_quarantine(base.latest_blob_quarantine())
-    .tier_epoch_anchor(base.tier_epoch_anchor())
-    .record_anchors(base.record_anchors())
-    .derived_family_directory(base.derived_family_directory())
-    .last_inline_record(final_inventory.last_inline_record)
-    .last_inline_segment(final_inventory.last_inline_segment)
-    .admit()
-    .ok_or(CandidateBuildDenial::Invalid)?;
-    let root = if maintenance || selected.requires_maintenance_protocol() {
-        root.with_maintenance_protocol()
-    } else {
-        root
-    };
-    let root_bytes = encoding::root_manifest(&root, format, build.allowance)?;
-    build.push(RecordArtifactFile::RootManifest { generation }, root_bytes)?;
-    release_head::append_exact_writes(base, &mut build)?;
+    for (artifact, bytes) in emitted {
+        build.push_owned(artifact, bytes)?;
+    }
+    build.allowance.release(emitted_bytes);
     Ok((root, build))
 }
 
 pub(super) struct CandidateBuild<'a> {
-    format: PhysicalRecordFormatDeclaration,
     artifacts: Vec<RecoveryPublicationCandidateArtifact>,
     allowance: &'a mut PlanningResidentAllowance,
 }

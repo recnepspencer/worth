@@ -114,6 +114,112 @@ fn journaled_effect_writes_its_record_before_and_retires_it_durably() {
     });
 }
 
+#[test]
+fn a_checkpoint_stream_journals_one_record_from_creation_to_namespace_durability() {
+    let root = tempfile::tempdir().unwrap();
+    with_media(root.path(), |media| {
+        let journal = PhysicalEffectJournal::new(media);
+        let before = media.counters();
+        let created = stream_step(media, &journal, 1, create(7));
+        journal.finish(media, created).unwrap();
+        assert_eq!(
+            inventory(media).obligations().len(),
+            1,
+            "the stream stays journaled"
+        );
+        for (operation, action) in [
+            append(64),
+            append(128),
+            PhysicalCheckpointRecoveryAction::SynchronizeCandidate,
+            PhysicalCheckpointRecoveryAction::PublishCandidate,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let covered = stream_step(media, &journal, operation as u64 + 2, (7, action));
+            journal.finish(media, covered).unwrap();
+            assert_eq!(inventory(media).obligations().len(), 1, "{action:?}");
+        }
+        let namespace = (7, PhysicalCheckpointRecoveryAction::SynchronizeNamespace);
+        let last = stream_step(media, &journal, 9, namespace);
+        journal.finish(media, last).unwrap();
+        assert!(inventory(media).obligations().is_empty());
+        assert_eq!(
+            journal_cost(before, media.counters()),
+            JournalCost {
+                records: 1,
+                file_syncs: 1,
+                directory_syncs: 3,
+                removals: 1,
+            },
+            "one record, its first-use directory, and its durable retirement"
+        );
+    });
+}
+
+#[test]
+fn a_refused_creation_opens_no_stream_and_a_removal_closes_one() {
+    let root = tempfile::tempdir().unwrap();
+    with_media(root.path(), |media| {
+        let journal = PhysicalEffectJournal::new(media);
+        let refused = stream_step(media, &journal, 1, create(7));
+        journal.abandon(media, refused).unwrap();
+        assert!(inventory(media).obligations().is_empty());
+        // Unopened, an append journals for itself again.
+        let unopened = stream_step(media, &journal, 2, (7, append(64)));
+        assert_eq!(inventory(media).obligations().len(), 1);
+        journal.finish(media, unopened).unwrap();
+
+        let created = stream_step(media, &journal, 3, create(8));
+        journal.finish(media, created).unwrap();
+        let removal = (8, PhysicalCheckpointRecoveryAction::RemoveCandidate);
+        let removed = stream_step(media, &journal, 4, removal);
+        assert_eq!(
+            inventory(media).obligations().len(),
+            2,
+            "a removal keeps its own record"
+        );
+        journal.finish(media, removed).unwrap();
+        assert!(inventory(media).obligations().is_empty());
+    });
+}
+
+fn stream_step(
+    media: &QualifiedFilesystemMedia,
+    journal: &PhysicalEffectJournal,
+    operation: u64,
+    (sequence, action): (u64, PhysicalCheckpointRecoveryAction),
+) -> super::PreparedPhysicalEffect {
+    let digest = match action {
+        PhysicalCheckpointRecoveryAction::CreateCandidate { .. }
+        | PhysicalCheckpointRecoveryAction::AppendCandidate { .. } => digest(),
+        _ => None,
+    };
+    journal
+        .prepare(
+            media,
+            identity(media, operation),
+            PhysicalWorkOperationFamily::CheckpointCapture,
+            PhysicalWorkRecoveryTarget::Checkpoint { sequence, action },
+            digest,
+        )
+        .unwrap()
+}
+
+const fn create(sequence: u64) -> (u64, PhysicalCheckpointRecoveryAction) {
+    (
+        sequence,
+        PhysicalCheckpointRecoveryAction::CreateCandidate { byte_count: 64 },
+    )
+}
+
+const fn append(offset: u64) -> PhysicalCheckpointRecoveryAction {
+    PhysicalCheckpointRecoveryAction::AppendCandidate {
+        offset,
+        byte_count: 64,
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 struct JournalCost {
     records: u64,

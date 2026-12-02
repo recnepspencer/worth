@@ -1,39 +1,44 @@
+//! The canonical successor root: what the writer's copy-on-write planner
+//! makes from the selected root and the replayed inventory. Each tree keeps
+//! every block its updates do not reach, path-copies the rest, and keeps the
+//! selected segment root when membership did not change. Recovery derives its
+//! own successor this way and adopts a dead writer's candidate only when it is
+//! this derivation, byte for byte.
 use worth_store_physical_format::{
-    durable_artifact_checksum, DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration,
-    RecordArtifactFile,
+    durable_artifact_checksum, DurablePhysicalRootManifest, RecordArtifactFile,
 };
 
 use super::{inventory, CandidateBuildDenial};
-use crate::progression::planned::basis::{
-    RecoveryBaseImagePlan, RecoveryObservedSuccessorCandidate, RecoverySelectedSourceInventory,
-};
+use crate::progression::planned::basis::{RecoveryBaseImagePlan, RecoverySelectedSourceInventory};
 use crate::progression::planned::PlanningResidentAllowance;
 
-mod canonical_candidate_match;
+mod canonical_candidate;
 mod free_space;
 mod root_routing;
 mod segment_membership;
 
-use canonical_candidate_match::CanonicalCandidateMatch;
+pub(super) use canonical_candidate::CanonicalCandidate;
 
-pub(super) fn derive(
+/// Produces every artifact of the canonical successor into `matcher` and
+/// returns its root with the target. `maintenance` marks the root with the
+/// maintenance protocol, as does a selected root that requires it.
+pub(super) fn derive<'observed>(
     base: &RecoveryBaseImagePlan,
     source: &RecoverySelectedSourceInventory,
     final_inventory: &inventory::FinalInventory,
-    format: PhysicalRecordFormatDeclaration,
-    observed: &RecoveryObservedSuccessorCandidate,
+    mut matcher: CanonicalCandidate<'observed>,
     maintenance: bool,
     allowance: &mut PlanningResidentAllowance,
-) -> Result<(DurablePhysicalRootManifest, u64), CandidateBuildDenial> {
+) -> Result<(DurablePhysicalRootManifest, CanonicalCandidate<'observed>), CandidateBuildDenial> {
     let generation = base.destination_generation();
     let selected = base.selected_root();
-    let mut matcher = CanonicalCandidateMatch::new(format, generation, &observed.artifacts)?;
+    let format = matcher.format;
     let (segment_root, next_segment_block) =
         segment_membership::derive(&mut matcher, base, source, final_inventory, allowance)?;
     let free = free_space::derive(&mut matcher, base, source, final_inventory, allowance)?;
     let free_bytes = super::encoding::free_header(&free, format, allowance)?;
     let free_checksum = durable_artifact_checksum(&free_bytes);
-    matcher.match_artifact(
+    matcher.produce(
         RecordArtifactFile::FreeSpaceManifest { generation },
         free_bytes,
         allowance,
@@ -45,7 +50,7 @@ pub(super) fn derive(
             let reference = write.reference();
             let mut expected = allowance.reserve::<u8>(write.frame().len())?;
             expected.extend_from_slice(write.frame());
-            matcher.match_artifact(
+            matcher.produce(
                 RecordArtifactFile::ReleaseCustodyHeadBlock {
                     generation: reference.generation(),
                     block: reference.block(),
@@ -78,20 +83,16 @@ pub(super) fn derive(
     .last_inline_segment(final_inventory.last_inline_segment)
     .admit()
     .ok_or(CandidateBuildDenial::Invalid)?;
-    let root = if maintenance
-        || selected.requires_maintenance_protocol()
-        || observed.root.requires_maintenance_protocol()
-    {
+    let root = if maintenance || selected.requires_maintenance_protocol() {
         root.with_maintenance_protocol()
     } else {
         root
     };
     let root_bytes = super::encoding::root_manifest(&root, format, allowance)?;
-    matcher.match_artifact(
+    matcher.produce(
         RecordArtifactFile::RootManifest { generation },
         root_bytes,
         allowance,
     )?;
-    let comparison_scratch_bytes = matcher.finish()?;
-    Ok((root, comparison_scratch_bytes))
+    Ok((root, matcher))
 }

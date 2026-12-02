@@ -5,7 +5,7 @@ use worth_store_physical_format::{
 };
 
 use super::super::{encoding, inventory, CandidateBuildDenial};
-use super::CanonicalCandidateMatch;
+use super::CanonicalCandidate;
 use crate::progression::planned::basis::{RecoveryBaseImagePlan, RecoverySelectedSourceInventory};
 use crate::progression::planned::PlanningResidentAllowance;
 
@@ -17,7 +17,7 @@ enum Change {
 type Update = (FreeSpaceKey, Change);
 
 pub(super) fn derive(
-    matcher: &mut CanonicalCandidateMatch<'_>,
+    matcher: &mut CanonicalCandidate<'_>,
     base: &RecoveryBaseImagePlan,
     source: &RecoverySelectedSourceInventory,
     final_inventory: &inventory::FinalInventory,
@@ -127,7 +127,7 @@ fn diff_entries(
 }
 
 struct Planner<'a, 'observed> {
-    matcher: &'a mut CanonicalCandidateMatch<'observed>,
+    matcher: &'a mut CanonicalCandidate<'observed>,
     allowance: &'a mut PlanningResidentAllowance,
     topology: &'a std::collections::BTreeMap<(u64, u64), PhysicalFreeSpaceMembershipBlock>,
     generation: u64,
@@ -223,7 +223,7 @@ impl Planner<'_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::FreeSpaceMembershipBlock {
                     generation: self.generation,
                     block: block_id,
@@ -269,7 +269,7 @@ impl Planner<'_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::FreeSpaceMembershipBlock {
                     generation: self.generation,
                     block: block_id,

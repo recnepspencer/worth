@@ -4,7 +4,7 @@ use worth_store_physical_format::{
 };
 
 use super::super::{encoding, inventory, CandidateBuildDenial};
-use super::CanonicalCandidateMatch;
+use super::CanonicalCandidate;
 use crate::progression::planned::basis::RecoveryBaseImagePlan;
 use crate::progression::planned::PlanningResidentAllowance;
 
@@ -16,7 +16,7 @@ type Update = (PersistedRecordIdentity, CurrentPhysicalRecordPlacement);
 type IndexedBlock<'a> = ((u64, u64), &'a PhysicalRootRoutingBlock);
 
 pub(super) fn derive(
-    matcher: &mut CanonicalCandidateMatch<'_>,
+    matcher: &mut CanonicalCandidate<'_>,
     base: &RecoveryBaseImagePlan,
     final_inventory: &inventory::FinalInventory,
     allowance: &mut PlanningResidentAllowance,
@@ -159,7 +159,7 @@ fn indexed_source_and_updates<'a>(
 }
 
 struct Planner<'a, 'observed, 'topology> {
-    matcher: &'a mut CanonicalCandidateMatch<'observed>,
+    matcher: &'a mut CanonicalCandidate<'observed>,
     allowance: &'a mut PlanningResidentAllowance,
     topology: &'topology [IndexedBlock<'topology>],
     generation: u64,
@@ -244,7 +244,7 @@ impl Planner<'_, '_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::RootRoutingBlock {
                     generation: self.generation,
                     block: block_id,
@@ -290,7 +290,7 @@ impl Planner<'_, '_, '_> {
                 .ok_or(CandidateBuildDenial::Invalid)?;
             drop(block);
             self.allowance.release(block_bytes);
-            self.matcher.match_artifact(
+            self.matcher.produce(
                 RecordArtifactFile::RootRoutingBlock {
                     generation: self.generation,
                     block: block_id,
