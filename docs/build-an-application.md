@@ -10328,6 +10328,27 @@ configure it with `WorthQueryRecurringConfig::new(owner, clock)`, seed it with
 [recurring rule court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx.rs)
 declares one.
 
+To create or reschedule rules after the Home opens, add
+`schedule(ScheduleRecurrenceBinding => ScheduleRecurrenceHandler)` to the derive
+and seed the hub with `Rule::seed_hub`. Declare a program action scoped to the
+hub by `RuleRecord::COL.rule_id` and give it an authorization contract such as
+`principal_only`. Its input carries `rule_id: String`,
+`due_ns: u64`, `interval_ns: u64`, `max_fires: u64`, and
+`lifecycle: WorthQueryRecurringLifecycle`. Use
+`WorthQueryRecurringScheduleDecision<Schema, RuleEntity>` for the action decision and
+`UnitApplicationValueBinding` for its result. Declare entity creation and hub
+link access, read access to the rule entity and its identifier, and read and
+write access to `revision`, `due_ns`, `interval_ns`, `max_fires`, `lifecycle`,
+and `gate`. Also declare writes to `rule_id` and `fired_count` so the handler
+can initialize them on creation.
+
+Install the generated handler in the program feature and call
+`session.run(ScheduleRecurrence { ... })`. New rules start at revision 1 with
+zero fires. Updates increment the revision and preserve the fire count.
+Use `Cancelled` to stop a rule and `Active` to schedule it again. The hub's
+identifier is reserved. The [runtime schedule court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx/schedule.rs)
+shows the action declaration and its use.
+
 Add `on_fire = create_task` to author domain effects in the same commit as
 the rule's schedule advance. The function takes a `WorthQueryRecurringFire<'_>`
 with the due time, fire number and a deterministic `entity_key()`, the typed

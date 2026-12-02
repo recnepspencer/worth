@@ -13,8 +13,12 @@ pub use worth_query_declaration::facade::application_schema::{
 pub enum WorthQueryRecurringRuleRefusal {
     /// The rule identifier names the hub row that scopes every rule.
     HubRuleIdentifier,
-    /// The rule identifier does not form a valid entity key.
+    /// The hub lifecycle is reserved for the hub row.
+    HubLifecycle,
+    /// The identifier cannot name the entity and its temporal occurrences.
     InvalidRuleKey,
+    /// The rule has no successor revision.
+    RevisionExhausted,
 }
 
 /// A recurring rule installation refusal: `stage` names the part that
@@ -29,8 +33,8 @@ pub fn recurring_installation_denial(
 }
 
 worth_query_admission::query_denial_report!(
-    WorthQueryRecurringRuleRefusal, "query.host.temporal.recurring_rule", "The recurring rule could not be identified.",
+    WorthQueryRecurringRuleRefusal, "query.host.temporal.recurring_rule", "The recurring rule schedule was refused.",
     match {
-        Self::HubRuleIdentifier | Self::InvalidRuleKey => (InvalidInput),
+        Self::HubRuleIdentifier | Self::HubLifecycle | Self::InvalidRuleKey | Self::RevisionExhausted => (InvalidInput),
     }
 );
