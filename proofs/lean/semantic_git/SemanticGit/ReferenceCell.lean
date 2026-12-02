@@ -12,9 +12,10 @@ change (`begin_protection_change`) all judge there. Readmission after a crash
 
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:118-140 sha256:fd1a8db58d075f17e2f73503d2876eb157140d10ead1c1252f9c8156f1398ee5
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:176-223 sha256:ffc9cc5c3fa2cf87940b4ade3895e02d2ff6e69d06fb8f6ddab4a826df9e20ff
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:112-182 sha256:099727dc2a99527ba77fa351589c045d5befbbe00caef4692f66c1a13e44eef5
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:93-194 sha256:8b09a83f76354a9580100d7cee0731f6b07abdd8fe39d95b72c7abe56cd69918
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:119-153 sha256:b0b031d494f097cb35c481e6a25aafe171d13d502b83bc2005ad9d0b27b3fe84
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/policy.rs:255-271 sha256:4c75c0a261f2e2ffacfdfe55b08c3332cec700ebba746f3d84ed5ad719bb658a
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/navigation.rs:22-66 sha256:caa05d6f7b40b26f6cccd2e7beb69b329b7fb6c943dfecc59ee054dc3be8e262
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/publication.rs:22-79 sha256:b80263b8ff25ee5047dc4ec33d83087daea92c1b23e37177dd45fd0e27abeaad
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/retirement.rs:154-189 sha256:044338299957b3919c490b9dc3f3aac09fb2dccc25bca89859aa106a9bb33c4a
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/retirement.rs:194-222 sha256:5afe36b81980e51ffa25f984cb7b247bb90a57bc747bf47242f365d574c851c0
@@ -205,18 +206,42 @@ theorem retire_judged_at_linearization (cell next : Cell) (decision : Option Dec
   | error denial => simp [v] at retired
   | ok u => rfl
 
-/-- Both linearization points, publication and retirement. -/
+/-- Judge a navigation at its own CAS. The target has already been admitted
+from retained history, and installation occurs under the exclusive permit. -/
+def Cell.navigate (cell : Cell) (expected target : Nat) (decision : Option Decision)
+    (serving : Nat → Option Nat) : Except CellDenial Cell :=
+  if cell.retired then .error .retired
+  else if expected != cell.revision then .error .expectedHeadMismatch
+  else match verifyMovePermit cell.moved .navigate decision serving with
+    | .error denial => .error (.protection denial)
+    | .ok () => .ok { cell with revision := cell.revision + 1, head := target }
+
+theorem navigation_judged_at_linearization (cell next : Cell) (expected target : Nat)
+    (decision : Option Decision) (serving : Nat → Option Nat)
+    (moved : cell.navigate expected target decision serving = .ok next) :
+    verifyMovePermit cell.moved .navigate decision serving = .ok () ∧
+      expected = cell.revision := by
+  by_cases retired : cell.retired <;> simp [Cell.navigate, retired] at moved
+  by_cases current : expected = cell.revision <;> simp [current] at moved
+  cases verdict : verifyMovePermit cell.moved .navigate decision serving <;> simp [verdict] at moved
+  exact ⟨rfl, current⟩
+
+/-- Publication, retirement, and navigation are judged at their CAS. -/
 theorem ProtectionAtCAS (cell next : Cell) (decision : Option Decision)
     (serving : Nat → Option Nat) :
     (∀ expected kind successor mainline,
       cell.publish expected kind decision serving successor mainline = .ok next →
         verifyMovePermit cell.moved kind decision serving = .ok ()) ∧
     (cell.retire decision serving = .ok next →
-        verifyMovePermit cell.moved .retire decision serving = .ok ()) :=
+        verifyMovePermit cell.moved .retire decision serving = .ok ()) ∧
+    (∀ expected target, cell.navigate expected target decision serving = .ok next →
+        verifyMovePermit cell.moved .navigate decision serving = .ok () ∧
+          expected = cell.revision) :=
   ⟨fun expected kind successor mainline published =>
       (publish_judged_at_linearization cell next expected kind decision serving successor mainline
         published).1,
-    retire_judged_at_linearization cell next decision serving⟩
+    retire_judged_at_linearization cell next decision serving,
+    fun expected target => navigation_judged_at_linearization cell next expected target decision serving⟩
 
 /-- A tag never moves and never ends. -/
 theorem tag_never_moves (reference : Moved) (kind : MoveKind) (decision : Option Decision)
@@ -363,6 +388,20 @@ theorem self_approved_merge_is_refused :
       dualControlled.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 11⟩) servingAuthority 10
           9 = .ok { dualControlled with revision := 5, head := 10 } := by
   decide
+
+/-- For a live, correctly scoped navigation decision, the CAS policy admits
+exactly personal custody with an empty rule set. Personal custody is the
+classification of the complete rule set, including explicit sharing. -/
+theorem navigation_at_cas (reference : Moved) (decision : Option Decision)
+    (serving : Nat → Option Nat) (untagged : reference.tagged = false)
+    (scope : checkScope reference .navigate serving decision = .ok ()) :
+    verifyMovePermit reference .navigate decision serving = .ok () ↔
+      reference.rules.any = false ∧ reference.rules = Rules.ofBits 0 := by
+  simp only [verifyMovePermit, untagged, Bool.false_eq_true, ite_false, scope]
+  cases reference.rules with
+  | mk a b c d e f =>
+    cases a <;> cases b <;> cases c <;> cases d <;> cases e <;> cases f <;>
+      simp [checkRules, Rules.any, Rules.ofBits]
 
 /-- No decision moves a protected or shared reference by navigation: undo and
 redo exist only on a personal workspace with no rules at all. -/

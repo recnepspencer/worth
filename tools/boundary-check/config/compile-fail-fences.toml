@@ -500,3 +500,25 @@ crate_manifest = "crates/worth-relational-contracts/Cargo.toml"
 fixture = "crates/worth-relational-contracts/src/schema/data/aspect_merge_policy.rs"
 expected_codes = ["E0433", "E0599"]
 law = "The retired merge crate and its writer-order and value-shape policies cannot be named."
+
+[[fences]]
+id = "workspace_undo.token_sealed"
+milestone = "workspace-undo"
+phase = "Phase 2"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/workspace_undo_token.rs"
+expected_codes = ["E0451", "E0599", "E0061"]
+law = "Only an observed head token can be passed to undo or redo."
+
+[[fences]]
+id = "workspace_undo.no_flat_home_undo"
+milestone = "workspace-undo"
+phase = "Phase 2"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/authority_fences/workspace_undo.rs"
+expected_codes = ["E0599"]
+law = "Undo and redo are branch-session operations."

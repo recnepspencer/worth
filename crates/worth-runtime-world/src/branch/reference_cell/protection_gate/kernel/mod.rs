@@ -92,6 +92,17 @@ verus! {
             else if ability == 2 { p.administer } else { p.distinct_approver })
     }
 
+    pub open spec fn protection_empty(rules: GuardedRules) -> bool {
+        !(rules.forbid_direct_writes || rules.forbid_delete
+            || rules.require_merge_ability || rules.require_bound_review_packet
+            || rules.require_distinct_approver || rules.share_workspace)
+    }
+
+    /// Custody mode is derived from the complete protection rule set.
+    pub open spec fn personal(rules: GuardedRules) -> bool {
+        protection_empty(rules)
+    }
+
     /// The rules admit `kind` with what `permit` carries.
     pub open spec fn rules_admit(rules: GuardedRules, kind: GuardedMove, permit: Option<GuardedPermit>) -> bool {
         match kind {
@@ -102,9 +113,7 @@ verus! {
                 && (!rules.require_bound_review_packet || holds(permit, 1))
                 && (!rules.require_distinct_approver || holds(permit, 3)),
             GuardedMove::Administer => holds(permit, 2),
-            GuardedMove::Navigate => !(rules.forbid_direct_writes || rules.forbid_delete
-                || rules.require_merge_ability || rules.require_bound_review_packet
-                || rules.require_distinct_approver || rules.share_workspace),
+            GuardedMove::Navigate => personal(rules) && protection_empty(rules),
         }
     }
 }
@@ -121,6 +130,8 @@ kernel_fn! {
     ) -> (verdict: Result<(), BranchProtectionDenial>);
     ensures {
         verdict.is_ok() <==> !tagged && permit_stands(permit, epoch) && rules_admit(rules, kind, permit),
+        (kind is Navigate && !tagged && permit_stands(permit, epoch)) ==>
+            (verdict.is_ok() <==> personal(rules) && protection_empty(rules)),
         tagged ==> verdict == Err::<(), BranchProtectionDenial>(BranchProtectionDenial::ImmutableTag),
         verdict == Err::<(), BranchProtectionDenial>(BranchProtectionDenial::StaleProtectionEpoch) ==>
             (permit matches Some(p) && p.same_move && p.decided_epoch != epoch),
@@ -169,7 +180,8 @@ kernel_fn! {
                     || rules.forbid_delete
                     || rules.require_merge_ability
                     || rules.require_bound_review_packet
-                    || rules.require_distinct_approver || rules.share_workspace =>
+                    || rules.require_distinct_approver
+                    || rules.share_workspace =>
             {
                 Err(BranchProtectionDenial::NavigationForbidden)
             }

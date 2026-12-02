@@ -165,6 +165,8 @@ module SemanticGit {
     dryRun: str,
     ws: List[int],
     wsAt: int,
+    wsPins: Store::PinnedRoots,
+    wsProtected: bool,
     mainRevision: int,
     wsRevision: int,
     indexCheckpoint: str -> NameView,
@@ -780,24 +782,37 @@ module SemanticGit {
 
   pure def wsHead(g: Git): int = g.ws[g.wsAt]
 
-  pure def wsEditAnswer(g: Git, value: int): Answer = {
+  pure def wsEditAnswer(g: Git, value: int, effect: int): Answer = {
     val id = nextId(g)
     val h = at(g, wsHead(g))
     val c = derive({ ...h, parents: [wsHead(g)], anc: h.anc.union(Set(id)), fp: h.fp.union(Set(id)),
-      a: value, own: Set(), effect: 0, path: "personal", bases: Set(), guarded: false,
+      a: value, own: Set(), effect: effect, path: "personal", bases: Set(), guarded: false,
       permit: NOPERMIT, epochAt: g.epoch, reverts: NOBODY, digest: 0, selected: h.selected })
     val ws = g.ws.slice(0, g.wsAt + 1).append(id)
     { ...answer({ ...record(g, c, false, []), ws: ws, wsAt: g.wsAt + 1,
+        wsPins: if (MUTANT == "WorkspaceOrphanPin") g.wsPins else Map(),
         wsRevision: g.wsRevision + 1 }, "Committed"), moves: Set("ws") }
   }
 
-  pure def undoAnswer(g: Git): Answer =
-    { ...answer({ ...g, wsAt: g.wsAt - 1, wsRevision: g.wsRevision + 1 }, "Undone"),
-      moves: Set("ws"), tags: Set("undo") }
+  pure val WS_PIN: Store::PinId = 1
 
-  pure def redoAnswer(g: Git, at: int, acrossReopen: bool): Answer =
-    { ...answer({ ...g, wsAt: at, wsRevision: g.wsRevision + 1 }, "Redone"),
-      moves: Set("ws"), tags: if (acrossReopen) Set("redoAcrossReopen") else Set("redo") }
+  pure def navigateAnswer(g: Git, expected: int, backward: bool, acrossReopen: bool): Answer = {
+    val target = if (backward) g.wsAt - 1 else g.wsAt + 1
+    if (expected != g.wsRevision) answer(g, "HeadMoved")
+    else if (g.wsProtected) answer(g, "SharedBranchRequiresRevert")
+    else if (backward and target < 0) answer(g, "AtRoot")
+    else if (not(backward) and target >= g.ws.length()) answer(g, "AtTip")
+    else if (backward and at(g, wsHead(g)).effect == 1)
+      answer(g, "ExternalEffectCannotRewind")
+    else {
+      val tip = g.ws[g.ws.length() - 1]
+      val pins = if (target == g.ws.length() - 1) Map() else Map(WS_PIN -> tip)
+      val reply = if (backward) "Undone" else "Redone"
+      { ...answer({ ...g, wsAt: target, wsRevision: g.wsRevision + 1, wsPins: pins }, reply),
+        moves: Set("ws"),
+        tags: if (backward) Set("undo") else if (acrossReopen) Set("redoAcrossReopen") else Set("redo") }
+    }
+  }
 
   // Portable review archive -------------------------------------------------
 
@@ -854,6 +869,8 @@ module SemanticGit {
     dryRun: "V1",
     ws: [0],
     wsAt: 0,
+    wsPins: Map(),
+    wsProtected: false,
     mainRevision: 0,
     wsRevision: 0,
     indexCheckpoint: Map("main" -> { live: 1, value: 0 }),
@@ -981,7 +998,7 @@ module SemanticGit {
   // SealManifest: the commit is published and its reply delivered.
   action Seal(wall: int): bool = all {
     staged.length() > 0,
-    Store::SealManifest,
+    Store::SealWithPins(staged[0].git.wsPins),
     apply(staged[0], wall, staged[0].reply),
   }
 
@@ -1009,7 +1026,7 @@ module SemanticGit {
     val applies = staged.length() > 0 and Store::pendingWrite == "journal_flushed_pre_manifest"
       and resolved == Store::pendingTarget
     all {
-      Store::AdvanceRecoverStage(resolved),
+      Store::RecoverWithPins(resolved, if (applies) staged[0].git.wsPins else git.wsPins),
       if (applies) apply(staged[0], wall, "ReplyLost")
       else all {
         git' = git, staged' = [],
@@ -1210,11 +1227,19 @@ module SemanticGit {
     bundle' = bundle, provider' = provider, reached' = reached,
   }
 
-  action WorkspaceEdit(value: int): bool = request(git, wsEditAnswer(git, value))
-  action UndoStep: bool = all { git.wsAt > 0, request(git, undoAnswer(git)) }
+  action WorkspaceEdit(value: int): bool = request(git, wsEditAnswer(git, value, 0))
+  action WorkspaceEffect(value: int): bool = request(git, wsEditAnswer(git, value, 1))
+  action ProtectWorkspace: bool =
+    request(git, answer({ ...git, wsProtected: true,
+      ws: git.ws.slice(0, git.wsAt + 1), wsPins: Map() }, "Protected"))
+
+  action NavigateWorkspaceUndo(expected: int, backward: bool): bool =
+    request(git, navigateAnswer(git, expected, backward, reached.contains("reopenAfterUndo")))
+
+  action UndoStep: bool = all { git.wsAt > 0, NavigateWorkspaceUndo(git.wsRevision, true) }
   action RedoTo(rev: int): bool = all {
-    rev > git.wsAt, rev < git.ws.length(),
-    request(git, redoAnswer(git, rev, reached.contains("reopenAfterUndo"))),
+    rev == git.wsAt + 1, rev < git.ws.length(),
+    NavigateWorkspaceUndo(git.wsRevision, false),
   }
 
   action CheckpointIndex: bool = request(git, answer({ ...git, indexCheckpoint: nameIndex }, "IndexCheckpointed"))
@@ -1316,6 +1341,9 @@ module SemanticGit {
     AdmitDryRun,
     { nondet v = oneOf(Set(1, 2)) WorkspaceEdit(v) },
     UndoStep,
+    WorkspaceEffect(1),
+    ProtectWorkspace,
+    NavigateWorkspaceUndo(git.wsRevision - 1, true),
     { nondet rev = oneOf(1.to(3)) RedoTo(rev) },
     CheckpointIndex,
     ExportArchive,
@@ -1329,6 +1357,21 @@ module SemanticGit {
     { nondet coin = oneOf(1.to(6)) all { coin == 1, Crash } },
     BeginRecover,
     { nondet r = oneOf(Store::Resolutions) nondet w = oneOf(Set(0, 1, 2)) Resolve(r, w) },
+    Reopen,
+  }
+
+  // Exercise workspace requests against every Store durability barrier.
+  action workspaceStep = any {
+    { nondet v = oneOf(1.to(4)) WorkspaceEdit(v) },
+    WorkspaceEffect(1),
+    ProtectWorkspace,
+    { nondet offset = oneOf(Set(0, 1)) nondet backward = oneOf(Set(true, false))
+      NavigateWorkspaceUndo(git.wsRevision - offset, backward) },
+    Flush,
+    Seal(0),
+    Crash,
+    BeginRecover,
+    { nondet r = oneOf(Store::Resolutions) Resolve(r, 0) },
     Reopen,
   }
 
@@ -1404,8 +1447,12 @@ module SemanticGit {
     .then(merge("r1", "main", "eco"))
   run undoneMerge: bool = mergedThenReverted.then(req(Reapply("main", 1)))
 
-  run personalRedo: bool =
-    init.then(req(WorkspaceEdit(1))).then(req(UndoStep)).then(reopen).then(req(RedoTo(1)))
+  run threeWorkspaceWrites: bool = init.then(req(WorkspaceEdit(1)))
+    .then(req(WorkspaceEdit(2))).then(req(WorkspaceEdit(3)))
+
+  run rewoundWorkspace: bool = threeWorkspaceWrites.then(req(NavigateWorkspaceUndo(3, true)))
+  run personalRedo: bool = rewoundWorkspace.then(reopen).then(req(NavigateWorkspaceUndo(4, false)))
+  run divergedWorkspace = rewoundWorkspace.then(req(WorkspaceEdit(4)))
 
   run elevation: bool = eco
     .then(req(Edit("eco", "elevate", 0))).then(req(Edit("main", "h", 1)))
@@ -1743,7 +1790,14 @@ module SemanticGit {
   val ParentOrderCanonical: bool = SHARED.forall(b =>
     live(git, b) implies git.held.get(b).subseteq(tip(git, b).fp))
 
+  val workspacePinCount: int = Store::redoPins.keys().size()
+
+  val RedoTipPinSafety: bool =
+    Store::redoPins == (if (git.wsAt + 1 < git.ws.length())
+      Map(WS_PIN -> git.ws[git.ws.length() - 1]) else Map())
+
   val WorkspaceRefPreserved: bool = and {
+    RedoTipPinSafety,
     git.wsAt >= 0, git.wsAt < git.ws.length(),
     git.ws.indices().forall(i => has(git, git.ws[i])),
   }
@@ -1763,8 +1817,11 @@ module SemanticGit {
     }),
   }
 
-  val ExternalEffectCannotRewind: bool = commitIds.forall(r =>
-    at(git, r).path == "revert" implies at(git, at(git, r).reverts).effect == 0)
+  val ExternalEffectCannotRewind: bool = and {
+    commitIds.forall(r =>
+      at(git, r).path == "revert" implies at(git, at(git, r).reverts).effect == 0),
+    git.ws.indices().forall(i => i > git.wsAt implies at(git, git.ws[i]).effect == 0),
+  }
 
   // Inv 17: an emergency elevation never reaches main: no commit of main's
   // history holds one, its first-parent chain or any range a merge brought in.
@@ -1910,8 +1967,18 @@ module SemanticGitSound {
   run casRacesRefusedTest = races.expect(and { CasRacesRefused, outcome == "StaleSession" })
   run undoneMergeReappliedTest = undoneMerge.expect(and {
     UndoneMergeReapplied, outcome == "reapply", tip(git, "main").a == 1 })
+  run workspaceDivergenceTest = divergedWorkspace
+    .expect(and { git.wsPins == Map(), at(git, wsHead(git)).a == 4 })
+  run workspaceStaleCasTest = rewoundWorkspace.then(req(NavigateWorkspaceUndo(3, true)))
+    .expect(and { outcome == "HeadMoved", git.wsRevision == 4, git.wsPins.keys() == Set(WS_PIN) })
+  run workspaceEffectTest = init.then(req(WorkspaceEffect(1))).then(req(NavigateWorkspaceUndo(1, true)))
+    .expect(and { outcome == "ExternalEffectCannotRewind", git.wsRevision == 1 })
+  run workspaceProtectedTest = threeWorkspaceWrites.then(req(ProtectWorkspace))
+    .then(req(NavigateWorkspaceUndo(3, true)))
+    .expect(and { outcome == "SharedBranchRequiresRevert", git.wsRevision == 3 })
+
   run personalRedoAcrossReopenTest = personalRedo.expect(and {
-    PersonalRedoAcrossReopen, git.wsAt == 1, git.wsRevision == 3 })
+    PersonalRedoAcrossReopen, git.wsAt == 3, git.wsRevision == 5, git.wsPins == Map() })
   run rebacMergeRefusedTest = rebac.expect(and { RebacMergeRefused, outcome == "RebacGrantStale" })
   run causalRecomputedTest = causal.expect(and {
     CausalRecomputed, tip(git, "main").derived == 2, git.footprint.get("main") == 2 })
