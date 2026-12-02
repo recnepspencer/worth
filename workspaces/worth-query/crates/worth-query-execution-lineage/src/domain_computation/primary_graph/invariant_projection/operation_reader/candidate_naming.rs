@@ -89,18 +89,29 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         read: impl FnOnce(&RelationalRuntime) -> T,
     ) -> Result<T, Denial> {
         let reader = &*self.reader;
-        let candidate = match &reader.native {
+        let (candidate, basis_runtime) = match &reader.native {
             NativeProjectionRead::Committed(runtime, _) => {
                 reader.native.untracked();
                 return Ok(read(runtime));
             }
-            NativeProjectionRead::Applied { candidate, .. } => candidate,
+            NativeProjectionRead::Applied {
+                candidate,
+                basis_runtime,
+                ..
+            } => (candidate, *basis_runtime),
         };
         self.require_candidate_aligned()?;
         let instance = candidate
             .candidate_identity()
             .proposal()
             .runtime_instance_id();
+        if let Some(runtime) = basis_runtime {
+            // Already on loan to this read: taking the runtime again would
+            // wait on the caller's own lock.
+            return (runtime.runtime_instance_id() == instance)
+                .then(|| read(runtime))
+                .ok_or(Denial::CandidateBasis);
+        }
         let access = self.source_query.ok_or(Denial::CandidateBasis)?;
         let mut read = Some(read);
         let mut answer = None;

@@ -22,6 +22,27 @@ impl<S, E> BeforeEntity<S, E> {
         self.identity.observed_at()
     }
 }
+impl<S, E> Clone for BeforeEntity<S, E> {
+    fn clone(&self) -> Self {
+        Self {
+            identity: self.identity.clone(),
+        }
+    }
+}
+impl<S, E> PartialEq for BeforeEntity<S, E> {
+    fn eq(&self, other: &Self) -> bool {
+        self.identity == other.identity
+    }
+}
+impl<S, E> Eq for BeforeEntity<S, E> {}
+impl<S, E> std::fmt::Debug for BeforeEntity<S, E> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_tuple("BeforeEntity")
+            .field(&self.identity)
+            .finish()
+    }
+}
 pub struct BeforeRelation<S, R, F, T> {
     from: BeforeEntity<S, F>,
     to: BeforeEntity<S, T>,

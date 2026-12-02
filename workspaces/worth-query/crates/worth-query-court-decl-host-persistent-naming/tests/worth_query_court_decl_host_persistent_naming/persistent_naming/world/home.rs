@@ -1,9 +1,9 @@
-//! The installed naming world on a real Directory Home: Store persistence,
+//! The installed naming world on a real Home. On a Directory: Store persistence,
 //! manual checkpoints, a crash (the Home dropped while still owned, so only
 //! what reached the Journal or a checkpoint survives) and a reopen of the
 //! same directory by a brand-new Home, runtime and installation.
 use super::*;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use worth_query_host::facade::{
     application_contribution::with_bootstrap_advancement_from_request,
     application_installation::WorthQueryApplicationProgramRoster, WorthQueryApplicationHome,
@@ -21,9 +21,11 @@ pub fn location() -> PathBuf {
     worth_query_testkit_host::facade::host::application_home::location()
 }
 
-fn request(location: &Path) -> WorthQueryApplicationHomeRequest<'static, Schema, Program> {
+fn request(
+    location: WorthQueryApplicationHomeLocation,
+) -> WorthQueryApplicationHomeRequest<'static, Schema, Program> {
     WorthQueryApplicationHomeRequest::new(
-        WorthQueryApplicationHomeLocation::Directory(location.to_path_buf()),
+        location,
         ApplicationProgramAuthoring::<Schema, Program>::begin()
             .validated_program()
             .unwrap(),
@@ -38,16 +40,22 @@ fn request(location: &Path) -> WorthQueryApplicationHomeRequest<'static, Schema,
     )
 }
 
-/// Opens the Home at `location`: a new directory is seeded once; an
-/// existing one is readmitted from its checkpoint and Journal tail.
-pub fn open(location: &Path) -> Home {
+/// Opens the Home at `location`: memory or a new directory is seeded once; an
+/// existing directory is readmitted from its checkpoint and Journal tail.
+fn open(location: WorthQueryApplicationHomeLocation) -> Home {
     let lease = checkpoint_capture::lease(256 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     with_bootstrap_advancement_from_request(execution, |phase| {
         request(location).open_in_advancement(&phase)
     })
     .unwrap()
-    .unwrap_or_else(|refused| panic!("Directory Home at {location:?} must open: {refused:?}"))
+    .unwrap_or_else(|refused| panic!("the Home must open: {refused:?}"))
+}
+
+fn open_directory(location: &std::path::Path) -> Home {
+    open(WorthQueryApplicationHomeLocation::Directory(
+        location.to_path_buf(),
+    ))
 }
 
 /// Captures a checkpoint now, so a later reopen restores it plus the tail.
@@ -57,9 +65,11 @@ pub fn checkpoint(home: &Home) {
         .unwrap_or_else(|refused| panic!("checkpoint must settle: {refused:?}"));
 }
 
-/// The installed runtime a test drives: in memory, or on a Directory Home.
+/// The installed runtime a test drives: bare, or owned by a Home in memory
+/// or on a Directory.
 pub enum Runtime {
     Memory(Host),
+    MemoryHome(Home),
     Directory {
         home: Option<Home>,
         location: PathBuf,
@@ -69,8 +79,21 @@ pub enum Runtime {
 impl Runtime {
     pub fn directory(location: PathBuf) -> Self {
         Self::Directory {
-            home: Some(open(&location)),
+            home: Some(open_directory(&location)),
             location,
+        }
+    }
+
+    pub fn memory_home() -> Self {
+        Self::MemoryHome(open(WorthQueryApplicationHomeLocation::MemoryOnly))
+    }
+
+    /// The Home that owns this runtime.
+    pub fn home(&self) -> &Home {
+        match self {
+            Self::Memory(_) => panic!("a bare runtime has no Home"),
+            Self::MemoryHome(home) => home,
+            Self::Directory { home, .. } => home.as_ref().expect("the Home is open"),
         }
     }
 
@@ -81,7 +104,7 @@ impl Runtime {
             panic!("only a Directory Home reopens");
         };
         drop(home.take());
-        *home = Some(open(location));
+        *home = Some(open_directory(location));
     }
 
     pub fn checkpoint(&self) {
@@ -100,7 +123,7 @@ impl std::ops::Deref for Runtime {
     fn deref(&self) -> &Host {
         match self {
             Self::Memory(host) => host,
-            Self::Directory { home, .. } => home.as_ref().expect("the Home is open").runtime(),
+            Self::MemoryHome(_) | Self::Directory { .. } => self.home().runtime(),
         }
     }
 }

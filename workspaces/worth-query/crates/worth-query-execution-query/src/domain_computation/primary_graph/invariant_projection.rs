@@ -22,6 +22,10 @@ pub mod operation_reader {
     pub mod original;
     pub mod output_availability;
     pub mod predecessor;
-    pub use predecessor::{BeforeDecisionReader, BeforeEntity, BeforeRelation};
+    pub use predecessor::{
+        BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation,
+    };
 }
-pub use operation_reader::predecessor::{BeforeDecisionReader, BeforeEntity, BeforeRelation};
+pub use operation_reader::predecessor::{
+    BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation,
+};

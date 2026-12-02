@@ -33,6 +33,17 @@ pub enum ResolvedName<H, C = u64> {
     Retired { at_commit: C },
 }
 
+impl<H, C> ResolvedName<H, C> {
+    /// The same answer with each resolved handle mapped through `map`.
+    pub fn map<T>(self, mut map: impl FnMut(H) -> T) -> ResolvedName<T, C> {
+        match self {
+            Self::Exact(handle) => ResolvedName::Exact(map(handle)),
+            Self::Plural(handles) => ResolvedName::Plural(handles.into_iter().map(map).collect()),
+            Self::Retired { at_commit } => ResolvedName::Retired { at_commit },
+        }
+    }
+}
+
 /// Typed refusal to resolve a held `WorthQueryName<K>`.
 ///
 /// Resolution never silently rebinds: a plural answer that the selection

@@ -280,8 +280,8 @@ pub use invariant_installation::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,
 };
 pub use invariant_projection::{
-    BeforeDecisionReader, BeforeEntity, BeforeRelation, VerificationCapacityStop,
-    WorthQueryApplicationInvariantProjectionAuthority,
+    BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation,
+    VerificationCapacityStop, WorthQueryApplicationInvariantProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot,
     WorthQueryApplicationOperationInvariantProjectionReader,

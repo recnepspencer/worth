@@ -29,6 +29,7 @@ mod lineage;
 mod named_read;
 pub(crate) mod outputs;
 pub(crate) mod probe;
+mod projection_reads;
 mod query;
 mod refusals;
 mod retarget;

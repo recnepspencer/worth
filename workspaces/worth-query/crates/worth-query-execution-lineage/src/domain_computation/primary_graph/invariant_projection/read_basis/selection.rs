@@ -93,7 +93,9 @@ impl NativeProjectionRead<'_> {
                 }
                 Ok(selected)
             }
-            Self::Applied { before, candidate } => {
+            Self::Applied {
+                before, candidate, ..
+            } => {
                 let prepared = before
                     .prepare_entity_field_lookup(
                         request.index_id(),

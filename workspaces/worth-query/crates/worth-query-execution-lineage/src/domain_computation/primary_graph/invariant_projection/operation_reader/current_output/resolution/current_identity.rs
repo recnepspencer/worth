@@ -25,6 +25,21 @@ where
     where
         Entity: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation>,
     {
+        self.admitted_live_identity(execution, role, entity_id)
+    }
+
+    /// [`Self::live_current_identity`] for a read whose own entrance stated
+    /// the declared-read bound, or whose reader decides no operation. The
+    /// admitted contracts, when there are any, are still required.
+    pub(in super::super::super) fn admitted_live_identity<Entity>(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        role: &str,
+        entity_id: worth_relational::facade::identity::EntityId,
+    ) -> Result<WorthQueryInvariantEntityIdentity<Schema, Entity>, WorthQueryCurrentOutputDenial>
+    where
+        Entity: ApplicationEntityMarkerIdentity<Schema>,
+    {
         let view = self.reader.native.projection(self.reader.snapshot);
         let projected = view
             .map(|view| {
@@ -76,11 +91,8 @@ where
                 .map(|id| id.qualification()),
             _marker: PhantomData,
         };
-        self.require_decision_entity(
-            &identity,
-            ApplicationEntityRef::from_schema_identifier(Entity::IDENTIFIER),
-        )
-        .map_err(|denial| decision_plan_denial(denial.kind(), role))?;
+        self.require_named_decision_entity(&identity, Entity::IDENTIFIER)
+            .map_err(|denial| decision_plan_denial(denial.kind(), role))?;
         Ok(identity)
     }
 }

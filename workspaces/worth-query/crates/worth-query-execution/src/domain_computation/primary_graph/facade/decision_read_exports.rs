@@ -1,6 +1,6 @@
 // Explicit decision read exports for the enclosing facade.
 pub use decision_read::{
-    BeforeDecisionReader, BeforeEntity, BeforeRelation, NameOwnerOf, PersistentNameReadVeto, VerificationCapacityStop,
+    BeforeDecisionReader, BeforeEntity, BeforeNameResolution, BeforeRelation, NameOwnerOf, PersistentNameReadVeto, VerificationCapacityStop,
     WorthQueryAggregateIdentity, WorthQueryAggregateLineage, WorthQueryAggregateLineageEvent,
     WorthQueryApplicationInvariantProjectionAuthority, WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationOperationInvariantProjectionReader,

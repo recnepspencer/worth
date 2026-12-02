@@ -12,6 +12,8 @@ use std::sync::Mutex;
 mod readiness;
 #[macro_use]
 mod binding;
+mod before_courts;
+pub mod before_reads;
 mod courts;
 mod group_courts;
 pub mod group_reads;
@@ -137,16 +139,21 @@ pub fn feature() -> ApplicationFeatureSpec {
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
-    successor::declare(shape::declare(preserve::declare(initial::declare(schema))))
+    let schema = before_reads::declare(preserve::declare(initial::declare(schema)));
+    successor::declare(shape::declare(schema))
 }
 
 pub fn contracts(
     contracts: &mut WorthQueryApplicationContributionContracts<Schema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    contracts.producer::<initial::Producer>()?;
-    contracts.producer::<preserve::Producer>()?;
-    contracts.conditional::<initial::Readiness>()?;
-    contracts.conditional::<preserve::Readiness>()?;
+    if before_reads::installing() {
+        before_reads::contracts(contracts)?;
+    } else {
+        contracts.producer::<initial::Producer>()?;
+        contracts.producer::<preserve::Producer>()?;
+        contracts.conditional::<initial::Readiness>()?;
+        contracts.conditional::<preserve::Readiness>()?;
+    }
     // Only the successor-round world installs its producers (`successor`).
     if successor::installing() {
         successor::contracts(contracts)?;
@@ -159,10 +166,14 @@ pub fn install(
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     setup.handler::<initial::Binding, _>(initial::Handler)?;
     setup.handler::<preserve::Binding, _>(preserve::Handler)?;
-    setup.producer::<initial::Producer>(initial::Provider)?;
-    setup.producer::<preserve::Producer>(preserve::Provider)?;
-    setup.conditional::<initial::Readiness>(())?;
-    setup.conditional::<preserve::Readiness>(())?;
+    if before_reads::installing() {
+        before_reads::install(setup)?;
+    } else {
+        setup.producer::<initial::Producer>(initial::Provider)?;
+        setup.producer::<preserve::Producer>(preserve::Provider)?;
+        setup.conditional::<initial::Readiness>(())?;
+        setup.conditional::<preserve::Readiness>(())?;
+    }
     successor::install(setup)?;
     setup.handler::<shape::Binding, _>(shape::Handler)
 }

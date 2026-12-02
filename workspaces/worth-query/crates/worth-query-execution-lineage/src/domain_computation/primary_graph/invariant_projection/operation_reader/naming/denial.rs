@@ -49,6 +49,9 @@ pub enum WorthQueryDecisionNameDenial {
     OwnerScopeUndeclared,
     /// A hop of the kind's declared owner chain could not be read.
     OwnerRead(WorthQueryInvariantProjectionTraversalDenial),
+    /// Walking the name's lineage would spend more than this reader's
+    /// projection work budget has left.
+    WorkBudgetExceeded,
     /// The name read itself refused.
     Read(ExecutionNameReadDenial),
     /// The names the envelope's earlier members give their records could not
@@ -85,6 +88,8 @@ impl fmt::Display for WorthQueryDecisionNameDenial {
             Self::OwnerScopeUndeclared => {
                 formatter.write_str("the name kind declares no owner scope")
             }
+            Self::WorkBudgetExceeded => formatter
+                .write_str("resolving the name exceeds the projection work budget"),
             Self::Read(denial) => fmt::Display::fmt(denial, formatter),
             Self::CandidateNaming(denial) => write!(
                 formatter,

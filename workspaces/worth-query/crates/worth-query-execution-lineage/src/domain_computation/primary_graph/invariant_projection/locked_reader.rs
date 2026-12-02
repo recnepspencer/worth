@@ -22,6 +22,8 @@ pub use borrowed_snapshot::NativeReadAccess;
 pub mod content;
 #[path = "locked_reader/fragment.rs"]
 mod fragment;
+#[path = "locked_reader/naming.rs"]
+mod naming;
 #[path = "locked_reader/operation_body.rs"]
 pub mod operation_body;
 pub mod predecessor;

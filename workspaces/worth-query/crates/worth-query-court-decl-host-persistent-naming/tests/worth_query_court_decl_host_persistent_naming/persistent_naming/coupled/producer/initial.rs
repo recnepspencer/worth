@@ -49,6 +49,16 @@ pub struct Decision {
     grouped: Option<WorthQueryName<Loop>>,
 }
 producer_binding!("persistent-naming.pieces.initial", Initial, Primary);
+producer!(
+    Observing,
+    "persistent-naming.pieces.initial",
+    Initial,
+    Primary,
+    SourceScopeCascade,
+    before super::before_reads::ReadNames,
+    before super::before_reads::ReadNamesBriefly,
+    before super::before_reads::ReadMemberNames
+);
 
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {

@@ -29,6 +29,8 @@ pub enum NativeReadAccess<'a> {
         &'a worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
+        /// The committed runtime the caller already holds on loan, if any.
+        Option<&'a worth_relational::facade::runtime::RelationalRuntime>,
     ),
 }
 
@@ -103,7 +105,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
     ) -> Result<CompletedProjectionRead<Output>, WorthQueryInvariantProjectionDenial> {
         let access = match applied {
             Some((before, candidate)) => {
-                NativeReadAccess::Applied(before, own_outputs.unwrap_or(candidate))
+                NativeReadAccess::Applied(before, own_outputs.unwrap_or(candidate), None)
             }
             None => NativeReadAccess::Acquire,
         };
@@ -167,19 +169,25 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                     &decode_work,
                 )
             })),
-            NativeReadAccess::Applied(before, candidate) => catch_unwind(AssertUnwindSafe(|| {
-                self.execute_reader(
-                    execution,
-                    NativeProjectionRead::Applied { before, candidate },
-                    value_decode,
-                    basis,
-                    snapshot,
-                    work_budget,
-                    projection,
-                    retention_control,
-                    &decode_work,
-                )
-            })),
+            NativeReadAccess::Applied(before, candidate, basis_runtime) => {
+                catch_unwind(AssertUnwindSafe(|| {
+                    self.execute_reader(
+                        execution,
+                        NativeProjectionRead::Applied {
+                            before,
+                            candidate,
+                            basis_runtime,
+                        },
+                        value_decode,
+                        basis,
+                        snapshot,
+                        work_budget,
+                        projection,
+                        retention_control,
+                        &decode_work,
+                    )
+                }))
+            }
         });
         let projected = decoded.map_err(|cause| {
             WorthQueryInvariantProjectionDenial::value_decode_stopped(cause, decode_work.get())

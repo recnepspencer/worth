@@ -174,24 +174,45 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
     }
 
     /// Resolves `held` across every owner, or among the records `within`
-    /// holds. Owner reads run after the name index is released.
-    pub(super) fn resolve_scoped<Entity>(
+    /// holds. Owner reads run after the name index is released. Every
+    /// resolving entrance reads through here: an operation's own states the
+    /// declared-read bound, and an invariant projection has no operation to
+    /// declare one. The lineage walk and the owner reads spend the reader's
+    /// projection work budget.
+    pub(in super::super) fn resolve_scoped<Entity>(
         &mut self,
         within: Option<EntityId>,
         held: &WorthQueryName<Entity>,
         selection: &NameSelection,
     ) -> Result<WorthQueryDecisionNameResolution<Schema, Entity>, WorthQueryDecisionNameDenial>
     where
-        Entity: ApplicationEntityMarkerIdentity<Schema>
-            + OperationReads<Operation>
-            + WorthQueryNamedKind,
+        Entity: ApplicationEntityMarkerIdentity<Schema> + WorthQueryNamedKind,
     {
         self.admit_name_read(Entity::IDENTIFIER)?;
         let mut dependencies = NameReadDependencies::new();
-        let (candidates, branch) = self.with_name_reader(|reader| {
-            let candidates =
-                reader.entity_candidates::<Schema, Entity>(held, selection, &mut dependencies);
-            (candidates, reader.branch().clone())
+        // The name index is read while this reader is lent to it, so the walk
+        // spends a copy of the budget that is put back with what it spent.
+        let mut work_budget = self.reader.work_budget;
+        let walked = self.with_name_reader(|reader| {
+            let mut admit = |units: u64| {
+                if usize::try_from(units).is_ok_and(|units| work_budget.consume(units)) {
+                    return Ok(());
+                }
+                work_budget.mark_exceeded();
+                Err(WorthQueryDecisionNameDenial::WorkBudgetExceeded)
+            };
+            let candidates = reader.entity_candidates_admitted::<Schema, Entity, _>(
+                held,
+                selection,
+                &mut dependencies,
+                &mut admit,
+            );
+            candidates.map(|candidates| (candidates, reader.branch().clone()))
+        });
+        self.reader.work_budget = work_budget;
+        let (candidates, branch) = walked?.inspect_err(|_| {
+            self.decision_facts
+                .veto_persistent_name(PersistentNameReadVeto::ReadFailed);
         })?;
         let candidates = match candidates {
             Ok(candidates) => candidates,
@@ -257,10 +278,10 @@ impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
         entity_id: EntityId,
     ) -> Result<WorthQueryInvariantEntityIdentity<Schema, Entity>, WorthQueryDecisionNameDenial>
     where
-        Entity: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation>,
+        Entity: ApplicationEntityMarkerIdentity<Schema>,
     {
         let execution = *self.reader.execution;
-        self.live_current_identity(&execution, Entity::IDENTIFIER, entity_id)
+        self.admitted_live_identity(&execution, Entity::IDENTIFIER, entity_id)
             .map_err(|denial| {
                 self.decision_facts
                     .veto_persistent_name(PersistentNameReadVeto::ReadFailed);
@@ -348,13 +369,7 @@ pub(super) fn local_handles<Record: Ord, Handle: Clone>(
             .cloned()
             .expect("every resolved record is a live footprint record admitted above")
     };
-    match resolved {
-        ResolvedName::Exact(record) => ResolvedName::Exact(local(record)),
-        ResolvedName::Plural(records) => {
-            ResolvedName::Plural(records.into_iter().map(local).collect())
-        }
-        ResolvedName::Retired { at_commit } => ResolvedName::Retired { at_commit },
-    }
+    resolved.map(local)
 }
 
 /// A resolution refusal with each candidate's owners as the local identities
@@ -363,16 +378,11 @@ fn owner_handles<K, Schema, Owner>(
     denial: ExecutionNameResolveDenial<K, EntityId>,
     owners: &BTreeMap<EntityId, WorthQueryInvariantEntityIdentity<(), ()>>,
 ) -> ExecutionNameResolveDenial<K, WorthQueryInvariantEntityIdentity<Schema, Owner>> {
-    match denial {
-        ExecutionNameResolveDenial::Read(read) => ExecutionNameResolveDenial::Read(read),
-        ExecutionNameResolveDenial::Resolution(denial) => {
-            ExecutionNameResolveDenial::Resolution(denial.map_owners(|owner| {
-                owners
-                    .get(&owner)
-                    .cloned()
-                    .expect("every reported owner was reached and admitted by the owner chain")
-                    .into_typed()
-            }))
-        }
-    }
+    denial.map_owners(|owner| {
+        owners
+            .get(&owner)
+            .cloned()
+            .expect("every reported owner was reached and admitted by the owner chain")
+            .into_typed()
+    })
 }
