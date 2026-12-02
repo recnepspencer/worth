@@ -1,5 +1,7 @@
 use worth_foundational::facade::{AspectFieldLocator, LocatorAuthority};
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
+use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::{
+    ProjectionRecordSource as _, RelationalBorrowedRecordReadDenial,
+};
 
 use worth_relational_contracts::internal_port::identity::data::record_ids::{EntityId, RelationId};
 use worth_relational_contracts::internal_port::storage::data::read_records::RecordLifecycleState;
@@ -184,43 +186,34 @@ pub(super) fn capture_relation(
     remaining: &mut usize,
 ) -> Result<RelationDependency, Denial> {
     consume(remaining)?;
-    let root = view.selected_partitions().ok_or(Denial::InexactSnapshot)?;
-    let partition = root
-        .get_partition(relation.partition_id)
+    // Exact relation metadata admits the selected region head. A reopened
+    // partition can answer this point read without loading its earlier history.
+    let record = view
+        .read_exact_relation_metadata(execution, relation)
+        .map_err(|cause| match cause {
+            RelationalBorrowedRecordReadDenial::ExactBasisRequired => Denial::InexactSnapshot,
+            RelationalBorrowedRecordReadDenial::Execution(cause) => Denial::Execution(cause),
+        })?
+        .filter(|record| record.relation_id == relation)
         .ok_or(Denial::DependencyUnavailable)?;
-    let arena = &partition.relation_arena;
-    let slot = arena.get(&relation).ok_or(Denial::DependencyUnavailable)?;
-    if slot.lifecycle() != RecordLifecycleState::Live {
-        return Err(Denial::DependencyUnavailable);
-    }
-    let history = arena
-        .metadata_history_at(relation.slot_index())
+    let partition = view
+        .admitted_head_region(relation.partition_id)
         .ok_or(Denial::DependencyUnavailable)?;
-    let latest = history
-        .get(
-            history
-                .len()
-                .checked_sub(1)
-                .ok_or(Denial::DependencyUnavailable)?,
-        )
-        .ok_or(Denial::DependencyUnavailable)?;
-    view.relation_record_with_projection_scope(
-        execution,
+    let arena = partition.relation_arena();
+    let slot = relation.slot_index();
+    Ok(RelationDependency {
         relation,
-        ProjectionAspectScope::empty(),
-        |record| {
-            (record.lifecycle() == RecordLifecycleState::Live).then_some(RelationDependency {
-                relation,
-                kind: record.kind_id(),
-                created_at: arena.created_at_for_slot(relation.slot_index())?,
-                structural_revision: latest.effective_at,
-                source: record.source(),
-                target: record.target(),
-            })
-        },
-    )
-    .map_err(Denial::Execution)?
-    .ok_or(Denial::DependencyUnavailable)
+        kind: record.kind_id,
+        created_at: arena
+            .created_at_for_slot(slot)
+            .ok_or(Denial::DependencyUnavailable)?,
+        structural_revision: arena
+            .current_metadata_at(slot)
+            .ok_or(Denial::DependencyUnavailable)?
+            .effective_at,
+        source: record.source,
+        target: record.target,
+    })
 }
 
 pub(super) const fn adjacency_denial(denial: AdjacencyStructuralRevisionDenial) -> Denial {
