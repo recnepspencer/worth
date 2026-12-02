@@ -126,6 +126,17 @@ impl<'borrow, 'runtime, Schema> WorthQueryApplicationInvariantContext<'borrow, '
         )
     }
 
+    /// How the commit under judgment holds its records: `Authored` by the
+    /// one operation that admitted it, or a `BranchSettlement` (merge,
+    /// cherry-pick, revert, or archived commit authored again) whose records
+    /// may carry stamps their original operations wrote. A rule tying a
+    /// record to its own operation's step, such as a stamp equal to
+    /// `admitted_at`, judges only authored commits. Reading it charges no
+    /// work.
+    pub fn commit_origin(&self) -> worth_relational::facade::mvcc::RelationalCommitOrigin {
+        self.lower.commit_origin()
+    }
+
     /// Observed application preparation acquisitions plus evaluation acquisitions.
     /// Native private identity preparation is outside these observations.
     /// Each evaluation starts from the same immutable preparation observation;

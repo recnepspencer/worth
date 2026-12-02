@@ -4047,19 +4047,23 @@ principals in one place:
 <!-- illustrative -->
 ```rust,ignore
 // Illustrative: not compiled. The compiled declaration is
-// .../rebac_eligibility_dx/schema.rs.
+// .../principal_registry_nominal_dx/schema.rs.
 worth_query_principal_registry! {
-    pub mod accounts for QmsSchema {
-        context: Qms {
-            idempotency: u64 = worth_query_identity!(QMS, idempotency),
+    pub mod accounts for StockSchema {
+        context: Stock {
+            idempotency: u64 = worth_query_identity!(STOCK, idempotency),
             denial: BodyDenial,
         },
-        principal: Operator => OperatorId = OperatorFacts::operator_id(),
-        directory: Site => SiteId = SiteFacts::site_id(),
-        onboarding: ManageOperators,
+        principal: Clerk => ClerkRow::COL.clerk_id,
+        directory: Catalog => CatalogRow::COL.catalog_id,
+        onboarding: ManageClerks,
     }
 }
 ```
+
+Each column is the record's nominal `Row::COL.field` selector. A record that
+still declares `legacy_aliases` may name its alias and accessor instead:
+`principal: Operator => OperatorId = OperatorFacts::operator_id()`.
 
 It generates the `PrincipalAccount` record, whose external identity is
 declared `unique` so no write path can map one identity twice; the `Registry`
@@ -7046,6 +7050,7 @@ These commits carry the trusted instant to installed invariants:
 | Multi-stage edit envelopes | One reading shared by every stage and the commit |
 | Program adoption | The adoption's admission reading |
 | The initial-state seed | One reading taken when the Home installs |
+| Merge, cherry-pick, revert, archived-commit replay, and their previews | One reading of the target branch's time: its fork clock where it keeps one, else the Home's runtime time source |
 
 Raw platform commits that no Query operation admitted, such as an
 inbound-completion marker, carry none: `context.admitted_at()` refuses
@@ -7053,9 +7058,19 @@ inbound-completion marker, carry none: `context.admitted_at()` refuses
 Durable recovery replays committed history without re-judging it at a later
 clock.
 
-Undo, redo, reapplication and program adoption commit new
+Undo, redo, reapplication, program adoption and branch settlements commit new
 transitions now, so invariants judge them at the *current* trusted instant,
-not the original one: redoing a lot whose expiry has since passed is refused.
+not the original one: redoing or merging a lot whose expiry has since passed is
+refused. A Home whose time source cannot be read judges a settlement exactly as
+it judges an action: `admitted_at()` refuses, and no other clock stands in.
+
+`context.commit_origin()` tells a rule what it is judging:
+`RelationalCommitOrigin::Authored` for a commit one operation authored, and
+`RelationalCommitOrigin::BranchSettlement` for a merge, cherry-pick, revert or
+archived commit authored again. A settlement can span many operations and
+carries the stamps they wrote, so a rule that ties a record to its own
+operation's step (a stamp equal to `admitted_at()`, one step per commit)
+judges only `Authored` commits, while time-bounded rules keep judging both.
 A time-bounded rule should judge the fields a transition writes or changes
 (compare proposed against committed values) and leave untouched historical
 rows alone, rather than re-rejecting every row whose date has passed.

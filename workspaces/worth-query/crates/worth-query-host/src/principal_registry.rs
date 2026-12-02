@@ -76,17 +76,20 @@ impl WorthQueryPrincipalRegistryRefusal {
 ///             idempotency: u64 = worth_query_identity!(NS, idempotency),
 ///             denial: BodyDenial,
 ///         },
-///         principal: Operator => OperatorId = OperatorFacts::operator_id(),
-///         directory: Site => SiteId = SiteFacts::site_id(),
+///         principal: Operator => OperatorRow::COL.operator_id,
+///         directory: Site => SiteRow::COL.site_id,
 ///         onboarding: ManageOperators,
 ///     }
 /// }
 /// ```
 ///
 /// `principal` names the application's principal entity and its identity
-/// field (equality-queryable, read-only). `directory` names the entity whose
-/// key scopes every onboarding: who may onboard into it is the `onboarding`
-/// ability, which must be scoped to that entity and have an installed policy.
+/// column (equality-queryable, read-only). `directory` names the entity whose
+/// key column scopes every onboarding: who may onboard into it is the
+/// `onboarding` ability, which must be scoped to that entity and have an
+/// installed policy. Each column is a record's nominal `Row::COL.field`
+/// selector, or, for a record declaring `legacy_aliases`, its alias and
+/// accessor: `principal: Operator => OperatorId = OperatorFacts::operator_id()`.
 /// The module contains:
 ///
 /// - `PrincipalAccount` with `PrincipalAccountFacts { external_identity,
@@ -121,18 +124,41 @@ impl WorthQueryPrincipalRegistryRefusal {
 /// aspects must be optional or written by a later action.
 #[macro_export]
 macro_rules! worth_query_principal_registry {
-    (
-        $vis:vis mod $module:ident for $Schema:ident {
-            context: $Context:ident {
-                idempotency: $Key:ty = $key_identity:expr,
-                denial: $Denial:ty $(,)?
-            },
-            principal: $Principal:ident => $PrincipalKey:ident =
-                $PrincipalFacts:ident :: $principal_id:ident (),
-            directory: $Directory:ident => $DirectoryKey:ident =
-                $DirectoryFacts:ident :: $directory_id:ident (),
-            onboarding: $Onboarding:ident $(,)?
-        }
+    // Each column lowers to its selection type, its selector value, and (for
+    // the directory) what the actions' `scope` key names.
+    (@directory $head:tt $principal:tt
+        $Directory:ident => $DirectoryKey:ident = $DirectoryFacts:ident :: $directory_id:ident (),
+        onboarding: $Onboarding:ident $(,)?
+    ) => {
+        $crate::worth_query_principal_registry!(@lower $head $principal [
+            $Directory [$DirectoryKey] [$DirectoryFacts::$directory_id()] [$DirectoryKey]
+        ] $Onboarding);
+    };
+    (@directory $head:tt $principal:tt
+        $Directory:ident => $DirectoryRow:ident :: COL . $directory_column:ident,
+        onboarding: $Onboarding:ident $(,)?
+    ) => {
+        $crate::worth_query_principal_registry!(@lower $head $principal [
+            $Directory
+            [$crate::worth_query_principal_registry!(@column $DirectoryRow, $directory_column)]
+            [$DirectoryRow::COL.$directory_column]
+            [$DirectoryRow::COL.$directory_column]
+        ] $Onboarding);
+    };
+    (@column $Row:ident, $column:ident) => {
+        <$Row as $crate::facade::declaration::application_schema::fragment::RecordColumnMember<
+            { $crate::facade::declaration::application_schema::fragment::column_member(
+                ::core::stringify!($column)
+            ) },
+        >>::Selector
+    };
+    (@lower [$vis:vis $module:ident $Schema:ident $Context:ident {
+            idempotency: $Key:ty = $key_identity:expr,
+            denial: $Denial:ty $(,)?
+        }]
+        [$Principal:ident [$($PrincipalKey:tt)+] [$($principal_id:tt)+]]
+        [$Directory:ident [$($DirectoryKey:tt)+] [$($directory_id:tt)+] [$($directory_scope:tt)+]]
+        $Onboarding:ident
     ) => {
         $vis mod $module {
             #![allow(unused_imports, dead_code)]
@@ -145,15 +171,44 @@ macro_rules! worth_query_principal_registry {
 
             $crate::__worth_query_principal_registry_records!(
                 $Schema, $Context, $Key, $key_identity, $Denial,
-                $Principal, $PrincipalKey, $PrincipalFacts::$principal_id,
+                $Principal, [$($PrincipalKey)+], [$($principal_id)+],
                 $Directory, $Onboarding
             );
             $crate::__worth_query_principal_registry_actions!(
                 $Schema, $Context,
-                $Principal, $PrincipalKey, $PrincipalFacts::$principal_id,
-                $Directory, $DirectoryKey, $DirectoryFacts::$directory_id
+                $Principal, [$($PrincipalKey)+], [$($principal_id)+],
+                $Directory, [$($DirectoryKey)+], [$($directory_id)+], [$($directory_scope)+]
             );
         }
+    };
+    (
+        $vis:vis mod $module:ident for $Schema:ident {
+            context: $Context:ident $context:tt,
+            principal: $Principal:ident => $PrincipalKey:ident =
+                $PrincipalFacts:ident :: $principal_id:ident (),
+            directory: $($directory:tt)+
+        }
+    ) => {
+        $crate::worth_query_principal_registry!(@directory
+            [$vis $module $Schema $Context $context]
+            [$Principal [$PrincipalKey] [$PrincipalFacts::$principal_id()]]
+            $($directory)+
+        );
+    };
+    (
+        $vis:vis mod $module:ident for $Schema:ident {
+            context: $Context:ident $context:tt,
+            principal: $Principal:ident => $PrincipalRow:ident :: COL . $principal_column:ident,
+            directory: $($directory:tt)+
+        }
+    ) => {
+        $crate::worth_query_principal_registry!(@directory
+            [$vis $module $Schema $Context $context]
+            [$Principal
+                [$crate::worth_query_principal_registry!(@column $PrincipalRow, $principal_column)]
+                [$PrincipalRow::COL.$principal_column]]
+            $($directory)+
+        );
     };
 }
 

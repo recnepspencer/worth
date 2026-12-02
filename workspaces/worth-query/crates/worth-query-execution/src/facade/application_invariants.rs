@@ -47,6 +47,8 @@ pub use worth_relational::facade::schema::{
 /// Original proposed or committed endpoints carried by relation-law denials.
 pub use worth_relational::facade::transactions::{EntityReference, RelationCardinalityBoundary};
 
+/// How the commit an installed rule judges holds its records, as its committer declared.
+pub use worth_relational::facade::mvcc::RelationalCommitOrigin;
 /// Relational owns the cooperative budget supplied to installed application rules.
 pub use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 

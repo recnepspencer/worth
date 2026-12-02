@@ -12,6 +12,7 @@ pub(crate) struct PreparationInvariantAuthority<'a> {
     runtime: &'a RelationalPreparationRuntime,
     names: Option<&'a dyn Names>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
+    commit_origin: crate::runtime::RelationalCommitOrigin,
 }
 
 impl RelationalPreparationRuntime {
@@ -21,6 +22,7 @@ impl RelationalPreparationRuntime {
             runtime: self,
             names,
             admission_time: None,
+            commit_origin: crate::runtime::RelationalCommitOrigin::Authored,
         }
     }
 }
@@ -38,6 +40,15 @@ impl<'a> PreparationInvariantAuthority<'a> {
         admitted_at: Option<worth_foundational::facade::CanonicalTimestamp>,
     ) -> Self {
         self.admission_time = admitted_at;
+        self
+    }
+
+    /// Installed invariants observe the caller's declared commit origin.
+    pub(crate) fn with_commit_origin(
+        mut self,
+        origin: crate::runtime::RelationalCommitOrigin,
+    ) -> Self {
+        self.commit_origin = origin;
         self
     }
 
@@ -59,7 +70,8 @@ impl<'a> PreparationInvariantAuthority<'a> {
             .runtime
             .invariant_validation_view(selected.selected().state())
             .with_names(self.names)
-            .with_admission_time(self.admission_time);
+            .with_admission_time(self.admission_time)
+            .with_commit_origin(self.commit_origin);
         let started = super::proposed_state::begin_proposed_state(
             &view,
             selected,
@@ -101,7 +113,8 @@ impl<'a> PreparationInvariantAuthority<'a> {
             .runtime
             .invariant_validation_view(selected.selected().state())
             .with_names(self.names)
-            .with_admission_time(self.admission_time);
+            .with_admission_time(self.admission_time)
+            .with_commit_origin(self.commit_origin);
         let result = super::proposed_state::complete_proposed_state(
             &view,
             selected,

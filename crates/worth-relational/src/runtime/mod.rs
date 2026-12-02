@@ -96,8 +96,9 @@ pub use crate::durability::transition_admission_denial::{
 };
 pub use court_patch_position_gate::RelationalPatchPositionReservationGateForTest;
 pub use operation_control::{
-    RelationalCancellationSource, RelationalCancellationToken, RelationalInterruptionBoundary,
-    RelationalInterruptionEvent, RelationalOperationControl, RelationalOperationInterruption,
+    RelationalCancellationSource, RelationalCancellationToken, RelationalCommitOrigin,
+    RelationalInterruptionBoundary, RelationalInterruptionEvent, RelationalOperationControl,
+    RelationalOperationInterruption,
 };
 pub use state::{
     RelationalBranchSharingCostCounters, RelationalCanonicalPositionAdmissionDenial,

@@ -50,6 +50,7 @@ pub struct InvariantRuntimeView<'a> {
     unique_field_audit: &'a [(crate::contracts::indexes::data::definition::DerivedIndexId, worth_foundational::facade::AspectValue)],
     names: Option<&'a dyn crate::validation::custom_rule::CustomInvariantNameSource>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
+    commit_origin: crate::contracts::runtime::operation_control::RelationalCommitOrigin,
 }
 
 impl<'a> InvariantRuntimeView<'a> {
@@ -83,6 +84,22 @@ impl<'a> InvariantRuntimeView<'a> {
         self.admission_time
     }
 
+    /// This view with the caller's declared origin for the commit under
+    /// evaluation; the default is `Authored`.
+    pub fn with_commit_origin(
+        mut self,
+        origin: crate::contracts::runtime::operation_control::RelationalCommitOrigin,
+    ) -> Self {
+        self.commit_origin = origin;
+        self
+    }
+
+    pub(crate) const fn commit_origin(
+        &self,
+    ) -> crate::contracts::runtime::operation_control::RelationalCommitOrigin {
+        self.commit_origin
+    }
+
     pub(crate) fn names(
         &self,
     ) -> Option<&'a dyn crate::validation::custom_rule::CustomInvariantNameSource> {
@@ -109,12 +126,17 @@ impl<'a> InvariantRuntimeView<'a> {
             unique_field_audit: &[],
             names: None,
             admission_time: None,
+            commit_origin:
+                crate::contracts::runtime::operation_control::RelationalCommitOrigin::Authored,
         }
     }
 
     pub fn with_unique_field_audit(
         mut self,
-        findings: &'a [(crate::contracts::indexes::data::definition::DerivedIndexId, worth_foundational::facade::AspectValue)],
+        findings: &'a [(
+            crate::contracts::indexes::data::definition::DerivedIndexId,
+            worth_foundational::facade::AspectValue,
+        )],
     ) -> Self {
         self.unique_field_audit = findings;
         self
@@ -124,7 +146,10 @@ impl<'a> InvariantRuntimeView<'a> {
         &self,
         index: crate::contracts::indexes::data::definition::DerivedIndexId,
     ) -> Option<&worth_foundational::facade::AspectValue> {
-        self.unique_field_audit.iter().find(|(id, _)| *id == index).map(|(_, value)| value)
+        self.unique_field_audit
+            .iter()
+            .find(|(id, _)| *id == index)
+            .map(|(_, value)| value)
     }
 
     pub fn native_registrations(
@@ -188,6 +213,7 @@ impl<'a> InvariantRuntimeView<'a> {
             unique_field_audit: self.unique_field_audit,
             names: self.names,
             admission_time: self.admission_time,
+            commit_origin: self.commit_origin,
         }
     }
 

@@ -31,6 +31,7 @@ pub struct CustomInvariantExecutionContext<'runtime> {
     work: super::CustomInvariantWorkMeter,
     pub(super) names: super::persistent_names::InvariantNames<'runtime>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
+    commit_origin: crate::contracts::runtime::operation_control::RelationalCommitOrigin,
 }
 
 pub use crate::contracts::validation::data::non_applicability::CustomInvariantNonApplicability;
@@ -178,6 +179,7 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
                 work.clone(),
             ),
             admission_time: runtime.admission_time(),
+            commit_origin: runtime.commit_origin(),
             work,
         }
     }
@@ -216,6 +218,14 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
     /// supplied none. Reading it charges no work.
     pub const fn admission_time(&self) -> Option<worth_foundational::facade::CanonicalTimestamp> {
         self.admission_time
+    }
+
+    /// How the committing caller declared this proposal holds its records,
+    /// identical for every rule and worker. Reading it charges no work.
+    pub const fn commit_origin(
+        &self,
+    ) -> crate::contracts::runtime::operation_control::RelationalCommitOrigin {
+        self.commit_origin
     }
 
     /// Checks the original request without charging work or opening a scope.

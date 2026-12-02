@@ -5,7 +5,7 @@
 #[macro_export]
 macro_rules! __worth_query_principal_registry_records {
     ($Schema:ident, $Context:ident, $Key:ty, $key_identity:expr, $Denial:ty,
-     $Principal:ident, $PrincipalKey:ident, $PrincipalFacts:ident :: $principal_id:ident,
+     $Principal:ident, [$($PrincipalKey:tt)+], [$($principal_id:tt)+],
      $Directory:ident, $Onboarding:ident) => {
         /// Scalar bindings of the account record. The external identity is
         /// never rewritten; only the status changes.
@@ -83,7 +83,7 @@ macro_rules! __worth_query_principal_registry_records {
                 identity: PrincipalAccountFacts::external_identity(),
                 status: PrincipalAccountFacts::status(),
                 target: PrincipalAccountTarget,
-                principal: $PrincipalKey = $PrincipalFacts::$principal_id(),
+                principal: $($PrincipalKey)+ = $($principal_id)+,
             }
             context pub $Context {
                 idempotency: $Key = $key_identity,
@@ -103,7 +103,7 @@ macro_rules! __worth_query_principal_registry_records {
             installed: &$crate::facade::domain::WorthQueryInstalledApplicationSchema<$Schema>,
             directory: &str,
             principal_key: &str,
-            principal: <$PrincipalKey as RecordSelection>::Value,
+            principal: <$($PrincipalKey)+ as RecordSelection>::Value,
             identity: WorthQueryExternalPrincipalIdentity,
             status: WorthQueryPrincipalMappingStatus,
         ) -> ::core::result::Result<(), $crate::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial> {
