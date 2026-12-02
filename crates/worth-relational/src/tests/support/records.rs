@@ -313,10 +313,11 @@ pub(crate) fn retire_owned_output(
     runtime: &RelationalRuntime,
     installed: &RelationalInstalledApplicationPublicationAuthority,
     owner: &worth_proof::InstalledApplicationPublicationOwner,
-    ids: [crate::facade::identity::EntityId; 2],
+    ids: &[crate::facade::identity::EntityId],
 ) -> CommitResult {
     let roles = ids
-        .into_iter()
+        .iter()
+        .copied()
         .enumerate()
         .map(|(ordinal, id)| RequiredOutputRoleTarget {
             role: format!("retired-{ordinal}"),
@@ -327,15 +328,28 @@ pub(crate) fn retire_owned_output(
         })
         .collect::<Vec<_>>();
     let basis = test_owner_main_basis(runtime).unwrap();
+    let (anchor, co_anchors) = runtime
+        .select_authored_retirement_anchors(execution, installed, &basis, &roles)
+        .unwrap()
+        .unwrap();
+    assert_eq!(anchor, ids[0]);
+    assert_eq!(co_anchors, ids[2..]);
     let predecessor = runtime
-        .readmit_authored_source_retirement(execution, installed, &basis, ids[0], &roles)
+        .readmit_authored_source_retirement_with_co_anchors(
+            execution,
+            installed,
+            &basis,
+            anchor,
+            &co_anchors,
+            &roles,
+        )
         .unwrap()
         .unwrap();
     let admission = owner
         .admit_authored_output_retirements(predecessor.authorities())
         .unwrap();
     let mut batch = WorkerIntentBatch::new("retire-source-and-output");
-    for entity_id in ids {
+    for &entity_id in ids {
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::Delete(
             DeleteEntityIntent { entity_id },
         )));

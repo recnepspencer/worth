@@ -1,5 +1,6 @@
 //! External-member checkpoint capture and expansion for contract fixtures.
 use super::*;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 
 pub(crate) fn capture_checkpoint_with_source(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -160,7 +161,7 @@ impl OwnedOutputFixture {
             &self.runtime,
             &self.installed,
             &self.owner,
-            [self.source, self.output],
+            &[self.source, self.output],
         )
     }
 }
@@ -185,7 +186,23 @@ pub(crate) fn replay_resealed_owned_output_retirement(
     let execution = &worth_execution::ExecutionRequest::serial(&host);
     let medium = OwnedTestDurableMedium::new();
     let fixture = OwnedOutputFixture::publish(execution, Some(&medium));
-    let retirement = fixture.retire(execution);
+    let authored = create_entity_outcome(execution, &fixture.runtime, "later-authored-anchor");
+    let co_anchor = changed_entities(&authored)[0];
+    release_test_commit_snapshot(&fixture.runtime, &authored);
+    let retirement = retire_owned_output(
+        execution,
+        &fixture.runtime,
+        &fixture.installed,
+        &fixture.owner,
+        &[fixture.source, fixture.output, co_anchor],
+    );
+    let envelope = retirement.envelope();
+    let recorded = envelope.authored_source_retirement().unwrap();
+    assert_eq!(
+        recorded.co_anchors,
+        [(co_anchor, authored.commit.commit_id)]
+    );
+    assert_ne!(recorded.birth, authored.commit.commit_id);
     medium.rewrite_artifact_envelope(execution, retirement.patch_position(), |body| {
         tamper(&fixture, body);
     });

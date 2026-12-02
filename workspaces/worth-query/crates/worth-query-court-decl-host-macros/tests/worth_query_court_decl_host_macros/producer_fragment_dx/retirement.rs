@@ -26,7 +26,14 @@ pub struct Discard {
     #[worth_query(scope = SketchRow::COL.id)]
     pub sketch: u64,
     pub entire_sketch: bool,
-    pub unrelated_sketch: Option<u64>,
+    pub extra: Option<ExtraRetirement>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub enum ExtraRetirement {
+    UndeclaredSketch(u64),
+    AuthoredSketch(u64),
+    ForeignOutline(u64),
 }
 
 #[derive(Clone, Debug, WorthQuery)]
@@ -45,6 +52,8 @@ impl ApplicationMutationOutputContract<SketchSchema> for Discarded {
     const ROLES: &'static [ApplicationMutationOutputRoleDescriptor] = &[
         <DiscardedOutline as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR,
         <DiscardedSketch as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR,
+        <AdditionalSketch as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR,
+        <AdditionalOutline as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR,
     ];
 }
 
@@ -68,10 +77,38 @@ impl WorthQueryApplicationOutputRole for DiscardedSketch {
     const NAME: &'static str = "discarded-sketch";
 }
 
+pub struct AdditionalSketch;
+impl WorthQueryApplicationOutputRole for AdditionalSketch {
+    type Schema = SketchSchema;
+    type Contract = Discarded;
+    type Entity = Sketch;
+    type Action = WorthQueryRetireOutput;
+    type Cardinality = WorthQueryAtMostOneOutput;
+    const NAME: &'static str = "additional-sketch";
+}
+
+pub struct AdditionalOutline;
+impl WorthQueryApplicationOutputRole for AdditionalOutline {
+    type Schema = SketchSchema;
+    type Contract = Discarded;
+    type Entity = Outline;
+    type Action = WorthQueryRetireOutput;
+    type Cardinality = WorthQueryAtMostOneOutput;
+    const NAME: &'static str = "additional-outline";
+}
+
+enum ExtraTarget {
+    Sketch(
+        WorthQueryInvariantMutationTarget<SketchSchema, Sketch>,
+        bool,
+    ),
+    Outline(WorthQueryInvariantMutationTarget<SketchSchema, Outline>),
+}
+
 pub struct Targets {
     outline: WorthQueryInvariantMutationTarget<SketchSchema, Outline>,
     sketch: WorthQueryInvariantMutationTarget<SketchSchema, Sketch>,
-    unrelated: Option<WorthQueryInvariantMutationTarget<SketchSchema, Sketch>>,
+    extra: Option<ExtraTarget>,
 }
 
 pub struct DiscardHandler;
@@ -100,21 +137,36 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
         reader
             .relations_from(SketchOutline::reference(), &sketch)
             .map_err(execution)?;
-        let unrelated = if let Some(id) = input.unrelated_sketch {
-            let other = reader
-                .resolve_entity(SketchRow::COL.id, id)
-                .map_err(execution)?;
-            reader
-                .entity(&other, Sketch::reference())
-                .map_err(execution)?;
-            Some(reader.mutation_target(&other).map_err(execution)?)
-        } else {
-            None
+        let extra = match input.extra {
+            Some(ExtraRetirement::UndeclaredSketch(id) | ExtraRetirement::AuthoredSketch(id)) => {
+                let other = reader
+                    .resolve_entity(SketchRow::COL.id, id)
+                    .map_err(execution)?;
+                reader
+                    .entity(&other, Sketch::reference())
+                    .map_err(execution)?;
+                Some(ExtraTarget::Sketch(
+                    reader.mutation_target(&other).map_err(execution)?,
+                    matches!(input.extra, Some(ExtraRetirement::AuthoredSketch(_))),
+                ))
+            }
+            Some(ExtraRetirement::ForeignOutline(id)) => {
+                let other = reader
+                    .resolve_entity(OutlineRow::COL.sketch, id)
+                    .map_err(execution)?;
+                reader
+                    .entity(&other, Outline::reference())
+                    .map_err(execution)?;
+                Some(ExtraTarget::Outline(
+                    reader.mutation_target(&other).map_err(execution)?,
+                ))
+            }
+            None => None,
         };
         Ok(Targets {
             outline: reader.mutation_target(&outline).map_err(execution)?,
             sketch: reader.mutation_target(&sketch).map_err(execution)?,
-            unrelated,
+            extra,
         })
     }
 
@@ -147,11 +199,28 @@ impl OperationHandler<SketchSchema, DiscardBinding> for DiscardHandler {
                 .retire_output::<DiscardedSketch>(&sketch)
                 .map_err(execution)?;
         }
-        if let Some(other) = targets.unrelated {
-            let other = writer.projected_entity(&other).map_err(execution)?;
-            writer
-                .delete_entity(Sketch::reference(), &other)
-                .map_err(execution)?;
+        match targets.extra {
+            Some(ExtraTarget::Sketch(other, declared)) => {
+                let other = writer.projected_entity(&other).map_err(execution)?;
+                writer
+                    .delete_entity(Sketch::reference(), &other)
+                    .map_err(execution)?;
+                if declared {
+                    writer
+                        .retire_output::<AdditionalSketch>(&other)
+                        .map_err(execution)?;
+                }
+            }
+            Some(ExtraTarget::Outline(other)) => {
+                let other = writer.projected_entity(&other).map_err(execution)?;
+                writer
+                    .delete_entity(Outline::reference(), &other)
+                    .map_err(execution)?;
+                writer
+                    .retire_output::<AdditionalOutline>(&other)
+                    .map_err(execution)?;
+            }
+            None => {}
         }
         Ok(())
     }

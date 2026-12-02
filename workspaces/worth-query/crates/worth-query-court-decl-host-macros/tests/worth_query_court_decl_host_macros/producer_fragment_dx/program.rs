@@ -15,6 +15,7 @@ use worth_query_host::facade::{
 };
 use worth_query_host::Home;
 
+use super::create_sketch::*;
 use super::element::*;
 use super::operation::*;
 use super::producer::*;
@@ -48,6 +49,7 @@ impl ApplicationChangeShape for Redrawing {
         (SolveElementBinding, ElementSolved),
         (StampBinding, SketchStamped),
         (DiscardBinding, SketchDataDiscarded),
+        (CreateSketchBinding, SketchCreated),
     ),
     locality_and_change = (OneSketch, Redrawing),
 )]
@@ -209,6 +211,8 @@ impl Registration<SketchSchema> for Contracts {
             .application_mutation_binding::<StampBinding>()
             .declared_operation::<DiscardOp>(definition(DiscardOp::reference()))
             .application_mutation_binding::<DiscardBinding>()
+            .declared_operation::<CreateSketchOp>(definition(CreateSketchOp::reference()))
+            .application_mutation_binding::<CreateSketchBinding>()
             .declared_operation::<FirstOutlineOp>(definition(first))
             .application_mutation_binding::<FirstOutlineBinding>()
             .operation_requires_principal(first)
@@ -252,6 +256,7 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
         setup.handler::<SolveElementBinding, _>(ElementHandler)?;
         setup.handler::<StampBinding, _>(ElementHandler)?;
         setup.handler::<DiscardBinding, _>(DiscardHandler)?;
+        setup.handler::<CreateSketchBinding, _>(CreateSketchHandler)?;
         setup.producer_with_input_capture::<FirstProducer, Capture, _>(Outliner, Outliner)?;
         setup.producer_with_input_capture::<LaterProducer, Capture, _>(Outliner, Outliner)?;
         setup.conditional::<WorthQueryProducerReadiness<OutlineFeature, FirstProducer>>(())?;

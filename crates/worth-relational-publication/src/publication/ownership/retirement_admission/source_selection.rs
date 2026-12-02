@@ -5,10 +5,9 @@ use std::collections::BTreeSet;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
 
 impl AuthoredPublicationReads<'_> {
-    /// A submitted Retire target can name a cascade root only if it owns a
-    /// publication being retired and is outside current producer membership.
-    /// Native still authenticates the birth, complete roster and actual deletes
-    /// when the caller uses these coordinates to admit the cascade.
+    /// Start from a source that owns a retiring publication. Other submitted
+    /// Retire targets outside current producer membership can join it.
+    /// Native authenticates each candidate's birth, the roster and the deletes.
     pub fn select_authored_retirement_anchors(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -67,11 +66,21 @@ impl AuthoredPublicationReads<'_> {
                         roots.insert(source);
                     }
                 }
+                type Denial = contracts::execution::denial_cause::RelationalExecutionDenialCause;
                 checkpoint(context, roots.len() as u64 + members.len() as u64)?;
-                let mut anchors = roots.difference(&members).copied();
-                Ok::<_, contracts::execution::denial_cause::RelationalExecutionDenialCause>(
-                    anchors.next().map(|anchor| (anchor, anchors.collect())),
-                )
+                let Some(anchor) = roots.difference(&members).next().copied() else {
+                    return Ok::<_, Denial>(None);
+                };
+                // Custody selects claims for every submitted record, including
+                // members whose own source is staying live.
+                let mut co_anchors = Vec::new();
+                for id in retired {
+                    checkpoint(context, u64::from(usize::BITS))?;
+                    if id != anchor && !members.contains(&id) {
+                        co_anchors.push(id);
+                    }
+                }
+                Ok(Some((anchor, co_anchors)))
             })
             .map_err(custody::execution_stop)?;
         anchors.map_err(crate::publication::ownership::request)
