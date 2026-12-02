@@ -22,6 +22,7 @@ mod seeded_run;
 mod stale_evidence;
 mod steps;
 mod unperformed;
+mod workspace_navigation_court;
 
 /// A Home whose `main` holds the reviewed definition, and a branch cut from it.
 struct Lane {

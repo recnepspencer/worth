@@ -113,7 +113,7 @@ fn assert_unsupported(stop: RelationalRecoveryStop) {
         RelationalRecoveryStop::Durability(failure) => assert!(
             matches!(
                 failure.class,
-                RecoveryFailureClass::UnsupportedCheckpointVersion { supported: 27, .. }
+                RecoveryFailureClass::UnsupportedCheckpointVersion { supported: 28, .. }
                     | RecoveryFailureClass::UnsupportedLegacySemantics
             ),
             "{failure:?}"

@@ -1,12 +1,13 @@
 //! Personal workspace undo and redo through `session.undo()` and
 //! `owned_session.undo()`, on each storage medium, over the stockroom program.
 mod barrier_court;
+mod close_court;
 mod concurrency_court;
+mod cost;
 mod crash_court;
 mod disclosure_court;
 mod group_court;
 mod linear_court;
-mod scaling_court;
 mod shared_court;
 
 use std::num::NonZeroUsize;

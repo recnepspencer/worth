@@ -65,7 +65,7 @@ impl Owners {
         self.open_at(location, execution, true, outcomes, clock)
     }
 
-    fn open_at(
+    pub(super) fn open_at(
         &self,
         location: WorthQueryApplicationHomeLocation,
         execution: worth_execution::ExecutionRequest<'_, '_>,

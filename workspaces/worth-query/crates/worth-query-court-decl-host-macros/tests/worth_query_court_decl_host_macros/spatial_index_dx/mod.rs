@@ -10,6 +10,7 @@ mod program;
 mod provider_court;
 mod schema;
 mod survey;
+mod workspace_navigation_court;
 
 use std::sync::Arc;
 
