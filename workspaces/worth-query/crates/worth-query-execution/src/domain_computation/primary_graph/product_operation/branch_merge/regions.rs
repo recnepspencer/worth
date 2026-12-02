@@ -105,7 +105,7 @@ pub(super) enum TouchedRecord {
 impl TouchedRecord {
     /// `None` is a touch of what a commit recomputes, and of no record: a
     /// record's aspect, adjacency and index entries move with its own touches.
-    fn of(touch: &Touch) -> Option<Self> {
+    pub(super) fn of(touch: &Touch) -> Option<Self> {
         match touch {
             Touch::EntityLifecycle { entity, kind } => Some(Self::Entity(*entity, *kind)),
             Touch::RelationLifecycle { relation, kind }
