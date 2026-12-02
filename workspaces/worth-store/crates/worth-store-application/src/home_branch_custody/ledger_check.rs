@@ -11,6 +11,9 @@ use super::super::vocabulary::{
 use super::super::HomeBranchCustodyDenial as Denial;
 use super::CustodyLedger;
 
+#[path = "archive_readmit/bind_audit.rs"]
+mod archive_readmit;
+
 impl CustodyLedger {
     /// Refuse a record before it is written. `apply` then cannot refuse it.
     pub(in super::super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
@@ -18,18 +21,24 @@ impl CustodyLedger {
             CustodyRecord::ReviewOpened {
                 opening,
                 frontier_pin,
+            } => self.check_opening(opening, frontier_pin),
+            CustodyRecord::ReviewImported {
+                opening,
+                frontier_pin,
+                import,
+                audit,
             } => {
-                let sealed = opening.sealed.is_some();
-                if !opening.proposer.fits()
-                    || sealed != (opening.conflicts == 0)
-                    || self.review_pins.contains(frontier_pin)
+                let sealed = opening.sealed.is_none_or(|digest| digest == import.digest);
+                if !archive_readmit::bind_audit_emission(
+                    audit.fits() && audit.refusal.is_none() && !audit.branch.is_empty(),
+                    audit.principal == opening.proposer,
+                    audit.revision == Some(opening.target_revision),
+                ) || !import.resolves(opening.conflicts)
+                    || !sealed
                 {
                     return Err(Denial::Malformed);
                 }
-                match self.requests.contains_key(&opening.request_key) {
-                    true => Err(Denial::RequestKeyInUse),
-                    false => Ok(()),
-                }
+                self.check_opening(opening, frontier_pin)
             }
             CustodyRecord::ReviewResolved {
                 review,
@@ -75,8 +84,21 @@ impl CustodyLedger {
                 review,
                 revision,
                 commit,
+                audit,
             } => {
                 self.settling_review(*review)?;
+                let settlement = self
+                    .review(*review)?
+                    .settlement
+                    .as_ref()
+                    .ok_or(Denial::Malformed)?;
+                if !archive_readmit::bind_audit_emission(
+                    audit.fits() && audit.refusal.is_none(),
+                    audit.principal == settlement.approver,
+                    audit.revision == Some(*revision),
+                ) {
+                    return Err(Denial::Malformed);
+                }
                 let made = self.landed_review(*review, *revision, *commit)?;
                 self.consistent(&made)
             }
@@ -115,6 +137,23 @@ impl CustodyLedger {
                 true => Ok(()),
                 false => Err(Denial::Malformed),
             },
+        }
+    }
+
+    fn check_opening(
+        &self,
+        opening: &super::super::vocabulary::HomeReviewOpening,
+        frontier_pin: &worth_runtime_world::facade::PinId,
+    ) -> Result<(), Denial> {
+        if !opening.proposer.fits()
+            || opening.sealed.is_some() != (opening.conflicts == 0)
+            || self.review_pins.contains(frontier_pin)
+        {
+            return Err(Denial::Malformed);
+        }
+        match self.requests.contains_key(&opening.request_key) {
+            true => Err(Denial::RequestKeyInUse),
+            false => Ok(()),
         }
     }
 
@@ -161,10 +200,14 @@ impl CustodyLedger {
                 review,
                 revision,
                 commit,
+                audit,
             } => self.review(*review).is_ok_and(|entry| {
                 entry.phase == Phase::Settled
-                    && entry.settlement.as_ref().and_then(|settled| settled.landed)
-                        == Some((*revision, *commit))
+                    && entry.settlement.as_ref().is_some_and(|settled| {
+                        settled.landed == Some((*revision, *commit))
+                            && settled.audit_index.and_then(|index| self.audit.get(index))
+                                == Some(audit)
+                    })
             }),
             CustodyRecord::SettlementVoided { review } => self
                 .review(*review)

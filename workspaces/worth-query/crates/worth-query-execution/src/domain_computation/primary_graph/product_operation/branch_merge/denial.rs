@@ -107,6 +107,16 @@ pub enum WorthQueryBranchMergeDenial {
     NoSuchParent {
         index: u8,
     },
+    /// The source's history cannot be carried to another Home.
+    ReviewSourceNotPortable(super::WorthQueryUnportableSource),
+    /// This Home does not retain the exact history the archive stands on.
+    ReviewArchiveFrontierMissing,
+    /// This Home holds a commit of the archive already, under its own name.
+    ReviewArchiveHeld,
+    /// The archive's review or commits are not what their authoring Home sealed.
+    ReviewArchiveForged,
+    /// A commit of the archive breaks a rule of this Home.
+    ReviewArchiveViolatesRule,
     /// What was asked for is more than the principal may be shown. Nothing was
     /// read to decide it.
     DisclosureInsufficient,
@@ -131,6 +141,7 @@ pub enum WorthQueryBranchMergeDenial {
     Protected(worth_runtime_world::facade::BranchProtectionDenial),
     /// A record the merge reads could not be read.
     Read(RelationalExecutionDenialCause),
+    Content(worth_relational::facade::content::RelationalContentDenial),
     RecordUnreadable,
     /// The installed schema cannot hold the merged records.
     NotAdmissible,
@@ -268,6 +279,11 @@ worth_query_admission::query_denial_report!(
         Self::RootCommit => (code "query.execution.branch_merge.root_commit", InvalidInput),
         Self::ParentNotNamed => (code "query.execution.branch_merge.parent_not_named", InvalidInput),
         Self::NoSuchParent { .. } => (code "query.execution.branch_merge.no_such_parent", InvalidInput),
+        Self::ReviewSourceNotPortable(_) => (code "query.execution.branch_merge.review_source_not_portable", InvalidInput),
+        Self::ReviewArchiveFrontierMissing => (code "query.execution.branch_merge.review_archive_frontier_missing", NotFound),
+        Self::ReviewArchiveHeld => (code "query.execution.branch_merge.review_archive_held", Conflict),
+        Self::ReviewArchiveForged => (code "query.execution.branch_merge.review_archive_forged", InvalidInput),
+        Self::ReviewArchiveViolatesRule => (code "query.execution.branch_merge.review_archive_violates_rule", InvalidInput),
         Self::DisclosureInsufficient => (code "query.execution.branch_merge.disclosure_insufficient", Authorization),
         Self::ScopeNotInstalled { .. } => (code "query.execution.branch_merge.scope_not_installed", InvalidInput),
         Self::CounterOverflow { .. } => (code "query.execution.branch_merge.counter_overflow", InvalidInput),
@@ -280,6 +296,7 @@ worth_query_admission::query_denial_report!(
         Self::Moved => (code "query.execution.branch_merge.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
         Self::Protected(cause) => (from cause),
         Self::Read(_) => (code "query.execution.branch_merge.read_unavailable", Unavailable),
+        Self::Content(cause) => (from cause),
         Self::RecordUnreadable => (code "query.execution.branch_merge.record_unreadable", Unavailable),
         Self::ManagedPublicationUnavailable(_) => (code "query.execution.branch_merge.managed_publication_unavailable", Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::NotAdmissible => (code "query.execution.branch_merge.not_admissible", InvalidInput),

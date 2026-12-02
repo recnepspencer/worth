@@ -1,5 +1,8 @@
 //! Reading one custody frame back, refusing every other Home's and every
 //! frame the encoder could not have written.
+use super::import_vocabulary::{
+    HomeReviewImport, MAXIMUM_IMPORTED_COMMITS, MAXIMUM_IMPORTED_RESOLUTIONS,
+};
 use super::record::{kind_tag, CustodyRecord, CHECKSUM_BYTES, MAGIC, VERSION};
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
@@ -45,7 +48,13 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
             frontier_pin: PinId::from_retention_owner(input.u64()?),
             opening: decode_opening(input)?,
         },
-        1..=7 => decode_review(tag, input)?,
+        17 => CustodyRecord::ReviewImported {
+            frontier_pin: PinId::from_retention_owner(input.u64()?),
+            opening: decode_opening(input)?,
+            import: decode_import(input)?,
+            audit: decode_audit(input)?,
+        },
+        1..=5 | 7 | 16 => decode_review(tag, input)?,
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {
             promotion: input.u64()?,
@@ -106,13 +115,38 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
             expected_revision: input.u64()?,
             approver: input.principal()?,
         },
-        6 => CustodyRecord::SettlementLanded {
+        16 => CustodyRecord::SettlementLanded {
             review,
             revision,
             commit: input.u64()?,
+            audit: decode_audit(input)?,
         },
         _ if revision == 0 => CustodyRecord::SettlementVoided { review },
         _ => return Err(Denial::Malformed),
+    })
+}
+
+fn decode_import(input: &mut Input<'_>) -> Result<HomeReviewImport, Denial> {
+    let (archive, root) = (input.array()?, input.array()?);
+    let count = u32::from_le_bytes(input.array()?) as usize;
+    if count > MAXIMUM_IMPORTED_COMMITS {
+        return Err(Denial::Malformed);
+    }
+    let commits = (0..count).map(|_| input.u64()).collect::<Result<_, _>>()?;
+    let digest = input.array()?;
+    let count = u32::from_le_bytes(input.array()?) as usize;
+    if count > MAXIMUM_IMPORTED_RESOLUTIONS {
+        return Err(Denial::Malformed);
+    }
+    let resolutions = (0..count)
+        .map(|_| Ok((u32::from_le_bytes(input.array()?), input.byte()?)))
+        .collect::<Result<_, Denial>>()?;
+    Ok(HomeReviewImport {
+        archive,
+        root,
+        commits,
+        digest,
+        resolutions,
     })
 }
 

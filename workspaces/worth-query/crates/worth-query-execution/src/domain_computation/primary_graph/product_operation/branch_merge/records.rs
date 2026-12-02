@@ -62,7 +62,7 @@ impl RelationState {
     }
 }
 
-fn rename_references(fields: &mut Fields, rename: impl Fn(EntityId) -> EntityId) {
+pub(super) fn rename_references(fields: &mut Fields, rename: impl Fn(EntityId) -> EntityId) {
     for value in fields.values_mut() {
         let Some(renamed) = referenced(value).map(&rename) else {
             continue;
@@ -73,6 +73,15 @@ fn rename_references(fields: &mut Fields, rename: impl Fn(EntityId) -> EntityId)
             held.generation.0 = renamed.generation_value();
         }
     }
+}
+
+/// The reference that names a record.
+pub(super) fn reference_to(id: EntityId) -> worth_foundational::facade::EntityId {
+    worth_foundational::facade::EntityId::new(
+        worth_foundational::facade::PartitionId(id.partition_id.0),
+        id.local_slot_value(),
+        id.generation_value(),
+    )
 }
 
 /// The record a reference names.

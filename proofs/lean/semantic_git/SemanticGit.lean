@@ -16,3 +16,4 @@ import SemanticGit.ReceiptParents
 import SemanticGit.WorkflowMerge
 import SemanticGit.NamingMerge
 import SemanticGit.StructuralFootprintSoundness
+import SemanticGit.ArchiveReadmissionSoundness

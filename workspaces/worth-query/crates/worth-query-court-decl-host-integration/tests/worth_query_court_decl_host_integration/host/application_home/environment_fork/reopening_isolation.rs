@@ -67,3 +67,45 @@ fn a_discarded_sandbox_takes_its_effects_with_it() {
         assert_eq!((refused, world.spy.contacts()), (None, vec![after]));
     });
 }
+
+#[test]
+fn close_names_the_live_fork_and_returns_the_home_until_the_handle_is_released() {
+    use worth_query_host::facade::primary_graph::WorthQueryHomeRetirementOwner;
+
+    on_each_medium(|world| {
+        let fork = world.sandbox("close-custody", OutboundPosture::Captured);
+        let volatile_auth = world.path.is_none().then(|| world.auth());
+        let lease = checkpoint_capture::lease(128 * 1024 * 1024);
+        let request = worth_execution::ExecutionRequest::leased(&lease);
+        let refused = match world.home.close(&request) {
+            Ok(_) => panic!("the fork holds the runtime"),
+            Err(refused) => refused,
+        };
+        assert_eq!(
+            refused.retained_branch_holder(),
+            Some(WorthQueryHomeRetirementOwner::EnvironmentFork),
+            "{refused:?}",
+        );
+        let home = refused.resume().expect("the original Home can resume");
+        if let Some(auth) = volatile_auth {
+            fork.discard(&auth)
+                .map_err(|(_, denial)| denial)
+                .expect("the Memory fork settles before close");
+        } else {
+            drop(fork);
+        }
+        home.close(&request)
+            .expect("the fork handle was released")
+            .reclaim();
+
+        if let Some(path) = world.path {
+            let world = World::open(Some(path), false, world.handlers);
+            let reopened = world
+                .session()
+                .branches()
+                .open_fork::<Sandboxed>("close-custody")
+                .expect("close keeps the durable fork lease");
+            assert_eq!(reopened.name(), "close-custody");
+        }
+    });
+}

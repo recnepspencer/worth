@@ -29,7 +29,7 @@ use super::environments::EnvironmentForks;
 use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
 use super::{AuthContext, ForkAbility, ForkDenial, ForkPrincipalPolicy};
-use crate::application_home::owned_holds::OwnedRuntimeHolds;
+use crate::application_home::owned_holds::EnvironmentForkCloseLease;
 use crate::background::commit_watch::CommitWatchRegistry;
 use crate::program::{InstallableProgram, Session};
 use crate::session::{SessionHome, WorthQueryHostSession};
@@ -38,7 +38,7 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 ///
 /// The fork itself is durable: dropping the handle keeps it, and
 /// `session.branches().open_fork(..)` returns another. An open handle keeps its
-/// Home open.
+/// Home open. Close reports the fork share and returns the Home for retry.
 ///
 /// Captured effects and the fork's clock exist only inside a sandbox.
 ///
@@ -164,7 +164,7 @@ impl<P: InstallableProgram> ForkSession<'_, P> {
 /// What a fork's handles share whatever program types them.
 pub(super) struct ForkCustody {
     pub(super) environments: Arc<EnvironmentForks>,
-    pub(super) holds: Arc<OwnedRuntimeHolds>,
+    close_lease: EnvironmentForkCloseLease,
     pub(super) commit_watch: Arc<CommitWatchRegistry>,
     pub(super) retention: HomeForkRetention,
     pub(super) entry: HomeForkEntry,
@@ -196,7 +196,7 @@ impl ForkCustody {
             .ok_or(ForkDenial::ForkExpired)?;
         Ok(Self {
             environments: Arc::clone(environments),
-            holds: Arc::clone(home.holds()),
+            close_lease: home.holds().register_environment_fork(),
             commit_watch: Arc::clone(home.commit_watch()),
             retention: environments.catalog().retention()?,
             branch: home_product_branch(branch),
@@ -301,7 +301,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         let session = WorthQueryHostSession::in_environment(
             SessionHome::of_runtime(
                 &self.runtime,
-                &self.custody.holds,
+                self.custody.close_lease.owner(),
                 &self.custody.commit_watch,
                 &self.custody.environments,
             ),

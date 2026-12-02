@@ -18,6 +18,38 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    fn observe_archive_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        (domain, ordinal): (HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        if domain != self.event_domain() {
+            return Err(CompositeMergeBaseDenial::EmptyIntersection);
+        }
+        let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
+        self.observe_ancestor(request, head, &commit, budget)
+    }
+
+    fn archived_commit(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        (domain, ordinal): (HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial> {
+        if domain != self.event_domain() {
+            return Ok(None);
+        }
+        let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
+        let history = &self.state.history;
+        match history.maximal_common_ancestors(request, &commit, &commit, budget) {
+            Ok(itself) => Ok(Some(itself)),
+            Err(CompositeMergeBaseDenial::HistoryUnavailable) => Ok(None),
+            Err(cause) => Err(cause),
+        }
+    }
+
     fn observe_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,

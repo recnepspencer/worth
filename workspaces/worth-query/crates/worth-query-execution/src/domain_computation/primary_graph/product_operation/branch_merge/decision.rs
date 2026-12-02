@@ -1,7 +1,7 @@
 //! Classify and validate the draft before reserving World publication.
 use super::draft::DraftBasis;
 use super::outcome::MergeWork;
-use super::settlement::JudgedMerge;
+use super::settlement::{ChangeContent, JudgedMerge};
 use super::*;
 use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
 use worth_relational::facade::{lineage::CommitNamingPlan, transactions::WorkerIntentBatch};
@@ -93,16 +93,42 @@ pub(super) fn decide<Schema: ApplicationSchema>(
             naming,
         } => (preview, batch, naming),
     };
+    let content = ChangeContent::Retained(source.basis().relational_basis());
+    match judge_change(
+        application,
+        execution,
+        (target, content),
+        (batch, naming),
+        settling,
+    )? {
+        Ok(prepared) => Ok(Decided::Clean(preview, prepared)),
+        Err(violated) => {
+            preview.conflicts.push(violated);
+            Ok(Decided::Conflicted(preview))
+        }
+    }
+}
+
+/// Judge a drafted change by every rule a commit on `target` meets. A settling
+/// change is also prepared for the predicates its publication notifies.
+pub(super) fn judge_change<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    (target, content): (&ProductBranchObservation, ChangeContent<'_>),
+    (batch, naming): (Option<WorkerIntentBatch>, Option<CommitNamingPlan>),
+    settling: bool,
+) -> Result<Result<PreparedMerge, WorthQueryMergeConflict>, Denial> {
+    let provider = application.inner.runtime.primary_provider_ref();
     let factory = if settling {
         provider.begin_predicate_preparation(execution, target)?
     } else {
         None
     };
-    let judged = graph.with_runtime(execution, |runtime| {
+    let judged = provider.graph_ref().with_runtime(execution, |runtime| {
         settlement::judge(
             runtime,
             execution,
-            target.basis().relational_basis(),
+            (target.basis().relational_basis(), content),
             batch,
             naming,
             factory.as_deref(),
@@ -114,12 +140,9 @@ pub(super) fn decide<Schema: ApplicationSchema>(
             if let Some(factory) = factory {
                 prepared.retain_predicate(execution, factory)?;
             }
-            Ok(Decided::Clean(preview, prepared))
+            Ok(Ok(prepared))
         }
-        JudgedMerge::Violates(conflict) => {
-            preview.conflicts.push(conflict);
-            Ok(Decided::Conflicted(preview))
-        }
+        JudgedMerge::Violates(conflict) => Ok(Err(conflict)),
     }
 }
 

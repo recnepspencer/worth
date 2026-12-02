@@ -129,6 +129,34 @@ impl RuntimeWorldBranchPort {
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
+    /// Locate a transported coordinate in the receiving World's own retained
+    /// ancestry. The caller still verifies the retained component fingerprint.
+    pub fn observe_archive_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .observe_archive_ancestor(request, head, origin, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// The commit this World itself retains at a transported coordinate, if it
+    /// retains one. The caller verifies it is the transported one.
+    pub fn archived_commit(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<Option<RetainedMergeBases>, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>>
+    {
+        self.service()?
+            .archived_commit(request, origin, budget)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
     /// Every maximal common ancestor of two heads. Reads only history newer
     /// than the oldest answer, and at most `budget` commits of it.
     pub fn merge_bases(

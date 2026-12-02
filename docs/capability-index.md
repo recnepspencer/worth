@@ -131,6 +131,10 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A resource created inside a fork has no grant in the live Home, so the fork
   ceiling refuses ability checks scoped to it.
 - A Memory Home's forks last as long as the Home does.
+- A live fork handle holds its Home open. A close refusal reports it as
+  `EnvironmentFork` through `retained_branch_holder()` and returns the Home for
+  retry. Directory preserves a recorded fork when its handle is released.
+  Settle a Memory fork before closing its Home.
 - A promotion is one merge commit of the target whose records are the target's
   own, so discarding the fork afterwards takes nothing the target reads. A key
   promotes only the fork head it was allocated at; recovering an unused key
@@ -149,6 +153,29 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 - A review is drafted from the heads it pinned. Once either branch moves, its
   packet and approval refuse with `ReviewedTargetMoved` or `SourceMoved`, and the
   merge is proposed and reviewed again.
+- `export_review_archive(review_id)` exports a proposed review, every commit its
+  source has that the target does not, and the content those commits name,
+  under whole-product disclosure. It answers the bytes and the digest to send
+  by a path the importer trusts, and records an audit entry. A source whose
+  history picks, reverts, was imported, touches workflow or persistently named
+  records, rewrites an existing relation's fields, or derives output refuses
+  `ReviewSourceNotPortable`.
+- `import_review_archive(bytes, digest)` admits an archive only under a digest
+  the caller trusts and the target's own program epoch. The Home must retain
+  the exact history it stands on, at the reviewed target head: an unrelated
+  Home refuses `ReviewArchiveFrontierMissing`, a moved target
+  `ReviewedTargetMoved`. Each commit is authored again by the importer under
+  the Home's rules on the branch `import-<digest>`, with new identities, and
+  the review drafted from them must encode to the sealed packet
+  (`ReviewArchiveForged` otherwise). The review and its import audit are one
+  custody record; it is approved like any other. A refused import keeps
+  nothing; one whose process died leaves only its branch, to delete and import
+  again. A Home that holds the archived commits refuses `ReviewArchiveHeld`.
+  Certification reconstructs archives with `worth_query_cert_replay`'s
+  `replay_review_archive`; the import never replays them.
+- A merge session and its conflict choices apply only in the Home that issued
+  them. Keep the review ID and call `resume_review(..)` after a Directory Home
+  reopens.
 - A merge, a pick and a revert cover the whole product, so each needs the read and
   merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
   judged over the whole.

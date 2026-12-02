@@ -3,10 +3,13 @@
 //! The digest is SHA-256 over a versioned binary encoding of every field, in
 //! canonical order. Two runs that seal the same draft give the same bytes, and
 //! no part of it is formatted for display.
+use std::borrow::Cow;
+
 use worth_foundational::facade::{prepare_aspect_value_identity_basis, AspectValue};
 use worth_foundational::Sha256Digest;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
+use super::archive_authoring::WorthQueryImportedRecords;
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
 use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
 use super::outcome::WorthQueryMergePreview;
@@ -16,6 +19,9 @@ use crate::domain_computation::primary_graph::workflow::merge::WorkflowHistoryCh
 /// The packet's encoding version. A packet of another version never equals one
 /// of this.
 pub const WORTH_QUERY_REVIEW_PACKET_VERSION: u16 = 1;
+
+/// What every packet's bytes begin with.
+pub(super) const PACKET_DOMAIN: &[u8] = b"worth.review-packet";
 
 /// The digest of one review packet.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -69,7 +75,7 @@ impl WorthQueryReviewPacket {
         let mut resolved: Vec<_> = resolved.into_iter().collect();
         resolved.sort_unstable_by_key(|(index, _)| *index);
         let changes = preview.changes().to_vec();
-        let digest = digest(&heads, &bases, &changes, &resolved);
+        let digest = digest(&canonical_bytes(&heads, &bases, &changes, &resolved));
         Some(Self {
             heads,
             bases,
@@ -108,36 +114,61 @@ impl WorthQueryReviewPacket {
         false
     }
 
+    /// The canonical bytes bound by the digest, before archive framing.
+    pub fn canonical_bytes(&self) -> Vec<u8> {
+        canonical_bytes(&self.heads, &self.bases, &self.changes, &self.resolved)
+    }
+
     pub const fn digest(&self) -> WorthQueryReviewDigest {
         self.digest
     }
 }
 
-fn digest(
+fn digest(canonical: &[u8]) -> WorthQueryReviewDigest {
+    let mut hashed = Sha256Digest::default();
+    hashed.update(canonical);
+    WorthQueryReviewDigest(hashed.finish())
+}
+
+fn canonical_bytes(
     heads: &WorthQueryReviewHeads,
     bases: &[CompositeCommitIdentity],
     changes: &[WorthQuerySemanticChange],
     resolved: &[(u32, WorthQueryResolvedSide)],
-) -> WorthQueryReviewDigest {
-    let mut out = Canonical(Vec::new());
-    out.bytes(b"worth.review-packet");
-    out.bytes(&WORTH_QUERY_REVIEW_PACKET_VERSION.to_le_bytes());
-    for value in [
+) -> Vec<u8> {
+    let heads = [
         heads.target_branch,
         heads.target_revision,
         heads.target_head.ordinal(),
         heads.source_branch,
         heads.source_head.ordinal(),
-    ] {
-        out.u64(value);
-    }
+    ];
+    let bases: Vec<_> = bases.iter().map(CompositeCommitIdentity::ordinal).collect();
+    encoded_packet(heads, &bases, (changes, None), resolved)
+}
+
+/// A packet's canonical bytes. Where `imported` is given, records it stands for
+/// are named as the Home that archived them names them.
+pub(super) fn encoded_packet(
+    heads: [u64; 5],
+    bases: &[u64],
+    (changes, imported): (
+        &[WorthQuerySemanticChange],
+        Option<&WorthQueryImportedRecords>,
+    ),
+    resolved: &[(u32, WorthQueryResolvedSide)],
+) -> Vec<u8> {
+    let mut out = Canonical(Vec::new(), imported);
+    out.bytes(PACKET_DOMAIN);
+    out.bytes(&WORTH_QUERY_REVIEW_PACKET_VERSION.to_le_bytes());
+    heads.into_iter().for_each(|head| out.u64(head));
     out.count(bases.len());
-    bases.iter().for_each(|base| out.u64(base.ordinal()));
+    bases.iter().for_each(|base| out.u64(*base));
     // Each change is encoded alone and the encodings are sorted, so the digest
     // never rests on the order a draft listed them in.
     let mut encoded: Vec<Vec<u8>> = (changes.iter())
         .map(|change| {
-            let mut one = Canonical(Vec::new());
+            let mut one = Canonical(Vec::new(), imported);
             one.change(change);
             one.0
         })
@@ -152,15 +183,13 @@ fn digest(
     }
     // Packets are of whole products only.
     out.tag(0);
-    let mut hashed = Sha256Digest::default();
-    hashed.update(&out.0);
-    WorthQueryReviewDigest(hashed.finish())
+    out.0
 }
 
 /// Every part's length precedes it, so no two encodings share bytes.
-struct Canonical(Vec<u8>);
+struct Canonical<'a>(Vec<u8>, Option<&'a WorthQueryImportedRecords>);
 
-impl Canonical {
+impl Canonical<'_> {
     fn bytes(&mut self, bytes: &[u8]) {
         self.0
             .extend_from_slice(&(bytes.len() as u64).to_le_bytes());
@@ -186,7 +215,11 @@ impl Canonical {
 
     fn value(&mut self, value: Option<&AspectValue>) {
         self.tag(u8::from(value.is_some()));
-        let material = value.map(prepare_aspect_value_identity_basis);
+        let archived = value.map(|value| match self.1 {
+            Some(imported) => imported.archived_value(value),
+            None => Cow::Borrowed(value),
+        });
+        let material = archived.as_deref().map(prepare_aspect_value_identity_basis);
         self.bytes(
             material
                 .as_ref()
@@ -199,7 +232,10 @@ impl Canonical {
         self.text(entity.kind());
         self.value(entity.key());
         self.tag(u8::from(entity.identity().is_some()));
-        let identity = entity.identity();
+        let identity = entity.identity().map(|held| match self.1 {
+            Some(imported) => imported.archived(held),
+            None => held,
+        });
         let id = identity.map_or((0, 0, 0), |id| {
             (id.partition_id.0, id.local_slot.0, id.generation.0)
         });
@@ -224,6 +260,7 @@ impl Canonical {
     }
 
     fn change(&mut self, change: &WorthQuerySemanticChange) {
+        let imported = self.1;
         match change {
             WorthQuerySemanticChange::Entity {
                 entity,
@@ -236,7 +273,7 @@ impl Canonical {
                 // A record's fields by their columns, whatever order it held them in.
                 let mut fields: Vec<Vec<u8>> = (values.iter())
                     .map(|(column, value)| {
-                        let mut field = Canonical(Vec::new());
+                        let mut field = Canonical(Vec::new(), imported);
                         field.column(column);
                         field.value(Some(value));
                         field.0

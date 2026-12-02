@@ -126,13 +126,13 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         .using_patch(patched.commit.clone(), patch.edge(), direction)
         .map_err(Denial::Merge)?;
     let _custody = super::obligation_custody::lock_admitted(application, target, patched.commit)?;
-    let (revision, wakes) = publish_decided(application, phase, scope, head, admitted, proposal)?;
+    let published = publish_decided(application, phase, scope, head, admitted, proposal)?;
     Ok((
         WorthQueryPatchOutcome::Applied {
-            revision,
+            revision: published.revision,
             patched: preview,
         },
-        wakes,
+        published.wakes,
     ))
 }
 

@@ -3,6 +3,9 @@ use worth_relational_durability::internal_port::durability::data::recovery_plan:
 mod authority_continuity;
 mod branch_transition_artifact_export;
 mod canonical_commit_artifact_export;
+pub(crate) mod canonical_commit_authored_change;
+pub(crate) mod canonical_commit_content_export;
+pub(crate) mod canonical_commit_content_import;
 mod canonical_source;
 mod medium_recovery_plan;
 mod native_checkpoint_recovery_plan;

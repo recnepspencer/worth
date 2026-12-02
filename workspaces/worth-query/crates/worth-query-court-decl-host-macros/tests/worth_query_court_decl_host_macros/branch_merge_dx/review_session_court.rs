@@ -125,3 +125,60 @@ fn a_moved_target_keeps_the_proposal_and_a_fresh_proposal_settles() {
         assert_eq!(room.item(main, "nut").unwrap().title, "wing nut");
     });
 }
+
+#[test]
+fn a_review_handle_only_acts_in_its_issuing_home() {
+    on_each_medium("review-close-custody", |room| {
+        let foreign = Stockroom::open(None, 0);
+        let mut first = conflicted(propose(&room, room.main(), retitled_apart(&room), "first"));
+        let mut other = conflicted(propose(
+            &foreign,
+            foreign.main(),
+            retitled_apart(&foreign),
+            "other",
+        ));
+        assert_eq!(
+            first.id().ordinal(),
+            other.id().ordinal(),
+            "fixture ids collide"
+        );
+        let choice = first
+            .next_unresolved(&room.session())
+            .unwrap()
+            .unwrap()
+            .take_source()
+            .unwrap();
+        assert!(matches!(
+            other.resolve_field(&foreign.session(), choice),
+            Err(BranchDenial::ReviewNotFound)
+        ));
+        assert!(matches!(
+            first.next_unresolved(&foreign.session()),
+            Err(BranchDenial::ReviewNotFound)
+        ));
+        assert!(other.next_unresolved(&foreign.session()).unwrap().is_some());
+
+        if room.path.is_some() {
+            let id = first.id();
+            let room = room.reopened();
+            assert!(matches!(
+                first.next_unresolved(&room.session()),
+                Err(BranchDenial::ReviewNotFound)
+            ));
+            let ResumedReview::Open(mut resumed) =
+                room.session().branches().resume_review(id).unwrap()
+            else {
+                panic!("the durable review resumes after close");
+            };
+            assert!(resumed.next_unresolved(&room.session()).unwrap().is_some());
+        } else {
+            room.session()
+                .branches()
+                .delete_branch(&named("side"))
+                .unwrap();
+            room.home
+                .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+                .expect("a review is resumable data");
+        }
+    });
+}

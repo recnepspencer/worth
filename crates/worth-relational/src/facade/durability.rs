@@ -82,6 +82,11 @@ pub use crate::runtime::cold_residency_census::{
     RelationalRegionProbeStatus, RelationalRegionResidencyObservation,
     RelationalReplayRetentionObservation, RelationalResidentSymbolDictionary,
 };
+pub use crate::runtime::durability_access::canonical_commit_authored_change::{
+    canonical_commit_authored_change, RelationalAuthoredAspect, RelationalAuthoredChangeRefusal,
+    RelationalAuthoredFate, RelationalAuthoredOpacity, RelationalAuthoredRecord,
+};
+pub use crate::runtime::durability_access::canonical_commit_content_import::admit_canonical_commit_content;
 pub use crate::runtime::CompleteRelationalCheckpointPreparation;
 pub use crate::runtime::RelationalCanonicalPositionAdmissionDenial;
 pub use crate::storage::residency::working_set::ResidencyPressureSnapshot;

@@ -5,6 +5,7 @@ use worth_relational::facade::branch::RelationalBranchIdentityDenial;
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum WorthQueryHomeRetirementOwner {
     ProgramRuntime,
+    EnvironmentFork,
     ConditionalRuntime,
     InstalledResources,
     InstalledProducers,

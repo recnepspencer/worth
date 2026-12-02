@@ -7,14 +7,12 @@ proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a61536
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:22-75 sha256:f45eae656e293a81ef0c3a8027a4101cdb733c4bb515b2cb827aa64f87f64d93
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:95-103 sha256:51fb1ff86664e44a8e7f2c4bc0077dfcc273a88f73b53762e3d8ce48e64e496e
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:134-173 sha256:c33d3f643c98aff320ffad96a98bf6417dc3ca60f52eacd5b7205c15c23b8caf
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:17-124 sha256:d9ef4dadf18a8b593b0859395d62e00b8a836e294855d5b32ba52ba017c884f6
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:17-147 sha256:9e6a94699d03a5c968ea24511db85865559060fcdbdf037132ad9e42263bcb08
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:99-112 sha256:973b0cc2f04979df21c2f9df823f1a6fe21b41bbfa685a01c98ce12eadf7a53f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/obligation_custody.rs:27-50 sha256:05017ab4bed42e96adcc9ce37a672b36163ad6c41b8fc5fc6fcd4737019a0dd3
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:264-265 sha256:6a0445afd4d3029bfa96f77f26b9db8c9cee3265a8ea8a86f0da54f2ad50c5e6
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:128-129 sha256:03e5215d49c3f6d88329ff8752e638548b15827451bf9fabd82d162784ce53ca
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:281-282 sha256:a92cdbd73bd4ee7e497b50c5e5e6b66c64619da6690496da5895972a297bb3c4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:128-129 sha256:dbe164d352d4e224ffe55742314395c521876035668fc906374219af62f00f4d
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:79-93 sha256:b944a023fbe35f313a60cd7e46d86f47f35bb719c7cded28c77b980854b5bffd
-proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:114-144 sha256:9998b49bcbc2314c3c2711ff2926af18aa3aceaa41a7b5ab0a6f957e6562ab39
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:103-131 sha256:91d8221e1d642d59f83271bacac49b10468cb64b938eb3201bffc2bab4ad32f1
 
 Models the custody gates of `worth_merge_algebra::custody_gate` and how a merge
 consults them (`custody.rs`, `draft.rs`, `regions.rs` and `decision.rs`): the

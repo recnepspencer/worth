@@ -11,6 +11,19 @@ use worth_execution::ExecutionRequest;
 /// Shared internal seam for questions about retained commit history. None of
 /// them changes it.
 pub(crate) trait RuntimeWorldAncestryService {
+    fn observe_archive_ancestor(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+    fn archived_commit(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
+        budget: NonZeroUsize,
+    ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial>;
     fn observe_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,

@@ -12,6 +12,15 @@ use worth_query_declaration::facade::application_schema::{
 };
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::identity::EntityId;
+use worth_runtime_world::facade::ProductBranchIncarnation;
+
+/// The World occurrence is an exact part of the memo address, including its
+/// owning Home incarnation. A Relational branch can back several products.
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+pub(super) struct ReadingMemoAddress {
+    occurrence: ProductBranchIncarnation,
+    request: Vec<u8>,
+}
 
 /// What one kept answer answers: these parts, whole and length-prefixed, so
 /// no two requests that differ anywhere share a key.
@@ -25,19 +34,18 @@ pub(super) struct ReadingMemoKey<'a, A, Parameters> {
 
 impl<A: AdmittedOperationPort, Parameters: Serialize> ReadingMemoKey<'_, A, Parameters> {
     /// Complexity: O(key bytes).
-    pub(super) fn bytes<S: ApplicationSchema, R: WorthQueryReadingMeta<S>>(
+    pub(super) fn address<S: ApplicationSchema, R: WorthQueryReadingMeta<S>>(
         &self,
-    ) -> Result<Vec<u8>, ApplicationValueEncodeDenial> {
+    ) -> Result<ReadingMemoAddress, ApplicationValueEncodeDenial> {
         let relational = self.product.relational_basis().observation();
         let branch = relational.identity();
-        let incarnation = self.product.observation().lifecycle_incarnation();
+        let occurrence = self.product.observation().lifecycle_incarnation();
         let mut key = Vec::new();
         part(&mut key, R::IDENTITY.as_bytes());
         part(&mut key, &R::VERSION.to_be_bytes());
         part(&mut key, self.installation.bytes());
         part(&mut key, &branch.runtime_instance_id().to_be_bytes());
         part(&mut key, branch.branch_id().0.as_bytes());
-        part(&mut key, &incarnation.ordinal().to_be_bytes());
         match self.memo.disclosure() {
             WorthQueryReadingDisclosure::Admitted => part(&mut key, &[]),
             WorthQueryReadingDisclosure::Principal => {
@@ -49,7 +57,10 @@ impl<A: AdmittedOperationPort, Parameters: Serialize> ReadingMemoKey<'_, A, Para
             &mut key,
             &application_canonical_value_bytes(self.parameters)?,
         );
-        Ok(key)
+        Ok(ReadingMemoAddress {
+            occurrence,
+            request: key,
+        })
     }
 }
 

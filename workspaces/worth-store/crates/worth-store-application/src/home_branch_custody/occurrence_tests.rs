@@ -81,14 +81,37 @@ fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
         approver: principal(),
     };
     record(&mut ledger, begun).unwrap();
+    let audit = super::vocabulary::HomeBranchAudit {
+        principal: principal(),
+        operation: "approve_merge".to_owned(),
+        branch: "main".to_owned(),
+        revision: Some(5),
+        refusal: None,
+    };
+    let wrong_revision = CustodyRecord::SettlementLanded {
+        review,
+        revision: 5,
+        commit: 50,
+        audit: super::vocabulary::HomeBranchAudit {
+            revision: Some(4),
+            ..audit.clone()
+        },
+    };
+    assert!(matches!(
+        ledger.check(&wrong_revision),
+        Err(Denial::Malformed)
+    ));
+    assert!(ledger.audit().is_empty());
     let landed = CustodyRecord::SettlementLanded {
         review,
         revision: 5,
         commit: 50,
+        audit: audit.clone(),
     };
     assert!(!ledger.holds(&landed));
     record(&mut ledger, landed.clone()).unwrap();
-    // One record: the landing and what made its commit.
+    // One record: the landing, what made its commit, and who approved it.
+    assert_eq!(ledger.audit(), [audit.clone()]);
     let merge = ledger
         .provenance(1, 50)
         .expect("the landing names its commit");
@@ -99,10 +122,12 @@ fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
     assert_eq!(ledger.occurrence(1, 50), Some(Occurrence::Active));
     // A retry after an unresolved write is the same landing, already folded.
     assert!(ledger.holds(&landed));
+    assert!(!ledger.holds(&wrong_revision));
     let other = CustodyRecord::SettlementLanded {
         review,
         revision: 5,
         commit: 51,
+        audit: audit.clone(),
     };
     assert!(!ledger.holds(&other));
     assert!(matches!(ledger.check(&other), Err(Denial::Malformed)));

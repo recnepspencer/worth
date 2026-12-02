@@ -4,6 +4,12 @@
 //! World answers for ancestry, Relational for what each commit touched and what
 //! it holds, and `worth_merge_algebra` for what both sides' changes make.
 
+mod archive_authoring;
+mod archive_change;
+mod archive_frontier;
+mod archive_import;
+pub(crate) mod archive_replay;
+mod archive_source;
 mod authorization_impact;
 mod canonical_order;
 mod change;
@@ -43,10 +49,20 @@ mod removals;
 mod resolution;
 mod review;
 mod review_packet;
+mod review_packet_transport;
 mod settlement;
 mod subject_reach;
 mod workflows;
 
+pub use archive_change::WorthQueryUnportableSource;
+pub use archive_frontier::{admit_review_archive_frontier, archive_program_epoch};
+pub use archive_import::{
+    admit_review_archive_source, author_archived_commit, WorthQueryAdmittedArchiveSource,
+    WorthQueryArchivedOrigin, WorthQueryImportedRecords, WorthQueryTransportedCommit,
+};
+pub use archive_source::{
+    capture_review_archive_source, WorthQueryReviewArchiveFrontier, WorthQueryReviewArchiveSource,
+};
 pub use authorization_impact::{WorthQueryAuthorityChange, WorthQueryAuthorizationImpact};
 pub use change::{WorthQueryNamingChange, WorthQueryRecordChange, WorthQuerySemanticChange};
 pub use change_stream::{
@@ -86,6 +102,7 @@ pub use review_packet::{
     WorthQueryReviewDigest, WorthQueryReviewHeads, WorthQueryReviewPacket,
     WORTH_QUERY_REVIEW_PACKET_VERSION,
 };
+pub use review_packet_transport::WorthQueryTransportedReview;
 pub use subject_reach::{
     touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
     WorthQueryTouchingSides,
@@ -111,7 +128,7 @@ use self::disclosure::Projection;
 use self::emergency_elevation::ElevationKinds;
 use self::patch_edge::PatchEdge;
 use self::regions::MergeRegions;
-use self::settlement::PreparedMerge;
+use self::settlement::{PreparedMerge, PublishedChange};
 use self::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::home_branch_catalog::admit_reference_move;
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
@@ -262,8 +279,12 @@ pub fn merge_branch<Schema: ApplicationSchema>(
     };
     let head = merging_head(target, source)?;
     let _custody = obligation_custody::lock_admitted(application, target, source)?;
-    let (revision, wakes) = publish_decided(application, phase, scope, head, admitted, proposal)?;
-    Ok((WorthQueryMergeOutcome::Merged { revision, merged }, wakes))
+    let published = publish_decided(application, phase, scope, head, admitted, proposal)?;
+    let revision = published.revision;
+    Ok((
+        WorthQueryMergeOutcome::Merged { revision, merged },
+        published.wakes,
+    ))
 }
 
 /// Publish a decided change as one commit of the head it was decided for. World
@@ -275,7 +296,7 @@ fn publish_decided<Schema: ApplicationSchema>(
     head: ProductBranchObservation,
     admitted: &AdmittedReferenceMove,
     proposal: PreparedMerge,
-) -> Result<(u64, BridgeLivePublicationWakes), Denial> {
+) -> Result<PublishedChange, Denial> {
     let program = custody::selected_program(application, phase, &head)?;
     let decided = admit_reference_move(application, head, admitted)?;
     let mut binding = application

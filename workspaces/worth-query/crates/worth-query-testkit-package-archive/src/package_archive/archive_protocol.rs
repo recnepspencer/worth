@@ -31,3 +31,6 @@ pub mod signing_payload;
 
 #[path = "archive_protocol/optional_work.rs"]
 pub mod optional_work;
+
+#[path = "archive_protocol/review_archive.rs"]
+pub mod review_archive;

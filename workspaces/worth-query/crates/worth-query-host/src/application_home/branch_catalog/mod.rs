@@ -57,7 +57,8 @@ pub use reference::{RefSpec, ResolvedRef};
 pub use review::{
     BranchRequestKey, CommitProvenance, CommitProvenanceKind, CompleteRefused, FieldResolution,
     MergeOccurrenceState, MergeProposal, MergeReviewId, MergeSession, NamingResolution, Open,
-    ProposeOutcome, Resolved, ResumedReview, UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
+    ProposeOutcome, Resolved, ResumedReview, ReviewArchive, ReviewArchiveDigest,
+    UnresolvedConflict, BRANCH_REQUEST_KEY_MAXIMUM_BYTES,
 };
 pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
@@ -87,7 +88,8 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryResolvedSide as ResolvedSide, WorthQueryReviewDigest as ReviewDigest,
     WorthQueryReviewHeads as ReviewHeads, WorthQueryReviewPacket as ReviewPacket,
     WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
-    WorthQuerySetDiscipline as SetDiscipline, WorthQueryViolatedRule as ViolatedRule,
+    WorthQuerySetDiscipline as SetDiscipline, WorthQueryUnportableSource as UnportableSource,
+    WorthQueryViolatedRule as ViolatedRule,
     WORTH_QUERY_REVIEW_PACKET_VERSION as REVIEW_PACKET_VERSION,
 };
 pub use worth_runtime_world::facade::{

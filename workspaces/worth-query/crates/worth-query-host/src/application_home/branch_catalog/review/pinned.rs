@@ -125,6 +125,18 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         entry: &HomeReviewEntry,
         heads: &PinnedHeads,
     ) -> Result<ReviewDraft, BranchDenial> {
+        let sides = resolved_sides(entry)?;
+        self.sided_draft(heads, entry.opening.conflicts, &sides)
+    }
+
+    /// The draft of merging `heads`, which conflicts `conflicts` times before any
+    /// side is chosen, with `sides` chosen.
+    pub(super) fn sided_draft(
+        &self,
+        heads: &PinnedHeads,
+        conflicts: u32,
+        sides: &[(u32, WorthQueryResolvedSide)],
+    ) -> Result<ReviewDraft, BranchDenial> {
         let preview = |resolutions| {
             let outcome = preview_resolved_merge(
                 self.graph,
@@ -141,12 +153,14 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         };
         let none = WorthQueryMergeResolutions::default();
         let unresolved = preview(&none)?;
+        let found = conflicts as usize;
         let conflicts = unresolved.conflicts().to_vec();
-        if conflicts.len() != entry.opening.conflicts as usize {
+        if conflicts.len() != found {
             return Err(BranchDenial::ReviewUnreadable);
         }
         let mut resolutions = WorthQueryMergeResolutions::default();
-        for (index, side) in resolved_sides(entry)? {
+        for (index, side) in sides {
+            let (index, side) = (*index, *side);
             let conflict = conflicts
                 .get(index as usize)
                 .ok_or(BranchDenial::ReviewUnreadable)?;

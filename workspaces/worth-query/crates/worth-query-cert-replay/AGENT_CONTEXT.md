@@ -10,7 +10,7 @@ Canonical machine constitution: `tools/boundary-check/config/road1.toml`
 - Deferred next homes:
 
 - Public surface: facade-only
-- Declared facade exports (glob routes remain explicit): `WorthQueryCertificationApplicationWork, WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt, WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention`
+- Declared facade exports (glob routes remain explicit): `ReplayedReviewArchive, ReviewArchiveReplayDenial, WorthQueryCertificationApplicationWork, WorthQueryCertificationCostObservation, WorthQueryCertificationCostRuntimeExt, WorthQueryCertificationCostScope, WorthQueryCertificationWorldHistory, WorthQueryCertificationWorldRetention, replay_review_archive`
 - Owned internal modules: `none`
 - Allowed in-tree dependency bands: `none`
 

@@ -83,6 +83,7 @@ impl WorthQueryUserFacingRefusal for BranchDenial {
                 say(Conflict, "The branch changed after the review. Propose and review the merge again.")
             }
             Self::ReviewUnreadable => say(NotFound, "The history this merge review needs is no longer available."),
+            Self::ReviewArchive(_) => say(Validation, "The portable review archive could not be admitted."),
             Self::BranchIncarnationMismatch => {
                 say(Conflict, "That branch was deleted or recreated since. Start again from the current one.")
             }
@@ -212,6 +213,25 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 "This branch is protected against that change.",
             ),
             Self::Read(_) | Self::RecordUnreadable => Summary::of(Unavailable),
+            Self::Content(cause) => super::stops::content(cause),
+            Self::ReviewSourceNotPortable(_) => say(
+                Validation,
+                "The branch holds changes that cannot be carried to another home.",
+            ),
+            Self::ReviewArchiveFrontierMissing => say(
+                NotFound,
+                "This home does not hold the history the review archive stands on.",
+            ),
+            Self::ReviewArchiveHeld => {
+                say(Conflict, "This home already holds the changes in the review archive.")
+            }
+            Self::ReviewArchiveForged => {
+                say(Validation, "The review archive does not match what was reviewed.")
+            }
+            Self::ReviewArchiveViolatesRule => say(
+                Validation,
+                "The archived changes would break one of the app's rules.",
+            ),
             Self::NotAdmissible => say(
                 Validation,
                 "The merged data would break one of the app's rules.",

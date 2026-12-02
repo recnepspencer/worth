@@ -15,6 +15,7 @@ mod limits;
 mod manifest;
 mod protocol;
 mod record;
+mod review_archive;
 mod workflow_definition;
 
 pub mod facade;

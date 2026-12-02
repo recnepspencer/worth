@@ -1,4 +1,6 @@
 //! Judging a merge's records by the target's rules, and publishing them once.
+use std::collections::BTreeMap;
+
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
@@ -11,11 +13,14 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
+use worth_relational::facade::content::RelationalContentRecord;
+use worth_relational::facade::history::CommitId;
+use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::mvcc::{RelationalTransactionIntent, ValidatedRelationalProposal};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{
-    CommitExecutionDenialKind, ConflictClass, InvariantViolationFields, TransactionCommitError,
-    WorkerIntentBatch,
+    CommitExecutionDenialKind, CommitResult, ConflictClass, CreateIntent, EntityMutationIntent,
+    InvariantViolationFields, MutationIntent, TransactionCommitError, WorkerIntentBatch,
 };
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::WorldOpenAttemptRefusal;
@@ -86,11 +91,20 @@ impl PreparedMerge {
     }
 }
 
+/// Where content a change names is carried from.
+#[derive(Clone, Copy)]
+pub(super) enum ChangeContent<'a> {
+    /// The other retained basis the change was drafted from.
+    Retained(&'a AdmittedRelationalBranchBasis),
+    /// Frames an archive delivered, ascending by identity.
+    Transported(&'a [RelationalContentRecord]),
+}
+
 /// Judge the merged records by every rule a commit on the target meets.
 pub(super) fn judge(
     runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
-    target: &AdmittedRelationalBranchBasis,
+    (target, content): (&AdmittedRelationalBranchBasis, ChangeContent<'_>),
     batch: Option<WorkerIntentBatch>,
     naming: Option<worth_relational::facade::lineage::CommitNamingPlan>,
     factory: Option<&dyn PredicatePreparationFactoryPort>,
@@ -99,6 +113,16 @@ pub(super) fn judge(
         .begin_branch_transaction(target, RelationalTransactionIntent::carrying_identities())
         .map_err(|_| Denial::Moved)?;
     if let Some(batch) = batch {
+        let references = content_references(&batch);
+        match content {
+            ChangeContent::Retained(source) => {
+                transaction.carry_referenced_content(execution, source, references)
+            }
+            ChangeContent::Transported(records) => {
+                transaction.carry_transported_content(execution, records, references)
+            }
+        }
+        .map_err(Denial::Content)?;
         transaction
             .push_batch(batch, execution.allocation_policy())
             .map_err(|_| Denial::NotAdmissible)?;
@@ -118,6 +142,27 @@ pub(super) fn judge(
         Ok(proposal) => Ok(JudgedMerge::Admitted(proposal)),
         Err(error) => refusal(error).map(JudgedMerge::Violates),
     }
+}
+
+fn content_references(
+    batch: &WorkerIntentBatch,
+) -> impl Iterator<Item = worth_foundational::facade::ContentRefId> + '_ {
+    batch
+        .intents
+        .iter()
+        .filter_map(|intent| match intent {
+            MutationIntent::Create(CreateIntent::Entity(spec)) => Some(&spec.fields),
+            MutationIntent::Create(CreateIntent::Relation(spec)) => Some(&spec.fields),
+            MutationIntent::Entity(EntityMutationIntent::UpdateFields(update)) => {
+                Some(&update.fields.field_sets)
+            }
+            _ => None,
+        })
+        .flat_map(|patch| patch.iter())
+        .filter_map(|(_, value)| match value {
+            worth_foundational::facade::AspectValue::ContentRef(identity) => Some(*identity),
+            _ => None,
+        })
 }
 
 fn refusal(error: TransactionCommitError) -> Result<WorthQueryMergeConflict, Denial> {
@@ -154,15 +199,51 @@ fn refusal(error: TransactionCommitError) -> Result<WorthQueryMergeConflict, Den
     .ok_or(Denial::NotAdmissible)
 }
 
-/// Publish the judged records as one commit of the target with two parents,
-/// and return the target's new revision.
+/// One published change: the target's new revision, the records it was given
+/// identities for, and the wakes its publication owes.
+pub(super) struct PublishedChange {
+    pub(super) revision: u64,
+    pub(super) created: CreatedRecords,
+    pub(super) wakes: BridgeLivePublicationWakes,
+}
+
+/// The Native commit a publication made, and the identity assigned to each
+/// creation by the key it was staged under.
+#[derive(Default)]
+pub(super) struct CreatedRecords {
+    pub(super) commit: Option<CommitId>,
+    pub(super) entities: BTreeMap<String, EntityId>,
+    pub(super) relations: BTreeMap<String, RelationId>,
+}
+
+impl CreatedRecords {
+    fn of(result: &CommitResult) -> Self {
+        let created = result.semantic_result();
+        Self {
+            commit: Some(created.receipt().commit_id),
+            entities: created
+                .created_entities()
+                .iter()
+                .map(|one| (one.key.client_key.clone(), one.assigned))
+                .collect(),
+            relations: created
+                .created_relations()
+                .iter()
+                .map(|one| (one.key.client_key.clone(), one.assigned))
+                .collect(),
+        }
+    }
+}
+
+/// Publish the judged records as one commit of the target, whose parents are
+/// the binding's.
 pub(super) fn publish<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     binding: &WorthQueryProductPublicationBinding,
     prepared: PreparedMerge,
     scope: &WorthQueryRequestScope,
     execution: ExecutionRequest<'_, '_>,
-) -> Result<(u64, BridgeLivePublicationWakes), Denial> {
+) -> Result<PublishedChange, Denial> {
     let provider = application.inner.runtime.primary_provider_ref();
     let before = binding.observation();
     let delivery = provider.reserve_application_commit_causality(&execution, before)?;
@@ -234,8 +315,13 @@ pub(super) fn publish<Schema: ApplicationSchema>(
             let performed = performed.consume();
             let revision = performed.new_product_head().reference_generation().get();
             let receipt = receipt.fill(performed, None);
+            let movement = receipt.publication();
+            let created = movement
+                .component_results()
+                .relational_commit_result()
+                .map(CreatedRecords::of)
+                .unwrap_or_default();
             if let Some(views) = views {
-                let movement = receipt.publication();
                 views.apply(
                     movement.component_results().relational_commit_result(),
                     movement.commit().basis().relational_basis(),
@@ -254,7 +340,11 @@ pub(super) fn publish<Schema: ApplicationSchema>(
                 emissions,
                 notices,
             );
-            Ok((revision, wakes))
+            Ok(PublishedChange {
+                revision,
+                created,
+                wakes,
+            })
         }
         PublicationOutcome::ProductUnpublished(_) => Err(Denial::Unsettled),
     }

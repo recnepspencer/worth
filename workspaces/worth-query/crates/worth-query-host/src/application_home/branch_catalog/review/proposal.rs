@@ -17,7 +17,7 @@ use super::super::{BranchDenial, ProductRevision};
 use super::options::BranchRequestKey;
 use super::pinned::{review_heads, PinnedHeads};
 use super::session::{MergeSession, Open, Resolved};
-use super::MergeReviewId;
+use super::{MergeReviewId, ReviewHandleHome};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::{InstallableProgram, Session};
 
@@ -137,16 +137,22 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     ) -> Result<ResumedReview<P::Schema>, BranchDenial> {
         operate(self.session, |operation| {
             operation.admit_reading()?;
-            resumed_of(&operation.custody().review(review.0)?)
+            resumed_of(
+                &operation.custody().review(review.0)?,
+                operation.review_handle_home(),
+            )
         })
     }
 }
 
 /// A fresh handle on a review at its recorded revision.
-fn resumed_of<Schema>(entry: &HomeReviewEntry) -> Result<ResumedReview<Schema>, BranchDenial> {
+fn resumed_of<Schema>(
+    entry: &HomeReviewEntry,
+    home: ReviewHandleHome,
+) -> Result<ResumedReview<Schema>, BranchDenial> {
     Ok(match entry.phase {
-        HomeReviewPhase::Open => ResumedReview::Open(MergeSession::at(entry)),
-        HomeReviewPhase::Sealed => ResumedReview::Resolved(MergeSession::at(entry)),
+        HomeReviewPhase::Open => ResumedReview::Open(MergeSession::at(entry, home)),
+        HomeReviewPhase::Sealed => ResumedReview::Resolved(MergeSession::at(entry, home)),
         HomeReviewPhase::Proposed | HomeReviewPhase::Settling => {
             ResumedReview::Proposed(MergeProposal::at_revision(entry.id, entry.revision))
         }
@@ -164,8 +170,9 @@ fn resumed_of<Schema>(entry: &HomeReviewEntry) -> Result<ResumedReview<Schema>, 
 /// What a review recorded under a proposal's key answers that proposal.
 fn proposal_outcome<Schema>(
     entry: &HomeReviewEntry,
+    home: ReviewHandleHome,
 ) -> Result<ProposeOutcome<Schema>, BranchDenial> {
-    Ok(match resumed_of(entry)? {
+    Ok(match resumed_of(entry, home)? {
         ResumedReview::Open(session) => ProposeOutcome::Conflicted(session),
         ResumedReview::Proposed(proposal) => ProposeOutcome::Proposed(proposal),
         resumed => ProposeOutcome::Resumed(resumed),
@@ -173,6 +180,10 @@ fn proposal_outcome<Schema>(
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    pub(super) fn review_handle_home(&self) -> ReviewHandleHome {
+        ReviewHandleHome::issued_by(self.session.home.holds())
+    }
+
     /// Record a proposal of merging `from`'s head into `into` at `expected`.
     fn propose(
         &self,
@@ -242,7 +253,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let id = custody.open_review(self.execution, opening)?;
         let entry = custody.review(id)?;
-        proposal_outcome(&entry)
+        proposal_outcome(&entry, self.review_handle_home())
     }
 
     /// What a proposal already recorded under its key returns, when it was of
@@ -257,7 +268,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         if named != (entry.opening.target_branch, entry.opening.source_branch) {
             return Err(BranchDenial::RequestKeyReused);
         }
-        proposal_outcome(entry)
+        proposal_outcome(entry, self.review_handle_home())
     }
 }
 
