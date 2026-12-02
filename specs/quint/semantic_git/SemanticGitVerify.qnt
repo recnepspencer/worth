@@ -628,6 +628,9 @@ module SemanticGitVerifyFork {
 
 // Each module turns one rule off; `run_quint.py refute` checks `quint verify`
 // finds the named invariant violated, and its run reaches the violation.
+// VerifySkipsSessionRevisionCas is the exception: its violation needs four
+// sealed requests (twelve steps), past the bounded checks, so only its run
+// kills it.
 module VerifyM14bPersistsElevation {
   import SemanticGitVerify(MUTANT = "M14b", SLICE = "merge").* from "./SemanticGitVerify"
   run killedTest = elevationRevertedThenFastForwarded.expect(not(EmergencyElevationNeverPersists))
