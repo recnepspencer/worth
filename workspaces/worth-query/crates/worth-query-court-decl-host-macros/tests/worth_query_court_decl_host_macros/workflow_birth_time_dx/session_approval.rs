@@ -38,7 +38,7 @@ use super::subject_lookup::subject;
 use super::workflow::{components, install_vocabulary, resources, RequestWorkflow, LINEAGE};
 use super::{signing, COMPANY};
 
-fn open(clock: Arc<ControlledTime>, path: Option<&Path>) -> Home<BirthProgram> {
+pub(super) fn open(clock: Arc<ControlledTime>, path: Option<&Path>) -> Home<BirthProgram> {
     let config = config(clock);
     let home = match path {
         Some(path) => Home::open_directory(path, config),
@@ -51,7 +51,7 @@ fn open(clock: Arc<ControlledTime>, path: Option<&Path>) -> Home<BirthProgram> {
         .unwrap()
 }
 
-fn publish(
+pub(super) fn publish(
     home: &Home<BirthProgram>,
     author: &Session<'_, BirthProgram>,
 ) -> PublishedWorkflowDefinitionRef {
@@ -99,7 +99,7 @@ fn publish(
     }
 }
 
-fn birth_and_propose(home: &Home<BirthProgram>, subject: &RequestSubject) {
+pub(super) fn birth_and_propose(home: &Home<BirthProgram>, subject: &RequestSubject) {
     let caller = owner(home.installed_schema());
     let author = home.session(&caller.principal);
     let definition = publish(home, &author);
@@ -144,7 +144,7 @@ fn birth_and_propose(home: &Home<BirthProgram>, subject: &RequestSubject) {
     );
 }
 
-fn instance(
+pub(super) fn instance(
     author: &Session<'_, BirthProgram>,
     subject: &RequestSubject,
 ) -> PublishedWorkflowInstanceRef {
@@ -175,7 +175,7 @@ fn instance(
     }
 }
 
-fn advance(
+pub(super) fn advance(
     author: &Session<'_, BirthProgram>,
     instance: PublishedWorkflowInstanceRef,
     subject: &RequestSubject,

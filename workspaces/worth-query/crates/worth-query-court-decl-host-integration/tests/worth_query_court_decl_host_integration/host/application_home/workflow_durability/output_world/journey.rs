@@ -214,7 +214,10 @@ fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close
         let scope = document::operator_identity::request_scope();
         let principal = authenticate(&home, &scope);
         let session = home.session(&principal).on_branch(required.branch());
+        let before = session.undo().cursor().unwrap();
         let commit = session
+            .with_step_label("Advance Stage")
+            .unwrap()
             .workflows()
             .execute_operation::<Spec, _>(&required, Intent(input()), &405)
             .unwrap();
@@ -224,6 +227,20 @@ fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close
             .unwrap()
             .entity::<DocumentOutput>()
             .is_ok());
+        let cursor = session.undo().cursor().unwrap();
+        assert_eq!(cursor.current_label.as_deref(), Some("Advance Stage"));
+        assert_eq!(cursor.next_undo_label.as_deref(), Some("Advance Stage"));
+        let undone = session.undo().undo(cursor.head).unwrap();
+        assert_eq!(undone.cursor.current_label, before.current_label);
+        assert_eq!(
+            undone.cursor.next_redo_label.as_deref(),
+            Some("Advance Stage")
+        );
+        let redone = session.undo().redo(undone.current_head).unwrap();
+        assert_eq!(
+            redone.cursor.current_label.as_deref(),
+            Some("Advance Stage")
+        );
     }
     close(home);
     let home = open(&path);
