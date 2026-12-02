@@ -31,6 +31,7 @@ use crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationOpera
 pub struct CompleteReadSetParts<Schema, Operation, Input, Scope, Phase> {
     pub admission: Box<WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>>,
     pub lease: WorthQueryApplicationSnapshotLease,
+    pub projection_authority: Option<u64>,
     pub application_projection: Option<Arc<CompletedFactProjection>>,
     pub original_read: Option<Arc<CompletedOriginalRead>>,
     pub installed_read_scopes: CompletedReadScopes,
@@ -133,6 +134,7 @@ impl<Schema, Operation, Input, Scope, Phase>
         Self {
             admission: parts.admission,
             lease: parts.lease,
+            projection_authority: parts.projection_authority,
             application_projection: parts.application_projection,
             original_read: parts.original_read,
             installed_read_scopes: parts.installed_read_scopes,
@@ -161,6 +163,7 @@ impl<Schema, Operation, Input, Scope, Phase>
         CompleteReadSetParts {
             admission: self.admission,
             lease: self.lease,
+            projection_authority: self.projection_authority,
             application_projection: self.application_projection,
             original_read: self.original_read,
             installed_read_scopes: self.installed_read_scopes,

@@ -28,11 +28,15 @@ impl<Schema, Operation, Input, Scope>
     {
         let from = target.from().native_identity();
         let to = target.to().native_identity();
-        let authority = self.read_set.admission.runtime_authority().as_u64();
+        // The endpoints carry the projection namespace of the reader that issued
+        // them; only the one this decision read in admits them. The runtime
+        // authority is a different namespace.
         let phase = self.read_set.lease.applied_qualification();
-        if !from.local_to(authority, phase, field.from())
-            || !to.local_to(authority, phase, field.to())
-        {
+        let admitted = self.read_set.projection_authority.is_some_and(|authority| {
+            from.local_to(authority, phase, field.from())
+                && to.local_to(authority, phase, field.to())
+        });
+        if !admitted {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
                 field.identity().field(),

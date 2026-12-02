@@ -40,6 +40,7 @@ impl<'request, 'authority, Schema, Operation, Input, Scope, Phase>
             admission: Box::new(self.admission),
             _admission_memory: admission_memory,
             lease,
+            projection_authority: self.projection_authority,
             application_projection: completed.read.application_projection,
             original_read: completed.read.original_read,
             installed_read_scopes: completed.read.installed_read_scopes,

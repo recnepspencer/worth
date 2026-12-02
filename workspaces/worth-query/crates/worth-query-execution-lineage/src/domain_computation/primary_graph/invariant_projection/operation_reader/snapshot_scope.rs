@@ -20,6 +20,12 @@ where
             && self.admission_identity == admission_identity
     }
 
+    /// The projection namespace this decision read in. Every identity it
+    /// issued carries it, so an effect built from them is checked against it.
+    pub const fn projection_authority(&self) -> u64 {
+        self.snapshot.authority_identity
+    }
+
     pub fn into_lease_and_realized_scope(
         self,
     ) -> (

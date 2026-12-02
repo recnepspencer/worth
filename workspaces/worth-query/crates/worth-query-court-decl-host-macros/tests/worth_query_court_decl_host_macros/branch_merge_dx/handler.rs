@@ -191,7 +191,8 @@ fn build(
         }
         Edit::PinCaption(_, caption) => {
             let value = ApplicationEncodedScalarValue::try_new(caption.clone()).unwrap();
-            writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_caption(), value)
+            let pin = super::relation_payload_court::edge_to_write(input, decision.pin.as_ref());
+            writer.write_relation_field(&pin, pin_caption(), value)
         }
         Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
     }

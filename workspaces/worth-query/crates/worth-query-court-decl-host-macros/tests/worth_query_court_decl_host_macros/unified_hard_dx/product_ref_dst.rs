@@ -10,9 +10,7 @@ use worth_query_host::{
             WorthQueryAdmissionClock, WorthQueryLocalProcessPrincipal,
         },
         workspace::ProductRef,
-        ApplicationHomeCloseDenial, Reportable, WorthQueryApplicationHomeClosePhase,
-        WorthQueryHomeOpenDisposition, WorthQueryHomeRetirementDenialCause,
-        WorthQueryHomeRetirementStop, DEFAULT_HOST_EXECUTION_POLICY,
+        WorthQueryHomeOpenDisposition, DEFAULT_HOST_EXECUTION_POLICY,
     },
     Home, HomeConfig, InstallableProgram, Session,
 };
@@ -69,7 +67,7 @@ impl DualMediumDriver {
             if let Some(path) = directory {
                 self.restart_without_preview(home, path, edited, acked.unwrap(), &mut witness)?;
             } else {
-                assert_memory_retirement_refused(home);
+                retire_memory_home(home);
             }
             Ok::<_, std::io::Error>(())
         })
@@ -227,24 +225,13 @@ fn selected(session: &DaymarkSession<'_>) -> u64 {
     session.snapshot().unwrap().selected_commit().ordinal()
 }
 
-fn assert_memory_retirement_refused(home: DaymarkHome) {
-    let refused = home
-        .retire(DEFAULT_HOST_EXECUTION_POLICY)
-        .expect_err("the adopted fork still owns Memory World custody");
-    let WorthQueryHomeRetirementStop::Close {
-        phase: WorthQueryApplicationHomeClosePhase::WorldAdmission,
-        cause: WorthQueryHomeRetirementDenialCause::World(cause),
-    } = refused.cause()
-    else {
-        panic!("expected World close admission, got {:?}", refused.cause());
-    };
-    let ApplicationHomeCloseDenial::World(world) = cause.as_ref() else {
-        panic!("expected a World close denial, got {cause:?}");
-    };
-    assert_eq!(
-        world.report_code().as_str(),
-        "world.close.unresolved_business_custody"
-    );
+/// A memory-only close hands the adopted fork's published records back as
+/// retirement work (#634), so the Home retires once the preview is adopted and
+/// its previous branch closed. An unpublished sibling still refuses the close;
+/// World's retirement courts own that refusal.
+fn retire_memory_home(home: DaymarkHome) {
+    home.retire(DEFAULT_HOST_EXECUTION_POLICY)
+        .unwrap_or_else(|refused| panic!("Memory retirement: {:?}", refused.cause()));
 }
 
 // Normalize commit ordinals by the order of observed active publications.

@@ -4,6 +4,28 @@ use worth_query_host::facade::branches::{ConflictKind, ConflictSubject, Semantic
 
 use super::reviewing::{conflicted, digest, key, propose, resolved_by_source};
 use super::*;
+use worth_query_host::facade::primary_graph::WorthQueryInvariantRelation;
+
+type PinEdge = WorthQueryInvariantRelation<StockSchema, Pinned, Item, Label>;
+
+/// An edit under this key keeps the edge its decision read; one under
+/// `CARRY_FOREIGN` writes the kept edge instead of its own.
+const KEEP_EDGE: u64 = u64::MAX - 1;
+const CARRY_FOREIGN: u64 = u64::MAX - 2;
+static KEPT_EDGE: std::sync::Mutex<Option<PinEdge>> = std::sync::Mutex::new(None);
+
+/// The edge a caption edit writes: its own decision's, unless a court carries
+/// one kept from another Home's decision.
+pub(super) fn edge_to_write(input: &EditStock, decided: Option<&PinEdge>) -> PinEdge {
+    let decided = decided.expect("a caption edit decides its pin").clone();
+    let mut kept = KEPT_EDGE.lock().unwrap();
+    match input.by {
+        KEEP_EDGE => *kept = Some(decided.clone()),
+        CARRY_FOREIGN => return kept.clone().expect("a kept edge"),
+        _ => {}
+    }
+    decided
+}
 
 fn pin(room: &Stockroom) {
     room.edit(room.main(), "bolt", Edit::Pin("heavy".into(), 5));
@@ -165,4 +187,85 @@ fn whole_product_review_binds_the_payload_that_an_added_edge_carries() {
         room.merged(main, side);
         assert_eq!(read(&room, main), (4, "reviewed".into()));
     });
+}
+
+/// A Home's runtime identity and its readers' projection identities are minted
+/// from separate process-wide counters. Retaining another projection authority
+/// first moves one counter alone; an edge payload write still holds, as it does
+/// under concurrently opened Homes.
+#[test]
+fn an_edge_payload_write_does_not_depend_on_the_homes_runtime_identity() {
+    in_memory(|skewing| drop(skewing.home.retain_invariant_projection_authority()));
+    in_memory(|room| {
+        pin(&room);
+        let main = room.main();
+        room.edit(
+            main,
+            "bolt",
+            Edit::PinCaption("heavy".into(), "skewed".into()),
+        );
+        room.edit(main, "bolt", Edit::PinTally("heavy".into(), 2));
+        assert_eq!(read(&room, main), (5, "skewed".into()));
+    });
+}
+
+/// Two Homes of one program number their records alike, so an edge another
+/// Home's decision read can name the very ids this decision read. It still
+/// opens no door: only the decision's own projection issues writable edges.
+#[test]
+fn an_edge_another_homes_decision_read_is_refused_even_when_its_ids_collide() {
+    let foreign = Stockroom::open(None, 0);
+    pin(&foreign);
+    let main = foreign.main();
+    foreign.edit_with_key(
+        main,
+        "bolt",
+        Edit::PinCaption("heavy".into(), "kept".into()),
+        KEEP_EDGE,
+    );
+
+    in_memory(|room| {
+        pin(&room);
+        let main = room.main();
+        let edit = Edit::PinCaption("heavy".into(), "carried".into());
+        let refused = room
+            .session()
+            .on_branch(main)
+            .run_with_key(
+                EditStock {
+                    sku: "bolt".into(),
+                    by: CARRY_FOREIGN,
+                    edit,
+                },
+                &CARRY_FOREIGN,
+            )
+            .expect_err("a foreign edge is refused");
+        let shown = format!("{refused:?}");
+        assert!(shown.contains("ForeignEffectTarget"), "{shown}");
+        assert_eq!(read(&room, main), (5, String::new()), "nothing was written");
+    });
+    let kept = KEPT_EDGE
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("the foreign edge was kept");
+    drop(foreign);
+    let room = Stockroom::open(None, 0);
+    pin(&room);
+    room.edit_with_key(
+        room.main(),
+        "bolt",
+        Edit::PinCaption("heavy".into(), "own".into()),
+        KEEP_EDGE,
+    );
+    let own = KEPT_EDGE
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("this Home's edge was kept");
+    assert_eq!(
+        (own.from().entity_id(), own.to().entity_id()),
+        (kept.from().entity_id(), kept.to().entity_id()),
+        "the two Homes' edges collide"
+    );
 }

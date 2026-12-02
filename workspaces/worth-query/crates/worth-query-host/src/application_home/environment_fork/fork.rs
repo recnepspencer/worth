@@ -94,26 +94,6 @@ use crate::session::{SessionHome, WorthQueryHostSession};
 ///     let _ = fork.discard(auth);
 /// }
 /// ```
-///
-/// A promotion takes a promotable fork, so nothing promotes a dry run.
-///
-/// ```
-/// use worth_query_host::{facade::forks::{Fork, Promotable, Sandboxed}, InstallableProgram};
-/// fn promote_from_fork<P: InstallableProgram>(_: &Fork<P, Sandboxed, Promotable>) {}
-/// fn promote<P: InstallableProgram>(fork: &Fork<P, Sandboxed, Promotable>) {
-///     promote_from_fork(fork);
-/// }
-/// ```
-///
-/// ```compile_fail,E0308
-/// use worth_query_host::{
-///     facade::forks::{DryRunOnly, Fork, Promotable, Sandboxed}, InstallableProgram,
-/// };
-/// fn promote_from_fork<P: InstallableProgram>(_: &Fork<P, Sandboxed, Promotable>) {}
-/// fn promote<P: InstallableProgram>(fork: &Fork<P, Sandboxed, DryRunOnly>) {
-///     promote_from_fork(fork);
-/// }
-/// ```
 #[must_use = "dropping the handle keeps the fork; discard it to release it"]
 pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     pub(super) runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,

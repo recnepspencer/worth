@@ -23,6 +23,7 @@ mod policy_declaration_court;
 mod program;
 mod record_lifecycle_court;
 mod reference_court;
+mod reference_workflow_court;
 mod relation_payload_court;
 mod restored_record_court;
 mod retained_merge_court;

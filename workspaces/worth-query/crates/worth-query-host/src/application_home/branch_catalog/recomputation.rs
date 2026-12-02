@@ -260,6 +260,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// one a crash interrupted after it settled. What the settlement set aside
     /// is read again from the branch's history, so nothing of it need have
     /// survived the crash; an output already current is not derived twice.
+    ///
+    /// It needs the ability to read branches, and refuses a fork's branch
+    /// (`ForkConfined`): which outputs are owed names records of the whole
+    /// product. It answers rather than refuses: where that question is denied,
+    /// or the settlement cannot be read again, nothing is derived and
+    /// [`RecomputedOutputs::undecided`] carries the refusal's code.
     pub fn recompute_outputs(&self, branch: WorthQueryProductBranch) -> RecomputedOutputs {
         self.derive_again(branch, Owed::Settled)
     }
