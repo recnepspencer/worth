@@ -10,6 +10,7 @@ retirement (`retire_judged`, `begin_durable_retirement`) and a protection
 change (`begin_protection_change`) all judge there. Readmission after a crash
 (`restore_readmitted`) replays a recorded movement and never judges again.
 
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:86-92 sha256:a94a9ce72410c3fe1ac359b1244f94ccb56ce7877f4b66fa843c7b27ec9bfb96
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:118-140 sha256:fd1a8db58d075f17e2f73503d2876eb157140d10ead1c1252f9c8156f1398ee5
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate.rs:176-223 sha256:ffc9cc5c3fa2cf87940b4ade3895e02d2ff6e69d06fb8f6ddab4a826df9e20ff
 proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/protection_gate/kernel/mod.rs:93-194 sha256:8b09a83f76354a9580100d7cee0731f6b07abdd8fe39d95b72c7abe56cd69918
