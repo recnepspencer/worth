@@ -58,6 +58,9 @@ pub struct DeclaredProducerBinding
     pub required_invariants:
         Vec<WorthQueryProducerInvariantRequirement>,
     pub reuse_policy: String,
+    pub fresh_evaluation: bool,
+    /// The column the source query is scoped by: entity, aspect and field.
+    pub source_scope: (String, String, String),
     pub ownership:
         worth_foundational::facade::ProducerPublicationOwnership,
     pub owned_scope_entity: Option<String>,
@@ -83,6 +86,7 @@ pub struct DeclaredProducerBinding
         TypeId,
 }
 
+mod fresh_evaluation;
 mod implementation;
 pub mod operation_binding_uniqueness;
 pub mod output_family_inventory;

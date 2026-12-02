@@ -112,6 +112,14 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
         use Category::*;
         match self {
             Self::NamingHistoryUnavailable => say(Unsupported, "The persistent naming history for this change is unavailable."),
+            Self::DerivedOutputDependsOnHistory { .. } => say(
+                Unsupported,
+                "This change includes computed results that depend on their own earlier results.",
+            ),
+            Self::DerivedOutputAuthored => say(
+                Conflict,
+                "A computed result in this change was also edited directly.",
+            ),
             Self::DerivedOutputMergeNotYetAdmitted
             | Self::RecordKindUnowned { .. } => {
                 say(Unsupported, "This kind of data can't be merged yet.")

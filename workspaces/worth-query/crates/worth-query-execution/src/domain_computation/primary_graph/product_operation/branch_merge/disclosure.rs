@@ -133,6 +133,13 @@ pub struct WorthQueryDisclosureGrant<'a, Schema> {
 #[derive(Clone, Debug)]
 pub struct WorthQueryAdmittedDisclosure(pub(super) Projection);
 
+impl WorthQueryAdmittedDisclosure {
+    /// Whether the whole product is shown. It depends on the grant alone.
+    pub const fn is_whole(&self) -> bool {
+        self.0.is_whole()
+    }
+}
+
 /// Admit what a caller asks to be shown. `None` asks for the whole product.
 pub fn admit_disclosure<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,

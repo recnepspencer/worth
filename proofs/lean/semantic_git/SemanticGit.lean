@@ -1,4 +1,5 @@
 import SemanticGit.AsOfPrefixClosed
+import SemanticGit.CausalMergeSoundness
 import SemanticGit.CommitDag
 import SemanticGit.DiffNonInterference
 import SemanticGit.DiffNonInterference.DisclosureWitnesses

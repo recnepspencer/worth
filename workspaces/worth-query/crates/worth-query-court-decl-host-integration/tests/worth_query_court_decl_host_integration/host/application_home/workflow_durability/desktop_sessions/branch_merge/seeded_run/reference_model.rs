@@ -218,8 +218,10 @@ fn verdict((target, source, base): (&Tip, &Tip, &Tip), id: u64, runs: bool) -> V
         .filter(|held| held.live)
         .and_then(|held| held.approved_at);
     let edited = other.value != base.value;
+    // Evidence that stands on its holder falls only where the merge changes the
+    // value it read: the other side wrote another value.
     let stale = approved.is_some_and(|read| match holder.revision == read {
-        true => edited,
+        true => edited && other.value != holder.value,
         false => carried || (other.revision == read && edited),
     });
     match (stale, carried) {

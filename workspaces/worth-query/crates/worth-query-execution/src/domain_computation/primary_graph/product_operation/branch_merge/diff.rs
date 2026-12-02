@@ -2,6 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::change::{WorthQueryRecordChange, WorthQuerySemanticChange};
+use super::derived_touches::DerivedTouches;
 use super::describe;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
@@ -112,6 +113,7 @@ impl DiffBasis<'_> {
             shown: self.shown,
             elevation: self.elevation,
             guard_transfer: false,
+            derived: DerivedTouches::Refused,
         };
         let (mut touches, mut touched) = (CommitTouches::default(), TouchedRecords::default());
         for range in regions

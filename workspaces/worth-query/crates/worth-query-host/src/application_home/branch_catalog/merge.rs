@@ -1,5 +1,6 @@
 //! Diffing two references, and merging one branch into another.
 
+use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::branch_merge::{
     WorthQueryDisclosureScope, WorthQueryMergeOutcome, WorthQueryMergePreview,
     WorthQueryMergeResolutions, WorthQueryMergeReview, WorthQueryPreviewOutcome,
@@ -16,6 +17,7 @@ use worth_store_application::HomeCommitProvenanceKind;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
+use super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
 use super::{BranchAbility, BranchDenial, CommitId, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -27,10 +29,46 @@ pub enum MergeOutcome {
     AlreadyCurrent,
     /// The merge cannot be decided. Nothing moved.
     Conflicted(WorthQueryMergePreview),
+    /// `revision` is the target's once the outputs the merge moved were derived
+    /// again: the revision a next move of it expects. `commit` is the merge
+    /// commit itself, as disclosed, which reverting the merge names: the outputs
+    /// derived again after it are commits of their own. It is absent only where
+    /// the target's history could not be read once the merge had settled.
     Merged {
         revision: ProductRevision,
+        commit: Option<HistoryRefValue>,
         merged: WorthQueryMergePreview,
+        recomputed: RecomputedOutputs,
     },
+}
+
+impl MergeOutcome {
+    /// Each output the merge derived again on its target.
+    pub fn recomputed_outputs(&self) -> &[RecomputedOutput] {
+        match self {
+            Self::Merged { recomputed, .. } => recomputed.recomputed(),
+            Self::AlreadyCurrent | Self::Conflicted(_) => &[],
+        }
+    }
+
+    fn deriving_again<P: InstallableProgram>(
+        mut self,
+        branches: &SessionBranches<'_, '_, P>,
+        into: WorthQueryProductBranch,
+    ) -> Self {
+        if let Self::Merged {
+            revision,
+            merged,
+            recomputed,
+            ..
+        } = &mut self
+        {
+            let owed = Owed::Drafted(merged.derived_outputs().to_vec());
+            *recomputed = branches.derive_again(into, owed);
+            *revision = recomputed.settled_revision().unwrap_or(*revision);
+        }
+        self
+    }
 }
 
 /// A diff and a preview of the whole product need the ability to read branches, and
@@ -139,6 +177,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.merge_reviewed(into, from, review)
             })
         })
+        .map(|outcome| outcome.deriving_again(self, into))
     }
 
     /// Apply again, under new identities, the merge into `into` that the revert
@@ -165,6 +204,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.reapply_undone(&target, undo_commit)
             })
         })
+        .map(|outcome| outcome.deriving_again(self, into))
     }
 }
 
@@ -216,7 +256,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = source.selected_commit().ordinal();
                 self.record_provenance(branch, revision, HomeCommitProvenanceKind::Merge, origin);
-                MergeOutcome::Merged { revision, merged }
+                MergeOutcome::Merged {
+                    revision,
+                    commit: self.disclose_at(into, revision),
+                    merged,
+                    recomputed: RecomputedOutputs::default(),
+                }
             }
         })
     }
@@ -240,7 +285,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         diff_commits(self.graph, self.execution, disclosed, from, to).map_err(BranchDenial::Merge)
     }
 
-    fn preview(
+    pub(super) fn preview(
         &self,
         disclosed: &WorthQueryAdmittedDisclosure,
         (target, source): &(ProductBranchObservation, ProductBranchObservation),

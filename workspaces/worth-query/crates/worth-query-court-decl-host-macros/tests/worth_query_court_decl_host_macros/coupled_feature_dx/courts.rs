@@ -79,6 +79,42 @@ fn the_required_pair_creates_a_sheet_and_then_settles_that_same_sheet() {
 }
 
 #[test]
+fn the_same_authored_panel_can_have_different_outputs_after_a_recut() {
+    let existing = Workshop::open();
+    let fresh = Workshop::open();
+    assert_eq!(cut(&existing), 1);
+    assert_eq!(sheet(&fresh), None);
+
+    let panel = PANEL;
+    let width = 5;
+    for workshop in [&existing, &fresh] {
+        workshop.session().run(Resize { panel, width }).unwrap();
+        assert_eq!(
+            workshop.session().query(ReadPanel { panel }).unwrap(),
+            [PanelView { id: panel, width }],
+        );
+        assert_eq!(cut(workshop), 1);
+    }
+
+    assert_eq!(
+        sheet(&existing),
+        Some(SheetView {
+            panel,
+            area: width * width,
+            settled_drafts: 1,
+        }),
+    );
+    assert_eq!(
+        sheet(&fresh),
+        Some(SheetView {
+            panel,
+            area: width * width,
+            settled_drafts: 0,
+        }),
+    );
+}
+
+#[test]
 fn a_cut_evaluates_its_producer_and_that_producers_readiness_once() {
     let workshop = Workshop::open();
     let counted = workshop.session().with_work_ledger();

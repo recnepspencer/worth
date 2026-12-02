@@ -42,6 +42,7 @@
 //!     approver
 //!         .branches()
 //!         .approve_merge(main, &proposal, packet.digest(), head.revision(), BranchRequestKey::new("settle-1")?)
+//!         .map(|approved| approved.settled_revision())
 //! }
 //! ```
 
@@ -59,7 +60,7 @@ mod recovery;
 mod session;
 mod session_choice;
 
-pub use approval::CompleteRefused;
+pub use approval::{ApprovedMerge, CompleteRefused};
 pub use archive::{ReviewArchive, ReviewArchiveDigest};
 pub use options::{BranchRequestKey, BRANCH_REQUEST_KEY_MAXIMUM_BYTES};
 pub use proposal::{MergeProposal, ProposeOutcome, ResumedReview};

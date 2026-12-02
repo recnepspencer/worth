@@ -6,7 +6,8 @@ use std::sync::Arc;
 use worth_execution::MapKernelContext;
 
 impl CanonicalCommitEnvelopeBody {
-    pub(crate) fn output_origins(
+    /// Every output publication this commit carries.
+    pub fn output_origins(
         &self,
     ) -> impl Iterator<Item = &Arc<CanonicalRequiredOutputOrigin>> {
         self.required_output_origin
@@ -36,6 +37,21 @@ impl CanonicalCommitEnvelopeBody {
                     .iter()
                     .flat_map(|event| event.output_origins()),
             )
+    }
+
+    /// The one output whose producer wrote this whole commit. A commit that also
+    /// carries an authored part, a cascade or a selection of history has none.
+    pub fn sole_producer_output(&self) -> Option<&CanonicalRequiredOutputOrigin> {
+        let shared = self.required_output_materialization.is_some()
+            || self.coupled_authored_publication.is_some()
+            || self.producer_cascade_retirement.is_some()
+            || self.authored_cascade_retirement.is_some()
+            || self.authored_cascade_restoration.is_some()
+            || self.historical_output_selection.is_some();
+        match shared {
+            true => None,
+            false => self.required_output_origin.as_deref(),
+        }
     }
 
     fn validate_cascade_header(&self, context: &mut MapKernelContext<'_, '_>) -> Result<(), Stop> {

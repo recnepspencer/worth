@@ -221,6 +221,8 @@ impl DeclaredProducerBinding {
             predecessor_reads: None,
             original_reads: None,
             input_capture: None,
+            fresh_evaluation: false,
+            source_scope: Default::default(),
             ownership,
             owned_scope_entity,
             owner,

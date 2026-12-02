@@ -5,12 +5,12 @@ proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:37-57 sha256:b99e7b
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:59-76 sha256:f82bbf8a1e271d7aba4939a699a027f265f52ac92ea8b8d16b7d5828856e07ca
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/custody.rs:22-75 sha256:f45eae656e293a81ef0c3a8027a4101cdb733c4bb515b2cb827aa64f87f64d93
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:95-103 sha256:51fb1ff86664e44a8e7f2c4bc0077dfcc273a88f73b53762e3d8ce48e64e496e
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:134-173 sha256:c33d3f643c98aff320ffad96a98bf6417dc3ca60f52eacd5b7205c15c23b8caf
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:17-147 sha256:9e6a94699d03a5c968ea24511db85865559060fcdbdf037132ad9e42263bcb08
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:121-129 sha256:51fb1ff86664e44a8e7f2c4bc0077dfcc273a88f73b53762e3d8ce48e64e496e
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:144-183 sha256:9ddc14ad2a47000ab93629302279108563a19e59731eb0d4ecff40b4eb792ad1
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/decision.rs:18-152 sha256:e34bd94f3f86a5a9aa818a10e917fb400cdf4ec7d47f757a60c4e4b813e361ca
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:99-112 sha256:973b0cc2f04979df21c2f9df823f1a6fe21b41bbfa685a01c98ce12eadf7a53f
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/obligation_custody.rs:27-50 sha256:05017ab4bed42e96adcc9ce37a672b36163ad6c41b8fc5fc6fcd4737019a0dd3
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:281-282 sha256:a92cdbd73bd4ee7e497b50c5e5e6b66c64619da6690496da5895972a297bb3c4
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/mod.rs:303-304 sha256:a92cdbd73bd4ee7e497b50c5e5e6b66c64619da6690496da5895972a297bb3c4
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:128-129 sha256:dbe164d352d4e224ffe55742314395c521876035668fc906374219af62f00f4d
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:79-93 sha256:b944a023fbe35f313a60cd7e46d86f47f35bb719c7cded28c77b980854b5bffd
 

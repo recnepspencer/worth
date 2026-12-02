@@ -13,6 +13,7 @@ use worth_runtime_world::facade::{
     RetainedCommitRange, RetainedMergeBases, RetainedRangeCommit, RuntimeWorldBranchPort,
 };
 
+use super::derived_touches::{DerivedRecords, DerivedTouches};
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
 use super::records::CommitRecords;
@@ -90,11 +91,13 @@ pub(super) struct TouchedRecords {
     /// Some commit recorded an outbound effect it sent.
     pub(super) sends_external_effect: bool,
     pub(super) holds_committed_aftermath: bool,
+    /// What producers derived, and no author wrote.
+    pub(super) derived: DerivedRecords,
 }
 
 /// One record a touch is of.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-enum TouchedRecord {
+pub(super) enum TouchedRecord {
     Entity(EntityId, KindId),
     Relation(RelationId, KindId),
 }
@@ -121,7 +124,14 @@ impl TouchedRecord {
     }
 
     /// Who decides how the record merges. No kind goes undecided.
-    fn owner(self, layout: &WorthQueryPrimaryGraphLayout) -> Result<Owner, Denial> {
+    fn record_ref(self) -> RecordRef {
+        match self {
+            Self::Entity(id, _) => RecordRef::Entity(id),
+            Self::Relation(id, _) => RecordRef::Relation(id),
+        }
+    }
+
+    pub(super) fn owner(self, layout: &WorthQueryPrimaryGraphLayout) -> Result<Owner, Denial> {
         let (owner, kind) = match self {
             Self::Entity(_, kind) => (layout.entity_kind_owner(kind), kind),
             Self::Relation(_, kind) => (layout.relation_kind_owner(kind), kind),
@@ -131,7 +141,7 @@ impl TouchedRecord {
 }
 
 impl TouchedRecords {
-    fn note(
+    pub(super) fn note(
         &mut self,
         layout: &WorthQueryPrimaryGraphLayout,
         record: TouchedRecord,
@@ -196,6 +206,7 @@ impl TouchedRecords {
         self.workflow_relations.extend(&other.workflow_relations);
         self.sends_external_effect |= other.sends_external_effect;
         self.holds_committed_aftermath |= other.holds_committed_aftermath;
+        self.derived.extend(&other.derived);
     }
 }
 
@@ -212,6 +223,7 @@ pub(super) struct TouchReader<'a> {
     pub(super) shown: &'a Projection,
     pub(super) elevation: &'a ElevationKinds,
     pub(super) guard_transfer: bool,
+    pub(super) derived: DerivedTouches<'a>,
 }
 
 impl CommitTouches {
@@ -257,15 +269,23 @@ impl TouchReader<'_> {
             through,
             maximum_commits: WALKED_COMMITS.get(),
         };
-        let (mut touched, mut derived) = (TouchedRecords::default(), TouchedRecords::default());
+        let (mut touched, mut coupled) = (TouchedRecords::default(), TouchedRecords::default());
+        let (mut dependent, mut families) = (TouchedRecords::default(), BTreeSet::new());
         let mut refused = None;
         let mut shared = BTreeMap::<TouchedRecord, bool>::new();
         let feed = self.runtime.publication().commit_touches();
         let read = feed.read_span(self.execution, range, &mut |read| {
+            let aside = self.shown.is_whole() && self.derived.sets_aside(read.produced);
+            // A caller shown part of the product never learns which commits a
+            // producer wrote alone: every output member is set aside alike.
+            let members = !self.shown.is_whole() && self.derived.sets_aside_members();
             for touch in read.touches {
                 let Some(record) = TouchedRecord::of(touch) else {
                     continue;
                 };
+                if members && read.derived_records.contains(&record.record_ref()) {
+                    continue;
+                }
                 let shown = self.shown.shows_touch(touch)
                     && match record {
                         TouchedRecord::Entity(id, kind) => self.shown.shows_record(kind, id),
@@ -289,20 +309,35 @@ impl TouchReader<'_> {
                     continue;
                 };
                 let visible = shown && (self.shown.is_whole() || !emergency);
+                if let (Some(produced), true, false) = (read.produced, aside, emergency) {
+                    let noted = touched.set_aside(self.layout, record, produced);
+                    refused = refused.take().or(noted.err());
+                    continue;
+                }
                 let mut noted = touched.note(self.layout, record, visible, emergency);
                 if read.publishes_derived_output {
-                    noted = noted.and(derived.note(self.layout, record, visible, emergency));
+                    let held = match read.produced {
+                        Some(meaning) => {
+                            families.insert(meaning.family.clone());
+                            &mut dependent
+                        }
+                        None => &mut coupled,
+                    };
+                    noted = noted.and(held.note(self.layout, record, visible, emergency));
                 }
                 refused = refused.take().or(noted.err());
             }
         })?;
-        self.classify_shared(one, shared, (&mut touched, &mut derived))?;
+        self.classify_shared(one, shared, (&mut touched, &mut coupled))?;
         match (read, refused) {
             // Whether a commit derived anything depends on all it changed, so
             // only a caller shown the whole product is told. One that derived no
             // record of the application left nothing to merge.
-            _ if derived.touches_application() && self.shown.is_whole() => {
+            _ if coupled.touches_application() && self.shown.is_whole() => {
                 Err(Denial::DerivedOutputMergeNotYetAdmitted)
+            }
+            _ if dependent.touches_application() && self.shown.is_whole() => {
+                Err(self.derived.refusal(families.first()))
             }
             (_, Some(refused)) => Err(refused),
             (CommitTouchRangeOutcome::Whole, None) => Ok(touched),

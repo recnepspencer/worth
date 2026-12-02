@@ -16,6 +16,7 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::KindId;
 use worth_runtime_world::facade::{ProductBranchObservation, RetainedCommitRange};
 
+use super::derived_touches::DerivedTouches;
 use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::regions::{CommitTouches, MergeRegions, TouchReader};
@@ -126,6 +127,7 @@ impl ElevationKinds {
                 },
                 elevation: self,
                 guard_transfer: true,
+                derived: DerivedTouches::Refused,
             };
             let mut touches = CommitTouches::default();
             for range in ranges {

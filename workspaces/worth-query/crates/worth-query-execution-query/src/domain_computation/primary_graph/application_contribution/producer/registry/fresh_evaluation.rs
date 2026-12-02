@@ -1,0 +1,209 @@
+//! Check the installed contracts that would let a fresh evaluation read prior output.
+use super::{denial, DeclaredProducerBinding, DenialKind};
+use crate::domain_computation::primary_graph::application_contribution::WorthQueryApplicationProducerBinding;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenial;
+use worth_query_declaration::facade::application_operation::{
+    ApplicationMutationBinding, ApplicationMutationOutputContract,
+};
+use worth_query_installation::facade::{
+    ApplicationSchema, WorthQueryInstalledApplicationMutationBinding,
+    WorthQueryInstalledApplicationQueryBinding, WorthQueryOperationGraphReadScope as Read,
+};
+
+impl<Schema> super::WorthQueryInstalledApplicationProducerRegistry<Schema> {
+    /// Each output family whose every producer declares fresh evaluation, with
+    /// the column its source query is scoped by.
+    ///
+    /// Complexity: O(installed producers squared).
+    pub fn fresh_output_families(
+        &self,
+    ) -> std::collections::BTreeMap<String, (String, String, String)> {
+        let declared = || self.entries.values().map(|entry| &entry.declaration);
+        declared()
+            .filter(|producer| {
+                declared()
+                    .filter(|other| other.output_family == producer.output_family)
+                    .all(|other| other.fresh_evaluation)
+            })
+            .map(|producer| {
+                (
+                    producer.output_family.clone(),
+                    producer.source_scope.clone(),
+                )
+            })
+            .collect()
+    }
+}
+
+pub(super) fn check_observation_contract(
+    declared: &DeclaredProducerBinding,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    if declared.fresh_evaluation
+        && (declared
+            .predecessor_reads
+            .as_ref()
+            .is_some_and(|reads| !reads.is_empty())
+            || declared
+                .original_reads
+                .as_ref()
+                .is_some_and(|reads| !reads.is_empty()))
+    {
+        return Err(denial(
+            DenialKind::ProducerBindingMeaningMismatch,
+            &declared.identity,
+        ));
+    }
+    Ok(())
+}
+
+/// What one operation read reveals of the producer's prior output.
+#[derive(Clone, Copy, Debug)]
+enum OutputRead<'a, Path> {
+    /// A read of no output record.
+    Elsewhere,
+    /// Which output record a producer keeps: not what it computes.
+    Identity,
+    /// Fields of one output aspect, or the whole of it.
+    Fields { whole: bool, paths: &'a [Path] },
+    /// An edge with an output at either end, or a dependency closure no one
+    /// projection represents: nothing shows it leaves the prior output unread.
+    Unbounded,
+}
+
+/// Whether a fresh evaluation may make `read`. Writing an existing field needs
+/// its observed value, and that observation is not an input; any other read of
+/// an output reads what an earlier run wrote.
+fn admits_read<Path>(read: OutputRead<'_, Path>, written: impl Fn(&Path) -> bool) -> bool {
+    match read {
+        OutputRead::Elsewhere | OutputRead::Identity => true,
+        OutputRead::Fields { whole, paths } => {
+            !whole && !paths.is_empty() && paths.iter().all(written)
+        }
+        OutputRead::Unbounded => false,
+    }
+}
+
+/// Whether a fresh evaluation may run `operation`: every read admitted, each
+/// against the fields its own aspect is written in, and no external effect,
+/// which no merge could set aside.
+fn admits_operation<'a, Path: 'a, Written: Fn(&Path) -> bool>(
+    reads: impl IntoIterator<Item = (OutputRead<'a, Path>, Written)>,
+    external_effect: bool,
+) -> bool {
+    !external_effect
+        && reads
+            .into_iter()
+            .all(|(read, written)| admits_read(read, written))
+}
+
+#[cfg(test)]
+#[path = "fresh_evaluation/admission_tests.rs"]
+mod admission_tests;
+
+pub(super) fn check_operation<S, B>(
+    mutation: &WorthQueryInstalledApplicationMutationBinding<S, B::Operation>,
+    source: &WorthQueryInstalledApplicationQueryBinding<
+        S,
+        super::super::ProducerSourceBinding<S, B>,
+    >,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
+where
+    S: ApplicationSchema,
+    B: WorthQueryApplicationProducerBinding<S>,
+{
+    if !B::FRESH_EVALUATION {
+        return Ok(());
+    }
+
+    type Output<S, B> =
+        <<B as WorthQueryApplicationProducerBinding<S>>::Operation as ApplicationMutationBinding<
+            S,
+        >>::Output;
+    let is_output = |entity: &str| {
+        Output::<S, B>::ROLES
+            .iter()
+            .any(|role| role.entity() == entity)
+            || Output::<S, B>::ROLE_FAMILIES
+                .iter()
+                .any(|family| family.entity() == entity)
+    };
+    let operation = mutation.operation().contracts();
+    let source = source.query();
+    let query = source.read_graph();
+    let overlap = operation.read_touch_overlap();
+    let overlapping = overlap.reads();
+    let reads = overlapping.iter().map(|read| {
+        let written = move |path: &_| overwrites(read, path, overlap.touches());
+        (classify(read, &is_output), written)
+    });
+    let external = operation.external_effect().is_declared();
+    let operation_admitted = admits_operation(reads, external);
+    let source_reads_output = is_output(source.scope_entity())
+        || is_output(query.root_entity())
+        || query
+            .projections()
+            .iter()
+            .any(|read| is_output(read.entity()))
+        || query
+            .relations()
+            .iter()
+            .any(|read| is_output(read.from()) || is_output(read.to()))
+        || query
+            .predicates()
+            .iter()
+            .any(|read| is_output(read.field().0))
+        || query
+            .ordering()
+            .iter()
+            .any(|read| is_output(read.field().0));
+
+    if !operation_admitted || source_reads_output {
+        return Err(denial(
+            DenialKind::ProducerBindingMeaningMismatch,
+            B::IDENTITY,
+        ));
+    }
+    Ok(())
+}
+
+/// Whether the operation writes `path` of the aspect `read` projects.
+fn overwrites(
+    read: &Read,
+    path: &worth_foundational::facade::CanonicalFieldPath,
+    touches: &[worth_query_installation::facade::WorthQueryOperationTouchScope],
+) -> bool {
+    use worth_query_installation::facade::WorthQueryOperationTouchScope as Touch;
+    let Read::NativeProjection(projection) = read else {
+        return false;
+    };
+    touches.iter().any(|touch| match touch {
+        Touch::WriteField(write) => {
+            write.entity() == projection.entity().semantic_key()
+                && write.contract().key() == projection.aspect()
+                && write.field_path() == path
+        }
+        _ => false,
+    })
+}
+
+/// What `read` reveals of the producer's prior output.
+fn classify<'r>(
+    read: &'r Read,
+    is_output: &impl Fn(&str) -> bool,
+) -> OutputRead<'r, worth_foundational::facade::CanonicalFieldPath> {
+    match read {
+        Read::Entity(read) if is_output(read.semantic_key()) => OutputRead::Identity,
+        Read::NativeProjection(projection) if is_output(projection.entity().semantic_key()) => {
+            let mask = projection.projection().mask();
+            OutputRead::Fields {
+                whole: mask.is_whole_aspect(),
+                paths: mask.paths(),
+            }
+        }
+        Read::Relation(read) if is_output(read.from()) || is_output(read.to()) => {
+            OutputRead::Unbounded
+        }
+        Read::DerivedSource(_) | Read::Components(_) => OutputRead::Unbounded,
+        Read::Entity(_) | Read::NativeProjection(_) | Read::Relation(_) => OutputRead::Elsewhere,
+    }
+}

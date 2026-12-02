@@ -22,8 +22,10 @@ pub(super) struct MergeIntents {
     created: BTreeMap<EntityId, EntityReference>,
     named_relations: BTreeMap<RelationId, CreatedRelationRef>,
     removed: BTreeSet<LineageRecordTarget>,
-    births: Vec<MutationIntent>,
-    updates: Vec<MutationIntent>,
+    births: Vec<(EntityId, EntitySpec)>,
+    /// Creations of records no branch of this Home holds, with no identity yet.
+    imported: Vec<MutationIntent>,
+    updates: Vec<UpdateEntityFieldsIntent>,
     edges: Vec<MutationIntent>,
     cuts: Vec<MutationIntent>,
     deletions: Vec<MutationIntent>,
@@ -69,20 +71,22 @@ impl MergeIntents {
                 client_key: client_key.clone(),
             }),
         );
-        self.births
-            .push(MutationIntent::Create(CreateIntent::Entity(EntitySpec {
+        self.births.push((
+            state.id,
+            EntitySpec {
                 partition_id: state.id.partition_id,
                 kind_id: state.kind,
                 client_key,
                 fields: patch(&state.fields),
-            })));
+            },
+        ));
     }
 
     /// A creation of a record no branch of this Home holds.
     pub(super) fn create_imported(&mut self, creation: CreateIntent) {
         let births = match creation {
             CreateIntent::Relation(_) => &mut self.edges,
-            _ => &mut self.births,
+            _ => &mut self.imported,
         };
         births.push(MutationIntent::Create(creation));
     }
@@ -116,6 +120,14 @@ impl MergeIntents {
 
     pub(super) fn creates(&self, id: EntityId) -> bool {
         self.created.contains_key(&id)
+    }
+
+    pub(super) fn entity_updates(&self) -> impl Iterator<Item = &UpdateEntityFieldsIntent> {
+        self.updates.iter()
+    }
+
+    pub(super) fn entity_births(&self) -> impl Iterator<Item = (EntityId, &AspectFieldPatch)> {
+        self.births.iter().map(|(id, spec)| (*id, &spec.fields))
     }
 
     /// Set or clear fields of a record the target holds as `held`.
@@ -163,18 +175,15 @@ impl MergeIntents {
         } else {
             AspectMutationMode::RequirePresent
         };
-        self.updates
-            .push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
-                UpdateEntityFieldsIntent {
-                    entity_id: held.id,
-                    fields: FieldAuthoringPatch {
-                        field_sets: AspectFieldPatch::new(sets),
-                        field_clears: clears,
-                        aspect_clears,
-                        mode,
-                    },
-                },
-            )));
+        self.updates.push(UpdateEntityFieldsIntent {
+            entity_id: held.id,
+            fields: FieldAuthoringPatch {
+                field_sets: AspectFieldPatch::new(sets),
+                field_clears: clears,
+                aspect_clears,
+                mode,
+            },
+        });
     }
 
     pub(super) fn delete_entity(&mut self, id: EntityId) {
@@ -255,16 +264,26 @@ impl MergeIntents {
 
     /// `None` where the target already holds the merged records.
     pub(super) fn into_batch(self) -> Option<WorkerIntentBatch> {
-        let mut intents = self.births;
-        intents.extend(self.updates);
-        intents.extend(self.cuts);
-        intents.extend(self.edges);
-        intents.extend(self.deletions);
-        if intents.is_empty() {
+        let births = self
+            .births
+            .into_iter()
+            .map(|(_, spec)| MutationIntent::Create(CreateIntent::Entity(spec)));
+        let updates = self
+            .updates
+            .into_iter()
+            .map(|update| MutationIntent::Entity(EntityMutationIntent::UpdateFields(update)));
+        let mut intents = births
+            .chain(self.imported)
+            .chain(updates)
+            .chain(self.cuts)
+            .chain(self.edges)
+            .chain(self.deletions)
+            .peekable();
+        if intents.peek().is_none() {
             return None;
         }
         let batch = WorkerIntentBatch::new("branch-merge");
-        Some(intents.into_iter().fold(batch, WorkerIntentBatch::push))
+        Some(intents.fold(batch, WorkerIntentBatch::push))
     }
 }
 

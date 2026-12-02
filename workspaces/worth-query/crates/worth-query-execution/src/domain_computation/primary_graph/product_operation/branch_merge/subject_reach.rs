@@ -18,6 +18,7 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_runtime_world::facade::ProductBranchObservation;
 
+use super::derived_touches::{DerivedTouches, FreshFamilies};
 use super::disclosure::{Projection, WorthQueryAdmittedDisclosure};
 use super::emergency_elevation::ElevationKinds;
 use super::policies::FieldRef;
@@ -153,6 +154,7 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
     let port = home_world_ports(application).branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
     let elevation = ElevationKinds::installed(application);
+    let fresh = FreshFamilies::installed(application);
     graph.with_runtime(execution, |runtime| {
         let reader = TouchReader {
             runtime,
@@ -161,6 +163,7 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
             shown: &shown.0,
             elevation: &elevation,
             guard_transfer: false,
+            derived: DerivedTouches::SetAside(&fresh),
         };
         let mut read = CommitTouches::default();
         let mut touched = TouchedRecords::default();
@@ -179,7 +182,7 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
                 runtime,
                 execution,
                 (target, source),
-                &regions,
+                (&regions, DerivedTouches::SetAside(&fresh)),
                 &mut touched,
             )?
         } else {
@@ -207,7 +210,7 @@ pub fn touched_subjects<Schema: ApplicationSchema>(
 }
 
 /// A reach's key column, as the installed layout names it.
-fn reach_column(
+pub(super) fn reach_column(
     layout: &WorthQueryPrimaryGraphLayout,
     column: &ColumnIdentity,
 ) -> Result<(KindId, FieldRef), Denial> {

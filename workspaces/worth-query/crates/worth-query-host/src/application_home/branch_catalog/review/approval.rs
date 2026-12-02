@@ -2,6 +2,7 @@
 //! onto exactly the target head it was drafted against, at most once.
 
 use worth_execution::report::{DenialClass, Reportable as _};
+use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
     home_product_branch, merge_branch,
@@ -12,6 +13,8 @@ use worth_store_application::{HomeBranchAudit, HomeReviewEntry, HomeReviewId, Ho
 
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
+use super::super::promotion::LandedDraft;
+use super::super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
 use super::super::{BranchDenial, ProductRevision};
 use super::options::BranchRequestKey;
 use super::pinned::{PinnedHeads, ReviewDraft};
@@ -19,6 +22,39 @@ use super::proposal::MergeProposal;
 use super::session::{MergeSession, Resolved};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::{InstallableProgram, Session};
+
+/// Where an approval landed, and what it derived again there.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ApprovedMerge {
+    revision: ProductRevision,
+    commit: Option<HistoryRefValue>,
+    recomputed: RecomputedOutputs,
+}
+
+impl ApprovedMerge {
+    /// The target's revision once what the approval set aside was derived
+    /// again: the one its next move expects. Approving again answers the
+    /// target's revision once anything still owed is derived.
+    pub const fn settled_revision(&self) -> ProductRevision {
+        self.revision
+    }
+
+    /// The approval's merge commit, as disclosed, which reverting it names;
+    /// absent only where the target's history could not be read once it settled.
+    pub const fn settled_commit(&self) -> Option<&HistoryRefValue> {
+        self.commit.as_ref()
+    }
+
+    /// Each output the approval derived again on its target.
+    pub fn recomputed_outputs(&self) -> &[RecomputedOutput] {
+        self.recomputed.recomputed()
+    }
+
+    /// What the approval derived again, and what it left out of date.
+    pub const fn recomputation(&self) -> &RecomputedOutputs {
+        &self.recomputed
+    }
+}
 
 /// Why completing a session refused, and what it left in the caller's hands.
 pub enum CompleteRefused<Schema> {
@@ -44,8 +80,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         reviewed: WorthQueryReviewDigest,
         expected: ProductRevision,
         key: BranchRequestKey,
-    ) -> Result<ProductRevision, BranchDenial> {
-        operate(self.session, |operation| {
+    ) -> Result<ApprovedMerge, BranchDenial> {
+        let landed = operate(self.session, |operation| {
             let label = BranchLabel::Branch(into);
             let outcome = (|| {
                 operation.admit_merge_authority()?;
@@ -53,6 +89,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.settle_review(into, proposal.id, (reviewed, expected), key)
             })();
             operation.audit_refusal(BranchAuditOperation::ApproveMerge, label, outcome)
+        })?;
+        let recomputed = self.derive_again(into, landed.derived);
+        Ok(ApprovedMerge {
+            revision: recomputed.settled_revision().unwrap_or(landed.revision),
+            commit: landed.commit,
+            recomputed,
         })
     }
 }
@@ -69,7 +111,7 @@ impl<Schema: ApplicationSchema + 'static> MergeSession<Schema, Resolved> {
         agent: &Session<'_, P>,
         expected: ProductRevision,
         key: BranchRequestKey,
-    ) -> Result<ProductRevision, CompleteRefused<Schema>> {
+    ) -> Result<ApprovedMerge, CompleteRefused<Schema>> {
         let id = self.id;
         let proposal = self
             .submit_proposal(agent)
@@ -97,7 +139,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         review: HomeReviewId,
         (reviewed, expected): (WorthQueryReviewDigest, ProductRevision),
         key: [u8; 32],
-    ) -> Result<ProductRevision, BranchDenial> {
+    ) -> Result<LandedDraft, BranchDenial> {
         let target_branch = self.custody().review(review)?.opening.target_branch;
         if into.occurrence_ordinal() != target_branch {
             return Err(BranchDenial::BranchIncarnationMismatch);
@@ -109,7 +151,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let entry = self.custody().review(review)?;
         match entry.phase {
             HomeReviewPhase::Proposed => {}
-            HomeReviewPhase::Settled => return settled_under(&entry, &key, reviewed),
+            HomeReviewPhase::Settled => {
+                let landed = settled_under(&entry, &key, reviewed)?;
+                return Ok(self.landed(into, landed, Owed::Settled));
+            }
             phase => return Err(BranchDenial::from_review_phase(phase)),
         }
         let reviewed_draft = self.reviewed_draft(&entry, reviewed, expected)?;
@@ -150,7 +195,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         entry: &HomeReviewEntry,
         (heads, draft, reviewed): (PinnedHeads, ReviewDraft, WorthQueryReviewDigest),
         (key, expected): ([u8; 32], ProductRevision),
-    ) -> Result<ProductRevision, BranchDenial> {
+    ) -> Result<LandedDraft, BranchDenial> {
         // Every record the source touched is admitted again under the approver's
         // own authority: the merge ability, or reach over each of them.
         let authority = self.merge_authority(&heads.target, &heads.source)?;
@@ -168,10 +213,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         )
         .map(|settlement| self.after_settlement(settlement));
         match merged {
-            Ok(WorthQueryMergeOutcome::Merged { revision, .. }) => {
-                let landed = ProductRevision(revision);
-                self.land_review(entry, landed)?;
-                Ok(landed)
+            Ok(WorthQueryMergeOutcome::Merged { revision, merged }) => {
+                let revision = ProductRevision(revision);
+                self.land_review(entry, revision)?;
+                let target = home_product_branch(heads.target.lifecycle_incarnation());
+                let derived = Owed::Drafted(merged.derived_outputs().to_vec());
+                Ok(self.landed(target, revision, derived))
             }
             Ok(WorthQueryMergeOutcome::AlreadyCurrent | WorthQueryMergeOutcome::Conflicted(_)) => {
                 self.custody().void_settlement(self.execution, entry.id)?;

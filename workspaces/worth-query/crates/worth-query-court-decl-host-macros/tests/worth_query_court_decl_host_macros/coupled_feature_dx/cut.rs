@@ -21,7 +21,7 @@ pub type Target<E> = WorthQueryInvariantMutationTarget<PanelSchema, E>;
     result = UnitApplicationValueBinding, decision = Target<Panel>,
     outputs = FirstCutOutputs, require_from_query = ReadPanelQuery,
     access(
-        read_entities: [Panel, Sheet];
+        read_entities: [Panel];
         read_fields: [PanelRow::COL.id, PanelRow::COL.width];
         creates: [Sheet];
         links: [PanelSheet];

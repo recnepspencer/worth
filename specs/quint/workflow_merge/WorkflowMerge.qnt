@@ -85,7 +85,9 @@ module WorkflowMerge {
 
   // `evidence_stale`, of an approval's evidence.
   pure def stale(stamp: int, holder: Head, other: Head, at: Head, carried: bool): bool =
-    if (holder.revision == stamp) edited(other, at)
+    // Standing evidence falls only where the merge changes the value it read.
+    if (holder.revision == stamp)
+      edited(other, at) and (not(COMPARES_VALUES) or other.value != holder.value)
     else or {
       carried,
       other.revision == stamp and edited(other, at),

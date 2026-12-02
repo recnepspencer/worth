@@ -14,6 +14,7 @@ use worth_relational::facade::publication::{CommitTouchRange, CommitTouchRangeOu
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::RetainedCommitRange;
 
+use super::super::derived_touches::DerivedTouches;
 use super::super::regions::{TouchedRecords, WALKED_COMMITS};
 use super::super::WorthQueryBranchMergeDenial as Denial;
 use super::groups::GroupTouches;
@@ -81,6 +82,9 @@ pub(super) fn records(touched: &TouchedRecords) -> impl Iterator<Item = Record> 
 pub(super) struct NamingHistory<'a> {
     pub(super) runtime: &'a RelationalRuntime,
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
+    /// The producer commits the region walk sets aside. The merge carries
+    /// nothing of them, their naming included.
+    pub(super) derived: DerivedTouches<'a>,
 }
 
 impl NamingHistory<'_> {
@@ -164,7 +168,8 @@ impl NamingHistory<'_> {
                 self.execution,
                 span,
                 &mut |read| {
-                    if seen.insert(read.commit) {
+                    let aside = self.derived.sets_aside(read.produced);
+                    if !aside && seen.insert(read.commit) {
                         commits.push(read.commit);
                     }
                 },

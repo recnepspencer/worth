@@ -210,6 +210,22 @@ impl InstalledProducerEditionExt for InstalledProducerEdition {
             .map_err(|_| mismatch())?
             .identity(),
         };
+        super::fresh_evaluation::check_observation_contract(declaration)?;
+        let digest = if declaration.fresh_evaluation {
+            application_value_identity(
+                ApplicationValueIdentityDomain::ProducerImplementationEdition,
+                &declaration.identity,
+                &(
+                    "producer-fresh-evaluation.v1",
+                    digest,
+                    declaration.handler_identity.as_str(),
+                ),
+            )
+            .map_err(|_| mismatch())?
+            .identity()
+        } else {
+            digest
+        };
         let digest = application_value_identity(
             ApplicationValueIdentityDomain::ProducerImplementationEdition,
             &declaration.identity,

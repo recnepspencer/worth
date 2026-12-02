@@ -6,6 +6,7 @@ use worth_relational::facade::lineage::{LineageRecordTarget, PersistentNameKey a
 use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::super::change::{WorthQueryNamingChange as Naming, WorthQuerySemanticChange as Change};
+use super::super::derived_touches::DerivedTouches;
 use super::super::diff::DiffBasis;
 use super::super::regions::{MergeRegions, TouchedRecords};
 use super::super::WorthQueryBranchMergeDenial as Denial;
@@ -18,9 +19,11 @@ pub(in super::super) fn diff_naming(
     (from, to): (&ProductBranchObservation, &ProductBranchObservation),
     changes: &mut Vec<Change>,
 ) -> Result<(), Denial> {
+    // A diff sets nothing aside: it reports what each commit did.
     let history = NamingHistory {
         runtime: basis.runtime,
         execution: basis.execution,
+        derived: DerivedTouches::Refused,
     };
     let (mut before, mut groups) = history.deltas(regions.target_ranges())?;
     let (mut after, new_groups) = history.deltas(regions.source_ranges())?;

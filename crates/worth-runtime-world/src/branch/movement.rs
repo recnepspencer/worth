@@ -61,6 +61,12 @@ impl ProductBranchObservation {
         Some((patch.commit, patch.direction))
     }
 
+    /// Which parent of the patched commit the selected commit's patch was
+    /// taken against: a merge's change against either of its parents differs.
+    pub fn patched_edge(&self) -> Option<CommitParentEdge> {
+        Some(self.snapshot().commit().patch()?.edge)
+    }
+
     /// Make a publication on this head use the patch of `commit` against one of
     /// its parents. The commit records the patch and has `self` as its only
     /// parent. The caller's change is the patched result.

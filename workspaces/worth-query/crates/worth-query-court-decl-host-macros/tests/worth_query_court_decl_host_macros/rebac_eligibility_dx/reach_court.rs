@@ -204,7 +204,10 @@ fn a_principal_without_the_merge_ability_approves_only_a_proposal_it_reaches() {
         let landed = jade
             .branches()
             .approve_merge(main, &inside, digest, at, key);
-        assert_eq!(landed.expect("jade reaches D1").get(), at.get() + 1);
+        assert_eq!(
+            landed.expect("jade reaches D1").settled_revision().get(),
+            at.get() + 1
+        );
         assert!(approved(&world.session("carol"), "D1"));
     });
 }

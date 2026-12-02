@@ -10,16 +10,8 @@ use super::instance::{WorkflowInstanceNames, WorkflowInstances};
 use super::scope::WorkflowScope;
 use super::view::WorkflowView;
 use super::WorkflowMergeDenial as Denial;
+use super::WorkflowMergedRecords;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
-
-/// What the merge makes of the records a workflow is about.
-pub trait WorkflowMergedRecords {
-    /// Whether the merged records hold this one, under this identity.
-    fn holds(&self, record: EntityId) -> Result<bool, Denial>;
-
-    /// Whether no side holds this record under another identity.
-    fn one_identity(&self, record: EntityId) -> bool;
-}
 
 /// How a change is used, where the merge is of one commit's change.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

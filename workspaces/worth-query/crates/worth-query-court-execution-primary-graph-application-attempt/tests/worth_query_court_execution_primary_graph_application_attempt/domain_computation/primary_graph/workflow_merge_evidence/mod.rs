@@ -3,7 +3,7 @@
 //! The evidence comparison reads each side as an exact commit. The commits here are
 //! of one branch, which the comparison does not ask about.
 use worth_foundational::facade::{
-    AspectFieldLocator, AspectKey, ContractValidationInput, FieldKey, LocatorAuthority, PortableAspectContractBasis,
+    AspectFieldLocator, AspectKey, AspectValue, ContractValidationInput, FieldKey, LocatorAuthority, PortableAspectContractBasis,
     PortableAspectPatchOperation, PortableRecordAspectPatch, StructAspectValue,
 };
 use worth_query_declaration::facade::application_schema::fragment::{select_field, RecordSelection};
@@ -35,6 +35,7 @@ use worth_relational::facade::transactions::{
 /// The merged records, where each record is one or none of them is.
 struct Records {
     one_identity: bool,
+    merged_field: Option<Option<AspectValue>>,
 }
 
 impl WorkflowMergedRecords for Records {
@@ -44,6 +45,14 @@ impl WorkflowMergedRecords for Records {
 
     fn one_identity(&self, _: EntityId) -> bool {
         self.one_identity
+    }
+
+    fn field(
+        &self,
+        _: EntityId,
+        _: &AspectFieldLocator,
+    ) -> Result<Option<Option<AspectValue>>, WorkflowMergeDenial> {
+        Ok(self.merged_field.clone())
     }
 }
 
@@ -156,6 +165,9 @@ fn with_commits(
                 let judge = |judged: &Judged<'_>| {
                     let merged = Records {
                         one_identity: judged.one_identity,
+                        merged_field: judged.merged_field.map(|value| {
+                            Some(AspectValue::String(worth_foundational::facade::InternedString::Raw(value.into())))
+                        }),
                     };
                     let base = WorkflowView::open(runtime, &execution, &commits[judged.base]).unwrap();
                     let sides = (&views[judged.holder], &views[judged.other]);
@@ -178,6 +190,7 @@ struct Judged<'r> {
     other: usize,
     held_on: Side,
     one_identity: bool,
+    merged_field: Option<&'r str>,
 }
 
 /// A merge writes what its source holds at a revision of its own, which is no edit.
@@ -197,6 +210,7 @@ fn a_value_written_again_stands_and_another_value_does_not() {
                     other,
                     held_on,
                     one_identity: true,
+                    merged_field: None,
                 };
                 assert_eq!(judge(&judged(0)), None);
                 assert_eq!(judge(&judged(2)), None, "the same value, written again");
@@ -223,6 +237,7 @@ fn evidence_that_fell_is_carried_where_the_merge_writes_over_what_it_read() {
                 other: 0,
                 held_on: Side::Source,
                 one_identity: true,
+                merged_field: None,
             };
             assert_eq!(judge(&judged(1)), None, "the merge writes `b` over it");
             assert_eq!(
@@ -249,6 +264,7 @@ fn an_aspect_one_side_cleared_and_the_other_wrote_does_not_come_back_as_evidence
                 other,
                 held_on,
                 one_identity: true,
+                merged_field: None,
             };
             assert_eq!(judge(&judged(1)), Some(Cause::ReadFell));
             assert_eq!(judge(&judged(0)), None, "the merge clears it there as well");
@@ -260,6 +276,7 @@ fn an_aspect_one_side_cleared_and_the_other_wrote_does_not_come_back_as_evidence
             other: 1,
             held_on: Side::Source,
             one_identity: true,
+            merged_field: None,
         };
         assert_eq!(judge(&standing), None, "it is there on both sides");
     });
@@ -285,6 +302,7 @@ fn an_absence_both_sides_put_together_does_not_come_back_as_evidence() {
                     other,
                     held_on,
                     one_identity: true,
+                    merged_field: None,
                 };
                 assert_eq!(judge(&judged(3)), Some(Cause::ReadFell));
                 assert_eq!(judge(&judged(1)), None, "the other side wrote nothing");
@@ -309,9 +327,33 @@ fn evidence_of_a_record_the_other_side_holds_as_another_does_not_stand() {
                     other: 0,
                     held_on,
                     one_identity,
+                    merged_field: None,
                 };
                 assert_eq!(judge(&judged), expected);
             }
         }
     });
+}
+
+#[test]
+fn field_evidence_compares_the_selected_value_after_a_restamp() {
+    with_commits(
+        &[Some("a"), Some("b"), Some("a")],
+        |annotated, views, judge| {
+            let read =
+                CollectedReadForTest::field(annotated.entity, annotated.locator.clone(), &views[0])
+                    .unwrap();
+            let judged = |after| Judged {
+                read: &read,
+                base: 2,
+                holder: 0,
+                other: 1,
+                held_on: Side::Target,
+                one_identity: true,
+                merged_field: Some(after),
+            };
+            assert_eq!(judge(&judged("a")), None);
+            assert_eq!(judge(&judged("b")), Some(Cause::ReadChanged));
+        },
+    );
 }

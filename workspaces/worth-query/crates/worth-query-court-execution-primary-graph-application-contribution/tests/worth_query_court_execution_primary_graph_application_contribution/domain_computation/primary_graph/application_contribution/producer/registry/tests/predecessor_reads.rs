@@ -1,5 +1,7 @@
 //! Installed declarations refuse foreign, missing and effectful historical operations.
-use super::{declared, InstalledProducer, InstalledProducerEdition, TypeId};
+use super::{
+    declared, DeclaredProducerBinding, InstalledProducer, InstalledProducerEdition, TypeId,
+};
 use worth_query_declaration::facade::application_schema::{self as schema, *};
 use worth_query_execution::facade::application_contribution::{
     ProducerPublicationOwnership as Ownership,
@@ -56,6 +58,9 @@ impl ApplicationSchema for Schema {
                     .no_aftermath()
                     .finish(),
             )
+            .operation_requires_principal(ReadInput::reference())
+            .operation_requires_principal(OtherRead::reference())
+            .operation_requires_principal(Emits::reference())
             .operation_read_entity(
                 ReadInput::reference(),
                 ApplicationEntityRef::<Schema, InputEntity>::from_schema_identifier("InputEntity"),
@@ -74,6 +79,9 @@ macro_rules! operation {
         impl ApplicationOperationMarkerIdentity<Schema> for $type {
             type InputBinding = InputBinding;
             const IDENTIFIER: &'static str = $name;
+        }
+        impl ApplicationOperationAuthorization<Schema> for $type {
+            type Mode = PrincipalOnly;
         }
         impl $type {
             const fn reference() -> ApplicationOperationRef<Schema, Self, String> {
@@ -179,4 +187,39 @@ fn predecessor_reads_change_producer_equality_and_portable_edition() {
     };
     assert_ne!(edition(&base), edition(&opted));
     assert_ne!(edition(&opted), edition(&other));
+}
+
+#[test]
+fn fresh_evaluation_is_bound_to_the_producer_edition_and_refuses_historical_reads() {
+    let ordinary = declared(TypeId::of_for_test::<InstalledProducer>());
+    let mut fresh = ordinary.clone();
+    fresh.fresh_evaluation = true;
+    let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
+        "11111111-1111-1111-1111-111111111111",
+    )
+    .unwrap();
+    let edition = |declaration: &DeclaredProducerBinding| {
+        InstalledProducerEdition::from_declaration_for_test(declaration, build)
+    };
+    assert!(!ordinary.has_same_meaning_as_for_test(&fresh));
+    assert_ne!(
+        edition(&ordinary).unwrap().digest_for_test(),
+        edition(&fresh).unwrap().digest_for_test(),
+    );
+
+    for original in [false, true] {
+        let mut historical = fresh.clone();
+        if original {
+            historical.original_reads = Some(READS.meaning());
+        } else {
+            historical.set_predecessor_reads_for_test(Some(READS));
+        }
+        let Err(denial) = edition(&historical) else {
+            panic!("fresh evaluation must refuse a historical read");
+        };
+        assert_eq!(
+            denial.kind(),
+            super::DenialKind::ProducerBindingMeaningMismatch
+        );
+    }
 }

@@ -7,12 +7,14 @@
 //! and applying it again is an explicit choice that mints new identities.
 
 use worth_proof::ReferenceMoveKind;
+use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, merge_bases, observe_branch_revision, patch_branch,
+    disclose_head, home_product_branch, merge_bases, observe_branch_revision, patch_branch,
 };
 use worth_query_execution::facade::branch_merge::{
     WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse, WorthQueryPatchedCommit,
 };
+use worth_query_execution::facade::product::WorthQueryProductBranch;
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
 use worth_store_application::{HomeCommitProvenance, HomeCommitProvenanceKind};
 
@@ -105,7 +107,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 self.record_provenance(branch, revision, kind, reverting);
                 MergeOutcome::Merged {
                     revision,
+                    commit: self.disclose_at(
+                        home_product_branch(target.lifecycle_incarnation()),
+                        revision,
+                    ),
                     merged: self.impacted(patched),
+                    recomputed: Default::default(),
                 }
             }
             WorthQueryPatchOutcome::AlreadyApplied => MergeOutcome::AlreadyCurrent,
@@ -150,6 +157,19 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let settled =
             observe_branch_revision(self.graph, self.execution, occurrence, revision.get())?;
         Ok(*settled.selected_commit())
+    }
+
+    /// The commit `branch` reached at `revision`, as disclosed. A settlement has
+    /// moved the branch whatever this read does, so one that cannot read the
+    /// branch's history answers nothing rather than refusing the move.
+    pub(in crate::application_home::branch_catalog) fn disclose_at(
+        &self,
+        branch: WorthQueryProductBranch,
+        revision: ProductRevision,
+    ) -> Option<HistoryRefValue> {
+        let settled =
+            observe_branch_revision(self.graph, self.execution, branch, revision.get()).ok()?;
+        disclose_head(self.graph, self.execution, &settled).ok()
     }
 
     /// The commit of `branch` recorded under `ordinal`, by the revision custody

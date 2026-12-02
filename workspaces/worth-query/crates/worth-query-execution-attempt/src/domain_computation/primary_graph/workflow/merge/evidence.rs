@@ -2,15 +2,17 @@
 use std::collections::BTreeMap;
 
 use worth_foundational::facade::AspectFieldLocator;
+use worth_merge_algebra::causal_recompute::verify_causal_read_set_currency;
 use worth_merge_algebra::rebac_merge_gate::{detect_grant_mutation, GrantStanding};
 use worth_merge_algebra::workflow::{evidence_stale, EvidenceSides};
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::runtime::RelationalAdjacencyDirection as Direction;
+use worth_relational::facade::transactions::canonical_aspect_value_bytes;
 
 use super::instance::{latest_of_each_node, WorkflowInstances, WorkflowTransitionFacts};
-use super::participant::WorkflowMergedRecords;
 use super::view::WorkflowView;
 use super::WorkflowMergeDenial as Denial;
+use super::WorkflowMergedRecords;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 
 mod read;
@@ -173,6 +175,9 @@ impl EvidenceMerge<'_, '_> {
             return Ok(Some(Cause::ReadRemapped));
         }
         let holder_stands = read.revision(self.holder)? == read.stamp;
+        if let Some(current) = self.field_currency(read, holder_stands)? {
+            return Ok((!current).then_some(Cause::ReadChanged));
+        }
         for base in self.bases {
             let sides = EvidenceSides {
                 holder_stands,
@@ -192,6 +197,30 @@ impl EvidenceMerge<'_, '_> {
             }
         }
         Ok(None)
+    }
+
+    fn field_currency(
+        &self,
+        read: &EvidenceRead,
+        holder_stands: bool,
+    ) -> Result<Option<bool>, Denial> {
+        let ReadOf::Field(locator) = &read.of else {
+            return Ok(None);
+        };
+        // Evidence that fell on its issuing branch keeps the existing custody
+        // rules. A merge cannot revive an approval after an intervening edit.
+        if !holder_stands || matches!(read.stamp, 0 | u64::MAX) {
+            return Ok(None);
+        }
+        let Some(merged) = self.merged.field(read.entity, locator)? else {
+            return Ok(None);
+        };
+        let observed = read.field_image(self.holder, locator)?;
+        let merged = merged.as_ref().map(canonical_aspect_value_bytes);
+        Ok(Some(verify_causal_read_set_currency(
+            std::slice::from_ref(&observed),
+            std::slice::from_ref(&merged),
+        )))
     }
 
     /// The approver or the grant of an approval, where the other side changed it,

@@ -17,6 +17,8 @@ mod admission_time_dx;
 mod body_admission_time_dx;
 #[path = "worth_query_court_decl_host_macros/branch_merge_dx/mod.rs"]
 mod branch_merge_dx;
+#[path = "worth_query_court_decl_host_macros/causal_merge_dx/mod.rs"]
+mod causal_merge_dx;
 #[path = "worth_query_court_decl_host_macros/content_case_dx/mod.rs"]
 mod content_case_dx;
 #[path = "worth_query_court_decl_host_macros/cost/environment_fork.rs"]

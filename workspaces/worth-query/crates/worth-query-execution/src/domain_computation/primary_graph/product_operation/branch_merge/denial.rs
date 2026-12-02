@@ -15,9 +15,16 @@ use worth_runtime_world::facade::{
 pub enum WorthQueryBranchMergeDenial {
     /// The required canonical naming history could not be read.
     NamingHistoryUnavailable,
-    /// A commit of either side derived records of the application. Derived output
-    /// is recomputed, never merged.
+    /// A commit of either side derived records of the application beside what its
+    /// author wrote. Derived output is recomputed, never merged.
     DerivedOutputMergeNotYetAdmitted,
+    /// A commit of either side derived output of a family with a producer that does
+    /// not declare fresh evaluation, so deriving it again may give something else.
+    DerivedOutputDependsOnHistory {
+        family: String,
+    },
+    /// A record either side's producers derived was also written by an author.
+    DerivedOutputAuthored,
     /// A commit of either side touched a kind of record no part of the platform
     /// says it owns, so nothing decides how it merges.
     RecordKindUnowned {
@@ -251,6 +258,8 @@ worth_query_admission::query_denial_report!(
     match {
         Self::NamingHistoryUnavailable => (code "query.execution.branch_merge.naming_history_unavailable", InvalidInput),
         Self::DerivedOutputMergeNotYetAdmitted => (code "query.execution.branch_merge.derived_output_merge_not_yet_admitted", InvalidInput),
+        Self::DerivedOutputDependsOnHistory { .. } => (code "query.execution.branch_merge.derived_output_depends_on_history", InvalidInput),
+        Self::DerivedOutputAuthored => (code "query.execution.branch_merge.derived_output_authored", Conflict),
         Self::RecordKindUnowned { .. } => (code "query.execution.branch_merge.record_kind_unowned", Defect),
         Self::WorkflowOperationUnsettled { .. } => (code "query.execution.branch_merge.workflow_operation_unsettled", Conflict),
         Self::WorkflowApprovalUnperformed { .. } => (code "query.execution.branch_merge.workflow_approval_unperformed", Conflict),

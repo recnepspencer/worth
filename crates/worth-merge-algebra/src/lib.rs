@@ -17,6 +17,8 @@
 #[macro_use]
 mod macros;
 mod canonical_bytes;
+pub mod causal_recompute;
+pub mod conditional_node_merge;
 pub mod custody_gate;
 pub mod disclosure;
 pub mod naming;

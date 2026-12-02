@@ -19,6 +19,7 @@ use super::change::WorthQuerySemanticChange;
 use super::conflict::{
     WorthQueryConflictKind as Kind, WorthQueryConflictSubject as Subject, WorthQueryMergeConflict,
 };
+use super::derived_touches::DerivedTouches;
 use super::draft::DraftBasis;
 use super::intents::MergeIntents;
 use super::regions::TouchedRecords;
@@ -63,6 +64,7 @@ impl NamingDraft {
         let history = NamingHistory {
             runtime: basis.runtime,
             execution: basis.execution,
+            derived: DerivedTouches::SetAside(basis.fresh),
         };
         let target_basis = basis.target.basis().relational_basis();
         let source_basis = basis.patch.map_or_else(

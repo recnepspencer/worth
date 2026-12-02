@@ -137,6 +137,7 @@ where
         {
             contract.validate(installed, Binding::OWNERSHIP)?;
         }
+        super::fresh_evaluation::check_operation::<Schema, Binding>(&mutation, &source_query)?;
         declared.owned_scope_entity =
             super::scope_ownership::validate::<Schema, Binding>(&mutation, &source_query)?;
         declared.installed_output_equivalence = declared

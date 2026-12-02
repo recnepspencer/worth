@@ -7,6 +7,7 @@ use super::{
     CommitTouchFeed, CommitTouchInterest, Denial,
 };
 use contracts::history::data::coordinates::CommitId;
+use contracts::transactions::data::primitives::RecordRef;
 use std::ops::ControlFlow;
 use worth_execution::{ExecutionRequest, MapKernelContext, MapKernelStop, WorkCeilingDenial};
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::RelationalDescriptiveTouch;
@@ -160,10 +161,32 @@ impl CommitTouchFeed<'_> {
             context
                 .checkpoint(touches.len() as u64)
                 .map_err(WorkCeilingDenial::Stopped)?;
+            let derived: Vec<RecordRef> = match envelope.publishes_derived_output() {
+                true => envelope
+                    .output_origins()
+                    .flat_map(|origin| {
+                        let members = origin
+                            .members
+                            .iter()
+                            .map(|member| RecordRef::Entity(member.id));
+                        members.chain(
+                            origin
+                                .relations
+                                .iter()
+                                .map(|edge| RecordRef::Relation(edge.id)),
+                        )
+                    })
+                    .collect(),
+                false => Vec::new(),
+            };
             let read = CommitSpanRead {
                 commit: current,
                 touches,
                 publishes_derived_output: envelope.publishes_derived_output(),
+                produced: envelope
+                    .sole_producer_output()
+                    .map(|origin| &origin.meaning),
+                derived_records: &derived,
             };
             if visit(context, read)?.is_break() {
                 return Ok(SpanStep::Stopped);

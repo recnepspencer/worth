@@ -22,6 +22,7 @@ pub(super) mod custody;
 mod decision;
 mod declared_policies;
 mod denial;
+mod derived_touches;
 mod describe;
 mod diff;
 mod disclosure;
@@ -31,6 +32,7 @@ mod entities;
 mod entity_draft;
 mod explained;
 mod field_merge;
+mod impact;
 mod intents;
 mod naming;
 pub(super) mod obligation_custody;
@@ -40,6 +42,7 @@ mod patch_edge;
 mod patched_members;
 mod policies;
 mod readable;
+mod recompute;
 mod records;
 mod regions;
 mod relation_draft;
@@ -50,6 +53,7 @@ mod resolution;
 mod review;
 mod review_packet;
 mod review_packet_transport;
+mod settled_outputs;
 mod settlement;
 mod subject_reach;
 mod workflows;
@@ -77,6 +81,7 @@ pub use conflict::{
     WorthQueryMergedColumn, WorthQueryMergedEntity, WorthQueryViolatedRule,
 };
 pub use denial::WorthQueryBranchMergeDenial;
+pub use derived_touches::WorthQueryDerivedOutput;
 pub use diff::{WorthQueryDiffCursor, WorthQueryDiffPage, WorthQuerySemanticDiff};
 pub use disclosure::{
     admit_disclosure, WorthQueryAdmittedDisclosure, WorthQueryDisclosureGrant,
@@ -87,12 +92,16 @@ pub use explained::{
     WorthQueryCounterTerms, WorthQueryEvidenceConflict, WorthQueryMemberDecision,
     WorthQueryMergeDecision, WorthQueryRecordValues,
 };
+pub use impact::{
+    merge_impact, WorthQueryImpactReads, WorthQueryImpactedRead, WorthQueryMergeImpact,
+};
 pub use obligation_custody::{branch_obligations_open, lock_branch_obligation_fence};
 pub use outcome::{WorthQueryMergeOutcome, WorthQueryMergePreview, WorthQueryPreviewOutcome};
 pub use policies::{
     WorthQueryComparedValues, WorthQueryCustomPolicyIdentity, WorthQueryMergeComparator,
     WorthQueryMergePolicies, WorthQuerySetDiscipline,
 };
+pub use recompute::{affected_outputs, WorthQueryAffectedOutput, WorthQueryRecomputedFamily};
 pub use resolution::{
     WorthQueryMergeResolutions, WorthQueryNamingResolutionPosture, WorthQueryResolvedSide,
     WorthQueryUnresolvableConflict,
@@ -103,6 +112,7 @@ pub use review_packet::{
     WORTH_QUERY_REVIEW_PACKET_VERSION,
 };
 pub use review_packet_transport::WorthQueryTransportedReview;
+pub use settled_outputs::settled_outputs;
 pub use subject_reach::{
     touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
     WorthQueryTouchingSides,
@@ -152,7 +162,19 @@ struct Drafting<'a> {
     patch: Option<PatchEdge<'a>>,
     shown: &'a Projection,
     resolutions: &'a WorthQueryMergeResolutions,
-    settling: bool,
+    purpose: DraftPurpose,
+}
+
+/// What a draft is made for.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum DraftPurpose {
+    /// Published: judged with every predicate it must hold.
+    Settle,
+    /// Shown: judged, and nothing is published.
+    Preview,
+    /// Read for the outputs a settled draft set aside, after its target moved
+    /// on: never judged, since the head it was judged on is gone.
+    Owed,
 }
 
 /// The net changes from one commit to another.
@@ -193,7 +215,7 @@ pub fn preview_branch_merge<Schema: ApplicationSchema>(
         patch: None,
         shown: &disclosed.0,
         resolutions: &WorthQueryMergeResolutions::NONE,
-        settling: false,
+        purpose: DraftPurpose::Preview,
     };
     Ok(match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
@@ -218,7 +240,7 @@ pub fn preview_resolved_merge<Schema: ApplicationSchema>(
         patch: None,
         shown: &Projection::Whole,
         resolutions,
-        settling: false,
+        purpose: DraftPurpose::Preview,
     };
     Ok(match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => WorthQueryPreviewOutcome::AlreadyCurrent,
@@ -263,7 +285,7 @@ pub fn merge_branch<Schema: ApplicationSchema>(
         patch: None,
         shown: &Projection::Whole,
         resolutions,
-        settling: true,
+        purpose: DraftPurpose::Settle,
     };
     let (merged, proposal) = match decide(application, phase, policies, drafting)? {
         Decided::AlreadyCurrent => {

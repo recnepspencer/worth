@@ -7,6 +7,7 @@ use worth_relational::facade::lineage::LineageRecordTarget;
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_runtime_world::facade::ProductBranchObservation;
 
+use super::super::derived_touches::DerivedTouches;
 use super::super::regions::{MergeRegions, TouchedRecords};
 use super::super::WorthQueryBranchMergeDenial as Denial;
 use super::components::RecordLinks;
@@ -18,10 +19,14 @@ pub(in super::super) fn expand_source_reach(
     runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     (target, source): (&ProductBranchObservation, &ProductBranchObservation),
-    regions: &MergeRegions,
+    (regions, derived): (&MergeRegions, DerivedTouches<'_>),
     touched: &mut TouchedRecords,
 ) -> Result<bool, Denial> {
-    let history = NamingHistory { runtime, execution };
+    let history = NamingHistory {
+        runtime,
+        execution,
+        derived,
+    };
     let candidates = records(touched).collect();
     let source = history.names(
         source.basis().relational_basis(),

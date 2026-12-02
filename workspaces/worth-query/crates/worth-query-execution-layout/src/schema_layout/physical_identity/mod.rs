@@ -18,6 +18,9 @@ pub struct PhysicalIdentityBindings {
     platform_aspects: [AspectIdentity; 18],
     aggregate_storage: Option<AggregateIdentityStorage>,
     memberships: BTreeMap<AggregateDefinitionIdentity, KindId>,
+    /// Native's current-publication ownership records, which only a producer's
+    /// own publication writes.
+    current_publication: BTreeSet<KindId>,
     bootstrap: (KindId, AspectIdentity),
     maximum_kind: Option<KindId>,
     maximum_aspect: Option<AspectIdentity>,
@@ -56,6 +59,7 @@ impl PhysicalIdentityBindings {
             super::aggregate_identity::readmit_physical_roles(registry, snapshot)?;
         let bootstrap =
             super::bootstrap_publication::readmit_role(registry, snapshot, &entity_ids)?;
+        let current_publication = current_publication_kinds(registry, snapshot);
         let mut result = Self {
             entities,
             relations,
@@ -65,6 +69,7 @@ impl PhysicalIdentityBindings {
             platform_aspects,
             aggregate_storage,
             memberships,
+            current_publication,
             bootstrap,
             maximum_kind,
             maximum_aspect,
@@ -100,6 +105,7 @@ impl PhysicalIdentityBindings {
     pub(super) fn recomputes_entity_kind(&self, kind: KindId) -> bool {
         self.aggregate_storage
             .is_some_and(|storage| storage.aggregate_kind == kind)
+            || self.current_publication.contains(&kind)
     }
     /// Whether commit finalization, not a caller, writes this relation kind.
     pub(super) fn recomputes_relation_kind(&self, kind: KindId) -> bool {
@@ -109,6 +115,7 @@ impl PhysicalIdentityBindings {
                 .memberships
                 .values()
                 .any(|membership| *membership == kind)
+            || self.current_publication.contains(&kind)
     }
     fn platform_identity(&self, identity: AspectIdentity) -> bool {
         self.platform_aspects.contains(&identity)
@@ -144,3 +151,33 @@ mod naming_tests;
 mod tests;
 #[cfg(test)]
 mod value_layout;
+
+/// Every kind of the current-publication storage a producer of the registry
+/// installed. A producer's settlement writes them; no caller does.
+fn current_publication_kinds(
+    registry: &RelationalSchemaRegistry,
+    snapshot: &SchemaAuthoritySnapshot,
+) -> BTreeSet<KindId> {
+    let storage = (snapshot.relation_kinds.iter()).find_map(|kind| {
+        let entry = registry.relation_registration(kind.kind_id).ok()?;
+        entry.relation_integrity.current_publication_storage.clone()
+    });
+    let Some(storage) = storage else {
+        return BTreeSet::new();
+    };
+    let links = [
+        storage.position_link,
+        storage.publication_link,
+        storage.member_link,
+        storage.edge_link,
+        storage.scope_link,
+        storage.input_link,
+    ];
+    let records = [
+        storage.catalog_kind,
+        storage.publication_kind,
+        storage.edge_kind,
+        storage.position_kind,
+    ];
+    records.into_iter().chain(links).collect()
+}

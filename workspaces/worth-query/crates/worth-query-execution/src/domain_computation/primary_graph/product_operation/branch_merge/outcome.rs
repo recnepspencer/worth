@@ -3,6 +3,7 @@ use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::change::WorthQuerySemanticChange;
 use super::conflict::WorthQueryMergeConflict;
+use super::derived_touches::WorthQueryDerivedOutput;
 use super::review::WorthQueryMergeReview;
 
 /// What a merge would do. Nothing is written.
@@ -23,6 +24,7 @@ pub(super) struct MergeWork {
     pub(super) review: Option<WorthQueryMergeReview>,
     pub(super) records: usize,
     pub(super) commits: usize,
+    pub(super) derived: Vec<WorthQueryDerivedOutput>,
 }
 
 impl WorthQueryMergePreview {
@@ -58,6 +60,13 @@ impl WorthQueryMergePreview {
     /// Absent where only part of the product is shown.
     pub fn commits_walked(&self) -> Option<usize> {
         self.read.as_ref().map(|read| read.commits)
+    }
+
+    /// The outputs either side derived since the bases. The merge carries none of
+    /// them: the target derives again what the merged records change. Empty where
+    /// only part of the product is shown.
+    pub fn derived_outputs(&self) -> &[WorthQueryDerivedOutput] {
+        self.read.as_ref().map_or(&[], |read| &read.derived)
     }
 
     /// Whether only part of the product was shown. The program's rules are judged
