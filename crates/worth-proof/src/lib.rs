@@ -85,8 +85,8 @@ pub use application_publication::{
     AdmittedAuthoredOutputRetirement, AdmittedCheckpointProgramActivation,
     AdmittedHistoricalOutputSelection, AdmittedProducerOutputRetirement,
     AdmittedRequiredOutputPublication, AdmittedRequiredOutputSuccession,
-    InstalledApplicationPublicationAuthority, InstalledApplicationPublicationOwner,
-    RequiredOutputPublicationAuthority,
+    AdmittedSettlementCoupling, InstalledApplicationPublicationAuthority,
+    InstalledApplicationPublicationOwner, RequiredOutputPublicationAuthority,
 };
 pub use managed_source::{
     AdmittedManagedIndexSourceAudience, AdmittedManagedIndexSourceCorrespondence,

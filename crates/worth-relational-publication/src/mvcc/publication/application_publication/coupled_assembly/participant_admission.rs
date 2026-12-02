@@ -60,6 +60,19 @@ pub fn admit_posture(
     if !publication.admitted_by(&binding.installed) {
         return Err(foreign());
     }
+    // A settlement admits writers only for the sources its coupling named.
+    if let Some(sources) = binding.owners.source.settlement_sources()
+        && sources.binary_search(&subject).is_err()
+    {
+        return Err(reject_extra_owner(
+            &binding.owners,
+            subject,
+            format!(
+                "site=settlement-source-unnamed; family={}; requested_source={subject:?}",
+                meaning.family,
+            ),
+        ));
+    }
     let ordinary = binding.owners.source.is_edit();
     if let RelationalCoupledProducerPosture::Ordinary {
         admission,

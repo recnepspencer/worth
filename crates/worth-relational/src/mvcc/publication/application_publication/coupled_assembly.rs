@@ -41,6 +41,7 @@ mod prepared_route;
 mod stage;
 pub use producer_posture::RelationalCoupledProducerPosture;
 mod scoped_preparation;
+mod settlement_binding;
 mod succession;
 mod touches;
 pub(crate) use completion::CoupledAppliedCandidate;
@@ -295,6 +296,7 @@ impl BranchBoundRelationalTransaction {
             || installed.runtime_instance_id() != self.basis.identity().runtime_instance_id()
             || owners.before() != &self.basis
             || self.intent.materialization_mode().is_some()
+            || owners.source().settlement_sources().is_some()
             || retirement_admission
                 .as_ref()
                 .map_or(!owners.retirements().is_empty(), |admission| {

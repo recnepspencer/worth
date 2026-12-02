@@ -211,3 +211,5 @@ mod cold_candidate_pin;
 mod retry_custody;
 
 mod succession;
+
+mod settlement;
