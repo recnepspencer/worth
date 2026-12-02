@@ -214,13 +214,13 @@ fn a_name_whose_owners_the_operation_does_not_read_refuses_the_edit_only_when_am
         let seen =
             world.published_reading(4742, alone(vec![(body, NameSelection::AllDescendants)]));
         assert_eq!(seen.answers, [Answer::Plural(keys(&["left", "right"]))]);
+        // Choosing refuses at the owner relation the operation never declared.
         let refused = world.refused_reading(4743, alone(vec![(body, NameSelection::Exact)]));
         assert!(
             matches!(
                 &refused[..],
                 [Answer::Refused(
                     WorthQueryDecisionNameDenial::UndeclaredDecisionTarget(_)
-                        | WorthQueryDecisionNameDenial::OwnerRead(_)
                 )]
             ),
             "{refused:?}"
@@ -252,5 +252,15 @@ fn a_name_past_the_operations_work_budget_refuses_the_edit_at_either_basis() {
             let seen = world.published_reading(value + 10, plan);
             assert_eq!(seen.answers, [exact("body", 500)]);
         }
+        // Once the budget is spent, a name the predecessor never recorded is
+        // refused before the index is probed for it, not answered unfunded.
+        world.committed("before-later", candidate::created("later", "before-later"));
+        let later = world.names("before-later", &["later"], 0)[0];
+        let briefly = ReadPlan {
+            through: Through::Briefly,
+            ..predecessor(&[body, later])
+        };
+        let past = Answer::Refused(WorthQueryDecisionNameDenial::WorkBudgetExceeded);
+        assert_eq!(world.refused_reading(4754, briefly), [past.clone(), past]);
     }
 }

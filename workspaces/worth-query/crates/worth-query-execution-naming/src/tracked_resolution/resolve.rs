@@ -103,9 +103,11 @@ impl ExecutionNameReader<'_> {
         ))
     }
 
-    /// [`Self::entity_candidates`] with the lineage walk funded by the
-    /// caller: `admit` is asked for each step's work units before it is
-    /// walked, and its refusal ends the read with no answer.
+    /// [`Self::entity_candidates`] with the read funded by the caller:
+    /// `admit` is asked for one unit before the held name is probed, one per
+    /// bounding carrier before the carriers are probed, and each lineage
+    /// step's units before it is walked. Its refusal ends the read with no
+    /// answer, so even an unknown name is never answered unfunded.
     pub fn entity_candidates_admitted<Schema, Entity, Stop>(
         &self,
         held: &WorthQueryName<Entity>,
@@ -179,6 +181,7 @@ impl ExecutionNameReader<'_> {
         };
         let selects_all = matches!(selection, NameSelection::AllDescendants);
         let candidates = self.with_view(|view| {
+            admit(1)?;
             let Some(key) = view.recorded_name(requested.kind, held.as_bytes()) else {
                 dependencies.record_awaited_birth(&branch, *held.as_bytes());
                 return Ok(Ok(NameResolutionCandidates::refused(
@@ -194,6 +197,9 @@ impl ExecutionNameReader<'_> {
                 requested,
             ) {
                 return Ok(Err(denial));
+            }
+            if let NameSelection::BoundedByCarriers { carriers } = selection {
+                admit(carriers.as_slice().len() as u64)?;
             }
             let (lowered, unrecorded_carrier) =
                 match lower_selection(selection, |kind, digest| view.recorded_name(kind, digest)) {
