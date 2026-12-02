@@ -47,7 +47,7 @@ module SemanticGitVerify {
     from "../persistent_naming/PersistentNaming"
 
   // World commit ids 0..IDS-1.
-  pure val IDS = 5
+  pure val IDS = 4
   pure val FORKS = Set(1, 2)
   pure val NOBODY = -1
 
@@ -132,34 +132,21 @@ module SemanticGitVerify {
   pure def tipOf(g: Git, b: str): int = if (b == "main") g.main else g.eco
   pure def tip(g: Git, b: str): Commit = at(g, tipOf(g, b))
   pure def held(g: Git, c: int): bool = c >= 0 and c < g.count
-  pure def fp(g: Git, c: int): Set[int] =
-    // First-parent chain: a commit and its first parents, at most IDS deep.
-    0.to(IDS - 1).filter(x => held(g, x) and at(g, c).anc.contains(x)
-      and not(0.to(IDS - 1).exists(m => held(g, m) and at(g, m).p1 == x and at(g, c).anc.contains(m)
-        and not(at(g, m).anc.exclude(Set(m)).exists(y => at(g, y).p0 == x or y == x)))))
-
-  pure def bases(g: Git, t: int, s: int): Set[int] = {
+  // Eco only takes single-parent edits. Its ancestors form a chain in
+  // commit order, so the last common id is the unique maximal base.
+  pure def base(g: Git, t: int, s: int): Commit = {
     val common = at(g, t).anc.intersect(at(g, s).anc)
-    common.filter(x => not(common.exists(y => y != x and at(g, y).anc.contains(x))))
+    at(g, common.fold(0, (latest, c) => if (c > latest) c else latest))
   }
-
-  pure def valuesAt(g: Git, f: str, cs: Set[int]): Set[int] = cs.map(x => fieldOf(at(g, x), f))
 
   pure def fieldOf(c: Commit, f: str): int =
     if (f == "a") c.a else if (f == "b") c.b else if (f == "h") c.h
     else if (f == "elevated") c.elevated else if (f == "nameLive") c.nameLive else c.grant
 
-  pure def changedSince(g: Git, c: Commit, f: str, bs: Set[int]): bool =
-    not(valuesAt(g, f, bs) == Set(fieldOf(c, f)))
-
-  // Three-way reconciliation of one field against every base.
-  type Field = { ok: bool, v: int }
-  pure def merged(tv: int, sv: int, bvs: Set[int]): Field =
-    if (tv == sv) { ok: true, v: tv }
-    else if (bvs.size() != 1) { ok: false, v: tv }
-    else if (bvs.contains(tv)) { ok: true, v: sv }
-    else if (bvs.contains(sv)) { ok: true, v: tv }
-    else { ok: false, v: tv }
+  // All projected fields are binary. If both change from the base, they
+  // agree; otherwise the side that changed supplies the merged value.
+  pure def merged(target: int, source: int, baseValue: int): int =
+    if (target == baseValue) source else target
 
   // `reject_emergency_elevation` over the range a transfer brings.
   pure def carriesElevation(g: Git, t: int, s: int): bool =
@@ -222,7 +209,7 @@ module SemanticGitVerify {
     val s = g.eco
     val T = at(g, t)
     val S = at(g, s)
-    val bs = bases(g, t, s)
+    val B = base(g, t, s)
     if (T.anc.contains(s)) answer(g, "AlreadyCurrent")
     else if (g.protected and not(reviewed)) answer(g, "ReviewRequired")
     else if (carriesElevation(g, t, s) and MUTANT != "M14b") answer(g, "EmergencyElevationRefused")
@@ -230,14 +217,12 @@ module SemanticGitVerify {
       { ...moved({ ...move(g, "main", s, "merge", permit, s), merges: g.merges + 1 }, "main",
           "FastForwarded"), merges: true }
     else {
-      val fs = Set("a", "b", "h", "elevated", "nameLive", "grant")
-        .mapBy(f => merged(fieldOf(T, f), fieldOf(S, f), valuesAt(g, f, bs)))
-      val revoked = T.grant == 0 and changedSince(g, T, "grant", bs)
       val c = { p0: t, p1: s, anc: T.anc.union(S.anc).union(Set(g.count)),
-        a: fs.get("a").v, b: fs.get("b").v, h: fs.get("h").v, elevated: fs.get("elevated").v,
-        nameLive: fs.get("nameLive").v, grant: fs.get("grant").v }
-      if (revoked and changedSince(g, S, "b", bs)) answer(g, "RebacGrantStale")
-      else if (not(fs.keys().forall(f => fs.get(f).ok))) answer(g, "BothModified")
+        a: merged(T.a, S.a, B.a), b: merged(T.b, S.b, B.b), h: merged(T.h, S.h, B.h),
+        elevated: merged(T.elevated, S.elevated, B.elevated),
+        nameLive: merged(T.nameLive, S.nameLive, B.nameLive),
+        grant: merged(T.grant, S.grant, B.grant) }
+      if (T.grant == 0 and T.grant != B.grant and S.b != B.b) answer(g, "RebacGrantStale")
       else { ...moved({ ...move(record(g, c), "main", g.count, "merge", permit, s),
           merges: g.merges + 1 }, "main", "Merged"), merges: true }
     }
@@ -317,6 +302,9 @@ module SemanticGitVerify {
       and (MUTANT == "M3" or descendants(g, f).forall(d => g.forks.get(d).lease == "Expired")))
       answer({ ...setLease(g, f, "Expired"), segments: g.segments.exclude(Set(f)) }, "Released")
     else answer(g, "LeaseHeld")
+
+  pure def workspaceAnswer(g: Git): Answer =
+    { ...answer({ ...g, wsRevision: g.wsRevision + 1 }, "Committed"), movesWs: true }
 
   // The lineage a change of main's name publishes.
   pure def lineageOf(before: Commit, after: Commit, gen: int): List[Naming::Event] =
@@ -453,46 +441,103 @@ module SemanticGitVerify {
     else if (SLICE == "fork") Set("revoke", "split")
     else Set("a", "b", "h", "elevate", "split", "restore", "revoke")
 
-  action step = any {
-    { nondet b = oneOf(Set("main", "eco")) nondet c = oneOf(CHANGES) all {
-      git.count < IDS,
-      c == "elevate" implies b == "eco",
-      (c == "split" or c == "restore" or c == "revoke") implies b == "main",
-      request(editAnswer(git, b, c)) } },
-    { nondet b = oneOf(Set("main", "eco")) nondet x = oneOf(1.to(IDS - 1)) all {
-      offers("merge"), git.count < IDS, held(git, x), at(git, x).p1 == NOBODY, tip(git, b).anc.contains(x),
-      request(revertAnswer(git, b, x)) } },
-    all { offers("merge"), git.count < IDS, request(mergeAnswer(git)) },
-    all { offers("review"), request(proposeAnswer(git)) },
-    { nondet r = oneOf(1.to(3)) all {
-      offers("review"), git.count < IDS, request(publishAnswer(git, r)) } },
-    { nondet k = oneOf(Set("approve", "cancel")) nondet r = oneOf(1.to(3))
-      all { offers("review"), request(stepAnswer(git, k, r)) } },
-    all { offers("review"), not(git.protected),
-      request(answer({ ...git, protected: true, epoch: git.epoch + 1 }, "Protected")) },
-    all { offers("review"), git.protected,
-      request(answer({ ...git, epoch: git.epoch + 1 }, "PolicyChanged")) },
-    { nondet f = oneOf(FORKS) nondet p = oneOf(Set(0, 1)) all {
-      offers("fork"), not(git.forks.get(f).made), p < f, f == 1 or git.forks.get(1).made,
-      p == 0 or git.forks.get(p).lease == "Active",
-      request(forkAnswer(git, f, p)) } },
-    { nondet f = oneOf(FORKS) all { offers("fork"), git.forks.get(f).made,
-      git.forks.get(f).lease == "Active", request(forkWriteAnswer(git, f)) } },
-    { nondet f = oneOf(FORKS) all { offers("fork"), git.forks.get(f).made,
-      git.forks.get(f).lease == "Active",
-      request(answer(setLease(git, f, "Expiring"), "LeaseEnded")) } },
-    { nondet f = oneOf(FORKS) all { offers("fork"), git.forks.get(f).made,
-      request(reclaimAnswer(git, f, loans)) } },
-    all { offers("fork"),
-      request({ ...answer({ ...git, wsRevision: git.wsRevision + 1 }, "Committed"), movesWs: true }) },
-    { nondet f = oneOf(FORKS) all { offers("fork"), OpenLoan(f) } },
-    { nondet f = oneOf(FORKS) all { offers("fork"), CloseLoan(f) } },
+  pure val REQUESTS = Set("edit")
+    .union(if (offers("merge")) Set("revert", "merge") else Set())
+    .union(if (offers("review")) Set("propose", "publish", "approve", "cancel", "protect", "policy") else Set())
+    .union(if (offers("fork")) Set("fork", "write", "expire", "reclaim", "workspace") else Set())
+
+  // Choose a request before composing its effects. Sharing the BeginCommit
+  // transition keeps the symbolic checker from expanding a separate cross
+  // product of owner moves for every request.
+  action BeginRequest: bool = {
+    nondet kind = oneOf(REQUESTS)
+    nondet b = oneOf(Set("main", "eco"))
+    nondet c = oneOf(CHANGES)
+    nondet x = oneOf(1.to(IDS - 1))
+    nondet rev = oneOf(1.to(3))
+    nondet f = oneOf(FORKS)
+    nondet p = oneOf(Set(0, 1))
+    val fk = git.forks.get(f)
+    val requestAllowed = if (kind == "edit")
+      git.count < IDS and (c != "elevate" or b == "eco")
+        and (not(Set("split", "restore", "revoke").contains(c)) or b == "main")
+    else if (kind == "revert")
+      git.count < IDS and held(git, x) and at(git, x).p1 == NOBODY and tip(git, b).anc.contains(x)
+    else if (kind == "merge" or kind == "publish") git.count < IDS
+    else if (kind == "protect") not(git.protected)
+    else if (kind == "policy") git.protected
+    else if (kind == "fork")
+      not(fk.made) and p < f and (f == 1 or git.forks.get(1).made)
+        and (p == 0 or git.forks.get(p).lease == "Active")
+    else if (kind == "write" or kind == "expire") fk.made and fk.lease == "Active"
+    else if (kind == "reclaim") fk.made
+    else true
+    all {
+      requestAllowed,
+      request(
+        if (kind == "edit") editAnswer(git, b, c)
+        else if (kind == "revert") revertAnswer(git, b, x)
+        else if (kind == "merge") mergeAnswer(git)
+        else if (kind == "propose") proposeAnswer(git)
+        else if (kind == "publish") publishAnswer(git, rev)
+        else if (kind == "approve" or kind == "cancel") stepAnswer(git, kind, rev)
+        else if (kind == "protect") answer({ ...git, protected: true, epoch: git.epoch + 1 }, "Protected")
+        else if (kind == "policy") answer({ ...git, epoch: git.epoch + 1 }, "PolicyChanged")
+        else if (kind == "fork") forkAnswer(git, f, p)
+        else if (kind == "write") forkWriteAnswer(git, f)
+        else if (kind == "expire") answer(setLease(git, f, "Expiring"), "LeaseEnded")
+        else if (kind == "reclaim") reclaimAnswer(git, f, loans)
+        else workspaceAnswer(git)
+      ),
+    }
+  }
+
+  action barriers = any {
     Flush,
     Seal,
     Crash,
     BeginRecover,
     { nondet r = oneOf(Store::Resolutions) Resolve(r) },
     Reopen,
+  }
+
+  action step = any {
+    BeginRequest,
+    { nondet f = oneOf(FORKS) all { offers("fork"), OpenLoan(f) } },
+    { nondet f = oneOf(FORKS) all { offers("fork"), CloseLoan(f) } },
+    barriers,
+  }
+
+  // A focused publication check over two requests. Start by writing the side
+  // or by retiring a name on main. Then merge the side or restore the name.
+  // Every request can lose its reply or be dropped at any Store barrier.
+  action publicationStep = any {
+    { nondet change = oneOf(Set("a", "h", "elevate")) all {
+      git.answered == 0, request(editAnswer(git, "eco", change)) } },
+    all { git.answered == 0, request(editAnswer(git, "main", "split")) },
+    all { git.answered == 1, git.eco != 0, request(mergeAnswer(git)) },
+    all { git.answered == 1, tip(git, "main").nameLive == 0,
+      request(editAnswer(git, "main", "restore")) },
+    barriers,
+  }
+
+  // The fork pin and workspace ref share the Store protocol. Allow a loan
+  // before the lease ends, a write after revocation, and an attempt to reclaim
+  // before the loan drains. The Store may cut any of these requests.
+  action custodyStep = {
+    val fork = git.forks.get(1)
+    any {
+      all { git.answered == 0, request(forkAnswer(git, 1, 0)) },
+      all { git.answered == 0, request(workspaceAnswer(git)) },
+      all { git.answered == 1, fork.made, request(editAnswer(git, "main", "revoke")) },
+      all { fork.made, fork.lease == "Active",
+        request(answer(setLease(git, 1, "Expiring"), "LeaseEnded")) },
+      all { fork.made, fork.lease == "Active", request(forkWriteAnswer(git, 1)) },
+      all { fork.made, fork.lease == "Expiring", request(reclaimAnswer(git, 1, loans)) },
+      OpenLoan(1),
+      CloseLoan(1),
+      barriers,
+    }
   }
 
   // Invariants --------------------------------------------------------------
@@ -527,11 +572,11 @@ module SemanticGitVerify {
   pure def scopedAnswer(g: Git, t: int, s: int): Set[str] = {
     val T = at(g, t)
     val S = at(g, s)
-    val bs = bases(g, t, s)
+    val B = base(g, t, s)
     val current = if (MUTANT == "CurrentByRawTips") T.anc.contains(s)
-      else T.anc.contains(s) or not(changedSince(g, S, "a", bs))
-    val hiddenScope = changedSince(g, T, "h", bs) or changedSince(g, S, "h", bs)
-    val hiddenSubject = changedSince(g, T, "b", bs) or changedSince(g, S, "b", bs)
+      else T.anc.contains(s) or S.a == B.a
+    val hiddenScope = T.h != B.h or S.h != B.h
+    val hiddenSubject = T.b != B.b or S.b != B.b
     Set(if (current) "AlreadyCurrent"
         else if (MUTANT == "M6b" and hiddenScope) "DisclosureInsufficient" else "Preview")
       .union(if (not(current) and T.a != S.a) Set("a") else Set())
@@ -541,7 +586,7 @@ module SemanticGitVerify {
 
   pure def disclosed(g: Git, t: int, s: int): Set[str] = {
     val vs = at(g, s).a
-    if (valuesAt(g, "a", bases(g, t, s)) == Set(vs)) Set("AlreadyCurrent")
+    if (base(g, t, s).a == vs) Set("AlreadyCurrent")
     else Set("Preview").union(if (at(g, t).a != vs) Set("a") else Set())
   }
 

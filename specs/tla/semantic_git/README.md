@@ -67,21 +67,43 @@ reaches all of them:
       --witnesses=CrissCrossMerged CrissCrossConflicted RebacMergeRefused CausalRecomputed \
       CrossProgramRefused SharedProjection
 
-The composed model is too large for Apalache. `SemanticGitVerify.qnt` composes
-the same five owners over a compact root (a staged answer, not a staged copy of
-the Home; commits in a map over a fixed range of ids) and is checked
-exhaustively to eight steps, one slice of its requests at a time (merge, review,
-fork), every slice with all five owners and every crash and recovery:
+For Apalache, `SemanticGitVerify.qnt` composes the same five owners over a
+bounded root with binary field values and a linear source history. Its merge,
+review and fork entry points restrict which requests can begin. Each uses the
+same Store barriers, including crash and recovery. The focused publication
+check exercises a side edit followed by a merge or a main naming retirement
+followed by a restore. It allows a crash at any barrier and both outcomes of
+an indeterminate WAL flush.
 
-    quint verify specs/quint/semantic_git/SemanticGitVerify.qnt --main=SemanticGitVerify<Slice> \
-      --invariant=inv --max-steps=8
-    python3 tools/quint/run_quint.py refute specs/quint/semantic_git/SemanticGitVerify.qnt \
-      <VerifyMutant> <Invariant> --verify <N>
+    quint verify specs/quint/semantic_git/SemanticGitVerify.qnt --main=SemanticGitVerifyMerge \
+      --step=publicationStep --invariant=inv --max-steps=8
+
+The custody check also exercises a live loan across lease expiry and workspace
+ref publication, with the same Store barriers.
+
+    quint verify specs/quint/semantic_git/SemanticGitVerify.qnt --main=SemanticGitVerifyFork \
+      --step=custodyStep --invariant=inv --max-steps=8
+
+Omit the `--step` option for the broader request spaces. Use
+`--main=SemanticGitVerifyReview` and `--main=SemanticGitVerifyFork` for the
+review and fork request spaces. The full model's deterministic witnesses
+exercise longer histories, including two merge bases and a reverted elevation
+still present in a source's incoming history. It also revokes a live ancestor
+forker's grant while the acting principal and the child forker retain theirs.
+
     quint verify specs/quint/persistent_naming/PersistentNaming.qnt \
       --main=PersistentNamingChecked --invariant=inv --max-steps=6
+    python3 tools/quint/run_quint.py refute specs/quint/semantic_git/SemanticGitVerify.qnt \
+      <VerifyMutant> <Invariant> --verify <N>
 
 Owner-emitted traces of real Homes on both media:
 
     WORTH_DST_TRACE_DIR=<dir> cargo test --manifest-path workspaces/worth-query/Cargo.toml \
       -p worth-query-court-decl-host-macros --test worth_query_court_decl_host_macros -- _trace
     python3 tools/quint/run_quint.py trace specs/quint/semantic_git/SemanticGitTrace.qnt <dir>/*.itf.json
+
+The Rust S20 courts cover producer recomputation and scoped impact on both
+media. Conditional arm retirement remains a model and kernel obligation.
+The [capability index](../../../docs/capability-index.md#open-capability-gaps) records
+the reversible arm projection needed to connect it to production branch
+merge.

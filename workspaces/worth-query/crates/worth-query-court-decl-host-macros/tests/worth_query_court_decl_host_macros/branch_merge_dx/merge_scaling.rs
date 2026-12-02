@@ -51,7 +51,13 @@ fn a_merge_reads_and_walks_the_same_beside_ten_times_the_history_or_the_records(
         let history = merge_work(path("scale-history"), 100, 100);
         let records = merge_work(path("scale-records"), 10, 1_000);
         println!("directory {directory}: {base:?} / history {history:?} / records {records:?}");
-        // Two records changed on each side, and the merge read each once.
+        assert!(
+            [base.allocated, history.allocated, records.allocated]
+                .into_iter()
+                .all(|(calls, bytes)| calls > 0 && bytes > 0),
+            "the global allocator captured each preview on directory {directory}"
+        );
+        // Two records changed across both sides, and the merge read each once.
         assert_eq!((base.changes, base.records_read), (2, 2));
         for grown in [&history, &records] {
             assert_eq!(

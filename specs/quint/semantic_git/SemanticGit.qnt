@@ -135,8 +135,10 @@ module SemanticGit {
     // ceiling when it was forked, and the production grant it read.
     ceiling: bool,
     grantedAt: int,
-    // A write admitted while the live ceiling did not reach it.
-    overreach: bool,
+    forkerGrantedAt: bool,
+    // The grant evidence recorded when a write was admitted.
+    writeGrant: int,
+    writeForkers: Set[int],
     discarded: bool,
     delta: int,
   }
@@ -156,6 +158,7 @@ module SemanticGit {
     imports: int -> int,
     settlements: int -> int,
     forks: int -> Fork,
+    liveForkers: Set[int],
     segments: Set[int],
     dryRun: str,
     ws: List[int],
@@ -640,20 +643,24 @@ module SemanticGit {
   pure def descendants(g: Git, f: int): Set[int] =
     g.forks.keys().filter(d => d != f and forkChain(g, d).contains(f))
 
-  // What a principal may do in fork `f` (production for 0) now: never more than
-  // the live Home grants, nor than any fork of its chain was granted at its origin.
+  // Each nonzero fork number also identifies a distinct forker. Admission
+  // intersects the actor's live production grant, all origin ceilings, and
+  // all forkers' grants as they stand now in production.
   pure def liveCeiling(g: Git, f: int): bool = and {
     tip(g, "main").grant == 1,
-    forkChain(g, f).forall(x => x == 0 or g.forks.get(x).ceiling),
+    forkChain(g, f).exclude(Set(0)).forall(x =>
+      g.forks.get(x).ceiling and g.liveForkers.contains(x)),
   }
 
   pure def forkAnswer(g: Git, parent: int, sandboxed: bool): Answer = {
     val f = g.forks.keys().size() + 1
     // A mutant grants every fork the full ceiling, whatever its origin holds.
-    val ceiling = MUTANT == "ForkCeilingUnbound" or liveCeiling(g, parent)
+    val forker = g.liveForkers.contains(f)
+    val ceiling = MUTANT == "ForkCeilingUnbound" or (forker and liveCeiling(g, parent))
     val fork = { parent: parent, at: g.refs.get("main"), lease: "Active", sandboxed: sandboxed,
       inherited: tip(g, "main").dispatching == 1, ceiling: ceiling,
-      grantedAt: tip(g, "main").grant, overreach: false, discarded: false, delta: 0 }
+      grantedAt: tip(g, "main").grant, forkerGrantedAt: forker,
+      writeGrant: 0, writeForkers: Set(), discarded: false, delta: 0 }
     answer({ ...g, forks: g.forks.put(f, fork), segments: g.segments.union(Set(f)) }, "Forked")
   }
 
@@ -664,7 +671,7 @@ module SemanticGit {
       if (MUTANT == "ForkCeilingIgnoresLiveGrant") g.forks.get(f).ceiling else liveCeiling(g, f)
     if (not(admitted)) answer(g, "ForkCeilingExceeded")
     else answer({ ...g, forks: g.forks.set(f, { ...g.forks.get(f), delta: -1,
-      overreach: not(liveCeiling(g, f)) }) }, "ForkWritten")
+      writeGrant: tip(g, "main").grant, writeForkers: g.liveForkers }) }, "ForkWritten")
   }
 
   // Fork maintenance ends an elapsed lease: the fork admits no new reader.
@@ -821,6 +828,7 @@ module SemanticGit {
     imports: Map(),
     settlements: Map(),
     forks: Map(),
+    liveForkers: FORKS,
     segments: Set(0),
     dryRun: "V1",
     ws: [0],
@@ -1104,6 +1112,11 @@ module SemanticGit {
     request(git, forkAnswer(git, parent, sandboxed)),
   }
 
+  action RevokeForker(f: int): bool = all {
+    git.liveForkers.contains(f),
+    request(git, answer({ ...git, liveForkers: git.liveForkers.exclude(Set(f)) }, "ForkerRevoked")),
+  }
+
   action ForkWrite(f: int): bool = all {
     git.forks.keys().contains(f),
     git.forks.get(f).lease == "Active", git.forks.get(f).delta == 0,
@@ -1257,6 +1270,7 @@ module SemanticGit {
     { nondet coin = oneOf(1.to(8)) nondet b = oneOf(SHARED) all { coin == 1, Retire(b) } },
     { nondet p = oneOf(Set(0, 1)) nondet s = oneOf(Set(true, false)) ForkEnvironment(p, s) },
     { nondet f = oneOf(FORKS) ForkWrite(f) },
+    { nondet f = oneOf(FORKS) RevokeForker(f) },
     { nondet f = oneOf(FORKS) OpenLoan(f) },
     { nondet f = oneOf(FORKS) CloseLoan(f) },
     { nondet f = oneOf(FORKS) ExpireForkLease(f) },
@@ -1432,6 +1446,8 @@ module SemanticGit {
   run revokedThenForked: bool = init.then(req(Edit("main", "revoke", 0)))
     .then(req(ForkEnvironment(0, false))).then(req(ForkEnvironment(1, false)))
   run revokedThenForkWritten: bool = revokedThenForked.then(req(ForkWrite(2)))
+  run ancestorForkerRevoked: bool = init.then(req(ForkEnvironment(0, false)))
+    .then(req(ForkEnvironment(1, false))).then(req(RevokeForker(1))).then(req(ForkWrite(2)))
   run tamperedArchive: bool = eco
     .then(req(Edit("eco", "a", 1))).then(req(Edit("eco", "h", 1))).then(req(Edit("main", "b", 1)))
     .then(ExportArchive).then(TamperArchive(1)).then(req(ImportArchive))
@@ -1676,9 +1692,10 @@ module SemanticGit {
   val ForkGrantCeiling: bool = git.forks.keys().forall(f => {
     val fk = git.forks.get(f)
     and {
-      fk.ceiling implies (fk.grantedAt == 1
+      fk.ceiling implies (fk.grantedAt == 1 and fk.forkerGrantedAt
         and (fk.parent == 0 or git.forks.get(fk.parent).ceiling)),
-      not(fk.overreach),
+      fk.delta != 0 implies (fk.ceiling and fk.writeGrant == 1
+        and forkChain(git, f).exclude(Set(0)).subseteq(fk.writeForkers)),
     }
   })
 
@@ -1884,6 +1901,9 @@ module SemanticGitSound {
   run forkUnderRevokedGrantHasNoCeilingTest = revokedThenForkWritten.expect(and {
     outcome == "ForkCeilingExceeded", not(git.forks.get(1).ceiling),
     not(git.forks.get(2).ceiling), git.forks.get(2).delta == 0 })
+  run descendantWriteAfterAncestorForkerRevocationRefusedTest = ancestorForkerRevoked.expect(and {
+    outcome == "ForkCeilingExceeded", git.forks.get(2).ceiling, tip(git, "main").grant == 1,
+    git.liveForkers.contains(2), ForkGrantCeiling })
   run forkWriteWithinCeilingTest = promotion.expect(and {
     outcome == "ForkWritten", git.forks.get(1).delta == -1 })
   run directWriteRefusedTest = directWrite.expect(outcome == "DirectWriteForbidden")

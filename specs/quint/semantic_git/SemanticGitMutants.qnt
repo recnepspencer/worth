@@ -158,6 +158,8 @@ module ForkCeilingIgnoresLiveGrant {
   import SemanticGit(MUTANT = "ForkCeilingIgnoresLiveGrant", MAX_COMMITS = 8).* from "./SemanticGit"
   run killedTest = forkThenRevoked.expect(and {
     outcome == "ForkWritten", not(ForkGrantCeiling) })
+  run killedByAncestorForkerRevocationTest = ancestorForkerRevoked.expect(and {
+    outcome == "ForkWritten", not(ForkGrantCeiling) })
 }
 
 // A fork granted the full ceiling whatever the live grant and its parent hold.
