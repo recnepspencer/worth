@@ -275,7 +275,13 @@ worth_query_operation!(SplitAndProbe for Schema, input SplitInput; access {
     creates: [Badge];
     deletes: [Badge];
     writes: [BadgeFactsRow::select_badgekey(), BadgeFactsRow::select_badgevalue()];
+    principal_only: [];
 });
+// The court is about name resolution, not authorization: any admitted operator
+// may run the split.
+impl ApplicationOperationAuthorization<Schema> for SplitAndProbe {
+    type Mode = PrincipalOnly;
+}
 fn split_scope(intent: &SplitIntent) -> String {
     intent.scope.clone()
 }

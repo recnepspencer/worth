@@ -15,7 +15,8 @@ use super::reference::{Answer, Oracle, SCOPES};
 /// The earlier stage's mutation.
 #[derive(Clone, Debug)]
 pub enum First {
-    /// A field edit of the record a live name holds: no naming effect.
+    /// A field edit of the record a live, model-owned name holds: no naming
+    /// effect.
     Edit(usize),
     /// One naming commit: `Create`, `Preserve`, `Restore`, `Retire`,
     /// `Split` or an unlisted `MergeKeep`.
@@ -133,10 +134,18 @@ pub fn next(rng: &mut Rng, model: &Oracle, authored: &BTreeSet<usize>, minted: u
         .copied()
         .filter(|name| authored.contains(name))
         .collect();
+    // The operator edits a member through the model that owns it. An
+    // issued-partition record no model owns carries no editor grant, so
+    // `NamingPolicy` refuses its edit before any naming read runs.
+    let editable: Vec<usize> = live
+        .iter()
+        .copied()
+        .filter(|name| model.owner(*name).is_some())
+        .collect();
     let room = super::ops::MAX_NAMES - minted;
     let mut kinds = Vec::new();
     for (kind, enabled) in [
-        (0, !live.is_empty()),
+        (0, !editable.is_empty()),
         (1, room >= 1),
         (2, !live_authored.is_empty()),
         (3, !restorable.is_empty()),
@@ -149,7 +158,7 @@ pub fn next(rng: &mut Rng, model: &Oracle, authored: &BTreeSet<usize>, minted: u
         }
     }
     let first = match rng.pick(&kinds) {
-        0 => First::Edit(rng.pick(&live)),
+        0 => First::Edit(rng.pick(&editable)),
         1 => commit(Op::Create {
             name: minted,
             at: Placement::pick(rng),
