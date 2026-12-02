@@ -87,7 +87,7 @@ impl WorthQueryBoundedApplicationLimits {
             history_metadata_bytes: 4 * 1024 * 1024,
         },
         observations: RuntimeWorldObservationBudgetInstallation {
-            active_observations: 64,
+            active_observations: 128,
         },
         publication: RuntimeWorldPublicationBudgetInstallation {
             active_publication_attempts: 4,
@@ -97,7 +97,7 @@ impl WorthQueryBoundedApplicationLimits {
             retained_partial_metadata_bytes: 4 * 1024 * 1024,
         },
         retention: RuntimeWorldRetentionBudgetInstallation {
-            unique_exact_component_pins: 64,
+            unique_exact_component_pins: 128,
             in_flight_pin_acquisition_reservations: 16,
         },
         custody: RuntimeWorldCustodyBudgetInstallation {

@@ -100,6 +100,7 @@ watch.
 ## Limits
 
 Each live head and undone tip keeps up to 128 previous commits. The Home
-sets the depth from the installed history and component-pin budgets and the
-number of branches those budgets admit. Undo returns `AtRoot` at the oldest
-retained commit.
+sets the depth from the installed history, component-pin, observation and
+branch budgets. The bounded serial preset keeps four previous commits per
+head, including the underlying commits of an adopted group. Undo returns
+`AtRoot` at the oldest retained commit.
