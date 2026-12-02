@@ -5,7 +5,7 @@ pub use application_custody::BankWorkflowHome;
 mod home;
 pub use home::{
     bank_application_home, bank_assessed_payments_home, open_bank_application_home,
-    BankHomeOpenRefused, BankHomeRuntime,
+    open_bank_application_home_with_transport, BankHomeOpenRefused, BankHomeRuntime,
 };
 mod workflow_binding;
 use std::collections::BTreeSet;
@@ -331,6 +331,7 @@ struct BankGraphSeed {
     employees: Vec<BankEmployeeAssignmentSeed>,
     estate: Option<BankEstateWorld>,
     deployment_grants: Vec<crate::BankProgramDeploymentGrantSeed>,
+    governing_institution: Option<bank_domain::model::InstitutionId>,
     #[cfg(test)]
     execution_policy: Option<worth_foundational::ExecutionRequestPolicy>,
 }
@@ -340,21 +341,21 @@ fn prepare_world(
 ) -> Result<(Vec<PreparedBankPrincipalSeed>, BankGraphSeed), BankIdentityRuntimeBuildError> {
     #[cfg(test)]
     let execution_policy = seed.execution_policy;
+    let governing_institution = seed.governing_institution_override();
     let (snapshot, principals, owners, employees, estate, deployment_grants) = seed.into_parts();
     let principals = prepare_seeds(principals)?;
     validate_world_principals(&snapshot, &principals)?;
-    Ok((
-        principals,
-        BankGraphSeed {
-            snapshot,
-            owners,
-            employees,
-            estate,
-            deployment_grants,
-            #[cfg(test)]
-            execution_policy,
-        },
-    ))
+    let graph = BankGraphSeed {
+        snapshot,
+        owners,
+        employees,
+        estate,
+        deployment_grants,
+        governing_institution,
+        #[cfg(test)]
+        execution_policy,
+    };
+    Ok((principals, graph))
 }
 
 fn prepare_seeds(

@@ -36,6 +36,6 @@ pub use workflow_actions::*;
 
 pub(crate) mod current_accounts;
 
-pub use non_negative_balance::ACCOUNT_OVERDRAWN;
+pub use non_negative_balance::{ACCOUNTING_REVISION_MISMATCH, ACCOUNT_OVERDRAWN};
 pub use posting_integrity::{PostingIntegrityRefusal, PostingIntegrityRefusalBinding};
 pub use single_reversal::JOURNAL_REVERSED_TWICE;

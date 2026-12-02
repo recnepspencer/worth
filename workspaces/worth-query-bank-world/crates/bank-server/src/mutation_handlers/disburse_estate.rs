@@ -20,7 +20,8 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
     > {
         use worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability as Capability;
-        Some(&[Capability::RelationalMutation])
+        // Estate disbursements emit each touched account's activity, journalled beside the commit.
+        Some(&[Capability::RelationalMutation, Capability::ExternalEmission])
     }
 
     fn decide(
@@ -39,7 +40,9 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
         ) {
             Ok(decision) => decision,
             Err(denial) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    denial,
+                )))
             }
         };
         let (snapshot, _, _) = decision.into_parts();
@@ -53,7 +56,9 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
             disbursement,
         ) {
             Ok(proposal) => Ok(proposal),
-            Err(denial) => Err(HandlerFailure::Domain(EstateMutationDenial::Proposal(denial))),
+            Err(denial) => Err(HandlerFailure::Domain(EstateMutationDenial::Proposal(
+                denial,
+            ))),
         }
     }
 

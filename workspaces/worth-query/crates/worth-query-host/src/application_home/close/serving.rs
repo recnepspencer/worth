@@ -22,7 +22,7 @@ impl ServingHomeState {
     ) -> (
         WorthQueryProgramApplicationRuntime<Schema, Program>,
         Option<ErasedDirectoryHome>,
-        InstalledBranchAuthorization<Schema>,
+        InstalledHomeAuthorizations<Schema>,
         Self,
     ) {
         let HomeInner {
@@ -39,11 +39,12 @@ impl ServingHomeState {
             memory_historical_bases,
             retained_branch_custody,
             branch_authorization,
+            fork_authorization,
         } = home;
         (
             query,
             directory,
-            branch_authorization,
+            (branch_authorization, fork_authorization),
             Self {
                 checkpoint_limits,
                 open_disposition,
@@ -63,7 +64,7 @@ impl ServingHomeState {
         self,
         query: WorthQueryProgramApplicationRuntime<Schema, Program>,
         directory: Option<ErasedDirectoryHome>,
-        branch_authorization: InstalledBranchAuthorization<Schema>,
+        (branch_authorization, fork_authorization): InstalledHomeAuthorizations<Schema>,
     ) -> WorthQueryApplicationHome<Schema, Program> {
         let Self {
             checkpoint_limits,
@@ -91,6 +92,7 @@ impl ServingHomeState {
             memory_historical_bases,
             retained_branch_custody,
             branch_authorization,
+            fork_authorization,
         })
     }
 

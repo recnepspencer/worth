@@ -11,7 +11,7 @@ use super::BankSchema;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthQueryInvariant)]
 #[worth_query(
     schema = BankSchema, id = "BankNonNegativeBalance", point = CommitBoundary,
-    enforce = BlockCommit, groups(RelationIntegrity),
+    enforce = BlockCommit, groups(SchemaCompliance, RelationIntegrity),
     provider = "primary-relational-provider", cost = ApplicationInvariantCostPosture::Touched,
     reads(
         ApplicationInvariantScopeTarget::Entity("Account".into()),

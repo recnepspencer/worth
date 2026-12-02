@@ -97,12 +97,19 @@ pub const fn serving_ledger_protection() -> BranchProtection {
 impl InstallableProgram for BankApplication {
     type Schema = BankSchema;
 
+    /// Branch authority is bound per Home to its governing institution via
+    /// `with_branch_authorization`. Without a single-institution binding (such
+    /// as a multi-institution Home or an unbound reopen), branch abilities stay
+    /// undeclared (fail-closed) so no institution can silently govern another.
     fn branch_authorization() -> Option<BranchAuthorization<BankSchema>> {
-        Some(branch_authorization_for(LEDGER_INSTITUTION))
+        None
     }
 
+    /// Fork authority is bound per Home to its governing institution via
+    /// `with_fork_authorization`. Without a single-institution binding, fork
+    /// abilities stay undeclared (fail-closed).
     fn fork_authorization() -> Option<ForkAuthorization<BankSchema>> {
-        Some(fork_authorization_for(LEDGER_INSTITUTION))
+        None
     }
 
     /// Each posting raises its account's revision by one on whichever branch it

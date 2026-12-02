@@ -7,5 +7,7 @@ mod conflicted_dual_control;
 mod conservation;
 mod disclosure;
 mod dual_control;
+mod durable_emissions;
 mod fork_isolation;
+mod institution_authority;
 mod protection;

@@ -17,11 +17,28 @@ pub fn open_bank_application_home(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
 ) -> Result<BankIdentityRuntime, BankHomeOpenRefused> {
+    open_bank_application_home_with_transport(location, seed, None)
+}
+
+/// Opens a fresh or existing Bank Home with an optional external-effect
+/// transport attached to the Home request before opening finishes.
+pub fn open_bank_application_home_with_transport(
+    location: WorthQueryApplicationHomeLocation,
+    seed: BankWorldSeed,
+    transport: Option<
+        std::sync::Arc<
+            dyn worth_query_host::facade::primary_graph::WorthQueryExternalEffectTransport,
+        >,
+    >,
+) -> Result<BankIdentityRuntime, BankHomeOpenRefused> {
     let index = std::sync::Arc::new(
         crate::application_definition::current_accounts::AccountIndexWork::default(),
     );
-    let request = bank_application_home_with_index(location, seed, index.clone())
+    let mut request = bank_application_home_with_index(location, seed, index.clone())
         .map_err(BankHomeOpenRefused::Preparation)?;
+    if let Some(transport) = transport {
+        request = request.with_external_effect_transport(transport);
+    }
     let home = worth_query_host::facade::application_contribution::with_bootstrap_advancement(
         super::super::application_limits::BANK_EXECUTION_POLICY,
         |phase| request.open_in_advancement(&phase),

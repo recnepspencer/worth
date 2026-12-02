@@ -28,7 +28,7 @@ use worth_store_application::{
 use super::environments::EnvironmentForks;
 use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
-use super::{AuthContext, ForkAbility, ForkDenial, ForkPrincipalPolicy};
+use super::{AuthContext, ForkAbility, ForkAuthorization, ForkDenial, ForkPrincipalPolicy};
 use crate::application_home::branch_catalog::BranchAuthorization;
 use crate::application_home::owned_holds::EnvironmentForkCloseLease;
 use crate::background::commit_watch::CommitWatchRegistry;
@@ -101,6 +101,8 @@ pub struct Fork<P: InstallableProgram, Posture, Promotion = Promotable> {
     pub(super) custody: ForkCustody,
     /// The abilities its Home's configuration installed for its branches.
     pub(super) branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
+    /// The abilities its Home's configuration installed for its forks.
+    pub(super) fork_authorization: Option<Arc<ForkAuthorization<P::Schema>>>,
     kind: PhantomData<fn() -> (Posture, Promotion)>,
 }
 
@@ -231,11 +233,13 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
         runtime: WorthQueryProgramApplicationRuntime<P::Schema, P>,
         custody: ForkCustody,
         branch_authorization: Option<Arc<BranchAuthorization<P::Schema>>>,
+        fork_authorization: Option<Arc<ForkAuthorization<P::Schema>>>,
     ) -> Self {
         Self {
             runtime,
             custody,
             branch_authorization,
+            fork_authorization,
             kind: PhantomData,
         }
     }
@@ -294,6 +298,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                 &self.custody.commit_watch,
                 &self.custody.environments,
                 self.branch_authorization.as_ref(),
+                self.fork_authorization.as_ref(),
             ),
             principal,
             scope,
@@ -359,9 +364,13 @@ impl<P: InstallableProgram, Promotion> Fork<P, Sandboxed, Promotion> {
             return Err(ForkDenial::ImpersonationNotAllowed);
         }
         self.custody.require_forker(principal)?;
-        let authorization = P::fork_authorization().ok_or(ForkDenial::AbilityNotDeclared(
-            ForkAbility::ImpersonateInSandbox,
-        ))?;
+        let authorization = self
+            .fork_authorization
+            .clone()
+            .or_else(|| P::fork_authorization().map(Arc::new))
+            .ok_or(ForkDenial::AbilityNotDeclared(
+                ForkAbility::ImpersonateInSandbox,
+            ))?;
         let graph = self.graph();
         graph.with_funded_application_completion(
             scope,

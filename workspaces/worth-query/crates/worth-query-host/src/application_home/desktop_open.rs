@@ -170,6 +170,12 @@ where
         if let Some(authorization) = config.branch_authorization {
             request = request.with_branch_authorization(authorization);
         }
+        if let Some(authorization) = config.fork_authorization {
+            request = request.with_fork_authorization(authorization);
+        }
+        if let Some(transport) = config.external_effect_transport {
+            request = request.with_external_effect_transport(transport);
+        }
         let source = config
             .authorization_time_source
             .unwrap_or_else(|| WorthQueryRuntimeClock::from_admission_clock(admission_clock));
@@ -182,11 +188,6 @@ where
         })
         .map_err(Denial::Advancement)?
         .map_err(Denial::Home)?;
-        if let Some(transport) = config.external_effect_transport {
-            home.graph_runtime()
-                .install_external_effect_transport(transport)
-                .expect("a Home this call just opened carries no transport yet");
-        }
         Ok(home)
     }
 }

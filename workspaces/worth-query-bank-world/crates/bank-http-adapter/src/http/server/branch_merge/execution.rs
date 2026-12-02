@@ -8,7 +8,7 @@ use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_host::facade::branches::{
-    BranchName, MergeConflict, MergeOutcome, PreviewOutcome, RefSpec,
+    BranchName, MergeConflict, MergeOutcome, MergePreview, PreviewOutcome, RefSpec,
 };
 use worth_query_host::facade::{
     WorthQueryHostSession, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
@@ -16,7 +16,7 @@ use worth_query_host::facade::{
 
 use super::super::super::protocol::{
     BankHttpBranchMergeOutcome as Outcome, BankHttpBranchRefusal, BankHttpMergeConflict,
-    BankHttpRefusalCategory,
+    BankHttpMergeReviewPacket, BankHttpRefusalCategory,
 };
 use super::super::authentication::BankHttpApplicationAuthenticator;
 use super::AdmittedBankHttpBranchMerge;
@@ -61,9 +61,13 @@ pub(super) async fn execute<A: BankHttpApplicationAuthenticator>(
             revision,
         },
         Ok(None) => Outcome::AlreadyCurrent { request_id },
-        Err(Stop::Conflicts(conflicts)) => Outcome::Conflicted {
+        Err(Stop::Conflicts {
+            conflicts,
+            review_packet,
+        }) => Outcome::Conflicted {
             request_id,
             conflicts,
+            review_packet,
         },
         Err(Stop::Refused(refusal)) => Outcome::Refused {
             request_id,
@@ -73,7 +77,10 @@ pub(super) async fn execute<A: BankHttpApplicationAuthenticator>(
 }
 
 enum Stop {
-    Conflicts(Vec<BankHttpMergeConflict>),
+    Conflicts {
+        conflicts: Vec<BankHttpMergeConflict>,
+        review_packet: BankHttpMergeReviewPacket,
+    },
     Refused(BankHttpBranchRefusal),
 }
 
@@ -96,12 +103,28 @@ fn merge(session: &Session<'_>, source: &BranchName) -> Result<Option<u64>, Stop
         PreviewOutcome::Preview(preview) => preview,
     };
     let Some(review) = preview.review() else {
-        return Err(Stop::Conflicts(conflicts(preview.conflicts())));
+        return Err(conflicted(&preview));
     };
-    match branches.merge(into, from, &review)? {
+    match branches.merge(into, from, review)? {
         MergeOutcome::AlreadyCurrent => Ok(None),
-        MergeOutcome::Conflicted(merged) => Err(Stop::Conflicts(conflicts(merged.conflicts()))),
+        MergeOutcome::Conflicted(merged) => Err(conflicted(&merged)),
         MergeOutcome::Merged { revision, .. } => Ok(Some(revision.get())),
+    }
+}
+
+fn conflicted(preview: &MergePreview) -> Stop {
+    Stop::Conflicts {
+        conflicts: conflicts(preview.conflicts()),
+        review_packet: BankHttpMergeReviewPacket {
+            review: preview.review().map(ToString::to_string),
+            merge_bases: preview
+                .bases()
+                .iter()
+                .map(|commit| commit.ordinal())
+                .collect(),
+            preview: serde_json::to_value(preview)
+                .expect("platform merge previews serialize for display"),
+        },
     }
 }
 
@@ -111,6 +134,8 @@ fn conflicts(conflicts: &[MergeConflict]) -> Vec<BankHttpMergeConflict> {
         .map(|conflict| BankHttpMergeConflict {
             kind: conflict.kind().code().to_owned(),
             subject: conflict.subject().code().to_owned(),
+            subject_detail: serde_json::to_value(conflict.subject())
+                .expect("platform conflict subjects serialize for display"),
         })
         .collect()
 }

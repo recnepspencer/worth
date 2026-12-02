@@ -174,13 +174,19 @@ where
                     ))
                 }
             };
+        let serving = HomeServing {
+            checkpoint_limits: self.checkpoint_limits,
+            branch_authorization: self.branch_authorization,
+            fork_authorization: self.fork_authorization,
+            external_effect_transport: self.external_effect_transport,
+        };
         Ok(Box::new(match select_home_program_opening(admitted) {
             ApplicationHomeProgramOpening::Current(home) => {
                 drop((before, author, workflow_dispositions));
                 PreparedHomeProgramOpening::Current {
                     query: after,
                     home,
-                    serving: (self.checkpoint_limits, self.branch_authorization),
+                    serving,
                     observation,
                     initial_state: self.initial_state,
                 }
@@ -193,7 +199,7 @@ where
                     author,
                     resources,
                     workflow_dispositions,
-                    serving: (self.checkpoint_limits, self.branch_authorization),
+                    serving,
                     observation,
                 }
             }
@@ -275,7 +281,7 @@ where
             Self::Current {
                 query,
                 home,
-                serving: (checkpoint_limits, branch_authorization),
+                serving,
                 observation,
                 initial_state,
             } => {
@@ -285,9 +291,8 @@ where
                     opening::preparation::DirectoryOpening {
                         query,
                         home,
-                        checkpoint_limits,
+                        serving,
                         observation,
-                        branch_authorization,
                         initial_state,
                     },
                 )))

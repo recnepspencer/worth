@@ -17,7 +17,7 @@ use crate::model::InstitutionId;
 use crate::reads::InstitutionAuditView;
 use crate::schema::{BankSchema, Institution};
 
-use self::fields::posting_sequence;
+use self::fields::{posting_identity, posting_sequence};
 use self::shape::institution_audit_shape;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -85,6 +85,10 @@ pub fn institution_audit_definition() -> ApplicationQueryDefinitionBuilder<
         .requires_ability(AuditInstitution::reference())
         .order_by(
             posting_sequence(),
+            ApplicationQueryOrderingDirection::Ascending,
+        )
+        .order_by(
+            posting_identity(),
             ApplicationQueryOrderingDirection::Ascending,
         )
 }

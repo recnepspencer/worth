@@ -42,8 +42,8 @@ pub use application_definition::{
     DepositDelivery, OpeningFundingAction, OpeningFundingDelivery, PostingIntegrityRefusal,
     PostingIntegrityRefusalBinding, RejectedPaymentAssessmentAction, RejectedPaymentAssessmentRoot,
     ReverseJournalAction, ReverseJournalDelivery, SendMoneyAction, SendMoneyDelivery,
-    WithdrawalAction, WithdrawalDelivery, ACCOUNT_OVERDRAWN, APPROVAL_LIMIT,
-    APPROVAL_LIMIT_OPERAND, JOURNAL_REVERSED_TWICE,
+    WithdrawalAction, WithdrawalDelivery, ACCOUNTING_REVISION_MISMATCH, ACCOUNT_OVERDRAWN,
+    APPROVAL_LIMIT, APPROVAL_LIMIT_OPERAND, JOURNAL_REVERSED_TWICE,
 };
 pub use application_query::{
     BankAccountActivityContinuation, BankAccountActivityHistoricalResult,
@@ -117,8 +117,9 @@ pub use estate_progression::{
 pub use external_effect_transport::BankExternalEffectTransportDenial;
 pub use identity_runtime::{
     bank_application_home, bank_assessed_payments_home, install_payment_workflow_spec,
-    open_bank_application_home, BankAuthenticationConfiguration, BankHomeOpenRefused,
-    BankHomeRuntime, BankIdentityRuntime, BankIdentityRuntimeWorkflowBinding, BankWorkflowHome,
+    open_bank_application_home, open_bank_application_home_with_transport,
+    BankAuthenticationConfiguration, BankHomeOpenRefused, BankHomeRuntime, BankIdentityRuntime,
+    BankIdentityRuntimeWorkflowBinding, BankWorkflowHome,
 };
 pub use inbound_completion::{
     BankEstateRailCompletionInstallationDenial, BankEstateRailCompletionRoute,

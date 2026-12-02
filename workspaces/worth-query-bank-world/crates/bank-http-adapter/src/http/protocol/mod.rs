@@ -25,7 +25,7 @@ pub use account_summary::{
 pub use aftermath::{BankHttpEstateDisbursementOutcome, BankHttpEstateDisbursementRequest};
 pub use branch_merge::{
     BankHttpBranchMergeOutcome, BankHttpBranchMergeRequest, BankHttpBranchRefusal,
-    BankHttpMergeConflict, BankHttpRefusalCategory,
+    BankHttpMergeConflict, BankHttpMergeReviewPacket, BankHttpRefusalCategory,
 };
 pub use controls::{BankHttpEffectControls, BankHttpProtocolVersion, BankHttpRequestControls};
 pub use correction_source::{

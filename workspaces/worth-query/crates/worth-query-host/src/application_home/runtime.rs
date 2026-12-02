@@ -96,18 +96,35 @@ pub struct HomeInner<Schema, Program> {
     /// The abilities its configuration governs this Home's branches by, in
     /// place of its program's. Fixed as the Home opens.
     pub(crate) branch_authorization: InstalledBranchAuthorization<Schema>,
+    /// The abilities its configuration governs this Home's forks by, in place
+    /// of its program's. Fixed as the Home opens.
+    pub(crate) fork_authorization: InstalledForkAuthorization<Schema>,
 }
 
 /// The branch abilities a Home's configuration installed, if it installed any.
 pub(crate) type InstalledBranchAuthorization<Schema> =
     Option<Arc<super::branch_catalog::BranchAuthorization<Schema>>>;
 
-/// What an opening Home serves with once its custody is admitted: the
-/// checkpoint limits its maintenance keeps and its installed branch abilities.
-pub(crate) type HomeServing<Schema> = (
-    worth_store_application::ApplicationHomeCheckpointLimits,
+/// The fork abilities a Home's configuration installed, if it installed any.
+pub(crate) type InstalledForkAuthorization<Schema> =
+    Option<Arc<super::environment_fork::ForkAuthorization<Schema>>>;
+
+/// Installed Home authorizations preserved across close-refusal resumption.
+pub(crate) type InstalledHomeAuthorizations<Schema> = (
     InstalledBranchAuthorization<Schema>,
+    InstalledForkAuthorization<Schema>,
 );
+
+/// What an opening Home serves with once its custody is admitted: checkpoint
+/// limits, installed branch/fork abilities, and optional external transport.
+pub(crate) struct HomeServing<Schema> {
+    pub(crate) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
+    pub(crate) branch_authorization: InstalledBranchAuthorization<Schema>,
+    pub(crate) fork_authorization: InstalledForkAuthorization<Schema>,
+    pub(crate) external_effect_transport: Option<
+        Arc<dyn worth_query_execution::facade::primary_graph::WorthQueryExternalEffectTransport>,
+    >,
+}
 
 impl<Schema, Program> Deref for WorthQueryApplicationHome<Schema, Program> {
     type Target = HomeInner<Schema, Program>;

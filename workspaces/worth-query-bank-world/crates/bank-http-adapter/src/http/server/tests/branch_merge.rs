@@ -62,7 +62,12 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
 
     let (status, body) = post(&endpoint, merge("supervisor", "disputed")).await;
     assert_eq!(status, 409, "{body}");
-    let Outcome::Conflicted { conflicts, .. } = decoded(&body) else {
+    let Outcome::Conflicted {
+        conflicts,
+        review_packet,
+        ..
+    } = decoded(&body)
+    else {
         panic!("a conflicted merge lists its conflicts: {body}");
     };
     let [conflict] = conflicts.as_slice() else {
@@ -70,9 +75,31 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     };
     assert_eq!(conflict.kind, "post_merge_invariant");
     assert_eq!(conflict.subject, "invariant");
+    assert_eq!(
+        conflict.subject_detail["Invariant"]["rule"]["Declared"]["rule_id"],
+        serde_json::json!("BankSingleReversal"),
+        "double-reversal 409 carries its structured invariant rule: {body}"
+    );
+    assert!(
+        review_packet
+            .review
+            .as_deref()
+            .is_some_and(|handle| handle.starts_with("wm1.")),
+        "409 carries a bound review handle: {body}"
+    );
+    assert!(
+        !review_packet.merge_bases.is_empty(),
+        "409 review packet names its merge bases: {body}"
+    );
+    assert!(
+        review_packet.preview["conflicts"]
+            .as_array()
+            .is_some_and(|items| items.len() == 1),
+        "409 review packet embeds the platform preview: {body}"
+    );
 
     // Two debits whose sum exceeds the account's balance also answer 409 with
-    // the platform's own conflict kind and subject codes, and move nothing.
+    // a distinct structured invariant subject and bound ReviewPacket, and move nothing.
     let overdraw = ledger.cut("overdraw").await;
     ledger
         .withdraw("slip-over-draft", 6_000, Some(overdraw))
@@ -82,6 +109,7 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     assert_eq!(status, 409, "{over_body}");
     let Outcome::Conflicted {
         conflicts: over_conflicts,
+        review_packet: over_packet,
         ..
     } = decoded(&over_body)
     else {
@@ -92,6 +120,26 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     };
     assert_eq!(over_conflict.kind, "post_merge_invariant");
     assert_eq!(over_conflict.subject, "invariant");
+    assert_eq!(
+        over_conflict.subject_detail["Invariant"]["rule"]["Declared"]["rule_id"],
+        serde_json::json!("BankNonNegativeBalance"),
+        "overdraft 409 carries its structured invariant rule: {over_body}"
+    );
+    assert_ne!(
+        over_conflict.subject_detail, conflict.subject_detail,
+        "overdraft and double-reversal 409 payloads are structurally distinguishable"
+    );
+    assert!(
+        over_packet
+            .review
+            .as_deref()
+            .is_some_and(|handle| handle.starts_with("wm1.")),
+        "overdraft 409 carries a bound review handle: {over_body}"
+    );
+    assert!(!over_packet.merge_bases.is_empty());
+    assert!(over_packet.preview["conflicts"]
+        .as_array()
+        .is_some_and(|items| items.len() == 1));
 
     // A stranger is refused before either branch is read: the answer for a
     // branch that holds a dispute is the answer for one that does not exist.

@@ -17,7 +17,9 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
     fn declared_durable_capabilities() -> Option<
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
     > {
-        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+        use worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability as Capability;
+        // Transfers emit each touched account's activity, journalled beside the commit.
+        Some(&[Capability::RelationalMutation, Capability::ExternalEmission])
     }
 
     fn decide(
@@ -29,7 +31,9 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
         let decision = match project_send_money_decision(reader.reader(), &source, input) {
             Ok(decision) => decision,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         match BankProposalEngine::prepare_send_money_from_decision(
@@ -61,7 +65,9 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
         if let Err(error) =
             candidate.create_output::<bank_domain::schema::SendMoneyJournal>(&entity)
         {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(MoneyMovementResult {
             journal: journal.id(),

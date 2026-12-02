@@ -30,6 +30,7 @@ pub enum BankHttpBranchMergeOutcome {
     Conflicted {
         request_id: String,
         conflicts: Vec<BankHttpMergeConflict>,
+        review_packet: BankHttpMergeReviewPacket,
     },
     /// The branch operation itself refused. Nothing moved.
     Refused {
@@ -45,11 +46,23 @@ pub enum BankHttpBranchMergeOutcome {
     OutcomeUnknown { request_id: String },
 }
 
-/// One conflict: its stable kind code and subject code, from the platform.
+/// One conflict: its stable kind code, subject code, and the platform's
+/// structured subject (such as the violated invariant rule identity or column).
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BankHttpMergeConflict {
     pub kind: String,
     pub subject: String,
+    pub subject_detail: serde_json::Value,
+}
+
+/// Bound review packet returned on a conflicted `409` merge response so an
+/// authorized caller can inspect the exact reviewed heads, merge bases,
+/// proposed changes, and structured conflicts.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct BankHttpMergeReviewPacket {
+    pub review: Option<String>,
+    pub merge_bases: Vec<u64>,
+    pub preview: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

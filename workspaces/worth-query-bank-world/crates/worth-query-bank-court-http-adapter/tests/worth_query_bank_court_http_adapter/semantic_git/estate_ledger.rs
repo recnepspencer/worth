@@ -13,8 +13,8 @@ use bank_domain::estate::{
 };
 use bank_domain::schema::{NotifyEstateDeath, OpenEstateCase, ReleaseEstate};
 use bank_server::{
-    mutations, open_bank_application_home, BankAuthenticatedPrincipal, BankIdentityRuntime,
-    BankMutationControls,
+    mutations, open_bank_application_home_with_transport, BankAuthenticatedPrincipal,
+    BankIdentityRuntime, BankMutationControls,
 };
 use worth_query_bank_testkit_server::facade::ordinary_reads::fixture::proposals::key;
 use worth_query_bank_testkit_server::facade::support::{
@@ -108,10 +108,12 @@ impl EstateLedger {
         let location = directory
             .clone()
             .map_or(Location::MemoryOnly, Location::Directory);
-        let bank = open_bank_application_home(location, seed::seed(&identities))
-            .unwrap_or_else(|refused| panic!("the Estate Bank Home opens: {refused:?}"));
-        bank.install_external_effect_transport(spy.clone())
-            .expect("spy rail installs once");
+        let bank = open_bank_application_home_with_transport(
+            location,
+            seed::seed(&identities),
+            Some(spy.clone()),
+        )
+        .unwrap_or_else(|refused| panic!("the Estate Bank Home opens: {refused:?}"));
         Self {
             bank,
             spy,

@@ -2,7 +2,9 @@
 use super::*;
 use crate::BankApplication;
 mod attachment;
-pub use attachment::{open_bank_application_home, BankHomeOpenRefused};
+pub use attachment::{
+    open_bank_application_home, open_bank_application_home_with_transport, BankHomeOpenRefused,
+};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAuthenticationAdapterAdmission;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
@@ -109,9 +111,23 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
             .map_err(|cause| BankIdentityRuntimeBuildError::SchemaDeclaration(Box::new(cause)))?;
     let installed_institution = {
         let mut institutions = world.snapshot.institutions();
-        match (institutions.next(), institutions.next()) {
-            (Some(one), None) => Some(one),
-            _ => None,
+        match (
+            institutions.next(),
+            institutions.next(),
+            world.governing_institution,
+        ) {
+            (Some(one), None, None) => Some(one),
+            (Some(one), None, Some(explicit)) if explicit == one => Some(one),
+            (None, _, Some(explicit)) => Some(explicit),
+            // Empty bootstrap seed without an explicit governing institution,
+            // or a multi-institution seed: fail closed with no whole-ledger
+            // branch or fork authorization rather than falling back to institution 1.
+            (None, _, None) | (Some(_), Some(_), None) => None,
+            (Some(_), _, Some(_)) => {
+                return Err(BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::GoverningInstitutionMismatch,
+                ));
+            }
         }
     };
     let request = WorthQueryApplicationHomeRequest::new(
@@ -134,7 +150,8 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
     );
     Ok(match installed_institution {
         Some(institution) => request
-            .with_branch_authorization(crate::branching::branch_authorization_for(institution)),
+            .with_branch_authorization(crate::branching::branch_authorization_for(institution))
+            .with_fork_authorization(crate::branching::fork_authorization_for(institution)),
         None => request,
     })
 }

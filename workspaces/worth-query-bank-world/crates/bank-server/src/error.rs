@@ -22,6 +22,7 @@ use worth_query_host::facade::primary_graph::{
 pub enum BankWorldSeedDenial {
     PrincipalSetMismatch,
     ReservedRailPrincipal,
+    GoverningInstitutionMismatch,
 }
 
 impl std::fmt::Display for BankWorldSeedDenial {
@@ -32,6 +33,9 @@ impl std::fmt::Display for BankWorldSeedDenial {
             }
             Self::ReservedRailPrincipal => {
                 "bank principal seed uses the reserved rail completion identity"
+            }
+            Self::GoverningInstitutionMismatch => {
+                "bank world seed governing institution conflicts with its seeded institutions"
             }
         })
     }

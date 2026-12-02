@@ -226,16 +226,17 @@ where
     use OpenFailure as Phase;
     use WorthQueryApplicationHomeOpenRefused as Refused;
     let request = phase.execution_request();
-    let maintenance = match super::super::maintenance::prepare(&home, serving.0, &request) {
-        Ok(operation) => operation,
-        Err(cause) => {
-            return Err(Refused::from_phase(Phase::CheckpointMaintenance {
-                query,
-                home,
-                cause,
-            }))
-        }
-    };
+    let maintenance =
+        match super::super::maintenance::prepare(&home, serving.checkpoint_limits, &request) {
+            Ok(operation) => operation,
+            Err(cause) => {
+                return Err(Refused::from_phase(Phase::CheckpointMaintenance {
+                    query,
+                    home,
+                    cause,
+                }))
+            }
+        };
     let root = match home.select_query_root(&request) {
         Ok(root) => root,
         Err(cause) => return Err(Refused::from_phase(Phase::WorldRoot { query, home, cause })),
