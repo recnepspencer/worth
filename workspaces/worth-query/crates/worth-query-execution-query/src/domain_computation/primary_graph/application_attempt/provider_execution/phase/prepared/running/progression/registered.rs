@@ -146,7 +146,9 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
             authority.product,
             authority.admission().publication_request(),
             authority.coupled_outputs,
-            root_session,
+            crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot::Application(
+                root_session,
+            ),
         );
         let candidate = match fresh.progress_invariant(
             execution,

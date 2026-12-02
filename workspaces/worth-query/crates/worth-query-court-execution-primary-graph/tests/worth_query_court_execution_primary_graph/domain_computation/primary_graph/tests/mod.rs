@@ -22,6 +22,8 @@ pub mod product_publication_cancellation;
 pub mod program_support_admission;
 #[path = "retirement_checkpoint_gate/mod.rs"]
 pub mod retirement_checkpoint_gate;
+#[path = "settlement_coupling/mod.rs"]
+pub mod settlement_coupling;
 #[path = "successful_resolution/mod.rs"]
 pub mod successful_resolution;
 #[path = "typed_bootstrap/mod.rs"]

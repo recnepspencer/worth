@@ -1,5 +1,7 @@
-//! Retain actual discovery evidence on its already registered root, never admit from a descriptor.
+//! Retain actual discovery evidence on its coupled root (a registered attempt
+//! or a settlement), never admit from a descriptor.
 use super::*;
+use crate::domain_computation::primary_graph::provider::coupled_root::WorthQueryCoupledRoot;
 use crate::domain_computation::primary_graph::{
     provider::CandidateReadSupport, WorthQueryApplicationAttemptDenial as Denial,
     WorthQueryApplicationAttemptDenialKind as Kind,
@@ -8,7 +10,7 @@ use crate::domain_computation::provider_session::WorthQueryProviderSessionTermin
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::identity::EntityId;
 impl WorthQueryPrimaryGraphApplicationAttemptStore {
-    fn query_support_root(
+    pub(in crate::domain_computation::primary_graph) fn query_support_root(
         &mut self,
         root: &WorthQueryProviderSessionTerminalBinding,
     ) -> Result<&mut WorthQueryPrimaryGraphApplicationAttempt, Denial> {
@@ -34,7 +36,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn retain_authored_prefix_after_own(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         identity: worth_query_declaration::facade::application_operation::ApplicationEditStageIdentity,
         binding: &'static str,
         pin: worth_relational::facade::runtime::RelationalPinnedRead<
@@ -52,6 +54,8 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             source_facts::SourceFactsAllocation,
             WorthQueryPrimaryGraphApplicationDecisionFact as Fact,
         };
+        // Only an authored attempt has a prefix; a settlement authors no stage.
+        let root = root.require_application("a settlement root authors no stage")?;
         let mut attempts = self.attempts.lock().unwrap_or_else(|p| p.into_inner());
         let attempt = attempts.query_support_root(root)?;
         SourceFactsAllocation::work(execution, attempt.facts().len() as u64)
@@ -77,7 +81,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn retain_candidate_read_support(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         source: EntityId,
         position: usize,
         owner: Option<(usize, bool)>,
@@ -93,48 +97,37 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                 .map_err(|cause| Denial::allocation_denied(support.subject(), cause))?;
             drop(reserved);
         }
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .retain_candidate_read_support(execution, source, position, owner, support)
+        self.with_root_support(root, |supports| {
+            supports.retain(execution, source, position, owner, support)
+        })
     }
     pub fn supersede_owned_candidate_support(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         owner: usize,
         invalidator: usize,
     ) -> Result<(), Denial> {
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .supersede_owned_candidate_support(execution, owner, invalidator)
+        self.with_root_support(root, |supports| {
+            supports.supersede_owned_candidate_support(execution, owner, invalidator)
+        })
     }
     pub fn supersede_retained_parent(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         read: crate::domain_computation::primary_graph::provider::ParentRead,
         invalidator: usize,
     ) -> Result<(), Denial> {
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .supersede_retained_parent(execution, read, invalidator)
+        self.with_root_support(root, |supports| {
+            supports.supersede_retained_parent(execution, read, invalidator)
+        })
     }
-    pub fn reset_candidate_read_support(
-        &self,
-        root: &WorthQueryProviderSessionTerminalBinding,
-    ) -> Result<(), Denial> {
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .reset_candidate_read_support();
-        Ok(())
+    pub fn reset_candidate_read_support(&self, root: &WorthQueryCoupledRoot) -> Result<(), Denial> {
+        self.with_root_support(root, |supports| {
+            supports.reset();
+            Ok(())
+        })
     }
     /// Touch-filtered outgoing reclosure (PR C §4): the wave tasks whose
     /// outgoing support is equal at `current` keep it; the wave re-closes the
@@ -142,7 +135,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn refresh_outgoing_read_support(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         before: &crate::basis::WorthQueryProductBranchLease,
         current: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
@@ -154,36 +147,23 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                 before.relational_basis(),
             )
             .map_err(|_| Denial::new(Kind::StorageUnavailable, "outgoing discovery support refresh"))?;
-            let answer = self
-                .attempts
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .query_support_root(root)
-                .and_then(|attempt| {
-                    attempt.refresh_outgoing_read_support(execution, runtime, &snapshot, current)
+            let answer = self.with_root_support(root, |supports| {
+                    supports.refresh_outgoing_read_support(execution, runtime, &snapshot, current)
                 });
             crate::relational_snapshot_release::release_query_snapshot(runtime, &snapshot);
             answer
         })
     }
     /// Whether any selector's query support is live (#238).
-    pub fn has_live_selection_support(
-        &self,
-        root: &WorthQueryProviderSessionTerminalBinding,
-    ) -> Result<bool, Denial> {
-        Ok(self
-            .attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .has_live_selection_support())
+    pub fn has_live_selection_support(&self, root: &WorthQueryCoupledRoot) -> Result<bool, Denial> {
+        self.with_root_support(root, |supports| Ok(supports.has_live_selection_support()))
     }
     /// The wave tasks whose selector's support the append at `invalidator`
     /// changed (#238), compared from each support's own image to `current`.
     pub fn changed_selection_owners(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         before: &crate::basis::WorthQueryProductBranchLease,
         current: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
@@ -197,13 +177,8 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                 before.relational_basis(),
             )
             .map_err(|_| Denial::new(Kind::StorageUnavailable, "coupled selection qualification basis"))?;
-            let answer = self
-                .attempts
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .query_support_root(root)
-                .and_then(|attempt| {
-                    attempt.changed_selection_owners(
+            let answer = self.with_root_support(root, |supports| {
+                    supports.changed_selection_owners(
                         execution, runtime, &snapshot, current, invalidator, first_root,
                     )
                 });
@@ -216,15 +191,13 @@ impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn end_root_selections(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         first_root: usize,
         at: usize,
     ) -> Result<(), Denial> {
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .end_root_selections(execution, first_root, at)
+        self.with_root_support(root, |supports| {
+            supports.end_root_selections(execution, first_root, at)
+        })
     }
     /// Requalify the verified parent the root retained as `read` (PR C R2):
     /// compare it exactly at `current` against the edit's C basis.
@@ -232,7 +205,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn requalify_retained_parent(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        root: &WorthQueryProviderSessionTerminalBinding,
+        root: &WorthQueryCoupledRoot,
         before: &crate::basis::WorthQueryProductBranchLease,
         read: crate::domain_computation::primary_graph::provider::ParentRead,
         current: &worth_relational::facade::runtime::RelationalPinnedRead<
@@ -250,13 +223,8 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                 before.relational_basis(),
             )
             .map_err(|_| Denial::new(Kind::StorageUnavailable, "coupled qualification C basis"))?;
-            let answer = self
-                .attempts
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .query_support_root(root)
-                .and_then(|attempt| {
-                    attempt.requalify_retained_parent(
+            let answer = self.with_root_support(root, |supports| {
+                    supports.requalify_retained_parent(
                         execution,
                         runtime,
                         &snapshot,

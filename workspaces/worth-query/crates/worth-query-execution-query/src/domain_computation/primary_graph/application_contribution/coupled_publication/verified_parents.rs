@@ -43,7 +43,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
             .primary_provider
             .retain_candidate_read_support(
                 execution,
-                &self.root_session,
+                &self.root,
                 parent.source(),
                 self.applied_position(),
                 None,

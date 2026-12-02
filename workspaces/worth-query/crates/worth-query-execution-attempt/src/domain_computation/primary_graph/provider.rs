@@ -72,6 +72,8 @@ pub mod inbound_terminal_index;
 pub use inbound_terminal_index::WorthQueryCanonicalInboundCompletion;
 pub use inbound_terminal_index::WorthQueryInboundTerminalIndexDenial;
 pub mod coupled_members;
+pub mod coupled_root;
+pub use coupled_root::{WorthQueryCoupledRoot, WorthQuerySettlementCoupledRoot};
 pub mod installation;
 pub mod invariant_execution;
 pub use invariant_execution::ClosedCoupledInvariantReceipts;

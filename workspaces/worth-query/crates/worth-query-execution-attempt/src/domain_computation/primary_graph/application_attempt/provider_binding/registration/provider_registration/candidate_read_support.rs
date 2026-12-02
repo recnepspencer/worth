@@ -8,8 +8,10 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_relational::facade::identity::EntityId;
 mod outgoing;
+/// The retained discovery reads of one coupled root's wave. A registered
+/// application attempt holds one; a settlement root holds its own.
 #[derive(Default)]
-pub(super) struct CandidateReadSupports {
+pub struct CandidateReadSupports {
     values: Vec<RetainedCandidateRead>,
     storage: Option<worth_execution::ExecutionMemoryReservation>,
     /// The slot of each retained verified parent, by its read.
@@ -18,7 +20,7 @@ pub(super) struct CandidateReadSupports {
     by_owner: worth_execution::ExecutionOrderedMap<(usize, usize), ()>,
 }
 impl CandidateReadSupports {
-    fn retain(
+    pub(in crate::domain_computation::primary_graph) fn retain(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         source: EntityId,
@@ -26,7 +28,10 @@ impl CandidateReadSupports {
         owner: Option<(usize, bool)>,
         support: CandidateReadSupport,
     ) -> Result<(), Denial> {
-        let (owner, incoming) = (owner.map(|(task, _)| task), owner.is_some_and(|(_, incoming)| incoming));
+        let (owner, incoming) = (
+            owner.map(|(task, _)| task),
+            owner.is_some_and(|(_, incoming)| incoming),
+        );
         let subject = support.subject();
         execution
             .run_native_with_checkpoint(|context| {
@@ -144,17 +149,19 @@ fn log_work(entries: usize) -> usize {
     entries.max(1).ilog2() as usize + 1
 }
 impl WorthQueryPrimaryGraphApplicationAttempt {
-    pub fn retain_candidate_read_support(
-        &mut self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        source: EntityId,
-        position: usize,
-        owner: Option<(usize, bool)>,
-        support: CandidateReadSupport,
-    ) -> Result<(), Denial> {
-        self.candidate_read_support
-            .retain(execution, source, position, owner, support)
+    /// The retained reads this registered root's coupled wave holds.
+    pub fn candidate_read_support(&self) -> &[RetainedCandidateRead] {
+        &self.candidate_read_support.values
     }
+    /// The registered root's own support store, for its coupled wave.
+    pub(in crate::domain_computation::primary_graph) fn candidate_read_supports_mut(
+        &mut self,
+    ) -> &mut CandidateReadSupports {
+        &mut self.candidate_read_support
+    }
+}
+/// Retained-read rules hold for the store whichever root owns it.
+impl CandidateReadSupports {
     /// Discovery evidence a reopened task retained ends at its invalidator.
     pub(in crate::domain_computation::primary_graph) fn supersede_owned_candidate_support(
         &mut self,
@@ -163,7 +170,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         invalidator: usize,
     ) -> Result<(), Denial> {
         let subject = "reopened discovery support";
-        let supports = &mut self.candidate_read_support;
+        let supports = self;
         charge_scan(execution, subject, log_work(supports.by_owner.len()))?;
         let Some(mut rank) = supports
             .by_owner
@@ -187,11 +194,8 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         }
         Ok(())
     }
-    pub fn reset_candidate_read_support(&mut self) {
-        self.candidate_read_support = CandidateReadSupports::default();
-    }
-    pub fn candidate_read_support(&self) -> &[RetainedCandidateRead] {
-        &self.candidate_read_support.values
+    pub(in crate::domain_computation::primary_graph) fn reset(&mut self) {
+        *self = Self::default();
     }
     /// The verified parent retained as `read` is reopened with a parent it
     /// consumed: its window ends at that invalidator (R3).
@@ -201,7 +205,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         read: ParentRead,
         invalidator: usize,
     ) -> Result<(), Denial> {
-        let supports = &mut self.candidate_read_support;
+        let supports = self;
         charge_scan(
             execution,
             "retained parent reopen",
@@ -217,7 +221,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
     }
     /// Whether any selector's query support is live: an append must compare it.
     pub(in crate::domain_computation::primary_graph) fn has_live_selection_support(&self) -> bool {
-        self.candidate_read_support.values.iter().any(|entry| {
+        self.values.iter().any(|entry| {
             entry.window_end.is_none() && matches!(entry.support, CandidateReadSupport::Query(_))
         })
     }
@@ -240,7 +244,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         first_root: usize,
     ) -> Result<Vec<(usize, bool)>, Denial> {
         let mut owners: Vec<(usize, bool)> = Vec::new();
-        for entry in &mut self.candidate_read_support.values {
+        for entry in &mut self.values {
             let (Some(owner), None, CandidateReadSupport::Query(_)) =
                 (entry.owner, entry.window_end, &entry.support)
             else {
@@ -276,13 +280,13 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
     /// each live root-owned selection support retained before it holds only
     /// up to that append (#238). One commit per stage evaluates a root once,
     /// so a later change to its support is no change to what it selected.
-    pub fn end_root_selections(
+    pub(in crate::domain_computation::primary_graph) fn end_root_selections(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         first_root: usize,
         at: usize,
     ) -> Result<(), Denial> {
-        for entry in &mut self.candidate_read_support.values {
+        for entry in &mut self.values {
             let (Some(owner), None) = (entry.owner, entry.window_end) else {
                 continue;
             };
@@ -310,7 +314,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
         invalidator: usize,
         settles: impl Fn(&dyn crate::ports::CandidateReadSupportPort) -> bool,
     ) -> Result<RetainedReadRequalification, Denial> {
-        let supports = &mut self.candidate_read_support;
+        let supports = self;
         charge_scan(
             execution,
             "retained parent qualification",

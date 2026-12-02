@@ -4,13 +4,10 @@
 //! to the candidate leaving the wave, charged per entry. A completed row whose
 //! every live outgoing entry is equal there selects exactly what it selected,
 //! so it keeps that support and is not re-closed; every other row is.
-use super::{
-    charge_scan, log_work, CandidateReadSupport, Denial, Kind,
-    WorthQueryPrimaryGraphApplicationAttempt,
-};
+use super::{charge_scan, log_work, CandidateReadSupport, CandidateReadSupports, Denial, Kind};
 use worth_execution::ExecutionOrderedMap;
 
-impl WorthQueryPrimaryGraphApplicationAttempt {
+impl CandidateReadSupports {
     /// Keep the outgoing support of the wave tasks whose every live outgoing
     /// entry is equal at `current`, and return them in order. Every other
     /// outgoing entry (changed, superseded, or with no owner) is removed: the
@@ -37,7 +34,7 @@ impl WorthQueryPrimaryGraphApplicationAttempt {
                 Denial::new(Kind::CandidateCapacityExceeded, subject)
             }
         };
-        let supports = &mut self.candidate_read_support;
+        let supports = self;
         let mut touched = ExecutionOrderedMap::<usize, ()>::default();
         let mut equal = ExecutionOrderedMap::<usize, ()>::default();
         let mut unowned = false;
