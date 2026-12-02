@@ -851,6 +851,7 @@
     "facade::mvcc::RelationalCallerAssociationRefusal",
     "facade::mvcc::RelationalCancellationSource",
     "facade::mvcc::RelationalCancellationToken",
+    "facade::mvcc::RelationalCommitOrigin",
     "facade::mvcc::RelationalCoupledAppendTouches",
     "facade::mvcc::RelationalCoupledAssemblyFailure",
     "facade::mvcc::RelationalCoupledAuthoredPublication",
