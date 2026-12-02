@@ -19,6 +19,7 @@ use crate::physical_runtime::{AdmittedRecordPlacementPolicy, PhysicalMutationDea
 
 mod admission;
 mod batch_capacity;
+pub(in crate::physical_runtime) use batch_capacity::WAL_SEGMENT_SHARE_DIVISOR;
 mod current;
 mod member_writes;
 pub(super) mod operation;

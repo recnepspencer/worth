@@ -227,6 +227,9 @@ impl PreparedAdoptionPublication {
                             custody: effects,
                             ..
                         } => return Ok(Outcome::ProductUnpublished(effects)),
+                        WorldDurablePublicationOutcome::NoEffect(no_effect) => {
+                            return Err(RequestDenial::Refused(no_effect))
+                        }
                     }
                 }
             }

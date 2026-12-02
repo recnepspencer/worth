@@ -139,7 +139,7 @@ fn drive(
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         match medium.advance_publication(execution, frame) {
-            Outcome::Pending => {
+            Outcome::Pending | Outcome::Staged => {
                 assert!(
                     Instant::now() < deadline,
                     "the original Query publication must settle"

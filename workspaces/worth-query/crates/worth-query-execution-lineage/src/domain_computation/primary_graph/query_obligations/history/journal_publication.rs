@@ -30,7 +30,17 @@ impl QueryObligationPublication<'_> {
         self.lifecycle
     }
     /// This carrier owns the original driver, never the token-state lock.
+    /// Staged frames settle first, publishing the Home's stage if they must.
     pub fn finish_pending(
+        &self,
+        medium: &dyn QueryObligationsMedium,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryObligationDenial> {
+        self.settle_staged(medium, request, true)?;
+        self.finish_single_pending(medium, request)
+    }
+    /// Settles the single pending frame; staged frames are left as they are.
+    pub fn finish_single_pending(
         &self,
         medium: &dyn QueryObligationsMedium,
         request: &ExecutionRequest<'_, '_>,
@@ -47,7 +57,7 @@ impl QueryObligationPublication<'_> {
         loop {
             match medium.advance_publication(request, &frame) {
                 QueryObligationPublicationOutcome::Committed(proof) => {
-                    return self.cutover(frame, proof, medium);
+                    return self.cutover(frame, proof, medium, false);
                 }
                 QueryObligationPublicationOutcome::ProvenNoEffect(proof) => {
                     Self::admit_subject(proof.subject(), medium, &frame)?;
@@ -94,7 +104,8 @@ impl QueryObligationPublication<'_> {
                     }
                     return Err(QueryObligationDenial::PublicationNoEffect);
                 }
-                QueryObligationPublicationOutcome::Pending => {
+                QueryObligationPublicationOutcome::Pending
+                | QueryObligationPublicationOutcome::Staged => {
                     request
                         .consult()
                         .map_err(QueryObligationDenial::Execution)?;
@@ -107,7 +118,7 @@ impl QueryObligationPublication<'_> {
             }
         }
     }
-    fn admit_subject(
+    pub(super) fn admit_subject(
         subject: &worth_proof::HomeQueryObligationSubject,
         medium: &dyn QueryObligationsMedium,
         frame: &QueryObligationFrame,
@@ -129,11 +140,12 @@ impl QueryObligationPublication<'_> {
         }
         Ok(())
     }
-    fn cutover(
+    pub(super) fn cutover(
         &self,
         frame: QueryObligationFrame,
         proof: worth_proof::DurablyCommitted<worth_proof::CommittedHomeQueryObligation>,
         medium: &dyn QueryObligationsMedium,
+        staged: bool,
     ) -> Result<(), QueryObligationDenial> {
         let prune_pins = matches!(
             frame.record(),
@@ -150,6 +162,7 @@ impl QueryObligationPublication<'_> {
             if let Some(transfer) = state
                 .journal
                 .as_ref()
+                .filter(|_| !staged)
                 .and_then(|journal| journal.interpretation_transfer.as_ref())
             {
                 transfer.validate(&state, &frame)?;
@@ -160,6 +173,12 @@ impl QueryObligationPublication<'_> {
                 .expect("prepared original journal")
                 .ledger
                 .readmit(frame.clone())?;
+            if staged {
+                let journal = state.journal.as_mut().expect("prepared original journal");
+                debug_assert_eq!(journal.staged.first(), Some(&frame));
+                journal.staged.remove(0);
+                return Ok(());
+            }
             if let Some(transfer) = state
                 .journal
                 .as_mut()

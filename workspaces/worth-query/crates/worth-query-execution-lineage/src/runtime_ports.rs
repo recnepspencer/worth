@@ -50,11 +50,12 @@ impl ManagedRunObligationPort for QueryObligationHistory {
         logical: &str,
         attempt: &str,
         product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
+        retention: worth_query_execution_runtime::facade::ports::ManagedRunRetention,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
     > {
-        QueryObligationHistory::retain_managed_run(self, request, logical, attempt, product)
+        QueryObligationHistory::retain_managed_run(self, request, logical, attempt, product, retention)
     }
 
     fn settle_managed_run_retention(

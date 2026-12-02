@@ -66,6 +66,7 @@ impl ActiveAttemptRecord {
         let resources = ActiveAttemptResources {
             durable_occurrence: None,
             durable_movement: None,
+            bundled_occurrence: None,
             durable_open: None,
             conditional_definition: None,
             product_comparison_costs: None,

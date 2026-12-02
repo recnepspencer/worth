@@ -13,6 +13,7 @@ mod outcome;
 mod progression;
 mod recovery;
 mod settlement;
+mod staging;
 mod successor;
 pub use bundle::{
     OrderedJournalBundle, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
@@ -27,6 +28,14 @@ pub use outcome::*;
 pub use recovery::{
     OrderedJournalPublicationRecovery, OrderedJournalPublicationResume, OrderedJournalStoppedPoll,
     OrderedJournalStoppedPublication,
+};
+pub use staging::{
+    OrderedJournalFollower, OrderedJournalFollowerFate, OrderedJournalFollowerRefusal,
+    OrderedJournalLead, OrderedJournalStageDenial, OrderedJournalStagedFate,
+    OrderedJournalStagedTicket, MAXIMUM_STAGED_ENTRIES, MAXIMUM_STAGED_PAYLOAD_BYTES,
+};
+pub(in crate::physical_runtime) use staging::{
+    RegisteredFollower, StagedInFlight, StagedJournalEntry,
 };
 type Failure = OrderedJournalPublicationFailure;
 impl OrderedJournal<'_> {

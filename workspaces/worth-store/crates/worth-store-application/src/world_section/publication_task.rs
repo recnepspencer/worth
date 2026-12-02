@@ -149,6 +149,7 @@ impl Endpoint {
             },
             Some(
                 WorldPublicationObservation::Pending
+                | WorldPublicationObservation::Staged
                 | WorldPublicationObservation::EvidenceRequired,
             )
             | None => self,
@@ -198,6 +199,7 @@ impl WorldPublicationTask {
         use worth_foundational::facade::DurablePublicationFate;
         let endpoint = match &observation {
             WorldPublicationObservation::Pending
+            | WorldPublicationObservation::Staged
             | WorldPublicationObservation::EvidenceRequired => return observation,
             WorldPublicationObservation::Finished(completion) => match completion.fate() {
                 DurablePublicationFate::Committed => return observation,

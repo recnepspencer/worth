@@ -191,7 +191,9 @@ where
                             .finish(candidate)
                     },
                 ) {
-                    Ok((outcome, completion)) => (Ok(outcome), Some(completion)),
+                    Ok((outcome, completion)) => {
+                        (outcome.map_err(PublicationDenial::Refused), Some(completion))
+                    }
                     Err((PublicationOutcome::ProductUnpublished(effects), completion)) => {
                         (Ok(PublicationOutcome::ProductUnpublished(effects)), completion)
                     }

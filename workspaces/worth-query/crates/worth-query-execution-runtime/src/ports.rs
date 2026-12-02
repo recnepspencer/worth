@@ -87,6 +87,17 @@ pub trait PrimaryMutationLease: Any + Send + Sync {
     fn into_any(self: Box<Self>) -> Box<dyn Any + Send + Sync>;
 }
 
+/// When a managed run's retention record must be durable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ManagedRunRetention {
+    /// An atomic run: every effect it makes lands in its one commit, so its
+    /// record rides in that commit's WAL member.
+    RidesWithCommit,
+    /// A bounded-step run can act, park and resume before any commit; its
+    /// record is durable before the run starts.
+    DurableBeforeRun,
+}
+
 /// Lower runtime-side port for recording managed-run obligation history.
 pub trait ManagedRunObligationPort: Any + Send + Sync {
     fn retain_managed_run(
@@ -95,6 +106,7 @@ pub trait ManagedRunObligationPort: Any + Send + Sync {
         logical: &str,
         attempt: &str,
         product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
+        retention: ManagedRunRetention,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,

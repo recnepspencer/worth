@@ -36,7 +36,7 @@ impl OrderedJournalPublicationAdmission {
         }
     }
 }
-pub(super) struct AdmissionReservation {
+pub(in crate::physical_runtime) struct AdmissionReservation {
     pub(super) owner: Arc<Mutex<OrderedJournalState>>,
 }
 impl Drop for AdmissionReservation {
@@ -112,30 +112,8 @@ impl OrderedJournal<'_> {
             }
         }
     }
-    /// The active original's physical attempt publishes its own visibility; a
-    /// writer holding admission notifies `admitting_done` on release.
     pub(super) fn await_active_writer(&self, deadline: std::time::Instant) {
-        let owner = self.runtime.ordered_journal_owner();
-        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(active) = state.active.as_ref().and_then(Weak::upgrade)
-            && active.state().live
-        {
-            drop(state);
-            active.wait_until(deadline);
-            return;
-        }
-        if state.admitting {
-            let now = worth_execution::MonotonicClock::system().now();
-            if let Some(remaining) = deadline.checked_duration_since(now) {
-                let done = Arc::clone(&state.admitting_done);
-                let _ = done
-                    .wait_timeout_while(state, remaining, |s| s.admitting)
-                    .unwrap_or_else(|p| p.into_inner());
-            }
-            return;
-        }
-        drop(state);
-        std::thread::yield_now();
+        self.runtime.await_journal_writer(deadline);
     }
     fn admit_owned(
         &self,
@@ -164,6 +142,19 @@ impl OrderedJournal<'_> {
         let _reservation = AdmissionReservation {
             owner: owner.clone(),
         };
+        // Entries staged before this original precede it in WAL order; when
+        // they were not published, neither is it.
+        if self.runtime.staged_journal_entries() > 0 {
+            if !self
+                .runtime
+                .flush_staged_held(&_reservation, interruption.clone())
+            {
+                return Err(Failure::StagedPredecessor.into());
+            }
+            if let Some(position) = self.runtime.ordered_journal_state().unresolved_first(self.name) {
+                return Err(Failure::Unresolved { position }.into());
+            }
+        }
         let mut publication = publication
             .take()
             .ok_or(OrderedJournalOperationFailure::Stopped)?;
@@ -245,5 +236,80 @@ impl OrderedJournal<'_> {
             },
             recovery: OrderedJournalPublicationRecovery { shared },
         })
+    }
+}
+
+impl ServingPhysicalRuntime {
+    /// Sleeps until the Home journal writer is released or `deadline`. The
+    /// active original's physical attempt publishes its own visibility; a
+    /// writer holding admission notifies `admitting_done` on release.
+    pub(super) fn await_journal_writer(&self, deadline: std::time::Instant) {
+        let owner = self.ordered_journal_owner();
+        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(active) = state.active.as_ref().and_then(Weak::upgrade)
+            && active.state().live
+        {
+            drop(state);
+            active.wait_until(deadline);
+            return;
+        }
+        if state.admitting {
+            let now = worth_execution::MonotonicClock::system().now();
+            if let Some(remaining) = deadline.checked_duration_since(now) {
+                let done = Arc::clone(&state.admitting_done);
+                let _ = done
+                    .wait_timeout_while(state, remaining, |s| s.admitting)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            return;
+        }
+        drop(state);
+        std::thread::yield_now();
+    }
+}
+
+/// Takes the Home journal writer, waiting while another original holds it
+/// until `deadline`. Refuses before taking it when any of `journals` holds an
+/// indeterminate entry.
+pub(super) fn admit_home_writer(
+    runtime: &ServingPhysicalRuntime,
+    journals: &[OrderedJournalName],
+    deadline: PhysicalMutationDeadline,
+    interruption: Option<&worth_execution::ExecutionInterruptionView>,
+) -> Result<AdmissionReservation, OrderedJournalBundleFailure> {
+    let clock = worth_execution::MonotonicClock::system();
+    let until = clock.now() + std::time::Duration::from_millis(deadline.signal_deadline().get());
+    let owner = runtime.ordered_journal_owner();
+    loop {
+        if let Some(stop) = interruption.and_then(|view| view.check_live().err()) {
+            return Err(OrderedJournalBundleFailure::OriginalRequestStopped(stop));
+        }
+        {
+            let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some((journal, position)) = journals
+                .iter()
+                .find_map(|name| state.unresolved_first(*name).map(|p| (*name, p)))
+            {
+                return Err(OrderedJournalBundleFailure::Journal {
+                    journal,
+                    failure: Failure::Unresolved { position },
+                });
+            }
+            let active = state
+                .active
+                .as_ref()
+                .and_then(Weak::upgrade)
+                .is_some_and(|active| active.state().live);
+            if !state.admitting && !active {
+                state.admitting = true;
+                return Ok(AdmissionReservation {
+                    owner: owner.clone(),
+                });
+            }
+        }
+        if clock.now() >= until {
+            return Err(OrderedJournalBundleFailure::WriterBusy);
+        }
+        runtime.await_journal_writer(until.min(clock.now() + std::time::Duration::from_millis(20)));
     }
 }

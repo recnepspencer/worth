@@ -72,6 +72,16 @@ impl WorldDurableOpenCustody {
             _funding: funding,
         }))
     }
+    /// A submitted open the medium staged and has not yet acknowledged.
+    pub(crate) fn awaiting_acknowledgement(&self) -> bool {
+        matches!(
+            *self
+                .admission
+                .lock()
+                .unwrap_or_else(|error| error.into_inner()),
+            OriginalOpenAdmission::Submitted(None)
+        )
+    }
     pub(crate) fn acknowledge(&self, committed: DurablyCommitted<ActualWorldPublication>) {
         // The binding submitted this subject and retains it until this exact
         // actual committed result is returned. Preserve that move-only proof.

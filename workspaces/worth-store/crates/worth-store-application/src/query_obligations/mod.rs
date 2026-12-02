@@ -111,6 +111,29 @@ impl QueryObligationsMedium for ApplicationQueryObligations {
             Physical::Unresolved => QueryObligationPublicationOutcome::Unresolved,
         }
     }
+    fn stage_publication(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        frame: &QueryObligationFrame,
+    ) -> QueryObligationPublicationOutcome {
+        if frame.home() == self.home && self.journal.stage(request, frame.position(), frame.bytes())
+        {
+            return QueryObligationPublicationOutcome::Staged;
+        }
+        self.advance_publication(request, frame)
+    }
+    fn staged_publication_settled(&self, frame: &QueryObligationFrame) -> bool {
+        self.journal.staged_settled(frame.position(), frame.bytes())
+    }
+    fn publish_staged(&self) {
+        self.journal.publish_staged();
+    }
+    fn staged_publication_committed(&self, frame: &QueryObligationFrame) -> bool {
+        frame.home() == self.home
+            && self
+                .journal
+                .staged_committed(frame.position(), frame.bytes())
+    }
     fn acknowledge_no_effect(
         &self,
         proof: worth_proof::NoEffectHomeQueryObligation,

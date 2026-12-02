@@ -42,7 +42,7 @@ impl WorthQueryPrimaryGraphProvider {
         let retired = match self
             .world_history
             .get()
-            .map(|world| world.retire_changed_history_with_request(execution))
+            .map(|world| world.retire_changed_history_after_mutation_with_request(execution))
         {
             Some(Ok(retired)) => retired,
             Some(Err(

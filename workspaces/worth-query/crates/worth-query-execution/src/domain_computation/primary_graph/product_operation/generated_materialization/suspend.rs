@@ -315,7 +315,7 @@ where
                     Ok((outcome, completion)) => super::durable_publication::finish_suspension_outcome(
                         application,
                         &product,
-                        Ok(outcome),
+                        outcome.map_err(PublicationDenial::Refused),
                         branch,
                         correspondence,
                         producer,

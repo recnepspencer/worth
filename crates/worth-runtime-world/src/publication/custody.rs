@@ -3,6 +3,7 @@
 //! The catalog holds the record. A phase holds the one caller capability;
 //! losing that capability exposes the existing effects without owner calls.
 
+mod bundled_occurrence;
 mod conditional_definition;
 mod creation;
 mod creation_reactivation;

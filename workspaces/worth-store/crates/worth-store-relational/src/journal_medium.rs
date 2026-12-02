@@ -16,8 +16,8 @@ use worth_relational::facade::durability::{
     RelationalDurableMedium, RelationalDurableMediumFailure, RelationalDurableMediumStop,
 };
 use worth_store::physical_runtime::{
-    AdmittedRecordPlacementPolicy, OrderedJournal, OrderedJournalDenial, OrderedJournalPublication,
-    OrderedJournalPublished, PhysicalMutationDeadline, ServingPhysicalRuntime,
+    AdmittedRecordPlacementPolicy, OrderedJournalName, OrderedJournalPublication,
+    PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 
 /// How long one journal publication may take before Store refuses it.
@@ -95,30 +95,43 @@ impl StoreJournalMedium {
             .as_ref()
             .expect("retired medium cannot publish or read")
     }
-    /// Append `bytes` at `entry` of the borrowed journal.
-    fn publish_entry(
+}
+
+impl StoreJournalMedium {
+    /// A canonical commit leads the Home's next WAL member: entries other
+    /// owners staged ride ahead of it and a registered follower's entries
+    /// (the World occurrence it settles) behind it. Relational's fate is this
+    /// member's real outcome for its own entry.
+    fn publish_led_commit(
         &self,
-        journal: Result<OrderedJournal<'_>, OrderedJournalDenial>,
-        entry: u64,
-        bytes: &[u8],
+        artifact: &RelationalCanonicalCommitArtifact,
     ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
-        let journal = match journal {
-            Ok(journal) => journal,
-            Err(denial) => return publication_failure::unavailable(denial),
-        };
+        if let Err(denial) = self.serving().canonical_commits() {
+            return publication_failure::unavailable(denial);
+        }
         let Some(deadline) =
             PhysicalMutationDeadline::after_milliseconds(PUBLICATION_DEADLINE_MILLIS)
         else {
             return publication_failure::no_effect(RelationalDurableMediumStop::DeadlineElapsed);
         };
-        let publication =
-            OrderedJournalPublication::new(entry, bytes.to_vec(), self.placement, deadline);
-        match journal.publish_after_writer(publication) {
-            Ok(
-                OrderedJournalPublished::Committed(_)
-                | OrderedJournalPublished::AlreadyCommitted(_),
-            ) => DurablePublicationFate::Committed,
-            Err(failure) => publication_failure::journal(failure),
+        let bytes = artifact.as_bytes();
+        let publication = OrderedJournalPublication::new(
+            artifact.position().0,
+            bytes.to_vec(),
+            self.placement,
+            deadline,
+        );
+        match self.serving().publish_led(
+            OrderedJournalName::relational_canonical_commits(),
+            publication,
+            (
+                artifact.commit_id().0,
+                *artifact.payload_digest().as_bytes(),
+            ),
+            None,
+        ) {
+            Ok(_) => DurablePublicationFate::Committed,
+            Err(failure) => publication_failure::bundle(failure),
         }
     }
 }
@@ -222,11 +235,7 @@ impl RelationalDurableMedium for StoreJournalMedium {
         &self,
         artifact: &RelationalCanonicalCommitArtifact,
     ) -> DurablePublicationFate<RelationalDurableMediumFailure> {
-        self.publish_entry(
-            self.serving().canonical_commits(),
-            artifact.position().0,
-            artifact.as_bytes(),
-        )
+        self.publish_led_commit(artifact)
     }
 
     fn publish_transition(

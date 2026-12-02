@@ -24,8 +24,22 @@ pub(in super::super) struct Recorder {
     crashed: std::sync::atomic::AtomicBool,
     surviving: Mutex<Option<u32>>,
     undecided: Mutex<Option<bool>>,
+    /// While set, a coalescing submission stages its subject here instead of
+    /// writing it, as the Home's WAL stage does.
+    staging: std::sync::atomic::AtomicBool,
+    pub(in super::super) staged: Mutex<Vec<WorldDurableArtifact>>,
+    pub(in super::super) withdrawn: Mutex<Vec<WorldDurableArtifact>>,
 }
 impl Recorder {
+    /// Coalescing submissions stage their subjects until disarmed.
+    pub(in super::super) fn stage_submissions(&self, staging: bool) {
+        self.staging
+            .store(staging, std::sync::atomic::Ordering::SeqCst);
+    }
+    /// Durable World rows per journal, staged subjects excluded.
+    pub(in super::super) fn row_count(&self) -> usize {
+        self.rows.lock().unwrap().len()
+    }
     /// The next World write reports an indeterminate fate. `landed` decides
     /// whether it actually became durable; the writer cannot tell.
     pub(in super::super) fn undecide_next(&self, landed: bool) {
@@ -70,6 +84,9 @@ impl Recorder {
             crashed: std::sync::atomic::AtomicBool::new(false),
             surviving: Mutex::new(None),
             undecided: Mutex::new(None),
+            staging: std::sync::atomic::AtomicBool::new(false),
+            staged: Mutex::new(Vec::new()),
+            withdrawn: Mutex::new(Vec::new()),
         })
     }
     pub(super) fn successor(&self) -> Arc<Self> {
@@ -91,6 +108,9 @@ impl Recorder {
             crashed: std::sync::atomic::AtomicBool::new(false),
             surviving: Mutex::new(None),
             undecided: Mutex::new(None),
+            staging: std::sync::atomic::AtomicBool::new(false),
+            staged: Mutex::new(Vec::new()),
+            withdrawn: Mutex::new(Vec::new()),
         })
     }
     /// This model installs one unchanged declared program; it has no adoption table.
@@ -186,11 +206,38 @@ impl RuntimeWorldDurableMedium for Recorder {
     ) -> Result<Box<dyn WorldCheckpointReadSource>, WorldDurableMediumDenial> {
         Ok(self.snapshot())
     }
+    fn stage_publication(
+        &self,
+        subject: &WorldDurableArtifact,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> WorldPublicationObservation {
+        if !self.staging.load(std::sync::atomic::Ordering::SeqCst) {
+            return self.advance_publication(subject, execution);
+        }
+        self.staged.lock().unwrap().push(subject.clone());
+        WorldPublicationObservation::Staged
+    }
+    fn withdraw_staged_publication(&self, subject: &WorldDurableArtifact) -> bool {
+        let mut staged = self.staged.lock().unwrap();
+        let same = |staged: &WorldDurableArtifact| {
+            staged.journal() == subject.journal() && staged.as_bytes() == subject.as_bytes()
+        };
+        if !staged.last().is_some_and(same) {
+            return false;
+        }
+        let withdrawn = staged.pop().expect("last staged subject");
+        self.withdrawn.lock().unwrap().push(withdrawn);
+        true
+    }
     fn advance_publication(
         &self,
         subject: &WorldDurableArtifact,
         _: &ExecutionRequest<'_, '_>,
     ) -> WorldPublicationObservation {
+        // Observing a staged subject publishes it, as a Home flush would.
+        self.staged.lock().unwrap().retain(|staged| {
+            staged.journal() != subject.journal() || staged.as_bytes() != subject.as_bytes()
+        });
         self.subjects.lock().unwrap().push(subject.clone());
         if self.held.load(std::sync::atomic::Ordering::SeqCst) {
             return WorldPublicationObservation::Pending;

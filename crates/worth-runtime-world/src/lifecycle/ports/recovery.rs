@@ -15,6 +15,10 @@ pub(crate) trait RuntimeWorldRecoveryService:
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
+    fn retire_changed_history_after_mutation_with_request(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
     fn retire_unprotected_history_with_request(
         &self,
         keep: &crate::identity::CompositeCommitIdentity,

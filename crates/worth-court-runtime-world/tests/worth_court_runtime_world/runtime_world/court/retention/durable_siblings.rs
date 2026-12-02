@@ -181,6 +181,7 @@ mod close_custody;
 mod merge_reopen;
 mod original_continuation;
 mod original_publication;
+mod staged_open_refusal;
 mod unresolved_creation;
 
 #[test]

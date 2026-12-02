@@ -42,6 +42,15 @@ impl<'home> ApplicationHomeStorage<'home> {
         self.context.serving.media_counter_observer()
     }
 
+    /// Whether one plain mutation's owner entries share one WAL member (the
+    /// default) or each publish as its own member, as a non-plain mutation's
+    /// do. Turning coalescing off first publishes everything staged. Either
+    /// policy commits the same entries, in the same order, with the same
+    /// receipts; only the number of WAL members differs.
+    pub fn set_journal_coalescing(&self, enabled: bool) {
+        self.context.serving.set_journal_coalescing(enabled);
+    }
+
     /// Retains the exact selected Native, Signal, World, and branch frontier.
     pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
         self.context.frontier_retention()

@@ -58,14 +58,16 @@ pub(crate) use association::{
     decode_association, encode_association, encode_home_transition_association,
 };
 pub(crate) use binding::{
-    ActualWorldNoEffectPublication, ActualWorldPublication, HomeProgramBindingReservation,
-    PreparedOccurrenceLocation, WorldCommittedPublication, WorldDurableMediumBinding,
-    WorldDurablePublicationStop, WorldDurableSettlementStop, WorldPublicationRefusal,
+    ActualWorldNoEffectPublication, ActualWorldPublication, FollowerFlightClaim,
+    HomeProgramBindingReservation, PreparedOccurrenceLocation, Submitted,
+    WorldCommittedPublication, WorldDurableMediumBinding, WorldDurablePublicationStop,
+    WorldDurableSettlementStop, WorldPublicationRefusal,
 };
 pub(crate) use frontiers::WorldIdentityFrontiers;
 pub use medium::{
     RuntimeWorldDurableMedium, WorldDurableHomeBinding, WorldDurableMediumDenial,
-    WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
+    WorldOccurrenceFollower, WorldOccurrenceFollowerFate, WorldPublicationCompletion,
+    WorldPublicationObservation, WorldPublicationTaskPosture, WorldRelationalCommitEvidence,
 };
 pub use readmission::WorldReadmissionDenial;
 pub(crate) use readmission::WorldRecoveredJournalState;

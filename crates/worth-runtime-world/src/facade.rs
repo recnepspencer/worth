@@ -9,10 +9,11 @@ pub use crate::durability::{
     WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
     WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
     WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
-    WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOriginalObservation,
-    WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
-    WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
-    WorldReadmissionDenial,
+    WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOccurrenceFollower,
+    WorldOccurrenceFollowerFate, WorldOriginalObservation, WorldOriginalObservationDenial,
+    WorldOriginalStateObservation, WorldProgramActivationHistory, WorldPublicationCompletion,
+    WorldPublicationObservation, WorldPublicationTaskPosture, WorldReadmissionDenial,
+    WorldRelationalCommitEvidence,
 };
 
 // Public signatures below name the already-issued component owner bundles and

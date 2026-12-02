@@ -217,7 +217,12 @@ pub(super) fn publish<Schema: ApplicationSchema>(
                     proposal,
                     prepare_views,
                 ) {
-                    Ok((outcome, views)) => (outcome, views),
+                    Ok((outcome, views)) => (
+                        outcome.map_err(|no_effect| {
+                            publication_refusal(PublicationDenial::Refused(no_effect))
+                        })?,
+                        views,
+                    ),
                     Err((outcome, views)) => (outcome, views.flatten()),
                 };
                 (outcome, receipt, views)

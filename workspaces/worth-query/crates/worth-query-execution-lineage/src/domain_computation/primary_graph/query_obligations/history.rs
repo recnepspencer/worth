@@ -29,6 +29,7 @@ pub use resource::ResourceDisposal;
 pub mod journal_publication;
 pub mod managed_cleanup;
 pub mod publication_allocation;
+pub mod staged_publication;
 pub use publication_allocation::QueryObligationJournalState;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryProgramSupportRetirementReceipt {

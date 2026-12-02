@@ -68,7 +68,7 @@ fn six_mebibyte_ordinary_label_commits_and_its_home_reopens_to_serve_the_next_co
         home_bytes(&location) - before
     );
     home.close(&execution)
-        .unwrap_or_else(|refused| panic!("large-value close: {refused:?}"))
+        .unwrap_or_else(|refused| panic!("large-value close: {refused:?} {:?}", refused.directory_denial()))
         .reclaim();
     let home = open_funded(location, execution);
     let persisted = read_open_account_label(&home);
