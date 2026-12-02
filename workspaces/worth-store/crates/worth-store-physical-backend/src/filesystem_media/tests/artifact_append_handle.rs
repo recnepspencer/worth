@@ -229,3 +229,61 @@ fn append_handle_reproduces_the_lean_model_vectors() {
     assert_eq!(opened, 3);
     assert_eq!(cached(&media), None);
 }
+
+#[test]
+fn lost_ownership_seals_in_flight_append_handle_restore() {
+    let parent = tempfile::tempdir().unwrap();
+    let media = qualified(&parent.path().join("sealed"), MediaFaultSchedule::default());
+    let (_, segment) = segment(&media);
+    assert!(append(&media, &segment, 4));
+    let key = segment.coordination_key();
+    let cache = media.artifact_tree_owner().append_handle().unwrap();
+    let (lease, open) = cache.take(&key);
+    let open = open.expect("warm append cached the segment handle");
+    media.artifact_tree_owner().invalidate_mutation_authority();
+    cache.restore(lease, open);
+    assert_eq!(
+        cached(&media),
+        None,
+        "sealing prevents an in-flight lease from repopulating the cache"
+    );
+}
+
+#[test]
+fn concurrent_append_and_removal_never_leaves_stale_cached_handle() {
+    let parent = tempfile::tempdir().unwrap();
+    let media = std::sync::Arc::new(qualified(
+        &parent.path().join("concurrent"),
+        MediaFaultSchedule::default(),
+    ));
+    let (wal, seg) = segment(&media);
+    let _ = wal;
+    for round in 0..8_u64 {
+        if round > 0 {
+            media.artifact_tree().write_new(&seg, b"head").unwrap();
+        }
+        assert!(append(&media, &seg, 4));
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let append_media = std::sync::Arc::clone(&media);
+        let append_seg = seg.clone();
+        let append_start = std::sync::Arc::clone(&start);
+        let appender = std::thread::spawn(move || {
+            append_start.wait();
+            let _ = append(&append_media, &append_seg, 12);
+            let _ = append_media
+                .artifact_tree()
+                .synchronize_file_effect(&append_seg);
+        });
+        start.wait();
+        media
+            .artifact_tree()
+            .remove_file_durably(&seg)
+            .unwrap_or_else(|e| panic!("round {round} removal must not hit sharing error: {e:?}"));
+        appender.join().unwrap();
+        assert_eq!(
+            cached(&media),
+            None,
+            "round {round} removal must not leave a stale cached handle"
+        );
+    }
+}

@@ -3,11 +3,12 @@ Cached WAL append handle and reused managed-mutation workers.
 
 Mirrors
   workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/
-    artifact_tree/append_handle.rs   `take`, `restore`, `invalidate`  -> `lookup`, slot updates
+    artifact_tree/append_handle.rs   `take`, `restore`, `invalidate`, `seal` -> `lookup`, slot updates
     artifact_tree/artifact_append.rs `append_artifact_exact_at`       -> `stepC` (`append`)
     artifact_tree/publication_effect/execution/file_synchronization.rs
                                      `synchronize_file_observed`      -> `stepC` (`sync`)
-    media_owner.rs                   `begin_mutation` (invalidates first),
+    media_owner.rs                   `begin_mutation` / coordinated mutations (invalidate inside lock),
+                                     `invalidate_mutation_authority` (seals cache),
                                      `begin_artifact_append_mutation` -> `mutate`
   workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/
     managed_work/worker_pool.rs      `dispatch`, `park`               -> `dispatch`, `finish`
@@ -44,11 +45,11 @@ is free to take it, so no job waits behind a running one.
     releasing every parked worker leaves no thread.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:59-94 sha256:2a8989d74a2d53a2c3881c775f95dadf693d94f28337863c3d8a76152aa89c08
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:61-115 sha256:0eaa8ec031856a2aeed85dc8b96ed1f0f1b9aa51b3d8eb3bfe5e0d8bfc82699a
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:58-115 sha256:700bfe9dd02341b6a4882aaa8f8ec4ff43d378c7a4d326a38c1c8d6268e63098
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-70 sha256:f6436b2aefe5645727661476aaeccba3d6ae5e48519edddea6bf1e8ee462b420
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:9ff9777cde102beb9b98ffac28bcfa5931f495ccad1f49e40bb2dc3e977a2020
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:335-350 sha256:f99529c245e78b392eaa6f4828e76a627a91e4abef31edf5120899af374a5ab9
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:b6912730564bc2c8bbb5c830e472ffe2913b48e082e5ab56ab7f997307a5bd99
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:310-368 sha256:70f1fc2fa108d67bc36b11abba7d1db83e39c553a5655b81dff578c944bc819b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:46-99 sha256:f530aba992a15cf6533624041e81092d285aa8f3ca476a74eafa854a0fba37cf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:146-181 sha256:a86b2971b8c5fff9d5e5e2bdbdd5bfb34d5fbd33ffe0eeace3b98804247d9689
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:184-202 sha256:a2df36eaeb30bcbae77ac191db7be54586764b7e4949b19b37af874bd892ca8d

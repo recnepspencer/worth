@@ -22,9 +22,11 @@ pub(in crate::filesystem_media) struct ArtifactAppendHandleCache {
 
 /// `epoch` advances on every invalidation, so a handle taken out for one
 /// operation returns only when no invalidation happened while it was out.
+/// `sealed` permanently disables caching once mutation ownership is lost.
 #[derive(Debug, Default)]
 struct AppendHandleSlot {
     epoch: u64,
+    sealed: bool,
     cached: Option<CachedArtifactAppend>,
 }
 
@@ -58,25 +60,33 @@ impl CachedArtifactAppend {
 
 impl ArtifactAppendHandleCache {
     /// Takes the cached handle when it opens exactly `key`; a handle for any
-    /// other artifact is closed. The lease returns a handle via `restore`.
+    /// other artifact is closed outside the lock. The lease returns a handle
+    /// via `restore`.
     pub(in crate::filesystem_media) fn take(
         &self,
         key: &str,
     ) -> (AppendHandleLease, Option<CachedArtifactAppend>) {
         let mut slot = self.slot();
-        let cached = slot.cached.take().filter(|cached| cached.key == key);
-        (AppendHandleLease { epoch: slot.epoch }, cached)
+        let (epoch, sealed, taken) = (slot.epoch, slot.sealed, slot.cached.take());
+        drop(slot);
+        let cached = if sealed {
+            drop(taken);
+            None
+        } else {
+            taken.filter(|cached| cached.key == key)
+        };
+        (AppendHandleLease { epoch }, cached)
     }
 
-    /// Keeps `handle` open for the next append unless an invalidation happened
-    /// since `lease` was issued, in which case it closes here.
+    /// Keeps `handle` open for the next append unless an invalidation or seal
+    /// happened since `lease` was issued, in which case it closes here.
     pub(in crate::filesystem_media) fn restore(
         &self,
         lease: AppendHandleLease,
         handle: CachedArtifactAppend,
     ) {
         let mut slot = self.slot();
-        if slot.epoch == lease.epoch {
+        if !slot.sealed && slot.epoch == lease.epoch {
             slot.cached = Some(handle);
             return;
         }
@@ -87,6 +97,17 @@ impl ArtifactAppendHandleCache {
     /// Closes the cached handle before an admitted mutation takes effect.
     pub(in crate::filesystem_media) fn invalidate(&self) {
         let mut slot = self.slot();
+        slot.epoch = slot.epoch.wrapping_add(1);
+        let closed = slot.cached.take();
+        drop(slot);
+        drop(closed);
+    }
+
+    /// Permanently disables caching and closes any cached handle after
+    /// mutation ownership is lost so no in-flight append can repopulate it.
+    pub(in crate::filesystem_media) fn seal(&self) {
+        let mut slot = self.slot();
+        slot.sealed = true;
         slot.epoch = slot.epoch.wrapping_add(1);
         let closed = slot.cached.take();
         drop(slot);
