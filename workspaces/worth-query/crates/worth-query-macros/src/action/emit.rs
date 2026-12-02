@@ -180,6 +180,9 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
     let binding_identity = identity(action, "binding");
     let handler_identity = identity(action, if action.body { "body" } else { "handler" });
     let program = action.program.then(|| quote!(program required,));
+    let workflow = action.workflow_requirements.as_ref().map(
+        |requirements| quote!(workflow_authority required, workflow_requirements #requirements,),
+    );
     let coupled = action
         .coupled_outputs
         .as_ref()
@@ -222,7 +225,7 @@ fn mutation_binding(input: &DeriveInput, action: &ActionDeclaration) -> TokenStr
             #vis #binding for #intent, schema #schema, context #context,
             identity #binding_identity, input #input_binding, operation #operation,
             result #result, decision #decision, handler identity #handler_identity,
-            #program #inspection #coupled outputs #outputs, #source #scope
+            #program #workflow #inspection #coupled outputs #outputs, #source #scope
         );
     }
 }

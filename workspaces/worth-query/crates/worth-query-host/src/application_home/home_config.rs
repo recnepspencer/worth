@@ -12,8 +12,8 @@ use worth_query_execution::facade::{
     },
     application_installation::{WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster},
     primary_graph::{
-        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
-        WorthQueryRuntimeClock,
+        WorthQueryExternalEffectTransport, WorthQueryPrimaryGraphBootstrap,
+        WorthQueryPrimaryGraphInstallationDenial, WorthQueryRuntimeClock,
     },
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
@@ -65,6 +65,8 @@ where
         >,
     >,
     pub(super) merge_policies: Option<crate::program::MergePolicyCheck>,
+    pub(super) external_effect_transport:
+        Option<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
 }
 
@@ -108,6 +110,7 @@ where
             authorization_time_source: None,
             capability_calendar: None,
             merge_policies: None,
+            external_effect_transport: None,
             initial_state: Box::new(|_, _, _| Ok(())),
         }
     }
@@ -240,6 +243,19 @@ where
         calendar: impl worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
     ) -> Self {
         self.capability_calendar = Some(std::sync::Arc::new(calendar));
+        self
+    }
+
+    /// Supplies the transport every declared external effect of this Home is
+    /// dispatched and recovered through. The opened Home carries it before it
+    /// serves any request, on a Memory and a Directory Home alike. A Home
+    /// opened without one commits each emitted effect to its outbox without
+    /// contacting anyone, and refuses to redispatch it.
+    pub fn with_external_effect_transport(
+        mut self,
+        transport: std::sync::Arc<dyn WorthQueryExternalEffectTransport>,
+    ) -> Self {
+        self.external_effect_transport = Some(transport);
         self
     }
 

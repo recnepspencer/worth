@@ -39,20 +39,73 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         })?;
         column.refuse_unless(!record.is_set(), "an optional record edit")?;
         changes.push(if let Some(record) = record.optional() {
-            quote!(.optional_record(#record, self.#member)?)
+            quote!(.optional_record(#record, self.#member))
         } else {
             let column = column.required(member.span(), DERIVE)?;
-            quote!(.field(#column, self.#member)?)
+            quote!(.field(#column, self.#member))
         });
     }
     let frag = fragment();
+    // Every change but the last propagates its refusal; the last change's
+    // result is the edit's, so no `Ok(..?)` reaches a consumer's clippy.
+    let body = match changes.split_last() {
+        Some((last, earlier)) => quote!(#frag::EntityEdit::new() #(#earlier?)* #last),
+        None => quote!(::core::result::Result::Ok(#frag::EntityEdit::new())),
+    };
     Ok(quote! {
         impl #parameters #name #arguments #constraints {
             #vis fn into_edit(self) -> ::core::result::Result<
                 #frag::EntityEdit<#fragment_type, #entity, #aspect>, #frag::RecordRefusal,
             > {
-                ::core::result::Result::Ok(#frag::EntityEdit::new() #(#changes)*)
+                #body
             }
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    fn into_edit_body(fields: &str) -> String {
+        let source = format!(
+            "#[worth_query(fragment = Fragment, entity = Task, aspect = Facts)] struct Patch {{ {fields} }}"
+        );
+        let input = syn::parse_str(&source).expect("the patch is a Rust item");
+        let expansion = super::expand(&input)
+            .expect("the patch expands")
+            .to_string();
+        let (_, body) = expansion
+            .split_once("RecordRefusal , > {")
+            .expect("into_edit returns the edit or its refusal");
+        body.to_owned()
+    }
+
+    /// The last change's result is the edit's result: rewrapping it as
+    /// `Ok(..?)` is what clippy reports as `needless_question_mark` in every
+    /// consumer crate that derives an edit.
+    #[test]
+    fn the_last_change_is_returned_without_rewrapping_its_result() {
+        let body = into_edit_body(
+            "#[worth_query(column = TITLE)] title: FieldEdit<String>, \
+             #[worth_query(optional_record = Row::COL.schedule)] schedule: FieldEdit<Schedule>,",
+        );
+        assert!(
+            body.contains(
+                ". field (TITLE , self . title) ? . optional_record (Row :: COL . schedule , self . schedule) }"
+            ),
+            "{body}"
+        );
+        assert!(!body.contains("Ok"), "{body}");
+
+        let single = into_edit_body("#[worth_query(column = TITLE)] title: FieldEdit<String>,");
+        assert!(
+            single.contains("EntityEdit :: new () . field (TITLE , self . title) }"),
+            "{single}"
+        );
+
+        let empty = into_edit_body("marker: ::core::marker::PhantomData<()>,");
+        assert!(
+            empty.contains(":: core :: result :: Result :: Ok (") && !empty.contains('?'),
+            "{empty}"
+        );
+    }
 }

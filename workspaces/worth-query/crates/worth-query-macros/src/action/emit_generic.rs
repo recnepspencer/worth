@@ -74,6 +74,11 @@ pub(super) fn mutation_binding(header: &Header<'_>, spec: &ActionDeclaration) ->
     let binding_identity = identity(spec, "binding");
     let handler_identity = identity(spec, if spec.body { "body" } else { "handler" });
     let program = spec.program.then(|| quote!(required));
+    let (authority, requirements) = spec
+        .workflow_requirements
+        .as_ref()
+        .map(|requirements| (quote!(required), quote!(#requirements)))
+        .unzip();
     let inspection = &spec.inspection_disclosure;
     let coupled = spec
         .coupled_outputs
@@ -110,7 +115,8 @@ pub(super) fn mutation_binding(header: &Header<'_>, spec: &ActionDeclaration) ->
             identity #binding_identity, input #input #arguments, operation #operation #arguments,
             result #result, idempotency #context::IdempotencyKey, identity #context::IDEMPOTENCY_IDENTITY,
             decision #decision, denial #context::DenialBinding, handler identity #handler_identity,
-            program #program, workflow_authority, workflow_requirements, inspection_disclosure #inspection,
+            program #program, workflow_authority #authority,
+            workflow_requirements #requirements, inspection_disclosure #inspection,
             #coupled outputs #outputs, #source
             principal #context::PrincipalBinding, mapping #context::Mapping,
             principal_entity #context::Principal, principal_identity #context::PrincipalIdentity,

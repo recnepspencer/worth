@@ -10294,7 +10294,21 @@ live deadlines forward when Query selects a newer snapshot of the same intent.
 Desktop applications that schedule one-shot or recurring timed intents do not
 need to hand-assemble domain operation definitions, canonical queries, resource
 envelopes, named-clock plumbing, and reconstruction bindings separately. Use
-`worth_query_host::facade::temporal_contribution`:
+`worth_query_host::facade::temporal_contribution`.
+
+A stock recurring rule needs one declaration. `#[derive(WorthQueryRecurringRule)]`
+on a unit marker names the schema, a stable `identity`, the fire `operation`,
+the binding `context`, the rule `entity` and its `record` (whose `Row::COL`
+columns are `rule_id`, `revision`, `due_ns`, `interval_ns`, `max_fires`,
+`fired_count`, `lifecycle` and `gate`), the `row` and `query` that read every
+rule `link`ed from the `hub` row, and the fire operation's authorization
+(`principal_only` or `authorize(..)`). It generates the steps below: the fire
+operation, its access and write markers, the invoker on the installed interval
+and the conditional binding. Install it with `conditionals: Config { rule: Rule }`,
+configure it with `WorthQueryRecurringConfig::new(owner, clock)`, seed it with
+`Rule::seed_hub` and `Rule::seed_rule`, and pump it as in step 5. The
+[recurring rule court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx.rs)
+declares one. Other timed intents use the parts directly:
 
 1. **Derive the conditional package contract once** from typed schema field
    selections with `WorthQueryDesktopTemporalNodeSpec::from_fields(..)`, then
@@ -10317,7 +10331,8 @@ envelopes, named-clock plumbing, and reconstruction bindings separately. Use
    projection (`WorthQueryTemporalIntentBounds`), operation effects, and fresh
    principal admission remain strictly caller-owned.
 4. **Support recurring schedules atomically** by implementing
-   `WorthQueryTemporalOperationInvoker::next_occurrence` to return
+   `WorthQueryTemporalOperationInvoker::next_occurrence_on_schedule` (or
+   `next_occurrence` for a schedule without an installed interval) to return
    `WorthQueryTemporalOccurrenceOutcome::Reschedule { next_due_nanoseconds, next_input, next_input_identity, next_idempotency }`
    (strictly increasing due coordinate) and passing `WorthQueryTemporalDueField::new(due_field)`
    in the binding spec so Query observes, verifies against the projected due

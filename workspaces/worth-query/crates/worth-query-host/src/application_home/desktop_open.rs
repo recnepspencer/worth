@@ -174,11 +174,17 @@ where
             Some(calendar) => super::capability_calendar::with_calendar(Some(source), calendar),
             None => source,
         });
-        with_bootstrap_advancement(config.execution_policy, |phase| {
+        let home = with_bootstrap_advancement(config.execution_policy, |phase| {
             request.open_in_advancement(&phase)
         })
         .map_err(Denial::Advancement)?
-        .map_err(Denial::Home)
+        .map_err(Denial::Home)?;
+        if let Some(transport) = config.external_effect_transport {
+            home.graph_runtime()
+                .install_external_effect_transport(transport)
+                .expect("a Home this call just opened carries no transport yet");
+        }
+        Ok(home)
     }
 }
 

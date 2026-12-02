@@ -49,6 +49,8 @@ mod owned_children_dx;
 mod owned_view_dx;
 #[path = "worth_query_court_decl_host_macros/producer_fragment_dx/mod.rs"]
 mod producer_fragment_dx;
+#[path = "worth_query_court_decl_host_macros/program_home_dispatch_dx/mod.rs"]
+mod program_home_dispatch_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_dx/mod.rs"]
 mod rebac_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_eligibility_dx/mod.rs"]
@@ -57,6 +59,8 @@ mod rebac_eligibility_dx;
 mod rebac_rooted_capability_dx;
 #[path = "worth_query_court_decl_host_macros/rebac_transitive_dx/mod.rs"]
 mod rebac_transitive_dx;
+#[path = "worth_query_court_decl_host_macros/recurring_rule_dx.rs"]
+mod recurring_rule_dx;
 #[path = "worth_query_court_decl_host_macros/scope_access_dx/mod.rs"]
 mod scope_access_dx;
 #[path = "worth_query_court_decl_host_macros/session_reading/mod.rs"]
@@ -69,6 +73,8 @@ mod sparse_index_dx;
 mod spatial_index_dx;
 #[path = "worth_query_court_decl_host_macros/standing_grant_dx/mod.rs"]
 mod standing_grant_dx;
+#[path = "worth_query_court_decl_host_macros/test_directory.rs"]
+mod test_directory;
 #[path = "worth_query_court_decl_host_macros/time.rs"]
 mod time;
 #[path = "worth_query_court_decl_host_macros/unified_hard_dx/mod.rs"]

@@ -68,6 +68,8 @@ mod query_binding_macro;
 mod mutation_binding_macro;
 #[macro_use]
 mod binding_context_macro;
+#[macro_use]
+mod mutation_scope_macro;
 mod application_schema;
 #[doc(hidden)]
 pub mod artifact_reference;
