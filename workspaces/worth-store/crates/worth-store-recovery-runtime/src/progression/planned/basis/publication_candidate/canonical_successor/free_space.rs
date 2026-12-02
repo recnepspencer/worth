@@ -9,6 +9,12 @@ use super::CanonicalCandidate;
 use crate::progression::planned::basis::{RecoveryBaseImagePlan, RecoverySelectedSourceInventory};
 use crate::progression::planned::PlanningResidentAllowance;
 
+mod repack;
+mod shape;
+use shape::{assign, lookup, rewritten_root_level};
+
+type Topology = std::collections::BTreeMap<(u64, u64), PhysicalFreeSpaceMembershipBlock>;
+
 #[derive(Clone, Copy)]
 enum Change {
     Available(RecordFreeSpaceManifestEntry),
@@ -39,6 +45,24 @@ pub(super) fn derive(
     drop(selected);
     allowance.release(selected_bytes);
     let generation = base.destination_generation();
+    let rewrite_all = final_inventory.capacity != current.node_capacity();
+    // The publishing step keeps a path-copied tree only at the packed height
+    // for its final entry count; otherwise it rebuilds packed.
+    let packed = match current.root() {
+        Some(root) => {
+            rewritten_root_level(
+                &source.free_topology,
+                root,
+                &updates,
+                rewrite_all,
+                final_inventory.capacity,
+            )? != worth_store_physical_format::required_tree_level(
+                final_inventory.free.len() as u64,
+                final_inventory.capacity,
+            )
+        }
+        None => false,
+    };
     let mut planner = Planner {
         matcher,
         allowance,
@@ -48,25 +72,17 @@ pub(super) fn derive(
         tree: current.tree_identity(),
         next_block: current.next_block(),
     };
-    let mut roots = match current.root() {
-        Some(root) => planner.rewrite(
-            root,
-            &updates,
-            final_inventory.capacity != current.node_capacity(),
-        )?,
-        None => planner.write_leaves(&final_inventory.free)?,
+    let root = match current.root() {
+        _ if packed => repack::write(&mut planner, &final_inventory.free)?,
+        Some(root) => {
+            let roots = planner.rewrite(root, &updates, rewrite_all, true)?;
+            planner.branch_to_root(roots)?
+        }
+        None => {
+            let roots = planner.write_leaves(&final_inventory.free)?;
+            planner.branch_to_root(roots)?
+        }
     };
-    while roots.len() > 1 {
-        let next = planner.write_branches(&roots)?;
-        let bytes = PlanningResidentAllowance::vector_bytes(&roots)?;
-        drop(roots);
-        planner.allowance.release(bytes);
-        roots = next;
-    }
-    let root = roots.pop();
-    let roots_bytes = PlanningResidentAllowance::vector_bytes(&roots)?;
-    drop(roots);
-    planner.allowance.release(roots_bytes);
     let next_block = planner.next_block;
     let update_bytes = PlanningResidentAllowance::vector_bytes(&updates)?;
     drop((planner, updates));
@@ -129,7 +145,7 @@ fn diff_entries(
 struct Planner<'a, 'observed> {
     matcher: &'a mut CanonicalCandidate<'observed>,
     allowance: &'a mut PlanningResidentAllowance,
-    topology: &'a std::collections::BTreeMap<(u64, u64), PhysicalFreeSpaceMembershipBlock>,
+    topology: &'a Topology,
     generation: u64,
     capacity: u16,
     tree: u64,
@@ -142,11 +158,9 @@ impl Planner<'_, '_> {
         reference: FreeSpaceBlockReference,
         updates: &[Update],
         rewrite_all: bool,
+        at_root: bool,
     ) -> Result<Vec<FreeSpaceBlockReference>, CandidateBuildDenial> {
-        let block = self
-            .topology
-            .get(&(reference.generation(), reference.block()))
-            .ok_or(CandidateBuildDenial::Invalid)?;
+        let block = lookup(self.topology, reference)?;
         if let Some(entries) = block.entries() {
             let count = entries
                 .len()
@@ -166,32 +180,47 @@ impl Planner<'_, '_> {
         let mut rewritten = self
             .allowance
             .reserve::<FreeSpaceBlockReference>(children.len())?;
-        let mut start = 0;
-        for (index, child) in children.iter().enumerate() {
-            let end = if index + 1 == children.len() {
-                updates.len()
-            } else {
-                start + updates[start..].partition_point(|(key, _)| *key <= child.last())
-            };
-            let child_updates = &updates[start..end];
+        for (child, child_updates) in assign(children, updates) {
             if !rewrite_all && child_updates.is_empty() {
                 self.allowance.grow(&mut rewritten, 1)?;
                 rewritten.push(*child);
             } else {
-                let child_roots = self.rewrite(*child, child_updates, rewrite_all)?;
+                let child_roots = self.rewrite(*child, child_updates, rewrite_all, false)?;
                 self.allowance.grow(&mut rewritten, child_roots.len())?;
                 rewritten.extend_from_slice(&child_roots);
                 let bytes = PlanningResidentAllowance::vector_bytes(&child_roots)?;
                 drop(child_roots);
                 self.allowance.release(bytes);
             }
-            start = end;
+        }
+        // The publishing root keeps its one surviving child as the root.
+        if at_root && !rewrite_all && rewritten.len() == 1 {
+            return Ok(rewritten);
         }
         let roots = self.write_branches(&rewritten)?;
         let bytes = PlanningResidentAllowance::vector_bytes(&rewritten)?;
         drop(rewritten);
         self.allowance.release(bytes);
         Ok(roots)
+    }
+
+    /// Branches `roots` level by level until at most one remains.
+    fn branch_to_root(
+        &mut self,
+        mut roots: Vec<FreeSpaceBlockReference>,
+    ) -> Result<Option<FreeSpaceBlockReference>, CandidateBuildDenial> {
+        while roots.len() > 1 {
+            let next = self.write_branches(&roots)?;
+            let bytes = PlanningResidentAllowance::vector_bytes(&roots)?;
+            drop(roots);
+            self.allowance.release(bytes);
+            roots = next;
+        }
+        let root = roots.pop();
+        let bytes = PlanningResidentAllowance::vector_bytes(&roots)?;
+        drop(roots);
+        self.allowance.release(bytes);
+        Ok(root)
     }
 
     fn write_leaves(
@@ -203,34 +232,7 @@ impl Planner<'_, '_> {
             .allowance
             .reserve::<FreeSpaceBlockReference>(chunks.len())?;
         for chunk in chunks {
-            let block_id = self.allocate()?;
-            let mut copied = self
-                .allowance
-                .reserve::<RecordFreeSpaceManifestEntry>(chunk.len())?;
-            copied.extend_from_slice(chunk);
-            let block = PhysicalFreeSpaceMembershipBlock::leaf(
-                self.tree,
-                self.generation,
-                block_id,
-                copied,
-                self.capacity,
-            )
-            .ok_or(CandidateBuildDenial::Invalid)?;
-            let bytes = encoding::free_block(&block, self.matcher.format, self.allowance)?;
-            roots.push(block.reference(durable_artifact_checksum(&bytes)));
-            let block_bytes = block
-                .owned_heap_bytes()
-                .ok_or(CandidateBuildDenial::Invalid)?;
-            drop(block);
-            self.allowance.release(block_bytes);
-            self.matcher.produce(
-                RecordArtifactFile::FreeSpaceMembershipBlock {
-                    generation: self.generation,
-                    block: block_id,
-                },
-                bytes,
-                self.allowance,
-            )?;
+            roots.push(self.write_leaf(chunk)?);
         }
         Ok(roots)
     }
@@ -244,41 +246,77 @@ impl Planner<'_, '_> {
             .allowance
             .reserve::<FreeSpaceBlockReference>(chunks.len())?;
         for chunk in chunks {
-            let block_id = self.allocate()?;
-            let level = chunk[0]
-                .level()
-                .checked_add(1)
-                .ok_or(CandidateBuildDenial::Invalid)?;
-            let mut copied = self
-                .allowance
-                .reserve::<FreeSpaceBlockReference>(chunk.len())?;
-            copied.extend_from_slice(chunk);
-            let block = PhysicalFreeSpaceMembershipBlock::branch(
-                self.tree,
-                self.generation,
-                block_id,
-                level,
-                copied,
-                self.capacity,
-            )
-            .ok_or(CandidateBuildDenial::Invalid)?;
-            let bytes = encoding::free_block(&block, self.matcher.format, self.allowance)?;
-            roots.push(block.reference(durable_artifact_checksum(&bytes)));
-            let block_bytes = block
-                .owned_heap_bytes()
-                .ok_or(CandidateBuildDenial::Invalid)?;
-            drop(block);
-            self.allowance.release(block_bytes);
-            self.matcher.produce(
-                RecordArtifactFile::FreeSpaceMembershipBlock {
-                    generation: self.generation,
-                    block: block_id,
-                },
-                bytes,
-                self.allowance,
-            )?;
+            roots.push(self.write_branch(chunk)?);
         }
         Ok(roots)
+    }
+
+    fn write_leaf(
+        &mut self,
+        chunk: &[RecordFreeSpaceManifestEntry],
+    ) -> Result<FreeSpaceBlockReference, CandidateBuildDenial> {
+        let block_id = self.allocate()?;
+        let mut copied = self
+            .allowance
+            .reserve::<RecordFreeSpaceManifestEntry>(chunk.len())?;
+        copied.extend_from_slice(chunk);
+        let block = PhysicalFreeSpaceMembershipBlock::leaf(
+            self.tree,
+            self.generation,
+            block_id,
+            copied,
+            self.capacity,
+        )
+        .ok_or(CandidateBuildDenial::Invalid)?;
+        self.produce(block)
+    }
+
+    fn write_branch(
+        &mut self,
+        chunk: &[FreeSpaceBlockReference],
+    ) -> Result<FreeSpaceBlockReference, CandidateBuildDenial> {
+        let block_id = self.allocate()?;
+        let level = chunk
+            .first()
+            .and_then(|first| first.level().checked_add(1))
+            .ok_or(CandidateBuildDenial::Invalid)?;
+        let mut copied = self
+            .allowance
+            .reserve::<FreeSpaceBlockReference>(chunk.len())?;
+        copied.extend_from_slice(chunk);
+        let block = PhysicalFreeSpaceMembershipBlock::branch(
+            self.tree,
+            self.generation,
+            block_id,
+            level,
+            copied,
+            self.capacity,
+        )
+        .ok_or(CandidateBuildDenial::Invalid)?;
+        self.produce(block)
+    }
+
+    /// Encodes `block`, releases its owned backing and produces its frame.
+    fn produce(
+        &mut self,
+        block: PhysicalFreeSpaceMembershipBlock,
+    ) -> Result<FreeSpaceBlockReference, CandidateBuildDenial> {
+        let bytes = encoding::free_block(&block, self.matcher.format, self.allowance)?;
+        let reference = block.reference(durable_artifact_checksum(&bytes));
+        let block_bytes = block
+            .owned_heap_bytes()
+            .ok_or(CandidateBuildDenial::Invalid)?;
+        drop(block);
+        self.allowance.release(block_bytes);
+        self.matcher.produce(
+            RecordArtifactFile::FreeSpaceMembershipBlock {
+                generation: self.generation,
+                block: reference.block(),
+            },
+            bytes,
+            self.allowance,
+        )?;
+        Ok(reference)
     }
 
     fn allocate(&mut self) -> Result<u64, CandidateBuildDenial> {

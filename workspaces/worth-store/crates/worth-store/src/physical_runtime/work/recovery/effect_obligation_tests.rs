@@ -184,6 +184,38 @@ fn a_refused_creation_opens_no_stream_and_a_removal_closes_one() {
     });
 }
 
+#[test]
+fn a_second_creation_for_an_open_stream_keeps_the_stream_record() {
+    let root = tempfile::tempdir().unwrap();
+    with_media(root.path(), |media| {
+        let journal = PhysicalEffectJournal::new(media);
+        let created = stream_step(media, &journal, 1, create(7));
+        journal.finish(media, created).unwrap();
+        // The duplicate journals and retires its own record; refused, it
+        // still leaves the stream open.
+        let duplicate = stream_step(media, &journal, 2, create(7));
+        assert_eq!(inventory(media).obligations().len(), 2);
+        journal.finish(media, duplicate).unwrap();
+        let refused = stream_step(media, &journal, 3, create(7));
+        journal.abandon(media, refused).unwrap();
+        assert_eq!(
+            inventory(media).obligations().len(),
+            1,
+            "the stream record stays"
+        );
+        let covered = stream_step(media, &journal, 4, (7, append(64)));
+        assert_eq!(inventory(media).obligations().len(), 1, "still covered");
+        journal.finish(media, covered).unwrap();
+        let namespace = (7, PhysicalCheckpointRecoveryAction::SynchronizeNamespace);
+        let last = stream_step(media, &journal, 5, namespace);
+        journal.finish(media, last).unwrap();
+        assert!(
+            inventory(media).obligations().is_empty(),
+            "the stream's last action retires the original record"
+        );
+    });
+}
+
 fn stream_step(
     media: &QualifiedFilesystemMedia,
     journal: &PhysicalEffectJournal,

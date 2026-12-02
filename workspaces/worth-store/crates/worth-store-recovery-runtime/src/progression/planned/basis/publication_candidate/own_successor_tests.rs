@@ -23,6 +23,8 @@ use worth_store_physical_format::{
 use super::*;
 use crate::progression::planned::basis::{RecoveryBaseImagePlanBody, RecoverySelectedSegmentPage};
 
+mod free_space_height;
+
 const TREE: u64 = 7;
 const CAPACITY: u16 = 4;
 /// The selected root's generation; its segment membership is one leaf

@@ -34,25 +34,26 @@ pub(super) enum CheckpointStreamRole {
 impl CheckpointStreamRole {
     /// The role of `target`, given whether stream `sequence` is open.
     pub(super) fn of(target: PhysicalWorkRecoveryTarget, open: impl FnOnce(u64) -> bool) -> Self {
+        use PhysicalCheckpointRecoveryAction as Action;
         let PhysicalWorkRecoveryTarget::Checkpoint { sequence, action } = target else {
             return Self::Unrelated;
         };
-        if let PhysicalCheckpointRecoveryAction::CreateCandidate { .. } = action {
-            return Self::Opens { sequence };
-        }
-        if !open(sequence) {
-            return Self::Unrelated;
-        }
-        match action {
-            PhysicalCheckpointRecoveryAction::CreateCandidate { .. }
-            | PhysicalCheckpointRecoveryAction::AppendCandidate { .. }
-            | PhysicalCheckpointRecoveryAction::SynchronizeCandidate
-            | PhysicalCheckpointRecoveryAction::PublishCandidate => Self::Covered,
-            PhysicalCheckpointRecoveryAction::SynchronizeNamespace => Self::Closes {
+        // A creation for a stream already open journals for itself and never
+        // replaces the open stream's record.
+        match (action, open(sequence)) {
+            (Action::CreateCandidate { .. }, false) => Self::Opens { sequence },
+            (Action::CreateCandidate { .. }, true) | (_, false) => Self::Unrelated,
+            (
+                Action::AppendCandidate { .. }
+                | Action::SynchronizeCandidate
+                | Action::PublishCandidate,
+                true,
+            ) => Self::Covered,
+            (Action::SynchronizeNamespace, true) => Self::Closes {
                 sequence,
                 own_record: false,
             },
-            PhysicalCheckpointRecoveryAction::RemoveCandidate => Self::Closes {
+            (Action::RemoveCandidate, true) => Self::Closes {
                 sequence,
                 own_record: true,
             },
