@@ -11,8 +11,8 @@ const UNDO_WINDOW: usize = 128;
 
 /// Bound the undo windows of all admitted branches to half of each installed
 /// resource they consume. Each retained commit can hold two exact component
-/// pins. The other half remains available to heads, publication, and other
-/// retention obligations.
+/// pins and carry an observation during recovery. The other half remains
+/// available to heads, publication, and other retention obligations.
 pub(in crate::history::catalog) const fn installed_undo_window(
     budgets: &crate::budget::RuntimeWorldBudgets,
 ) -> usize {
@@ -23,6 +23,12 @@ pub(in crate::history::catalog) const fn installed_undo_window(
     let mut window = UNDO_WINDOW;
     if let Some(commits) = budgets.retained_composite_commits().get() {
         let per_branch = commits / 2 / branches;
+        if per_branch < window {
+            window = per_branch;
+        }
+    }
+    if let Some(observations) = budgets.active_observations().get() {
+        let per_branch = observations / 2 / branches;
         if per_branch < window {
             window = per_branch;
         }
