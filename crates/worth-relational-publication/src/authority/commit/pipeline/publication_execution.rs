@@ -98,6 +98,10 @@ pub(super) fn prepare_commit_publication_execution<
                 .validation_input()
                 .recovered_codec_publication_custody()
                 .cloned();
+            let recorded_output_publication = admitted
+                .validation_input()
+                .recorded_output_publication()
+                .cloned();
             let (_, validation_input, _, commit_log, _) = admitted.phase_view().into_parts();
             let naming_plan = validation_input.naming_plan();
             prepare_publication_phase(
@@ -111,6 +115,7 @@ pub(super) fn prepare_commit_publication_execution<
                     caller_association,
                     source_interpretation: &source_interpretation,
                     recovered_codec_publication_custody,
+                    recorded_output_publication,
                     required_output_publication,
                     required_output_materialization,
                     created_entities: &created_entities,

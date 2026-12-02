@@ -5,6 +5,7 @@ use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBra
 use worth_relational_branch::internal_port::branch::home_program_step::AdmittedRelationalHomeProgramStep;
 use worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority;
 use worth_relational_durability::internal_port::durability::authority::recovery::codec_transition::publication_custody::RecoveredCodecPublicationCustody;
+use worth_relational_durability::internal_port::durability::authority::runtime_rebuild::envelope_replay::output_publication_recovery::RecordedOutputPublication;
 use contracts::history::data::coordinates::BranchId;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::CanonicalRequiredOutputOrigin;
 use worth_relational_branch::internal_port::history::retention::obligation::RelationalTransactionRetentionObligation;
@@ -37,6 +38,8 @@ pub struct CommitPublicationValidationInput {
     pub reconciliation: Option<SchemaReconciliationPolicy>,
     pub appendix_adoption: Option<Arc<CanonicalRequiredOutputOrigin>>,
     pub recovered_codec_publication_custody: Option<Arc<RecoveredCodecPublicationCustody>>,
+    /// Only tail replay supplies a durable commit's recorded publication.
+    pub recorded_output_publication: Option<Arc<RecordedOutputPublication>>,
     pub prepared_home_indexes: Option<Arc<PreparedRelationalIndexDefinitions>>,
     pub home_step: Option<Arc<AdmittedRelationalHomeProgramStep>>,
     pub retention: Option<Arc<RelationalTransactionRetentionObligation>>,
@@ -56,6 +59,10 @@ impl CommitPublicationValidationInput {
         &self,
     ) -> Option<&Arc<RecoveredCodecPublicationCustody>> {
         self.recovered_codec_publication_custody.as_ref()
+    }
+
+    pub(super) fn recorded_output_publication(&self) -> Option<&Arc<RecordedOutputPublication>> {
+        self.recorded_output_publication.as_ref()
     }
 
     pub(super) fn home_step(&self) -> Option<&Arc<AdmittedRelationalHomeProgramStep>> {

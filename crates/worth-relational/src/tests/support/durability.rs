@@ -337,3 +337,63 @@ impl OwnedTestDurableMedium {
             .recovery_plan_from_source(execution, self.recovery_source(), mode)
     }
 }
+
+/// A runtime whose tail holds one source-scope-owned Birth, that Birth's
+/// commit, and an empty runtime over the same schema to recover it into.
+pub(crate) fn owned_birth_tail(
+    execution: &Req<'_, '_>,
+) -> (
+    RelationalRuntime,
+    crate::history::data::CommitId,
+    RelationalRuntime,
+) {
+    use crate::mvcc::publication::application_publication::*;
+    use crate::schema::current_publication_ownership::register_current_publication_storage;
+    let registry = runtime_with_test_schema().config().schema.registry.clone();
+    let (schema, version) = registry.authoritative_schema_basis().unwrap().unwrap();
+    let registry = register_current_publication_storage(registry, &schema, version).unwrap();
+    let fresh = || {
+        let builder = crate::facade::runtime::RelationalRuntimeApi::builder();
+        let mut runtime = builder.schema_registry(registry.clone()).build().unwrap();
+        let installation = runtime.prepare_initial_schema_installation().unwrap();
+        let receipt = installation.install(crate::schema::data::RelationalSchemaRegistry::new());
+        (runtime, receipt.unwrap())
+    };
+    let (runtime, receipt) = fresh();
+    let (owner, installed) = receipt.issue_application_publication_owner();
+    let installed = installed.with_source_scope_owned_producers([("owned".to_owned(), KindId(1))]);
+    let source = create_entity(execution, &runtime, "owned-source");
+    let key = crate::symbols::data::ClientKey::raw("owned-output");
+    let target = crate::transactions::data::CreatedEntityRef {
+        partition_id: PartitionId::main(),
+        kind_id: KindId(1),
+        client_key: key,
+    };
+    let admission = owner.admit_required_output("owned", [1; 32]);
+    let mut birth = native_birth_fixture(admission, vec![target]);
+    if let RequiredOutputPublication::Birth { meaning, .. } = &mut birth {
+        meaning.source_scope = source;
+    }
+    let mut transaction = test_owner_begin_transaction_for_main(&runtime);
+    let batch = batch_create("owned-output");
+    transaction
+        .push_batch(batch, execution.allocation_policy())
+        .unwrap();
+    let proposal = transaction.validate(execution, &runtime).unwrap();
+    let proposal = proposal
+        .bind_required_output_publication(&installed, birth)
+        .unwrap();
+    let candidate = runtime
+        .prepare_validated_proposal(execution, proposal)
+        .unwrap();
+    let crate::mvcc::publication::outcome::RelationalPublicationOutcome::Performed(performed) =
+        runtime
+            .publication_port()
+            .compare_and_publish(execution, candidate)
+    else {
+        panic!("the owned Birth performs")
+    };
+    let born = runtime.settle_performed_publication(performed).unwrap();
+    release_test_commit_snapshot(&runtime, &born);
+    (runtime, born.commit.commit_id, fresh().0)
+}

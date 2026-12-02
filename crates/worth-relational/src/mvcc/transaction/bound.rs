@@ -55,6 +55,9 @@ pub struct BranchBoundRelationalTransaction {
         std::sync::Arc<crate::history::retention::RelationalTransactionRetentionObligation>,
     pub(crate) control: crate::mvcc::RelationalOperationControl,
     pub(crate) naming_plan: Option<std::sync::Arc<crate::lineage::data::CommitNamingPlan>>,
+    /// Tail replay's recorded output publication; never set by a live caller.
+    pub(crate) recorded_output_publication:
+        Option<std::sync::Arc<crate::durability::RecordedOutputPublication>>,
 }
 
 /// Where `schema_authority` came from. Only recovery replay of a recorded

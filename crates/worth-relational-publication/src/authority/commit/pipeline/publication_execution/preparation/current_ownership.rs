@@ -11,6 +11,7 @@ use worth_relational_branch::internal_port::branch::basis::{
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use worth_relational_branch::internal_port::publication::ownership::read::roster::CurrentPublicationRoster;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_durability::internal_port::durability::authority::runtime_rebuild::envelope_replay::output_publication_recovery::RecordedOutputPublication;
 
 pub(super) fn select(
     execution: &ExecutionRequest<'_, '_>,
@@ -23,6 +24,7 @@ pub(super) fn select(
     admission: Option<
         &crate::mvcc::publication::application_publication::RequiredOutputPublicationAdmission,
     >,
+    recorded: Option<&RecordedOutputPublication>,
 ) -> Result<Option<Arc<CurrentPublicationRoster>>, TransactionCommitError> {
     if (*basis
         .owner_inner()
@@ -81,6 +83,10 @@ pub(super) fn select(
     if let Some(admission) = admission {
         admission.publication.ownership_seeds(&mut scopes);
     }
+    // Replay selects by the scopes its durable commit's admission seeded.
+    if let Some(recorded) = recorded {
+        recorded.ownership_seeds(&mut scopes);
+    }
     for event in candidate.owner_required_output_codec_retirements() {
         scopes.push(
             contracts::transactions::data::primitives::RecordRef::Entity(
@@ -120,7 +126,8 @@ pub(super) fn select(
                         admission.publication,
                         crate::mvcc::publication::application_publication::RequiredOutputPublication::CoupledAuthored { .. }
                     )
-                }) {
+                }) || recorded.is_some_and(RecordedOutputPublication::is_coupled)
+                {
                     // A historical Created patch alone is insufficient proof.
                     retain_existing_scopes(&mut scopes, created, context)?;
                 }

@@ -56,6 +56,7 @@ pub(super) fn prepare_publication_phase<
             caller_association,
             source_interpretation,
             recovered_codec_publication_custody,
+            recorded_output_publication,
             required_output_publication,
             required_output_materialization,
             created_entities,
@@ -98,6 +99,7 @@ pub(super) fn prepare_publication_phase<
             &adjacency_deltas,
             &working_state,
             required_output_publication.as_ref(),
+            recorded_output_publication.as_deref(),
         )?;
         if required_output_materialization.is_some()
             && (recovered_codec_publication_custody.is_some()
@@ -115,6 +117,16 @@ pub(super) fn prepare_publication_phase<
             return Err(
                 contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
                     "codec retirement cannot also mint a producer completion",
+                ),
+            );
+        }
+        if recorded_output_publication.is_some()
+            && (required_output_publication.is_some()
+                || recovered_codec_publication_custody.is_some())
+        {
+            return Err(
+                contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                    "a replayed recorded publication cannot also be admitted live",
                 ),
             );
         }
@@ -149,7 +161,10 @@ pub(super) fn prepare_publication_phase<
                             &mut live_inputs,
                         )?)
                     } else {
-                        None
+                        // Tail replay installs what its durable commit recorded.
+                        recorded_output_publication
+                            .as_ref()
+                            .map(|recorded| recorded.install(&mut canonical_commit_envelope))
                     },
                 )
             },

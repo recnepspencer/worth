@@ -70,17 +70,17 @@ pub fn validate(
         request,
         ValidatedCandidate {
             registration: CandidateRegistration {
-                    runtime_instance_id,
-                    publication_binding,
-                    transaction_id,
-                    branch_id,
-                    control,
-                    retention_binding,
-                    decision_basis,
-                    coupled_proposal,
-                    expected_basis,
-                    expected_root,
-                    publication_cell,
+                runtime_instance_id,
+                publication_binding,
+                transaction_id,
+                branch_id,
+                control,
+                retention_binding,
+                decision_basis,
+                coupled_proposal,
+                expected_basis,
+                expected_root,
+                publication_cell,
             },
             inputs: PublicationInputs {
                 publication: required_output_publication,
@@ -104,7 +104,8 @@ pub fn assemble(
         validated,
     } = checked.into_inner();
     let lineage_deferred = (inputs.publication.is_some()
-        || validated.value().has_codec_publication())
+        || validated.value().has_codec_publication()
+        || validated.value().has_recorded_output_publication())
         && (*registration
             .expected_root
             .schema_authority()

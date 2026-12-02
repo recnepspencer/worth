@@ -20,14 +20,14 @@ pub(crate) mod proposal_identity;
 #[path = "validation/proposal_revalidation.rs"]
 mod proposal_revalidation;
 mod proposal_round;
-#[path = "validation/scoped_validation.rs"]
-mod scoped_validation;
 #[path = "validation/proposal_identity/sequence.rs"]
 mod proposal_sequence;
 #[path = "validation/proposal_touches.rs"]
 pub(crate) mod proposal_touches;
 #[path = "validation/proposal_validation.rs"]
 mod proposal_validation;
+#[path = "validation/scoped_validation.rs"]
+mod scoped_validation;
 pub(in crate::mvcc) use proposal_validation::require_not_interrupted;
 #[path = "validation/validated_proposal.rs"]
 pub(crate) mod validated_proposal;
@@ -72,6 +72,8 @@ pub(crate) struct RelationalTransactionValidationInput {
         Option<std::sync::Arc<crate::history::retention::RelationalTransactionRetentionObligation>>,
     control: crate::mvcc::RelationalOperationControl,
     naming_plan: Option<std::sync::Arc<crate::lineage::data::CommitNamingPlan>>,
+    recorded_output_publication:
+        Option<std::sync::Arc<crate::durability::RecordedOutputPublication>>,
 }
 
 impl PartialEq for RelationalTransactionValidationInput {
@@ -100,6 +102,14 @@ impl PartialEq for RelationalTransactionValidationInput {
             && self.schema_authority.allocation_id() == other.schema_authority.allocation_id()
             && self.footprint == other.footprint
             && self.naming_plan == other.naming_plan
+            && match (
+                &self.recorded_output_publication,
+                &other.recorded_output_publication,
+            ) {
+                (Some(left), Some(right)) => std::sync::Arc::ptr_eq(left, right),
+                (None, None) => true,
+                (None, Some(_)) | (Some(_), None) => false,
+            }
     }
 }
 
@@ -135,6 +145,7 @@ impl RelationalTransactionValidationInput {
             retention: Some(std::sync::Arc::clone(&transaction.retention)),
             control: transaction.control.clone(),
             naming_plan: transaction.naming_plan.clone(),
+            recorded_output_publication: transaction.recorded_output_publication.clone(),
         }
     }
 
@@ -156,6 +167,7 @@ impl RelationalTransactionValidationInput {
             retention: None,
             control: crate::mvcc::RelationalOperationControl::uninterrupted(),
             naming_plan: None,
+            recorded_output_publication: None,
         }
     }
 
@@ -252,6 +264,15 @@ impl RelationalTransactionValidationInput {
         self
     }
 
+    /// Recovery replay of a commit that recorded an output publication only.
+    pub(crate) fn with_recorded_output_publication(
+        mut self,
+        recorded: crate::durability::RecordedOutputPublication,
+    ) -> Self {
+        self.recorded_output_publication = Some(std::sync::Arc::new(recorded));
+        self
+    }
+
     pub(crate) fn with_schema_authority_input(
         mut self,
         input: crate::schema::SchemaContinuityAuthorityInput,
@@ -305,6 +326,7 @@ impl RelationalTransactionValidationInput {
         }
         transaction.control = self.control;
         transaction.naming_plan = self.naming_plan;
+        transaction.recorded_output_publication = self.recorded_output_publication;
     }
 
     pub(crate) fn control(&self) -> &crate::mvcc::RelationalOperationControl {
@@ -347,6 +369,7 @@ impl crate::authority::commit::pipeline::publication_validation::DraftValidation
             home_step: self.home_step,
             retention: self.retention,
             naming_plan: self.naming_plan,
+            recorded_output_publication: self.recorded_output_publication,
         }
     }
 }

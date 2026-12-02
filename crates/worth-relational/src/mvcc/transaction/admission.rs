@@ -262,6 +262,7 @@ impl crate::runtime::RelationalRuntime {
             retention: std::sync::Arc::new(retention),
             control,
             naming_plan: None,
+            recorded_output_publication: None,
         })
     }
 
