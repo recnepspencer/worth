@@ -349,8 +349,8 @@
 
 mod access_fragment_contract;
 mod application_home;
-mod authority_fences;
 mod audit;
+mod authority_fences;
 mod background;
 mod capability_command_contract;
 mod causal_inspection_contract;
@@ -393,7 +393,8 @@ pub use application_home::{HomeOpenPhase, WorthQueryHomeConfig as HomeConfig};
 /// ```
 pub use facade::packages;
 pub use program::{
-    Home, HomeRetirementRefused, HomeWorkflowBindingRefused, InstallableProgram, Session,
+    Home, HomeCloseRefused, HomeCloseWithRefused, HomeRetirementRefused,
+    HomeWorkflowBindingRefused, InstallableProgram, Session,
 };
 pub use session::PrincipalModel;
 pub use worth_execution::MonotonicDeadline;

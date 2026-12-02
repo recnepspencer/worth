@@ -15,6 +15,7 @@ mod creator;
 mod disclosure;
 mod grants;
 mod home_facade;
+mod home_lifecycle;
 mod invariant;
 mod program;
 mod schema;

@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
 
+mod access_writes;
 mod identity;
 mod scope;
 pub(super) use scope::Scope;
@@ -144,6 +145,9 @@ impl ActionDeclaration {
             "an action without a delivery marker",
         )?;
         let access = keys.access.optional();
+        let generic = !input.generics.params.is_empty();
+        let capabilities =
+            access_writes::with_declared_writes(keys.capabilities, access.as_ref(), generic);
         let principal_only = keys.principal_only.is_set();
         keys.principal_only.refuse_unless(
             !keys.abilities.is_set() && !access.as_ref().is_some_and(has_ability_clause),
@@ -241,7 +245,7 @@ impl ActionDeclaration {
             access,
             abilities: keys.abilities.optional().unwrap_or_default(),
             principal_only,
-            capabilities: keys.capabilities,
+            capabilities,
             input_fields,
         })
     }

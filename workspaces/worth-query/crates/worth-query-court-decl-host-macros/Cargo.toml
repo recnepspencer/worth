@@ -17,6 +17,7 @@ worth-query-execution = { path = "../worth-query-execution" }
 worth-query-host = { path = "../worth-query-host" }
 worth-relational = { path = "../../../../crates/worth-relational" }
 serde.workspace = true
+serde_json = "1"
 
 [lints]
 workspace = true

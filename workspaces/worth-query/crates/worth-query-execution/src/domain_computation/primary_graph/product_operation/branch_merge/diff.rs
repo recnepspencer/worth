@@ -24,14 +24,14 @@ use crate::domain_computation::primary_graph::workflow::merge::{
 };
 
 /// The net changes between two commits, in record order.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct WorthQuerySemanticDiff {
     changes: Vec<WorthQuerySemanticChange>,
     /// What the diff read, which is of the whole product.
     read: Option<DiffWork>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, serde::Serialize)]
 struct DiffWork {
     records: usize,
     commits: usize,
@@ -59,6 +59,10 @@ impl<'diff> WorthQueryDiffPage<'diff> {
 }
 
 impl WorthQuerySemanticDiff {
+    pub fn into_changes(self) -> Vec<WorthQuerySemanticChange> {
+        self.changes
+    }
+
     pub fn changes(&self) -> &[WorthQuerySemanticChange] {
         &self.changes
     }

@@ -118,6 +118,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &decided,
             self.phase,
         )
-        .map_err(BranchDenial::FastForward)
+        .map_err(BranchDenial::from)
     }
 }

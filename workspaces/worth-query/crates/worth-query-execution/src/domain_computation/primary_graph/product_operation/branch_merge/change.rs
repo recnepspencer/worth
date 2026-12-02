@@ -6,7 +6,7 @@ use super::conflict::{WorthQueryMergedColumn, WorthQueryMergedEntity};
 use super::explained::{WorthQueryMemberDecision, WorthQueryMergeDecision, WorthQueryRecordValues};
 use crate::domain_computation::primary_graph::workflow::merge::WorkflowHistoryChange;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorthQueryRecordChange {
     Added,
     Removed,
@@ -15,7 +15,7 @@ pub enum WorthQueryRecordChange {
 }
 
 /// An admitted change to a persistent lineage.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQueryNamingChange {
     Bound,
     Ended,
@@ -25,7 +25,7 @@ pub enum WorthQueryNamingChange {
     GroupRepartitioned,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQuerySemanticChange {
     Entity {
         entity: WorthQueryMergedEntity,

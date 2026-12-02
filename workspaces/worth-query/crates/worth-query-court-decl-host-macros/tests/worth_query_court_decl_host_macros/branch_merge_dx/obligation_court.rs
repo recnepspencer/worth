@@ -78,9 +78,10 @@ fn a_reopened_original_blocks_only_its_occurrence_until_withdrawn() {
     refused(branches.preview_merge(held, main));
     assert!(matches!(
         branches.delete_branch(&named("held")),
-        Err(BranchDenial::Close(
+        Err(BranchDenial::Close(cause)) if matches!(
+            *cause,
             worth_query_host::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled
-        )),
+        ),
     ));
 
     room.merged(main, clear);

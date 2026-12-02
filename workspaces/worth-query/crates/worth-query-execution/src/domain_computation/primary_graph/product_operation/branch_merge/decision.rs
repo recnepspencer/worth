@@ -178,6 +178,7 @@ impl DraftBasis<'_> {
             conflicts: draft.conflicts,
             read,
             authorization: None,
+            target_changes: None,
         };
         if !self.shown.is_whole() {
             return Ok(Classification::Decided(Decided::Shown(preview)));

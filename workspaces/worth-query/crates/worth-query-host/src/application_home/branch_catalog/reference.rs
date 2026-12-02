@@ -123,7 +123,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
     }
 
-    fn observe_beside(
+    pub(super) fn observe_beside(
         &self,
         head: &ProductBranchObservation,
         commit: &CommitId,

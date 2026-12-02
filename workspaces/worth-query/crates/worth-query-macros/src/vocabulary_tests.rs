@@ -70,3 +70,17 @@ fn scalar_errors_name_the_scalar_derive() {
     let error = super::vocabulary::expand_scalar(&input).unwrap_err();
     assert!(error.to_string().contains("#[derive(WorthQueryScalar)]"));
 }
+
+#[test]
+fn vocabulary_accounts_zero_projected_heap_bytes_but_the_scalar_stays_declaration_only() {
+    let footprint = tokens(
+        "impl ::worth_query_host::facade::historical_cursor::KnownProjectedHeapBytes for Role \
+         { fn known_heap_bytes(&self) -> usize { 0 } }",
+    );
+    let source = r#"#[worth_query(identity = "rebac.role.v1")] enum Role { Reviewer = 1 }"#;
+    assert!(expansion(source).contains(&footprint));
+    let scalar = super::vocabulary::expand_scalar(&syn::parse_str(source).unwrap())
+        .unwrap()
+        .to_string();
+    assert!(!scalar.contains("KnownProjectedHeapBytes"));
+}

@@ -26,6 +26,7 @@ mod derived_touches;
 mod describe;
 mod diff;
 mod disclosure;
+mod display_serde;
 mod draft;
 pub(super) mod emergency_elevation;
 mod entities;

@@ -7,7 +7,7 @@ use super::view::WorkflowView;
 use super::WorkflowMergeDenial as Denial;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorkflowHistoryChange {
     /// The instance is only in the later commit.
     Enrolled,

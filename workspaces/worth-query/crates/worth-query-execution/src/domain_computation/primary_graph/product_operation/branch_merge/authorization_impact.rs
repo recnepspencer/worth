@@ -10,7 +10,7 @@ use super::outcome::WorthQueryMergePreview;
 use super::review_packet::WorthQueryReviewPacket;
 
 /// One change of a record whose kind installed authority rules read.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryAuthorityChange {
     change: WorthQuerySemanticChange,
     rules: Vec<String>,
@@ -34,7 +34,7 @@ impl WorthQueryAuthorityChange {
 }
 
 /// Every change of a draft that moves an installed authority rule's decisions.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryAuthorizationImpact {
     changes: Vec<WorthQueryAuthorityChange>,
 }
@@ -54,6 +54,18 @@ impl WorthQueryMergePreview {
     /// The changes that move who may do what, where any does.
     pub const fn authorization_impact(&self) -> Option<&WorthQueryAuthorizationImpact> {
         self.authorization.as_ref()
+    }
+
+    /// What the target itself changed since the preview's first merge base,
+    /// where its host diffed it in the same admitted preview.
+    pub fn target_changes(&self) -> Option<&[WorthQuerySemanticChange]> {
+        self.target_changes.as_deref()
+    }
+
+    /// The preview, with the target's own changes since its first merge base.
+    pub fn with_target_changes(mut self, since_base: super::WorthQuerySemanticDiff) -> Self {
+        self.target_changes = Some(since_base.into_changes());
+        self
     }
 
     /// The preview, with the authorization impact its host found of its changes.

@@ -24,10 +24,6 @@ use worth_query_host::facade::{
     runtime::time::ControlledTime,
     WorthQueryHomeCloseOptions, WorthQueryHomeClosePolicyRefused, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
 };
-use worth_query_execution::facade::{
-    application_home_integration::WorthQueryRootFastForwardDenial as FastForwardDenial,
-    product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial,
-};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture;
 
 worth_query_decl::facade::worth_query_authentication_audience!(ElevationCourt);
@@ -217,14 +213,13 @@ fn refused<T>(result: Result<T, BranchDenial>) {
 }
 
 fn fast_forward_refused<T>(result: Result<T, BranchDenial>) {
-    let Err(
-        denial @ BranchDenial::FastForward(FastForwardDenial::Adoption(AdoptionDenial::Merge(
-            MergeDenial::EmergencyElevationCannotPersist,
-        ))),
-    ) = result
-    else {
+    let Err(denial @ BranchDenial::FastForward(_)) = result else {
         panic!("serving-root advance must refuse emergency elevation");
     };
+    assert!(matches!(
+        denial.merge_denial(),
+        Some(MergeDenial::EmergencyElevationCannotPersist)
+    ));
     assert_transfer_summary(&denial);
 }
 

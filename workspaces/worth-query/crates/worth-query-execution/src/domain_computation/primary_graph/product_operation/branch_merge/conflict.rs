@@ -8,7 +8,7 @@ use super::explained::WorthQueryConflictValues;
 
 /// One record of the product, named by its kind and its unique key, if it has
 /// one. Every branch that holds the record names it alike.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryMergedEntity {
     pub(super) kind: Option<String>,
     pub(super) key: Option<AspectValue>,
@@ -33,8 +33,10 @@ impl WorthQueryMergedEntity {
 }
 
 /// One column, as its record declares it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryMergedColumn {
+    /// The aspect and field names below already name it for display.
+    #[serde(skip)]
     pub(super) locator: AspectFieldLocator,
     pub(super) aspect: String,
     pub(super) field: String,
@@ -55,7 +57,7 @@ impl WorthQueryMergedColumn {
 }
 
 /// What a conflict is about.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQueryConflictSubject {
     Field {
         entity: WorthQueryMergedEntity,
@@ -108,7 +110,7 @@ pub enum WorthQueryConflictSubject {
 }
 
 /// The rule the merged records violate.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum WorthQueryViolatedRule {
     /// A rule the program declares.
     Declared(CustomInvariantSemanticIdentity),
@@ -117,7 +119,7 @@ pub enum WorthQueryViolatedRule {
 }
 
 /// How both sides disagree. A refusal is never one of these.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorthQueryConflictKind {
     BothModified,
     ConcurrentAddRemove,
@@ -145,7 +147,7 @@ pub enum WorthQueryConflictKind {
     ValueConflict,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct WorthQueryMergeConflict {
     pub(super) subject: WorthQueryConflictSubject,
     pub(super) kind: WorthQueryConflictKind,

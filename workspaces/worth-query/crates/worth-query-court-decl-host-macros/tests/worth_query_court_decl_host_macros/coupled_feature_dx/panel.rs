@@ -109,3 +109,16 @@ impl OperationHandler<PanelSchema, InspectBinding> for PanelHandler {
         Ok(sides)
     }
 }
+
+/// The column an action's access block writes is its compile-time write
+/// capability: `Resize` declares `writes: [PanelRow::COL.width]` and no
+/// separate `writes(..)` list, yet the typed write bound holds.
+#[test]
+fn a_nominal_access_write_is_the_actions_typed_write_capability() {
+    fn writable<Selection: RecordSelection>(_: Selection)
+    where
+        Selection::WriteMarker: OperationWrites<ResizeOp>,
+    {
+    }
+    writable(PanelRow::COL.width);
+}

@@ -272,3 +272,11 @@ pub fn close_operation() -> ApplicationOperationDefinition<RebacSchema, CloseCas
         .finish_pure_definition()
         .expect("close body admits")
 }
+
+/// A derived vocabulary projects into rows with no hand-written footprint.
+#[test]
+fn a_derived_vocabulary_projects_with_zero_heap_bytes() {
+    use worth_query_host::facade::historical_cursor::KnownProjectedHeapBytes;
+    assert_eq!(StaffRole::Manager.known_heap_bytes(), 0);
+    assert_eq!(Some(StaffRole::Reviewer).known_heap_bytes(), 0);
+}

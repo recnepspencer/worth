@@ -53,6 +53,13 @@ impl<P: InstallableProgram> Home<P> {
     ) -> Option<WorthQueryWorkflowVocabulary<'_, P::Schema, Spec>> {
         self.home.workflow_vocabulary()
     }
+
+    /// The installed workflow spec this Home retained, when one is registered.
+    pub fn retained_workflow_spec<Spec: ApplicationWorkflowSpec<Schema = P::Schema>>(
+        &self,
+    ) -> Option<&WorthQueryInstalledApplicationWorkflowSpec<P::Schema, Spec>> {
+        self.home.retained_workflow_spec()
+    }
 }
 
 #[must_use = "recover the original Home and workflow attachment from this refusal"]

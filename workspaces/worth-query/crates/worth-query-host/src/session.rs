@@ -104,7 +104,9 @@ pub use gesture::{
     OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
     WorkspaceHeadReceipt,
 };
-pub use workflow::SessionWorkflows;
+pub use workflow::{
+    SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
+};
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{

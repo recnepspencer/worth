@@ -116,6 +116,20 @@ impl WorthQueryRefusalSummary {
         }
     }
 
+    /// A program defect named at the top of an open refusal: the operation
+    /// installed without abilities, a capability or `principal_only`.
+    pub(crate) fn missing_authorization_contract(operation: &str) -> Self {
+        Self {
+            category: WorthQueryRefusalCategory::Internal,
+            message: Cow::Owned(format!(
+                "This app version can't open its data: the action `{operation}` declares no \
+                 authorization (abilities, a capability or principal_only). Update the app."
+            )),
+            domain_refusal: None,
+            operator_report: None,
+        }
+    }
+
     /// A disclosure-safe report for the platform cause when retained by this projection.
     pub const fn operator_report(&self) -> Option<&OperatorReport> {
         self.operator_report.as_ref()

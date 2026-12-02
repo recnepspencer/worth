@@ -42,6 +42,7 @@ pub(super) fn columns(header: &Header<'_>, record: &RecordDeclaration) -> TokenS
             }
             impl #parameters #frag::RecordColumnMember<#member> for #row #arguments #constraints {
                 type Selector = #frag::#selector<#key #arguments>;
+                type WriteMarker = #key #arguments;
             }
         }
     });

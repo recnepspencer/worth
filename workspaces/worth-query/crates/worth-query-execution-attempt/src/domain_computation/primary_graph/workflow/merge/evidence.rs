@@ -20,14 +20,14 @@ mod read;
 use read::{EvidenceRead, ReadOf};
 
 /// A side of a merge.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorkflowMergeSide {
     Target,
     Source,
 }
 
 /// Why evidence does not stand after a merge.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum WorkflowEvidenceCause {
     /// The other side changed what the evidence read.
     ReadChanged,

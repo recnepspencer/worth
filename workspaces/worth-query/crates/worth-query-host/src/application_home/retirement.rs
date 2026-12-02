@@ -96,6 +96,39 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
         ))
     }
 
+    /// Retries [`Self::try_retire`] with bounded exponential backoff until the
+    /// Home retires, the caller's stop controls interrupt it, or `timeout`
+    /// elapses. A transient holder, such as a session or background call
+    /// still releasing its runtime alias, is waited out here instead of in an
+    /// application sleep loop. The last stop and the retained owner return
+    /// on timeout or interruption; the sleep never exceeds what remains.
+    pub fn retire_with_backoff(
+        self,
+        policy: ExecutionRequestPolicy,
+        timeout: std::time::Duration,
+    ) -> Result<(), (Self, WorthQueryHomeRetirementStop)> {
+        let clock = worth_execution::MonotonicClock::system();
+        let start = clock.now();
+        let mut pause = RETIREMENT_FIRST_PAUSE;
+        let mut retirement = self;
+        loop {
+            let (owner, stop) = match retirement.try_retire(policy) {
+                Ok(()) => return Ok(()),
+                Err(refused @ (_, WorthQueryHomeRetirementStop::Interrupted(_))) => {
+                    return Err(refused)
+                }
+                Err(refused) => refused,
+            };
+            let remaining = timeout.saturating_sub(clock.now().saturating_duration_since(start));
+            if remaining.is_zero() {
+                return Err((owner, stop));
+            }
+            std::thread::sleep(pause.min(remaining));
+            pause = pause.saturating_mul(2).min(RETIREMENT_PAUSE_CEILING);
+            retirement = owner;
+        }
+    }
+
     fn continuing(
         closing: WorthQueryApplicationHomeCloseRefused<Schema, Program>,
     ) -> (Self, WorthQueryHomeRetirementStop) {
@@ -103,6 +136,9 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
         (Self::Closing(Box::new(closing)), stop)
     }
 }
+
+const RETIREMENT_FIRST_PAUSE: std::time::Duration = std::time::Duration::from_millis(1);
+const RETIREMENT_PAUSE_CEILING: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Outcome of [`WorthQueryDirectoryOpenDenial::retire_opening`].
 #[must_use = "a refused retirement retains the opening owner"]

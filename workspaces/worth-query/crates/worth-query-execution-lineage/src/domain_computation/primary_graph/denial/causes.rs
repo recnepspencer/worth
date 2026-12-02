@@ -27,6 +27,11 @@ pub enum InstallationDenialCause {
         worth_relational::facade::mvcc::RelationalBranchTransactionAdmissionDenial,
     ),
     Staging(worth_relational::facade::mvcc::RelationalTransactionStagingDenial),
+    /// The installed schema refused the operation or mutation binding itself,
+    /// for example an operation installed without an authorization contract.
+    OperationInstallation(
+        worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial,
+    ),
 }
 
 impl WorthQueryPrimaryGraphInstallationDenial {
@@ -180,13 +185,17 @@ impl WorthQueryPrimaryGraphInstallationDenial {
             .custom_invariant_denial()
     }
     /// Decode the original application refusal within the binding's wire bounds.
-    pub fn decode_invariant_refusal<Binding: worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding>(
+    pub fn decode_invariant_refusal<
+        Binding: worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding,
+    >(
         &self,
-    ) -> Result<Binding::Value, crate::domain_computation::WorthQueryInvariantRefusalDecodeDenial> {
+    ) -> Result<Binding::Value, crate::domain_computation::WorthQueryInvariantRefusalDecodeDenial>
+    {
         use crate::domain_computation::provider_session::{
             decode_invariant_fields, WorthQueryInvariantRefusalDecodeDenial,
         };
-        let fields = self.custom_invariant_denial()
+        let fields = self
+            .custom_invariant_denial()
             .ok_or(WorthQueryInvariantRefusalDecodeDenial::NoDomainRefusal)?;
         decode_invariant_fields::<Binding>(fields)
     }
@@ -335,6 +344,25 @@ impl WorthQueryPrimaryGraphInstallationDenial {
         cause: worth_runtime_bridge::facade::BridgeBuildError,
     ) -> Self {
         self.cause = Some(Box::new(InstallationDenialCause::BridgeBuild(cause)));
+        self
+    }
+    /// The installed schema's own operation refusal, kind and operation intact.
+    pub fn operation_installation_cause(
+        &self,
+    ) -> Option<&worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial>
+    {
+        match self.cause.as_deref()? {
+            InstallationDenialCause::OperationInstallation(cause) => Some(cause),
+            _ => None,
+        }
+    }
+    pub fn with_operation_installation_cause(
+        mut self,
+        cause: worth_query_installation::facade::WorthQueryApplicationOperationInstallationDenial,
+    ) -> Self {
+        self.cause = Some(Box::new(InstallationDenialCause::OperationInstallation(
+            cause,
+        )));
         self
     }
     pub fn with_managed_source_cause(

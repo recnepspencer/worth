@@ -30,6 +30,7 @@ mod close;
 mod observation;
 mod workflow;
 
+pub use close::{HomeCloseRefused, HomeCloseWithRefused};
 pub use workflow::HomeWorkflowBindingRefused;
 
 /// Selects the authored schema for the program's ordinary Host entry.
@@ -128,6 +129,11 @@ impl<P: InstallableProgram> Home<P> {
         self.home.open_disposition()
     }
 
+    /// The branch `session(...)` and `fork_preview(...)` currently target.
+    pub fn active_branch(&self) -> worth_query_execution::facade::product::WorthQueryProductBranch {
+        self.home.active_branch()
+    }
+
     pub fn storage(&self) -> HomeStorage<'_, P::Schema, P> {
         self.home.storage()
     }
@@ -159,6 +165,18 @@ impl<P: InstallableProgram + 'static> Home<P> {
             .try_retire(policy)
             .map_err(|(owner, cause)| HomeRetirementRefused { owner, cause })
     }
+
+    /// Retire, waiting out transient holders with bounded backoff for at
+    /// most `timeout`; see [`WorthQueryHomeRetirement::retire_with_backoff`].
+    pub fn retire_with_backoff(
+        self,
+        policy: ExecutionRequestPolicy,
+        timeout: std::time::Duration,
+    ) -> Result<(), HomeRetirementRefused<P>> {
+        WorthQueryHomeRetirement::new(self.home)
+            .retire_with_backoff(policy, timeout)
+            .map_err(|(owner, cause)| HomeRetirementRefused { owner, cause })
+    }
 }
 
 impl<P: InstallableProgram + 'static> HomeRetirementRefused<P> {
@@ -169,6 +187,16 @@ impl<P: InstallableProgram + 'static> HomeRetirementRefused<P> {
     pub fn retry(self, policy: ExecutionRequestPolicy) -> Result<(), Self> {
         self.owner
             .try_retire(policy)
+            .map_err(|(owner, cause)| Self { owner, cause })
+    }
+
+    pub fn retry_with_backoff(
+        self,
+        policy: ExecutionRequestPolicy,
+        timeout: std::time::Duration,
+    ) -> Result<(), Self> {
+        self.owner
+            .retire_with_backoff(policy, timeout)
             .map_err(|(owner, cause)| Self { owner, cause })
     }
 }

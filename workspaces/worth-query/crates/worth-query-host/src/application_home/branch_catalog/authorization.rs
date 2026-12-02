@@ -175,7 +175,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         let mut granted = Vec::new();
         for (scope, asked) in &self.disclosing {
             if asked(request, phase)
-                .map_err(BranchDenial::Ability)?
+                .map_err(BranchDenial::from)?
                 .is_eligible()
             {
                 granted.push(scope);
@@ -203,7 +203,7 @@ impl<Schema: ApplicationSchema> BranchAuthorization<Schema> {
         match asked(request, phase) {
             Ok(verdict) if verdict.is_eligible() => Ok(()),
             Ok(_) => Err(BranchDenial::AbilityDenied(ability)),
-            Err(cause) => Err(BranchDenial::Ability(cause)),
+            Err(cause) => Err(BranchDenial::from(cause)),
         }
     }
 }

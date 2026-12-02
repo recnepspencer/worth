@@ -69,7 +69,9 @@ impl<S: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, S> {
         let operation = self
             .installed_schema
             .installed_operation(operation)
-            .map_err(|cause| refused(Kind::BindingNotInstalled, &cause))?;
+            .map_err(|cause| {
+                refused(Kind::BindingNotInstalled, &cause).with_operation_installation_cause(cause)
+            })?;
         self.readings
             .register(
                 self.installed_schema,
