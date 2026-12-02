@@ -8,6 +8,7 @@ use worth_query_execution::facade::{
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
 };
 
+use crate::application_home::branch_catalog::BranchAuthorization;
 use crate::application_home::environment_fork::EnvironmentForks;
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::WorthQueryApplicationHome;
@@ -19,6 +20,7 @@ pub(crate) struct SessionHome<'home, Schema, Program> {
     commit_watch: &'home Arc<CommitWatchRegistry>,
     environments: &'home Arc<EnvironmentForks>,
     home: Option<&'home WorthQueryApplicationHome<Schema, Program>>,
+    installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
 }
 
 impl<Schema, Program> Clone for SessionHome<'_, Schema, Program> {
@@ -37,6 +39,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             commit_watch: &home.commit_watch,
             environments: &home.environments,
             home: Some(home),
+            installed_branch_authorization: home.branch_authorization.as_ref(),
         }
     }
 
@@ -46,6 +49,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         holds: &'home Arc<OwnedRuntimeHolds>,
         commit_watch: &'home Arc<CommitWatchRegistry>,
         environments: &'home Arc<EnvironmentForks>,
+        installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
     ) -> Self {
         Self {
             runtime,
@@ -53,7 +57,15 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             commit_watch,
             environments,
             home: None,
+            installed_branch_authorization,
         }
+    }
+
+    /// The abilities the Home's configuration installed for its branches, if any.
+    pub(crate) fn installed_branch_authorization(
+        &self,
+    ) -> Option<Arc<BranchAuthorization<Schema>>> {
+        self.installed_branch_authorization.cloned()
     }
 
     pub(crate) const fn runtime(
@@ -80,5 +92,17 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
 
     pub(crate) const fn home(&self) -> Option<&'home WorthQueryApplicationHome<Schema, Program>> {
         self.home
+    }
+}
+
+impl<Schema, Program> SessionHome<'_, Schema, Program>
+where
+    Program: crate::InstallableProgram<Schema = Schema>,
+{
+    /// The abilities that govern the Home's branches, tags and forks: those its
+    /// configuration installed, or else its program's.
+    pub(crate) fn branch_authorization(&self) -> Option<Arc<BranchAuthorization<Schema>>> {
+        self.installed_branch_authorization()
+            .or_else(|| Program::branch_authorization().map(Arc::new))
     }
 }

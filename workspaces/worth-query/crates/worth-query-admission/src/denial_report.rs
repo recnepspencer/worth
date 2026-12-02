@@ -36,6 +36,9 @@ macro_rules! query_denial_report {
     (@describe $code:literal, $summary:literal, (from $cause:expr)) => {
         $crate::query_denial_description!($code, from $cause, $summary)
     };
+    (@describe $code:literal, $summary:literal, (forward $cause:expr)) => {
+        $crate::integration::denial_report::DenialDescription::forward($cause)
+    };
     (@describe $code:literal, $summary:literal, (code $own:literal, $class:ident)) => {
         $crate::query_denial_description!($own, $class, $summary)
     };
@@ -49,6 +52,7 @@ macro_rules! query_denial_report {
         $crate::query_denial_description!($code, $class, $summary)
     };
     (@source (from $cause:expr)) => { Some($cause) };
+    (@source (forward $cause:expr)) => { Some($cause) };
     (@source $description:tt) => { None };
     ($error:ty, $name:ident => $description:expr; $value:ident => $source:expr) => {
         $crate::query_denial_report!($error, $name => $description);

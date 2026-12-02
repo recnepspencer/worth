@@ -60,6 +60,14 @@ pub struct WorthQueryInvariantAggregate<Value> {
 }
 
 impl<Value> WorthQueryInvariantAggregate<Value> {
+    /// The sum a commit-boundary invariant's view computed of its own snapshot.
+    pub const fn new(value: Value, source_count: u64) -> Self {
+        Self {
+            value,
+            source_count,
+        }
+    }
+
     pub const fn value(&self) -> &Value {
         &self.value
     }

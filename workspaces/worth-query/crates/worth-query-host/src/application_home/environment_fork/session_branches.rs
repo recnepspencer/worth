@@ -76,6 +76,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         Ok(Fork::from_parts(
             self.session.home.runtime().clone(),
             custody,
+            self.session.home.installed_branch_authorization(),
         ))
     }
 
@@ -113,7 +114,8 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .ok_or(ForkDenial::NotDryRun)
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
-        Ok(Fork::from_parts(view, custody))
+        let installed = self.session.home.installed_branch_authorization();
+        Ok(Fork::from_parts(view, custody, installed))
     }
 
     /// End elapsed leases and release drained forks with whole-product disclosure.
@@ -124,9 +126,12 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         if principal.is_expired() {
             return Err(ForkDenial::AuthenticationExpired);
         }
-        let authorization = P::branch_authorization().ok_or(ForkDenial::Origin(
-            BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
-        ))?;
+        let authorization = session
+            .home
+            .branch_authorization()
+            .ok_or(ForkDenial::Origin(BranchDenial::AbilityNotDeclared(
+                BranchAbility::ReadBranches,
+            )))?;
         let scope = session.fresh_scope();
         self.settled_in(&scope, |settlement| {
             let request = session

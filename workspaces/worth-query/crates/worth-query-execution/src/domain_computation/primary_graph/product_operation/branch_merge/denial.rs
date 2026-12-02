@@ -303,7 +303,8 @@ worth_query_admission::query_denial_report!(
         Self::Merge(cause) => (from cause),
         Self::Catalog(cause) => (from cause),
         Self::Moved => (code "query.execution.branch_merge.moved", Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
-        Self::Protected(cause) => (from cause),
+        // Each protection rule keeps its own code, which an audit records.
+        Self::Protected(cause) => (forward cause),
         Self::Read(_) => (code "query.execution.branch_merge.read_unavailable", Unavailable),
         Self::Content(cause) => (from cause),
         Self::RecordUnreadable => (code "query.execution.branch_merge.record_unreadable", Unavailable),

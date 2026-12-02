@@ -14,8 +14,9 @@ pub use crate::domain_computation::primary_graph::application_invariant::{
     WorthQueryApplicationInvariantEntity, WorthQueryApplicationInvariantEntityBinding,
     WorthQueryApplicationInvariantError, WorthQueryApplicationInvariantFieldBinding,
     WorthQueryApplicationInvariantGraphComponent, WorthQueryApplicationInvariantGraphComponents,
-    WorthQueryApplicationInvariantGraphMember, WorthQueryApplicationInvariantManagedIndexBinding,
-    WorthQueryApplicationInvariantOrbit, WorthQueryApplicationInvariantProjectedCaseBinding,
+    WorthQueryApplicationInvariantGraphMember, WorthQueryApplicationInvariantIncomingSumBinding,
+    WorthQueryApplicationInvariantManagedIndexBinding, WorthQueryApplicationInvariantOrbit,
+    WorthQueryApplicationInvariantProjectedCaseBinding,
     WorthQueryApplicationInvariantProjectedDomainBinding, WorthQueryApplicationInvariantReadView,
     WorthQueryApplicationInvariantRelation, WorthQueryApplicationInvariantRelationBinding,
     WorthQueryApplicationInvariantRule, WorthQueryApplicationInvariantScopePlanner,
@@ -34,6 +35,8 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryInvariantComponentSetBindingDenial,
 };
 pub use crate::domain_computation::provider_session::decode_invariant_fields;
+/// What `summarize_exclusive_incoming` answers, in an operation or an invariant.
+pub use crate::facade::primary_graph::WorthQueryInvariantAggregate;
 pub use worth_foundational::facade::AspectValue;
 /// Original cascade policy carried by endpoint-deletion refusals.
 pub use worth_relational::facade::config::CascadeDeletePolicy;

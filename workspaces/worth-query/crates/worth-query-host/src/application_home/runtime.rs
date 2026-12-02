@@ -93,7 +93,21 @@ pub struct HomeInner<Schema, Program> {
         OnceLock<worth_store_application::MemoryHistoricalBasisStore>,
     /// Active ReaderLoan refcounts and deferred retirement for retained Query branches.
     pub(super) retained_branch_custody: Mutex<super::historical_cursor::RetainedBranchCustody>,
+    /// The abilities its configuration governs this Home's branches by, in
+    /// place of its program's. Fixed as the Home opens.
+    pub(crate) branch_authorization: InstalledBranchAuthorization<Schema>,
 }
+
+/// The branch abilities a Home's configuration installed, if it installed any.
+pub(crate) type InstalledBranchAuthorization<Schema> =
+    Option<Arc<super::branch_catalog::BranchAuthorization<Schema>>>;
+
+/// What an opening Home serves with once its custody is admitted: the
+/// checkpoint limits its maintenance keeps and its installed branch abilities.
+pub(crate) type HomeServing<Schema> = (
+    worth_store_application::ApplicationHomeCheckpointLimits,
+    InstalledBranchAuthorization<Schema>,
+);
 
 impl<Schema, Program> Deref for WorthQueryApplicationHome<Schema, Program> {
     type Target = HomeInner<Schema, Program>;

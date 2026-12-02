@@ -16,11 +16,13 @@ pub(super) const MERGE: ReferenceMoveAbilities = ReferenceMoveAbilities {
     merge: true,
     bound_review: false,
     administer: false,
+    distinct_approver: false,
 };
 pub(super) const ADMINISTER: ReferenceMoveAbilities = ReferenceMoveAbilities {
     merge: false,
     bound_review: false,
     administer: true,
+    distinct_approver: false,
 };
 pub(super) const REVIEWED: ReferenceMoveAbilities = ReferenceMoveAbilities {
     bound_review: true,

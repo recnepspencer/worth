@@ -75,7 +75,12 @@ where
         },
     )??;
     let custody = ForkCustody::of(&session.home, entry)?;
-    Ok(Fork::from_parts(session.home.runtime().clone(), custody))
+    let installed = session.home.installed_branch_authorization();
+    Ok(Fork::from_parts(
+        session.home.runtime().clone(),
+        custody,
+        installed,
+    ))
 }
 
 fn require_abilities<P: InstallableProgram, Posture>(

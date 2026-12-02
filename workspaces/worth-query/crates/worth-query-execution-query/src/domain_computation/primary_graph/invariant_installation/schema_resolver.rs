@@ -173,6 +173,46 @@ impl<Schema> WorthQueryApplicationInvariantSchemaResolver<'_, Schema> {
         )
     }
 
+    /// Resolves the signed sum of `field` over the sources each related to one
+    /// target through `relation` alone, read with the view's
+    /// `summarize_exclusive_incoming`. Absent where either is not installed.
+    pub fn typed_incoming_sum<Relation, From, To, Field>(
+        &self,
+        relation: worth_query_declaration::facade::application_schema::ApplicationRelationRef<
+            Schema,
+            Relation,
+            From,
+            To,
+        >,
+        field: Field,
+    ) -> Option<
+        super::super::application_invariant::WorthQueryApplicationInvariantIncomingSumBinding<
+            Schema,
+            Relation,
+            From,
+            To,
+            Field::Value,
+        >,
+    >
+    where
+        Field: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
+            Entity = From,
+        >,
+        Field::Binding:
+            worth_query_declaration::facade::application_schema::ApplicationSignedAggregateValueBinding,
+{
+        use worth_query_declaration::facade::application_schema::ApplicationSignedAggregateValueBinding as Signed;
+        let relation = self.typed_relation(relation)?;
+        let field = self.typed_field(field)?;
+        (relation.from_kind == field.entity_kind).then_some(
+            super::super::application_invariant::WorthQueryApplicationInvariantIncomingSumBinding {
+                relation,
+                field,
+                decode_sum: <Field::Binding as Signed>::decode_aggregate,
+            },
+        )
+    }
+
     pub fn typed_field<Field>(
         &self,
         field: Field,

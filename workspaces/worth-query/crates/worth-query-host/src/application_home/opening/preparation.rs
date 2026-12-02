@@ -6,6 +6,7 @@ pub(in crate::application_home) struct DirectoryOpening<'authoring, Schema: Appl
     pub(in crate::application_home) home: UnsharedReadmittedApplicationHome,
     pub(in crate::application_home) checkpoint_limits: ApplicationHomeCheckpointLimits,
     pub(in crate::application_home) observation: ApplicationHomeOpeningObservation,
+    pub(in crate::application_home) branch_authorization: InstalledBranchAuthorization<Schema>,
     pub(in crate::application_home) initial_state: Box<dyn FnOnce(
         &WorthQueryBootstrapAdvancementPhase<'_>,
         &mut worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphBootstrap<Schema>,
@@ -80,6 +81,7 @@ where
         home,
         checkpoint_limits: request_inputs.checkpoint_limits,
         observation,
+        branch_authorization: request_inputs.branch_authorization,
         initial_state: request_inputs.initial_state,
     })
 }

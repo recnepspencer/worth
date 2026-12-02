@@ -10,43 +10,55 @@ use super::HomeBranchCustody;
 use worth_execution::ExecutionRequest;
 
 impl HomeBranchCustody {
-    /// Record one conflict's side. Answers the review's next revision.
+    /// Record one conflict's side, chosen by `author`. Answers the review's
+    /// next revision. The author joins the review's authors.
     pub fn resolve(
         &self,
         request: &ExecutionRequest<'_, '_>,
         (review, revision): (HomeReviewId, u64),
-        conflict: u32,
-        choice: u8,
+        (conflict, choice): (u32, u8),
+        author: HomeCustodyPrincipal,
     ) -> Result<u64, Denial> {
         let resolved = CustodyRecord::ReviewResolved {
             review,
             revision,
             conflict,
             choice,
+            author,
         };
         self.transition(request, review, resolved)
     }
 
+    /// Fix the review's draft as `author` sealed it. The author joins the
+    /// review's authors.
     pub fn seal(
         &self,
         request: &ExecutionRequest<'_, '_>,
         (review, revision): (HomeReviewId, u64),
         digest: [u8; 32],
+        author: HomeCustodyPrincipal,
     ) -> Result<u64, Denial> {
         let sealed = CustodyRecord::ReviewSealed {
             review,
             revision,
             digest,
+            author,
         };
         self.transition(request, review, sealed)
     }
 
+    /// Propose the sealed draft as `author`, who joins the review's authors.
     pub fn submit(
         &self,
         request: &ExecutionRequest<'_, '_>,
         (review, revision): (HomeReviewId, u64),
+        author: HomeCustodyPrincipal,
     ) -> Result<u64, Denial> {
-        let submitted = CustodyRecord::ReviewSubmitted { review, revision };
+        let submitted = CustodyRecord::ReviewSubmitted {
+            review,
+            revision,
+            author,
+        };
         self.transition(request, review, submitted)
     }
 

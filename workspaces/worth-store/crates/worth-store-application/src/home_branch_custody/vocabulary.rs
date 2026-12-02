@@ -1,5 +1,5 @@
 //! What the custody catalog records, as its callers read it back.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use worth_runtime_world::facade::PinId;
 
@@ -7,7 +7,7 @@ use worth_runtime_world::facade::PinId;
 pub(crate) const MAXIMUM_TEXT_BYTES: usize = 256;
 
 /// Who acted: the issuer and subject of an authenticated principal.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct HomeCustodyPrincipal {
     issuer: String,
     subject: String,
@@ -92,6 +92,9 @@ pub struct HomeReviewEntry {
     pub resolutions: BTreeMap<u32, u8>,
     /// The sealed draft's digest. It never changes once recorded.
     pub digest: Option<[u8; 32]>,
+    /// Everyone who shaped the reviewed packet: its proposer, and whoever
+    /// resolved one of its conflicts, sealed it or submitted it.
+    pub authors: BTreeSet<HomeCustodyPrincipal>,
     pub settlement: Option<HomeReviewSettlement>,
 }
 

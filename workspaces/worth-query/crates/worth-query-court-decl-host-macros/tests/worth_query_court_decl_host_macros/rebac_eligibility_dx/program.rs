@@ -4,17 +4,23 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::facade::application_program::ApplicationProgramAuthoring;
+use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
     admission::authenticated_principal::*,
-    application_installation::ApplicationBuildIdentity,
+    application_contribution::with_bootstrap_advancement,
+    application_installation::{
+        ApplicationBuildIdentity, WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster,
+    },
     branches::{BranchAuthorization, DisclosureScope},
     domain::WorthQueryInstalledApplicationSchema,
     eligibility::WorthQueryEligibilityQuestion,
     forks::ForkAuthorization,
     primary_graph::*,
     runtime::time::ControlledTime,
-    worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
+    worth_query_application_program, WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
+    WorthQueryApplicationHomeRequest, WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_POLICY,
 };
 use worth_query_host::InstallableProgram;
 
@@ -211,6 +217,55 @@ pub fn open(path: &Path, clock: &WorthQueryAdmissionClock) -> QmsHome {
         .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
 }
 
+/// Opens the Home at `path`, or in memory, installed for `site`: its branches
+/// are governed by that site's roles in place of the program's own site.
+pub fn open_for_site(path: Option<&Path>, clock: &WorthQueryAdmissionClock, site: &str) -> QmsHome {
+    let config = config(clock).with_branch_authorization(branches_of(site));
+    match path {
+        None => WorthQueryApplicationHome::open_memory(config),
+        Some(path) => WorthQueryApplicationHome::open_directory(path, config),
+    }
+    .unwrap_or_else(|denial| panic!("QMS Home opens: {denial}"))
+}
+
+/// Opens the Home at `path`, or in memory, from a complete Host request
+/// installed for `site`, as an application that composes its own request does.
+pub fn open_request_for_site(
+    path: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+    site: &str,
+) -> QmsHome {
+    let declaration = QmsSchema::declaration().unwrap();
+    let program = ApplicationProgramAuthoring::<QmsSchema, QmsProgram>::begin()
+        .with_schema(&declaration)
+        .validated_program()
+        .unwrap();
+    let limits = WorthQueryApplicationLimits::bounded_serial(clock.clone())
+        .with_execution_policy(DEFAULT_HOST_EXECUTION_POLICY)
+        .install()
+        .unwrap();
+    let location = match path {
+        None => WorthQueryApplicationHomeLocation::MemoryOnly,
+        Some(path) => WorthQueryApplicationHomeLocation::Directory(path.to_owned()),
+    };
+    let request = WorthQueryApplicationHomeRequest::new(
+        location,
+        program,
+        WorthQueryApplicationProgramRoster::new(),
+        declaration,
+        (runtime(),),
+        build(),
+        limits,
+        |_, graph, installed| seed(graph, installed),
+    )
+    .with_branch_authorization(branches_of(site));
+    with_bootstrap_advancement(DEFAULT_HOST_EXECUTION_POLICY, |phase| {
+        request.open_in_advancement(&phase)
+    })
+    .expect("bootstrap advancement opens")
+    .unwrap_or_else(|denial| panic!("QMS Home opens from its request: {denial}"))
+}
+
 /// Opens the Home at `path`, or in memory, on a trusted clock the court moves.
 pub fn open_at(
     path: Option<&Path>,
@@ -243,28 +298,33 @@ impl InstallableProgram for QmsProgram {
     type Schema = QmsSchema;
 
     fn fork_authorization() -> Option<ForkAuthorization<QmsSchema>> {
+        let manages = || on(SITE, ManageOperators::reference());
         Some(ForkAuthorization::forking(manages()).impersonating(manages()))
     }
 
     fn branch_authorization() -> Option<BranchAuthorization<QmsSchema>> {
-        Some(
-            BranchAuthorization::reading(asks(AuditBranches::reference()))
-                .creating(manages())
-                .deleting(manages())
-                .tagging(manages())
-                .merging(asks(MergeBranches::reference()))
-                .administering(manages())
-                .disclosing(documents(), asks(ReadDocuments::reference()))
-                .reaching(DocumentFacts::document_id(), |document| {
-                    WorthQueryEligibilityQuestion::new(
-                        Qms,
-                        ReviewDocuments::reference(),
-                        DocumentFacts::document_id(),
-                        document,
-                    )
-                }),
-        )
+        Some(branches_of(SITE))
     }
+}
+
+/// The abilities that govern the branches of a Home installed for `site`.
+pub fn branches_of(site: &str) -> BranchAuthorization<QmsSchema> {
+    let manages = || on(site, ManageOperators::reference());
+    BranchAuthorization::reading(on(site, AuditBranches::reference()))
+        .creating(manages())
+        .deleting(manages())
+        .tagging(manages())
+        .merging(on(site, MergeBranches::reference()))
+        .administering(manages())
+        .disclosing(documents(), on(site, ReadDocuments::reference()))
+        .reaching(DocumentFacts::document_id(), |document| {
+            WorthQueryEligibilityQuestion::new(
+                Qms,
+                ReviewDocuments::reference(),
+                DocumentFacts::document_id(),
+                document,
+            )
+        })
 }
 
 /// Which documents exist, and whether each is approved.
@@ -275,18 +335,15 @@ pub fn documents() -> DisclosureScope<QmsSchema> {
         .column(DocumentFacts::approved())
 }
 
-fn manages() -> WorthQueryEligibilityQuestion<QmsSchema, Qms, ManageOperators, SiteId> {
-    asks(ManageOperators::reference())
-}
-
-fn asks<Ability>(
+fn on<Ability>(
+    site: &str,
     ability: worth_query_decl::facade::application_schema::ApplicationAbilityRef<
         QmsSchema,
         Ability,
         Site,
     >,
 ) -> WorthQueryEligibilityQuestion<QmsSchema, Qms, Ability, SiteId> {
-    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), SITE.to_owned())
+    WorthQueryEligibilityQuestion::new(Qms, ability, SiteFacts::site_id(), site.to_owned())
 }
 
 /// Authenticates `subject` as a local process; the graph decides whether it

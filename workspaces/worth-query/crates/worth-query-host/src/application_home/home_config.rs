@@ -67,6 +67,7 @@ where
     pub(super) merge_policies: Option<crate::program::MergePolicyCheck>,
     pub(super) external_effect_transport:
         Option<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,
+    pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
 }
 
@@ -111,6 +112,7 @@ where
             capability_calendar: None,
             merge_policies: None,
             external_effect_transport: None,
+            branch_authorization: None,
             initial_state: Box::new(|_, _, _| Ok(())),
         }
     }
@@ -122,6 +124,21 @@ where
         Program: crate::InstallableProgram<Schema = Schema>,
     {
         self.merge_policies = Some(crate::program::check_merge_policies::<Program>);
+        self
+    }
+
+    /// Governs this installation's named branches, tags and their protection
+    /// by `authorization` in place of the program's
+    /// `InstallableProgram::branch_authorization`, in every session of the Home:
+    /// borrowed, owned or on one of its forks. A configurable program binds its
+    /// branch abilities to the tenant, institution or site this Home is
+    /// installed for. Forking itself stays governed by
+    /// `InstallableProgram::fork_authorization`.
+    pub fn with_branch_authorization(
+        mut self,
+        authorization: super::branch_catalog::BranchAuthorization<Schema>,
+    ) -> Self {
+        self.branch_authorization = Some(authorization);
         self
     }
 

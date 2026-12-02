@@ -34,6 +34,7 @@ pub use typed_binding::{
     WorthQueryApplicationInvariantComponentSetBinding,
     WorthQueryApplicationInvariantDerivedRelationBinding,
     WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantFieldBinding,
+    WorthQueryApplicationInvariantIncomingSumBinding,
     WorthQueryApplicationInvariantProjectedCaseBinding,
     WorthQueryApplicationInvariantProjectedDomainBinding,
     WorthQueryApplicationInvariantRelationBinding,

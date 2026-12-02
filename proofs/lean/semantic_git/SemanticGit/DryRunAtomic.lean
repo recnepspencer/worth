@@ -12,9 +12,9 @@ the stale record is voided. A crash at any barrier therefore reopens either
 the intact first program or the fully admitted successor, never both and never
 a mixture.
 
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/dry_run.rs:140-207 sha256:2972bc049a5d6d4467cfd8dd43322b6e150b303c7efe8e3901ad06f92e5f9e7a
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/dry_run.rs:251-293 sha256:11190def063dd81491bf57713f6852896ee10bef8b649fb2dcdef8538548a29f
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/session_branches.rs:46-117 sha256:3121688dea126d4db5bbc7fddb29758b08cf76f4b5e3d0fcf4ae0b1c920f8256
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/dry_run.rs:140-210 sha256:d42848eb954c8e84197e342ffb8b78068b2504f6f81ebb85c46aa063651d5629
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/dry_run.rs:254-296 sha256:11190def063dd81491bf57713f6852896ee10bef8b649fb2dcdef8538548a29f
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/session_branches.rs:46-119 sha256:1ec46ad5d938798f05e0188e62b0a70df1521f1a6a271309682e01bdf96b198c
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/environments.rs:263-276 sha256:2b60b5057956e5fa5a931bf3bb0c3f0df8c45336ff30d803267c401a23b8ed8b
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/environment_fork/environments/overlay_store/mod.rs:41-58 sha256:c6a84d86c484a2e7cd6e24076280fbbc68c7b9ec4401e7a25c5bdf62e1299412
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_forks/ledger.rs:99-103 sha256:173c211e4df031b19828f553fae9e2531dbfab16d2d9791a70d6c36193b4445e

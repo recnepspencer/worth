@@ -22,6 +22,8 @@ verus_items! {
         DeleteForbidden,
         MergeAbilityRequired,
         BoundReviewRequired,
+        /// The bound review's approver is its proposer.
+        DistinctApproverRequired,
         AdministerAbilityRequired,
         /// The decision was made for a different reference, revision, kind or Home.
         PermitMismatch,
@@ -50,6 +52,7 @@ verus_items! {
         pub forbid_delete: bool,
         pub require_merge_ability: bool,
         pub require_bound_review_packet: bool,
+        pub require_distinct_approver: bool,
     }
 
     /// A decided move, judged against the reference at this instant.
@@ -64,6 +67,7 @@ verus_items! {
         pub merge: bool,
         pub bound_review: bool,
         pub administer: bool,
+        pub distinct_approver: bool,
     }
 }
 
@@ -77,7 +81,8 @@ verus! {
     /// The ability `permit` carries, or none without a decision.
     pub open spec fn holds(permit: Option<GuardedPermit>, ability: int) -> bool {
         permit matches Some(p) && (if ability == 0 { p.merge }
-            else if ability == 1 { p.bound_review } else { p.administer })
+            else if ability == 1 { p.bound_review }
+            else if ability == 2 { p.administer } else { p.distinct_approver })
     }
 
     /// The rules admit `kind` with what `permit` carries.
@@ -87,7 +92,8 @@ verus! {
             GuardedMove::Retire => !rules.forbid_delete,
             GuardedMove::Advance =>
                 (!(rules.forbid_direct_writes || rules.require_merge_ability) || holds(permit, 0))
-                && (!rules.require_bound_review_packet || holds(permit, 1)),
+                && (!rules.require_bound_review_packet || holds(permit, 1))
+                && (!rules.require_distinct_approver || holds(permit, 3)),
             GuardedMove::Administer => holds(permit, 2),
         }
     }
@@ -114,8 +120,8 @@ kernel_fn! {
         if tagged {
             return Err(BranchProtectionDenial::ImmutableTag);
         }
-        let (merge, bound_review, administer) = match permit {
-            None => (false, false, false),
+        let (merge, bound_review, administer, distinct_approver) = match permit {
+            None => (false, false, false, false),
             Some(p) => {
                 if !p.same_move {
                     return Err(BranchProtectionDenial::PermitMismatch);
@@ -126,7 +132,7 @@ kernel_fn! {
                 if !p.authority_current {
                     return Err(BranchProtectionDenial::StaleAuthority);
                 }
-                (p.merge, p.bound_review, p.administer)
+                (p.merge, p.bound_review, p.administer, p.distinct_approver)
             }
         };
         match kind {
@@ -139,6 +145,8 @@ kernel_fn! {
                     Err(BranchProtectionDenial::MergeAbilityRequired)
                 } else if rules.require_bound_review_packet && !bound_review {
                     Err(BranchProtectionDenial::BoundReviewRequired)
+                } else if rules.require_distinct_approver && !distinct_approver {
+                    Err(BranchProtectionDenial::DistinctApproverRequired)
                 } else {
                     Ok(())
                 }

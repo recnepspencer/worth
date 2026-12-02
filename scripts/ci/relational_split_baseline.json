@@ -571,6 +571,7 @@
     "facade::indexes::IncomingRelationAggregate",
     "facade::indexes::IncomingRelationAggregateDenial",
     "facade::indexes::IncomingRelationAggregateOp",
+    "facade::indexes::IncomingRelationAggregateState",
     "facade::indexes::IncomingRelationSumField",
     "facade::indexes::IncomingRelationSumScan",
     "facade::indexes::IncomingRelationSumScanWork",

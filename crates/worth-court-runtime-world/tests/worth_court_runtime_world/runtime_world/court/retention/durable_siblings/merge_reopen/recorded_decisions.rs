@@ -8,6 +8,7 @@ const APPROVER: ReferenceMoveAbilities = ReferenceMoveAbilities {
     merge: true,
     bound_review: false,
     administer: true,
+    distinct_approver: false,
 };
 
 /// A protected merge was decided, recorded and then its approver was revoked.

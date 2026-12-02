@@ -16,6 +16,7 @@ pub struct BranchProtection {
     forbid_delete: bool,
     require_merge_ability: bool,
     require_bound_review_packet: bool,
+    require_distinct_approver: bool,
 }
 
 impl BranchProtection {
@@ -26,6 +27,7 @@ impl BranchProtection {
             forbid_delete: false,
             require_merge_ability: false,
             require_bound_review_packet: false,
+            require_distinct_approver: false,
         }
     }
 
@@ -54,6 +56,13 @@ impl BranchProtection {
         self
     }
 
+    /// Merging or fast-forwarding needs a draft whose bound review a principal
+    /// that authored none of it approved: dual control.
+    pub const fn require_distinct_approver(mut self) -> Self {
+        self.require_distinct_approver = true;
+        self
+    }
+
     pub const fn forbids_direct_writes(self) -> bool {
         self.forbid_direct_writes
     }
@@ -70,16 +79,21 @@ impl BranchProtection {
         self.require_bound_review_packet
     }
 
+    pub const fn requires_distinct_approver(self) -> bool {
+        self.require_distinct_approver
+    }
+
     /// The canonical one-byte form. Unknown bits name no protection.
     pub const fn bits(self) -> u8 {
         self.forbid_direct_writes as u8
             | (self.forbid_delete as u8) << 1
             | (self.require_merge_ability as u8) << 2
             | (self.require_bound_review_packet as u8) << 3
+            | (self.require_distinct_approver as u8) << 4
     }
 
     pub const fn from_bits(bits: u8) -> Option<Self> {
-        if bits > 0b1111 {
+        if bits > 0b1_1111 {
             return None;
         }
         Some(Self {
@@ -87,6 +101,7 @@ impl BranchProtection {
             forbid_delete: bits & 2 != 0,
             require_merge_ability: bits & 4 != 0,
             require_bound_review_packet: bits & 8 != 0,
+            require_distinct_approver: bits & 16 != 0,
         })
     }
 }
@@ -151,6 +166,7 @@ pub(crate) fn verify_move_permit(
             merge: decision.abilities.merge,
             bound_review: decision.abilities.bound_review,
             administer: decision.abilities.administer,
+            distinct_approver: decision.abilities.distinct_approver,
         }
     });
     let rules = reference.protection.rules;
@@ -159,6 +175,7 @@ pub(crate) fn verify_move_permit(
         forbid_delete: rules.forbid_delete,
         require_merge_ability: rules.require_merge_ability,
         require_bound_review_packet: rules.require_bound_review_packet,
+        require_distinct_approver: rules.require_distinct_approver,
     };
     let kind = match kind {
         ReferenceMoveKind::Write => GuardedMove::DirectWrite,
@@ -193,6 +210,11 @@ crate::denial_report::world_denial_report!(BranchProtectionDenial, "branch_prote
     Self::BoundReviewRequired => (
         "bound_review_required",
         "The branch's protection requires an approved review of this draft.",
+        (Authorization, Reauthorize)
+    ),
+    Self::DistinctApproverRequired => (
+        "distinct_approver_required",
+        "The branch's protection requires a review approved by someone who authored none of it.",
         (Authorization, Reauthorize)
     ),
     Self::AdministerAbilityRequired => (

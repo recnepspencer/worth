@@ -119,6 +119,7 @@ impl CustodyLedger {
             revision: 0,
             resolutions: BTreeMap::new(),
             digest: opening.sealed,
+            authors: BTreeSet::from([opening.proposer.clone()]),
             settlement: None,
             opening: Arc::new(opening),
             frontier_pin,
@@ -172,17 +173,27 @@ impl CustodyLedger {
                 review,
                 conflict,
                 choice,
+                author,
                 ..
             } => {
-                self.advance(review, None)?
-                    .resolutions
-                    .insert(conflict, choice);
+                let entry = self.advance(review, None)?;
+                entry.resolutions.insert(conflict, choice);
+                entry.authors.insert(author);
             }
-            CustodyRecord::ReviewSealed { review, digest, .. } => {
-                self.advance(review, Some(Phase::Sealed))?.digest = Some(digest);
+            CustodyRecord::ReviewSealed {
+                review,
+                digest,
+                author,
+                ..
+            } => {
+                let entry = self.advance(review, Some(Phase::Sealed))?;
+                entry.digest = Some(digest);
+                entry.authors.insert(author);
             }
-            CustodyRecord::ReviewSubmitted { review, .. } => {
-                self.advance(review, Some(Phase::Proposed))?;
+            CustodyRecord::ReviewSubmitted { review, author, .. } => {
+                self.advance(review, Some(Phase::Proposed))?
+                    .authors
+                    .insert(author);
             }
             CustodyRecord::ReviewCancelled { review, .. } => {
                 self.advance(review, Some(Phase::Cancelled))?;

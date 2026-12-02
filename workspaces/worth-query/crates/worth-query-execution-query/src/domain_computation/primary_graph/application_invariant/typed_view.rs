@@ -43,6 +43,7 @@ mod field_reads;
 mod fragment;
 pub use fragment::WorthQueryInvariantFragment;
 mod graph_member;
+mod incoming_sum;
 pub use graph_member::WorthQueryApplicationInvariantGraphMember;
 mod interruption;
 mod naming;

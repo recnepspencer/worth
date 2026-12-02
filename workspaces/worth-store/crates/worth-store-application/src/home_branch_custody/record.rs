@@ -11,7 +11,7 @@ use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 3;
+pub(super) const VERSION: u16 = 4;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
@@ -44,15 +44,18 @@ pub(super) enum CustodyRecord {
         revision: u64,
         conflict: u32,
         choice: u8,
+        author: HomeCustodyPrincipal,
     },
     ReviewSealed {
         review: HomeReviewId,
         revision: u64,
         digest: [u8; 32],
+        author: HomeCustodyPrincipal,
     },
     ReviewSubmitted {
         review: HomeReviewId,
         revision: u64,
+        author: HomeCustodyPrincipal,
     },
     ReviewCancelled {
         review: HomeReviewId,
@@ -136,20 +139,31 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             revision,
             conflict,
             choice,
+            author,
         } => {
             out.review(1, *review, *revision);
             out.bytes(&conflict.to_le_bytes());
             out.tag(*choice);
+            out.principal(author);
         }
         CustodyRecord::ReviewSealed {
             review,
             revision,
             digest,
+            author,
         } => {
             out.review(2, *review, *revision);
             out.bytes(digest);
+            out.principal(author);
         }
-        CustodyRecord::ReviewSubmitted { review, revision } => out.review(3, *review, *revision),
+        CustodyRecord::ReviewSubmitted {
+            review,
+            revision,
+            author,
+        } => {
+            out.review(3, *review, *revision);
+            out.principal(author);
+        }
         CustodyRecord::ReviewCancelled { review, revision } => out.review(4, *review, *revision),
         CustodyRecord::SettlementBegun {
             review,

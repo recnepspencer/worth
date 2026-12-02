@@ -1,6 +1,7 @@
 //! One branch operation under its principal, and the decisions it makes.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
 use worth_foundational::Sha256Digest;
 use worth_proof::{
@@ -18,6 +19,7 @@ use worth_query_execution::facade::{
 };
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::{ProductBranchObservation, RuntimeWorldBranchPort};
+use worth_store_application::HomeCustodyPrincipal;
 
 use super::reach::MergeAuthority;
 use super::{BranchAbility, BranchAuthorization, BranchDenial};
@@ -31,7 +33,7 @@ pub(super) struct BranchOperation<'a, 'home, P: InstallableProgram> {
     pub(super) phase: &'a WorthQueryAdvancementPhase<'a>,
     pub(super) execution: &'a ExecutionRequest<'a, 'a>,
     scope: &'a worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
-    authorization: BranchAuthorization<P::Schema>,
+    authorization: std::sync::Arc<BranchAuthorization<P::Schema>>,
     publication_wakes: &'a RefCell<BridgeLivePublicationWakes>,
 }
 
@@ -49,9 +51,9 @@ pub(super) fn operate<P: InstallableProgram, T>(
         return Err(BranchDenial::AuthenticationExpired);
     }
     drop(principal);
-    let authorization = P::branch_authorization().ok_or(BranchDenial::AbilityNotDeclared(
-        BranchAbility::ReadBranches,
-    ))?;
+    let authorization = (session.home.branch_authorization()).ok_or(
+        BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
+    )?;
     let scope = session.fresh_scope();
     let lease = session.open_lease(&scope)?;
     let graph = session.home.graph_runtime();
@@ -107,7 +109,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.authorization.require(ability, &request, self.phase)
     }
 
-    pub(super) const fn authorization(&self) -> &BranchAuthorization<P::Schema> {
+    pub(super) fn authorization(&self) -> &BranchAuthorization<P::Schema> {
         &self.authorization
     }
 
@@ -140,7 +142,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         draft: &[u8],
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         // No review packet is bound to this draft.
-        self.decide_bound(target, kind, draft, (false, &MergeAuthority::Ability))
+        self.decide_bound(target, kind, draft, (None, &MergeAuthority::Ability))
     }
 
     /// Decide the merge of a draft its merger is authorized to land by `merged`.
@@ -150,26 +152,32 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         draft: &[u8],
         merged: &MergeAuthority,
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
-        self.decide_bound(target, ReferenceMoveKind::Merge, draft, (false, merged))
+        self.decide_bound(target, ReferenceMoveKind::Merge, draft, (None, merged))
     }
 
     /// Decide the merge of a draft whose review digest an approver presented,
-    /// and that the operation checked is the draft's own.
+    /// and that the operation checked is the draft's own. `authors` are who
+    /// proposed the review, resolved its conflicts, sealed or submitted it: the
+    /// approver is distinct only where it is none of them.
     pub(super) fn decide_reviewed(
         &self,
         target: &ProductBranchObservation,
-        digest: &[u8; 32],
+        (digest, authors): (&[u8; 32], &BTreeSet<HomeCustodyPrincipal>),
         merged: &MergeAuthority,
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
-        self.decide_bound(target, ReferenceMoveKind::Merge, digest, (true, merged))
+        let distinct_approver = !authors.contains(&self.custody_principal());
+        let review = Some(distinct_approver);
+        self.decide_bound(target, ReferenceMoveKind::Merge, digest, (review, merged))
     }
 
+    /// `review` is absent where no review is bound to the draft, and otherwise
+    /// says whether its approver authored none of it.
     fn decide_bound(
         &self,
         target: &ProductBranchObservation,
         kind: ReferenceMoveKind,
         draft: &[u8],
-        (bound_review, merged): (bool, &MergeAuthority),
+        (review, merged): (Option<bool>, &MergeAuthority),
     ) -> Result<AdmittedReferenceMove, BranchDenial> {
         let authority = self.observe(self.graph.current_world())?;
         let scope = reference_move_scope(self.graph, target, &authority, kind)?;
@@ -194,8 +202,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let reaches = matches!(merged, MergeAuthority::Reach(_));
         let abilities = ReferenceMoveAbilities {
             merge: reaches || self.holds(authority, BranchAbility::Merge)?,
-            bound_review,
+            bound_review: review.is_some(),
             administer: self.holds(authority, BranchAbility::AdministerBranchProtection)?,
+            distinct_approver: review == Some(true),
         };
         Ok(decide_reference_move(
             self.graph,

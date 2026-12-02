@@ -137,7 +137,8 @@ pub(super) fn write_decision(
         kind as u8,
         u8::from(abilities.merge)
             | u8::from(abilities.bound_review) << 1
-            | u8::from(abilities.administer) << 2,
+            | u8::from(abilities.administer) << 2
+            | u8::from(abilities.distinct_approver) << 3,
     ])?;
     out(&decision.draft_digest)?;
     out(&decision.principal)
@@ -156,7 +157,7 @@ pub(super) fn read_decision(input: &mut Read<'_>) -> Result<Option<ReferenceMove
     let auth_epoch = input.number()?;
     let protection_epoch = input.number()?;
     let [kind, abilities] = input.fixed::<2>()?;
-    if abilities > 0b111 {
+    if abilities > 0b1111 {
         return Err(Frame::Malformed);
     }
     Ok(Some(ReferenceMoveDecision {
@@ -175,6 +176,7 @@ pub(super) fn read_decision(input: &mut Read<'_>) -> Result<Option<ReferenceMove
             merge: abilities & 1 != 0,
             bound_review: abilities & 2 != 0,
             administer: abilities & 4 != 0,
+            distinct_approver: abilities & 8 != 0,
         },
     }))
 }

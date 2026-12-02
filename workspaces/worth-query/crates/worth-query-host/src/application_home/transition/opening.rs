@@ -34,11 +34,14 @@ where
         WorthQueryApplicationHome<B, BP>,
         WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>,
     > {
-        let before = super::super::close_policy::HomeCloseFunding::from_limits(&self.transition.predecessor.limits);
+        let before = super::super::close_policy::HomeCloseFunding::from_limits(
+            &self.transition.predecessor.limits,
+        );
         let after = super::super::close_policy::HomeCloseFunding::from_limits(&self.limits);
         worth_execution::run_with_execution_stack(move || {
             self.open_in_advancement_on_execution_stack(phase)
-        }).map_err(|refusal| refusal.with_close_funding(before, after))
+        })
+        .map_err(|refusal| refusal.with_close_funding(before, after))
     }
 
     #[inline(never)]
@@ -112,9 +115,9 @@ where
             Ok(before) => before,
             Err(cause) => {
                 return Err(Refused::predecessor(
-                    WorthQueryApplicationHomeOpenRefused::from_phase(
-                        OpenFailure::Preparation(cause),
-                    ),
+                    WorthQueryApplicationHomeOpenRefused::from_phase(OpenFailure::Preparation(
+                        cause,
+                    )),
                     after,
                 ))
             }
@@ -123,12 +126,10 @@ where
             Ok(binding) => binding,
             Err(cause) => {
                 return Err(Refused::successor(
-                    WorthQueryApplicationHomeOpenRefused::from_phase(
-                        OpenFailure::Binding {
-                            query: after,
-                            cause,
-                        },
-                    ),
+                    WorthQueryApplicationHomeOpenRefused::from_phase(OpenFailure::Binding {
+                        query: after,
+                        cause,
+                    }),
                 ))
             }
         };
@@ -136,12 +137,10 @@ where
             Ok(binding) => binding,
             Err(cause) => {
                 return Err(Refused::predecessor(
-                    WorthQueryApplicationHomeOpenRefused::from_phase(
-                        OpenFailure::Binding {
-                            query: before,
-                            cause,
-                        },
-                    ),
+                    WorthQueryApplicationHomeOpenRefused::from_phase(OpenFailure::Binding {
+                        query: before,
+                        cause,
+                    }),
                     after,
                 ))
             }
@@ -168,12 +167,10 @@ where
                 Ok(home) => home,
                 Err(cause) => {
                     return Err(Refused::successor(
-                        WorthQueryApplicationHomeOpenRefused::from_phase(
-                            OpenFailure::Physical {
-                                query: after,
-                                cause,
-                            },
-                        ),
+                        WorthQueryApplicationHomeOpenRefused::from_phase(OpenFailure::Physical {
+                            query: after,
+                            cause,
+                        }),
                     ))
                 }
             };
@@ -183,7 +180,7 @@ where
                 PreparedHomeProgramOpening::Current {
                     query: after,
                     home,
-                    checkpoint_limits: self.checkpoint_limits,
+                    serving: (self.checkpoint_limits, self.branch_authorization),
                     observation,
                     initial_state: self.initial_state,
                 }
@@ -196,7 +193,7 @@ where
                     author,
                     resources,
                     workflow_dispositions,
-                    checkpoint_limits: self.checkpoint_limits,
+                    serving: (self.checkpoint_limits, self.branch_authorization),
                     observation,
                 }
             }
@@ -215,7 +212,7 @@ enum PreparedHomeProgramOpening<
 > {
     Current {
         query: PreparedHomeApplication<B, BP>, home: worth_proof::HomeAdmitted<AdmittedApplicationHome>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits, observation: ApplicationHomeOpeningObservation,
+        serving: HomeServing<B>, observation: ApplicationHomeOpeningObservation,
         initial_state: Box<dyn FnOnce(&WorthQueryBootstrapAdvancementPhase<'_>, &mut worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphBootstrap<B>, &worth_query_installation::facade::WorthQueryInstalledApplicationSchema<B>) -> Result<(), worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphInstallationDenial> + 'a>,
     },
     Transition {
@@ -223,7 +220,7 @@ enum PreparedHomeProgramOpening<
         home: worth_proof::HomeAdmitted<AdmittedApplicationHome>, author: Author,
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions: Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits, observation: ApplicationHomeOpeningObservation,
+        serving: HomeServing<B>, observation: ApplicationHomeOpeningObservation,
     },
 }
 enum ReadyHomeProgramOpening<
@@ -243,7 +240,7 @@ enum ReadyHomeProgramOpening<
         resources: worth_relational::facade::indexes::DerivedIndexMaintenanceBudget,
         workflow_dispositions:
             Option<worth_query_execution::facade::primary_graph::WorthQueryWorkflowDispositions>,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
+        serving: HomeServing<B>,
         observation: ApplicationHomeOpeningObservation,
     },
 }
@@ -278,7 +275,7 @@ where
             Self::Current {
                 query,
                 home,
-                checkpoint_limits,
+                serving: (checkpoint_limits, branch_authorization),
                 observation,
                 initial_state,
             } => {
@@ -290,6 +287,7 @@ where
                         home,
                         checkpoint_limits,
                         observation,
+                        branch_authorization,
                         initial_state,
                     },
                 )))
@@ -301,7 +299,7 @@ where
                 author,
                 resources,
                 workflow_dispositions,
-                checkpoint_limits,
+                serving,
                 observation,
             } => {
                 let (query, home) = match opening::preparation::readmit_native(phase, before, home)
@@ -320,7 +318,7 @@ where
                     author,
                     resources,
                     workflow_dispositions,
-                    checkpoint_limits,
+                    serving,
                     observation,
                 }))
             }
@@ -363,7 +361,7 @@ where
                 author,
                 resources,
                 workflow_dispositions,
-                checkpoint_limits,
+                serving,
                 observation,
             } => super::handoff::transition(
                 phase,
@@ -373,7 +371,7 @@ where
                 author,
                 resources,
                 workflow_dispositions,
-                checkpoint_limits,
+                serving,
                 observation,
             ),
         }
