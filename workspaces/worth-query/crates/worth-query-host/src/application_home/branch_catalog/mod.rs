@@ -78,9 +78,11 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQueryAppliedPolicy as AppliedPolicy, WorthQueryAuthorityChange as AuthorityChange,
     WorthQueryAuthorizationImpact as AuthorizationImpact,
     WorthQueryBranchMergeDenial as MergeDenial, WorthQueryComparedValues as ComparedValues,
-    WorthQueryConflictKind as ConflictKind, WorthQueryConflictSubject as ConflictSubject,
-    WorthQueryConflictValues as ConflictValues, WorthQueryCounterTerm as CounterTerm,
-    WorthQueryCounterTerms as CounterTerms, WorthQueryCustomPolicyIdentity as CustomPolicyIdentity,
+    WorthQueryConflictKind as ConflictKind, WorthQueryConflictReviewDigest as ConflictReviewDigest,
+    WorthQueryConflictReviewPacket as ConflictReviewPacket,
+    WorthQueryConflictSubject as ConflictSubject, WorthQueryConflictValues as ConflictValues,
+    WorthQueryCounterTerm as CounterTerm, WorthQueryCounterTerms as CounterTerms,
+    WorthQueryCustomPolicyIdentity as CustomPolicyIdentity,
     WorthQueryDerivedOutput as DerivedOutput, WorthQueryDiffCursor as DiffCursor,
     WorthQueryDiffPage as DiffPage, WorthQueryDisclosureScope as DisclosureScope,
     WorthQueryEvidenceConflict as EvidenceConflict, WorthQueryImpactedRead as ImpactedRead,
@@ -98,6 +100,8 @@ pub use worth_query_execution::facade::branch_merge::{
     WorthQuerySemanticChange as SemanticChange, WorthQuerySemanticDiff as SemanticDiff,
     WorthQuerySetDiscipline as SetDiscipline, WorthQueryUnportableSource as UnportableSource,
     WorthQueryViolatedRule as ViolatedRule,
+    WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION as CONFLICT_REVIEW_PACKET_VERSION,
+    WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION_TAG as CONFLICT_REVIEW_PACKET_VERSION_TAG,
     WORTH_QUERY_REVIEW_PACKET_VERSION as REVIEW_PACKET_VERSION,
 };
 pub use worth_runtime_world::facade::{

@@ -11,7 +11,16 @@ use super::journal::author_journal;
 use crate::bank_projection::project_send_money_decision;
 use crate::operation_admission::bank_operation_scope_binding;
 
-pub(crate) struct SendMoneyHandler;
+pub struct SendMoneyHandler;
+
+impl SendMoneyHandler {
+    /// Durable capabilities declared by this handler.
+    pub fn capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        <Self as OperationHandler<BankSchema, SendMoneyMutationBinding>>::declared_durable_capabilities()
+    }
+}
 
 impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler {
     fn declared_durable_capabilities() -> Option<

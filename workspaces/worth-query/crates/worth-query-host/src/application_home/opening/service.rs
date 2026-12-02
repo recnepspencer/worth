@@ -46,6 +46,11 @@ pub(in crate::application_home) fn finish_service<
         home.forks(),
         home.branch_custody(),
     );
+    if let Some(transport) = external_effect_transport {
+        query
+            .install_external_effect_transport(transport)
+            .expect("a Home this call just opened carries no transport yet");
+    }
     let custody = super::custody::readmit(phase, query, home, &environments)?.consume(
         |super::custody::AdmittedHomeCustody { query, home }| {
             CustodyReadmitted::from_owner(HomeServiceCustody { query, home })
@@ -105,12 +110,6 @@ pub(in crate::application_home) fn finish_service<
             ));
         }
     };
-    if let Some(transport) = external_effect_transport {
-        query
-            .runtime()
-            .install_external_effect_transport(transport)
-            .expect("a Home this call just opened carries no transport yet");
-    }
     if matches!(open_disposition, WorthQueryHomeOpenDisposition::Opened) {
         super::gesture_recovery::retire_unsettled_gestures(phase, query.runtime());
     }

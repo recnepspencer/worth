@@ -35,7 +35,7 @@ impl std::fmt::Display for BankWorldSeedDenial {
                 "bank principal seed uses the reserved rail completion identity"
             }
             Self::GoverningInstitutionMismatch => {
-                "bank world seed governing institution conflicts with its seeded institutions"
+                "bank world seed governing institution conflicts with the ledger's institutions"
             }
         })
     }

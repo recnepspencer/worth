@@ -34,18 +34,121 @@ pub fn open_bank_application_home_with_transport(
     let index = std::sync::Arc::new(
         crate::application_definition::current_accounts::AccountIndexWork::default(),
     );
-    let mut request = bank_application_home_with_index(location, seed, index.clone())
-        .map_err(BankHomeOpenRefused::Preparation)?;
+    let (mut request, installed_institution) =
+        bank_application_home_with_index(location, seed, index.clone())
+            .map_err(BankHomeOpenRefused::Preparation)?;
     if let Some(transport) = transport {
         request = request.with_external_effect_transport(transport);
     }
-    let home = worth_query_host::facade::application_contribution::with_bootstrap_advancement(
-        super::super::application_limits::BANK_EXECUTION_POLICY,
-        |phase| request.open_in_advancement(&phase),
-    )
-    .map_err(BankHomeOpenRefused::Advancement)?
-    .map_err(|refusal| BankHomeOpenRefused::Open(Box::new(refusal)))?;
+    let (home, reopened_institutions) =
+        worth_query_host::facade::application_contribution::with_bootstrap_advancement(
+            super::super::application_limits::BANK_EXECUTION_POLICY,
+            |phase| {
+                let home = match request.open_in_advancement(&phase) {
+                    Ok(home) => home,
+                    Err(refusal) => return Err(BankHomeOpenRefused::Open(Box::new(refusal))),
+                };
+                if installed_institution.is_some()
+                    && matches!(
+                        home.open_disposition(),
+                        worth_query_host::facade::WorthQueryHomeOpenDisposition::Opened
+                    )
+                {
+                    let institutions = read_stored_institutions(&home, &phase);
+                    Ok((home, Some(institutions)))
+                } else {
+                    Ok((home, None))
+                }
+            },
+        )
+        .map_err(BankHomeOpenRefused::Advancement)??;
+    if let (Some(configured), Some(institutions)) = (installed_institution, reopened_institutions) {
+        if let Err(denial) = verify_reopened_governing_institution(configured, institutions) {
+            return Err(close_and_refuse(home, denial));
+        }
+    }
     attach(home, index)
+}
+
+fn read_stored_institutions(
+    home: &WorthQueryApplicationHome<BankSchema, BankApplication>,
+    phase: &worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvancementPhase<
+        '_,
+    >,
+) -> Result<Vec<bank_domain::model::InstitutionId>, BankIdentityRuntimeBuildError> {
+    use bank_domain::schema::{
+        AccountRecords, Institution, InstitutionIdentity, InstitutionIdentityField,
+    };
+    use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
+    let projection = home.retain_invariant_projection_authority();
+    let execution = phase.execution_request();
+    let snapshot = home
+        .runtime()
+        .runtime()
+        .with_bootstrap_handed_off_advancement(phase, false, |advancement| {
+            projection.snapshot(&advancement)
+        })
+        .map_err(BankIdentityRuntimeBuildError::BootstrapAdvancement)?
+        .map_err(|_| {
+            BankIdentityRuntimeBuildError::WorldSeed(
+                BankWorldSeedDenial::GoverningInstitutionMismatch,
+            )
+        })?;
+    let entities = snapshot
+        .entities(&execution, Institution::reference())
+        .map_err(|_| {
+            BankIdentityRuntimeBuildError::WorldSeed(
+                BankWorldSeedDenial::GoverningInstitutionMismatch,
+            )
+        })?;
+    let field = select_field::<_, _, _, <InstitutionIdentityField as RecordSelection>::Value, _, _>(
+        AccountRecords,
+        Institution,
+        InstitutionIdentity,
+        "InstitutionIdentityField",
+    );
+    let mut institutions = Vec::with_capacity(entities.len());
+    for entity in &entities {
+        if let Some(id) = snapshot.field(&execution, entity, field).map_err(|_| {
+            BankIdentityRuntimeBuildError::WorldSeed(
+                BankWorldSeedDenial::GoverningInstitutionMismatch,
+            )
+        })? {
+            institutions.push(id);
+        }
+    }
+    Ok(institutions)
+}
+
+fn verify_reopened_governing_institution(
+    configured: bank_domain::model::InstitutionId,
+    stored: Result<Vec<bank_domain::model::InstitutionId>, BankIdentityRuntimeBuildError>,
+) -> Result<(), BankIdentityRuntimeBuildError> {
+    let institutions = stored?;
+    if institutions.as_slice() == [configured] {
+        Ok(())
+    } else {
+        Err(BankIdentityRuntimeBuildError::WorldSeed(
+            BankWorldSeedDenial::GoverningInstitutionMismatch,
+        ))
+    }
+}
+
+fn close_and_refuse(
+    home: WorthQueryApplicationHome<BankSchema, BankApplication>,
+    cause: BankIdentityRuntimeBuildError,
+) -> BankHomeOpenRefused {
+    use worth_query_host::facade::WorthQueryHomeClosePolicyRefused as CloseRefused;
+    match home.close_with(super::super::application_limits::BANK_EXECUTION_POLICY) {
+        Ok(closed) => {
+            closed.reclaim();
+            BankHomeOpenRefused::Preparation(cause)
+        }
+        Err(CloseRefused::Admission { owner, .. } | CloseRefused::Interrupted { owner, .. }) => {
+            BankHomeOpenRefused::Attachment { home: owner, cause }
+        }
+        Err(CloseRefused::Close(_)) => BankHomeOpenRefused::Preparation(cause),
+    }
 }
 
 fn attach(

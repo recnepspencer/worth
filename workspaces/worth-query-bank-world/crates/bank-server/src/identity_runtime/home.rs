@@ -27,6 +27,7 @@ pub fn bank_application_home(
             crate::application_definition::current_accounts::AccountIndexWork::default(),
         ),
     )
+    .map(|(request, _)| request)
 }
 
 fn bank_application_home_with_index(
@@ -34,7 +35,10 @@ fn bank_application_home_with_index(
     seed: BankWorldSeed,
     index: std::sync::Arc<crate::application_definition::current_accounts::AccountIndexWork>,
 ) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
+    (
+        WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
+        Option<bank_domain::model::InstitutionId>,
+    ),
     BankIdentityRuntimeBuildError,
 > {
     use crate::application_definition::{
@@ -91,6 +95,7 @@ pub fn bank_assessed_payments_home(
         WorthQueryApplicationProgramRoster::new(),
         revisions,
     )
+    .map(|(request, _)| request)
 }
 
 fn home_with_program<Program>(
@@ -100,7 +105,13 @@ fn home_with_program<Program>(
     program: worth_query_host::facade::declaration::application_program::ValidatedApplicationProgram<BankSchema, Program>,
     roster: worth_query_host::facade::application_installation::WorthQueryApplicationProgramRoster<'static, BankSchema>,
     revisions: Vec<worth_query_host::facade::declaration::application_program::ApplicationProgramRevision>,
-) -> Result<WorthQueryApplicationHomeRequest<'static, BankSchema, Program>, BankIdentityRuntimeBuildError>
+) -> Result<
+    (
+        WorthQueryApplicationHomeRequest<'static, BankSchema, Program>,
+        Option<bank_domain::model::InstitutionId>,
+    ),
+    BankIdentityRuntimeBuildError,
+>
 where Program: worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<
     BankSchema, Contributions = <BankApplication as worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<BankSchema>>::Contributions>,
 {
@@ -148,12 +159,13 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
             installation::bind_world_truth(graph, Some(&world))
         },
     );
-    Ok(match installed_institution {
+    let request = match installed_institution {
         Some(institution) => request
             .with_branch_authorization(crate::branching::branch_authorization_for(institution))
             .with_fork_authorization(crate::branching::fork_authorization_for(institution)),
         None => request,
-    })
+    };
+    Ok((request, installed_institution))
 }
 
 /// A borrowed Bank command/authentication view; it neither clones nor owns Home.

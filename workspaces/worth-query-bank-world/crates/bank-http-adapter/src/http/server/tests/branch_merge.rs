@@ -82,6 +82,39 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     );
     assert!(
         review_packet
+            .version
+            .as_deref()
+            .is_some_and(|version| !version.is_empty()),
+        "409 carries canonical conflict review packet version: {body}"
+    );
+    let reversal_digest = review_packet
+        .digest
+        .as_deref()
+        .expect("409 carries canonical SHA-256 conflict packet digest");
+    assert!(
+        reversal_digest.len() == 64 && reversal_digest.bytes().all(|b| b.is_ascii_hexdigit()),
+        "409 digest is a 64-hex SHA-256 digest: {reversal_digest}"
+    );
+    // Re-posting the same conflicted merge produces the exact same canonical digest.
+    let (repeat_status, repeat_body) = post(&endpoint, merge("supervisor", "disputed")).await;
+    assert_eq!(repeat_status, 409, "{repeat_body}");
+    let Outcome::Conflicted {
+        review_packet: repeat_packet,
+        ..
+    } = decoded(&repeat_body)
+    else {
+        panic!("repeated conflicted merge still answers 409: {repeat_body}");
+    };
+    assert_eq!(
+        repeat_packet.version, review_packet.version,
+        "409 conflict packet version is deterministic"
+    );
+    assert_eq!(
+        repeat_packet.digest, review_packet.digest,
+        "409 conflict packet SHA-256 digest is deterministic across repeated previews"
+    );
+    assert!(
+        review_packet
             .review
             .as_deref()
             .is_some_and(|handle| handle.starts_with("wm1.")),
@@ -128,6 +161,22 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     assert_ne!(
         over_conflict.subject_detail, conflict.subject_detail,
         "overdraft and double-reversal 409 payloads are structurally distinguishable"
+    );
+    assert_eq!(
+        over_packet.version, review_packet.version,
+        "overdraft 409 carries the same canonical conflict review packet version: {over_body}"
+    );
+    let over_digest = over_packet
+        .digest
+        .as_deref()
+        .expect("overdraft 409 carries canonical SHA-256 conflict packet digest");
+    assert!(
+        over_digest.len() == 64 && over_digest.bytes().all(|b| b.is_ascii_hexdigit()),
+        "overdraft 409 digest is a 64-hex SHA-256 digest: {over_digest}"
+    );
+    assert_ne!(
+        over_digest, reversal_digest,
+        "overdraft and double-reversal conflict review packets carry distinct SHA-256 digests"
     );
     assert!(
         over_packet

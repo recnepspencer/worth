@@ -94,6 +94,17 @@ impl BankWorldSeed {
         }
     }
 
+    /// An empty bootstrap seed for reopening an existing Directory Home.
+    pub fn empty() -> Self {
+        let snapshot = bank_domain::proposals::BankSnapshotBuilder::new(
+            bank_domain::model::BankSnapshotVersion::new(1)
+                .expect("bank snapshot version 1 is nonzero"),
+        )
+        .build()
+        .expect("empty bank snapshot builds");
+        Self::new(snapshot)
+    }
+
     /// Explicitly binds this Home's branch and fork authority to `institution`.
     ///
     /// Required when reopening an existing single-institution Directory Home

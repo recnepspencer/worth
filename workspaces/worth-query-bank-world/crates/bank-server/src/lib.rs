@@ -125,6 +125,7 @@ pub use inbound_completion::{
     BankEstateRailCompletionInstallationDenial, BankEstateRailCompletionRoute,
     BankPaymentRailCompletionRoute,
 };
+pub use mutation_handlers::{DisburseEstateHandler, SendMoneyHandler};
 pub use operation_commit::{
     BankClosedCapabilityCommand, BankClosedSourceCompletion, BankCommitCanonicalWorkEvidence,
     BankCommitCanonicalWorkPhases, BankCommitReceipt, BankCommitRecoveryKind,

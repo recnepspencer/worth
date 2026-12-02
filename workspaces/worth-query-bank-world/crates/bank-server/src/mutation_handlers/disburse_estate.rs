@@ -13,7 +13,16 @@ use worth_query_host::facade::primary_graph::{
 
 use super::journal::author_journal;
 
-pub(crate) struct DisburseEstateHandler;
+pub struct DisburseEstateHandler;
+
+impl DisburseEstateHandler {
+    /// Durable capabilities declared by this handler.
+    pub fn capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        <Self as OperationHandler<BankSchema, DisburseEstateMutationBinding>>::declared_durable_capabilities()
+    }
+}
 
 impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEstateHandler {
     fn declared_durable_capabilities() -> Option<

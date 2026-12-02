@@ -113,9 +113,14 @@ fn merge(session: &Session<'_>, source: &BranchName) -> Result<Option<u64>, Stop
 }
 
 fn conflicted(preview: &MergePreview) -> Stop {
+    let packet = preview.conflict_review_packet();
     Stop::Conflicts {
         conflicts: conflicts(preview.conflicts()),
         review_packet: BankHttpMergeReviewPacket {
+            version: packet
+                .as_ref()
+                .map(|packet| packet.version_tag().to_owned()),
+            digest: packet.as_ref().map(|packet| packet.digest().to_string()),
             review: preview.review().map(ToString::to_string),
             merge_bases: preview
                 .bases()

@@ -57,9 +57,12 @@ pub struct BankHttpMergeConflict {
 
 /// Bound review packet returned on a conflicted `409` merge response so an
 /// authorized caller can inspect the exact reviewed heads, merge bases,
-/// proposed changes, and structured conflicts.
+/// proposed changes, structured conflicts, canonical packet version, and
+/// tamper-evident SHA-256 digest.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BankHttpMergeReviewPacket {
+    pub version: Option<String>,
+    pub digest: Option<String>,
     pub review: Option<String>,
     pub merge_bases: Vec<u64>,
     pub preview: serde_json::Value,

@@ -3,10 +3,13 @@
 //!   and fork authority to that institution across Memory and Directory reopen.
 //! - Reopening an existing Directory Home with an empty bootstrap seed retains
 //!   institution-42 branch & fork authority when `governing_institution(42)` is
-//!   explicitly bound, and fails closed (`AbilityNotDeclared`) when omitted.
+//!   explicitly bound, refuses a mismatched `governing_institution(1)` fail-closed
+//!   with `GoverningInstitutionMismatch`, and fails closed (`AbilityNotDeclared`)
+//!   when omitted.
 //! - Multi-institution Homes (institutions 1 and 42) fail closed for whole-ledger
 //!   branch and fork operations rather than falling back to institution 1, and
-//!   refuse an explicit single-institution binding with `GoverningInstitutionMismatch`.
+//!   refuse an explicit single-institution binding both on fresh open and on
+//!   Directory reopen with `GoverningInstitutionMismatch`.
 use bank_domain::model::{
     AccountId, BankPrincipalId, BankSnapshotVersion, EmployeeAssignmentId, EmployeeRole,
     InstitutionId,
@@ -52,13 +55,6 @@ fn close_home(bank: BankIdentityRuntime) {
     home.close_with(WorthQueryHomeCloseOptions::in_scope(policy, &scope))
         .expect("Home closes cleanly")
         .reclaim();
-}
-
-fn empty_seed() -> BankWorldSeed {
-    let snapshot = BankSnapshotBuilder::new(BankSnapshotVersion::new(1).unwrap())
-        .build()
-        .expect("empty snapshot builds");
-    BankWorldSeed::new(snapshot)
 }
 
 fn scratch(label: &str) -> std::path::PathBuf {
@@ -152,11 +148,31 @@ fn institution_42_sandbox_fork_and_empty_seed_directory_reopen_retain_authority(
     drop(session);
     close_home(bank);
 
-    // 2. Cold Directory reopen with an EMPTY bootstrap seed + explicit
-    //    `governing_institution(42)` retains both branch and fork authority!
+    // 2. Reopening an Institution-42 Directory with a mismatched governing
+    //    institution (1) MUST be refused fail-closed, releasing Directory lock.
+    let mismatched_reopen = open_bank_application_home(
+        Location::Directory(dir.clone()),
+        BankWorldSeed::empty().governing_institution(LEDGER_INSTITUTION),
+    )
+    .err();
+    assert!(
+        matches!(
+            mismatched_reopen,
+            Some(BankHomeOpenRefused::Preparation(
+                BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::GoverningInstitutionMismatch
+                )
+            ))
+        ),
+        "reopening institution 42 Directory with governing_institution(1) must fail closed: {mismatched_reopen:?}"
+    );
+
+    // 3. Cold Directory reopen with an EMPTY bootstrap seed + explicit
+    //    `governing_institution(42)` still succeeds cleanly and retains both
+    //    branch and fork authority!
     let reopened = open_bank_application_home(
         Location::Directory(dir.clone()),
-        empty_seed().governing_institution(inst_42),
+        BankWorldSeed::empty().governing_institution(inst_42),
     )
     .expect("institution 42 Directory Home reopens from an empty bootstrap seed");
     let supervisor = authenticate(&reopened, &supervisor_identity);
@@ -193,10 +209,11 @@ fn institution_42_sandbox_fork_and_empty_seed_directory_reopen_retain_authority(
     drop(session);
     close_home(reopened);
 
-    // 3. Reopening with an UNBOUND empty bootstrap seed fails closed rather than
+    // 4. Reopening with an UNBOUND empty bootstrap seed fails closed rather than
     //    falling back to institution 1.
-    let unbound = open_bank_application_home(Location::Directory(dir.clone()), empty_seed())
-        .expect("unbound empty-seed Directory Home opens with fail-closed branch posture");
+    let unbound =
+        open_bank_application_home(Location::Directory(dir.clone()), BankWorldSeed::empty())
+            .expect("unbound empty-seed Directory Home opens with fail-closed branch posture");
     let supervisor = authenticate(&unbound, &supervisor_identity);
     let session = unbound.branch_session(&supervisor).unwrap();
     let main = session.branch();
@@ -318,5 +335,25 @@ fn multi_institution_homes_fail_closed_instead_of_falling_back_to_institution_1(
         }
         close_home(bank);
     }
+
+    // Reopening the persisted multi-institution Directory (institutions 1 & 42)
+    // with `BankWorldSeed::empty().governing_institution(1)` MUST be refused
+    // fail-closed rather than granting institution 1 whole-ledger authority!
+    let refused_reopen = open_bank_application_home(
+        Location::Directory(dir.clone()),
+        BankWorldSeed::empty().governing_institution(inst_1),
+    )
+    .err();
+    assert!(
+        matches!(
+            refused_reopen,
+            Some(BankHomeOpenRefused::Preparation(
+                BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::GoverningInstitutionMismatch
+                )
+            ))
+        ),
+        "reopening multi-institution Directory with governing_institution(1) must fail closed: {refused_reopen:?}"
+    );
     let _ = std::fs::remove_dir_all(dir);
 }
