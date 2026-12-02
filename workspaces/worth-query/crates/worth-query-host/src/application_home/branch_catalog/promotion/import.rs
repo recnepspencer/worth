@@ -2,7 +2,7 @@
 
 use worth_execution::report::{DenialClass, Reportable as _};
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, merge_branch,
+    home_product_branch, merge_branch, WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::{
     WorthQueryMergeOutcome, WorthQueryMergeResolutions,
@@ -13,7 +13,7 @@ use worth_store_application::{HomePromotionEntry, HomePromotionFate, HomePromoti
 
 use super::super::decision::BranchOperation;
 use super::super::reach::MergeAuthority;
-use super::super::recomputation::Owed;
+use super::super::recomputation::{remaining_derived, Owed, RecomputedOutputs};
 use super::super::{BranchDenial, ProductRevision};
 use super::LandedDraft;
 use crate::program::InstallableProgram;
@@ -37,7 +37,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             HomePromotionFate::Allocated => {}
             HomePromotionFate::Settled { revision, .. } => {
                 let revision = ProductRevision(revision);
-                return Ok(self.landed(into, revision, Owed::Settled));
+                return Ok(self.landed(
+                    into,
+                    revision,
+                    Owed::Settled,
+                    RecomputedOutputs::default(),
+                ));
             }
             HomePromotionFate::Settling | HomePromotionFate::NotCommitted => {
                 return Err(BranchDenial::PromotionSettled);
@@ -105,6 +110,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         self.custody()
             .begin_promotion(self.execution, key, promoter)?;
         let resolutions = WorthQueryMergeResolutions::default();
+        let principal = self.session.call_principal();
+        let families = self.coupled_families();
+        let coupling = WorthQuerySettlementCouplingContext {
+            principal: &principal,
+            families: &families,
+        };
         let merged = merge_branch(
             self.graph,
             self.phase,
@@ -112,20 +123,32 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &P::merge_policies(),
             (target, source, &resolutions),
             &admitted,
+            Some(&coupling),
         )
         .map(|settlement| self.after_settlement(settlement));
         match merged {
-            Ok(WorthQueryMergeOutcome::Merged { revision, merged }) => {
+            Ok(WorthQueryMergeOutcome::Merged {
+                revision,
+                merged,
+                recomputed,
+            }) => {
                 let revision = ProductRevision(revision);
                 self.land_promotion(entry, revision)?;
-                let derived = Owed::Drafted(merged.derived_outputs().to_vec());
-                Ok(self.landed(target_branch(target), revision, derived))
+                let derived =
+                    Owed::Drafted(remaining_derived(merged.derived_outputs(), &recomputed));
+                let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
+                Ok(self.landed(target_branch(target), revision, derived, recomputed))
             }
             // The target holds the fork already: the promotion settles where it is.
             Ok(WorthQueryMergeOutcome::AlreadyCurrent) => {
                 let revision = ProductRevision(target.reference_generation().get());
                 self.land_promotion(entry, revision)?;
-                Ok(self.landed(target_branch(target), revision, Owed::Drafted(Vec::new())))
+                Ok(self.landed(
+                    target_branch(target),
+                    revision,
+                    Owed::Drafted(Vec::new()),
+                    RecomputedOutputs::default(),
+                ))
             }
             Ok(WorthQueryMergeOutcome::Conflicted(_)) => {
                 self.custody().release_promotion(self.execution, key)?;

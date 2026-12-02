@@ -124,7 +124,7 @@ impl TouchedRecord {
     }
 
     /// Who decides how the record merges. No kind goes undecided.
-    fn record_ref(self) -> RecordRef {
+    pub(super) fn record_ref(self) -> RecordRef {
         match self {
             Self::Entity(id, _) => RecordRef::Entity(id),
             Self::Relation(id, _) => RecordRef::Relation(id),
@@ -309,6 +309,19 @@ impl TouchReader<'_> {
                     continue;
                 };
                 let visible = shown && (self.shown.is_whole() || !emergency);
+                if read.settlement_coupled && self.shown.is_whole() && !emergency {
+                    let noted = touched.note_settlement_coupled(
+                        self.layout,
+                        self.derived,
+                        read.derived_origins,
+                        record,
+                        visible,
+                        &mut dependent,
+                        &mut families,
+                    );
+                    refused = refused.take().or(noted.err());
+                    continue;
+                }
                 if let (Some(produced), true, false) = (read.produced, aside, emergency) {
                     let noted = touched.set_aside(self.layout, record, produced);
                     refused = refused.take().or(noted.err());

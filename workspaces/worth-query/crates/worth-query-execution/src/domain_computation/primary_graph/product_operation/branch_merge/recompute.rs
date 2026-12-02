@@ -45,6 +45,14 @@ impl WorthQueryRecomputedFamily {
             key: key.identity(),
         }
     }
+
+    pub(super) const fn name(&self) -> &'static str {
+        self.family
+    }
+
+    pub(super) const fn key(&self) -> &ColumnIdentity {
+        &self.key
+    }
 }
 
 /// One output to derive again.

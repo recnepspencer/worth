@@ -43,8 +43,8 @@ pub use crate::basis::AdmittedCompositeRuntimeWorldBasis;
 
 pub use crate::branch::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState, CurrentProductHead,
-    FrontierTag, HomeFrontierId, ProductBranchMergeDenial, RuntimeWorldReferenceDenial, TagName,
-    WorkspaceCustodyMode, TAG_REFERENCE_PREFIX,
+    FrontierTag, HomeFrontierId, ProductBranchMergeDenial, RuntimeWorldReferenceDenial,
+    SettlementMovementKind, TagName, WorkspaceCustodyMode, TAG_REFERENCE_PREFIX,
 };
 
 pub use crate::branch::{

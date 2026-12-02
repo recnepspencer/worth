@@ -98,5 +98,7 @@ pub enum WorthQueryMergeOutcome {
     Merged {
         revision: u64,
         merged: WorthQueryMergePreview,
+        /// Outputs recomputed atomically inside this single settlement commit.
+        recomputed: Vec<super::WorthQuerySettledOutput>,
     },
 }

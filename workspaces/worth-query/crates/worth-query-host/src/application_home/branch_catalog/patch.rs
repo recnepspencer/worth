@@ -3,17 +3,17 @@
 use worth_proof::ReferenceMoveKind;
 use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_query_execution::facade::application_home_integration::{
-    home_product_branch, patch_branch,
+    home_product_branch, patch_branch, WorthQuerySettlementCouplingContext,
 };
 use worth_query_execution::facade::branch_merge::{
-    WorthQueryMergePreview, WorthQueryPatchOutcome, WorthQueryPatchParent, WorthQueryPatchUse,
-    WorthQueryPatchedCommit,
+    WorthQueryDerivedOutput, WorthQueryMergePreview, WorthQueryPatchOutcome, WorthQueryPatchParent,
+    WorthQueryPatchUse, WorthQueryPatchedCommit,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranch;
 
 use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
-use super::recomputation::{Owed, RecomputedOutput, RecomputedOutputs};
+use super::recomputation::{remaining_derived, Owed, RecomputedOutput, RecomputedOutputs};
 use super::{BranchDenial, ProductRevision, RefSpec};
 use crate::application_home::environment_fork::SessionBranches;
 use crate::program::InstallableProgram;
@@ -72,16 +72,17 @@ impl PatchOutcome {
         mut self,
         branches: &SessionBranches<'_, '_, P>,
         target: WorthQueryProductBranch,
+        remaining: Vec<WorthQueryDerivedOutput>,
     ) -> Self {
         if let Self::Applied {
             revision,
-            patched,
             recomputed,
             ..
         } = &mut self
         {
-            let owed = Owed::Drafted(patched.derived_outputs().to_vec());
-            *recomputed = branches.derive_again(target, owed);
+            let already = std::mem::take(recomputed);
+            let owed = Owed::Drafted(remaining);
+            *recomputed = branches.derive_remaining(target, owed, already);
             *revision = recomputed.settled_revision().unwrap_or(*revision);
         }
         self
@@ -105,13 +106,16 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         let usage = WorthQueryPatchUse::Pick {
             redundant: options.redundant,
         };
+        let mut remaining = Vec::new();
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(target);
             operation.audited(BranchAuditOperation::CherryPick, label, || {
-                operation.patch(target, expected, commit, (parent, usage))
+                let (outcome, owed) = operation.patch(target, expected, commit, (parent, usage))?;
+                remaining = owed;
+                Ok(outcome)
             })
         })
-        .map(|outcome| outcome.deriving_again(self, target))
+        .map(|outcome| outcome.deriving_again(self, target, remaining))
     }
 
     /// Undo on `target` what `commit` changed against one parent, while `target`
@@ -124,14 +128,17 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         commit: &RefSpec,
         parent: WorthQueryPatchParent,
     ) -> Result<PatchOutcome, BranchDenial> {
+        let mut remaining = Vec::new();
         operate(self.session, |operation| {
             let label = BranchLabel::Branch(target);
             operation.audited(BranchAuditOperation::RevertCommit, label, || {
                 let usage = WorthQueryPatchUse::Revert;
-                operation.patch(target, expected, commit, (parent, usage))
+                let (outcome, owed) = operation.patch(target, expected, commit, (parent, usage))?;
+                remaining = owed;
+                Ok(outcome)
             })
         })
-        .map(|outcome| outcome.deriving_again(self, target))
+        .map(|outcome| outcome.deriving_again(self, target, remaining))
     }
 }
 
@@ -142,10 +149,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         expected: ProductRevision,
         commit: &RefSpec,
         (parent, usage): (WorthQueryPatchParent, WorthQueryPatchUse),
-    ) -> Result<PatchOutcome, BranchDenial> {
+    ) -> Result<(PatchOutcome, Vec<WorthQueryDerivedOutput>), BranchDenial> {
         self.admit_whole()?;
         self.refuse_fork_branch(target)?;
         let target = self.observe(target)?;
+        self.resume_pending_settlement(&target)?;
         let commit = self.observe_commit(commit)?;
         // Bound to the commit, the parent and the use, so a decision about one
         // change admits no other.
@@ -163,6 +171,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             commit: &commit,
             parent,
         };
+        let principal = self.session.call_principal();
+        let families = self.coupled_families();
+        let coupling = WorthQuerySettlementCouplingContext {
+            principal: &principal,
+            families: &families,
+        };
         let outcome = patch_branch(
             self.graph,
             self.phase,
@@ -171,15 +185,20 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &target,
             (patched, usage),
             &admitted,
+            Some(&coupling),
         )
         .map(|settlement| self.after_settlement(settlement))
         .map_err(BranchDenial::Merge)?;
         Ok(match outcome {
-            WorthQueryPatchOutcome::AlreadyApplied => PatchOutcome::AlreadyApplied,
+            WorthQueryPatchOutcome::AlreadyApplied => (PatchOutcome::AlreadyApplied, Vec::new()),
             WorthQueryPatchOutcome::Conflicted(preview) => {
-                PatchOutcome::Conflicted(self.impacted(preview))
+                (PatchOutcome::Conflicted(self.impacted(preview)), Vec::new())
             }
-            WorthQueryPatchOutcome::Applied { revision, patched } => {
+            WorthQueryPatchOutcome::Applied {
+                revision,
+                patched,
+                recomputed,
+            } => {
                 let patched = self.impacted(patched);
                 let revision = ProductRevision(revision);
                 let kind = match usage {
@@ -189,15 +208,20 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 let branch = target.lifecycle_incarnation().ordinal();
                 let origin = commit.selected_commit().ordinal();
                 self.record_provenance(branch, revision, kind, origin);
-                PatchOutcome::Applied {
-                    revision,
-                    commit: self.disclose_at(
-                        home_product_branch(target.lifecycle_incarnation()),
+                let remaining = remaining_derived(patched.derived_outputs(), &recomputed);
+                let recomputed = RecomputedOutputs::from_settled(revision, &recomputed);
+                (
+                    PatchOutcome::Applied {
                         revision,
-                    ),
-                    patched,
-                    recomputed: RecomputedOutputs::default(),
-                }
+                        commit: self.disclose_at(
+                            home_product_branch(target.lifecycle_incarnation()),
+                            revision,
+                        ),
+                        patched,
+                        recomputed,
+                    },
+                    remaining,
+                )
             }
         })
     }

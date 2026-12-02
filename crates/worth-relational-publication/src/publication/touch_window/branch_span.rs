@@ -161,32 +161,37 @@ impl CommitTouchFeed<'_> {
             context
                 .checkpoint(touches.len() as u64)
                 .map_err(WorkCeilingDenial::Stopped)?;
-            let derived: Vec<RecordRef> = match envelope.publishes_derived_output() {
-                true => envelope
-                    .output_origins()
-                    .flat_map(|origin| {
-                        let members = origin
-                            .members
-                            .iter()
-                            .map(|member| RecordRef::Entity(member.id));
-                        members.chain(
-                            origin
-                                .relations
-                                .iter()
-                                .map(|edge| RecordRef::Relation(edge.id)),
-                        )
-                    })
-                    .collect(),
-                false => Vec::new(),
-            };
+            let derived_origins: Vec<(RecordRef, &_)> =
+                match envelope.publishes_derived_output() {
+                    true => {
+                        envelope
+                            .output_origins()
+                            .flat_map(|origin| {
+                                let members = origin.members.iter().map(move |member| {
+                                    (RecordRef::Entity(member.id), &origin.meaning)
+                                });
+                                members.chain(origin.relations.iter().map(move |edge| {
+                                    (RecordRef::Relation(edge.id), &origin.meaning)
+                                }))
+                            })
+                            .collect()
+                    }
+                    false => Vec::new(),
+                };
+            let derived: Vec<RecordRef> = derived_origins
+                .iter()
+                .map(|(record, _)| record.clone())
+                .collect();
             let read = CommitSpanRead {
                 commit: current,
                 touches,
                 publishes_derived_output: envelope.publishes_derived_output(),
+                settlement_coupled: envelope.is_settlement_coupled(),
                 produced: envelope
                     .sole_producer_output()
                     .map(|origin| &origin.meaning),
                 derived_records: &derived,
+                derived_origins: &derived_origins,
             };
             if visit(context, read)?.is_break() {
                 return Ok(SpanStep::Stopped);

@@ -30,8 +30,11 @@ fn a_pick_of_a_reclaimed_commit_is_refused_as_unavailable_history() {
             .branches()
             .delete_branch(&named("control"))
             .unwrap();
-        room.edit(side, "bolt", Edit::Receive(3));
-        room.edit(side, "nut", Edit::Receive(4));
+        // World retains up to 128 first-parent commits for workspace undo.
+        // Move both ends of the old patch outside that window before reclaiming.
+        for _ in 0..129 {
+            room.edit(side, "nut", Edit::Receive(1));
+        }
         reclaim(&room);
         let room = room.reopened();
         reclaim(&room);

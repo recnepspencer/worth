@@ -21,11 +21,13 @@ use crate::program::InstallableProgram;
 
 mod import;
 
-/// Where a draft landed, its commit, and the outputs it left to derive again.
+/// Where a draft landed, its commit, any coupled outputs settled with it, and
+/// any remaining uncoupled outputs left to derive again.
 pub(super) struct LandedDraft {
     pub(super) revision: ProductRevision,
     pub(super) commit: Option<HistoryRefValue>,
     pub(super) derived: Owed,
+    pub(super) recomputed: RecomputedOutputs,
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
@@ -37,11 +39,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         branch: WorthQueryProductBranch,
         revision: ProductRevision,
         derived: Owed,
+        recomputed: RecomputedOutputs,
     ) -> LandedDraft {
         LandedDraft {
             revision,
             commit: self.disclose_at(branch, revision),
             derived,
+            recomputed,
         }
     }
 }
@@ -193,7 +197,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 operation.promote(fork_branch, into, expected, key.0)
             })
         })?;
-        let recomputed = self.derive_again(into, landed.derived);
+        let recomputed = self.derive_remaining(into, landed.derived, landed.recomputed);
         Ok(PromotionSettlement {
             revision: recomputed.settled_revision().unwrap_or(landed.revision),
             commit: landed.commit,
@@ -211,6 +215,11 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             operation.require(BranchAbility::ReadBranches)?;
             let _turn = operation.session.home.environments().lifecycle();
             let entry = operation.custody().promotion(key.0)?;
+            if let Ok(occurrence) = operation.occurrence_of(entry.intent.target_branch)
+                && let Ok(observed) = operation.observe(home_product_branch(occurrence))
+            {
+                operation.resume_pending_settlement(&observed)?;
+            }
             let fate = match entry.fate {
                 HomePromotionFate::Settling => operation.recover_promoted(&entry)?,
                 fate => fate,

@@ -281,9 +281,9 @@ proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:129-145 sha256:
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/emergency_elevation.rs:35-102 sha256:5ba74578a54e082646fece7db8d2f820d574b56d690e126c9f338718680ed842
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/emergency_elevation.rs:141-162 sha256:c6027af2875aed6155d08ffe5cbde32eadc1a814e2e1a159202a84f2a5448972
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:191-222 sha256:ce476af08f0bea428fc2e8f263c9ca1ebf7f2d7a456388343da4c0ac186889b5
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:348-382 sha256:0c7bec9594bdf686baae87880f1a52f878dc8398b3cc24c029008c7240e7f864
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:361-395 sha256:0c7bec9594bdf686baae87880f1a52f878dc8398b3cc24c029008c7240e7f864
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:245-248 sha256:9303223aba275da0e38374c0c3ad33fd0e7c8c9025b898da859795e0f871b7f0
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:161-165 sha256:ce3c38f948cdb7d24a84a1e3802fd856f067542301aa46b0a08c93eb37d247c8
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:188-192 sha256:ce3c38f948cdb7d24a84a1e3802fd856f067542301aa46b0a08c93eb37d247c8
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:213-215 sha256:f0804ba9d5ff3ed32e45ca20428a02606ec2df5cc09c5c33cf3fa79e77dafd3f
 
 This models classification of a touched record with its installed kind and

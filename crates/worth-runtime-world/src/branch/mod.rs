@@ -13,8 +13,8 @@ pub use inventory::{
     InstalledProductBranchMetadata, InstalledProductBranches, ObservedProductBranches,
     ProductBranchInventoryDenial,
 };
-pub use movement::ProductBranchMergeDenial;
 pub(crate) use movement::{MovementRole, MovementSource};
+pub use movement::{ProductBranchMergeDenial, SettlementMovementKind};
 mod name;
 pub(crate) mod observation;
 mod reference_cell;

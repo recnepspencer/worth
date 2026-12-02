@@ -1,8 +1,10 @@
 //! Judging a merge's records by the target's rules, and publishing them once.
+mod staging;
+pub(super) use staging::{judge, refusal, stage_transaction, validate_transaction};
+
 use std::collections::BTreeMap;
 
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::CanonicalTimestamp;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -17,22 +19,12 @@ use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::content::RelationalContentRecord;
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::identity::{EntityId, RelationId};
-use worth_relational::facade::mvcc::{
-    RelationalCommitOrigin, RelationalOperationControl, RelationalTransactionIntent,
-    ValidatedRelationalProposal,
-};
-use worth_relational::facade::runtime::RelationalRuntime;
-use worth_relational::facade::transactions::{
-    CommitExecutionDenialKind, CommitResult, ConflictClass, CreateIntent, EntityMutationIntent,
-    InvariantViolationFields, MutationIntent, TransactionCommitError, WorkerIntentBatch,
-};
+use worth_relational::facade::mvcc::ValidatedRelationalProposal;
+use worth_relational::facade::transactions::CommitResult;
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::WorldOpenAttemptRefusal;
 
-use super::conflict::{
-    WorthQueryConflictKind, WorthQueryConflictSubject, WorthQueryMergeConflict,
-    WorthQueryViolatedRule,
-};
+use super::conflict::WorthQueryMergeConflict;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch;
 use crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication;
@@ -104,128 +96,14 @@ pub(super) enum ChangeContent<'a> {
     Transported(&'a [RelationalContentRecord]),
 }
 
-/// Judge the merged records by every rule a commit on the target meets, as a
-/// branch settlement admitted when the target's own operations would be now.
-pub(super) fn judge(
-    runtime: &RelationalRuntime,
-    execution: &ExecutionRequest<'_, '_>,
-    (target, content): (&AdmittedRelationalBranchBasis, ChangeContent<'_>),
-    (batch, naming): (
-        Option<WorkerIntentBatch>,
-        Option<worth_relational::facade::lineage::CommitNamingPlan>,
-    ),
-    admitted_at: Option<CanonicalTimestamp>,
-    factory: Option<&dyn PredicatePreparationFactoryPort>,
-) -> Result<JudgedMerge, Denial> {
-    let mut transaction = runtime
-        .begin_branch_transaction_with_control(
-            target,
-            RelationalTransactionIntent::carrying_identities(),
-            settlement_control(admitted_at),
-        )
-        .map_err(|_| Denial::Moved)?;
-    if let Some(batch) = batch {
-        let references = content_references(&batch);
-        match content {
-            ChangeContent::Retained(source) => {
-                transaction.carry_referenced_content(execution, source, references)
-            }
-            ChangeContent::Transported(records) => {
-                transaction.carry_transported_content(execution, records, references)
-            }
-        }
-        .map_err(Denial::Content)?;
-        transaction
-            .push_batch(batch, execution.allocation_policy())
-            .map_err(|_| Denial::NotAdmissible)?;
-    }
-    if let Some(naming) = naming {
-        transaction.attach_naming_plan(naming);
-    }
-    let result = match factory {
-        Some(factory) => runtime.validate_branch_transaction_with_source_context(
-            execution,
-            transaction,
-            factory.as_context_factory(),
-        ),
-        None => runtime.validate_branch_transaction(execution, transaction),
-    };
-    match result {
-        Ok(proposal) => Ok(JudgedMerge::Admitted(proposal)),
-        Err(error) => refusal(error).map(JudgedMerge::Violates),
-    }
-}
-
-fn settlement_control(admitted_at: Option<CanonicalTimestamp>) -> RelationalOperationControl {
-    let control = RelationalOperationControl::uninterrupted()
-        .with_commit_origin(RelationalCommitOrigin::BranchSettlement);
-    match admitted_at {
-        Some(admitted_at) => control.with_admission_time(admitted_at),
-        None => control,
-    }
-}
-
-fn content_references(
-    batch: &WorkerIntentBatch,
-) -> impl Iterator<Item = worth_foundational::facade::ContentRefId> + '_ {
-    batch
-        .intents
-        .iter()
-        .filter_map(|intent| match intent {
-            MutationIntent::Create(CreateIntent::Entity(spec)) => Some(&spec.fields),
-            MutationIntent::Create(CreateIntent::Relation(spec)) => Some(&spec.fields),
-            MutationIntent::Entity(EntityMutationIntent::UpdateFields(update)) => {
-                Some(&update.fields.field_sets)
-            }
-            _ => None,
-        })
-        .flat_map(|patch| patch.iter())
-        .filter_map(|(_, value)| match value {
-            worth_foundational::facade::AspectValue::ContentRef(identity) => Some(*identity),
-            _ => None,
-        })
-}
-
-fn refusal(error: TransactionCommitError) -> Result<WorthQueryMergeConflict, Denial> {
-    let rule = match &error {
-        TransactionCommitError::Conflict { error, .. } => match &error.class {
-            ConflictClass::InvariantViolation { fields, .. } => match fields {
-                InvariantViolationFields::CustomInvariantViolation { identity, .. } => {
-                    Some(WorthQueryViolatedRule::Declared(identity.clone()))
-                }
-                InvariantViolationFields::None
-                | InvariantViolationFields::MergedIntentLimit { .. }
-                | InvariantViolationFields::SidecarConsistency { .. } => None,
-                _ => Some(WorthQueryViolatedRule::Schema),
-            },
-            ConflictClass::OwnedKeyCollision { .. }
-            | ConflictClass::DeletionRestricted { .. }
-            | ConflictClass::DuplicateRelationIdentity { .. } => {
-                Some(WorthQueryViolatedRule::Schema)
-            }
-            _ => None,
-        },
-        TransactionCommitError::Execution { denial, .. } => {
-            let CommitExecutionDenialKind::Cause(cause) = denial.kind;
-            return Err(Denial::Read(cause));
-        }
-        _ => None,
-    };
-    rule.map(|rule| {
-        WorthQueryMergeConflict::new(
-            WorthQueryConflictSubject::Invariant { rule },
-            WorthQueryConflictKind::PostMergeInvariant,
-        )
-    })
-    .ok_or(Denial::NotAdmissible)
-}
-
 /// One published change: the target's new revision, the records it was given
-/// identities for, and the wakes its publication owes.
+/// identities for, the wakes its publication owes, and any coupled outputs
+/// recomputed atomically in that commit.
 pub(super) struct PublishedChange {
     pub(super) revision: u64,
     pub(super) created: CreatedRecords,
     pub(super) wakes: BridgeLivePublicationWakes,
+    pub(super) recomputed: Vec<super::WorthQuerySettledOutput>,
 }
 
 /// The Native commit a publication made, and the identity assigned to each
@@ -365,6 +243,7 @@ pub(super) fn publish<Schema: ApplicationSchema>(
                 revision,
                 created,
                 wakes,
+                recomputed: Vec::new(),
             })
         }
         PublicationOutcome::ProductUnpublished(_) => Err(Denial::Unsettled),
@@ -396,5 +275,117 @@ pub(super) fn open_refusal(refusal: WorldOpenAttemptRefusal) -> Denial {
             worth_runtime_world::facade::WorldDurableMediumDenial::Request(stop),
         ) => Denial::Advancement(advancement_denial(stop)),
         _ => Denial::Unsettled,
+    }
+}
+
+/// Stage, couple (when declared families apply), validate, and publish a
+/// decided settlement commit. `Err(())` means a post-merge invariant conflict
+/// was appended to `preview`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn publish_staged<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    scope: &WorthQueryRequestScope,
+    (target, source): (
+        &worth_runtime_world::facade::ProductBranchObservation,
+        &worth_runtime_world::facade::ProductBranchObservation,
+    ),
+    head: worth_runtime_world::facade::ProductBranchObservation,
+    admitted: &worth_proof::AdmittedReferenceMove,
+    (batch, naming): (
+        Option<worth_relational::facade::transactions::WorkerIntentBatch>,
+        Option<worth_relational::facade::lineage::CommitNamingPlan>,
+    ),
+    preview: &mut super::WorthQueryMergePreview,
+    coupling: Option<&super::WorthQuerySettlementCouplingContext<'_, Schema>>,
+) -> Result<Result<PublishedChange, ()>, Denial> {
+    let execution =
+        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let content = ChangeContent::Retained(source.basis().relational_basis());
+    let coupling = coupling.filter(|ctx| !ctx.families.is_empty());
+    let provider = application.inner.runtime.primary_provider_ref();
+    let lane = coupling.map(|_| provider.application_branch_commit_lane(target));
+    // Producer entry already takes the branch lane before entering the journal.
+    let coordination = lane.as_ref().map(|lane| lane.enter());
+    let publication = super::obligation_custody::lock_admitted(application, target, source)?;
+    if let (Some(coupling), Some(coordination)) = (coupling, coordination.as_ref()) {
+        let overlay = super::settlement_coupled::BatchKeyOverlay::from_batch(batch.as_ref());
+        let basis = target.basis().relational_basis();
+        let admitted_at = application
+            .inner
+            .settlement_admitted_at(basis.identity().branch_id())
+            .ok();
+        let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
+            stage_transaction(
+                runtime,
+                &execution,
+                (basis, content),
+                (batch, naming),
+                admitted_at,
+            )
+        })?;
+        return match super::settlement_coupled::try_publish_coupled(
+            application,
+            phase,
+            scope,
+            target,
+            head.clone(),
+            admitted,
+            transaction,
+            &overlay,
+            preview,
+            coupling,
+            publication.as_ref(),
+            coordination,
+        )? {
+            super::settlement_coupled::CoupledSettlementResult::Published(published) => {
+                Ok(Ok(published))
+            }
+            super::settlement_coupled::CoupledSettlementResult::Conflicted(violated) => {
+                preview.conflicts.push(violated);
+                Ok(Err(()))
+            }
+            super::settlement_coupled::CoupledSettlementResult::Uncoupled(transaction) => {
+                match super::decision::validate_staged(
+                    application,
+                    &execution,
+                    target,
+                    transaction,
+                )? {
+                    Ok(prepared) => Ok(Ok(super::publish_decided(
+                        application,
+                        phase,
+                        scope,
+                        head,
+                        admitted,
+                        prepared,
+                    )?)),
+                    Err(violated) => {
+                        preview.conflicts.push(violated);
+                        Ok(Err(()))
+                    }
+                }
+            }
+        };
+    }
+    match super::decision::judge_change(
+        application,
+        &execution,
+        (target, content),
+        (batch, naming),
+        true,
+    )? {
+        Ok(prepared) => Ok(Ok(super::publish_decided(
+            application,
+            phase,
+            scope,
+            head,
+            admitted,
+            prepared,
+        )?)),
+        Err(violated) => {
+            preview.conflicts.push(violated);
+            Ok(Err(()))
+        }
     }
 }

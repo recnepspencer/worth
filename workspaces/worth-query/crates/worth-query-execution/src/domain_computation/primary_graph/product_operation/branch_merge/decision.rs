@@ -6,6 +6,17 @@ use super::settlement::{ChangeContent, JudgedMerge};
 use super::*;
 use worth_merge_algebra::disclosure::{classify_visible, VisibleAnswer};
 use worth_relational::facade::{lineage::CommitNamingPlan, transactions::WorkerIntentBatch};
+pub(super) enum StagedDecision {
+    AlreadyCurrent,
+    Conflicted(WorthQueryMergePreview),
+    Shown(WorthQueryMergePreview),
+    Judge {
+        preview: WorthQueryMergePreview,
+        batch: Option<WorkerIntentBatch>,
+        naming: Option<CommitNamingPlan>,
+    },
+}
+
 enum Classification {
     Decided(Decided),
     Judge {
@@ -15,12 +26,12 @@ enum Classification {
     },
 }
 
-pub(super) fn decide<Schema: ApplicationSchema>(
+pub(super) fn classify<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
     policies: &WorthQueryMergePolicies<Schema>,
     drafting: Drafting<'_>,
-) -> Result<Decided, Denial> {
+) -> Result<StagedDecision, Denial> {
     let Drafting {
         target,
         source,
@@ -52,13 +63,13 @@ pub(super) fn decide<Schema: ApplicationSchema>(
     // to a caller shown part of the product, whether they are one commit is not
     // theirs to learn.
     if merges && target.selected_commit() == source.selected_commit() {
-        return Ok(Decided::AlreadyCurrent);
+        return Ok(StagedDecision::AlreadyCurrent);
     }
     let port = home_world_ports(application).branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
     let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);
     if merges && bases.any(|base| base == source.selected_commit()) {
-        return Ok(Decided::AlreadyCurrent);
+        return Ok(StagedDecision::AlreadyCurrent);
     }
     let review = match merges && shown.is_whole() {
         true => Some(WorthQueryMergeReview::of(
@@ -87,12 +98,46 @@ pub(super) fn decide<Schema: ApplicationSchema>(
         }
         .classify()
     })?;
-    let (mut preview, batch, naming) = match classification {
-        Classification::Decided(decided) => return Ok(decided),
+    Ok(match classification {
+        Classification::Decided(Decided::AlreadyCurrent) => StagedDecision::AlreadyCurrent,
+        Classification::Decided(Decided::Conflicted(preview)) => {
+            StagedDecision::Conflicted(preview)
+        }
+        Classification::Decided(Decided::Shown(preview)) => StagedDecision::Shown(preview),
+        Classification::Decided(Decided::Clean(preview, _)) => StagedDecision::Shown(preview),
         Classification::Judge { preview, .. } if purpose == DraftPurpose::Owed => {
-            return Ok(Decided::Shown(preview))
+            StagedDecision::Shown(preview)
         }
         Classification::Judge {
+            preview,
+            batch,
+            naming,
+        } => StagedDecision::Judge {
+            preview,
+            batch,
+            naming,
+        },
+    })
+}
+
+pub(super) fn decide<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    phase: &WorthQueryAdvancementPhase<'_>,
+    policies: &WorthQueryMergePolicies<Schema>,
+    drafting: Drafting<'_>,
+) -> Result<Decided, Denial> {
+    let (target, source, settling) = (
+        drafting.target,
+        drafting.source,
+        drafting.purpose == DraftPurpose::Settle,
+    );
+    let execution =
+        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let (mut preview, batch, naming) = match classify(application, phase, policies, drafting)? {
+        StagedDecision::AlreadyCurrent => return Ok(Decided::AlreadyCurrent),
+        StagedDecision::Conflicted(preview) => return Ok(Decided::Conflicted(preview)),
+        StagedDecision::Shown(preview) => return Ok(Decided::Shown(preview)),
+        StagedDecision::Judge {
             preview,
             batch,
             naming,
@@ -104,13 +149,37 @@ pub(super) fn decide<Schema: ApplicationSchema>(
         execution,
         (target, content),
         (batch, naming),
-        purpose == DraftPurpose::Settle,
+        settling,
     )? {
         Ok(prepared) => Ok(Decided::Clean(preview, prepared)),
         Err(violated) => {
             preview.conflicts.push(violated);
             Ok(Decided::Conflicted(preview))
         }
+    }
+}
+
+/// Validate a staged settlement transaction and prepare its predicate notices.
+pub(super) fn validate_staged<Schema: ApplicationSchema>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    target: &ProductBranchObservation,
+    transaction: worth_relational::facade::mvcc::BranchBoundRelationalTransaction,
+) -> Result<Result<PreparedMerge, WorthQueryMergeConflict>, Denial> {
+    let provider = application.inner.runtime.primary_provider_ref();
+    let factory = provider.begin_predicate_preparation(execution, target)?;
+    let judged = provider.graph_ref().with_runtime(execution, |runtime| {
+        settlement::validate_transaction(runtime, execution, transaction, factory.as_deref())
+    })?;
+    match judged {
+        JudgedMerge::Admitted(proposal) => {
+            let mut prepared = PreparedMerge::new(proposal);
+            if let Some(factory) = factory {
+                prepared.retain_predicate(execution, factory)?;
+            }
+            Ok(Ok(prepared))
+        }
+        JudgedMerge::Violates(conflict) => Ok(Err(conflict)),
     }
 }
 

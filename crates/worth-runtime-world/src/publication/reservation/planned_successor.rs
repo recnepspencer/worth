@@ -1,4 +1,4 @@
-use crate::branch::ProductBranchObservation;
+use crate::branch::{ProductBranchObservation, SettlementMovementKind};
 use crate::identity::{
     CompositeCommitIdentity, CompositePublicationAttemptIdentity, ProductBranchIncarnation,
     ProductBranchReferenceGeneration,
@@ -23,6 +23,7 @@ struct SettlementMerge {
     decision: ReferenceMoveDecision,
     target: CompositeCommitIdentity,
     source: CompositeCommitIdentity,
+    kind: SettlementMovementKind,
 }
 
 impl PlannedProductReferenceSuccessor {
@@ -40,24 +41,40 @@ impl PlannedProductReferenceSuccessor {
                 .advance()
                 .expect("World validates successor generation before reservation"),
             settlement: expected.move_decision().and_then(|decision| {
+                let (source, kind) = expected.settlement_source(decision)?;
                 Some(Arc::new(SettlementMerge {
                     decision: *decision,
                     target: expected.selected_commit().clone(),
-                    source: expected.settlement_merge_source(decision)?.clone(),
+                    source: source.clone(),
+                    kind,
                 }))
             }),
         }
     }
 
-    /// Whether World reserved this successor for the exact admitted settlement.
+    /// Whether World reserved this successor for the exact admitted merge settlement.
     pub fn matches_settlement(
         &self,
         decision: &ReferenceMoveDecision,
         target: &CompositeCommitIdentity,
         source: &CompositeCommitIdentity,
     ) -> bool {
+        self.matches_settlement_movement(decision, target, source, SettlementMovementKind::Merged)
+    }
+
+    /// Whether World reserved this successor for the exact admitted settlement movement.
+    pub fn matches_settlement_movement(
+        &self,
+        decision: &ReferenceMoveDecision,
+        target: &CompositeCommitIdentity,
+        source: &CompositeCommitIdentity,
+        kind: SettlementMovementKind,
+    ) -> bool {
         self.settlement.as_ref().is_some_and(|merge| {
-            &merge.decision == decision && &merge.target == target && &merge.source == source
+            &merge.decision == decision
+                && &merge.target == target
+                && &merge.source == source
+                && merge.kind == kind
         })
     }
 

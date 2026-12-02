@@ -21,7 +21,7 @@ proof-mirror: crates/worth-runtime-world/src/history/catalog/history_retirement/
 proof-mirror: crates/worth-runtime-world/src/history/catalog/reachability/record.rs:34-38 sha256:383476ba60d94d580e535740bcbdc6397c2a190e86604d9602f0c07cb96a6e20
 proof-mirror: crates/worth-runtime-world/src/history/catalog/reachability/installed_children.rs:75-89 sha256:56e0ed9a932bb1064c09d8319ad4eae30cd179520df64e9efbd32b070d2acb46
 proof-mirror: crates/worth-runtime-world/src/history/parentage/ancestry.rs:106-116 sha256:029b0886299dddcd164cf2532ccefd1ae3c94b6891ab3a8774f98aa58570baa5
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/promotion/import.rs:95-143 sha256:6b2f18eaaba6345ef8ddebf89080c3d18b699c7f9d3a55f2a3548830249be193
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/promotion/import.rs:100-166 sha256:0f3d69c578d032292fa6f3f31edd698071369a4bb1621378e2472e26be44cfd7
 -/
 
 namespace SemanticGit.NoDanglingParent

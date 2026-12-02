@@ -144,3 +144,99 @@ pub(super) fn assert_ordinary_writer_recovery_wakes_after_branch_release(
     drop((subscription, target, committed));
     workshop.close();
 }
+
+#[test]
+fn interrupted_merge_replays_once_and_wakes_after_releasing_the_branch() {
+    use crate::causal_merge_dx::atomic_merge_court::{assert_target, diverged, reopen};
+    use worth_query_host::facade::branches::{BranchRequestKey, ProposeOutcome};
+
+    for directory in [None, Some(temp_home("interrupted-reviewed-merge"))] {
+        let workshop = Workshop::open(directory.as_deref());
+        let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+        let session = workshop.session().with_live_wake(wake.clone());
+        let main = session.branch();
+        let side = diverged(&workshop, &session);
+        let branches = session.branches();
+        let before = branches.observe(main).unwrap().revision();
+        let at = branches
+            .open_change_stream(main, None)
+            .unwrap()
+            .checkpoint();
+        let key = |name| BranchRequestKey::new(name).unwrap();
+        let Ok(ProposeOutcome::Proposed(proposal)) =
+            branches.propose_merge(main, before, side, key("propose"))
+        else {
+            panic!("the divergent changes can be proposed");
+        };
+        let digest = branches.review_packet(proposal.id()).unwrap().digest();
+        let approve = || branches.approve_merge(main, &proposal, digest, before, key("approve"));
+
+        let mut subscription = session.subscribe(ReadFootprint { part: 2 }).unwrap();
+        let generation = wake.generation();
+        let application = workshop.home.runtime().runtime();
+        let target = home_branch_observation(application, main).unwrap();
+        let (_, runtime) = application.settlement_assembly_runtime_for_test();
+        let provider = runtime.primary_provider_ref();
+        let lane = provider.application_branch_commit_lane(&target);
+        let reenter = Arc::new(Reenter {
+            enter: Box::new(move || lane.try_enter().is_some()),
+            woken: false.into(),
+        });
+        let waker = Waker::from(reenter.clone());
+        let mut waiting = std::pin::pin!(wake.changed_since(generation));
+        assert!(waiting
+            .as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending());
+
+        let held = provider
+            .publication_fault_control_ref()
+            .hold_snapshot_failure()
+            .unwrap();
+        let stopped = approve();
+        assert!(stopped.is_err(), "{stopped:?}");
+        assert!(provider.has_pending_application_publication_for_test());
+        assert!(!reenter.woken.load(Ordering::SeqCst));
+        assert_eq!(wake.generation(), generation);
+        drop(held);
+
+        let settled = approve().unwrap();
+        assert!(reenter.woken.load(Ordering::SeqCst));
+        assert!(!provider.has_pending_application_publication_for_test());
+        assert_eq!(subscription.refresh(&session).unwrap().unwrap()[0].area, 28);
+        assert_target(&session, 7);
+        assert_eq!(
+            approve().unwrap().settled_commit(),
+            settled.settled_commit()
+        );
+        assert_eq!(
+            branches
+                .open_change_stream(main, Some(at))
+                .unwrap()
+                .commits()
+                .len(),
+            1
+        );
+        subscription.close().unwrap();
+        drop((session, target));
+
+        let workshop = reopen(workshop, directory.as_deref());
+        let session = workshop.session();
+        assert_target(&session, 7);
+        assert_eq!(measure(&workshop, &session, 2), 0);
+        let branches = session.branches();
+        assert_eq!(
+            branches
+                .open_change_stream(session.branch(), Some(at))
+                .unwrap()
+                .commits()
+                .len(),
+            1
+        );
+        drop(session);
+        workshop.close();
+        if let Some(path) = directory {
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+}

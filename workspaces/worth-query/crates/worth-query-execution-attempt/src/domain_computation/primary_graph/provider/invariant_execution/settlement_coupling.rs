@@ -9,32 +9,33 @@ use worth_relational::facade::mvcc::{
 };
 pub mod binding;
 
-use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchObservation};
+use worth_runtime_world::facade::{
+    CompositeCommitIdentity, ProductBranchObservation, SettlementMovementKind,
+};
 
 pub(in super::super) struct SettlementMove {
     decision: worth_proof::ReferenceMoveDecision,
     target: CompositeCommitIdentity,
     source: CompositeCommitIdentity,
+    kind: SettlementMovementKind,
 }
 
 impl SettlementMove {
     pub(in super::super) fn matches(&self, binding: &ProductBranchObservation) -> bool {
         binding.selected_commit() == &self.target
-            && binding.settlement_merge_source(&self.decision) == Some(&self.source)
+            && binding.settlement_source(&self.decision) == Some((&self.source, self.kind))
     }
     pub(in super::super) fn matches_planned(
         &self,
         planned: &worth_runtime_world::facade::PlannedProductReferenceSuccessor,
     ) -> bool {
-        planned.matches_settlement(&self.decision, &self.target, &self.source)
+        planned.matches_settlement_movement(&self.decision, &self.target, &self.source, self.kind)
     }
     pub(in super::super) fn matches_performed(
         &self,
         performed: &worth_runtime_world::facade::PerformedCompositePublication,
     ) -> bool {
-        performed.reference_move_decision() == Some(&self.decision)
-            && performed.old_product_head().selected_commit() == &self.target
-            && performed.commit().parent().merged_source() == Some(&self.source)
+        performed.matches_settlement_movement(&self.decision, &self.target, &self.source, self.kind)
     }
 }
 
@@ -47,6 +48,38 @@ pub struct WorthQuerySettlementCoupledCandidate {
     pub(in super::super) native: ValidatedRelationalProposal,
     pub(in super::super) members: Vec<super::super::CoupledApplicationMember>,
     pub(in super::super) root_reads: CandidateReadSupports,
+}
+
+impl WorthQuerySettlementCoupledCandidate {
+    /// Promote a prepared predicate factory from this candidate's accepted metadata.
+    pub fn promote_predicate(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        factory: Box<dyn crate::ports::PredicatePreparationFactoryPort>,
+    ) -> Result<
+        Option<crate::ports::PredicatePreparationOwner>,
+        worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial,
+    > {
+        let Some(accepted) = self.native.managed_source_preparation_metadata() else {
+            return Ok(None);
+        };
+        factory.promote(execution, accepted).map(Some)
+    }
+
+    /// Each `(family, source_scope)` route whose producer ran in this candidate.
+    pub fn coupled_output_routes(
+        &self,
+    ) -> Vec<(&str, worth_relational::facade::identity::EntityId)> {
+        self.members
+            .iter()
+            .filter_map(|member| match &member.kind {
+                super::super::CoupledApplicationMemberKind::Producer { meaning, .. } => {
+                    Some((meaning.family.as_str(), meaning.source_scope))
+                }
+                super::super::CoupledApplicationMemberKind::AuthoredStage { .. } => None,
+            })
+            .collect()
+    }
 }
 
 /// What admitting a settlement's coupling decided.
@@ -116,8 +149,8 @@ impl WorthQueryPrimaryGraphProvider {
             .settlement_root()
             .ok_or_else(|| closure_failure("a settlement requires its own coupled root"))?;
         let decision = *coupling.decision();
-        let merged_source = admitted_head
-            .settlement_merge_source(&decision)
+        let (merged_source, kind) = admitted_head
+            .settlement_source(&decision)
             .ok_or_else(|| closure_failure("settlement requires its admitted merge movement"))?;
         if transaction.basis() != admitted_head.basis().relational_basis() {
             return Err(closure_failure(
@@ -128,6 +161,7 @@ impl WorthQueryPrimaryGraphProvider {
             decision,
             target: admitted_head.selected_commit().clone(),
             source: merged_source.clone(),
+            kind,
         };
         let sources = self
             .graph

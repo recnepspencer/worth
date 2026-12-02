@@ -13,8 +13,10 @@ use super::emergency_elevation::ElevationKinds;
 use super::patch_edge::PatchEdge;
 use super::regions::WALKED_COMMITS;
 use super::WorthQueryBranchMergeDenial as Denial;
-use super::{decide, publish_decided, Decided, DraftPurpose, Drafting, WorthQueryMergePolicies};
-use super::{WorthQueryMergePreview, WorthQueryMergeResolutions};
+use super::{
+    decision, settlement, DraftPurpose, Drafting, WorthQueryMergePolicies, WorthQueryMergePreview,
+    WorthQueryMergeResolutions, WorthQuerySettledOutput, WorthQuerySettlementCouplingContext,
+};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
@@ -66,11 +68,14 @@ pub enum WorthQueryPatchOutcome {
     Applied {
         revision: u64,
         patched: WorthQueryMergePreview,
+        /// Outputs recomputed atomically inside this single settlement commit.
+        recomputed: Vec<WorthQuerySettledOutput>,
     },
 }
 
 /// Pick or revert one commit's change on `target` while it is still its branch's
 /// head. `admitted` was decided for that head and a merge of it.
+#[allow(clippy::too_many_arguments)]
 pub fn patch_branch<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
@@ -79,6 +84,7 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     target: &ProductBranchObservation,
     (patched, usage): (WorthQueryPatchedCommit<'_>, WorthQueryPatchUse),
     admitted: &AdmittedReferenceMove,
+    coupling: Option<&WorthQuerySettlementCouplingContext<'_, Schema>>,
 ) -> Result<(WorthQueryPatchOutcome, super::BridgeLivePublicationWakes), Denial> {
     let _aftermath = (usage == WorthQueryPatchUse::Revert)
         .then(|| super::custody::lock_settled_aftermath(application, target, patched.commit))
@@ -106,34 +112,55 @@ pub fn patch_branch<Schema: ApplicationSchema>(
         resolutions: &WorthQueryMergeResolutions::NONE,
         purpose: DraftPurpose::Settle,
     };
-    let (preview, proposal) = match decide(application, phase, policies, drafting)? {
-        Decided::AlreadyCurrent if usage == WorthQueryPatchUse::Revert => {
-            return Err(Denial::EmptyPatch)
-        }
-        Decided::AlreadyCurrent => {
-            return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()))
-        }
-        Decided::Conflicted(preview) | Decided::Shown(preview) => {
-            return Ok((
-                WorthQueryPatchOutcome::Conflicted(preview),
-                Default::default(),
-            ))
-        }
-        Decided::Clean(preview, proposal) => (preview, proposal),
-    };
+    let (mut preview, batch, naming) =
+        match decision::classify(application, phase, policies, drafting)? {
+            decision::StagedDecision::AlreadyCurrent if usage == WorthQueryPatchUse::Revert => {
+                return Err(Denial::EmptyPatch)
+            }
+            decision::StagedDecision::AlreadyCurrent => {
+                return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()))
+            }
+            decision::StagedDecision::Conflicted(preview)
+            | decision::StagedDecision::Shown(preview) => {
+                return Ok((
+                    WorthQueryPatchOutcome::Conflicted(preview),
+                    Default::default(),
+                ))
+            }
+            decision::StagedDecision::Judge {
+                preview,
+                batch,
+                naming,
+            } => (preview, batch, naming),
+        };
     let head = target
         .clone()
         .using_patch(patched.commit.clone(), patch.edge(), direction)
         .map_err(Denial::Merge)?;
-    let _custody = super::obligation_custody::lock_admitted(application, target, patched.commit)?;
-    let published = publish_decided(application, phase, scope, head, admitted, proposal)?;
-    Ok((
-        WorthQueryPatchOutcome::Applied {
-            revision: published.revision,
-            patched: preview,
-        },
-        published.wakes,
-    ))
+    match settlement::publish_staged(
+        application,
+        phase,
+        scope,
+        (target, patched.commit),
+        head,
+        admitted,
+        (batch, naming),
+        &mut preview,
+        coupling,
+    )? {
+        Ok(published) => Ok((
+            WorthQueryPatchOutcome::Applied {
+                revision: published.revision,
+                patched: preview,
+                recomputed: published.recomputed,
+            },
+            published.wakes,
+        )),
+        Err(()) => Ok((
+            WorthQueryPatchOutcome::Conflicted(preview),
+            Default::default(),
+        )),
+    }
 }
 
 /// The change, and how the target stands to it. A commit with no parent is what

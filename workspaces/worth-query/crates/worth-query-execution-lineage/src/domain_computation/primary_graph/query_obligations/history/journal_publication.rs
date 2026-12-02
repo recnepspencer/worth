@@ -5,7 +5,7 @@ use worth_execution::ExecutionRequest;
 
 pub struct QueryObligationPublication<'a> {
     lifecycle: &'a QueryObligationHistory,
-    _driver: std::sync::MutexGuard<'a, ()>,
+    _driver: super::publication_driver::PublicationGuard<'a>,
 }
 
 impl QueryObligationHistory {
@@ -15,10 +15,7 @@ impl QueryObligationHistory {
         // Admission belongs to this journal owner. A competing synchronous
         // caller waits for the current original instead of receiving a retry
         // instruction. The driver holds no journal-state lock while doing IO.
-        let guard = self
-            .publication_driver
-            .lock()
-            .unwrap_or_else(|p| p.into_inner());
+        let guard = self.publication_driver.enter();
         Ok(QueryObligationPublication {
             lifecycle: self,
             _driver: guard,
