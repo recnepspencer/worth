@@ -3,7 +3,6 @@ use super::record_allocation_recovery::replay_owned_output;
 use crate::durability::data::RecoveryFailureClass;
 use crate::tests::support::{expect_durability_failure, replay_resealed_owned_output_retirement};
 use std::sync::Arc;
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 
 #[test]
@@ -26,44 +25,58 @@ fn tail_replay_refuses_retirement_when_its_cascade_evidence_is_removed() {
 }
 
 #[test]
-fn wal_replay_refuses_a_resealed_retirement_with_the_wrong_authored_birth() {
-    let (outcome, recovered_commits) = replay_resealed_owned_output_retirement(
-        |fixture, body| {
-            let wrong_birth = fixture.born.commit.commit_id;
-            let record = Arc::get_mut(
-                body.owner_authored_cascade_retirement_mut()
-                    .as_mut()
-                    .unwrap(),
-            )
-            .expect("the rewrite owns the decoded retirement");
-            assert_eq!(record.anchor, fixture.source);
-            assert_ne!(record.birth, wrong_birth);
-            record.birth = wrong_birth;
-        },
-        |fixture, retirement, readmitted| {
-            let wrong_birth = fixture.born.commit.commit_id;
-            assert_eq!(readmitted.commit_id(), retirement.commit.commit_id);
-            assert_eq!(
-                readmitted
-                    .envelope()
-                    .authored_source_retirement()
-                    .unwrap()
-                    .birth,
-                wrong_birth
-            );
-        },
-    );
-    let refusal = expect_durability_failure(
-        outcome.expect_err("the recovered predecessor must authenticate the recorded birth"),
-    );
-    assert_eq!(refusal.class, RecoveryFailureClass::ReplayFailure);
-    assert!(
-        refusal
-            .detail
-            .contains("authored retirement birth mismatch"),
-        "{refusal:?}"
-    );
-    assert_eq!(recovered_commits, 0);
+fn wal_replay_authenticates_a_later_authored_co_anchor() {
+    let (outcome, recovered_commits) =
+        replay_resealed_owned_output_retirement(|_, _| {}, |_, _, _| {});
+    outcome.expect("replay authenticates the distinct authored births");
+    assert!(recovered_commits > 0);
+}
+
+#[test]
+fn wal_replay_refuses_resealed_retirement_with_a_wrong_anchor_birth() {
+    for tamper_co_anchor in [false, true] {
+        let (outcome, recovered_commits) = replay_resealed_owned_output_retirement(
+            |fixture, body| {
+                let wrong_birth = fixture.born.commit.commit_id;
+                let record = Arc::get_mut(
+                    body.owner_authored_cascade_retirement_mut()
+                        .as_mut()
+                        .unwrap(),
+                )
+                .expect("the rewrite owns the decoded retirement");
+                assert_eq!(record.anchor, fixture.source);
+                let birth = if tamper_co_anchor {
+                    &mut record.co_anchors[0].1
+                } else {
+                    &mut record.birth
+                };
+                assert_ne!(*birth, wrong_birth);
+                *birth = wrong_birth;
+            },
+            |fixture, retirement, readmitted| {
+                let wrong_birth = fixture.born.commit.commit_id;
+                assert_eq!(readmitted.commit_id(), retirement.commit.commit_id);
+                let record = readmitted.envelope().authored_source_retirement().unwrap();
+                let birth = if tamper_co_anchor {
+                    record.co_anchors[0].1
+                } else {
+                    record.birth
+                };
+                assert_eq!(birth, wrong_birth);
+            },
+        );
+        let refusal = expect_durability_failure(
+            outcome.expect_err("the recovered predecessor must authenticate each recorded birth"),
+        );
+        assert_eq!(refusal.class, RecoveryFailureClass::ReplayFailure);
+        assert!(
+            refusal
+                .detail
+                .contains("authored retirement birth mismatch"),
+            "{refusal:?}"
+        );
+        assert_eq!(recovered_commits, 0);
+    }
 }
 
 #[test]

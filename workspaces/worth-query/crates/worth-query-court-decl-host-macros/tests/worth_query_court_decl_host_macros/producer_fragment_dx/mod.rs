@@ -1,6 +1,7 @@
 //! A producer reads its sketch through a fragment view on both of its read-only
 //! doors: the capture it publishes from, and its previous publication.
 mod capture_court;
+mod create_sketch;
 mod decision;
 mod element;
 mod operation;

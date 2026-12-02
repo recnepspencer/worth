@@ -11,13 +11,19 @@ use worth_relational::facade::{
 };
 
 use super::{
-    program,
-    retirement::{Discard, ReadOutlineByKey},
+    assert_committed,
+    create_sketch::CreateSketch,
+    element::Draw,
+    program::{self, OutlineTree},
+    retirement::{Discard, ExtraRetirement, ReadOutlineByKey},
     schema::{ReadSketch, SketchView},
     Sketches, Solved, Store, WorthQueryApplicationUncommitted, SKETCH,
 };
 
-fn retire(mut sketches: Sketches) {
+const SIBLING: u64 = 2;
+const LATER_SKETCH: u64 = 4;
+
+fn retire(mut sketches: Sketches) -> Sketches {
     sketches.draw(&["free", "fixed"]);
     sketches.solve("fixed", Solved::Approximate(7));
     let before = sketches
@@ -41,7 +47,7 @@ fn retire(mut sketches: Sketches) {
         .run(Discard {
             sketch: SKETCH,
             entire_sketch: false,
-            unrelated_sketch: None,
+            extra: None,
         })
         .unwrap_err();
     let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(denial)) =
@@ -74,83 +80,36 @@ fn retire(mut sketches: Sketches) {
         [SketchView { id: SKETCH }]
     );
 
-    let unrelated = 2;
-    let refusal = sketches
+    let foreign = program::SEEDED;
+    assert_committed(sketches.edit(|edit| {
+        edit.push_stage::<OutlineTree, _>(Draw {
+            sketch: foreign,
+            keys: vec![],
+        });
+    }));
+    let foreign_before = sketches
         .session()
-        .run(Discard {
-            sketch: SKETCH,
-            entire_sketch: true,
-            unrelated_sketch: Some(unrelated),
-        })
-        .unwrap_err();
-    if let Some(path) = sketches.path.clone() {
-        let WorthQuerySessionRunDenial::Uncommitted(
-            WorthQueryApplicationUncommitted::ProductPreparationPending(pending),
-        ) = refusal
-        else {
-            panic!(
-                "Directory Home must refuse an unrelated sketch at PreparingNative: {refusal:?}"
-            );
-        };
-        assert_eq!(
-            pending.stage(),
-            WorthQueryProductPreparationStage::PreparingNative
-        );
-        let Some(TransactionCommitError::Publication { error, .. }) =
-            pending.native_preparation_error()
-        else {
-            panic!(
-                "expected Native publication refusal on PreparingNative pending custody, got {:?}",
-                pending.native_preparation_error()
-            );
-        };
-        assert_eq!(
-            error.authored_retirement_refusal(),
-            Some(AuthoredRetirementRefusal::ExtraEntity),
-            "{error:?}"
-        );
-        let _recovery = pending
-            .try_into_recovery()
-            .expect("PreparingNative open hands off cleanly for reopen release");
-        assert_eq!(
-            sketches
-                .session()
-                .query(ReadOutlineByKey { sketch: SKETCH })
-                .unwrap(),
-            before
-        );
-        assert_eq!(
-            sketches
-                .session()
-                .query(ReadSketch { sketch: SKETCH })
-                .unwrap(),
-            [SketchView { id: SKETCH }]
-        );
-        assert_eq!(
-            sketches
-                .session()
-                .query(ReadSketch { sketch: unrelated })
-                .unwrap(),
-            [SketchView { id: unrelated }]
-        );
-        drop(_recovery);
-        drop(sketches);
-        sketches = open_directory(path);
-    } else {
-        let WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
-            denial,
-        )) = refusal
-        else {
-            panic!("the cascade cannot retire an unrelated sketch: {refusal:?}");
-        };
-        assert_eq!(
-            denial
-                .authored_retirement_error()
-                .and_then(|error| error.authored_retirement_refusal()),
-            Some(AuthoredRetirementRefusal::ExtraEntity),
-            "{denial:?}"
-        );
+        .query(ReadOutlineByKey { sketch: foreign })
+        .unwrap();
+    for (extra, expected) in [
+        (
+            ExtraRetirement::UndeclaredSketch(SIBLING),
+            AuthoredRetirementRefusal::ExtraEntity,
+        ),
+        (
+            ExtraRetirement::ForeignOutline(foreign),
+            AuthoredRetirementRefusal::DifferentSourcePublication,
+        ),
+    ] {
+        sketches = refuse_extra(sketches, extra, expected);
     }
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadOutlineByKey { sketch: foreign })
+            .unwrap(),
+        foreign_before
+    );
     assert_eq!(
         sketches
             .session()
@@ -168,23 +127,109 @@ fn retire(mut sketches: Sketches) {
     assert_eq!(
         sketches
             .session()
-            .query(ReadSketch { sketch: unrelated })
+            .query(ReadSketch { sketch: SIBLING })
             .unwrap(),
-        [SketchView { id: unrelated }]
+        [SketchView { id: SIBLING }]
     );
 
+    retire_with(&sketches, SIBLING);
+    sketches
+}
+
+fn retire_later_sketch(sketches: &Sketches) {
+    sketches
+        .session()
+        .run(CreateSketch {
+            source: SKETCH,
+            new_sketch: LATER_SKETCH,
+        })
+        .expect("create a co-anchor after the source's birth");
+    assert_eq!(
+        sketches
+            .session()
+            .query(ReadSketch {
+                sketch: LATER_SKETCH
+            })
+            .unwrap(),
+        [SketchView { id: LATER_SKETCH }]
+    );
+    sketches.draw(&[]);
+    retire_with(sketches, LATER_SKETCH);
+}
+
+fn retire_with(sketches: &Sketches, sibling: u64) {
     sketches
         .session()
         .run(Discard {
             sketch: SKETCH,
             entire_sketch: true,
-            unrelated_sketch: None,
+            extra: Some(ExtraRetirement::AuthoredSketch(sibling)),
         })
-        .expect("the authored source and its publication retire together");
-    assert_retired(&sketches);
+        .expect("the source, its publication, and the declared authored sibling retire together");
+    assert_retired(sketches, sibling);
 }
 
-fn assert_retired(sketches: &Sketches) {
+fn refuse_extra(
+    sketches: Sketches,
+    extra: ExtraRetirement,
+    expected: AuthoredRetirementRefusal,
+) -> Sketches {
+    let refusal = sketches
+        .session()
+        .run(Discard {
+            sketch: SKETCH,
+            entire_sketch: true,
+            extra: Some(extra),
+        })
+        .unwrap_err();
+    match refusal {
+        WorthQuerySessionRunDenial::Uncommitted(
+            WorthQueryApplicationUncommitted::ProductPreparationPending(pending),
+        ) if sketches.path.is_some() => {
+            assert_eq!(
+                pending.stage(),
+                WorthQueryProductPreparationStage::PreparingNative
+            );
+            let Some(TransactionCommitError::Publication { error, .. }) =
+                pending.native_preparation_error()
+            else {
+                panic!(
+                    "expected Native publication refusal, got {:?}",
+                    pending.native_preparation_error()
+                );
+            };
+            assert_eq!(
+                error.authored_retirement_refusal(),
+                Some(expected),
+                "{error:?}"
+            );
+            let recovery = pending
+                .try_into_recovery()
+                .expect("release pending preparation");
+            let path = sketches.path.clone().unwrap();
+            drop(recovery);
+            drop(sketches);
+            open_directory(path)
+        }
+        WorthQuerySessionRunDenial::Uncommitted(WorthQueryApplicationUncommitted::Denied(
+            denial,
+        )) if sketches.path.is_none()
+            || expected == AuthoredRetirementRefusal::DifferentSourcePublication =>
+        {
+            assert_eq!(
+                denial
+                    .authored_retirement_error()
+                    .and_then(|error| error.authored_retirement_refusal()),
+                Some(expected),
+                "{denial:?}"
+            );
+            sketches
+        }
+        other => panic!("expected Native authored retirement refusal: {other:?}"),
+    }
+}
+
+fn assert_retired(sketches: &Sketches, sibling_key: u64) {
     let session = sketches.session();
     let source = session
         .query(ReadSketch { sketch: SKETCH })
@@ -194,7 +239,16 @@ fn assert_retired(sketches: &Sketches) {
     let output = session
         .query(ReadOutlineByKey { sketch: SKETCH })
         .expect_err("the output key is gone");
-    for (denial, entity, field) in [(source, "Sketch", "Id"), (output, "Outline", "Sketch")] {
+    let sibling = session
+        .query(ReadSketch {
+            sketch: sibling_key,
+        })
+        .expect_err("the authored sibling key is gone");
+    for (denial, entity, field, key) in [
+        (source, "Sketch", "Id", SKETCH),
+        (sibling, "Sketch", "Id", sibling_key),
+        (output, "Outline", "Sketch", SKETCH),
+    ] {
         let WorthQueryApplicationRequestQueryDenial::ScopeResolution(denial) = denial else {
             panic!("expected the retired {entity} key to stop resolving: {denial:?}");
         };
@@ -203,7 +257,7 @@ fn assert_retired(sketches: &Sketches) {
             Some(&WorthQueryKeyedEntityRefusal::not_found(
                 entity,
                 field,
-                Some(AspectValue::UInt64(SKETCH)),
+                Some(AspectValue::UInt64(key)),
             ))
         );
     }
@@ -212,6 +266,7 @@ fn assert_retired(sketches: &Sketches) {
 #[test]
 fn authored_retirement_without_correction_retires_the_source_and_owned_publication() {
     retire(Sketches::open(Store::Memory, "authored-retirement"));
+    retire_later_sketch(&Sketches::open(Store::Memory, "later-authored-retirement"));
 }
 
 const CHILD_HOME: &str = "WORTH_COURT_AUTHORED_RETIREMENT_HOME";
@@ -231,9 +286,11 @@ fn open_directory(path: PathBuf) -> Sketches {
 #[test]
 fn authored_retirement_replays_after_exit_and_survives_checkpoint_reopen() {
     if let Some(path) = std::env::var_os(CHILD_HOME) {
-        let sketches = open_directory(path.into());
-        retire(sketches);
-        // Exit without closing the Home or checkpointing the retirement.
+        let path = PathBuf::from(path);
+        let _co_born = retire(open_directory(path.join("co-born")));
+        let later = open_directory(path.join("later"));
+        retire_later_sketch(&later);
+        // Exit without closing the Homes or checkpointing the retirements.
         std::process::exit(COMMITTED_EXIT);
     }
 
@@ -258,11 +315,13 @@ fn authored_retirement_replays_after_exit_and_survives_checkpoint_reopen() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let recovered = open_directory(path);
-    assert_retired(&recovered);
-    recovered
-        .home
-        .checkpoint(DEFAULT_HOST_EXECUTION_POLICY)
-        .unwrap();
-    assert_retired(&recovered.reopen());
+    for (name, sibling) in [("co-born", SIBLING), ("later", LATER_SKETCH)] {
+        let recovered = open_directory(path.join(name));
+        assert_retired(&recovered, sibling);
+        recovered
+            .home
+            .checkpoint(DEFAULT_HOST_EXECUTION_POLICY)
+            .unwrap();
+        assert_retired(&recovered.reopen(), sibling);
+    }
 }
