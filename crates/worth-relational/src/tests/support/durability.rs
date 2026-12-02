@@ -338,10 +338,10 @@ impl OwnedTestDurableMedium {
     }
 }
 
-/// A runtime whose tail holds one source-scope-owned Birth, that Birth's
-/// commit, and an empty runtime over the same schema to recover it into.
-pub(crate) fn owned_birth_tail(
+/// The source publication's Birth or Retirement and the runtime it replays into.
+pub(crate) fn owned_output_tail(
     execution: &Req<'_, '_>,
+    retire: bool,
 ) -> (
     RelationalRuntime,
     crate::history::data::CommitId,
@@ -370,30 +370,24 @@ pub(crate) fn owned_birth_tail(
         client_key: key,
     };
     let admission = owner.admit_required_output("owned", [1; 32]);
-    let mut birth = native_birth_fixture(admission, vec![target]);
+    let mut birth = native_birth_fixture(admission, vec![target.clone()]);
     if let RequiredOutputPublication::Birth { meaning, .. } = &mut birth {
         meaning.source_scope = source;
     }
-    let mut transaction = test_owner_begin_transaction_for_main(&runtime);
-    let batch = batch_create("owned-output");
-    transaction
-        .push_batch(batch, execution.allocation_policy())
-        .unwrap();
-    let proposal = transaction.validate(execution, &runtime).unwrap();
-    let proposal = proposal
-        .bind_required_output_publication(&installed, birth)
-        .unwrap();
-    let candidate = runtime
-        .prepare_validated_proposal(execution, proposal)
-        .unwrap();
-    let crate::mvcc::publication::outcome::RelationalPublicationOutcome::Performed(performed) =
-        runtime
-            .publication_port()
-            .compare_and_publish(execution, candidate)
-    else {
-        panic!("the owned Birth performs")
+    let born = publish_owned_output(
+        execution,
+        &runtime,
+        &installed,
+        batch_create("owned-output"),
+        birth,
+    );
+    let commit = if retire {
+        let output = born.created_entity(&target).unwrap();
+        retire_owned_output(execution, &runtime, &installed, &owner, [source, output])
+            .commit
+            .commit_id
+    } else {
+        born.commit.commit_id
     };
-    let born = runtime.settle_performed_publication(performed).unwrap();
-    release_test_commit_snapshot(&runtime, &born);
-    (runtime, born.commit.commit_id, fresh().0)
+    (runtime, commit, fresh().0)
 }

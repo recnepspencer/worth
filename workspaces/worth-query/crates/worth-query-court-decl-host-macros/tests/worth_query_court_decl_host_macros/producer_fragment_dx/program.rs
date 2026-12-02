@@ -18,6 +18,7 @@ use worth_query_host::Home;
 use super::element::*;
 use super::operation::*;
 use super::producer::*;
+use super::retirement::*;
 use super::schema::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(SketchMethod);
@@ -46,6 +47,7 @@ impl ApplicationChangeShape for Redrawing {
         (DrawBinding, ElementsDrawn),
         (SolveElementBinding, ElementSolved),
         (StampBinding, SketchStamped),
+        (DiscardBinding, SketchDataDiscarded),
     ),
     locality_and_change = (OneSketch, Redrawing),
 )]
@@ -58,7 +60,7 @@ pub struct SketchEntry;
         SketchInput,
         ApplicationFeatureInputList<PrerequisiteInput, ApplicationFeatureInputLeaf>,
     >,
-    queries(ReadSketchQuery, ReadOutlineQuery),
+    queries(ReadSketchQuery, ReadOutlineQuery, ReadOutlineByKeyQuery),
     artifacts(OutlineArtifact),
     outputs = OutlineTree,
     readiness = OutlineRow::COL.runs,
@@ -205,6 +207,8 @@ impl Registration<SketchSchema> for Contracts {
             .application_mutation_binding::<SolveElementBinding>()
             .declared_operation::<StampOp>(definition(StampOp::reference()))
             .application_mutation_binding::<StampBinding>()
+            .declared_operation::<DiscardOp>(definition(DiscardOp::reference()))
+            .application_mutation_binding::<DiscardBinding>()
             .declared_operation::<FirstOutlineOp>(definition(first))
             .application_mutation_binding::<FirstOutlineBinding>()
             .operation_requires_principal(first)
@@ -247,6 +251,7 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
         setup.handler::<DrawBinding, _>(ElementHandler)?;
         setup.handler::<SolveElementBinding, _>(ElementHandler)?;
         setup.handler::<StampBinding, _>(ElementHandler)?;
+        setup.handler::<DiscardBinding, _>(DiscardHandler)?;
         setup.producer_with_input_capture::<FirstProducer, Capture, _>(Outliner, Outliner)?;
         setup.producer_with_input_capture::<LaterProducer, Capture, _>(Outliner, Outliner)?;
         setup.conditional::<WorthQueryProducerReadiness<OutlineFeature, FirstProducer>>(())?;

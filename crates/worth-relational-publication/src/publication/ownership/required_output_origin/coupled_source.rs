@@ -191,7 +191,7 @@ pub(super) fn install(
                     context,
                 )?;
             } else {
-                require_authored_sources(envelope, *anchor, co_anchors, context)?;
+                require_authored_sources(envelope, execution, basis, *anchor, co_anchors, context)?;
                 (*envelope.owner_authored_cascade_retirement_mut()) =
                     Some(Arc::new(CanonicalAuthoredRetirement {
                         _decoded_memory: None,
@@ -224,6 +224,8 @@ pub(super) fn install(
 
 fn require_authored_sources(
     envelope: &CanonicalCommitEnvelopeBody,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    basis: &AdmittedRelationalBranchBasis,
     anchor: contracts::identity::data::record_ids::EntityId,
     co_anchors: &[(
         contracts::identity::data::record_ids::EntityId,
@@ -258,17 +260,5 @@ fn require_authored_sources(
             ));
         }
     }
-    for patch in &envelope.patch.authoritative_record_patches {
-        contracts::execution::request_stage::checkpoint(context, anchors.len() as u64 + 1)
-            .map_err(origin_request)?;
-        if let RecordRef::Entity(id) = patch.target
-            && patch.structural_change == Change::Deleted
-            && !anchors.contains(&id)
-        {
-            return Err(TransactionCommitError::publication(
-                PublicationError::authored_retirement(Cause::ExtraEntity, RecordRef::Entity(id)),
-            ));
-        }
-    }
-    Ok(())
+    super::retirement_effects::require(envelope, execution, basis, anchors.into_iter(), context)
 }

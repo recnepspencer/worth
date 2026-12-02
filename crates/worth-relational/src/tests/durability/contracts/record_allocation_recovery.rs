@@ -335,66 +335,20 @@ fn tail_replay_gap_admission_cannot_replace_a_different_canonical_effect() {
     assert_eq!(recovered.history().immutable_commit_count(), 0);
 }
 
-/// Recovers [`owned_birth_tail`] after `tamper` edits its durable Birth (#393).
-fn replay_owned_birth(
+pub(super) fn replay_owned_output(
+    retire: bool,
     tamper: fn(&mut crate::history::data::CanonicalCommitEnvelopeBody),
 ) -> Result<(), String> {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let (runtime, birth, mut recovered) = owned_birth_tail(execution);
+    let (runtime, commit, mut recovered) = owned_output_tail(execution, retire);
     let mut plan = runtime
         .durability()
         .recovery_plan(execution, RecoveryMode::NormalRecoveryVerification)
         .unwrap();
     let mut tail = plan.tail_log_mut_for_test().iter_mut();
-    let entry = tail.find(|entry| entry.envelope().commit.commit_id == birth);
+    let entry = tail.find(|entry| entry.envelope().commit.commit_id == commit);
     tamper(entry.unwrap().readmitted_envelope_mut_for_test(execution));
     let recovery = recovered.durability_recovery().recover(execution, plan);
     recovery.map(drop).map_err(|stop| format!("{stop:?}"))
-}
-
-#[test]
-fn tail_replay_derives_owned_publication_allocations_from_the_recorded_publication() {
-    replay_owned_birth(|_| {}).expect("the recorded publication accounts for every allocation");
-}
-
-#[test]
-fn tail_replay_refuses_ownership_evidence_its_recorded_publication_does_not_derive() {
-    use crate::history::data::CanonicalRecordAllocation as Allocation;
-    use crate::{identity::data::RelationId, transactions::data::RecordRef};
-    type Body = crate::history::data::CanonicalCommitEnvelopeBody;
-    let without_publication: fn(&mut Body) = |body| *body.owner_required_output_origin_mut() = None;
-    let recorded_unowned: fn(&mut Body) = |body| {
-        let origin = body.owner_required_output_origin().as_deref().unwrap();
-        let mut origin: crate::history::data::CanonicalRequiredOutputOrigin =
-            rmp_serde::from_slice(&rmp_serde::to_vec(origin).unwrap()).unwrap();
-        origin.source_scope_owned = false;
-        *body.owner_required_output_origin_mut() = Some(std::sync::Arc::new(origin));
-    };
-    // Well-formed evidence for the next slot of the last allocated block.
-    let extra_allocation: fn(&mut Body) = |body| {
-        let mut allocations = body.record_allocations().to_vec();
-        let last = allocations.last().unwrap().clone();
-        let RecordRef::Relation(id) = *last.record() else {
-            panic!("ownership completion allocates relations last")
-        };
-        let slot = id.local_slot_value() + 1;
-        let next = RecordRef::Relation(RelationId::new(
-            id.partition_id,
-            slot,
-            id.generation_value(),
-        ));
-        allocations.push(Allocation::with_origin(
-            last.ordinal() + 1,
-            next,
-            last.origin(),
-        ));
-        body.install_record_allocations(allocations);
-    };
-    let tampers = [(7, without_publication), (7, recorded_unowned)];
-    for (remaining, tamper) in tampers.into_iter().chain([(1, extra_allocation)]) {
-        let refusal = replay_owned_birth(tamper).expect_err("unaccounted evidence refuses replay");
-        let expected = format!("ReplayEvidenceRemaining {{ remaining: {remaining} }}");
-        assert!(refusal.contains(&expected), "{refusal}");
-    }
 }

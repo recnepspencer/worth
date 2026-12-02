@@ -1,5 +1,10 @@
 use super::*;
 use crate::capabilities::AspectPlanSource;
+use crate::mvcc::publication::application_publication::{
+    RelationalInstalledApplicationPublicationAuthority, RequiredOutputPublication,
+    RequiredOutputRolePosture, RequiredOutputRoleTarget,
+};
+use crate::transactions::data::EntityReference;
 use worth_execution::ExecutionAllocationPolicy as Allocation;
 
 pub(crate) fn batch_create(name: &str) -> WorkerIntentBatch {
@@ -301,4 +306,78 @@ pub(crate) fn with_memory_record_publication<R>(
         .expect("valid Memory record publication world");
     create_entity(&execution, &runtime, name);
     observe(MemoryRecordPublicationWorld { runtime, execution })
+}
+
+pub(crate) fn retire_owned_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    installed: &RelationalInstalledApplicationPublicationAuthority,
+    owner: &worth_proof::InstalledApplicationPublicationOwner,
+    ids: [crate::facade::identity::EntityId; 2],
+) -> CommitResult {
+    let roles = ids
+        .into_iter()
+        .enumerate()
+        .map(|(ordinal, id)| RequiredOutputRoleTarget {
+            role: format!("retired-{ordinal}"),
+            entity_name: "native-unit-output".into(),
+            kind: KindId(1),
+            posture: RequiredOutputRolePosture::Retire,
+            target: EntityReference::Existing(id),
+        })
+        .collect::<Vec<_>>();
+    let basis = test_owner_main_basis(runtime).unwrap();
+    let predecessor = runtime
+        .readmit_authored_source_retirement(execution, installed, &basis, ids[0], &roles)
+        .unwrap()
+        .unwrap();
+    let admission = owner
+        .admit_authored_output_retirements(predecessor.authorities())
+        .unwrap();
+    let mut batch = WorkerIntentBatch::new("retire-source-and-output");
+    for entity_id in ids {
+        batch = batch.push(MutationIntent::Entity(EntityMutationIntent::Delete(
+            DeleteEntityIntent { entity_id },
+        )));
+    }
+    publish_owned_output(
+        execution,
+        runtime,
+        installed,
+        batch,
+        RequiredOutputPublication::AuthoredCascadeRetirement {
+            admission,
+            predecessor,
+        },
+    )
+}
+
+pub(crate) fn publish_owned_output(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    installed: &RelationalInstalledApplicationPublicationAuthority,
+    batch: WorkerIntentBatch,
+    publication: RequiredOutputPublication,
+) -> CommitResult {
+    let mut transaction = test_owner_begin_transaction_for_main(runtime);
+    transaction
+        .push_batch(batch, execution.allocation_policy())
+        .unwrap();
+    let proposal = transaction.validate(execution, runtime).unwrap();
+    let proposal = proposal
+        .bind_required_output_publication(installed, publication)
+        .unwrap();
+    let candidate = runtime
+        .prepare_validated_proposal(execution, proposal)
+        .unwrap();
+    let crate::mvcc::publication::outcome::RelationalPublicationOutcome::Performed(performed) =
+        runtime
+            .publication_port()
+            .compare_and_publish(execution, candidate)
+    else {
+        panic!("the owned publication performs")
+    };
+    let outcome = runtime.settle_performed_publication(performed).unwrap();
+    release_test_commit_snapshot(runtime, &outcome);
+    outcome
 }

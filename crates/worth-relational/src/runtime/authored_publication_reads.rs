@@ -13,6 +13,18 @@ use crate::transactions::data::primitives::CreatedEntityRef;
 use worth_execution::ExecutionRequest;
 
 impl RelationalRuntime {
+    /// Select retirement candidates from authenticated current ownership.
+    pub fn select_authored_retirement_anchors(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        installed: &RelationalInstalledApplicationPublicationAuthority,
+        basis: &AdmittedRelationalBranchBasis,
+        roles: &[RequiredOutputRoleTarget],
+    ) -> Result<Option<(EntityId, Vec<EntityId>)>, TransactionCommitError> {
+        AuthoredPublicationReads::new(self.into())
+            .select_authored_retirement_anchors(execution, installed, basis, roles)
+    }
+
     /// Native computes the complete opted-in source-scope closure before judging
     /// the submitted roster. The anchor is a distinguished authored source.
     pub fn readmit_authored_source_retirement(
