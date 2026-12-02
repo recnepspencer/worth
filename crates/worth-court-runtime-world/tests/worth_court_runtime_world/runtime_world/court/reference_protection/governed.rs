@@ -31,7 +31,10 @@ pub(super) const REVIEWED: ReferenceMoveAbilities = ReferenceMoveAbilities {
 
 impl Governed {
     pub(super) fn new() -> Self {
-        let court = Court::compile();
+        Self::from_court(Court::compile())
+    }
+
+    pub(super) fn from_court(court: Court) -> Self {
         let root = court.bootstrap();
         let decides = InstalledReferenceMoveOwner::fresh();
         let branches = court.world.branch_port();

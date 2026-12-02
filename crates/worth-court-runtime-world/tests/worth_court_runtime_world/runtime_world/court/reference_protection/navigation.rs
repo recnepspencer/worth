@@ -157,3 +157,39 @@ fn one_step_spans_several_first_parent_commits_but_never_leaves_the_line() {
     drop((rewound, diverged));
     finish(world);
 }
+
+#[test]
+fn a_one_step_navigation_reads_one_first_parent_at_either_history_length() {
+    use crate::court::ordinary_context::{budgets, CompositeSupplyChainCourt};
+    let world = Governed::from_court(CompositeSupplyChainCourt::compile_config(
+        true,
+        budgets::limited(1_024, 2_048),
+    ));
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let branch = world.court.world.branch_port();
+    let mut head = world.root.clone();
+    for count in 1..=1_000 {
+        world.publish(&head).unwrap();
+        let next = world.court.observe(&head);
+        let previous = std::mem::replace(&mut head, next);
+        if count == 100 || count == 1_000 {
+            let bound = NonZeroUsize::MIN;
+            let parent = branch
+                .observe_recorded_step(&request, &head, previous.selected_commit().ordinal(), bound)
+                .unwrap();
+            let line = branch
+                .fast_forward_relation(&request, &parent, &head, Some(bound))
+                .unwrap();
+            assert_eq!(line.relation(), FastForwardRelation::FastForward);
+            assert_eq!(line.visited(), 1, "first parents at {count} commits");
+            let undone = navigate(&world, &head, &parent).unwrap();
+            let tip = branch
+                .observe_recorded_step(&request, &undone, head.selected_commit().ordinal(), bound)
+                .unwrap();
+            head = navigate(&world, &undone, &tip).unwrap();
+        }
+    }
+    drop(head);
+    finish(world);
+}
