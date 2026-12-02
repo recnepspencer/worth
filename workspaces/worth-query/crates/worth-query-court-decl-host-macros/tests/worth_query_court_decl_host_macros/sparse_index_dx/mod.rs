@@ -2,6 +2,7 @@
 //! are sparse: rows without a key never match, `None <-> Some` edits move rows
 //! in and out of probe and watch results, and a cold rebuild agrees. Their
 //! live Source is itself an owned subscription.
+mod index_catalog;
 mod index_updates;
 mod live_source;
 mod probe;

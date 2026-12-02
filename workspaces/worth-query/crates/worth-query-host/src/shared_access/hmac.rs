@@ -107,7 +107,7 @@ pub(super) fn compute_token_mac(secret: &[u8; 32], body: &TokenBody) -> [u8; 32]
 }
 
 /// Pure RFC 2104 HMAC-SHA256 using workspace `sha2`.
-pub(super) fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+pub(crate) fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
     let mut block = [0_u8; 64];
     if key.len() > 64 {
         let hashed = Sha256::digest(key);
@@ -133,7 +133,7 @@ pub(super) fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
 }
 
 /// Constant-time 32-byte equality check (no early exit).
-pub(super) fn constant_time_eq_32(left: &[u8; 32], right: &[u8; 32]) -> bool {
+pub(crate) fn constant_time_eq_32(left: &[u8; 32], right: &[u8; 32]) -> bool {
     let mut diff = 0_u8;
     for idx in 0..32 {
         diff |= left[idx] ^ right[idx];

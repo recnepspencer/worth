@@ -127,6 +127,17 @@ pub mod forks {
 pub mod branches {
     pub use crate::application_home::branch_catalog::*;
 }
+/// Read-only Home diagnostics: schema catalog, storage health and the
+/// session principal's branch capabilities.
+pub mod diagnostics {
+    pub use crate::application_home::branch_catalog::BranchCapabilitySummary;
+    pub use crate::application_home::diagnostics::*;
+}
+/// A schema-driven, read-only inspector of a session's branch or a pinned
+/// snapshot, governed by the program's branch authorization.
+pub mod inspect {
+    pub use crate::application_home::branch_catalog::inspect::*;
+}
 /// Physical storage and retained frontier capabilities for a Home.
 pub mod storage {
     pub use crate::application_home::storage::*;

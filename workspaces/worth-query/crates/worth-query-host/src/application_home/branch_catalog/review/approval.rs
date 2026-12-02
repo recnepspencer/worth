@@ -228,7 +228,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 recomputed,
             }) => {
                 let revision = ProductRevision(revision);
-                self.land_review(entry, revision)?;
+                self.land_review(entry, revision, true)?;
                 let target = home_product_branch(heads.target.lifecycle_incarnation());
                 let derived =
                     Owed::Drafted(remaining_derived(merged.derived_outputs(), &recomputed));
@@ -251,11 +251,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 
     /// Record where an approval landed. The record names the merge commit, so
-    /// what made it is recorded with it, in one record.
+    /// what made it is recorded with it, in one record. With `counts_work`, the
+    /// tap event carries this call's work; a recovered landing carries none.
     pub(super) fn land_review(
         &self,
         entry: &HomeReviewEntry,
         landed: ProductRevision,
+        counts_work: bool,
     ) -> Result<(), BranchDenial> {
         let commit = self.commit_at(entry.opening.target_branch, landed)?;
         let landing = (landed.get(), commit.ordinal());
@@ -271,9 +273,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             revision: Some(landed.get()),
             refusal: None,
         };
-        Ok(self
-            .custody()
-            .land_settlement(self.execution, entry.id, landing, audit)?)
+        (self.custody()).land_settlement(self.execution, entry.id, landing, audit.clone())?;
+        self.tap(&audit, None, counts_work);
+        Ok(())
     }
 }
 

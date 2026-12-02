@@ -37,6 +37,8 @@ mod exclusive_case_dx;
 mod execution_authority;
 #[path = "worth_query_court_decl_host_macros/feature_refresh/mod.rs"]
 mod feature_refresh;
+#[path = "worth_query_court_decl_host_macros/governed_inspect_dx/mod.rs"]
+mod governed_inspect_dx;
 #[path = "worth_query_court_decl_host_macros/local_calendar_dx.rs"]
 mod local_calendar_dx;
 #[path = "worth_query_court_decl_host_macros/macros/mod.rs"]

@@ -73,7 +73,7 @@ impl<Schema> WorthQueryDisclosureScope<Schema> {
     /// Every subject the scope names. Reading one of them reads others: a column
     /// its record and the keys that record corresponds by, a relation the records
     /// it joins. `whole` adds them all.
-    fn subjects(
+    pub(super) fn subjects(
         &self,
         layout: &WorthQueryPrimaryGraphLayout,
         whole: bool,

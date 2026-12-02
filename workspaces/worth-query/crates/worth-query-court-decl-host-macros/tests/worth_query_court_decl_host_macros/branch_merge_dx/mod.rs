@@ -4,6 +4,7 @@ mod archive_trace;
 pub(crate) mod archive_transport;
 mod cherry_pick_court;
 mod created_apart_court;
+mod diagnostics_court;
 mod diff_court;
 mod disclosure_court;
 mod disclosure_scope_court;
@@ -45,6 +46,7 @@ mod review_session_court;
 mod reviewing;
 pub(crate) mod schema;
 mod set_policy_court;
+mod transaction_tap_court;
 mod workspace_custody_court;
 
 use std::path::PathBuf;

@@ -96,6 +96,7 @@ use settings::SessionSettings;
 mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
+mod transaction_tap;
 mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
 mod gesture;

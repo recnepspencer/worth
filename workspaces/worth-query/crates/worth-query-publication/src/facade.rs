@@ -28,4 +28,5 @@ pub mod host_integration {
         WorthQueryExpiredForkOriginalAdvance, WorthQueryExpiredForkOriginalClose,
         WorthQueryExpiredForkOriginalSettlement,
     };
+    pub use crate::domain_refusal_code::stock_domain_refusal_code;
 }

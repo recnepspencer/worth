@@ -6,6 +6,7 @@
 //! `HomeClosed`.
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::application_home::diagnostics::TransactionTapRegistry;
 use crate::application_home::environment_fork::EnvironmentForks;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::{
@@ -46,6 +47,7 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     custody: Arc<OwnedRuntime<Schema, Program>>,
     holds: Arc<OwnedRuntimeHolds>,
     commit_watch: Arc<CommitWatchRegistry>,
+    transaction_taps: Arc<TransactionTapRegistry>,
     environments: Arc<EnvironmentForks>,
     branch_authorization:
         Option<Arc<crate::application_home::branch_catalog::BranchAuthorization<Schema>>>,
@@ -125,6 +127,7 @@ impl<Schema: ApplicationSchema, Program> Clone for WorthQueryOwnedSession<Schema
             custody: Arc::clone(&self.custody),
             holds: Arc::clone(&self.holds),
             commit_watch: Arc::clone(&self.commit_watch),
+            transaction_taps: Arc::clone(&self.transaction_taps),
             environments: Arc::clone(&self.environments),
             branch_authorization: self.branch_authorization.clone(),
             fork_authorization: self.fork_authorization.clone(),
@@ -159,6 +162,7 @@ where
             custody,
             holds: Arc::clone(self.home.holds()),
             commit_watch: Arc::clone(self.home.commit_watch()),
+            transaction_taps: Arc::clone(self.home.transaction_taps()),
             environments: Arc::clone(self.home.environments()),
             branch_authorization: self.home.installed_branch_authorization(),
             fork_authorization: self.home.installed_fork_authorization(),
@@ -254,6 +258,7 @@ where
                     &runtime,
                     &self.holds,
                     &self.commit_watch,
+                    &self.transaction_taps,
                     &self.environments,
                     self.branch_authorization.as_ref(),
                     self.fork_authorization.as_ref(),

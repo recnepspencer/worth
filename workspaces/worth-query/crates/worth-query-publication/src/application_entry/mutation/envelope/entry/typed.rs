@@ -63,6 +63,8 @@ where
     ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryApplicationUncommitted> {
         match self.values.take_run() {
             Some(AuthoredStageRun::DomainDenied { identity, denial }) => {
+                let domain_refusal_code =
+                    crate::domain_refusal_code::stock_domain_refusal_code(&denial);
                 self.values.retain_denial(denial);
                 Ok(
                 WorthQueryEditEnvelopeOutcome::DomainDenied(WorthQueryEditStageDomainDenial {
@@ -70,6 +72,7 @@ where
                     binding: I::Binding::IDENTITY,
                     brand: brand.clone(),
                     outcome: Some(outcome),
+                    domain_refusal_code,
                 }),
                 )
             }

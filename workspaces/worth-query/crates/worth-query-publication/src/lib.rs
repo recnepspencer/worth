@@ -20,6 +20,7 @@ mod application_aftermath;
 mod application_authorization;
 mod application_entry;
 mod domain_computation;
+mod domain_refusal_code;
 mod publication_digest;
 
 pub mod facade;

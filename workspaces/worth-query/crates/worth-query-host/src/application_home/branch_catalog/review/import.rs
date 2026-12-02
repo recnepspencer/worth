@@ -308,7 +308,8 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 .collect(),
         };
         let custody = self.custody();
-        let id = custody.open_imported_review(self.execution, opening, (import, audit))?;
+        let id = custody.open_imported_review(self.execution, opening, (import, audit.clone()))?;
+        self.tap(&audit, None, true);
         Ok(MergeProposal::at_revision(id, custody.review(id)?.revision))
     }
 }

@@ -139,6 +139,11 @@ impl<P: InstallableProgram> Home<P> {
         self.home.storage()
     }
 
+    /// Read-only diagnostics: schema catalog, backing directory and storage health.
+    pub fn diagnostics(&self) -> crate::facade::diagnostics::HomeDiagnostics<'_, P> {
+        self.home.diagnostics()
+    }
+
     pub fn branches(&self) -> HomeBranches<'_, P::Schema, P> {
         self.home.branches()
     }

@@ -52,11 +52,19 @@ where
         WorthQueryApplicationHome<B, BP>,
         WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>,
     > {
+        let path = match &self.location {
+            WorthQueryApplicationHomeLocation::Directory(path) => Some(path.clone()),
+            WorthQueryApplicationHomeLocation::MemoryOnly => None,
+        };
         let ready = {
             let prepared = self.prepare_transition_opening(phase)?;
             prepared.readmit(phase)?
         };
-        ready.finish(phase)
+        let home = ready.finish(phase)?;
+        if let Some(path) = path {
+            home.record_directory_path(path);
+        }
+        Ok(home)
     }
 
     #[inline(never)]

@@ -47,9 +47,12 @@ where
     > {
         match &self.location {
             WorthQueryApplicationHomeLocation::MemoryOnly => memory::open_memory(self, phase),
-            WorthQueryApplicationHomeLocation::Directory(_) => {
+            WorthQueryApplicationHomeLocation::Directory(path) => {
+                let path = path.clone();
                 let opening = preparation::prepare_directory(self, phase)?;
-                initialization::initialize_directory(phase, opening)
+                let home = initialization::initialize_directory(phase, opening)?;
+                home.record_directory_path(path);
+                Ok(home)
             }
         }
     }

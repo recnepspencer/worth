@@ -22,6 +22,9 @@ pub struct Decision {
     balance: i64,
 }
 
+/// Titles a retitle refuses, naming them in its message.
+pub const CLASSIFIED: &str = "EXEC-";
+
 pub struct StockEditor;
 
 impl OperationHandler<StockSchema, EditStockBinding> for StockEditor {
@@ -31,11 +34,21 @@ impl OperationHandler<StockSchema, EditStockBinding> for StockEditor {
         reader: &mut Reader<'_, '_, '_>,
     ) -> Result<Decision, Failure> {
         super::obligation_court::interrupted_original::cut_before_stock_decision(input);
-        if matches!(&input.edit, Edit::Retitle(title) if title.is_empty()) {
-            return Err(HandlerFailure::domain_refusal(
-                "stockroom.title.empty",
-                "An item title must contain text.",
-            ));
+        match &input.edit {
+            Edit::Retitle(title) if title.is_empty() => {
+                return Err(HandlerFailure::domain_refusal(
+                    "stockroom.title.empty",
+                    "An item title must contain text.",
+                ));
+            }
+            // A refusal whose message repeats the sensitive input.
+            Edit::Retitle(title) if title.starts_with(CLASSIFIED) => {
+                return Err(HandlerFailure::domain_refusal(
+                    "stockroom.title.classified",
+                    &format!("Secret task {title} denied"),
+                ));
+            }
+            _ => {}
         }
         decide(input, reader).map_err(HandlerFailure::Execution)
     }

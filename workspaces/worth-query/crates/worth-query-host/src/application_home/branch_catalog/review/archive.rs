@@ -59,16 +59,15 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             let label = BranchLabel::Reviewed(id.0);
             let kind = BranchAuditOperation::ExportReviewArchive;
             let archive = operation.audit_refusal(kind, label, operation.export_archive(id))?;
-            operation.custody().record_audit(
-                operation.execution,
-                HomeBranchAudit {
-                    principal: operation.custody_principal(),
-                    operation: kind.code().to_owned(),
-                    branch: operation.label(label),
-                    revision: None,
-                    refusal: None,
-                },
-            )?;
+            let audit = HomeBranchAudit {
+                principal: operation.custody_principal(),
+                operation: kind.code().to_owned(),
+                branch: operation.label(label),
+                revision: None,
+                refusal: None,
+            };
+            (operation.custody()).record_audit(operation.execution, audit.clone())?;
+            operation.tap(&audit, None, true);
             Ok(archive)
         })
     }

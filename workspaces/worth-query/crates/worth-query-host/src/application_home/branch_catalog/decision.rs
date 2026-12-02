@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
-use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest};
+use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, WorkLedgerSnapshot};
 use worth_foundational::Sha256Digest;
 use worth_proof::{
     AdmittedReferenceMove, ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind,
@@ -36,6 +36,8 @@ pub(super) struct BranchOperation<'a, 'home, P: InstallableProgram> {
     scope: &'a worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     authorization: std::sync::Arc<BranchAuthorization<P::Schema>>,
     publication_wakes: &'a RefCell<BridgeLivePublicationWakes>,
+    /// The ledger count reported so far, while a transaction tap is open.
+    pub(super) work_mark: Option<&'a RefCell<WorkLedgerSnapshot>>,
 }
 
 /// Run `body` as the session's principal, refusing before it an expired
@@ -44,17 +46,15 @@ pub(super) fn operate<P: InstallableProgram, T>(
     session: &WorthQueryHostSession<'_, P::Schema, P>,
     body: impl FnOnce(&BranchOperation<'_, '_, P>) -> Result<T, BranchDenial>,
 ) -> Result<T, BranchDenial> {
-    let principal = session.call_principal();
-    if principal.confinement().is_some() {
-        return Err(BranchDenial::ForkConfined);
-    }
-    if principal.is_expired() {
-        return Err(BranchDenial::AuthenticationExpired);
-    }
-    drop(principal);
-    let authorization = (session.home.branch_authorization()).ok_or(
-        BranchDenial::AbilityNotDeclared(BranchAbility::ReadBranches),
-    )?;
+    let authorization = admit(session)?;
+    // While a tap is open the operation counts its work, to report it.
+    let counted = (session.home.transaction_taps().is_active())
+        .then(|| session.counting())
+        .map(|(session, mark)| (session, RefCell::new(mark)));
+    let (session, work_mark) = match &counted {
+        Some((session, mark)) => (session, Some(mark)),
+        None => (session, None),
+    };
     let scope = session.fresh_scope();
     let lease = session.open_lease(&scope)?;
     let graph = session.home.graph_runtime();
@@ -75,11 +75,29 @@ pub(super) fn operate<P: InstallableProgram, T>(
                 scope: &scope,
                 authorization,
                 publication_wakes: &publication_wakes,
+                work_mark,
             })
         },
     );
     publication_wakes.into_inner().wake();
     result?
+}
+
+/// The principal may operate on branches, and the program declares how.
+fn admit<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+) -> Result<std::sync::Arc<BranchAuthorization<P::Schema>>, BranchDenial> {
+    let principal = session.call_principal();
+    if principal.confinement().is_some() {
+        return Err(BranchDenial::ForkConfined);
+    }
+    if principal.is_expired() {
+        return Err(BranchDenial::AuthenticationExpired);
+    }
+    drop(principal);
+    (session.home.branch_authorization()).ok_or(BranchDenial::AbilityNotDeclared(
+        BranchAbility::ReadBranches,
+    ))
 }
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {

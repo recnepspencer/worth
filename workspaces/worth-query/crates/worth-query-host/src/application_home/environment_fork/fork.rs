@@ -30,6 +30,7 @@ use super::maintenance::ForkSettlement;
 use super::typestate::{Promotable, Sandboxed};
 use super::{AuthContext, ForkAbility, ForkAuthorization, ForkDenial, ForkPrincipalPolicy};
 use crate::application_home::branch_catalog::BranchAuthorization;
+use crate::application_home::diagnostics::TransactionTapRegistry;
 use crate::application_home::owned_holds::EnvironmentForkCloseLease;
 use crate::background::commit_watch::CommitWatchRegistry;
 use crate::program::{InstallableProgram, Session};
@@ -155,6 +156,7 @@ pub(super) struct ForkCustody {
     pub(super) environments: Arc<EnvironmentForks>,
     close_lease: EnvironmentForkCloseLease,
     pub(super) commit_watch: Arc<CommitWatchRegistry>,
+    pub(super) transaction_taps: Arc<TransactionTapRegistry>,
     pub(super) retention: HomeForkRetention,
     pub(super) entry: HomeForkEntry,
     pub(super) branch: WorthQueryProductBranch,
@@ -187,6 +189,7 @@ impl ForkCustody {
             environments: Arc::clone(environments),
             close_lease: home.holds().register_environment_fork(),
             commit_watch: Arc::clone(home.commit_watch()),
+            transaction_taps: Arc::clone(home.transaction_taps()),
             retention: environments.catalog().retention()?,
             branch: home_product_branch(branch),
             entry,
@@ -296,6 +299,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                 &self.runtime,
                 self.custody.close_lease.owner(),
                 &self.custody.commit_watch,
+                &self.custody.transaction_taps,
                 &self.custody.environments,
                 self.branch_authorization.as_ref(),
                 self.fork_authorization.as_ref(),

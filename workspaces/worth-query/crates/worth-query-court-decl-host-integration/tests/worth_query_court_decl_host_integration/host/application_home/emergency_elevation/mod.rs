@@ -1,5 +1,6 @@
 //! Inv 17 through genuine Memory and Directory Home sessions.
 
+mod inspection;
 mod lifecycle;
 mod program;
 mod read;

@@ -69,7 +69,7 @@ pub use crate::domain_computation::primary_graph::home_world_management::{
     fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
 };
 pub use crate::domain_computation::primary_graph::product_operation::branch_merge::{
-    admit_disclosure, admit_review_archive_frontier, admit_review_archive_source, affected_outputs,
+    admit_disclosure, admit_inspection, admit_review_archive_frontier, admit_review_archive_source, affected_outputs,
     archive_program_epoch, author_archived_commit, branch_obligations_open,
     capture_review_archive_source, diff_commits, lock_branch_obligation_fence, merge_branch,
     merge_impact, patch_branch, preview_branch_merge, preview_resolved_merge,
@@ -82,6 +82,9 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQuerySettledOutput, WorthQuerySettlementCoupledFamily,
     WorthQuerySettlementCouplingContext, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
     WorthQueryTouchingSides, WorthQueryTransportedCommit, WorthQueryUnpublishedSettlement,
+    inspect_edges, inspect_records, WorthQueryInspectedEdge, WorthQueryInspectedField,
+    WorthQueryInspectedKey, WorthQueryInspectedKind, WorthQueryInspectedRecord,
+    WorthQueryInspectedTarget, WorthQueryInspectedValue, WorthQueryInspection,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
     admit_workspace_step, fast_forward_product_root, observe_workspace_step, step_workspace,

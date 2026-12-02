@@ -22,6 +22,7 @@ pub use lease::{
     ExecutionInterruptionViewDenial, ExecutionLeaseStatus, ExecutionPhysicalAllocationDenialKind,
     ExecutionPolicyDenial, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
     ExecutionResourceLease, LeaseDenial, LeaseRequest, WorkLedgerEvent, WorkLedgerSink,
+    WorkLedgerSnapshot,
 };
 pub use memory::{
     ExecutionMemoryReservation, ExecutionResultMemory, MemoryLimitDenial, MemoryLimitLevel,

@@ -108,30 +108,32 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        let scope = self.fresh_scope();
-        let lease = self.open_lease(&scope).map_err(|cause| {
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-            )
-        })?;
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        let outcome = request
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(idempotency_key)
-            .execute_in_program(
-                self.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(WorthQuerySessionRunDenial::Request)?;
-        clear_superseded_redo(
-            self,
-            &worth_execution::ExecutionRequest::leased(&lease),
-            &outcome,
-        );
-        map_mutation_outcome(outcome)
+        self.tapped_action::<Intent::Binding>(|session| {
+            let scope = session.fresh_scope();
+            let lease = session.open_lease(&scope).map_err(|cause| {
+                WorthQuerySessionRunDenial::Request(
+                    WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                )
+            })?;
+            let principal = session.call_principal();
+            let request = session.request_as(&principal, &scope);
+            let outcome = request
+                .advanced()
+                .mutate(intent)
+                .without_source()
+                .idempotency(idempotency_key)
+                .execute_in_program(
+                    session.home.runtime(),
+                    ExecutionAllocationPolicy::Execution(&lease),
+                )
+                .map_err(WorthQuerySessionRunDenial::Request)?;
+            clear_superseded_redo(
+                session,
+                &worth_execution::ExecutionRequest::leased(&lease),
+                &outcome,
+            );
+            map_mutation_outcome(outcome)
+        })
     }
 
     /// Runs a capability-governed sourceless program mutation with a
@@ -167,74 +169,80 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
 {
-        let scope = self.fresh_scope();
-        let lease = self.open_lease(&scope).map_err(|cause| {
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-            )
-        })?;
-        let allocation = ExecutionAllocationPolicy::Execution(&lease);
-        let graph = self.home.graph_runtime();
-        graph
-            .with_funded_application_completion(&scope, allocation, |phase| {
-                let seed =
-                    durable_branch_seed_in_advancement(graph, self.settings.branch, &phase).map_err(
-                        |cause| {
-                            WorthQuerySessionRunDenial::Request(
-                                WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
-                            )
-                        },
-                    )?;
-                let principal = self.call_principal();
-                let request = self.request_as(&principal, &scope);
-                for probe in 0..MAX_AUTO_KEY_PROBES {
-                    let key =
-                        <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey::derive_auto_key(
-                            seed, probe,
-                        );
-                    let mut staged = request
-                        .advanced()
-                        .mutate(intent.clone())
-                        .without_source()
-                        .idempotency(&key);
-                    let prepared = staged
-                        .prepare_capability_in_program_in_advancement(
-                            &phase,
-                            self.home.runtime(),
-                            allocation,
-                        )
-                        .map_err(WorthQuerySessionRunDenial::Request)?;
-                    match prepared {
-                        WorthQueryApplicationProgramMutationPreparation::Settled(outcome)
-                            if is_pre_submission_occupied(&outcome) =>
-                        {
-                            continue;
-                        }
-                        WorthQueryApplicationProgramMutationPreparation::Settled(outcome) => {
-                            return map_mutation_outcome(outcome);
-                        }
-                        WorthQueryApplicationProgramMutationPreparation::Prepared(candidate) => {
-                            let committed = candidate
-                                .commit_report_in_advancement(&phase, allocation)
-                                .into_outcome();
-                            if matches!(
-                                committed,
-                                WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift
-                            ) {
-                                continue;
-                            }
-                            clear_superseded_redo(self, &worth_execution::ExecutionRequest::leased(&lease), &committed);
-                            return map_mutation_outcome(committed);
-                        }
-                    }
-                }
-                Err(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)
-            })
-            .map_err(|cause| {
+        self.tapped_action::<Intent::Binding>(|session| {
+            let scope = session.fresh_scope();
+            let lease = session.open_lease(&scope).map_err(|cause| {
                 WorthQuerySessionRunDenial::Request(
                     WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
                 )
-            })?
+            })?;
+            let allocation = ExecutionAllocationPolicy::Execution(&lease);
+            let graph = session.home.graph_runtime();
+            graph
+                .with_funded_application_completion(&scope, allocation, |phase| {
+                    let seed =
+                        durable_branch_seed_in_advancement(graph, session.settings.branch, &phase).map_err(
+                            |cause| {
+                                WorthQuerySessionRunDenial::Request(
+                                    WorthQueryApplicationRequestMutationDenial::ProductSelection(cause),
+                                )
+                            },
+                        )?;
+                    let principal = session.call_principal();
+                    let request = session.request_as(&principal, &scope);
+                    for probe in 0..MAX_AUTO_KEY_PROBES {
+                        let key =
+                            <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey::derive_auto_key(
+                                seed, probe,
+                            );
+                        let mut staged = request
+                            .advanced()
+                            .mutate(intent.clone())
+                            .without_source()
+                            .idempotency(&key);
+                        let prepared = staged
+                            .prepare_capability_in_program_in_advancement(
+                                &phase,
+                                session.home.runtime(),
+                                allocation,
+                            )
+                            .map_err(WorthQuerySessionRunDenial::Request)?;
+                        match prepared {
+                            WorthQueryApplicationProgramMutationPreparation::Settled(outcome)
+                                if is_pre_submission_occupied(&outcome) =>
+                            {
+                                continue;
+                            }
+                            WorthQueryApplicationProgramMutationPreparation::Settled(outcome) => {
+                                return map_mutation_outcome(outcome);
+                            }
+                            WorthQueryApplicationProgramMutationPreparation::Prepared(candidate) => {
+                                let committed = candidate
+                                    .commit_report_in_advancement(&phase, allocation)
+                                    .into_outcome();
+                                if matches!(
+                                    committed,
+                                    WorthQueryApplicationMutationOutcome::IdempotencyIntentDrift
+                                ) {
+                                    continue;
+                                }
+                                clear_superseded_redo(
+                                    session,
+                                    &worth_execution::ExecutionRequest::leased(&lease),
+                                    &committed,
+                                );
+                                return map_mutation_outcome(committed);
+                            }
+                        }
+                    }
+                    Err(WorthQuerySessionRunDenial::AutoIdempotencyKeysExhausted)
+                })
+                .map_err(|cause| {
+                    WorthQuerySessionRunDenial::Request(
+                        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                    )
+                })?
+        })
     }
 
     /// Runs a capability-governed sourceless program mutation with an explicit key.
@@ -268,29 +276,31 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
 {
-        let scope = self.fresh_scope();
-        let lease = self.open_lease(&scope).map_err(|cause| {
-            WorthQuerySessionRunDenial::Request(
-                WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-            )
-        })?;
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        let outcome = request
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(idempotency_key)
-            .execute_capability_in_program(
-                self.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(WorthQuerySessionRunDenial::Request)?;
-        clear_superseded_redo(
-            self,
-            &worth_execution::ExecutionRequest::leased(&lease),
-            &outcome,
-        );
-        map_mutation_outcome(outcome)
+        self.tapped_action::<Intent::Binding>(|session| {
+            let scope = session.fresh_scope();
+            let lease = session.open_lease(&scope).map_err(|cause| {
+                WorthQuerySessionRunDenial::Request(
+                    WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                )
+            })?;
+            let principal = session.call_principal();
+            let request = session.request_as(&principal, &scope);
+            let outcome = request
+                .advanced()
+                .mutate(intent)
+                .without_source()
+                .idempotency(idempotency_key)
+                .execute_capability_in_program(
+                    session.home.runtime(),
+                    ExecutionAllocationPolicy::Execution(&lease),
+                )
+                .map_err(WorthQuerySessionRunDenial::Request)?;
+            clear_superseded_redo(
+                session,
+                &worth_execution::ExecutionRequest::leased(&lease),
+                &outcome,
+            );
+            map_mutation_outcome(outcome)
+        })
     }
 }

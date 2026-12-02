@@ -183,7 +183,25 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         touched.subjects().iter().map(reach).collect()
     }
 
-    fn reach_keys(&self) -> Vec<WorthQueryReachKey> {
+    /// Whether the principal reaches one record under every key it is asked
+    /// by, on the serving branch. A record no reach asks about, or whose
+    /// question stops before a verdict, is unreached.
+    pub(super) fn reaches_record(&self, keys: &[(usize, AspectValue)]) -> bool {
+        let reaches = self.authorization().reaches();
+        let principal = self.session.call_principal();
+        let request = self
+            .session
+            .request_as(&principal, self.scope())
+            .on_branch(self.graph.current_world());
+        let reached = |(at, key): &(usize, AspectValue)| {
+            reaches
+                .get(*at)
+                .is_some_and(|reach| (reach.ask)(key, &request, self.phase).unwrap_or(false))
+        };
+        !keys.is_empty() && keys.iter().all(reached)
+    }
+
+    pub(super) fn reach_keys(&self) -> Vec<WorthQueryReachKey> {
         let reaches = self.authorization().reaches();
         reaches.iter().map(|reach| reach.key).collect()
     }

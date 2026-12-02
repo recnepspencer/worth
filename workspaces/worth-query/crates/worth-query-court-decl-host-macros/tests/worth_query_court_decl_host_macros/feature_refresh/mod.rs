@@ -1,5 +1,6 @@
 //! An edit that refreshes the parts downstream of it, and what each call cost.
 mod family;
+mod graph_law_catalog_court;
 mod invariant;
 mod ledger_courts;
 mod program;
