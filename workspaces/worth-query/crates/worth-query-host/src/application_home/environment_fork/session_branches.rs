@@ -1,6 +1,7 @@
 //! A Session's entry to the forks of its Home.
 
 use worth_execution::ExecutionAllocationPolicy;
+use worth_foundational::facade::EnvironmentPosture;
 use worth_query_declaration::facade::{
     application_program::ApplicationProgramRevision, application_schema::ApplicationSchema,
 };
@@ -8,9 +9,10 @@ use worth_query_execution::facade::{
     application_home_integration::home_product_branch,
     application_installation::WorthQueryProgramOwner as _, product::WorthQueryProductBranch,
 };
-use worth_store_application::HomeForkEntry;
+use worth_store_application::{select_candidate, CandidateSelection, HomeForkEntry};
 
 use super::dry_run::RosteredSuccessor;
+use super::environments::posture_admitted;
 use super::fork::{require_forker, Fork, ForkCustody};
 use super::maintenance::ForkSettlement;
 use super::typestate::{DryRunOnly, ForkPosture, Promotable, Sandboxed};
@@ -46,24 +48,29 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
         name: &str,
     ) -> Result<Fork<P, Posture, Promotable>, ForkDenial> {
         let (entry, ()) = self.admit(name, |settlement, entry| {
-            if entry.manifest.isolation.posture() != Posture::POSTURE {
+            let sandboxed = |posture| posture == EnvironmentPosture::Sandboxed;
+            if !posture_admitted(
+                sandboxed(entry.manifest.isolation.posture()),
+                sandboxed(Posture::POSTURE),
+            ) {
                 return Err(ForkDenial::PostureMismatch);
             }
             let selected = settlement.selected_program(&entry)?;
-            let Some(target) = entry.dry_run_target else {
-                return (selected == *self.session.home.runtime().owned_revision())
-                    .then_some(())
-                    .ok_or(ForkDenial::MigrationUnsettled);
-            };
-            if *selected.as_bytes() == target {
-                return Err(ForkDenial::DryRunOnly);
+            let target = entry.dry_run_target;
+            match select_candidate(
+                target.is_some(),
+                target == Some(*selected.as_bytes()),
+                selected == *self.session.home.runtime().owned_revision(),
+            ) {
+                CandidateSelection::Predecessor => Ok(()),
+                CandidateSelection::Successor => Err(ForkDenial::DryRunOnly),
+                CandidateSelection::Unsettled => Err(ForkDenial::MigrationUnsettled),
+                // The run stopped before its one publication, so it never happened.
+                CandidateSelection::VoidInterrupted => {
+                    let catalog = settlement.environments.catalog();
+                    Ok(catalog.void_dry_run(settlement.execution, entry.id)?)
+                }
             }
-            if selected != *self.session.home.runtime().owned_revision() {
-                return Err(ForkDenial::MigrationUnsettled);
-            }
-            // The run stopped before its one publication, so it never happened.
-            let catalog = settlement.environments.catalog();
-            Ok(catalog.void_dry_run(settlement.execution, entry.id)?)
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
         Ok(Fork::from_parts(
@@ -89,9 +96,21 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .rostered_view::<Next>()
                 .ok_or(ForkDenial::ProgramNotRostered)?;
             let target = *view.installed_program().revision();
-            let ran = entry.dry_run_target == Some(*target.as_bytes())
-                && settlement.selected_program(&entry)? == target;
-            ran.then_some(view).ok_or(ForkDenial::NotDryRun)
+            let prepared = entry.dry_run_target == Some(*target.as_bytes());
+            // The branch is read only for a run to this successor.
+            let selected = match prepared {
+                true => Some(settlement.selected_program(&entry)?),
+                false => None,
+            };
+            let owned = self.session.home.runtime().owned_revision();
+            let ran = select_candidate(
+                prepared,
+                selected == Some(target),
+                selected.as_ref() == Some(owned),
+            );
+            (ran == CandidateSelection::Successor)
+                .then_some(view)
+                .ok_or(ForkDenial::NotDryRun)
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
         Ok(Fork::from_parts(view, custody))

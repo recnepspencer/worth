@@ -21,6 +21,9 @@ use worth_store_application::{HomeCommitProvenance, HomeCommitProvenanceKind};
 use super::super::decision::BranchOperation;
 use super::super::{BranchDenial, MergeOutcome, ProductRevision};
 use crate::program::InstallableProgram;
+use ancestry::{classify_ancestry, AncestryVerdict};
+
+mod ancestry;
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     /// The undo of a merge into `target` that `source` already holds: its source
@@ -42,10 +45,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .iter()
             .map(CompositeCommitIdentity::ordinal)
             .collect();
-        Ok(undone
-            .into_iter()
-            .find(|(merged, _)| merged.origin == head || bases.contains(&merged.origin))
-            .map(|(_, reverting)| reverting))
+        let origins: Vec<u64> = undone.iter().map(|(merged, _)| merged.origin).collect();
+        Ok(match classify_ancestry(head, &bases, &origins) {
+            AncestryVerdict::Proceed => None,
+            AncestryVerdict::PreviouslyUndone { merge } => Some(undone[merge].1),
+        })
     }
 
     /// Refuse a merge whose source stands undone on the target.

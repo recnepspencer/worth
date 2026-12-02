@@ -279,13 +279,14 @@ impl CustodyLedger {
         phase: Option<Phase>,
     ) -> Result<&mut HomeReviewEntry, Denial> {
         let entry = self.reviews.get_mut(&review).ok_or(Denial::ReviewUnknown)?;
-        entry.revision = entry.revision.checked_add(1).ok_or(Denial::Malformed)?;
-        if let Some(phase) = phase {
-            if matches!(phase, Phase::Settled | Phase::Cancelled) {
-                self.review_pins.remove(&entry.frontier_pin);
-            }
-            entry.phase = phase;
+        let (revision, entered) =
+            super::session_state::advance_cas(entry.revision, entry.phase, phase)
+                .ok_or(Denial::Malformed)?;
+        if matches!(entered, Phase::Settled | Phase::Cancelled) {
+            self.review_pins.remove(&entry.frontier_pin);
         }
+        entry.revision = revision;
+        entry.phase = entered;
         Ok(entry)
     }
 

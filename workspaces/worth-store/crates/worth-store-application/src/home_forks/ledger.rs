@@ -1,4 +1,5 @@
 //! The fold of the recorded catalog. Records are facts already durable.
+use super::candidate_checkpoint::{admit_candidate_record, CandidateRefusal, CandidateStep};
 use super::record::HomeForkRecord;
 use super::{HomeForkDenial as Denial, HomeForkManifest};
 use std::collections::{BTreeSet, HashMap};
@@ -97,15 +98,9 @@ impl HomeForkLedger {
             }
             HomeForkRecord::DryRunPrepared { fork, .. } => {
                 self.require(*fork, HomeForkPhase::Published)?;
-                match self.entry(*fork)?.dry_run_target {
-                    None => Ok(()),
-                    Some(_) => Err(Denial::DryRunPrepared),
-                }
+                self.candidate(*fork, CandidateStep::Prepare)
             }
-            HomeForkRecord::DryRunVoided { fork } => match self.entry(*fork)?.dry_run_target {
-                Some(_) => Ok(()),
-                None => Err(Denial::Malformed),
-            },
+            HomeForkRecord::DryRunVoided { fork } => self.candidate(*fork, CandidateStep::Void),
             HomeForkRecord::Retiring { fork } => match self.entry(*fork)?.phase {
                 HomeForkPhase::Declared | HomeForkPhase::Published => Ok(()),
                 HomeForkPhase::Retiring | HomeForkPhase::Retired => Err(Denial::ForkExpired),
@@ -200,5 +195,14 @@ impl HomeForkLedger {
 
     fn entry_mut(&mut self, id: HomeForkId) -> Result<&mut HomeForkEntry, Denial> {
         self.entries.get_mut(&id).ok_or(Denial::ForkUnknown)
+    }
+
+    /// Admit a record of the fork's dry run against the run it has pending.
+    fn candidate(&self, fork: HomeForkId, step: CandidateStep) -> Result<(), Denial> {
+        let pending = self.entry(fork)?.dry_run_target.is_some();
+        admit_candidate_record(pending, step).map_err(|refusal| match refusal {
+            CandidateRefusal::AlreadyPrepared => Denial::DryRunPrepared,
+            CandidateRefusal::NothingPrepared => Denial::Malformed,
+        })
     }
 }

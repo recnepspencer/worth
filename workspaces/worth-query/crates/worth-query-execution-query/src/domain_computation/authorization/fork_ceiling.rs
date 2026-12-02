@@ -30,6 +30,10 @@ use crate::domain_computation::primary_graph::exact_basis_access::open_exact_bas
 use crate::domain_computation::primary_graph::resolution::fork_ceiling::IdentityBasis;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
+mod roster;
+
+use roster::{ceiling_roster, CeilingCheck};
+
 type Denial = WorthQueryOperationAuthorizationDenial;
 
 /// The committed bases one decision in a fork is checked against.
@@ -188,7 +192,7 @@ pub(crate) trait GovernedCapabilityObservation:
 impl<T: WorthQueryCapabilityObservationSource> GovernedCapabilityObservation for T {}
 
 impl ForkCeiling<'_> {
-    /// Require `permits` of every basis and subject the ceiling names.
+    /// Require `permits` of every basis and subject the verified roster names.
     /// `kind` is the principal kind the authority is granted to.
     pub fn require<Schema: ApplicationSchema>(
         &self,
@@ -204,12 +208,26 @@ impl ForkCeiling<'_> {
             Err(denial) if matches!(denial.kind(), Kind::Stopped(_)) => Err(denial),
             Err(_) => Err(refused(subject)),
         };
-        for origin in &self.origins {
-            check(&origin.snapshot, CeilingSubject::Acting)?;
-        }
-        check(&self.production.snapshot, CeilingSubject::Acting)?;
-        for forker in self.forkers(execution, runtime, kind, subject)? {
-            check(&self.production.snapshot, CeilingSubject::Forker(forker))?;
+        let roster = ceiling_roster(self.origins.len(), self.environment.forkers().len())
+            .ok_or_else(|| refused(subject))?;
+        let mut forkers = None;
+        for judged in roster {
+            match judged {
+                CeilingCheck::Origin(at) => {
+                    check(&self.origins[at].snapshot, CeilingSubject::Acting)?
+                }
+                CeilingCheck::Production => {
+                    check(&self.production.snapshot, CeilingSubject::Acting)?;
+                }
+                CeilingCheck::Forker(at) => {
+                    let forkers = match &mut forkers {
+                        Some(forkers) => forkers,
+                        None => forkers.insert(self.forkers(execution, runtime, kind, subject)?),
+                    };
+                    let forker = CeilingSubject::Forker(forkers[at]);
+                    check(&self.production.snapshot, forker)?;
+                }
+            }
         }
         Ok(())
     }

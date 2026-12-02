@@ -1,6 +1,7 @@
 mod capture;
 mod content;
 mod custody;
+mod merge_authority;
 mod owned;
 mod predecessor;
 mod read;

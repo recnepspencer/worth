@@ -4,6 +4,11 @@ use worth_execution::report::Disposition::{Final, Reauthorize, Retry};
 use worth_execution::report::RetryHint::{AfterBasisAdvance, WithFreshAuthority};
 use worth_proof::{ReferenceMoveDecision, ReferenceMoveKind};
 
+mod kernel;
+
+pub use kernel::BranchProtectionDenial;
+use kernel::{verify_move, GuardedMove, GuardedPermit, GuardedRules};
+
 /// The rules that protect one branch reference.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct BranchProtection {
@@ -110,25 +115,6 @@ impl BranchProtectionState {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BranchProtectionDenial {
-    /// The reference is a tag, which never moves and never ends.
-    ImmutableTag,
-    DirectWriteForbidden,
-    DeleteForbidden,
-    MergeAbilityRequired,
-    BoundReviewRequired,
-    AdministerAbilityRequired,
-    /// The decision was made for a different reference, revision, kind or Home.
-    PermitMismatch,
-    /// The protection changed after the decision.
-    StaleProtectionEpoch,
-    /// The authority it was decided on changed after the decision.
-    StaleAuthority,
-    /// No authorization owner is installed, or another one decided.
-    UnrecognizedAuthority,
-}
-
 /// The reference as the gate finds it, under that reference's lock.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MovedReference {
@@ -141,55 +127,46 @@ pub(crate) struct MovedReference {
 /// Admit exactly the moves the reference's rules allow now.
 ///
 /// `serving_revision` returns the revision only while the authority reference
-/// is the serving root and the root is not moving.
+/// is the serving root and the root is not moving. The verified kernel decides.
 pub(crate) fn verify_move_permit(
     reference: MovedReference,
     kind: ReferenceMoveKind,
     decision: Option<&ReferenceMoveDecision>,
     serving_revision: impl FnOnce(u64) -> Option<u64>,
 ) -> Result<(), BranchProtectionDenial> {
-    use BranchProtectionDenial as Denial;
-    if reference.tagged {
-        return Err(Denial::ImmutableTag);
-    }
-    if let Some(decision) = decision {
+    let epoch = reference.protection.epoch;
+    let permit = decision.map(|decision| {
         let scope = &decision.scope;
-        if scope.ref_incarnation != reference.ref_incarnation
-            || scope.expected_revision != reference.revision
-            || scope.move_kind != kind
-        {
-            return Err(Denial::PermitMismatch);
+        let same_move = scope.ref_incarnation == reference.ref_incarnation
+            && scope.expected_revision == reference.revision
+            && scope.move_kind == kind;
+        // The authority is read only for a decision the epoch still admits.
+        let authority_current = same_move
+            && scope.protection_epoch == epoch
+            && serving_revision(scope.authority_ref) == Some(scope.auth_epoch);
+        GuardedPermit {
+            same_move,
+            decided_epoch: scope.protection_epoch,
+            authority_current,
+            merge: decision.abilities.merge,
+            bound_review: decision.abilities.bound_review,
+            administer: decision.abilities.administer,
         }
-        if scope.protection_epoch != reference.protection.epoch {
-            return Err(Denial::StaleProtectionEpoch);
-        }
-        if serving_revision(scope.authority_ref) != Some(scope.auth_epoch) {
-            return Err(Denial::StaleAuthority);
-        }
-    }
-    let abilities = decision
-        .map(|decision| decision.abilities)
-        .unwrap_or_default();
+    });
     let rules = reference.protection.rules;
-    match kind {
-        ReferenceMoveKind::Write if rules.forbid_direct_writes => Err(Denial::DirectWriteForbidden),
-        ReferenceMoveKind::Retire if rules.forbid_delete => Err(Denial::DeleteForbidden),
-        ReferenceMoveKind::Merge | ReferenceMoveKind::FastForward => {
-            if (rules.forbid_direct_writes || rules.require_merge_ability) && !abilities.merge {
-                Err(Denial::MergeAbilityRequired)
-            } else if rules.require_bound_review_packet && !abilities.bound_review {
-                Err(Denial::BoundReviewRequired)
-            } else {
-                Ok(())
-            }
-        }
-        ReferenceMoveKind::Administer if !abilities.administer => {
-            Err(Denial::AdministerAbilityRequired)
-        }
-        ReferenceMoveKind::Write | ReferenceMoveKind::Retire | ReferenceMoveKind::Administer => {
-            Ok(())
-        }
-    }
+    let rules = GuardedRules {
+        forbid_direct_writes: rules.forbid_direct_writes,
+        forbid_delete: rules.forbid_delete,
+        require_merge_ability: rules.require_merge_ability,
+        require_bound_review_packet: rules.require_bound_review_packet,
+    };
+    let kind = match kind {
+        ReferenceMoveKind::Write => GuardedMove::DirectWrite,
+        ReferenceMoveKind::Merge | ReferenceMoveKind::FastForward => GuardedMove::Advance,
+        ReferenceMoveKind::Retire => GuardedMove::Retire,
+        ReferenceMoveKind::Administer => GuardedMove::Administer,
+    };
+    verify_move(reference.tagged, epoch, rules, kind, permit)
 }
 
 crate::denial_report::world_denial_report!(BranchProtectionDenial, "branch_protection", {
