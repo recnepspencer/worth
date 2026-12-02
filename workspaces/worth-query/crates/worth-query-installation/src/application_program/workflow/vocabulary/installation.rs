@@ -277,6 +277,9 @@ where
             WorthQueryApplicationWorkflowInstallationDenialKind::InstanceStartCapabilityNotInstalled,
             ControlBodyProfile::None,
         )?;
+        for born in &self.births {
+            birth::ends_at_subject(born.entity_name, &binding, born.binding_identity)?;
+        }
         self.instance_start_capability = Some(InstalledWorkflowInstanceStartCapability { binding });
         Ok(self)
     }

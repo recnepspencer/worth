@@ -1,6 +1,7 @@
 //! Enrollment membership binds the actual creator, output and own capability.
 use super::{
-    denial, ApplicationSchema, ApplicationWorkflowSpec, InstalledWorkflowBirth, TypeId,
+    denial, ApplicationSchema, ApplicationWorkflowSpec, InstalledWorkflowBirth,
+    InstalledWorkflowCapabilityBinding, TypeId,
     WorthQueryApplicationWorkflowInstallationDenial as Denial,
     WorthQueryApplicationWorkflowInstallationDenialKind as Kind,
     WorthQueryApplicationWorkflowSpecInstallation,
@@ -72,7 +73,8 @@ where
             || enrollment.binding() != Binding::IDENTITY
             || enrollment.role() != role.name()
             || creation.entity() != role.entity()
-            || Binding::WORKFLOW_POSTURE.execution_requirements()
+            || Binding::WORKFLOW_POSTURE
+                .execution_requirements()
                 .approval()
                 .is_some()
         {
@@ -82,6 +84,9 @@ where
             .bind_capability::<Binding::Capability, Binding::Operation, Binding::Input>(
                 Kind::BirthBindingNotInstalled,
             )?;
+        if let Some(start) = &self.instance_start_capability {
+            ends_at_subject(role.entity(), &start.binding, Binding::IDENTITY)?;
+        }
         self.births.push(InstalledWorkflowBirth {
             binding_type: TypeId::of::<Binding>(),
             binding_identity: Binding::IDENTITY,
@@ -92,4 +97,18 @@ where
         });
         Ok(self)
     }
+}
+
+/// Ending, migrating and continuing an instance run under the instance-start
+/// capability at the instance's subject. A born instance's subject is what
+/// its birth created, so that capability must be exercised at that entity.
+pub(super) fn ends_at_subject(
+    birth_entity: &str,
+    start: &InstalledWorkflowCapabilityBinding,
+    birth: &str,
+) -> Result<(), Denial> {
+    if birth_entity == start.scope_entity {
+        return Ok(());
+    }
+    Err(denial(Kind::InstanceStartScopeExcludesBirthSubject, birth))
 }

@@ -9,6 +9,7 @@
 //! born request links to its company, so a company grant reaches it through
 //! the governed subject read that `subject_lookup` reacquires it by.
 mod birth;
+mod born_cancellation;
 mod control;
 mod courts;
 mod creator;
@@ -20,7 +21,9 @@ mod invariant;
 mod program;
 mod schema;
 mod signing;
+mod start_reaches_birth_subject;
 mod subject_control;
+mod subject_evidence;
 mod subject_lookup;
 mod subject_pages;
 mod workflow;
