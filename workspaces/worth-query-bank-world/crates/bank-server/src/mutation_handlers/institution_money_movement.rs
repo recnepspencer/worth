@@ -25,7 +25,9 @@ macro_rules! institution_movement_handler {
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
     > {
         use worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability as Capability;
-        Some(&[Capability::RelationalMutation])
+        // Each movement emits its account's activity, which a durable Home
+        // journals beside the commit.
+        Some(&[Capability::RelationalMutation, Capability::ExternalEmission])
     }
 
             fn decide(

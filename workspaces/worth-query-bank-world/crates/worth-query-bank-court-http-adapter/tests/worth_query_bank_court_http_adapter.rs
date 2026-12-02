@@ -6,3 +6,6 @@ mod http_adapter;
 
 #[path = "worth_query_bank_court_http_adapter/process/mod.rs"]
 mod process;
+
+#[path = "worth_query_bank_court_http_adapter/semantic_git/mod.rs"]
+mod semantic_git;

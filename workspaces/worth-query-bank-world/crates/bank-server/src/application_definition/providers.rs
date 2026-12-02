@@ -2,7 +2,7 @@ use bank_domain::schema::{
     ApplyOpeningFundingMutationBinding, ApprovePaymentMutationBinding,
     ApprovedPaymentAssessmentBinding, ApprovedPaymentAssessmentProducer,
     ApprovedPaymentAssessmentProvider, ApprovedPaymentAssessmentReadiness, BankAccounts,
-    BankEstate, BankPayments, BankPostingIntegrity, BankSchema,
+    BankEstate, BankPayments, BankPostingIntegrity, BankSchema, BankSingleReversal,
     CreateBusinessAccountMutationBinding, CreatePersonalAccountMutationBinding,
     DepositMutationBinding, DisburseEstateMutationBinding, FreezeEstateAccountMutationBinding,
     GrantAccountAccessMutationBinding, InitiateBusinessPaymentMutationBinding,
@@ -95,6 +95,11 @@ impl WorthQueryApplicationContribution<BankSchema> for BankPaymentsProvider {
             BankPostingIntegrity::reference(),
             ApplicationInvariantExecutionPoint::CommitBoundary,
             super::posting_integrity::resolve_rule,
+        )?;
+        setup.invariant(
+            BankSingleReversal::reference(),
+            ApplicationInvariantExecutionPoint::CommitBoundary,
+            super::single_reversal::resolve_rule,
         )?;
         setup.handler::<ApplyOpeningFundingMutationBinding, _>(ApplyOpeningFundingHandler)?;
         setup.handler::<DepositMutationBinding, _>(DepositHandler)?;

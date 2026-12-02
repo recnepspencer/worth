@@ -1,4 +1,4 @@
-use bank_domain::schema::{BankPostingIntegrity, BankSchema};
+use bank_domain::schema::{BankPostingIntegrity, BankSchema, BankSingleReversal};
 use worth_query_host::facade::declaration::application_program::{
     ApplicationCommitBoundary, ApplicationFeature, ApplicationFeatureDefinition,
     ApplicationFeatureInputLeaf, ApplicationFeatureSpec, ApplicationLocalRuleRef,
@@ -47,7 +47,13 @@ pub(crate) type BankRules = ApplicationRuleList<
         ApplicationLocalRuleRef<BankSchema, BankPaymentsFeature, BankPostingIntegrity>,
         ApplicationCommitBoundary,
     >,
-    ApplicationRuleLeaf,
+    ApplicationRuleList<
+        ApplicationRuleAt<
+            ApplicationLocalRuleRef<BankSchema, BankPaymentsFeature, BankSingleReversal>,
+            ApplicationCommitBoundary,
+        >,
+        ApplicationRuleLeaf,
+    >,
 >;
 
 pub(crate) fn bank_feature_specs() -> Vec<ApplicationFeatureSpec> {

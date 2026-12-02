@@ -17,6 +17,7 @@ use super::super::{
     posting_integrity::BankPostingIntegrity,
     precondition_manifest::install_payment_preconditions,
     program_manifest::{install_money_programs, install_payment_program},
+    single_reversal::BankSingleReversal,
     ApprovedBusinessPaymentAdvanceBinding, ApprovedBusinessPaymentAdvanceOperation,
     ApprovedBusinessPaymentApprovalBinding, ApprovedBusinessPaymentApprovalOperation,
     ApprovedBusinessPaymentAuthoringBinding, ApprovedBusinessPaymentAuthoringOperation,
@@ -105,6 +106,7 @@ impl Registration<BankSchema> for Contracts {
             let schema = install_payment_preconditions(schema);
             let schema = install_payment_decision_reads(schema)
                 .invariant(BankPostingIntegrity::definition())
+                .invariant(BankSingleReversal::definition())
                 .policy(DistinctApproverPolicy::reference())
                 .effect(AccountActivityEffect::reference())
                 .effect(ApprovedPaymentSettlementEffect::reference())

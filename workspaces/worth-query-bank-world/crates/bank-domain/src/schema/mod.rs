@@ -15,6 +15,7 @@ mod precondition_manifest;
 mod program_deployment;
 mod program_manifest;
 mod relations;
+mod single_reversal;
 mod values;
 mod workflow;
 
@@ -29,5 +30,6 @@ pub use operations::*;
 pub use posting_integrity::BankPostingIntegrity;
 pub use program_deployment::*;
 pub use relations::*;
+pub use single_reversal::BankSingleReversal;
 pub use values::*;
 pub use workflow::*;

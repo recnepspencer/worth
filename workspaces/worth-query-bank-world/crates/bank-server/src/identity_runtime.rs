@@ -1,6 +1,6 @@
 mod advancement;
 mod application_custody;
-use application_custody::BankApplicationCustody;
+pub(crate) use application_custody::BankApplicationCustody;
 pub use application_custody::BankWorkflowHome;
 mod home;
 pub use home::{
@@ -143,6 +143,21 @@ impl BankIdentityRuntime {
     ) -> WorthQueryApplicationRequest<'application, 'principal, 'scope, BankSchema> {
         self.application_program()
             .request(principal.external(), scope)
+    }
+
+    /// A request on `branch`, or on the serving branch when none is named. An
+    /// operation admitted on a branch advances only under a request on it.
+    pub fn request_on<'application, 'principal, 'scope>(
+        &'application self,
+        principal: &'principal BankAuthenticatedPrincipal,
+        scope: &'scope WorthQueryRequestScope,
+        branch: Option<worth_query_host::facade::product::WorthQueryProductBranch>,
+    ) -> WorthQueryApplicationRequest<'application, 'principal, 'scope, BankSchema> {
+        let request = self.request(principal, scope);
+        match branch {
+            Some(branch) => request.on_branch(branch),
+            None => request,
+        }
     }
 
     pub fn install(

@@ -22,7 +22,9 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
     fn declared_durable_capabilities() -> Option<
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
     > {
-        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+        use worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability as Capability;
+        // A reversal emits its accounts' activity, journalled beside the commit.
+        Some(&[Capability::RelationalMutation, Capability::ExternalEmission])
     }
 
     fn decide(

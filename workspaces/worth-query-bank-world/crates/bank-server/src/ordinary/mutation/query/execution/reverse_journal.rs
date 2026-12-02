@@ -38,8 +38,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<ReverseJournal>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()

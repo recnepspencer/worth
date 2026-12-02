@@ -16,6 +16,7 @@ mod approval_authentication;
 mod authenticated_principal;
 mod authentication_boundary;
 mod bank_projection;
+mod branching;
 mod committed_dispatch_outbox;
 mod error;
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub use application_definition::{
     PostingIntegrityRefusalBinding, RejectedPaymentAssessmentAction, RejectedPaymentAssessmentRoot,
     ReverseJournalAction, ReverseJournalDelivery, SendMoneyAction, SendMoneyDelivery,
     WithdrawalAction, WithdrawalDelivery, APPROVAL_LIMIT, APPROVAL_LIMIT_OPERAND,
+    JOURNAL_REVERSED_TWICE,
 };
 pub use application_query::{
     BankAccountActivityContinuation, BankAccountActivityHistoricalResult,
@@ -80,6 +82,7 @@ pub use approved_payment_workflow::{
 pub use authenticated_principal::BankAuthenticatedPrincipal;
 pub use authentication_boundary::BankAuthenticationBoundary;
 pub use bank_projection::{BankProjectionDenial, WorthQueryInvariantAggregateDenial};
+pub use branching::{disclosed_accounts, BankBranchingUnavailable, LEDGER_INSTITUTION};
 pub use committed_dispatch_outbox::{
     BankCommittedDispatchOutboxObservation, WorthQueryCommittedDispatchOutboxReadDenial,
     WorthQueryDurableDispatchRecordDenial, WorthQueryExternalDispatchAttemptDenial,

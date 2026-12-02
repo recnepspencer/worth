@@ -1,0 +1,116 @@
+//! `POST /v1/branches/merge`: a merge that cannot be decided answers `409` with
+//! its conflicts, an unauthorized principal `403` with the platform's summary,
+//! alike whatever the ledger holds, and a clean merge `200`.
+use std::sync::Arc;
+
+use super::super::super::protocol::{
+    BankHttpBranchMergeOutcome as Outcome, BankHttpConflictSubject, BankHttpRefusalCategory,
+};
+use super::fixture::branch_ledger::{branch_ledger, OPENING};
+use super::{bind_application, BankHttpServerConfiguration};
+
+fn merge(subject: &str, source: &str) -> serde_json::Value {
+    serde_json::json!({
+        "protocol": "v4",
+        "request_id": "merge",
+        "credential": { "id_token": subject, "access_token": subject, "nonce": "n" },
+        "controls": { "deadline_milliseconds": 5_000 },
+        "source": source,
+    })
+}
+
+async fn post(endpoint: &str, body: serde_json::Value) -> (u16, String) {
+    let response = reqwest::Client::new()
+        .post(endpoint)
+        .json(&body)
+        .send()
+        .await
+        .expect("the merge request completes");
+    let status = response.status().as_u16();
+    (
+        status,
+        response.text().await.expect("the merge answer reads"),
+    )
+}
+
+fn decoded(body: &str) -> Outcome {
+    serde_json::from_str(body).expect("the merge answer is typed")
+}
+
+#[tokio::test]
+async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200_when_clean() {
+    let ledger = Arc::new(branch_ledger());
+    // One withdrawal, reversed on the serving ledger and again on a branch:
+    // merged, it would refund the customer twice.
+    let journal = ledger.withdraw("slip-7", 2_000, None).await;
+    let disputed = ledger.cut("disputed").await;
+    ledger.reverse(journal, "reversal-main", None).await;
+    ledger
+        .reverse(journal, "reversal-branch", Some(disputed))
+        .await;
+    let clean = ledger.cut("clean").await;
+    ledger.withdraw("slip-8", 500, Some(clean)).await;
+    let (server, _continuation) = bind_application(
+        Arc::clone(&ledger),
+        BankHttpServerConfiguration::local_ephemeral(),
+    )
+    .await
+    .unwrap()
+    .into_parts();
+    let server = server.activate();
+    let endpoint = format!("http://{}/v1/branches/merge", server.local_address());
+
+    let (status, body) = post(&endpoint, merge("supervisor", "disputed")).await;
+    assert_eq!(status, 409, "{body}");
+    let Outcome::Conflicted { conflicts, .. } = decoded(&body) else {
+        panic!("a conflicted merge lists its conflicts: {body}");
+    };
+    let [conflict] = conflicts.as_slice() else {
+        panic!("one rule is broken: {body}");
+    };
+    assert_eq!(conflict.kind, "post_merge_invariant");
+    assert_eq!(
+        conflict.subject,
+        BankHttpConflictSubject::Rule { declared: true }
+    );
+
+    // A stranger is refused before either branch is read: the answer for a
+    // branch that holds a dispute is the answer for one that does not exist.
+    let (status, refused) = post(&endpoint, merge("stranger", "disputed")).await;
+    assert_eq!(status, 403, "{refused}");
+    assert_eq!(
+        post(&endpoint, merge("stranger", "nowhere")).await,
+        (403, refused.clone())
+    );
+    let Outcome::Refused { refusal, .. } = decoded(&refused) else {
+        panic!("a stranger's merge is refused: {refused}");
+    };
+    assert_eq!(refusal.category, BankHttpRefusalCategory::PermissionDenied);
+    assert!(
+        refusal.code.is_some(),
+        "the owner's code is carried: {refused}"
+    );
+    assert!(
+        !refused.contains("disputed") && !refused.contains("slip"),
+        "{refused}"
+    );
+
+    let (status, body) = post(&endpoint, merge("supervisor", "clean")).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(matches!(decoded(&body), Outcome::Merged { .. }), "{body}");
+    let (status, body) = post(&endpoint, merge("supervisor", "clean")).await;
+    assert_eq!(
+        (status, decoded(&body)),
+        (
+            200,
+            Outcome::AlreadyCurrent {
+                request_id: "merge".into()
+            }
+        )
+    );
+    assert_eq!(
+        ledger.balance("owner").await,
+        OPENING - 500,
+        "refunded once, not twice"
+    );
+}

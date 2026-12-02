@@ -11,6 +11,7 @@ mod money_actions;
 mod payment_actions;
 mod posting_integrity;
 mod providers;
+mod single_reversal;
 mod workflows;
 
 pub(crate) use composition::{
@@ -35,3 +36,4 @@ pub use workflow_actions::*;
 pub(crate) mod current_accounts;
 
 pub use posting_integrity::{PostingIntegrityRefusal, PostingIntegrityRefusalBinding};
+pub use single_reversal::JOURNAL_REVERSED_TWICE;
