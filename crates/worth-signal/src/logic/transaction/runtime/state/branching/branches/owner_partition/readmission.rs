@@ -38,6 +38,7 @@ where
         }
         let selected = seeds.first().ok_or(Denial::NoBranches)?.handle.id;
         let mut children = BTreeMap::<SignalBranchId, BTreeSet<SignalBranchId>>::new();
+        let mut parents = BTreeMap::<SignalBranchId, SignalBranchId>::new();
         let mut cells = Vec::with_capacity(seeds.len());
         let mut coordinates = BTreeMap::new();
         let mut names = BTreeSet::new();
@@ -47,6 +48,7 @@ where
             }
             if let Some(parent) = seed.handle.parent_branch_id {
                 children.entry(parent).or_default().insert(seed.handle.id);
+                parents.insert(seed.handle.id, parent);
             }
             let generation = seed.point.descriptor().generation().ordinal();
             let restored = seed
@@ -62,6 +64,7 @@ where
                 maximum_stored_snapshots:
                     super::super::catalog::DEFAULT_MAXIMUM_STORED_SIGNAL_BRANCH_SNAPSHOTS,
                 children_by_parent: children,
+                parent_by_child: parents,
                 retirement_reservations: BTreeSet::new(),
                 retirement_receipts: BTreeMap::new(),
                 maximum_retirement_receipts: MAXIMUM_RETAINED_SIGNAL_BRANCH_RETIREMENT_RECEIPTS,

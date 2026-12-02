@@ -147,6 +147,9 @@ where
     pub fn basis_port(&self) -> crate::branch::owner_services::SignalBranchBasisPort<D, I, T> {
         self.basis.clone()
     }
+    pub fn workspace_port(&self) -> crate::branch::SignalWorkspacePort<D, I, T> {
+        crate::branch::SignalWorkspacePort(self.basis.clone())
+    }
     #[doc(hidden)]
     pub fn signal_operation_control_for_test(
         &self,

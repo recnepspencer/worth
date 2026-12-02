@@ -147,3 +147,65 @@ fn advancing_signal_on_source_does_not_block_undo_on_independent_directory_fork(
         let _desk = desk.reopened();
     });
 }
+
+#[test]
+fn redo_across_fork_then_cold_reopen_restores_fork_signal_state_and_publishes_monotonically() {
+    let desk = Desk::open(Some(home_path("signal-fork-redo-cold-reopen")));
+    desk.labelled("Base", "bolt", Edit::Receive(1));
+    let main = desk.home.active_branch();
+    assert_eq!(signal_edit_on(&desk, main), 1);
+
+    // Fork at A, publish Signal B on the fork, then advance the source branch.
+    let side = fork_both_owners_on(&desk, main, "redo-cold");
+    let fork_b_generation = signal_edit_on(&desk, side);
+    assert_eq!(fork_b_generation, 1);
+    assert_eq!(signal_edit_on(&desk, main), 2);
+
+    // Undo fork across the fork boundary (B -> fork_init -> A), then redo back to B before closing.
+    let b_head = {
+        let forked = desk.session().on_branch(side);
+        let head_at_b = forked.undo().cursor().unwrap().head;
+        forked
+            .undo()
+            .undo(head_at_b)
+            .expect("fork undoes from B to fork init");
+        let head_at_fork = forked.undo().cursor().unwrap().head;
+        forked
+            .undo()
+            .undo(head_at_fork)
+            .expect("fork undoes across fork boundary to A");
+        let after_undo = forked.undo().cursor().unwrap();
+        assert!(after_undo.can_redo);
+        forked
+            .undo()
+            .redo(after_undo.head)
+            .expect("fork redoes from A back onto fork init");
+        let head_back_at_fork = forked.undo().cursor().unwrap().head;
+        forked
+            .undo()
+            .redo(head_back_at_fork)
+            .expect("fork redoes back to B");
+        let after_redo = forked.undo().cursor().unwrap();
+        assert!(!after_redo.can_redo);
+        assert!(after_redo.can_undo);
+        after_redo.head
+    };
+
+    // Cold reopen Directory Home: fork must remain at B and serve B's Signal state (not A).
+    let desk = desk.reopened();
+    let main = desk.home.active_branch();
+    let side = non_active_branch(&desk);
+    {
+        let forked = desk.session().on_branch(side);
+        let reopened_cursor = forked.undo().cursor().unwrap();
+        assert_eq!(reopened_cursor.head.generation(), b_head.generation());
+        assert!(!reopened_cursor.can_redo);
+        assert!(reopened_cursor.can_undo);
+    }
+
+    // Publish fresh monotonic Signal C from B on the reopened fork and advance main.
+    let fork_c_generation = signal_edit_on(&desk, side);
+    assert!(fork_c_generation > fork_b_generation);
+    assert!(signal_edit_on(&desk, main) > 2);
+    let _desk = desk.reopened();
+}

@@ -40,10 +40,11 @@ impl RecoveredSignalSelection {
         cell_basis: &AdmittedSignalBranchBasis,
         target_basis: &AdmittedSignalBranchBasis,
     ) -> SignalRecordedSourcePoint {
-        let same_branch = before.descriptor().branch() == point.descriptor().branch();
-        if before != point || !same_branch {
+        let branch = before.descriptor().branch();
+        let same_branch = branch == point.descriptor().branch();
+        if before != point || !same_branch || self.0.contains_key(&branch) {
             self.0.insert(
-                before.descriptor().branch(),
+                branch,
                 SelectedSignalPoint {
                     cell_basis: cell_basis.clone(),
                     target_basis: target_basis.clone(),

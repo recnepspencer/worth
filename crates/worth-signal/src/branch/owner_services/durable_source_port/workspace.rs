@@ -30,11 +30,9 @@ where
         if !owner.basis_has_owner_affinity(cell_basis) || !owner.basis_has_owner_affinity(target) {
             return Err(D::ForeignBasis);
         }
-        let point = target
-            .0
-            .recorded_workspace_point
-            .get()
-            .ok_or(D::ForeignBasis)?;
+        let Some(point) = target.0.recorded_workspace_point.get() else {
+            return Ok(());
+        };
         let publication = self.publication.upgrade().ok_or(D::SourceNotInstalled)?;
         let (_, definition) = publication
             .read_source_point(point, execution)

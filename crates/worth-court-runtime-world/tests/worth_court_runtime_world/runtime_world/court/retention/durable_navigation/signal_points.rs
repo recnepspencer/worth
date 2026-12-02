@@ -2,6 +2,8 @@
 use super::super::owner_evidence::mixed_definition;
 use super::*;
 
+mod cross_fork;
+
 #[test]
 fn signal_only_and_mixed_steps_restore_their_selected_points_on_reopen() {
     let funding = crate::test_execution_policy::serial_request();
