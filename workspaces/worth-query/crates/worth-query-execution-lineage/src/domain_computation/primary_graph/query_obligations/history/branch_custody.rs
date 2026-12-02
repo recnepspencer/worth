@@ -4,6 +4,12 @@ use worth_foundational::facade::DurableProductBranchIncarnation;
 use worth_runtime_world::facade::ProductBranchObservation;
 
 impl QueryObligationHistory {
+    /// Whether work scoped to `branch` is still open. Like
+    /// `managed_run_obligations`, records staged for the Home's next WAL
+    /// member are published first and fold on only once their real receipt
+    /// proves them committed; a staged frame of unproven fate counts like the
+    /// pending frame, so its acquisition holds the branch open. It takes no
+    /// publication driver, so a caller holding one may observe.
     pub fn branch_obligations_open(
         &self,
         branch: &ProductBranchObservation,
@@ -15,13 +21,29 @@ impl QueryObligationHistory {
         };
         let occurrence =
             DurableProductBranchIncarnation::from_recorded(owner, occurrence.ordinal());
-        self.state().journal.as_ref().is_some_and(|journal| {
-            journal.ledger.has_open_branch_obligations(
-                occurrence,
-                journal.pending.as_ref(),
-                run_released,
-            )
-        })
+        let staged = self
+            .state()
+            .journal
+            .as_ref()
+            .is_some_and(|journal| !journal.staged.is_empty());
+        let medium = self.medium.get();
+        if staged && let Some(medium) = medium {
+            medium.publish_staged();
+        }
+        let state = self.state();
+        let Some(journal) = state.journal.as_ref() else {
+            return false;
+        };
+        let durable = journal.durable_ledger(|frame| {
+            medium.is_some_and(|medium| medium.staged_publication_committed(frame))
+        });
+        let unproven = journal
+            .staged
+            .iter()
+            .filter(|frame| frame.position() > durable.position());
+        std::iter::once(journal.pending.as_ref())
+            .chain(unproven.map(Some))
+            .any(|frame| durable.has_open_branch_obligations(occurrence, frame, &run_released))
     }
 }
 
