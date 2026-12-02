@@ -10,9 +10,9 @@ use crate::identity::CompositeCommitIdentity;
 const UNDO_WINDOW: usize = 128;
 
 /// Bound the undo windows of all admitted branches to half of each installed
-/// resource they consume. Each retained commit can hold two exact component
-/// pins and carry an observation during recovery. The other half remains
-/// available to heads, publication, and other retention obligations.
+/// resource they consume. A step can retain another Relational component
+/// pin and carry an observation during recovery. The Signal observation
+/// is shared along a navigable line.
 pub(in crate::history::catalog) const fn installed_undo_window(
     budgets: &crate::budget::RuntimeWorldBudgets,
 ) -> usize {
@@ -34,7 +34,7 @@ pub(in crate::history::catalog) const fn installed_undo_window(
         }
     }
     if let Some(pins) = budgets.unique_exact_component_pins().get() {
-        let per_branch = pins / 4 / branches;
+        let per_branch = pins / 2 / branches;
         if per_branch < window {
             window = per_branch;
         }

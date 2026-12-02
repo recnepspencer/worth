@@ -1,6 +1,7 @@
 //! Managed watches carry their governance through every delivery.
 
 use super::*;
+use crate::session::SessionLive;
 use std::sync::Arc;
 use worth_query_execution::facade::primary_graph::{
     BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
