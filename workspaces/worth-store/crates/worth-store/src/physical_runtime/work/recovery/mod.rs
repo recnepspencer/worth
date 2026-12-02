@@ -17,6 +17,7 @@ mod effect_obligation_tests;
 #[cfg(test)]
 mod format_mapping_tests;
 
+pub(in crate::physical_runtime) use effect_classification::PhysicalEffectExposure;
 pub(in crate::physical_runtime) use effect_inventory::PhysicalEffectRecoveryInventory;
 pub(in crate::physical_runtime) use effect_obligation::{
     PhysicalEffectJournal, PreparedPhysicalEffect,

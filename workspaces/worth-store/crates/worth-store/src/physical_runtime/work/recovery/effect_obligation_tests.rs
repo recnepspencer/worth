@@ -7,9 +7,12 @@ use worth_store_physical_backend::{
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
-    super::PhysicalWorkOperationFamily, PhysicalCheckpointRecoveryAction, PhysicalEffectJournal,
-    PhysicalEffectRecoveryInventory, PhysicalWorkRecoveryTarget,
+    super::PhysicalWorkOperationFamily, effect_classification::PhysicalEffectExposure as Exposure,
+    PhysicalCheckpointRecoveryAction, PhysicalEffectJournal, PhysicalEffectRecoveryInventory,
+    PhysicalWorkRecoveryTarget,
 };
+
+mod unreached_write;
 use crate::physical_runtime::work::{
     PhysicalOperationIdentity, PhysicalWorkGeneration, PhysicalWorkIdentity,
 };
@@ -36,6 +39,7 @@ fn synchronization_only_effects_journal_nothing_unless_retained() {
                     family,
                     target,
                     digest,
+                    Exposure::Target,
                 )
                 .unwrap();
             journal.finish(media, prepared).unwrap();
@@ -50,7 +54,14 @@ fn synchronization_only_effects_journal_nothing_unless_retained() {
         let (family, target, digest) = synchronization_only_effects()[5];
         let before = media.counters();
         let prepared = journal
-            .prepare(media, identity(media, 100), family, target, digest)
+            .prepare(
+                media,
+                identity(media, 100),
+                family,
+                target,
+                digest,
+                Exposure::Target,
+            )
             .unwrap();
         journal.retain(media, prepared).unwrap();
         let cost = journal_cost(before, media.counters());
@@ -75,6 +86,7 @@ fn journaled_effect_writes_its_record_before_and_retires_it_durably() {
                 range_family(),
                 range_target(),
                 digest(),
+                Exposure::Target,
             )
             .unwrap();
         journal.finish(media, warm).unwrap();
@@ -87,6 +99,7 @@ fn journaled_effect_writes_its_record_before_and_retires_it_durably() {
                 range_family(),
                 range_target(),
                 digest(),
+                Exposure::Target,
             )
             .unwrap();
         let prepared_at = media.counters();
@@ -234,6 +247,7 @@ fn stream_step(
             PhysicalWorkOperationFamily::CheckpointCapture,
             PhysicalWorkRecoveryTarget::Checkpoint { sequence, action },
             digest,
+            Exposure::Target,
         )
         .unwrap()
 }

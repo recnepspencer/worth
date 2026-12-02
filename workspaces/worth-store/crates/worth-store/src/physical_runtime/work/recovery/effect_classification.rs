@@ -14,12 +14,33 @@ pub(super) enum PhysicalEffectJournaling {
     OnlyIfRetained,
 }
 
+/// Whether an effect writes bytes that some durable root may read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::physical_runtime) enum PhysicalEffectExposure {
+    /// The effect may change media a durable root reads, or its completion
+    /// makes it durable: its family and target decide its journaling.
+    Target,
+    /// A buffered write no durable root reads: the creation of a new
+    /// artifact, or the writeback of a root candidate's frame. Its record
+    /// would retire when the write completes, before any flush, so a crash
+    /// during the write leaves the same media as a crash just after it: some
+    /// of the bytes, in a place nothing reads. Recovery already handles that
+    /// state without a record, so the record is written only if the outcome
+    /// is retained. A root collapse writes dozens of such frames; each used
+    /// to journal, flush and durably retire its own record.
+    UnreachedBufferedWrite,
+}
+
 /// Every operation family and target is classified explicitly: a new variant
 /// does not compile until its journaling is decided.
 pub(super) const fn journaling(
     operation: PhysicalWorkOperationFamily,
     target: PhysicalWorkRecoveryTarget,
+    exposure: PhysicalEffectExposure,
 ) -> PhysicalEffectJournaling {
+    if let PhysicalEffectExposure::UnreachedBufferedWrite = exposure {
+        return PhysicalEffectJournaling::OnlyIfRetained;
+    }
     match operation {
         PhysicalWorkOperationFamily::DurabilityBarrier => PhysicalEffectJournaling::OnlyIfRetained,
         PhysicalWorkOperationFamily::ArtifactMetadataRead

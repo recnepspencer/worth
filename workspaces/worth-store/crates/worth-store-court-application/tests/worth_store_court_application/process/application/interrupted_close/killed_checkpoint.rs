@@ -137,22 +137,27 @@ fn killed_at(barrier: u64) -> Fell {
     fell
 }
 
-/// Whether the newest root generation on media has routing blocks but no
-/// manifest: a candidate root the killed close never published.
+/// Whether media holds a root generation newer than the one the current
+/// selector publishes: a candidate root the killed close never published,
+/// whether it stopped among its frame writes (routing blocks without a
+/// manifest) or after them, before its catalog replacement.
 fn unpublished_candidate_root(location: &std::path::Path) -> bool {
-    let roots = location.join("families").join("records").join("roots");
-    let names: Vec<String> = std::fs::read_dir(roots)
+    use worth_store_physical_format::{DurableRootSelector, RecordArtifactFile};
+    let records = location.join("families").join("records");
+    let selector = std::fs::read(records.join(RecordArtifactFile::CurrentRootSelector.file_name()))
+        .unwrap();
+    let published = DurableRootSelector::decode(&selector)
         .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    let newest = names
-        .iter()
-        .filter_map(|name| name.strip_prefix("root-")?.split('-').next())
-        .filter_map(|generation| {
-            u64::from_str_radix(generation.trim_end_matches(".manifest"), 16).ok()
+        .root_generation();
+    let newest = std::fs::read_dir(records.join("roots"))
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().unwrap();
+            let generation = name.strip_prefix("root-")?.split(['-', '.']).next()?;
+            u64::from_str_radix(generation, 16).ok()
         })
         .max();
-    newest.is_some_and(|generation| !names.contains(&format!("root-{generation:016x}.manifest")))
+    newest.is_some_and(|generation| generation > published)
 }
 
 #[test]

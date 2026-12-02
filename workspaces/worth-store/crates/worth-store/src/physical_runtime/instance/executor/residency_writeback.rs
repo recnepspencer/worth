@@ -24,11 +24,10 @@ impl PhysicalWorkExecutor {
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         let writeback = PhysicalScheduledWriteback::admit(claim, plan)
             .expect("canonical writeback command was validated before dispatch");
-        let prepared = self.prepare_effect_recovery(
-            &dispatched,
-            crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
-            Some(payload_digest),
-        )?;
+        // Every dirty frame is a root candidate's frame (`AdmittedDirtyFrame`),
+        // written where no durable root reads.
+        let prepared =
+            self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?;
         let physical = writeback.execute_effect(
             &PhysicalRecordArtifactTree::new(&self.media),
             BackendQueueExecutionAdaptation::None,

@@ -26,7 +26,13 @@ impl PhysicalWorkExecutor {
                 .file_exists(command.coordinate.artifact())
                 .unwrap_or(false)
         {
-            return self.dispatch_publication_write(command);
+            // On an existing arena a new artifact is a freshly allocated
+            // extent: free space no durable root reads. A retirement retry
+            // rewrites a candidate and journals before its effect.
+            return match command.retirement_retry {
+                None => self.dispatch_allocated_extent_write(command),
+                Some(_) => self.dispatch_publication_write(command),
+            };
         }
         let PhysicalWriteExecutorCommand {
             work,
@@ -36,11 +42,10 @@ impl PhysicalWorkExecutor {
             retirement_retry: _,
         } = command;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
-        let prepared = self.prepare_effect_recovery(
-            &dispatched,
-            crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
-            Some(payload_digest),
-        )?;
+        // The write creates its artifact: no durable root reads a file that
+        // did not exist.
+        let prepared =
+            self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?;
         let physical = PhysicalRecordArtifactTree::new(&self.media).write_scheduled_new_exact(
             coordinate,
             &payload,
