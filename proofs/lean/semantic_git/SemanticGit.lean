@@ -27,3 +27,4 @@ import SemanticGit.DryRunAtomic
 import SemanticGit.ForkGrantCeiling
 import SemanticGit.NoDanglingParent
 import SemanticGit.WorkspaceRefPreserved
+import SemanticGit.AtomicDerivedSettlement

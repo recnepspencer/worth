@@ -1,4 +1,6 @@
 //! What each side added since each merge base, and what each commit touched.
+mod shared_derivation;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
@@ -305,7 +307,8 @@ impl TouchReader<'_> {
                 let emergency = if let Some(emergency) = classified {
                     emergency
                 } else {
-                    *shared.entry(record).or_default() |= read.publishes_derived_output;
+                    *shared.entry(record).or_default() |=
+                        shared_derivation::publishes_output(&read, &record.record_ref());
                     continue;
                 };
                 let visible = shown && (self.shown.is_whole() || !emergency);
@@ -343,9 +346,6 @@ impl TouchReader<'_> {
         })?;
         self.classify_shared(one, shared, (&mut touched, &mut coupled))?;
         match (read, refused) {
-            // Whether a commit derived anything depends on all it changed, so
-            // only a caller shown the whole product is told. One that derived no
-            // record of the application left nothing to merge.
             _ if coupled.touches_application() && self.shown.is_whole() => {
                 Err(Denial::DerivedOutputMergeNotYetAdmitted)
             }

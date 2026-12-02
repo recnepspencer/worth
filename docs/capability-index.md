@@ -149,6 +149,17 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
   promotes only the fork head it was allocated at; recovering an unused key
   records it as never committed.
 
+### Atomic derived settlement
+
+Merge, cherry-pick, revert, and merge approval publish authored changes and
+settlement-coupled producer outputs in one composite commit. A producer refusal
+leaves the branch head unchanged and the settlement can be retried. Recovery
+finishes an interrupted publication once. Subscriber callbacks run after branch
+coordination is released.
+[Merge court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/atomic_merge_court.rs),
+[pick, revert, and approval court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/patch_court.rs),
+[publication and recovery courts](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/causal_merge_dx/settlement_publication_court.rs).
+
 ### Branch merge limits
 
 - Branches retain the common history needed to merge. An open merge review owns a Store frontier pin that survives Directory reopen. Store releases that pin when the review settles or is cancelled.

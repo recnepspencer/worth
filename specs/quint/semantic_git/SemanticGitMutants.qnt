@@ -277,3 +277,9 @@ module WorkspaceOrphanPin {
   import SemanticGit(MUTANT = "WorkspaceOrphanPin", MAX_COMMITS = 8).* from "./SemanticGit"
   run workspaceOrphanPinKilledTest = divergedWorkspace.expect(not(RedoTipPinSafety))
 }
+
+// The World head advances with authored rows while derived rows are absent.
+module SplitsDerivedSettlement {
+  import AtomicDerivedSettlement(SPLIT = true).* from "./SemanticGit"
+  run splitDerivedSettlementKilledTest = published.expect(not(settlementAtomic))
+}

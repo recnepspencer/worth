@@ -109,3 +109,32 @@ module SemanticGitTrace {
     s.leases.keys().forall(f => git.forks.get(f).lease == s.leases.get(f)),
   }
 }
+
+// Relative World commit count and read observations from the causal merge
+// court. MergeReturned is the observable completion of publish and cutover.
+// Replay its atomic_settlement_*.itf.json files with run_quint.py trace and
+// --module AtomicDerivedSettlementTrace.
+module AtomicDerivedSettlementTrace {
+  import AtomicDerivedSettlement(SPLIT = false).* from "./SemanticGit"
+
+  type State = { took: str, width: int, depth: int, area: int, commits: int }
+  action start = init
+
+  action replay(s: State): bool = any {
+    all { s.took == "PrepareMerge", prepare(s.width, s.depth) },
+    all {
+      s.took == "MergeReturned",
+      publish.then(cutover).then(release).then(wake),
+    },
+    all { s.took == "Reopen", reopen },
+  }
+
+  def matches(s: State): bool = and {
+    settlementAtomic,
+    commits.length() == s.commits,
+    if (s.took == "PrepareMerge") true else and {
+      commits[0].authored == { width: s.width, depth: s.depth },
+      commits[0].derived == s.area,
+    },
+  }
+}
