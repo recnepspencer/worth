@@ -63,6 +63,8 @@ mod rebac_rooted_capability_dx;
 mod rebac_transitive_dx;
 #[path = "worth_query_court_decl_host_macros/recurring_rule_dx.rs"]
 mod recurring_rule_dx;
+#[path = "worth_query_court_decl_host_macros/rooted_subject_transfer_dx/mod.rs"]
+mod rooted_subject_transfer_dx;
 #[path = "worth_query_court_decl_host_macros/scope_access_dx/mod.rs"]
 mod scope_access_dx;
 #[path = "worth_query_court_decl_host_macros/semantic_git_trace.rs"]
