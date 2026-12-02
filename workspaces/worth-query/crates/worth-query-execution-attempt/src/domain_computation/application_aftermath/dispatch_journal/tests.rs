@@ -220,9 +220,8 @@ fn frames_refuse_corruption_foreign_homes_and_broken_prefixes() {
     assert_eq!(
         frame.bytes().len(),
         149,
-        "the version-one attempt stays fixed"
+        "an attempt is smaller than a recovery claim"
     );
-
     let mut corrupt = frame.bytes().to_vec();
     corrupt[80] ^= 1;
     assert_eq!(

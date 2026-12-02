@@ -14,14 +14,12 @@ pub(super) fn encode(output: &mut Vec<u8>, record: &QueryRecoveryRecord) {
                 claim.original.owner().slot().get(),
                 claim.original.ordinal(),
                 claim.attempt.ordinal(),
+                claim.branch_ordinal,
+                claim.expires_at_unix_ms,
+                claim.material_pin.acquire_position().get(),
             ] {
                 output.extend_from_slice(&number.to_le_bytes());
             }
-            if let Some(branch) = claim.branch_ordinal {
-                output.extend_from_slice(&branch.to_le_bytes());
-            }
-            output.extend_from_slice(&claim.expires_at_unix_ms.to_le_bytes());
-            output.extend_from_slice(&claim.material_pin.acquire_position().get().to_le_bytes());
         }
         QueryRecoveryRecord::Disposition { claim, terminal } => {
             output.push(8);
@@ -40,7 +38,6 @@ pub(super) fn encode(output: &mut Vec<u8>, record: &QueryRecoveryRecord) {
 pub(super) fn decode(
     tag: u8,
     home: HomeIdentity,
-    version: u32,
     reader: &mut Reader<'_>,
 ) -> Result<QueryRecoveryRecord, QueryDispatchJournalDenial> {
     use QueryDispatchJournalDenial::MalformedFrame;
@@ -53,7 +50,7 @@ pub(super) fn decode(
             let original = DurableCompositeCommitIdentity::from_recorded(owner, reader.number()?);
             let attempt =
                 DurableCompositePublicationAttemptIdentity::from_recorded(owner, reader.number()?);
-            let branch_ordinal = (version == 2).then(|| reader.number()).transpose()?;
+            let branch_ordinal = reader.number()?;
             let expires_at_unix_ms = reader.number()?;
             let position = std::num::NonZeroU64::new(reader.number()?).ok_or(MalformedFrame)?;
             QueryRecoveryRecord::Claim(QueryRecoveryClaim {

@@ -101,6 +101,7 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
             .operation_initialize_relation_field(EditStockOp::reference(), pin_weight())
             .operation_initialize_relation_field(EditStockOp::reference(), pin_caption())
             .operation_write_relation_field(EditStockOp::reference(), pin_weight())
+            .operation_write_relation_field(EditStockOp::reference(), pin_tally())
             .operation_write_relation_field(EditStockOp::reference(), pin_caption())
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
@@ -180,6 +181,7 @@ impl worth_query_host::InstallableProgram for StockProgram {
             .monotonic_counter(ItemFacts::on_hand())
             .monotonic_counter(ItemFacts::balance())
             .monotonic_counter(pin_weight())
+            .monotonic_counter(pin_tally())
             .custom(
                 ItemFacts::notes(),
                 CustomPolicyIdentity {

@@ -1,7 +1,7 @@
 //! Where a merge stands across chains of reverts, and that a landing records
 //! what made its commit in the same record, once.
 use super::ledger::CustodyLedger;
-use super::ledger_tests::{opening, principal, record};
+use super::ledger_tests::{opened, principal, record};
 use super::occurrences::HomeMergeOccurrence as Occurrence;
 use super::record::CustodyRecord;
 use super::vocabulary::*;
@@ -72,9 +72,7 @@ fn reverting_the_revert_of_an_undo_undoes_the_merge_again() {
 #[test]
 fn a_landed_review_records_its_merge_and_its_retry_is_already_folded() {
     let mut ledger = CustodyLedger::default();
-    let review = HomeReviewId::from_ordinal(
-        record(&mut ledger, CustodyRecord::ReviewOpened(opening(0, 1))).unwrap(),
-    );
+    let review = HomeReviewId::from_ordinal(record(&mut ledger, opened(0, 1)).unwrap());
     let begun = CustodyRecord::SettlementBegun {
         review,
         revision: 0,

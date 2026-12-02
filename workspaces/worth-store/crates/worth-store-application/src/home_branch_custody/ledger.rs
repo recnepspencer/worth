@@ -44,14 +44,6 @@ impl CustodyLedger {
         &self.review_pins
     }
 
-    pub(super) fn unpinned_active_reviews(&self) -> impl Iterator<Item = HomeReviewId> + '_ {
-        self.reviews.values().filter_map(|entry| {
-            (!matches!(entry.phase, Phase::Settled | Phase::Cancelled)
-                && entry.opening.frontier_pin.is_none())
-            .then_some(entry.id)
-        })
-    }
-
     pub(super) fn requested(&self, key: &[u8; 32]) -> Option<&HomeReviewEntry> {
         self.reviews.get(self.requests.get(key)?)
     }
@@ -114,11 +106,12 @@ impl CustodyLedger {
         }
         self.check(&record)?;
         match record {
-            CustodyRecord::ReviewOpened(opening) => {
+            CustodyRecord::ReviewOpened {
+                opening,
+                frontier_pin,
+            } => {
                 let id = HomeReviewId(position);
-                if let Some(pin) = opening.frontier_pin {
-                    self.review_pins.insert(pin);
-                }
+                self.review_pins.insert(frontier_pin);
                 self.requests.insert(opening.request_key, id);
                 let phase = match opening.sealed {
                     Some(_) => Phase::Proposed,
@@ -132,13 +125,9 @@ impl CustodyLedger {
                     digest: opening.sealed,
                     settlement: None,
                     opening: Arc::new(opening),
+                    frontier_pin,
                 };
                 self.reviews.insert(id, entry);
-            }
-            CustodyRecord::ReviewFrontierPinned { review, pin } => {
-                self.review_pins.insert(pin);
-                let entry = self.reviews.get_mut(&review).ok_or(Denial::ReviewUnknown)?;
-                Arc::make_mut(&mut entry.opening).frontier_pin = Some(pin);
             }
             CustodyRecord::ReviewResolved {
                 review,
@@ -249,9 +238,7 @@ impl CustodyLedger {
         entry.revision = entry.revision.checked_add(1).ok_or(Denial::Malformed)?;
         if let Some(phase) = phase {
             if matches!(phase, Phase::Settled | Phase::Cancelled) {
-                if let Some(pin) = entry.opening.frontier_pin {
-                    self.review_pins.remove(&pin);
-                }
+                self.review_pins.remove(&entry.frontier_pin);
             }
             entry.phase = phase;
         }

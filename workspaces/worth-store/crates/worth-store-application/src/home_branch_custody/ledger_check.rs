@@ -15,13 +15,14 @@ impl CustodyLedger {
     /// Refuse a record before it is written. `apply` then cannot refuse it.
     pub(in super::super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
         match record {
-            CustodyRecord::ReviewOpened(opening) => {
+            CustodyRecord::ReviewOpened {
+                opening,
+                frontier_pin,
+            } => {
                 let sealed = opening.sealed.is_some();
                 if !opening.proposer.fits()
                     || sealed != (opening.conflicts == 0)
-                    || opening
-                        .frontier_pin
-                        .is_some_and(|pin| self.review_pins.contains(&pin))
+                    || self.review_pins.contains(frontier_pin)
                 {
                     return Err(Denial::Malformed);
                 }
@@ -29,16 +30,6 @@ impl CustodyLedger {
                     true => Err(Denial::RequestKeyInUse),
                     false => Ok(()),
                 }
-            }
-            CustodyRecord::ReviewFrontierPinned { review, pin } => {
-                let entry = self.review(*review)?;
-                if self.review_pins.contains(pin)
-                    || entry.opening.frontier_pin.is_some()
-                    || matches!(entry.phase, Phase::Settled | Phase::Cancelled)
-                {
-                    return Err(Denial::Malformed);
-                }
-                Ok(())
             }
             CustodyRecord::ReviewResolved {
                 review,

@@ -230,8 +230,7 @@ impl HomeBranchCustody {
     ) -> Result<(), Denial> {
         if let Some(earlier) = state.unresolved.take() {
             let frontier = match &earlier {
-                CustodyRecord::ReviewOpened(opening) => opening.frontier_pin,
-                CustodyRecord::ReviewFrontierPinned { pin, .. } => Some(*pin),
+                CustodyRecord::ReviewOpened { frontier_pin, .. } => Some(*frontier_pin),
                 _ => None,
             };
             match self.write(request, state, earlier) {
@@ -274,7 +273,7 @@ impl HomeBranchCustody {
         let released = match &record {
             CustodyRecord::ReviewCancelled { review, .. }
             | CustodyRecord::SettlementLanded { review, .. } => {
-                state.ledger.review(*review)?.opening.frontier_pin
+                Some(state.ledger.review(*review)?.frontier_pin)
             }
             _ => None,
         };

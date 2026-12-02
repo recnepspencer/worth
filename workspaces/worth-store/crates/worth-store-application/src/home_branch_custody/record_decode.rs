@@ -8,6 +8,7 @@ use super::vocabulary::{
 use super::HomeBranchCustodyDenial as Denial;
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
+use worth_runtime_world::facade::PinId;
 
 pub(super) fn decode(
     home: HomeIdentity,
@@ -23,30 +24,27 @@ pub(super) fn decode(
         return Err(Denial::Malformed);
     }
     let mut input = Input(body);
-    if input.take(MAGIC.len())? != MAGIC {
-        return Err(Denial::Malformed);
-    }
-    let version = u16::from_le_bytes(input.array()?);
-    if !matches!(version, 1 | VERSION)
+    if input.take(MAGIC.len())? != MAGIC
+        || input.array::<2>()? != VERSION.to_le_bytes()
         || input.array::<16>()? != home.bytes()
         || input.u64()? != position
     {
         return Err(Denial::Malformed);
     }
-    let record = decode_record(version, &mut input)?;
+    let record = decode_record(&mut input)?;
     match input.0.is_empty() {
         true => Ok(record),
         false => Err(Denial::Malformed),
     }
 }
 
-fn decode_record(version: u16, input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
+fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
     let tag = input.byte()?;
-    if version == VERSION && !matches!(tag, 0 | 16) {
-        return Err(Denial::Malformed);
-    }
     Ok(match tag {
-        0 => CustodyRecord::ReviewOpened(decode_opening(version, input)?),
+        0 => CustodyRecord::ReviewOpened {
+            frontier_pin: PinId::from_retention_owner(input.u64()?),
+            opening: decode_opening(input)?,
+        },
         1..=7 => decode_review(tag, input)?,
         8 => CustodyRecord::PromotionAllocated(decode_intent(input)?),
         9 => CustodyRecord::PromotionBegun {
@@ -79,10 +77,6 @@ fn decode_record(version: u16, input: &mut Input<'_>) -> Result<CustodyRecord, D
         15 => CustodyRecord::ProvenanceReconciled {
             branch: input.u64()?,
             revision: input.u64()?,
-        },
-        16 if version == VERSION => CustodyRecord::ReviewFrontierPinned {
-            review: HomeReviewId(input.u64()?),
-            pin: worth_runtime_world::facade::PinId::from_retention_owner(input.u64()?),
         },
         _ => return Err(Denial::Malformed),
     })
@@ -122,7 +116,7 @@ fn decode_review(tag: u8, input: &mut Input<'_>) -> Result<CustodyRecord, Denial
     })
 }
 
-fn decode_opening(version: u16, input: &mut Input<'_>) -> Result<HomeReviewOpening, Denial> {
+fn decode_opening(input: &mut Input<'_>) -> Result<HomeReviewOpening, Denial> {
     let [target_branch, target_revision, target_commit, source_branch, source_revision, source_commit] = [
         input.u64()?,
         input.u64()?,
@@ -131,13 +125,6 @@ fn decode_opening(version: u16, input: &mut Input<'_>) -> Result<HomeReviewOpeni
         input.u64()?,
         input.u64()?,
     ];
-    let frontier_pin = (version == VERSION)
-        .then(|| {
-            input
-                .u64()
-                .map(worth_runtime_world::facade::PinId::from_retention_owner)
-        })
-        .transpose()?;
     let conflicts = u32::from_le_bytes(input.array()?);
     let proposer = input.principal()?;
     let request_key = input.array()?;
@@ -147,7 +134,6 @@ fn decode_opening(version: u16, input: &mut Input<'_>) -> Result<HomeReviewOpeni
         _ => return Err(Denial::Malformed),
     };
     Ok(HomeReviewOpening {
-        frontier_pin,
         target_branch,
         target_revision,
         target_commit,

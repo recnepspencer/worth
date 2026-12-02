@@ -217,17 +217,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         if !preview.conflicts().iter().all(takes_a_side) {
             return Ok(ProposeOutcome::Unresolvable(self.impacted(preview)));
         }
-        let conflicts =
-            u32::try_from(preview.conflicts().len()).map_err(|_| BranchDenial::ReviewUnreadable)?;
+        let conflicts = preview.conflicts().len();
         let mut opening = HomeReviewOpening {
-            frontier_pin: None,
             target_branch: target.lifecycle_incarnation().ordinal(),
             target_revision: target.reference_generation().get(),
             target_commit: target.selected_commit().ordinal(),
             source_branch: source.lifecycle_incarnation().ordinal(),
             source_revision: source.reference_generation().get(),
             source_commit: source.selected_commit().ordinal(),
-            conflicts,
+            conflicts: u32::try_from(conflicts).map_err(|_| BranchDenial::ReviewUnreadable)?,
             proposer: self.custody_principal(),
             request_key,
             sealed: None,
@@ -235,10 +233,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         if conflicts == 0 {
             let heads = PinnedHeads { target, source };
             let packet = WorthQueryReviewPacket::seal(review_heads(&opening, &heads), &preview, []);
-            let Some(packet) = packet else {
-                return Err(BranchDenial::ReviewUnreadable);
-            };
-            opening.sealed = Some(packet.digest().bytes());
+            opening.sealed = Some(
+                packet
+                    .ok_or(BranchDenial::ReviewUnreadable)?
+                    .digest()
+                    .bytes(),
+            );
         }
         let id = custody.open_review(self.execution, opening)?;
         let entry = custody.review(id)?;

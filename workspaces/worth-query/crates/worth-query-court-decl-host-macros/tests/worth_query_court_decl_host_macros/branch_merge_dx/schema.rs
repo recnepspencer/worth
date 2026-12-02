@@ -138,8 +138,10 @@ pub struct LabelRow {
 #[derive(WorthQueryRecord)]
 #[worth_query(bindings = Codecs, aspect = PinFacts)]
 pub struct PinRow {
-    pub weight: Option<u64>,
+    pub weight: u64,
     pub caption: String,
+    /// A counter an edge may not hold yet.
+    pub tally: Option<u64>,
 }
 
 pub type Weight = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
@@ -147,6 +149,12 @@ pub type Caption = RelationFieldSelection<Records, Item, Pinned, PinFacts, Strin
 
 pub fn pin_caption() -> Caption {
     select_relation_field(Records, Item, Pinned, PinFacts, "Caption")
+}
+
+pub type Tally = RelationFieldSelection<Records, Item, Pinned, PinFacts, u64>;
+
+pub fn pin_tally() -> Tally {
+    select_relation_field(Records, Item, Pinned, PinFacts, "Tally")
 }
 
 pub fn pin_weight() -> Weight {
@@ -282,8 +290,8 @@ pub enum Edit {
     Restrict(String),
     Unrestrict(String),
     Pin(String, u64),
-    PinWithoutWeight(String),
     PinWeight(String, u64),
+    PinTally(String, u64),
     PinCaption(String, String),
     Unpin(String),
 }

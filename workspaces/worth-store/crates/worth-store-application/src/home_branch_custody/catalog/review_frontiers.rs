@@ -3,23 +3,36 @@ use super::*;
 use worth_runtime_world::facade::LeaseState;
 
 impl HomeBranchCustody {
+    /// Open a review and pin the history it reads, until it settles or is
+    /// cancelled.
     pub fn open_review(
         &self,
         request: &ExecutionRequest<'_, '_>,
-        mut opening: HomeReviewOpening,
+        opening: HomeReviewOpening,
     ) -> Result<HomeReviewId, Denial> {
-        if opening.frontier_pin.is_some() {
-            return Err(Denial::Malformed);
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        let frontier_pin = self.capture_review_frontier().map_err(Denial::Frontier)?;
+        let record = CustodyRecord::ReviewOpened {
+            opening,
+            frontier_pin,
+        };
+        let outcome = state
+            .ledger
+            .check(&record)
+            .and_then(|()| self.write(request, state, record));
+        if outcome.is_err() && state.unresolved.is_none() {
+            state.review_pin_releases.insert(frontier_pin);
+            self.drain_review_frontiers(state);
         }
-        self.record_review_frontier(request, |pin| {
-            opening.frontier_pin = Some(pin);
-            CustodyRecord::ReviewOpened(opening)
-        })
-        .map(HomeReviewId)
+        drop(slot);
+        self.recorded.notify_all();
+        outcome.map(HomeReviewId)
     }
 
-    /// Validate surviving custody, release terminal pins and bind legacy reviews
-    /// before readmission makes review handles available again.
+    /// Require every live review's frontier and release the others before
+    /// readmission makes review handles available again.
     pub fn readmit_review_frontiers(
         &self,
         request: &ExecutionRequest<'_, '_>,
@@ -27,68 +40,33 @@ impl HomeBranchCustody {
         if self.journal.is_none() {
             return Ok(());
         }
-        let legacy = {
-            let mut slot = self.state();
-            let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
-            self.settle_unresolved(request, state)?;
-            let installed: BTreeSet<_> = self
-                .installed_review_frontiers()
-                .map_err(Denial::Frontier)?
-                .into_iter()
-                .collect();
-            let live = state.ledger.active_review_pins();
-            for &pin in live {
-                if !installed.contains(&pin) {
-                    return Err(Denial::Malformed);
-                }
-                self.validate_review_frontier(pin)
-                    .map_err(Denial::Frontier)?;
-            }
-            for &pin in installed.difference(live) {
-                match self.expire_review_frontier(pin).map_err(Denial::Frontier)? {
-                    LeaseState::Expired => {
-                        state.review_pin_releases.remove(&pin);
-                    }
-                    _ => {
-                        state.review_pin_releases.insert(pin);
-                    }
-                }
-            }
-            state
-                .ledger
-                .unpinned_active_reviews()
-                .collect::<BTreeSet<_>>()
-        };
-        for review in legacy {
-            self.record_review_frontier(request, |pin| CustodyRecord::ReviewFrontierPinned {
-                review,
-                pin,
-            })?;
-        }
-        Ok(())
-    }
-
-    fn record_review_frontier(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        with_frontier: impl FnOnce(PinId) -> CustodyRecord,
-    ) -> Result<u64, Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
-        let pin = self.capture_review_frontier().map_err(Denial::Frontier)?;
-        let record = with_frontier(pin);
-        let outcome = state
-            .ledger
-            .check(&record)
-            .and_then(|()| self.write(request, state, record));
-        if outcome.is_err() && state.unresolved.is_none() {
-            state.review_pin_releases.insert(pin);
-            self.drain_review_frontiers(state);
+        let installed: BTreeSet<_> = self
+            .installed_review_frontiers()
+            .map_err(Denial::Frontier)?
+            .into_iter()
+            .collect();
+        let live = state.ledger.active_review_pins();
+        for &pin in live {
+            if !installed.contains(&pin) {
+                return Err(Denial::Malformed);
+            }
+            self.validate_review_frontier(pin)
+                .map_err(Denial::Frontier)?;
         }
-        drop(slot);
-        self.recorded.notify_all();
-        outcome
+        for &pin in installed.difference(live) {
+            match self.expire_review_frontier(pin).map_err(Denial::Frontier)? {
+                LeaseState::Expired => {
+                    state.review_pin_releases.remove(&pin);
+                }
+                _ => {
+                    state.review_pin_releases.insert(pin);
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn drain_review_frontiers(&self, state: &mut CustodyState) {

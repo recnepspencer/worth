@@ -33,20 +33,19 @@ impl WorthQueryWorkspaceBranchName {
 
     /// The occurrence of the fork encoded in a workspace name.
     pub fn parse(name: &str) -> Option<u64> {
-        let encoded = name.strip_prefix(Self::PREFIX)?;
-        match encoded.split_once('.') {
-            Some((parent, fork)) => {
-                u64::from_str_radix(parent, 16).ok()?;
-                u64::from_str_radix(fork, 16).ok()
-            }
-            None => encoded.parse().ok(),
-        }
+        Self::ordinals(name).map(|(_, fork)| fork)
     }
 
     /// The source occurrence recorded in the name of a gesture fork.
     pub fn parent_ordinal(name: &str) -> Option<u64> {
-        Self::parse(name)?;
-        let (parent, _) = name.strip_prefix(Self::PREFIX)?.split_once('.')?;
-        u64::from_str_radix(parent, 16).ok()
+        Self::ordinals(name).map(|(parent, _)| parent)
+    }
+
+    fn ordinals(name: &str) -> Option<(u64, u64)> {
+        let (parent, fork) = name.strip_prefix(Self::PREFIX)?.split_once('.')?;
+        Some((
+            u64::from_str_radix(parent, 16).ok()?,
+            u64::from_str_radix(fork, 16).ok()?,
+        ))
     }
 }

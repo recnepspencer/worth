@@ -93,8 +93,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
     ) -> Result<bool, WorthQueryProductBranchInventoryDenial> {
         let installed = self.installed(execution)?;
         Ok(unsettled_gestures(&installed).any(|(fork, parent)| {
-            parent.is_none_or(|parent| branches.contains(&parent))
-                || branches.contains(&fork.occurrence().ordinal())
+            branches.contains(&parent) || branches.contains(&fork.occurrence().ordinal())
         }))
     }
 
@@ -116,14 +115,13 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'_, Schema>
 
 fn unsettled_gestures(
     installed: &InstalledProductBranches,
-) -> impl Iterator<Item = (WorthQueryProductBranch, Option<u64>)> + '_ {
+) -> impl Iterator<Item = (WorthQueryProductBranch, u64)> + '_ {
     installed.branches().iter().filter_map(|branch| {
         if branch.served_as_root() || branch.is_archived() {
             return None;
         }
         let name = branch.branch_identity().name().as_str();
-        WorthQueryWorkspaceBranchName::parse(name)?;
-        let parent = WorthQueryWorkspaceBranchName::parent_ordinal(name);
+        let parent = WorthQueryWorkspaceBranchName::parent_ordinal(name)?;
         let fork = WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation());
         Some((fork, parent))
     })

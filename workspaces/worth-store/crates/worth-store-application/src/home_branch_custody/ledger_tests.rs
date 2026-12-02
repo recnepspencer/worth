@@ -14,11 +14,17 @@ pub(super) fn principal() -> HomeCustodyPrincipal {
     HomeCustodyPrincipal::new("issuer".to_owned(), "agent".to_owned())
 }
 
+pub(super) fn opened(conflicts: u32, request_key: u8) -> CustodyRecord {
+    CustodyRecord::ReviewOpened {
+        opening: opening(conflicts, request_key),
+        frontier_pin: worth_runtime_world::facade::PinId::from_retention_owner(u64::from(
+            request_key,
+        )),
+    }
+}
+
 pub(super) fn opening(conflicts: u32, request_key: u8) -> HomeReviewOpening {
     HomeReviewOpening {
-        frontier_pin: Some(worth_runtime_world::facade::PinId::from_retention_owner(
-            u64::from(request_key),
-        )),
         target_branch: 1,
         target_revision: 4,
         target_commit: 40,
@@ -47,8 +53,7 @@ pub(super) fn record(ledger: &mut CustodyLedger, record: CustodyRecord) -> Resul
 #[test]
 fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
     let mut ledger = CustodyLedger::default();
-    let review =
-        HomeReviewId(record(&mut ledger, CustodyRecord::ReviewOpened(opening(2, 1))).unwrap());
+    let review = HomeReviewId(record(&mut ledger, opened(2, 1)).unwrap());
     let resolve = |revision, choice| CustodyRecord::ReviewResolved {
         review,
         revision,
@@ -102,8 +107,7 @@ fn a_stale_review_revision_is_refused_and_the_first_transition_stands() {
 #[test]
 fn a_cancelled_proposal_cannot_begin_settling() {
     let mut ledger = CustodyLedger::default();
-    let review =
-        HomeReviewId(record(&mut ledger, CustodyRecord::ReviewOpened(opening(0, 2))).unwrap());
+    let review = HomeReviewId(record(&mut ledger, opened(0, 2)).unwrap());
     assert_eq!(
         ledger.review(review).unwrap().phase,
         HomeReviewPhase::Proposed
@@ -128,7 +132,7 @@ fn a_cancelled_proposal_cannot_begin_settling() {
         Err(Denial::ReviewRevisionMoved { current: 1 })
     ));
     // The same request key opens nothing new.
-    let again = CustodyRecord::ReviewOpened(opening(0, 2));
+    let again = opened(0, 2);
     assert!(matches!(
         record(&mut ledger, again),
         Err(Denial::RequestKeyInUse)
@@ -214,27 +218,25 @@ fn a_frame_of_another_home_or_position_is_refused() {
 }
 
 #[test]
-fn a_readmitted_legacy_review_can_bind_a_frontier_without_changing_its_revision() {
+fn a_review_holds_its_own_frontier_until_it_is_cancelled() {
     let mut ledger = CustodyLedger::default();
-    let mut legacy = opening(2, 1);
-    legacy.frontier_pin = None;
-    let review = HomeReviewId(record(&mut ledger, CustodyRecord::ReviewOpened(legacy)).unwrap());
-    assert_eq!(
-        ledger.unpinned_active_reviews().collect::<Vec<_>>(),
-        [review]
-    );
+    let review = HomeReviewId(record(&mut ledger, opened(2, 1)).unwrap());
+    let pin = ledger.review(review).unwrap().frontier_pin;
+    assert!(ledger.active_review_pins().contains(&pin));
+    let shared = CustodyRecord::ReviewOpened {
+        opening: opening(2, 2),
+        frontier_pin: pin,
+    };
+    assert!(matches!(
+        record(&mut ledger, shared),
+        Err(Denial::Malformed)
+    ));
 
-    let pin = worth_runtime_world::facade::PinId::from_retention_owner(29);
-    let bound = CustodyRecord::ReviewFrontierPinned { review, pin };
-    record(&mut ledger, bound.clone()).unwrap();
-    assert_eq!(
-        ledger
-            .active_review_pins()
-            .iter()
-            .copied()
-            .collect::<Vec<_>>(),
-        [pin]
-    );
-    assert_eq!(ledger.review(review).unwrap().revision, 0);
-    assert!(matches!(record(&mut ledger, bound), Err(Denial::Malformed)));
+    let cancelled = CustodyRecord::ReviewCancelled {
+        review,
+        revision: 0,
+    };
+    record(&mut ledger, cancelled.clone()).unwrap();
+    assert!(ledger.holds(&cancelled), "a lost reply replays");
+    assert!(ledger.active_review_pins().is_empty());
 }

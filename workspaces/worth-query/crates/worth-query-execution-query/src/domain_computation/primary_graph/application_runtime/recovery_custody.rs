@@ -114,7 +114,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         QueryRecoveryClaim {
                             original,
                             attempt,
-                            branch_ordinal: Some(publication.product_incarnation().ordinal()),
+                            branch_ordinal: publication.product_incarnation().ordinal(),
                             material_pin: pin,
                             expires_at_unix_ms: binding
                                 .expires_at_unix_ms()

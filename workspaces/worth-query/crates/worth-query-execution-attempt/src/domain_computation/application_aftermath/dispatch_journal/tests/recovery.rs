@@ -9,7 +9,7 @@ fn claim() -> QueryRecoveryClaim {
     let owner =
         DurableWorldOwnerIdentity::from_recorded(home(1), WorldOwnerSlotIdentity::from_recorded(2));
     QueryRecoveryClaim {
-        branch_ordinal: Some(1),
+        branch_ordinal: 1,
         original: DurableCompositeCommitIdentity::from_recorded(owner, 7),
         attempt: DurableCompositePublicationAttemptIdentity::from_recorded(owner, 8),
         expires_at_unix_ms: 987_654,
@@ -143,9 +143,8 @@ fn zero_based_world_ordinals_roundtrip_without_becoming_dispatch_positions() {
 }
 
 #[test]
-fn legacy_claim_decodes_and_fences_transfer_until_its_world_branch_is_known() {
-    let mut original = claim();
-    original.branch_ordinal = None;
+fn a_claim_is_open_on_its_own_branch_until_its_disposition_is_readmitted() {
+    let original = claim();
     let mut ledger = QueryDispatchLedger::empty(home(1));
     let mut generations = QueryDispatchPublicationGenerations::from_journal(&ledger);
     let frame = ledger
@@ -156,15 +155,9 @@ fn legacy_claim_decodes_and_fences_transfer_until_its_world_branch_is_known() {
         .unwrap();
     let decoded =
         QueryDispatchFrame::readmit(frame.bytes(), QUERY_DISPATCH_FIXED_RECORD_MAX_BYTES).unwrap();
-    assert_eq!(decoded, frame);
     ledger.readmit(decoded).unwrap();
-    assert_eq!(ledger.recovery.open_on(1), Err(Denial::OwnerUnavailable));
-    ledger
-        .recovery
-        .attribute_legacy(original.original, 1)
-        .unwrap();
-    assert_eq!(ledger.recovery.open_on(1), Ok(true));
-    assert_eq!(ledger.recovery.open_on(2), Ok(false));
+    assert!(ledger.recovery.open_on(1));
+    assert!(!ledger.recovery.open_on(2));
 
     let claim = ledger.recovery.claim(&original.original).unwrap().identity;
     let terminal = QueryRecoveryRecord::Disposition {
@@ -178,5 +171,5 @@ fn legacy_claim_decodes_and_fences_transfer_until_its_world_branch_is_known() {
         )
         .unwrap();
     ledger.readmit(frame).unwrap();
-    assert_eq!(ledger.recovery.open_on(1), Ok(false));
+    assert!(!ledger.recovery.open_on(1));
 }

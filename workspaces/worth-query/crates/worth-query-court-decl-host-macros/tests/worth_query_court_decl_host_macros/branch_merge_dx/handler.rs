@@ -97,7 +97,7 @@ fn decide(
     if let Some(label) = input.edit.label() {
         let label = reader.resolve_entity(LabelFacts::label_text(), label.to_owned())?;
         decision.pin = match &input.edit {
-            Edit::PinWeight(..) | Edit::PinCaption(..) => {
+            Edit::PinWeight(..) | Edit::PinTally(..) | Edit::PinCaption(..) => {
                 let edge = reader
                     .relations_from(Pinned::reference(), &item)
                     .map_err(HandlerExecutionDenial::new)?
@@ -107,6 +107,9 @@ fn decide(
                 match &input.edit {
                     Edit::PinWeight(..) => {
                         reader.relation_field(&edge, pin_weight())?;
+                    }
+                    Edit::PinTally(..) => {
+                        reader.relation_field(&edge, pin_tally())?;
                     }
                     Edit::PinCaption(..) => {
                         reader.relation_field(&edge, pin_caption())?;
@@ -169,14 +172,11 @@ fn build(
         Edit::Unlabel(_) => writer.unlink(Labelled::reference(), &item, label.unwrap()),
         Edit::Restrict(_) => writer.link(Restricted::reference(), edge(), &item, label.unwrap()),
         Edit::Unrestrict(_) => writer.unlink(Restricted::reference(), &item, label.unwrap()),
-        Edit::Pin(..) | Edit::PinWithoutWeight(_) => {
+        Edit::Pin(_, weight) => {
             let (pinned, label) = (Pinned::reference(), label.unwrap());
             let pin = writer.link_for_initialization(pinned, edge(), &item, label)?;
-            if let Edit::Pin(_, weight) = &input.edit {
-                let weight =
-                    ApplicationEncodedScalarValue::try_new(*weight).expect("a weight encodes");
-                writer.initialize_relation_field(&pin, pin_weight(), weight)?;
-            }
+            let weight = ApplicationEncodedScalarValue::try_new(*weight).expect("a weight encodes");
+            writer.initialize_relation_field(&pin, pin_weight(), weight)?;
             let caption =
                 ApplicationEncodedScalarValue::try_new(String::new()).expect("a caption encodes");
             writer.initialize_relation_field(&pin, pin_caption(), caption)
@@ -184,6 +184,10 @@ fn build(
         Edit::PinWeight(_, weight) => {
             let value = ApplicationEncodedScalarValue::try_new(*weight).unwrap();
             writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_weight(), value)
+        }
+        Edit::PinTally(_, tally) => {
+            let value = ApplicationEncodedScalarValue::try_new(*tally).unwrap();
+            writer.write_relation_field(decision.pin.as_ref().unwrap(), pin_tally(), value)
         }
         Edit::PinCaption(_, caption) => {
             let value = ApplicationEncodedScalarValue::try_new(caption.clone()).unwrap();
@@ -210,8 +214,8 @@ impl Edit {
             | Self::Restrict(label)
             | Self::Unrestrict(label)
             | Self::Pin(label, _)
-            | Self::PinWithoutWeight(label)
             | Self::PinWeight(label, _)
+            | Self::PinTally(label, _)
             | Self::PinCaption(label, _)
             | Self::Unpin(label) => Some(label),
             _ => None,

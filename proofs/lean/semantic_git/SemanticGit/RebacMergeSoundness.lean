@@ -19,14 +19,6 @@ proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_hom
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/reach.rs:143-154 sha256:3ce8219f96ec3d423fe4ce303e935aa4b28c7d11a6e3c6e48503e0ecfdc283c3
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:199-250 sha256:d51d8090d3b8ff3e753421cb331f5c583b1189004df742e063ac46136d0e40c8
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/workflows.rs:187-221 sha256:8c6b7158b33a13db841d35432255aad081f1a905b8962901f1878566c19f2895
-proof-mirror: crates/worth-merge-algebra/src/rebac_merge_gate.rs:129-145 sha256:f724db378e4b14c2836b6dd680d268c16af59644347cff2b9400ffe70ac9b40b
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/emergency_elevation.rs:34-101 sha256:5ba74578a54e082646fece7db8d2f820d574b56d690e126c9f338718680ed842
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/emergency_elevation.rs:139-160 sha256:c6027af2875aed6155d08ffe5cbde32eadc1a814e2e1a159202a84f2a5448972
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/records.rs:182-213 sha256:ce476af08f0bea428fc2e8f263c9ca1ebf7f2d7a456388343da4c0ac186889b5
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/regions.rs:313-347 sha256:0c7bec9594bdf686baae87880f1a52f878dc8398b3cc24c029008c7240e7f864
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/draft.rs:213-216 sha256:9303223aba275da0e38374c0c3ad33fd0e7c8c9025b898da859795e0f871b7f0
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/commit_patch.rs:161-165 sha256:ce3c38f948cdb7d24a84a1e3802fd856f067542301aa46b0a08c93eb37d247c8
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/adoption.rs:212-214 sha256:f0804ba9d5ff3ed32e45ca20428a02606ec2df5cc09c5c33cf3fa79e77dafd3f
 
 Composes the ReBAC lowering of `specs/lean/rebac_predicates/RebacPredicates.lean`
 with `DiffNonInterference`. A scoped diff or preview shows a principal that may not

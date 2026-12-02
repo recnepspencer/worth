@@ -119,8 +119,8 @@ fn pick_and_revert_apply_only_the_edge_fields_of_the_directed_commit() {
 fn reverting_an_optional_counter_restores_absence_and_keeps_the_caption() {
     on_each_medium("edge-optional-counter", |room| {
         let main = room.main();
-        room.edit(main, "bolt", Edit::PinWithoutWeight("heavy".into()));
-        let written = room.commit("main", "bolt", Edit::PinWeight("heavy".into(), 5));
+        pin(&room);
+        let written = room.commit("main", "bolt", Edit::PinTally("heavy".into(), 5));
         let before = room.commit(
             "main",
             "bolt",
@@ -136,7 +136,7 @@ fn reverting_an_optional_counter_restores_absence_and_keeps_the_caption() {
         assert!(
             matches!(delta.changes(), [SemanticChange::RelationField {
                 column, before: Some(AspectValue::UInt64(5)), after: None, ..
-            }] if column.field() == "Weight"),
+            }] if column.field() == "Tally"),
             "{:?}",
             delta.changes()
         );

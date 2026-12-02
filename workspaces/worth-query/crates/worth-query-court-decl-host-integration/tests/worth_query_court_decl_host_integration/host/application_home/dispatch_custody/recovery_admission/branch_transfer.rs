@@ -38,6 +38,18 @@ fn memory_and_directory_transfer_wait_for_the_original_recovery_claim() {
             true,
             &[Outcome::LostResponse, Outcome::Completed],
         );
+        // Keeps the commit the effect's commit is reverted against.
+        let before = owner(&home);
+        let main = before.branch();
+        before
+            .branches()
+            .create_branch(
+                main,
+                &BranchName::new("before-effect").unwrap(),
+                before.branches().observe(main).unwrap().revision(),
+            )
+            .unwrap();
+        drop(before);
         let original = emit(&home, ORIGINAL);
         let handle = mint(&home, &original);
         let name = BranchName::new("candidate").unwrap();

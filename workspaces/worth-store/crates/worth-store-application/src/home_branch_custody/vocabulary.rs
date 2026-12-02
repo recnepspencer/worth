@@ -1,6 +1,7 @@
 //! What the custody catalog records, as its callers read it back.
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use worth_runtime_world::facade::PinId;
 
 /// Text recorded for one principal or name is bounded, so one frame is.
 pub(crate) const MAXIMUM_TEXT_BYTES: usize = 256;
@@ -49,7 +50,6 @@ impl HomeReviewId {
 /// The exact heads a review merges, pinned when it opened.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HomeReviewOpening {
-    pub frontier_pin: Option<worth_runtime_world::facade::PinId>,
     pub target_branch: u64,
     pub target_revision: u64,
     pub target_commit: u64,
@@ -94,6 +94,8 @@ pub struct HomeReviewSettlement {
 pub struct HomeReviewEntry {
     pub id: HomeReviewId,
     pub opening: Arc<HomeReviewOpening>,
+    /// What keeps the history this review reads until it settles.
+    pub frontier_pin: PinId,
     pub phase: HomeReviewPhase,
     /// Advances with every transition; each transition names the one it saw.
     pub revision: u64,
