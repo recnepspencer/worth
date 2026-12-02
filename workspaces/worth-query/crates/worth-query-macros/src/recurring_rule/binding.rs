@@ -1,5 +1,6 @@
 //! The rule's runtime half: the fire invoker and the conditional binding a
 //! program installs from `conditionals: Configuration { field: Rule }`.
+use super::fire::FireLocals;
 use super::RecurringRule;
 use crate::facade_paths::{declaration, host};
 use proc_macro2::TokenStream;
@@ -25,12 +26,20 @@ pub(super) fn invoker(rule: &RecurringRule) -> TokenStream {
     let failure = quote!(#graph::WorthQueryTemporalInvocationFailure);
     let kind = quote!(#graph::WorthQueryTemporalInvocationFailureKind);
     let target = quote!(#graph::WorthQueryInvariantMutationTarget<#schema, #entity>);
+    let locals = FireLocals::new();
+    let FireLocals {
+        input,
+        reader,
+        firing,
+        refused,
+        effects,
+    } = &locals;
     let super::fire::Fire {
         projection,
         prepare,
         unpack,
         apply,
-    } = super::fire::emit(rule, &temporal, &kind, target);
+    } = super::fire::emit(rule, &temporal, &kind, target, &locals);
     quote! {
         impl #graph::WorthQueryTemporalOperationInvoker<#schema, #operation, #occurrence, #entity>
             for #temporal::WorthQueryRecurringInvoker<#name>
@@ -41,23 +50,23 @@ pub(super) fn invoker(rule: &RecurringRule) -> TokenStream {
 
             fn project(
                 &self,
-                input: &#occurrence,
-                reader: &mut #graph::WorthQueryApplicationOperationInvariantProjectionReader<
+                #input: &#occurrence,
+                #reader: &mut #graph::WorthQueryApplicationOperationInvariantProjectionReader<
                     '_, '_, #schema, #operation,
                 >,
                 _: &#graph::WorthQueryInvariantEntityIdentity<#schema, #entity>,
             ) -> ::core::result::Result<Self::Projection, #failure> {
-                let firing = reader
-                    .resolve_entity(#rule_id, ::core::clone::Clone::clone(&input.rule_id))
+                let #firing = #reader
+                    .resolve_entity(#rule_id, ::core::clone::Clone::clone(&#input.rule_id))
                     .map_err(|cause| #temporal::recurring_invocation_failure(
                         #kind::ProjectionRejected, cause,
                     ))?;
-                reader
-                    .decision_field(&firing, #fired_count)
+                #reader
+                    .decision_field(&#firing, #fired_count)
                     .map_err(|cause| #temporal::recurring_invocation_failure(
                         #kind::ProjectionRejected, cause,
                     ))?;
-                let refused = |cause| #temporal::recurring_invocation_failure(
+                let #refused = |cause| #temporal::recurring_invocation_failure(
                     #kind::ProjectionRejected, cause,
                 );
                 #prepare
@@ -75,14 +84,14 @@ pub(super) fn invoker(rule: &RecurringRule) -> TokenStream {
 
             fn apply(
                 &self,
-                input: #occurrence,
-                firing: Self::Projection,
-                effects: &mut #graph::WorthQueryApplicationEffectProgramBuilder<
+                #input: #occurrence,
+                #firing: Self::Projection,
+                #effects: &mut #graph::WorthQueryApplicationEffectProgramBuilder<
                     #schema, #operation, #occurrence, #entity,
                 >,
             ) -> ::core::result::Result<(), #failure> {
                 #unpack
-                let firing = effects.projected_entity(&firing).map_err(|cause| {
+                let #firing = #effects.projected_entity(&#firing).map_err(|cause| {
                     #temporal::recurring_invocation_failure(#kind::InvocationRejected, cause)
                 })?;
                 #apply

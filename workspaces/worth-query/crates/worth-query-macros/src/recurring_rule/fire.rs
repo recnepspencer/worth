@@ -1,9 +1,9 @@
 //! Splices application callbacks into the temporal invoker's two phases.
 use super::RecurringRule;
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::quote;
 use syn::meta::ParseNestedMeta;
-use syn::{parenthesized, Path, Token, Type};
+use syn::{parenthesized, Ident, Path, Token, Type};
 
 pub(super) struct Preparation {
     handler: Path,
@@ -27,6 +27,27 @@ impl Preparation {
     }
 }
 
+pub(super) struct FireLocals {
+    pub(super) input: Ident,
+    pub(super) reader: Ident,
+    pub(super) firing: Ident,
+    pub(super) refused: Ident,
+    pub(super) effects: Ident,
+}
+
+impl FireLocals {
+    pub(super) fn new() -> Self {
+        let span = Span::mixed_site();
+        Self {
+            input: Ident::new("__worth_input", span),
+            reader: Ident::new("__worth_reader", span),
+            firing: Ident::new("__worth_firing", span),
+            refused: Ident::new("__worth_refused", span),
+            effects: Ident::new("__worth_effects", span),
+        }
+    }
+}
+
 pub(super) struct Fire {
     pub projection: TokenStream,
     pub prepare: TokenStream,
@@ -38,36 +59,47 @@ pub(super) fn emit(
     rule: &RecurringRule,
     temporal: &TokenStream,
     kind: &TokenStream,
-    target: TokenStream,
+    target_type: TokenStream,
+    locals: &FireLocals,
 ) -> Fire {
-    let mut projection = target.clone();
-    let mut prepare = quote!(reader.mutation_target(&firing).map_err(refused));
+    let FireLocals {
+        input,
+        reader,
+        firing,
+        refused,
+        effects,
+    } = locals;
+    let span = Span::mixed_site();
+    let decision_local = Ident::new("__worth_decision", span);
+    let target = Ident::new("__worth_target", span);
+    let mut projection = target_type.clone();
+    let mut prepare = quote!(#reader.mutation_target(&#firing).map_err(#refused));
     let mut unpack = TokenStream::new();
     let mut decision_arg = TokenStream::new();
     if let Some(Preparation { handler, decision }) = &rule.prepare_fire {
-        projection = quote!((#target, #decision));
+        projection = quote!((#target_type, #decision));
         prepare = quote! {
-            let decision = #handler(#temporal::WorthQueryRecurringFire::new(input), &firing, reader)
+            let #decision_local = #handler(#temporal::WorthQueryRecurringFire::new(#input), &#firing, #reader)
                 .map_err(|cause| #temporal::recurring_invocation_failure(
                     #kind::ProjectionRejected, cause,
                 ))?;
-            let target = reader.mutation_target(&firing).map_err(refused)?;
-            ::core::result::Result::Ok((target, decision))
+            let #target = #reader.mutation_target(&#firing).map_err(#refused)?;
+            ::core::result::Result::Ok((#target, #decision_local))
         };
-        unpack = quote!(let (firing, decision) = firing;);
-        decision_arg = quote!(decision,);
+        unpack = quote!(let (#firing, #decision_local) = #firing;);
+        decision_arg = quote!(#decision_local,);
     }
     let fired_count = rule.column("fired_count");
     let advance = quote! {
-        effects
-            .write_field(&firing, #fired_count, input.fired_count.saturating_add(1))
+        #effects
+            .write_field(&#firing, #fired_count, #input.fired_count.saturating_add(1))
             .map_err(|cause| {
                 #temporal::recurring_invocation_failure(#kind::InvocationRejected, cause)
             })
     };
     let apply = if let Some(handler) = &rule.on_fire {
         quote! {
-            #handler(#temporal::WorthQueryRecurringFire::new(&input), &firing, #decision_arg effects)
+            #handler(#temporal::WorthQueryRecurringFire::new(&#input), &#firing, #decision_arg #effects)
                 .map_err(|cause| #temporal::recurring_invocation_failure(
                     #kind::InvocationRejected, cause,
                 ))?;

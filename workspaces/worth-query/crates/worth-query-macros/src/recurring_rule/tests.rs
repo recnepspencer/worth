@@ -110,7 +110,7 @@ fn a_hook_uses_the_fire_operation_and_extends_its_access_set() {
         "column_member (\"title\") } > > :: WriteMarker",
         "effects :: target",
         "effects :: create_task",
-        "& firing , decision , effects",
+        "& __worth_firing , __worth_decision , __worth_effects",
     ] {
         assert!(expanded.contains(expected), "missing {expected}");
     }
@@ -125,7 +125,7 @@ fn a_hook_uses_the_fire_operation_and_extends_its_access_set() {
         "struct Recurrence;",
     )
     .unwrap();
-    assert!(unprepared.contains("& firing , effects"));
+    assert!(unprepared.contains("& __worth_firing , __worth_effects"));
 }
 
 #[test]
@@ -144,4 +144,24 @@ fn a_hook_cannot_override_the_operation_authorization() {
     )
     .unwrap_err();
     assert!(refusal.to_string().contains("require `on_fire`"));
+}
+
+#[test]
+fn single_segment_hooks_keep_their_names_when_invoker_locals_would_shadow_them() {
+    let expanded = expansion(
+        ", principal_only, on_fire = effects, prepare_fire(reader, Decision)",
+        "struct Recurrence;",
+    )
+    .unwrap();
+
+    for expected in [
+        "__worth_reader : & mut",
+        "let __worth_decision = reader (",
+        "& __worth_firing , __worth_reader)",
+        "__worth_effects : & mut",
+        "effects (:: worth_query_host",
+        "& __worth_firing , __worth_decision , __worth_effects)",
+    ] {
+        assert!(expanded.contains(expected), "missing {expected}");
+    }
 }
