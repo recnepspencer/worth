@@ -182,7 +182,6 @@ impl<'a> ExecutionResourceLease<'a> {
             Some(ExecutionFallbackCause::PlatformSerial)
         } else if self
             .lineage()
-            .iter()
             .any(|node| node.posture == ExecutionPosture::Serial)
         {
             Some(ExecutionFallbackCause::PolicySerial)
@@ -214,11 +213,6 @@ impl<'a> ExecutionResourceLease<'a> {
     pub(crate) fn deadline(&self) -> Option<crate::MonotonicDeadline> {
         self.node.deadline.clone()
     }
-
-    pub(crate) fn cancellation_lineage(&self) -> impl Iterator<Item = CancellationToken> + '_ {
-        std::iter::successors(Some(self.node.as_ref()), |node| node.parent.as_deref())
-            .map(|node| node.cancellation.clone())
-    }
 }
 
 impl ExecutionLeaseStatus {
@@ -249,5 +243,18 @@ impl ExecutionLeaseStatus {
             .deadline
             .as_ref()
             .is_some_and(|deadline| deadline.is_elapsed())
+    }
+
+    /// Whether this lineage already observes every cancellation `other`
+    /// observes: `other` names this node or one of its ancestors.
+    pub(crate) fn covers(&self, other: &Self) -> bool {
+        std::iter::successors(Some(&self.node), |node| node.parent.as_ref())
+            .any(|node| Arc::ptr_eq(node, &other.node))
+    }
+
+    /// The cancellation token of every node, tip first.
+    pub(crate) fn cancellation_tokens(&self) -> impl Iterator<Item = CancellationToken> + '_ {
+        std::iter::successors(Some(self.node.as_ref()), |node| node.parent.as_deref())
+            .map(|node| node.cancellation.clone())
     }
 }

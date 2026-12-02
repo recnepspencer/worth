@@ -32,7 +32,7 @@ pub(crate) fn active_cancelled() -> bool {
     ACTIVE_METER.with(|active| {
         active.borrow().last().is_some_and(|meter| {
             let meter = meter.borrow();
-            meter.limits.tokens.iter().any(|token| token.is_cancelled())
+            meter.limits.cancellation.is_cancelled()
                 || meter.checkpoint_stop == Some(super::KernelStop::Cancelled)
         })
     })

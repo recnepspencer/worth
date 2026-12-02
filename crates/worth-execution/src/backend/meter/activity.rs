@@ -6,7 +6,10 @@ use std::{
 
 use super::{KernelContext, MemoryActivityGuard, PhysicalActivity, RunLimits, ACTIVE_METER};
 
-impl Drop for super::KernelMeterGuard {
+/// Pops the scope's meter from this thread's active stack when its kernel exits.
+pub(crate) struct KernelMeterGuard;
+
+impl Drop for KernelMeterGuard {
     fn drop(&mut self) {
         ACTIVE_METER.with(|active| {
             let meter = active.borrow_mut().pop().expect("balanced kernel meter");

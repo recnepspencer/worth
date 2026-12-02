@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use super::{room, ExecutionResourceLease, LeaseDenial, ResourceReservation};
+use super::{room, ChargedLineage, ExecutionResourceLease, LeaseDenial, ResourceReservation};
 
 impl ExecutionResourceLease<'_> {
     pub(crate) fn lineage_depth(&self) -> usize {
@@ -43,21 +43,21 @@ impl ExecutionResourceLease<'_> {
             &ledger,
             self.authority.config.charged_memory_bytes,
             held,
-            lineage.iter().map(|node| {
-                let old = if memory.lineage.contains(&node.id) {
+            lineage.clone().map(|node| {
+                let old = if memory.lineage.contains(node.id) {
                     held
                 } else {
                     0
                 };
-                (*node, old)
+                (node, old)
             }),
             memory_bytes,
         )
         .map_err(LeaseDenial::MemoryExhausted)?;
         let old_budget = memory
             .lineage
-            .iter()
-            .find_map(|id| ledger.serial_budgets.get(id))
+            .ids()
+            .find_map(|id| ledger.serial_budgets.get(&id))
             .cloned();
         let new_budget = self.lineage_serial_budget_node();
         crate::SerialMemoryBudget::rebind_between(
@@ -67,18 +67,18 @@ impl ExecutionResourceLease<'_> {
             memory_bytes,
         )
         .map_err(|denial| {
-            LeaseDenial::MemoryExhausted(denial.offset_ancestor(lineage.len() as u32))
+            LeaseDenial::MemoryExhausted(denial.offset_ancestor(lineage.clone().count() as u32))
         })?;
         let process_used = ledger.charged_memory_bytes - held;
         let process_after = process_used + memory_bytes;
         ledger.charged_memory_bytes = process_after;
-        for id in &memory.lineage {
+        for id in memory.lineage.ids() {
             let usage = ledger
                 .nodes
-                .get_mut(id)
+                .get_mut(&id)
                 .expect("retained reservation has a node");
             usage.charged_memory_bytes -= held;
-            ledger.retire_if_idle(*id);
+            ledger.retire_if_idle(id);
         }
         if memory_bytes != 0 {
             if let Some((budget_node_id, budget)) = new_budget {
@@ -87,7 +87,7 @@ impl ExecutionResourceLease<'_> {
                     .entry(budget_node_id)
                     .or_insert_with(|| budget.clone());
             }
-            for node in &lineage {
+            for node in lineage {
                 ledger
                     .nodes
                     .entry(node.id)
@@ -96,9 +96,9 @@ impl ExecutionResourceLease<'_> {
             }
         }
         memory.lineage = if memory_bytes == 0 {
-            Vec::new()
+            ChargedLineage::empty()
         } else {
-            lineage.iter().map(|node| node.id).collect()
+            ChargedLineage::whole(&self.node)
         };
         memory.bytes = memory_bytes;
         let retired = ledger.take_unused_nodes();

@@ -16,6 +16,7 @@ use super::{
 
 mod array_backing;
 mod byte_backing;
+mod charged_lineage;
 mod diagnostic;
 mod fixed_backing;
 #[cfg(test)]
@@ -39,6 +40,7 @@ pub use array_backing::{
     ExecutionRequestArrayDenial,
 };
 pub use byte_backing::{ExecutionByteBuffer, ExecutionImmutableBytes};
+use charged_lineage::ChargedLineage;
 pub use fixed_backing::{
     ExecutionAllocationDenial, ExecutionAllocationDenialClass, ExecutionAllocationPolicy,
     ExecutionPhysicalAllocationDenialKind,
@@ -49,8 +51,8 @@ pub(crate) use interruption_view::{
 };
 pub use interruption_view::{ExecutionInterruptionView, ExecutionInterruptionViewDenial};
 pub(in crate::authority) use memory::LeaseMemory;
-pub(crate) use reservation::SlotRefusal;
 use reservation::{ClaimSlot, RunInline};
+pub(crate) use reservation::{ResourceReservation, SlotRefusal};
 pub(crate) use stage_origin::StageOrigin;
 pub use work_ledger::{staged_work_identity, WorkLedgerEvent, WorkLedgerSink};
 pub(in crate::authority) use worker_context::active_worker_serial_memory;
@@ -204,14 +206,9 @@ impl<'a> ExecutionResourceLease<'a> {
         }
     }
 
-    fn lineage(&self) -> Vec<&LeaseNode> {
-        let mut lineage = Vec::new();
-        let mut node = Some(self.node.as_ref());
-        while let Some(current) = node {
-            lineage.push(current);
-            node = current.parent.as_deref();
-        }
-        lineage
+    /// This lease's node and its ancestors, tip first, walked in place.
+    fn lineage(&self) -> impl Iterator<Item = &LeaseNode> + Clone + '_ {
+        std::iter::successors(Some(self.node.as_ref()), |node| node.parent.as_deref())
     }
 
     pub(in crate::authority) fn lineage_serial_budget(&self) -> Option<&super::SerialMemoryBudget> {
@@ -256,21 +253,17 @@ impl<'a> ExecutionResourceLease<'a> {
         });
         match active {
             Some((owner, active_node)) if owner == identity => {
-                let lineage = self.lineage();
-                let Some(position) = lineage.iter().position(|node| node.id == active_node) else {
+                let Some(position) = self.lineage().position(|node| node.id == active_node) else {
                     return Err(LeaseDenial::refused(LeaseDenial::UnrelatedNestedLease));
                 };
-                let worker_nodes = lineage[..position]
-                    .iter()
-                    .map(|node| node.id)
-                    .collect::<Vec<_>>();
+                let worker_nodes = ChargedLineage::prefix(&self.node, position);
                 self.reserve::<RunInline>(0, worker_nodes, 1, memory_bytes)
             }
             // An owned serial backing is still a root: a nested entry may
             // borrow only its invoking lease's lineage, never another root.
             Some(_) => Err(LeaseDenial::refused(LeaseDenial::UnrelatedNestedLease)),
             None => {
-                let worker_nodes = self.lineage().iter().map(|node| node.id).collect();
+                let worker_nodes = ChargedLineage::whole(&self.node);
                 self.reserve::<RunInline>(1, worker_nodes, 1, memory_bytes)
             }
         }
@@ -282,9 +275,9 @@ impl<'a> ExecutionResourceLease<'a> {
         memory_bytes: u64,
     ) -> Result<ResourceReservation, SlotRefusal> {
         let worker_nodes = if workers == 0 {
-            Vec::new()
+            ChargedLineage::empty()
         } else {
-            self.lineage().iter().map(|node| node.id).collect()
+            ChargedLineage::whole(&self.node)
         };
         self.reserve::<ClaimSlot>(workers, worker_nodes, workers, Some(memory_bytes))
     }
@@ -293,7 +286,7 @@ impl<'a> ExecutionResourceLease<'a> {
         &self,
         workers: usize,
     ) -> Result<ResourceReservation, SlotRefusal> {
-        let nodes = self.lineage().iter().map(|node| node.id).collect();
+        let nodes = ChargedLineage::whole(&self.node);
         self.reserve::<ClaimSlot>(workers, nodes, workers, None)
     }
 
@@ -301,7 +294,7 @@ impl<'a> ExecutionResourceLease<'a> {
         &self,
         memory_bytes: u64,
     ) -> Result<ResourceReservation, LeaseDenial> {
-        self.reserve::<RunInline>(0, Vec::new(), 0, Some(memory_bytes))
+        self.reserve::<RunInline>(0, ChargedLineage::empty(), 0, Some(memory_bytes))
     }
 
     /// Transfer the same live backing charge atomically to this lease.
@@ -322,19 +315,6 @@ impl<'a> ExecutionResourceLease<'a> {
     }
 }
 
-pub(crate) struct ResourceReservation {
-    authority: Arc<AuthorityInner>,
-    memory: Option<ReservedMemory>,
-    worker_lineage: Vec<u64>,
-    worker_count_per_node: usize,
-    process_workers: usize,
-}
-
-struct ReservedMemory {
-    lineage: Vec<u64>,
-    bytes: u64,
-}
-
 pub(crate) struct ActiveWorkerGuard;
 
 impl Drop for ActiveWorkerGuard {
@@ -342,45 +322,6 @@ impl Drop for ActiveWorkerGuard {
         ACTIVE_WORKER.with(|active| {
             active.borrow_mut().pop().expect("balanced worker context");
         });
-    }
-}
-
-impl Drop for ResourceReservation {
-    fn drop(&mut self) {
-        let mut ledger = self
-            .authority
-            .ledger
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        ledger.active_workers -= self.process_workers;
-        if let Some(memory) = &self.memory {
-            if memory.bytes != 0
-                && let Some(budget) = memory
-                    .lineage
-                    .iter()
-                    .find_map(|id| ledger.serial_budgets.get(id))
-            {
-                let _ = budget.resize(memory.bytes, 0);
-            }
-            ledger.charged_memory_bytes -= memory.bytes;
-        }
-        for id in &self.worker_lineage {
-            let usage = ledger.nodes.get_mut(id).expect("reservation has a node");
-            usage.active_workers -= self.worker_count_per_node;
-        }
-        if let Some(memory) = &self.memory {
-            for id in &memory.lineage {
-                let usage = ledger.nodes.get_mut(id).expect("reservation has a node");
-                usage.charged_memory_bytes -= memory.bytes;
-            }
-        }
-        let memory_nodes = self.memory.iter().flat_map(|memory| &memory.lineage);
-        for id in self.worker_lineage.iter().chain(memory_nodes) {
-            ledger.retire_if_idle(*id);
-        }
-        let retired = ledger.take_unused_nodes();
-        drop(ledger);
-        drop(retired);
     }
 }
 

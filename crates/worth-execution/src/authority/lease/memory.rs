@@ -149,9 +149,8 @@ impl LeaseMemory {
             return Err(LeaseDenial::refused(LeaseDenial::UnrelatedNestedLease));
         }
         let held = self.bytes;
-        let old = self.lineage().map(|node| node.id).collect::<Vec<_>>();
-        let new = std::iter::successors(Some(lease.node.as_ref()), |node| node.parent.as_deref())
-            .collect::<Vec<_>>();
+        let new =
+            || std::iter::successors(Some(lease.node.as_ref()), |node| node.parent.as_deref());
         let old_budget = self.lineage_serial_budget();
         let new_budget = lease.lineage_serial_budget();
         let mut ledger = self
@@ -163,21 +162,26 @@ impl LeaseMemory {
             &ledger,
             self.authority.config.charged_memory_bytes,
             held,
-            new.iter()
-                .map(|node| (*node, if old.contains(&node.id) { held } else { 0 })),
+            new().map(|node| {
+                let old = self.lineage().any(|held_on| held_on.id == node.id);
+                (node, if old { held } else { 0 })
+            }),
             bytes,
         )
         .map_err(LeaseDenial::MemoryExhausted)?;
         crate::SerialMemoryBudget::rebind_between(old_budget, new_budget, held, bytes).map_err(
-            |denial| LeaseDenial::MemoryExhausted(denial.offset_ancestor(new.len() as u32)),
+            |denial| LeaseDenial::MemoryExhausted(denial.offset_ancestor(new().count() as u32)),
         )?;
         ledger.charged_memory_bytes = ledger.charged_memory_bytes - held + bytes;
-        for id in old.iter().filter(|_| held != 0) {
-            let usage = ledger.nodes.get_mut(id).expect("held memory has a node");
+        for node in self.lineage().filter(|_| held != 0) {
+            let usage = ledger
+                .nodes
+                .get_mut(&node.id)
+                .expect("held memory has a node");
             usage.charged_memory_bytes -= held;
-            ledger.retire_if_idle(*id);
+            ledger.retire_if_idle(node.id);
         }
-        for node in new.iter().filter(|_| bytes != 0) {
+        for node in new().filter(|_| bytes != 0) {
             ledger
                 .nodes
                 .entry(node.id)

@@ -30,7 +30,7 @@ impl ExecutionResourceLease<'_> {
         let identity = Arc::as_ptr(&self.authority) as usize;
         let active = ACTIVE_WORKER.with(|workers| workers.borrow().last().cloned());
         active.is_some_and(|(owner, node, _)| {
-            owner == identity && self.lineage().iter().any(|member| member.id == node.id)
+            owner == identity && self.lineage().any(|member| member.id == node.id)
         })
     }
 
@@ -45,7 +45,7 @@ impl ExecutionResourceLease<'_> {
         ACTIVE_WORKER.with(|workers| match workers.borrow().last().cloned() {
             None => true,
             Some((owner, node, _)) => {
-                owner == identity && self.lineage().iter().any(|member| member.id == node.id)
+                owner == identity && self.lineage().any(|member| member.id == node.id)
             }
         })
     }
