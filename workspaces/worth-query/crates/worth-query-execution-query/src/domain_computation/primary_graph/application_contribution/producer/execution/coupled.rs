@@ -24,6 +24,7 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
@@ -118,13 +119,14 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         writer: crate::domain_computation::primary_graph::application_attempt::ApprovedCoupledWriter<'run>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<
         crate::domain_computation::primary_graph::application_attempt::CommitPreparedCoupledWriter<
             'run,
         >,
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome,
     > {
-        writer.prepare::<Schema, Binding::Operation>(execution, phase, runtime)
+        writer.prepare::<Schema, Binding::Operation>(execution, phase, runtime, coordination)
     }
     fn complete_coupled_writer(
         &self,

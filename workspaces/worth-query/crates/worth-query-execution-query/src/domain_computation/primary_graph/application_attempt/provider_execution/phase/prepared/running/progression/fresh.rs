@@ -15,6 +15,7 @@ use graph::application_attempt::{
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::provider::{WorthQueryPrimaryGraphProvider, WorthQueryProviderIdempotencyResolution};
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -165,9 +166,13 @@ where
     };
     let provider_session = staged.provider_session_terminal_binding();
     let resolution = proof.govern((), |()| {
-        authority
-            .provider()
-            .resolve_application_idempotency(execution, &provider_session)
+        PredicatePreparationRetirement::in_branch(authority.coordination(), |retired| {
+            authority.provider().resolve_application_idempotency(
+                execution,
+                &provider_session,
+                retired,
+            )
+        })
     });
     match resolution {
         Ok(Ok(WorthQueryProviderIdempotencyResolution::ReleasedOriginal(_))) => Some(Progression::Denied(WorthQueryApplicationCommitDenial::original_effect_released())),

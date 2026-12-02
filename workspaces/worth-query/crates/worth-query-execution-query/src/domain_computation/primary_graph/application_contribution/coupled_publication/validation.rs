@@ -129,6 +129,7 @@ impl<S: ApplicationSchema>
                         self.phase,
                         self.application,
                         approved,
+                        self.coordination,
                     )
                 });
             match prepared {

@@ -1,4 +1,5 @@
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedIdempotencyReadInternalPort as _;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _;
@@ -128,9 +129,13 @@ where
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         let custody = proof
             .govern((), |()| {
-                self.runtime
-                    .primary_provider
-                    .resolve_guarded_workflow_operation_custody(execution, bound, &product)
+                PredicatePreparationRetirement::in_branch(&coordination, |retired| {
+                    self.runtime
+                        .primary_provider
+                        .resolve_guarded_workflow_operation_custody(
+                            execution, bound, &product, retired,
+                        )
+                })
             })
             .map_err(|(_, denial)| {
                 WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(denial)
@@ -275,14 +280,18 @@ where
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         let resolutions = proof
             .govern((), |()| {
-                bindings
-                    .iter()
-                    .map(|(_, binding)| {
-                        self.runtime
-                            .primary_provider
-                            .resolve_idempotency_binding_at_product(execution, *binding, &product)
-                    })
-                    .collect::<Vec<_>>()
+                PredicatePreparationRetirement::in_branch(&coordination, |retired| {
+                    bindings
+                        .iter()
+                        .map(|(_, binding)| {
+                            self.runtime
+                                .primary_provider
+                                .resolve_idempotency_binding_at_product(
+                                    execution, *binding, &product, retired,
+                                )
+                        })
+                        .collect::<Vec<_>>()
+                })
             })
             .map_err(|(_, denial)| {
                 WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(denial)

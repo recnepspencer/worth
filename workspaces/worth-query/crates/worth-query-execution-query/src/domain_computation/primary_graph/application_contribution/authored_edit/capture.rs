@@ -128,6 +128,7 @@ pub(in crate::domain_computation::primary_graph) trait AuthoredEditStageExecutor
         writer: InspectedCoupledWriter<'run>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<CommitPreparedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome>;
     fn authorize(
         &self,

@@ -13,6 +13,7 @@ impl<'run> ApprovedCoupledWriter<'run> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &WorthQueryAdvancementPhase<'_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+        coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<CommitPreparedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome>
     where
         S: ApplicationSchema,
@@ -52,7 +53,7 @@ impl<'run> ApprovedCoupledWriter<'run> {
                     .expect("installed executor retains its own nominal writer");
                 let context = super::super::super::commit_resolution::WorthQueryAuthorizedCompareContext::from_admission(
                     &application.runtime.primary_provider, &custody.original_completion, &typed.admission, typed.idempotency,
-                    custody.lease.product().publication_binding(), custody.dispatch_outbox.take(), None, terminal,
+                    custody.lease.product().publication_binding(), custody.dispatch_outbox.take(), None, terminal, coordination,
                 );
                 let outcome = super::super::super::commit_resolution::finish_authorized_compare(
                     execution, compared, context,
@@ -140,7 +141,7 @@ impl CommitPreparedCoupledWriter<'_> {
             .downcast_ref::<CoupledWriterAdmission<S, B>>()
             .expect("installed participant retains its nominal admission");
         let context = super::super::super::commit_resolution::WorthQueryAuthorizedCompareContext::from_admission(
-            provider, &custody.original_completion, &typed.admission, typed.idempotency, product, custody.dispatch_outbox.take(), None, terminal,
+            provider, &custody.original_completion, &typed.admission, typed.idempotency, product, custody.dispatch_outbox.take(), None, terminal, coordination,
         );
         let outcome = super::super::super::commit_resolution::finish_authorized_compare(
             execution, compared, context,

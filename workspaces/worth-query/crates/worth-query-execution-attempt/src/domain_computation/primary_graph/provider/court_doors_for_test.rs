@@ -79,7 +79,12 @@ impl WorthQueryPrimaryGraphProvider {
         super::WorthQueryProviderIdempotencyResolution,
         super::WorthQueryProviderIdempotencyResolutionDenial,
     > {
-        self.resolve_idempotency_binding_at_product(execution, binding, product)
+        self.resolve_idempotency_binding_at_product(
+            execution,
+            binding,
+            product,
+            &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default(),
+        )
     }
 
     #[doc(hidden)]

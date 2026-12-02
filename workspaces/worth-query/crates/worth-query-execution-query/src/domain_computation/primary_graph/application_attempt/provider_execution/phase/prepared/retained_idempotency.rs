@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph as graph;
 use graph::application_attempt::provider_compare_denial::provider_session_execution_denied;
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
@@ -77,10 +78,12 @@ where
         }
     };
     match proof.govern((), |()| {
-        application
-            .runtime
-            .primary_provider
-            .resolve_idempotency_binding_at_product(execution, idempotency, product)
+        PredicatePreparationRetirement::in_branch(coordination, |retired| {
+            application
+                .runtime
+                .primary_provider
+                .resolve_idempotency_binding_at_product(execution, idempotency, product, retired)
+        })
     }) {
         Err(((), denial)) => Some(commit_outcome_from_authorization_denial(
             denial,

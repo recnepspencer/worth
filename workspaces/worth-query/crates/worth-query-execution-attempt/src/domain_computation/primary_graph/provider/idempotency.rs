@@ -1,5 +1,6 @@
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationIdempotencyBinding;
+use crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
 pub mod publication_appendix;
@@ -61,6 +62,7 @@ impl WorthQueryPrimaryGraphProvider {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         binding: WorthQueryApplicationIdempotencyBinding,
         product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
+        retired: &mut PredicatePreparationRetirement,
     ) -> WorthQueryProviderGuardedWorkflowOperationCustody {
         use WorthQueryProviderGuardedWorkflowOperationCustody as Custody;
 
@@ -112,7 +114,7 @@ impl WorthQueryPrimaryGraphProvider {
                 WorthQueryProviderIdempotencyResolutionDenial::Unavailable,
             );
         }
-        match self.resolve_idempotency_binding_at_product(execution, binding, product) {
+        match self.resolve_idempotency_binding_at_product(execution, binding, product, retired) {
             Ok(WorthQueryProviderIdempotencyResolution::PreparationBusy) => Custody::Indeterminate(
                 WorthQueryProviderIdempotencyResolutionDenial::PreparationBusy,
             ),
@@ -142,6 +144,7 @@ impl WorthQueryPrimaryGraphProvider {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         binding: WorthQueryApplicationIdempotencyBinding,
         product: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding,
+        retired: &mut PredicatePreparationRetirement,
     ) -> Result<
         WorthQueryProviderIdempotencyResolution,
         WorthQueryProviderIdempotencyResolutionDenial,
@@ -152,7 +155,7 @@ impl WorthQueryPrimaryGraphProvider {
             &candidates,
             product,
             crate::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose::Execute,
-            &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default(),
+            retired,
         )
     }
 
@@ -160,6 +163,7 @@ impl WorthQueryPrimaryGraphProvider {
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         provider_session: &crate::domain_computation::provider_session::WorthQueryProviderSessionTerminalBinding,
+        retired: &mut PredicatePreparationRetirement,
     ) -> Result<
         WorthQueryProviderIdempotencyResolution,
         WorthQueryProviderIdempotencyResolutionDenial,
@@ -170,7 +174,7 @@ impl WorthQueryPrimaryGraphProvider {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .idempotency_basis(provider_session)
             .ok_or(WorthQueryProviderIdempotencyResolutionDenial::Unavailable)?;
-        basis.resolve(execution, self)
+        basis.resolve(execution, self, retired)
     }
 
     /// Observe the selected product occurrence's current Relational basis and
