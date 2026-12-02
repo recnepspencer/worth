@@ -125,6 +125,12 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
         commits: CommitIndex,
         canonical_members: Vec<serde::de::IgnoredAny>,
         retained_empty_components: Vec<serde::de::IgnoredAny>,
+        roots: Roster,
+    }
+    /// `CHK28`: the distinct region table and the roots that index it.
+    #[derive(serde::Deserialize)]
+    struct Roster {
+        regions: Vec<serde::de::IgnoredAny>,
         roots: Vec<serde::de::IgnoredAny>,
     }
     #[derive(serde::Deserialize)]
@@ -146,7 +152,7 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
     let decoded: Captured = rmp_serde::from_slice(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK27\n")
+            .strip_prefix(b"WORTH-REL-CHK28\n")
             .unwrap(),
     )
     .unwrap();
@@ -170,7 +176,8 @@ fn complete_empty_archive_and_initial_installation_preserve_unused_original_sche
         }),
         "the unused physical constraint must survive in the full original image"
     );
-    assert!(directory.roots.is_empty());
+    assert!(directory.roots.roots.is_empty());
+    assert!(directory.roots.regions.is_empty());
     drop(decoded);
     drop(complete);
     assert!(

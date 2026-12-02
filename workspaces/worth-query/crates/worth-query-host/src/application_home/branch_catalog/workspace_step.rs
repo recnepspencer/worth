@@ -56,6 +56,36 @@ pub(crate) fn cursor<P: InstallableProgram>(
     .map_err(denial::from_branch)?
 }
 
+/// Where a certification step stops: exactly the durable state a process
+/// that died there leaves behind.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StepCut {
+    /// An undo from the tip pinned the redo tip; World has not moved.
+    AfterTipPinned,
+    /// A redo moved the head onto the redo tip; its pin is not released.
+    BeforeTipRelease,
+}
+
+/// One step from exactly `expected`, stopped at `cut`. Nothing after the cut
+/// runs: no pin release, no audit entry.
+pub(crate) fn step_to_cut<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+    expected: UndoHeadToken,
+    cut: StepCut,
+) -> Result<(), UndoDenial> {
+    let way = match cut {
+        StepCut::AfterTipPinned => StepWay::Undo,
+        StepCut::BeforeTipRelease => StepWay::Redo,
+    };
+    operate(session, |operation| {
+        Ok(match operation.admit_whole() {
+            Ok(_) => operation.move_head(expected, way, Some(cut)).map(drop),
+            Err(refused) => Err(denial::from_branch(refused)),
+        })
+    })
+    .map_err(denial::from_branch)?
+}
+
 /// One undo or redo from exactly `expected`.
 pub(crate) fn step<P: InstallableProgram>(
     session: &WorthQueryHostSession<'_, P::Schema, P>,
@@ -98,6 +128,32 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         expected: UndoHeadToken,
         way: StepWay,
     ) -> Result<UndoMoveOutcome, UndoDenial> {
+        let Some((actual, moved, tip)) = self.move_head(expected, way, None)? else {
+            return Err(UndoDenial::Unavailable("query.host.undo.stopped".to_owned()));
+        };
+        let branch = moved.lifecycle_incarnation().ordinal();
+        if way == StepWay::Redo && tip.is_some_and(|tip| tip.tip_commit == ordinal(&moved)) {
+            // The tip serves again: its pin is released once the head is it.
+            let _ = self.custody().release_redo_tip(self.execution, branch);
+        }
+        Ok(UndoMoveOutcome {
+            previous_head: actual,
+            current_head: UndoHeadToken::of(&moved),
+            cursor: self.cursor_at(&moved)?,
+        })
+    }
+
+    /// Admit a step from exactly `expected`, pin the redo tip when an undo
+    /// leaves it, and move the head: the step up to its pin release. Returns
+    /// the head it left, the moved head and the redo tip it stepped under,
+    /// or `None` when `cut` stopped it before World moved.
+    fn move_head(
+        &self,
+        expected: UndoHeadToken,
+        way: StepWay,
+        cut: Option<StepCut>,
+    ) -> Result<Option<(UndoHeadToken, ProductBranchObservation, Option<HomeRedoTip>)>, UndoDenial>
+    {
         let head = self.workspace_head()?;
         let actual = UndoHeadToken::of(&head);
         if actual != expected {
@@ -129,6 +185,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                     UndoDenial::Unavailable(cause.report_code().as_str().to_owned())
                 })?;
         }
+        if cut == Some(StepCut::AfterTipPinned) {
+            return Ok(None);
+        }
         let moved = match step_workspace(self.graph, self.phase, &head, &target) {
             Ok(moved) => moved,
             Err(refused) => {
@@ -138,15 +197,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 return Err(denial::from_step(&refused));
             }
         };
-        if way == StepWay::Redo && tip.is_some_and(|tip| tip.tip_commit == ordinal(&moved)) {
-            // The tip serves again: its pin is released once the head is it.
-            let _ = self.custody().release_redo_tip(self.execution, branch);
-        }
-        Ok(UndoMoveOutcome {
-            previous_head: actual,
-            current_head: UndoHeadToken::of(&moved),
-            cursor: self.cursor_at(&moved)?,
-        })
+        Ok(Some((actual, moved, tip)))
     }
 
     /// The commit one undo of `head` returns to: its recorded step's base, or

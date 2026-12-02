@@ -22,12 +22,18 @@ struct Checkpoint {
 }
 #[derive(serde::Deserialize)]
 struct Manifest {
+    roots: Roster,
+}
+/// `CHK28`: each distinct region once; a root names its regions by index.
+#[derive(serde::Deserialize)]
+struct Roster {
+    regions: Vec<Region>,
     roots: Vec<Root>,
 }
 #[derive(serde::Deserialize)]
 struct Root {
     commit_id: CommitId,
-    regions: Vec<Region>,
+    regions: Vec<u32>,
 }
 #[derive(serde::Deserialize)]
 struct Region {
@@ -131,7 +137,7 @@ fn reopened(execution: &ExecutionRequest<'_, '_>) -> Reopened {
     let manifest = rmp_serde::from_slice::<Checkpoint>(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK27\n")
+            .strip_prefix(b"WORTH-REL-CHK28\n")
             .unwrap(),
     )
     .unwrap()
@@ -230,8 +236,8 @@ fn cold_selected_index_refresh_preserves_budget_gate_and_reads_head_without_hist
         .unwrap();
     let commit = basis.observation().commit_id().unwrap();
     assert_ne!(commit, fixture.generation.source_commit_id);
-    let selected = fixture
-        .manifest
+    let roster = &fixture.manifest.roots;
+    let selected = roster
         .roots
         .iter()
         .find(|root| root.commit_id == commit)
@@ -239,6 +245,7 @@ fn cold_selected_index_refresh_preserves_budget_gate_and_reads_head_without_hist
     let region = selected
         .regions
         .iter()
+        .map(|index| &roster.regions[*index as usize])
         .find(|region| region.partition_id == fixture.entity.partition_id)
         .unwrap();
     let head = region.head;

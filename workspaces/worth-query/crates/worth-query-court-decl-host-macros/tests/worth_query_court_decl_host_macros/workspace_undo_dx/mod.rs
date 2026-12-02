@@ -1,6 +1,8 @@
 //! Personal workspace undo and redo through `session.undo()` and
 //! `owned_session.undo()`, on each storage medium, over the stockroom program.
+mod barrier_court;
 mod concurrency_court;
+mod crash_court;
 mod disclosure_court;
 mod group_court;
 mod linear_court;
@@ -79,6 +81,18 @@ impl Desk {
 
     fn durable(&self) -> bool {
         self.path.is_some()
+    }
+
+    /// Drop a Directory Home without closing it, as a process that died
+    /// does, and open what it recorded.
+    fn crashed(self) -> Self {
+        let path = self.path.expect("only a Directory Home outlives a crash");
+        drop(self.home);
+        Self {
+            home: program::open(Some(&path), &self.clock, 0),
+            path: Some(path),
+            clock: self.clock,
+        }
     }
 
     fn session(&self) -> Session<'_> {

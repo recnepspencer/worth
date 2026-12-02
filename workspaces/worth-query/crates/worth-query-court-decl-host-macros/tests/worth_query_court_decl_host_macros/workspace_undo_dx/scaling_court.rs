@@ -7,10 +7,9 @@ use super::*;
 use crate::cost::measure;
 
 /// Allocations of a cursor read, an undo and a redo at the tip of `history`
-/// commits. A Memory Home: the step's own work is the same on each medium,
-/// and a thousand Directory commits cost minutes of checkpoint capture.
-fn step_work(history: usize) -> [usize; 3] {
-    let desk = Desk::open(None);
+/// commits, on a Memory Home (`path` None) or a Directory Home.
+fn step_work(history: usize, path: Option<PathBuf>) -> [usize; 3] {
+    let desk = Desk::open(path);
     for edit in 0..history {
         desk.labelled(&format!("Edit {edit}"), "bolt", Edit::Receive(1));
     }
@@ -30,10 +29,7 @@ fn step_work(history: usize) -> [usize; 3] {
     [read, undone, redone]
 }
 
-#[test]
-fn a_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
-    let short = step_work(100);
-    let long = step_work(1_000);
+fn costs_the_same(medium: &str, short: [usize; 3], long: [usize; 3]) {
     for (name, (short, long)) in ["cursor", "undo", "redo"]
         .iter()
         .zip(short.into_iter().zip(long))
@@ -41,9 +37,21 @@ fn a_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
         let ratio = long as f64 / short as f64;
         assert!(
             ratio <= 1.1,
-            "{name}: {short} allocations at 100 commits, {long} at 1000 ({ratio:.3}x)"
+            "{medium} {name}: {short} allocations at 100 commits, {long} at 1000 ({ratio:.3}x)"
         );
     }
+}
+
+#[test]
+fn a_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
+    costs_the_same("Memory", step_work(100, None), step_work(1_000, None));
+}
+
+#[test]
+fn a_directory_step_costs_the_same_after_a_hundred_or_a_thousand_commits() {
+    let short = step_work(100, Some(home_path("scaling-100")));
+    let long = step_work(1_000, Some(home_path("scaling-1000")));
+    costs_the_same("Directory", short, long);
 }
 
 #[test]

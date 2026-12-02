@@ -11,3 +11,7 @@ pub use crate::session::undo::{
     UndoHeadToken, UndoMoveOutcome, UndoRewindBarrier, UndoWatch, UndoWatchEvent,
     WorkspaceUndoMode,
 };
+/// Certification door; callers are recorded in
+/// `tools/boundary-check/config/control-callers.txt`.
+#[doc(hidden)]
+pub use crate::session::undo::WorkspaceStepCutForTest;

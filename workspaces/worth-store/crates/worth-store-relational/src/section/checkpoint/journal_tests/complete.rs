@@ -94,7 +94,7 @@ fn genuine_complete_section_retains_capture_and_resumes_same_selection_ack() {
     let prepared =
         prepare_home_section(&section.complete_checkpoint_preparation(), execution).unwrap();
     assert_eq!(prepared.covered().0, 1);
-    let native_magic = b"WORTH-REL-CHK27\n";
+    let native_magic = b"WORTH-REL-CHK28\n";
     let admission = prepared.admission_section().concat();
     assert_eq!(admission.len(), prepared.admission_section_len());
     assert!(admission

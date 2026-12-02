@@ -71,7 +71,7 @@ pub use tags::FrontierTagging;
 pub use watch::{BranchCatalogEvent, BranchCatalogWatch, BRANCH_AUDIT_PAGE_MAXIMUM};
 pub(crate) use workspace_step::{
     cursor as workspace_cursor, record_adopted_group, record_step_label, step as workspace_step,
-    HomeUndoStepLabel, StepWay,
+    step_to_cut as workspace_step_to_cut, HomeUndoStepLabel, StepCut, StepWay,
 };
 pub use worth_query_execution::facade::application_home_integration::{
     WorthQueryChangeCheckpoint, WorthQueryChangeStreamDenial, WorthQueryChangeStreamPage,

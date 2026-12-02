@@ -14,11 +14,14 @@
 //! `session.branches().revert_commit`, an auditable commit of its own. Every
 //! undo, redo and refused attempt is recorded in the Home's branch audit
 //! trail under its principal.
+mod crash_cut;
 pub(crate) mod denial;
 mod labeled;
 mod navigation;
 mod watch;
 
+#[doc(hidden)]
+pub use crash_cut::WorkspaceStepCutForTest;
 pub use denial::{UndoDenial, UndoRewindBarrier};
 pub use labeled::{LabeledSession, OwnedLabeledSession};
 pub use watch::{UndoWatch, UndoWatchEvent};

@@ -18,12 +18,18 @@ struct Wire {
 }
 #[derive(Deserialize)]
 struct Manifest {
+    roots: Roster,
+}
+/// `CHK28`: each distinct region once; a root names its regions by index.
+#[derive(Deserialize)]
+struct Roster {
+    regions: Vec<Region>,
     roots: Vec<Root>,
 }
 #[derive(Deserialize)]
 struct Root {
     commit_id: CommitId,
-    regions: Vec<Region>,
+    regions: Vec<u32>,
 }
 #[derive(Deserialize)]
 struct Region {
@@ -67,12 +73,12 @@ pub(super) fn partition_image(
     let wire: Wire = rmp_serde::from_slice(
         checkpoint
             .bytes()
-            .strip_prefix(b"WORTH-REL-CHK27\n")
+            .strip_prefix(b"WORTH-REL-CHK28\n")
             .unwrap(),
     )
     .unwrap();
-    let root = wire
-        .manifest
+    let roster = &wire.manifest.roots;
+    let root = roster
         .roots
         .iter()
         .find(|root| root.commit_id == commit)
@@ -80,6 +86,7 @@ pub(super) fn partition_image(
     let region = root
         .regions
         .iter()
+        .map(|index| &roster.regions[*index as usize])
         .find(|region| region.partition_id == partition)
         .unwrap();
     let member = checkpoint
