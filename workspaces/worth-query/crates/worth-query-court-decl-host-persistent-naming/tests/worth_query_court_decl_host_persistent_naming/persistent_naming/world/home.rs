@@ -21,18 +21,22 @@ pub fn location() -> PathBuf {
     worth_query_testkit_host::facade::host::application_home::location()
 }
 
-fn request(
+fn request<P>(
     location: WorthQueryApplicationHomeLocation,
-) -> WorthQueryApplicationHomeRequest<'static, Schema, Program> {
+    build: &str,
+) -> WorthQueryApplicationHomeRequest<'static, Schema, P>
+where
+    P: ApplicationProgramDefinition<Schema, Contributions = (Contribution,)>,
+{
     WorthQueryApplicationHomeRequest::new(
         location,
-        ApplicationProgramAuthoring::<Schema, Program>::begin()
+        ApplicationProgramAuthoring::<Schema, P>::begin()
             .validated_program()
             .unwrap(),
         WorthQueryApplicationProgramRoster::new(),
         Schema::declaration().unwrap(),
         ((),),
-        ApplicationBuildIdentity::parse(BUILD).unwrap(),
+        ApplicationBuildIdentity::parse(build).unwrap(),
         host_limits(
             worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system(),
         ),
@@ -43,10 +47,23 @@ fn request(
 /// Opens the Home at `location`: memory or a new directory is seeded once; an
 /// existing directory is readmitted from its checkpoint and Journal tail.
 fn open(location: WorthQueryApplicationHomeLocation) -> Home {
+    open_program(location, BUILD)
+}
+
+/// Opens program `P`'s Home at `location` under build identity `build`, as
+/// `open` does the shared program's.
+pub fn open_program<P>(
+    location: WorthQueryApplicationHomeLocation,
+    build: &str,
+) -> WorthQueryApplicationHome<Schema, P>
+where
+    P: ApplicationProgramDefinition<Schema, Contributions = (Contribution,)>,
+    P::Outputs: WorthQueryApplicationProgramRoots<Schema>,
+{
     let lease = checkpoint_capture::lease(256 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     with_bootstrap_advancement_from_request(execution, |phase| {
-        request(location).open_in_advancement(&phase)
+        request::<P>(location, build).open_in_advancement(&phase)
     })
     .unwrap()
     .unwrap_or_else(|refused| panic!("the Home must open: {refused:?}"))
@@ -59,7 +76,9 @@ fn open_directory(location: &std::path::Path) -> Home {
 }
 
 /// Captures a checkpoint now, so a later reopen restores it plus the tail.
-pub fn checkpoint(home: &Home) {
+pub fn checkpoint<P: ApplicationProgramDefinition<Schema>>(
+    home: &WorthQueryApplicationHome<Schema, P>,
+) {
     let lease = checkpoint_capture::lease(256 << 20);
     home.checkpoint(&worth_execution::ExecutionRequest::leased(&lease))
         .unwrap_or_else(|refused| panic!("checkpoint must settle: {refused:?}"));

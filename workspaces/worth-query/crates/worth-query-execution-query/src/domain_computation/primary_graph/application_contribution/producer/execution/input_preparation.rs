@@ -281,6 +281,13 @@ where
         source: source.root(),
         component,
     };
+    // Name reads on the applied candidate read the committed name index at
+    // its basis. The capture borrows only that: no producer observation,
+    // applied output, envelope name or group read is lent, so each of those
+    // refuses typed as on any reader without them.
+    let names = crate::domain_computation::primary_graph::application_query::SourceQueryReaderAccess::ordinary(
+        runtime, &shared, external, request,
+    );
     let (result, projection, _) = runtime
         .mutation_projection
         .project_applied_operation(
@@ -289,7 +296,7 @@ where
             before_pin,
             candidate,
             own_outputs,
-            None,
+            Some(&names),
             // Input capture lends no source-query posture.
             None,
             |reader, scope| {
