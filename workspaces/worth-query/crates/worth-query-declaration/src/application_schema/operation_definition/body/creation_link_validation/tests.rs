@@ -77,3 +77,111 @@ fn cold_self_edge_requires_a_self_edge_relation_and_equal_endpoints() {
         refused
     );
 }
+
+#[test]
+fn cold_principal_link_must_match_the_declared_direction() {
+    use crate::application_operation::{
+        ApplicationMutationDescription, ApplicationMutationDescriptionParts,
+        ApplicationMutationScopeDescription, ApplicationMutationScopeResolutionMode,
+        ApplicationWorkflowExecutionRequirements,
+    };
+    use crate::application_schema::ApplicationFieldBindingLocus;
+    use crate::portable_identity::WorthQueryPortableTypeIdentity;
+    use worth_foundational::facade::ScalarAspectType;
+
+    let link = Link {
+        relation: "OpenedProject".into(),
+        from: "Principal".into(),
+        to: "Project".into(),
+        key: "opener".into(),
+        direction: Direction::FromScope,
+        posture: Posture::Append,
+        source: Source::Principal {
+            mutation_binding: "creator".into(),
+            principal_binding: "actor".into(),
+            identity: ApplicationFieldBindingLocus::new("Principal", "Facts", "Id"),
+        },
+    };
+    let identity = WorthQueryPortableTypeIdentity::declared;
+    let mut members = vec![
+        Member::Relation {
+            relation: link.relation.clone(),
+            from: link.from.clone(),
+            to: link.to.clone(),
+            integrity: Integrity::same_context_unbounded_retain_dangling().into(),
+        },
+        Member::OperationProgram {
+            operation: "NewProject".into(),
+            target: link.program_target(),
+        },
+        Member::ApplicationMutation {
+            description: ApplicationMutationDescription::from_untrusted_parts(
+                ARCHIVE_DECODE,
+                ApplicationMutationDescriptionParts {
+                    binding_identity: identity("creator"),
+                    operation: "NewProject".into(),
+                    input_identity: identity("input"),
+                    result_identity: identity("result"),
+                    denial_identity: identity("denial"),
+                    scope: ApplicationMutationScopeDescription {
+                        entity: "Workspace".into(),
+                        aspect: "Facts".into(),
+                        field: "Id".into(),
+                        resolution: ApplicationMutationScopeResolutionMode::InputField,
+                    },
+                    output_roles: vec![],
+                    output_role_families: vec![],
+                    workflow_execution_requirements:
+                        ApplicationWorkflowExecutionRequirements::not_applicable(),
+                    inspection_disclosure: None,
+                },
+            ),
+        },
+        Member::PrincipalBinding {
+            binding: "actor".into(),
+            mapping_entity: "Mapping".into(),
+            identity_aspect: "Facts".into(),
+            identity_field: "Identity".into(),
+            status_aspect: "Facts".into(),
+            status_field: "Status".into(),
+            target_relation: "MappingPrincipal".into(),
+            principal_entity: "Principal".into(),
+            principal_identity_aspect: "Facts".into(),
+            principal_identity_field: "Id".into(),
+            principal_identity_scalar_family: ScalarAspectType::UInt64,
+            principal_identity_value_type: "u64".into(),
+        },
+    ];
+    members.extend(
+        link.source_reads()
+            .into_iter()
+            .map(|target| Member::OperationDecisionRead {
+                operation: "NewProject".into(),
+                target,
+            }),
+    );
+    let body = |link| {
+        let creation =
+            Creation::from_untrusted(ARCHIVE_DECODE, "Project".into(), "project".into(), vec![])
+                .with_untrusted_links(vec![link]);
+        Body::from_untrusted_in_scope(
+            ARCHIVE_DECODE,
+            "Workspace".into(),
+            vec![],
+            Some(creation),
+            vec![],
+        )
+    };
+    assert_eq!(
+        validate_links("NewProject", &body(link.clone()), &members),
+        Ok(())
+    );
+    let reversed = Link {
+        direction: Direction::ToScope,
+        ..link
+    };
+    assert_eq!(
+        validate_links("NewProject", &body(reversed), &members),
+        Err(Denial::program_body_dependency("NewProject"))
+    );
+}

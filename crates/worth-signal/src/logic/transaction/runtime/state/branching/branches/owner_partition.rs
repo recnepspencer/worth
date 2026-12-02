@@ -198,15 +198,6 @@ where
         self.check_branch_ancestor(ancestor, descendant).0
     }
 
-    #[cfg(test)]
-    pub(crate) fn is_branch_ancestor_with_hops(
-        &self,
-        ancestor: SignalBranchId,
-        descendant: SignalBranchId,
-    ) -> (bool, usize) {
-        self.check_branch_ancestor(ancestor, descendant)
-    }
-
     fn check_branch_ancestor(
         &self,
         ancestor: SignalBranchId,
@@ -366,3 +357,7 @@ where
 #[cfg(test)]
 #[path = "owner_partition_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+#[cfg(test)]
+#[path = "owner_partition/ancestry_tests.rs"]
+mod ancestry_tests;

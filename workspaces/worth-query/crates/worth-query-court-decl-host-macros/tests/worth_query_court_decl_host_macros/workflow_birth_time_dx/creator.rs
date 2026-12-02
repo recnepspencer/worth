@@ -35,10 +35,10 @@ worth_query_structured_value_binding!(pub OpenRequestInput for OpenRequest {
 
 worth_query_operation!(
     pub OpenRequestOp for BirthSchema, input OpenRequestInput;
-    access { read_fields: [CompanyFacts::company_id()]; };
-    reads [Company];
+    access { read_fields: [CompanyFacts::company_id(), OwnerFacts::owner_id()]; };
+    reads [Company, Owner];
     creates [Request];
-    links [RequestCompany]
+    links [RequestCompany, OpenedRequest]
 );
 
 fn company_scope(input: &OpenRequest) -> String {
@@ -111,7 +111,9 @@ pub fn open_request_operation(
         .initialize(RequestFacts::approved(), false)
         .link_to_scope(RequestCompany::reference(), "company")
         .into_inner()
-        .expect("the creation admits");
+        .expect("the company link admits")
+        .link_from_principal::<OpenRequestBinding, _>(OpenedRequest::reference(), "opener")
+        .expect("the acting principal link admits");
     let body = creation
         .enroll_in_workflow::<RequestWorkflow, OpenRequestBinding, CreatedRequest>()
         .expect("the birth enrollment admits")

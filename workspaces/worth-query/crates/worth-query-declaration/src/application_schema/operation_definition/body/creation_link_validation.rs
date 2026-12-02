@@ -54,7 +54,7 @@ fn source_is_declared(
             .scope_entity()
             .is_none_or(|scope| scope == body.scope_entity().unwrap_or_default()),
         Source::Principal {mutation_binding, principal_binding, identity} => {
-            link.direction == Direction::ToScope && !link.posture.replaces_selection()
+            link.posture == crate::application_schema::ApplicationOperationBodyCreationLinkPosture::Append
                 && link.scope_entity() == Some(identity.entity())
                 && members.iter().any(|m| matches!(m, ApplicationSchemaMember::ApplicationMutation {description}
                     if description.operation()==operation && description.binding_identity().as_str()==mutation_binding
