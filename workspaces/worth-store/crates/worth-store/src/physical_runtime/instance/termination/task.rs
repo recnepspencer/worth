@@ -62,6 +62,8 @@ impl PhysicalStoreCloseTask {
         serving: ServingPhysicalRuntime,
         observer: worker::PlanObserver,
     ) -> Result<Self, PhysicalStoreCloseStartRefused> {
+        // A clean close publishes every staged journal entry first.
+        serving.flush_staged_journal_entries(None);
         let identity = serving.runtime_identity();
         let observation = Arc::new(OnceLock::new());
         let (sender, receiver) = mpsc::channel();

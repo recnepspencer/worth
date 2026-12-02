@@ -19,11 +19,12 @@ pub use frontier_pins::{
     NestedDropPolicy, PinId, PinScope, PinSpec,
 };
 
+pub use worth_store_application::facade::{AchievedDurability, StoreCommitDurability};
 pub use worth_store_application::facade::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
     ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
-    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalReclaimBudget,
-    PhysicalReclaimPass,
+    ManagedPhysicalIntegrityScrubRequest, MediaCounterObserver, MediaCounterSnapshot,
+    PhysicalBlobFacade, PhysicalReclaimBudget, PhysicalReclaimPass,
 };
 
 /// Borrowed storage capabilities of this Home.
@@ -41,6 +42,22 @@ impl<'home, Schema, Program> HomeStorage<'home, Schema, Program> {
     /// Physical blobs, reclamation, and scrubbing for a Directory Home.
     fn directory(&self) -> Option<ApplicationHomeStorage<'home>> {
         self.home.directory.as_ref().map(|home| home.storage())
+    }
+
+    /// Read-only causal counters of the Store media a Directory Home serves
+    /// (files created, file and directory flushes by strength, replacements,
+    /// writes). `None` for a Memory Home. Grants no authority.
+    pub fn media_counter_observer(&self) -> Option<MediaCounterObserver> {
+        self.directory()
+            .map(|storage| storage.media_counter_observer())
+    }
+
+    /// Chooses whether a plain mutation's owner entries share one WAL member
+    /// (the default) or publish one member each. No effect on a Memory Home.
+    pub fn set_journal_coalescing(&self, enabled: bool) {
+        if let Some(storage) = self.directory() {
+            storage.set_journal_coalescing(enabled);
+        }
     }
 
     /// Borrow selected blob access when a physical Store is installed.

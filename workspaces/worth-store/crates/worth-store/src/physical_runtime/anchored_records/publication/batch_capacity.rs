@@ -16,7 +16,7 @@ use crate::physical_runtime::record_serving::arena_range_budget;
 use crate::physical_runtime::{AdmittedRecordPlacementPolicy, ServingPhysicalRuntime};
 
 /// The share of one WAL segment a batch's record bytes may fill.
-const WAL_SEGMENT_SHARE_DIVISOR: u64 = 2;
+pub(in crate::physical_runtime) const WAL_SEGMENT_SHARE_DIVISOR: u64 = 2;
 /// The share of the arena range budget a batch's extents may reserve.
 const ARENA_RANGE_SHARE_DIVISOR: usize = 2;
 

@@ -87,6 +87,12 @@ where
         assigned: Option<crate::publication::HomeTransitionOpenAssignment>,
     ) -> Result<WorldPendingOpenAttempt, WorldOpenAttemptRefusal> {
         use WorldOpenAttemptRefusal as Refusal;
+        // A plain Relational open may ride in its canonical commit's WAL member.
+        let coalesce = assigned.is_none()
+            && matches!(
+                intent,
+                crate::publication::CompositeComponentIntent::RelationalOnly(_)
+            );
         let current = self
             .admit_publication_source(&expected)
             .map_err(Refusal::Reservation)?;
@@ -278,6 +284,7 @@ where
                 resolved,
                 custody,
                 deadline,
+                coalesce,
             },
         })
     }

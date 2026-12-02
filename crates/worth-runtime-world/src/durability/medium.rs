@@ -5,7 +5,11 @@ use worth_foundational::facade::{
     DurableWorldOwnerIdentity, HomeIncarnation, HomeIncarnationDomain,
 };
 mod completion;
+mod follower;
 pub use completion::WorldPublicationCompletion;
+pub use follower::{
+    WorldOccurrenceFollower, WorldOccurrenceFollowerFate, WorldRelationalCommitEvidence,
+};
 
 #[derive(Clone, Debug)]
 pub struct WorldDurableHomeBinding {
@@ -193,6 +197,10 @@ impl From<WorldDurableFrameDenial> for WorldDurableMediumDenial {
 #[derive(Debug)]
 pub enum WorldPublicationObservation {
     Pending,
+    /// The medium staged the subject to ride in the Home's next WAL member.
+    /// Nothing about it is durable yet; observing the same subject again
+    /// answers its real fate, publishing what is staged if it must.
+    Staged,
     /// Selection is known, but the actual owner-issued committed carrier has
     /// not been readmitted. This does not describe an unknown physical fate.
     EvidenceRequired,
@@ -243,6 +251,30 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
         subject: &WorldDurableArtifact,
         execution: &ExecutionRequest<'_, '_>,
     ) -> WorldPublicationObservation;
+    /// Stage `subject` to ride in the Home's next WAL member, observing
+    /// `Staged`, or answer exactly as `advance_publication` would.
+    fn stage_publication(
+        &self,
+        subject: &WorldDurableArtifact,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> WorldPublicationObservation {
+        self.advance_publication(subject, execution)
+    }
+    /// Remove a staged `subject` before any publication. `false` when it is
+    /// not staged, or when a later staged entry already follows it.
+    fn withdraw_staged_publication(&self, _subject: &WorldDurableArtifact) -> bool {
+        false
+    }
+    /// Offer World's occurrence to this thread's next Relational canonical
+    /// commit. `false` when the medium cannot carry it.
+    fn attach_occurrence_follower(
+        &self,
+        _follower: std::sync::Arc<dyn WorldOccurrenceFollower>,
+    ) -> bool {
+        false
+    }
+    /// Withdraw an offered follower no commit consumed.
+    fn detach_occurrence_follower(&self) {}
 }
 
 use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Retry};

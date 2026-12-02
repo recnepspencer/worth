@@ -55,6 +55,9 @@ impl RuntimeWorldPublicationPort<(), (), (), (), ()> {
                         RuntimeWorldUnpublishedConditionalDefinition::from_effects(custody),
                     )
                 }
+                WorldDurablePublicationOutcome::NoEffect(no_effect) => {
+                    return Outcome::NoEffect(no_effect)
+                }
             }
         }
     }

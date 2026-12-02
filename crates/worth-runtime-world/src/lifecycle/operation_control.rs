@@ -141,6 +141,13 @@ impl RuntimeWorldOperationControlForTest {
             .store(true, Ordering::Release);
     }
 
+    /// An armed product-compare seam lies between a durable Native effect and
+    /// the product compare, which only the multi-step publication has; an
+    /// attempt observed there keeps that publication.
+    pub(crate) fn product_compare_seam_armed_for_test(&self) -> bool {
+        self.pending_product_compare.armed.load(Ordering::Acquire)
+    }
+
     pub(crate) fn before_product_compare_for_test(&self) {
         if !self.pending_product_compare.armed.load(Ordering::Acquire) {
             return;

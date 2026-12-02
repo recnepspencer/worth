@@ -225,7 +225,7 @@ fn external_and_inbound_no_aftermath_handlers_refuse_when_required_capabilities_
             request.open_in_advancement(&phase)
         })
         .unwrap()
-        .unwrap_or_else(|refused| panic!("omitted-capability Home opens: {refused}"));
+        .unwrap_or_else(|refused| panic!("omitted-capability Home opens: {refused} ({})", refused.detail()));
     home.primary_graph()
         .install_external_effect_transport(Arc::new(CountingTransport(transport_contacts.clone())))
         .unwrap();

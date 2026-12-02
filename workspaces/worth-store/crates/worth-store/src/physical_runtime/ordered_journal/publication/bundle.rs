@@ -15,7 +15,7 @@ use crate::physical_runtime::AchievedDurability;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
-mod publish;
+pub(in crate::physical_runtime::ordered_journal) mod publish;
 
 /// Entries staged for one durable publication.
 pub struct OrderedJournalBundle<'runtime> {
@@ -105,6 +105,15 @@ pub enum OrderedJournalBundleFailure {
     Indeterminate(crate::physical_runtime::IndeterminatePhysicalMutation),
     UnresolvedDuplicate,
     CompletedWithoutRecords,
+    /// A led publication's entry could not join its bundle. No effect.
+    Staging(OrderedJournalBundleDenial),
+    /// The lead's follower refused the lead before any effect.
+    FollowerRefused {
+        detail: String,
+    },
+    /// Entries staged ahead of a led publication were not published, so the
+    /// lead, which follows them in WAL order, was not written either.
+    StagedPredecessor,
 }
 
 impl OrderedJournalBundleFailure {
@@ -147,6 +156,12 @@ impl std::fmt::Debug for OrderedJournalBundleFailure {
                 .finish(),
             Self::UnresolvedDuplicate => f.write_str("UnresolvedDuplicate"),
             Self::CompletedWithoutRecords => f.write_str("CompletedWithoutRecords"),
+            Self::Staging(denial) => f.debug_tuple("Staging").field(denial).finish(),
+            Self::FollowerRefused { detail } => f
+                .debug_struct("FollowerRefused")
+                .field("detail", detail)
+                .finish(),
+            Self::StagedPredecessor => f.write_str("StagedPredecessor"),
         }
     }
 }
@@ -167,6 +182,17 @@ impl OrderedJournalBundle<'_> {
         &mut self,
         journal: OrderedJournalName,
         publication: OrderedJournalPublication,
+    ) -> Result<(), OrderedJournalBundleDenial> {
+        self.check_stage(journal, &publication)?;
+        self.entries.push((journal, publication));
+        Ok(())
+    }
+
+    /// Whether `publication` could be staged next as `journal`'s entry.
+    pub(in crate::physical_runtime::ordered_journal) fn check_stage(
+        &self,
+        journal: OrderedJournalName,
+        publication: &OrderedJournalPublication,
     ) -> Result<(), OrderedJournalBundleDenial> {
         use OrderedJournalBundleDenial as Denial;
         if !self.runtime.journal_registry().contains(journal) {
@@ -211,12 +237,17 @@ impl OrderedJournalBundle<'_> {
         {
             return Err(Denial::PlacementMismatch);
         }
-        self.entries.push((journal, publication));
         Ok(())
     }
 
     pub fn len(&self) -> usize {
         self.entries.len()
+    }
+    /// The staged entries, returned unpublished.
+    pub(in crate::physical_runtime::ordered_journal) fn into_entries(
+        self,
+    ) -> Vec<(OrderedJournalName, OrderedJournalPublication)> {
+        self.entries
     }
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()

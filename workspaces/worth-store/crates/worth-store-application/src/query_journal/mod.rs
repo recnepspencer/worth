@@ -6,6 +6,7 @@ mod admission_visibility;
 #[cfg(test)]
 mod native_contention;
 mod publication;
+mod staging;
 use publication::{QueryJournalNativeProgress, QueryJournalPublication};
 use std::sync::{Arc, Mutex, Weak};
 use worth_execution::ExecutionRequest;
@@ -34,6 +35,7 @@ pub(crate) struct ApplicationQueryJournal {
     serving: Weak<ServingPhysicalRuntime>,
     name: &'static str,
     publication: Mutex<Option<Box<QueryJournalPublication>>>,
+    staged: Mutex<Vec<staging::StagedFrame>>,
     stop_next_prepared: std::sync::atomic::AtomicBool,
 }
 impl ApplicationQueryJournal {
@@ -42,6 +44,7 @@ impl ApplicationQueryJournal {
             serving: Arc::downgrade(serving),
             name,
             publication: Mutex::new(None),
+            staged: Mutex::new(Vec::new()),
             stop_next_prepared: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -65,6 +68,15 @@ impl ApplicationQueryJournal {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), QueryJournalDenial> {
         request.consult().map_err(QueryJournalDenial::Execution)?;
+        // Admission reads the durable head: what is staged publishes first.
+        if self.staged_pending() {
+            if let Some(serving) = self.serving.upgrade() {
+                serving.flush_staged_journal_entries(None);
+            }
+            if self.staged_pending() {
+                return Err(QueryJournalDenial::PublicationPending);
+            }
+        }
         if self
             .publication
             .lock()
@@ -168,6 +180,9 @@ impl ApplicationQueryJournal {
         bytes: &[u8],
     ) -> QueryJournalPublicationOutcome {
         use QueryJournalPublicationOutcome as Outcome;
+        if let Some(staged) = self.observe_staged(position, bytes) {
+            return staged;
+        }
         let Some(serving) = self.serving.upgrade() else {
             return Outcome::Refused(QueryJournalDenial::OwnerUnavailable);
         };
@@ -220,6 +235,9 @@ impl ApplicationQueryJournal {
         position: u64,
         digest: [u8; 32],
     ) -> Result<(), QueryJournalDenial> {
+        if self.acknowledge_staged_no_effect(position, digest) {
+            return Ok(());
+        }
         let mut slot = match self.publication.try_lock() {
             Ok(slot) => slot,
             Err(std::sync::TryLockError::Poisoned(cause)) => cause.into_inner(),

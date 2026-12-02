@@ -5,6 +5,9 @@ pub struct QueryObligationJournalState {
     pub ledger: QueryObligationLedger,
     generations: QueryObligationPublicationGenerations,
     pub pending: Option<QueryObligationFrame>,
+    /// Frames staged to ride in the Home's next WAL member, in journal order.
+    /// None is admitted to `ledger` before its real receipt.
+    pub staged: Vec<QueryObligationFrame>,
     pub interpretation_transfer: Option<super::original_transfer::PendingInterpretationTransfer>,
     /// Held from the cold fold until every row the ended incarnation retained
     /// is cold-released; never present during service.
@@ -17,6 +20,7 @@ impl QueryObligationJournalState {
             ledger,
             generations,
             pending: None,
+            staged: Vec::new(),
             interpretation_transfer: None,
             ended_incarnation: None,
         }
@@ -38,7 +42,7 @@ impl QueryObligationJournalState {
         record: impl Into<QueryObligationRecord>,
         branch: Option<DurableProductBranchIncarnation>,
     ) -> Result<(), QueryObligationDenial> {
-        if self.pending.is_some() {
+        if self.pending.is_some() || !self.staged.is_empty() {
             return Err(QueryObligationDenial::PublicationPending);
         }
         self.pending = Some(self.ledger.prepare_scoped(
@@ -47,6 +51,47 @@ impl QueryObligationJournalState {
             &mut self.generations,
         )?);
         Ok(())
+    }
+    /// The ledger as it reads once every staged frame commits. A preparation
+    /// view only: the admitted ledger changes only from real receipts.
+    pub fn prepared_ledger(&self) -> Result<QueryObligationLedger, QueryObligationDenial> {
+        let mut prepared = self.ledger.clone();
+        for frame in &self.staged {
+            prepared.readmit(frame.clone())?;
+        }
+        Ok(prepared)
+    }
+    /// The admitted ledger with the leading staged frames `committed` proves
+    /// durable folded on, in journal order: an observation of durable rows
+    /// only. The first frame not proven committed ends the fold.
+    pub fn durable_ledger(
+        &self,
+        committed: impl Fn(&QueryObligationFrame) -> bool,
+    ) -> QueryObligationLedger {
+        let mut durable = self.ledger.clone();
+        for frame in &self.staged {
+            // Readmission validates before it applies anything.
+            if !committed(frame) || durable.readmit(frame.clone()).is_err() {
+                break;
+            }
+        }
+        durable
+    }
+    /// Prepares `record`, scoped to `branch` when given, after every staged
+    /// frame and stages it.
+    pub fn prepare_staged(
+        &mut self,
+        record: QueryObligationRecord,
+        branch: Option<DurableProductBranchIncarnation>,
+    ) -> Result<QueryObligationFrame, QueryObligationDenial> {
+        if self.pending.is_some() {
+            return Err(QueryObligationDenial::PublicationPending);
+        }
+        let frame =
+            self.prepared_ledger()?
+                .prepare_scoped(record, branch, &mut self.generations)?;
+        self.staged.push(frame.clone());
+        Ok(frame)
     }
 }
 

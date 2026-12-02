@@ -57,6 +57,14 @@ pub(super) fn advance(
                 guard.preparation_mut().world = World::Unpublished(effects);
                 return Ok(Progress::Terminal);
             }
+            // Refused before any effect with nothing durable: the attempt
+            // ends exactly as a refusal before its open.
+            WorldDurablePublicationOutcome::NoEffect(no_effect) => {
+                guard.preparation_mut().world = World::OpenRefused(
+                    worth_runtime_world::facade::WorldOpenAttemptRefusal::Reservation(no_effect),
+                );
+                return Ok(Progress::Terminal);
+            }
             WorldDurablePublicationOutcome::RecoveryRequired { cause, custody } => {
                 guard.preparation_mut().world =
                     World::PublicationRecoveryRequired { cause, custody };

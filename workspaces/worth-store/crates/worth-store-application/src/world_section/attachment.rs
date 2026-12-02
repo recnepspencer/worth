@@ -98,6 +98,7 @@ impl UnclaimedWorldSlot {
                     .with_home_transition_authority(transition)
                     .with_home_transition_attempt_frontier(transition_attempt_frontier),
                 placement: crate::open::physical_admission::placement(),
+                staged: Default::default(),
                 publications: Arc::new(super::WorldPublications::default()),
                 checkpoint: Arc::downgrade(checkpoint),
                 history_reference_key: Default::default(),

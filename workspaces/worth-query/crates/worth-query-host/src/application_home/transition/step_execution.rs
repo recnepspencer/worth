@@ -134,7 +134,8 @@ pub(super) fn execute<Schema: ApplicationSchemaComposition, Program>(
                 outcome = pending.advance(request)
             }
             outcome @ (WorldDurablePublicationOutcome::ProductUnpublished(_)
-            | WorldDurablePublicationOutcome::RecoveryRequired { .. }) => {
+            | WorldDurablePublicationOutcome::RecoveryRequired { .. }
+            | WorldDurablePublicationOutcome::NoEffect(_)) => {
                 return Err(Denial::Publication(outcome))
             }
         }

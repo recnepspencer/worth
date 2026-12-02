@@ -18,6 +18,7 @@ mod ports;
 mod publication;
 mod publication_fate;
 mod publication_task;
+mod staging;
 pub use ports::ApplicationWorldPorts;
 pub(crate) use publication_task::WorldPublications;
 mod query_corrections;
@@ -53,17 +54,18 @@ pub(crate) struct ApplicationWorldMedium {
     publications: Arc<WorldPublications>,
     checkpoint: std::sync::Weak<crate::checkpoint::owner::HomeCheckpointOwner>,
     history_reference_key: history_reference_key::HistoryReferenceKeyCache,
+    staged: Arc<staging::WorldStagedSubjects>,
 }
 impl ApplicationWorldMedium {
+    /// The attached serving runtime. The lock is held only to clone the
+    /// share, never across I/O; `Unavailable` once the Home retired it.
     fn serving(
         &self,
     ) -> Result<Arc<ServingPhysicalRuntime>, worth_runtime_world::facade::WorldDurableMediumDenial>
     {
-        let serving = self
-            .serving
-            .try_lock()
-            .map_err(|_| worth_runtime_world::facade::WorldDurableMediumDenial::PublicationBusy)?;
-        serving
+        self.serving
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
             .as_ref()
             .cloned()
             .ok_or(worth_runtime_world::facade::WorldDurableMediumDenial::Unavailable)
@@ -92,10 +94,7 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), worth_runtime_world::facade::WorldDurableMediumDenial> {
         use worth_runtime_world::facade::WorldDurableMediumDenial as Denial;
-        let mut serving = self
-            .serving
-            .try_lock()
-            .map_err(|_| Denial::PublicationBusy)?;
+        let mut serving = self.serving.lock().unwrap_or_else(|p| p.into_inner());
         if serving.is_none() {
             return Ok(());
         }
@@ -109,6 +108,11 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
         Ok(())
     }
     fn publication_task_posture(&self) -> worth_runtime_world::facade::WorldPublicationTaskPosture {
+        // A subject staged for the Home's next WAL member is not yet durable;
+        // the member that carries it settles it.
+        if self.staged.unsettled() {
+            return worth_runtime_world::facade::WorldPublicationTaskPosture::Busy;
+        }
         self.publications.posture()
     }
     fn capture_checkpoint_source(
@@ -125,7 +129,32 @@ impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorld
         subject: &worth_runtime_world::facade::WorldDurableArtifact,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> worth_runtime_world::facade::WorldPublicationObservation {
+        if let Some(observation) = staging::observe(self, subject) {
+            return observation;
+        }
         publication::publish(self, subject, execution)
+    }
+    fn stage_publication(
+        &self,
+        subject: &worth_runtime_world::facade::WorldDurableArtifact,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> worth_runtime_world::facade::WorldPublicationObservation {
+        staging::stage(self, subject, execution)
+    }
+    fn withdraw_staged_publication(
+        &self,
+        subject: &worth_runtime_world::facade::WorldDurableArtifact,
+    ) -> bool {
+        staging::withdraw(self, subject)
+    }
+    fn attach_occurrence_follower(
+        &self,
+        follower: Arc<dyn worth_runtime_world::facade::WorldOccurrenceFollower>,
+    ) -> bool {
+        staging::attach_follower(self, follower)
+    }
+    fn detach_occurrence_follower(&self) {
+        staging::detach_follower(self);
     }
 }
 

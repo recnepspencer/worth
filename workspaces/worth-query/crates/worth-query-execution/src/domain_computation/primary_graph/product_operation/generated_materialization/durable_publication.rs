@@ -70,7 +70,13 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn prepare_a
     execution: ExecutionRequest<'_, '_>,
     proposal: ValidatedRelationalProposal,
     finish_completion: impl FnOnce(&PreparedRelationalCommitCandidate) -> Completion,
-) -> Result<(PublicationOutcome, Completion), (PublicationOutcome, Option<Completion>)> {
+) -> Result<
+    (
+        Result<PublicationOutcome, NoEffectCompositePublication>,
+        Completion,
+    ),
+    (PublicationOutcome, Option<Completion>),
+> {
     let (query_prep, bound) =
         match super::super::program_adoption::publication::preparation::bind_opened_proposal(
             opened, proposal,
@@ -165,18 +171,18 @@ fn execute_durable(
     control: &WorthQueryProductPublicationRequestControl,
     request: &WorthQueryRequestScope,
     execution: ExecutionRequest<'_, '_>,
-) -> PublicationOutcome {
+) -> Result<PublicationOutcome, NoEffectCompositePublication> {
     let mut outcome =
         publication.execute_durable_without_signal(execution, prepared, control.cancellation());
     loop {
         match outcome {
             WorldDurablePublicationOutcome::Performed(performed) => {
                 crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();
-                return PublicationOutcome::Performed(performed);
+                return Ok(PublicationOutcome::Performed(performed));
             }
             WorldDurablePublicationOutcome::Pending(pending) => {
                 if request.interruption().is_some() || execution.consult().is_err() {
-                    return PublicationOutcome::ProductUnpublished(pending.retain());
+                    return Ok(PublicationOutcome::ProductUnpublished(pending.retain()));
                 }
                 outcome = pending.advance(&execution);
                 std::thread::yield_now();
@@ -184,7 +190,8 @@ fn execute_durable(
             WorldDurablePublicationOutcome::ProductUnpublished(effects)
             | WorldDurablePublicationOutcome::RecoveryRequired {
                 custody: effects, ..
-            } => return PublicationOutcome::ProductUnpublished(effects),
+            } => return Ok(PublicationOutcome::ProductUnpublished(effects)),
+            WorldDurablePublicationOutcome::NoEffect(no_effect) => return Err(no_effect),
         }
     }
 }

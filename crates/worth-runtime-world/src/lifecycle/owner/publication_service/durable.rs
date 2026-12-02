@@ -18,14 +18,29 @@ where
         outcome: OwnerExecutionOutcome,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Outcome {
+        let outcome = self.finish_owner_outcome(execution, outcome, cancellation);
+        // A retirement staged into this attempt's member settles before the
+        // attempt returns, so its fence never outlives the mutation.
+        if let Some(binding) = &self.state.durable {
+            self.settle_deferred_retirement(binding, execution);
+        }
+        outcome
+    }
+
+    fn finish_owner_outcome(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        outcome: OwnerExecutionOutcome,
+        cancellation: &RuntimeWorldCancellationToken,
+    ) -> Outcome {
         let settlement = match outcome {
             OwnerExecutionOutcome::ProductUnpublished(value) => {
                 return Outcome::ProductUnpublished(value)
             }
             OwnerExecutionOutcome::Settled(value) => value,
-            OwnerExecutionOutcome::NoEffect(_) => {
-                unreachable!("an accepted durable open remains retained")
-            }
+            // Only a staged open withdrawn before any effect leaves the
+            // attempt without a durable open; nothing of it is durable.
+            OwnerExecutionOutcome::NoEffect(no_effect) => return Outcome::NoEffect(no_effect),
         };
         let successor = settlement
             .successor_basis()

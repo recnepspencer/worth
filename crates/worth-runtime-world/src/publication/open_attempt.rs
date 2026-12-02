@@ -51,6 +51,9 @@ pub(crate) struct WorldOpenAttemptOriginal {
     pub(crate) resolved: ResolvedExpectedProductHead,
     pub(crate) custody: ActiveAttemptCustody,
     pub(crate) deadline: Option<crate::lifecycle::RuntimeWorldInstant>,
+    /// Staged to ride in its canonical commit's WAL member rather than
+    /// published alone.
+    pub(crate) coalesce: bool,
 }
 impl WorldOpenAttemptOriginal {
     pub(crate) fn open_record(&self) -> &WorldOpenAttemptRecord {
@@ -88,15 +91,31 @@ impl WorldPendingOpenAttempt {
         self.original.custody.unpublished_recovery_handle()
     }
     pub fn advance(mut self, execution: &ExecutionRequest<'_, '_>) -> WorldOpenAttemptOutcome {
-        match self
-            .original
-            .binding
-            .publish(&self.original.subject, execution)
-        {
-            Ok(committed) => {
+        use crate::durability::Submitted;
+        let submitted = if self.original.coalesce {
+            self.original
+                .binding
+                .stage(&self.original.subject, execution)
+        } else {
+            self.original
+                .binding
+                .publish(&self.original.subject, execution)
+                .map(Submitted::Committed)
+        };
+        match submitted {
+            Ok(Submitted::Committed(committed)) => {
                 self.original
                     .durable_custody
                     .acknowledge(committed.into_witness());
+                WorldOpenAttemptOutcome::Opened(WorldOpenedPublicationAttempt {
+                    original: self.original,
+                })
+            }
+            // Nothing is durable yet. The open rides ahead of the attempt's
+            // first owner effect, in that effect's WAL member, and is
+            // acknowledged from that member's receipt; a pre-effect refusal
+            // withdraws it.
+            Ok(Submitted::Staged) => {
                 WorldOpenAttemptOutcome::Opened(WorldOpenedPublicationAttempt {
                     original: self.original,
                 })

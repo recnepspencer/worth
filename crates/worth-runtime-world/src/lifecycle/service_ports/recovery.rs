@@ -42,6 +42,23 @@ impl RuntimeWorldRecoveryPort {
             .map_err(crate::history::HistoryReclamationDenial::OwnerUnavailable)?
             .retire_changed_history_with_request(execution)
     }
+    /// The automatic retirement after a plain mutation's head move. On a
+    /// durable medium it is deferred once: the next plain mutation retires
+    /// these interiors in its own WAL member, and they stay ordinary readable
+    /// history until then. A second call before that mutation retires at
+    /// once. Returns what retired now, including retirements an earlier plain
+    /// mutation completed since the last report.
+    pub fn retire_changed_history_after_mutation_with_request(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        Vec<crate::identity::CompositeCommitIdentity>,
+        crate::history::HistoryReclamationDenial,
+    > {
+        self.service()
+            .map_err(crate::history::HistoryReclamationDenial::OwnerUnavailable)?
+            .retire_changed_history_after_mutation_with_request(execution)
+    }
     /// Retires every commit behind `keep` that nothing protects: no product
     /// head, second child, observation, traversal, receipt or unconsumed
     /// delivery. The oldest kept commit becomes the history base, and a

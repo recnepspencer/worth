@@ -134,8 +134,21 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
-        self.reclaim_history(HistoryRetirementSelection::Changed, execution)
-            .map(RetiredBranchHistoryRelease::into_reclaimed)
+        self.reclaim_history(
+            HistoryRetirementSelection::Changed { deferrable: false },
+            execution,
+        )
+        .map(RetiredBranchHistoryRelease::into_reclaimed)
+    }
+    fn retire_changed_history_after_mutation_with_request(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
+        self.reclaim_history(
+            HistoryRetirementSelection::Changed { deferrable: true },
+            execution,
+        )
+        .map(RetiredBranchHistoryRelease::into_reclaimed)
     }
     fn retire_unprotected_history_with_request(
         &self,

@@ -92,7 +92,7 @@ where
 
     pub(super) fn no_effect(
         &self,
-        attempt: ReservedCompositePublicationAttempt,
+        mut attempt: ReservedCompositePublicationAttempt,
         cause: NoEffectCause,
     ) -> OwnerExecutionOutcome {
         assert_eq!(
@@ -100,6 +100,11 @@ where
             0,
             "performed owner evidence cannot become no-effect"
         );
+        // A staged open no WAL member carried leaves with the refusal, after
+        // the retirement record staged behind it: nothing of this attempt
+        // became durable.
+        self.withdraw_staged_retirement();
+        attempt.custody_mut().withdraw_staged_open();
         if attempt.has_durable_open() {
             return OwnerExecutionOutcome::ProductUnpublished(
                 attempt.retain_open_after_refusal(cause),

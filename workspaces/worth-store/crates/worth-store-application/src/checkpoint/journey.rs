@@ -38,6 +38,9 @@ pub(crate) fn checkpoint(
         return Err(Denial::DerivedStateDiscarded);
     }
     execution.consult().map_err(Denial::Execution)?;
+    // Entries staged for the next WAL member become durable before the
+    // checkpoint captures the journals it covers.
+    serving.flush_staged_journal_entries(None);
     let world = world.ok_or(Denial::WorldSectionRequired)?;
     let signal = signal.ok_or(Denial::SignalSectionRequired)?;
     let mut retained = None;

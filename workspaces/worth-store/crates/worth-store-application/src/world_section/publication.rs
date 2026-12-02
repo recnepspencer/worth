@@ -174,11 +174,10 @@ fn prepare(
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<(u64, OrderedJournalPublication), Denial> {
     execution.consult().map_err(Denial::Request)?;
+    // Entries staged ahead of this one keep their positions; it follows them.
     let position = journal
-        .head()
-        .map_err(|cause| Denial::Storage(format!("{cause:?}")))?
-        .map_or(Some(1), |head| head.position().checked_add(1))
-        .ok_or(Denial::Unavailable)?;
+        .next_staged_position()
+        .map_err(|cause| Denial::Storage(format!("{cause:?}")))?;
     let input = crate::frame_encoding::encode(subject.as_bytes().len(), execution, |out| {
         out.extend_from_slice(subject.as_bytes())
     })

@@ -46,6 +46,10 @@ pub enum WorldDurablePublicationOutcome {
         cause: WorldDurablePublicationDenial,
         custody: ProductUnpublishedOwnerEffects,
     },
+    /// Refused before any owner effect with nothing durable: the attempt's
+    /// open was staged, no WAL member carried it, and the refusal withdrew
+    /// it. The attempt retains no recovery custody.
+    NoEffect(crate::publication::NoEffectCompositePublication),
 }
 
 /// The existing ready attempt and its original capacities remain linear.
@@ -104,12 +108,48 @@ impl CompositePublicationReady {
         clock: &crate::lifecycle::RuntimeWorldClock,
         control: &crate::lifecycle::RuntimeWorldOperationControlForTest,
     ) -> WorldDurablePublicationOutcome {
+        // A staged open takes its real receipt before anything depends on it.
+        if let Err(stop) = self.custody.acknowledge_staged_open(execution) {
+            return self.durable_recovery(match stop {
+                WorldDurablePublicationStop::Refused(refusal) => {
+                    WorldDurablePublicationDenial::Medium(refusal.into_cause())
+                }
+                _ => WorldDurablePublicationDenial::Indeterminate,
+            });
+        }
+        let bundled = self.custody.take_bundled_occurrence();
+        if let Some(bundled) = &bundled {
+            // The occurrence is durable with the commit the follower saw; the
+            // settled Relational result must be that same commit.
+            let crate::durability::WorldOccurrenceOwnerEvidence::RelationalOnly(settled) =
+                &evidence
+            else {
+                return self.durable_recovery(WorldDurablePublicationDenial::EvidenceRequired);
+            };
+            if settled != bundled {
+                return self.durable_recovery(
+                    WorldDurablePublicationDenial::OriginalNativeEvidenceRequired,
+                );
+            }
+        }
         let (binding, subject) = match self.custody.finalize_durable_occurrence(evidence) {
             Ok(prepared) => prepared,
             Err(cause) => {
                 return self.durable_recovery(WorldDurablePublicationDenial::Medium(cause))
             }
         };
+        if bundled.is_some() {
+            // Movement was admitted and the occurrence committed before this
+            // call; only its receipt and the head swap remain.
+            return WorldPendingDurablePublication {
+                ready: self,
+                binding,
+                subject,
+                cell,
+                cancellation,
+            }
+            .advance(execution);
+        }
         if binding.occurrence_unresolved() {
             return self.durable_recovery(WorldDurablePublicationDenial::Indeterminate);
         }

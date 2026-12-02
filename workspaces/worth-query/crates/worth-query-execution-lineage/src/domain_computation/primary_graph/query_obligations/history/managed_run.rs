@@ -10,6 +10,7 @@ impl QueryObligationHistory {
         logical_run: &str,
         attempt: &str,
         product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
+        retention: worth_query_execution_runtime::facade::ports::ManagedRunRetention,
     ) -> Result<
         Option<(ManagedRunObligationIdentity, Option<QueryObligationDenial>)>,
         QueryObligationDenial,
@@ -18,7 +19,8 @@ impl QueryObligationHistory {
             return Ok(None);
         };
         let driver = self.lock_publication()?;
-        driver.finish_pending(medium.as_ref(), request)?;
+        driver.settle_staged(medium.as_ref(), request, false)?;
+        driver.finish_single_pending(medium.as_ref(), request)?;
         let branch = product
             .map(|product| {
                 let occurrence = product.lifecycle_incarnation();
@@ -37,35 +39,42 @@ impl QueryObligationHistory {
                 )
             })
             .transpose()?;
-        let identity = {
-            let mut state = self.state();
-            let journal = state
-                .journal
-                .as_mut()
-                .ok_or(QueryObligationDenial::SupportUnavailable)?;
-            let position = journal
-                .ledger
-                .position()
-                .checked_add(1)
-                .and_then(std::num::NonZeroU64::new)
-                .ok_or(QueryObligationDenial::IdentityExhausted)?;
-            let identity = ManagedRunObligationIdentity::from_recorded(medium.home(), position);
-            journal.prepare_scoped(
-                QueryManagedRunRecord::Retain(QueryManagedRunObligation {
-                    identity,
-                    logical_run: logical_run.to_owned(),
-                    original_attempt: attempt.to_owned(),
-                    attempt: attempt.to_owned(),
-                    posture: QueryManagedRunPosture::Active,
-                    original: None,
-                    recovery: None,
-                    cold_release: None,
-                }),
-                branch,
-            )?;
-            identity
+        // The Retain rides in the run's first WAL member; its identity is the
+        // position it takes after every frame staged before it.
+        let position = self
+            .state()
+            .journal
+            .as_ref()
+            .ok_or(QueryObligationDenial::SupportUnavailable)?
+            .prepared_ledger()?
+            .position()
+            .checked_add(1)
+            .and_then(std::num::NonZeroU64::new)
+            .ok_or(QueryObligationDenial::IdentityExhausted)?;
+        let identity = ManagedRunObligationIdentity::from_recorded(medium.home(), position);
+        let record = QueryManagedRunRecord::Retain(QueryManagedRunObligation {
+            identity,
+            logical_run: logical_run.to_owned(),
+            original_attempt: attempt.to_owned(),
+            attempt: attempt.to_owned(),
+            posture: QueryManagedRunPosture::Active,
+            original: None,
+            recovery: None,
+            cold_release: None,
+        });
+        let pending = driver
+            .stage_scoped(medium.as_ref(), record, branch, request)
+            .err();
+        let pending = match retention {
+            worth_query_execution_runtime::facade::ports::ManagedRunRetention::RidesWithCommit => {
+                pending
+            }
+            // Publish the Home's stage now: the record is durable before the
+            // run can act.
+            worth_query_execution_runtime::facade::ports::ManagedRunRetention::DurableBeforeRun => {
+                pending.or_else(|| driver.settle_staged(medium.as_ref(), request, true).err())
+            }
         };
-        let pending = driver.finish_pending(medium.as_ref(), request).err();
         Ok(Some((identity, pending)))
     }
     pub fn settle_managed_run_retention(
@@ -77,11 +86,12 @@ impl QueryObligationHistory {
             .medium
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
-        let settlement = self
-            .lock_publication()?
-            .finish_pending(medium.as_ref(), request);
+        let driver = self.lock_publication()?;
+        let settlement = driver
+            .settle_staged(medium.as_ref(), request, false)
+            .and_then(|()| driver.finish_single_pending(medium.as_ref(), request));
         let retained = self
-            .managed_run_obligations()
+            .prepared_managed_run_obligations()?
             .iter()
             .any(|row| row.identity == identity);
         match settlement {
@@ -89,12 +99,33 @@ impl QueryObligationHistory {
             Err(cause) => Err(cause),
         }
     }
+    /// Managed runs this Home holds. An observation reports only durable
+    /// rows: records still staged for the Home's next WAL member are
+    /// published first, and a staged record joins the view only once its real
+    /// receipt proves it committed, so every run observed active survives a
+    /// crash. It takes no publication driver, so a caller holding one may
+    /// observe.
     pub fn managed_run_obligations(&self) -> Vec<QueryManagedRunObligation> {
-        self.state()
+        let staged = self
+            .state()
             .journal
             .as_ref()
-            .map(|journal| journal.ledger.managed_runs().cloned().collect())
-            .unwrap_or_default()
+            .is_some_and(|journal| !journal.staged.is_empty());
+        let medium = self.medium.get();
+        if staged && let Some(medium) = medium {
+            medium.publish_staged();
+        }
+        let state = self.state();
+        let Some(journal) = state.journal.as_ref() else {
+            return Vec::new();
+        };
+        journal
+            .durable_ledger(|frame| {
+                medium.is_some_and(|medium| medium.staged_publication_committed(frame))
+            })
+            .managed_runs()
+            .cloned()
+            .collect()
     }
     pub fn record_managed_run_handoff(
         &self,
@@ -108,8 +139,9 @@ impl QueryObligationHistory {
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
         let driver = self.lock_publication()?;
-        driver.finish_pending(medium.as_ref(), request)?;
-        let rows = self.managed_run_obligations();
+        driver.settle_staged(medium.as_ref(), request, false)?;
+        driver.finish_single_pending(medium.as_ref(), request)?;
+        let rows = self.prepared_managed_run_obligations()?;
         let Some(row) = rows.iter().find(|row| row.identity == identity) else {
             // The original local carrier can outlive acknowledged logical disposal.
             return Ok(());
@@ -117,7 +149,7 @@ impl QueryObligationHistory {
         if row.posture == posture && row.attempt == attempt {
             return Ok(());
         }
-        driver.publish(
+        driver.stage(
             medium.as_ref(),
             QueryManagedRunRecord::Handoff {
                 identity,
@@ -138,15 +170,16 @@ impl QueryObligationHistory {
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
         let driver = self.lock_publication()?;
-        driver.finish_pending(medium.as_ref(), request)?;
-        let rows = self.managed_run_obligations();
+        driver.settle_staged(medium.as_ref(), request, false)?;
+        driver.finish_single_pending(medium.as_ref(), request)?;
+        let rows = self.prepared_managed_run_obligations()?;
         let Some(row) = rows.iter().find(|row| row.identity == identity) else {
             return Ok(());
         };
         if row.original == Some(original) {
             return Ok(());
         }
-        driver.publish(
+        driver.stage(
             medium.as_ref(),
             QueryManagedRunRecord::Original { identity, original },
             request,
@@ -163,15 +196,16 @@ impl QueryObligationHistory {
             .get()
             .ok_or(QueryObligationDenial::SupportUnavailable)?;
         let driver = self.lock_publication()?;
-        driver.finish_pending(medium.as_ref(), request)?;
-        let rows = self.managed_run_obligations();
+        driver.settle_staged(medium.as_ref(), request, false)?;
+        driver.finish_single_pending(medium.as_ref(), request)?;
+        let rows = self.prepared_managed_run_obligations()?;
         let Some(row) = rows.iter().find(|row| row.identity == identity) else {
             return Ok(());
         };
         if row.recovery == Some(cause) {
             return Ok(());
         }
-        driver.publish(
+        driver.stage(
             medium.as_ref(),
             QueryManagedRunRecord::Recovery { identity, cause },
             request,

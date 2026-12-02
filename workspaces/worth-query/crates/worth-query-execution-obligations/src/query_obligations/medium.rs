@@ -6,6 +6,9 @@ use worth_foundational::facade::HomeIncarnation;
 #[derive(Debug)]
 pub enum QueryObligationPublicationOutcome {
     Pending,
+    /// Staged to ride in the Home's next WAL member: nothing is durable yet.
+    /// Observing the same frame again answers its real fate.
+    Staged,
     Committed(worth_proof::DurablyCommitted<worth_proof::CommittedHomeQueryObligation>),
     ProvenNoEffect(worth_proof::NoEffectHomeQueryObligation),
     Refused(QueryObligationDenial),
@@ -32,4 +35,26 @@ pub trait QueryObligationsMedium: std::fmt::Debug + Send + Sync {
         &self,
         proof: worth_proof::NoEffectHomeQueryObligation,
     ) -> Result<(), QueryObligationDenial>;
+    /// Stage `frame` to ride in the Home's next WAL member, answering
+    /// `Staged`, or answer exactly as `advance_publication` would.
+    fn stage_publication(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        frame: &QueryObligationFrame,
+    ) -> QueryObligationPublicationOutcome {
+        self.advance_publication(request, frame)
+    }
+    /// Whether observing `frame` now answers without publishing the Home's
+    /// staged entries. Only a frame still waiting in the stage answers `false`.
+    fn staged_publication_settled(&self, _frame: &QueryObligationFrame) -> bool {
+        true
+    }
+    /// Make every frame staged so far durable now.
+    fn publish_staged(&self) {}
+    /// Whether `frame`'s staged entry carries a real receipt proving it
+    /// committed at its position. Never `true` for a frame still waiting,
+    /// refused or of unknown fate.
+    fn staged_publication_committed(&self, _frame: &QueryObligationFrame) -> bool {
+        false
+    }
 }

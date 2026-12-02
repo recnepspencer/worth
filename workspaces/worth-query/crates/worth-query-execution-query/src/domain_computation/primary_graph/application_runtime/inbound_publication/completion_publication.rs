@@ -129,13 +129,7 @@ impl PreparedCompletionPublication {
                 prepared,
                 control,
                 request,
-            } => Ok(execute_home_publication(
-                publication,
-                prepared,
-                &control,
-                &request,
-                execution,
-            )),
+            } => execute_home_publication(publication, prepared, &control, &request, execution),
         }
     }
 }
@@ -222,18 +216,18 @@ fn execute_home_publication(
     control: &WorthQueryProductPublicationRequestControl,
     request: &WorthQueryRequestScope,
     execution: worth_execution::ExecutionRequest<'_, '_>,
-) -> Outcome {
+) -> Result<Outcome, RequestDenial<NoEffectCompositePublication>> {
     let mut outcome =
         publication.execute_durable_without_signal(execution, prepared, control.cancellation());
     loop {
         match outcome {
             WorldDurablePublicationOutcome::Performed(performed) => {
                 worth_query_execution_runtime::facade::execution_runtime::product_world::commit_pulse::note_publication();
-                return Outcome::Performed(performed);
+                return Ok(Outcome::Performed(performed));
             }
             WorldDurablePublicationOutcome::Pending(pending) => {
                 if request.interruption().is_some() || execution.consult().is_err() {
-                    return Outcome::ProductUnpublished(pending.retain());
+                    return Ok(Outcome::ProductUnpublished(pending.retain()));
                 }
                 outcome = pending.advance(&execution);
                 std::thread::yield_now();
@@ -241,7 +235,10 @@ fn execute_home_publication(
             WorldDurablePublicationOutcome::ProductUnpublished(effects)
             | WorldDurablePublicationOutcome::RecoveryRequired {
                 custody: effects, ..
-            } => return Outcome::ProductUnpublished(effects),
+            } => return Ok(Outcome::ProductUnpublished(effects)),
+            WorldDurablePublicationOutcome::NoEffect(no_effect) => {
+                return Err(RequestDenial::Refused(no_effect))
+            }
         }
     }
 }

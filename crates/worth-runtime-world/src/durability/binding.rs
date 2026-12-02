@@ -5,13 +5,14 @@ use super::{
 use crate::retention::frontier_index::FrontierLedger;
 use std::sync::{Arc, Mutex};
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::DurablePublicationFate;
 use worth_foundational::facade::WorldDurableJournal;
 use worth_proof::AuthorityMarker;
 mod capture_reservation;
 mod committed;
+mod publication;
 mod publication_frontier;
 mod settlement;
+pub(crate) use publication::{FollowerFlightClaim, Submitted};
 pub(crate) use settlement::WorldDurableSettlementStop;
 mod refused;
 pub(crate) use refused::{ActualWorldNoEffectPublication, WorldPublicationRefusal};
@@ -251,129 +252,6 @@ impl WorldDurableMediumBinding {
                 Err(Denial::DurablePublicationUnsettled)
             }
             super::WorldPublicationTaskPosture::Terminal => Ok(()),
-        }
-    }
-    pub(crate) fn publish(
-        self: &Arc<Self>,
-        subject: &WorldDurableArtifact,
-        execution: &ExecutionRequest<'_, '_>,
-    ) -> Result<WorldCommittedPublication, WorldDurablePublicationStop> {
-        {
-            let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
-            if gates.capture_reserved || gates.home_binding_reserved {
-                return Err(WorldDurablePublicationStop::Busy);
-            }
-            let flight = gates.journal(subject.journal());
-            if let Some(barrier) = flight.barrier {
-                let evidence_required = matches!(barrier, PublicationBarrier::EvidenceRequired);
-                let same_subject = flight
-                    .subject
-                    .as_ref()
-                    .is_some_and(|original| original.same_subject(subject));
-                if !same_subject {
-                    return Err(WorldDurablePublicationStop::BlockedByPriorBarrier {
-                        evidence_required,
-                    });
-                }
-                return Err(if evidence_required {
-                    WorldDurablePublicationStop::EvidenceRequired
-                } else {
-                    WorldDurablePublicationStop::Unresolved
-                });
-            }
-            if flight.in_caller {
-                return Err(WorldDurablePublicationStop::Busy);
-            }
-            match &flight.subject {
-                Some(original) if !original.same_subject(subject) => {
-                    return Err(WorldDurablePublicationStop::Busy)
-                }
-                Some(_) => {}
-                None => flight.subject = Some(subject.clone()),
-            }
-            flight.in_caller = true;
-        }
-        let mut guard = PublicationUnwind {
-            binding: self.clone(),
-            subject: subject.clone(),
-            armed: true,
-        };
-        // No gate or product-reference lock is held over the adapter call.
-        let observation = self.medium.advance_publication(subject, execution);
-        let result = {
-            let mut gates = self.gates.lock().unwrap_or_else(|e| e.into_inner());
-            let flight = gates.journal(subject.journal());
-            flight.in_caller = false;
-            match observation {
-                WorldPublicationObservation::Pending => Err(WorldDurablePublicationStop::Pending),
-                WorldPublicationObservation::EvidenceRequired => {
-                    flight.barrier = Some(PublicationBarrier::EvidenceRequired);
-                    Err(WorldDurablePublicationStop::EvidenceRequired)
-                }
-                WorldPublicationObservation::Finished(completion) => {
-                    let (fate, location) = completion.into_parts();
-                    match fate {
-                        DurablePublicationFate::Committed => {
-                            let (journal, position, digest) = location
-                                .expect("committed constructor retains its actual location");
-                            let position = position.get();
-                            if journal != subject.journal() {
-                                flight.barrier = Some(PublicationBarrier::PhysicalIndeterminate);
-                                Err(WorldDurablePublicationStop::Unresolved)
-                            } else {
-                                match committed::matches_digest(subject, digest, execution) {
-                                    Ok(true) => {
-                                        let original = flight
-                                            .subject
-                                            .take()
-                                            .expect("registered original publication");
-                                        self.record_frontier(&original, position, &digest);
-                                        Ok(WorldCommittedPublication::new(
-                                            original, position, digest,
-                                        ))
-                                    }
-                                    Ok(false) => {
-                                        flight.barrier =
-                                            Some(PublicationBarrier::PhysicalIndeterminate);
-                                        Err(WorldDurablePublicationStop::Unresolved)
-                                    }
-                                    Err(_) => {
-                                        flight.barrier = Some(PublicationBarrier::EvidenceRequired);
-                                        Err(WorldDurablePublicationStop::EvidenceRequired)
-                                    }
-                                }
-                            }
-                        }
-                        DurablePublicationFate::ProvenNoEffect { detail } => {
-                            flight.subject = None;
-                            Err(WorldDurablePublicationStop::Refused(
-                                WorldPublicationRefusal::new(subject.clone(), detail),
-                            ))
-                        }
-                        DurablePublicationFate::Indeterminate { detail: _ } => {
-                            flight.barrier = Some(PublicationBarrier::PhysicalIndeterminate);
-                            Err(WorldDurablePublicationStop::Unresolved)
-                        }
-                    }
-                }
-            }
-        };
-        guard.armed = false;
-        result
-    }
-}
-struct PublicationUnwind {
-    binding: Arc<WorldDurableMediumBinding>,
-    subject: WorldDurableArtifact,
-    armed: bool,
-}
-impl Drop for PublicationUnwind {
-    fn drop(&mut self) {
-        if self.armed {
-            let mut gates = self.binding.gates.lock().unwrap_or_else(|e| e.into_inner());
-            let flight = gates.journal(self.subject.journal());
-            flight.barrier = Some(PublicationBarrier::PhysicalIndeterminate);
-            flight.in_caller = false;
         }
     }
 }

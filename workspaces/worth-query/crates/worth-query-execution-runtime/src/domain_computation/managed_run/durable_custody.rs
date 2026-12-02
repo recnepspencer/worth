@@ -78,6 +78,7 @@ impl ManagedRunCustodyRegistry {
     pub fn issue(
         &self,
         attempt: &str,
+        retention: crate::ports::ManagedRunRetention,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         product: Option<&worth_runtime_world::facade::ProductBranchObservation>,
     ) -> Result<(ManagedRunIdentity, Option<QueryObligationDenial>), QueryObligationDenial> {
@@ -129,7 +130,7 @@ impl ManagedRunCustodyRegistry {
         // rather than accumulating terminal observations until process close.
         self.flush(request)?;
         let Some((identity, pending)) =
-            history.retain_managed_run(request, &logical, attempt, product)?
+            history.retain_managed_run(request, &logical, attempt, product, retention)?
         else {
             return Ok((
                 ManagedRunIdentity {

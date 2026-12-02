@@ -1,12 +1,14 @@
 //! Real directory startup/read/owning close, extended by the ordinary commit seam.
 mod branch_preview;
 mod changed_build;
+mod commit_media_cost;
 pub(in crate::host) mod correction_material;
 mod emergency_elevation;
 pub(crate) mod managed_cleanup;
 pub(crate) mod managed_runs;
 mod original_fixed;
 mod program_support;
+mod single_wal_member;
 pub(crate) mod temporal;
 mod workflow_configuration;
 use std::{

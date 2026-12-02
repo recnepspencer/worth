@@ -210,6 +210,10 @@ pub enum OrderedJournalPublicationFailure {
     CompletedWithoutRecord,
     /// Reading the current head failed before any effect.
     Read(OrderedJournalReadFailure),
+    /// Entries staged ahead of this publication were not published, so this
+    /// publication, which follows them in WAL order, was not written. No
+    /// effect.
+    StagedPredecessor,
 }
 
 impl OrderedJournalPublicationFailure {
@@ -269,6 +273,7 @@ impl std::fmt::Debug for OrderedJournalPublicationFailure {
                 .finish(),
             Self::CompletedWithoutRecord => f.write_str("CompletedWithoutRecord"),
             Self::Read(failure) => f.debug_tuple("Read").field(failure).finish(),
+            Self::StagedPredecessor => f.write_str("StagedPredecessor"),
         }
     }
 }
@@ -306,12 +311,31 @@ pub enum OrderedJournalDenial {
 /// inclusive position range of any publication whose fate is indeterminate
 /// until the runtime is reopened. Other journals stay publishable: an
 /// unresolved range orders only its own journal.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(in crate::physical_runtime) struct OrderedJournalState {
     unresolved: BTreeMap<OrderedJournalName, std::ops::RangeInclusive<u64>>,
     admitting: bool,
     admitting_done: std::sync::Arc<std::sync::Condvar>,
     active: Option<std::sync::Weak<JournalPublicationShared>>,
+    /// Entries staged to ride in the next admitted writer's WAL member.
+    staged: Vec<publication::StagedJournalEntry>,
+    /// Staged entries a writer took and has not yet settled.
+    in_flight: Option<publication::StagedInFlight>,
+    follower: Option<publication::RegisteredFollower>,
+    /// Owners publish each entry as its own WAL member.
+    coalescing_disabled: bool,
+}
+
+impl std::fmt::Debug for OrderedJournalState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OrderedJournalState")
+            .field("unresolved", &self.unresolved)
+            .field("admitting", &self.admitting)
+            .field("staged", &self.staged.len())
+            .field("in_flight", &self.in_flight)
+            .field("follower", &self.follower.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl OrderedJournalState {

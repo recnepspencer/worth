@@ -5,9 +5,10 @@ use worth_relational::facade::durability::{
     RelationalDurableMediumStop as Stop,
 };
 use worth_store::physical_runtime::{
-    AnchoredRecordPublicationFailure as Anchored, OrderedJournalDenial,
-    OrderedJournalOperationFailure, OrderedJournalPublicationFailure as Journal,
-    OrderedJournalReadFailure as Read, PhysicalDurabilityGroupAdmissionDenial as Group,
+    AnchoredRecordPublicationFailure as Anchored, OrderedJournalBundleFailure as Bundle,
+    OrderedJournalDenial, OrderedJournalOperationFailure,
+    OrderedJournalPublicationFailure as Journal, OrderedJournalReadFailure as Read,
+    PhysicalDurabilityGroupAdmissionDenial as Group,
     PhysicalMutationPreSealAdmissionDetail as PreSeal,
     PhysicalMutationPreparationDeferred as Deferred, PhysicalMutationPreparationDenial as Denial,
     PhysicalMutationPreparationRefusal as Refusal, PhysicalMutationProvenNoEffectCause as NoEffect,
@@ -63,6 +64,30 @@ pub(super) fn journal(failure: Journal) -> Fate<Medium> {
             no_effect(Medium::caused_by(stop, failure))
         }
         Journal::Indeterminate(fate) => unresolved(Medium::caused_by(Stop::Storage, fate.stage())),
+        // A failure this build does not know cannot be proven harmless.
+        _ => unresolved(Stop::Storage),
+    }
+}
+
+/// Every led bundle failure maps to Relational's stop and effect fate without
+/// dropping Store's structured cause.
+pub(super) fn bundle(failure: Bundle) -> Fate<Medium> {
+    match failure {
+        Bundle::Journal { failure, .. } => journal(failure),
+        Bundle::OriginalRequestStopped(stop) => no_effect(Stop::Request(
+            worth_execution::WorkCeilingDenial::Stopped(stop).into(),
+        )),
+        Bundle::WriterBusy | Bundle::StagedPredecessor | Bundle::FollowerRefused { .. } => {
+            no_effect(Stop::Busy)
+        }
+        Bundle::PartiallyCommitted { .. } => no_effect(Stop::PositionConflict),
+        Bundle::Empty | Bundle::Staging(_) => no_effect(Stop::Storage),
+        Bundle::Batch(denial) => no_effect(append(denial)),
+        Bundle::Idempotency(denial) => no_effect(Medium::caused_by(Stop::Unavailable, denial)),
+        Bundle::Preparation(refusal) => no_effect(preparation(refusal)),
+        Bundle::ProvenNoEffect(fate) => no_effect(settled(&fate)),
+        Bundle::Indeterminate(fate) => unresolved(Medium::caused_by(Stop::Storage, fate.stage())),
+        Bundle::UnresolvedDuplicate | Bundle::CompletedWithoutRecords => unresolved(Stop::Storage),
         // A failure this build does not know cannot be proven harmless.
         _ => unresolved(Stop::Storage),
     }

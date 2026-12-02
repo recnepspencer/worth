@@ -15,6 +15,8 @@ mod admission;
 #[path = "execution_service/conditional_recovery.rs"]
 mod conditional_recovery;
 mod durable_signal;
+#[path = "execution_service/occurrence_follower.rs"]
+mod occurrence_follower;
 #[path = "execution_service/original_admission.rs"]
 mod original_admission;
 #[path = "execution_service/relational.rs"]
@@ -237,7 +239,14 @@ where
             .settled_adoption()
             .map(SignalAttemptProgress::retained_image)
             .unwrap_or_else(SignalAttemptProgress::untouched);
-        let relational = match self.execute_relational(execution, &mut attempt, cancellation) {
+        let follower = matches!(signal_request, SignalExecutionRequest::RetainExact)
+            .then(|| self.offer_bundled_occurrence(&mut attempt, &execution))
+            .flatten();
+        let relational = self.execute_relational(execution, &mut attempt, cancellation);
+        if let Some(follower) = follower {
+            follower.reclaim(attempt.custody_mut());
+        }
+        let relational = match relational {
             Ok(progress) => progress,
             Err(RelationalExecutionFailure {
                 cause,
@@ -283,6 +292,51 @@ where
             }
         };
         self.publish_settled_progress(attempt, progress, cancellation)
+    }
+
+    /// A plain Relational attempt whose open is staged offers its occurrence
+    /// to the canonical commit, so open, commit and occurrence share one WAL
+    /// member. Any other attempt keeps its multi-step publication.
+    fn offer_bundled_occurrence(
+        &self,
+        attempt: &mut ReservedCompositePublicationAttempt,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Option<occurrence_follower::BundledOccurrenceFollowerGuard> {
+        use crate::durability::WorldOpenComponentIntent as Intent;
+        use crate::publication::RelationalComponentPlanPosture as Posture;
+        if !matches!(
+            attempt.plan().relational().posture(),
+            Posture::PublishPrepared
+        ) {
+            return None;
+        }
+        let custody = attempt.custody_mut();
+        if custody.durable_component_intent() != Some(Intent::RelationalOnly) {
+            return None;
+        }
+        let binding = self.state.durable.clone()?;
+        // The retirement the previous head move deferred precedes this commit:
+        // in its member when the open is staged, else just ahead of it.
+        self.stage_deferred_retirement(&binding, execution);
+        if self
+            .state
+            .operation_control
+            .product_compare_seam_armed_for_test()
+        {
+            return None;
+        }
+        let open = attempt.custody_mut().staged_open()?;
+        let cell = self
+            .state
+            .branches
+            .branch_cell(attempt.expected_head().branch_identity())?;
+        let expected = attempt.expected_head().clone();
+        occurrence_follower::BundledOccurrenceFollower::attach(
+            open.binding.clone(),
+            cell,
+            expected,
+            attempt.custody_mut(),
+        )
     }
 
     /// A Relational leg that still owes settlement never reaches the Signal

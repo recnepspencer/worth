@@ -116,6 +116,9 @@ impl ReservedCompositePublicationAttempt {
     pub(crate) fn has_durable_open(&self) -> bool {
         self.custody.has_durable_open()
     }
+    pub(crate) fn custody_mut(&mut self) -> &mut super::ActiveAttemptCustody {
+        &mut self.custody
+    }
 
     pub(crate) fn durable_open(
         &self,

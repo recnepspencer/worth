@@ -20,6 +20,9 @@ pub(crate) struct ActiveAttemptResources {
     pub(crate) durable_open: Option<Arc<crate::durability::WorldDurableOpenCustody>>,
     pub(crate) durable_occurrence: Option<crate::durability::WorldOccurrenceCustody>,
     pub(super) durable_movement: Option<crate::branch::WorldProductMovementPermit>,
+    /// The Relational evidence an occurrence committed with, in the canonical
+    /// commit's own WAL member.
+    pub(super) bundled_occurrence: Option<crate::durability::WorldRelationalEvidence>,
     pub(crate) conditional_definition: Option<Arc<super::ConditionalDefinitionAttemptCustody>>,
     pub(crate) product_comparison_costs:
         Option<crate::publication::CompositePublicationCostCounters>,

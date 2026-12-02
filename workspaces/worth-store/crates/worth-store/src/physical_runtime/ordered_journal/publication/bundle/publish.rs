@@ -5,7 +5,7 @@
 //! heads and the WAL decision. Each anchor's expected generation is still
 //! checked against the committed root before any WAL effect; a mismatch on
 //! any one of them is a proven no-effect of the whole bundle.
-use super::super::admission::AdmissionReservation;
+use super::super::admission::{admit_home_writer, AdmissionReservation};
 use super::super::successor::JournalSuccessor;
 use super::*;
 use crate::physical_runtime::record_serving::{
@@ -28,6 +28,24 @@ struct JournalChain {
     record_index: usize,
 }
 
+/// One entry's receipt material: its staging index, journal, position,
+/// payload digest and payload bytes.
+pub(in crate::physical_runtime::ordered_journal) type BundleReceipt =
+    (usize, OrderedJournalName, u64, [u8; 32], u64);
+
+/// A bundle planned under the held Home journal writer.
+pub(in crate::physical_runtime::ordered_journal) enum PlannedBundle {
+    /// Every entry is already durable; nothing is written.
+    Durable(OrderedJournalBundlePublished),
+    /// One record batch to append, with each entry's receipt material and the
+    /// framed bytes the batch carries.
+    Append {
+        append: AnchoredRecordAppend,
+        receipts: Vec<BundleReceipt>,
+        record_bytes: u64,
+    },
+}
+
 impl OrderedJournalBundle<'_> {
     /// Publishes every staged entry as one WAL member, waiting out a busy
     /// Home journal writer for at most the bundle's earliest deadline.
@@ -47,15 +65,78 @@ impl OrderedJournalBundle<'_> {
         self,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<OrderedJournalBundlePublished, Failure> {
-        let Some(deadline) = self
-            .entries
+        let deadline = self.deadline()?;
+        let writer = self.admit_writer(deadline, interruption.as_deref())?;
+        // Entries staged before this bundle stay ahead of it in WAL order;
+        // when they were not published, neither is the bundle.
+        if !self.runtime.flush_staged_held(&writer, interruption.clone()) {
+            return Err(Failure::StagedPredecessor);
+        }
+        self.publish_held(interruption)
+    }
+
+    /// The bundle's earliest deadline; an empty bundle has none.
+    pub(in crate::physical_runtime::ordered_journal) fn deadline(
+        &self,
+    ) -> Result<PhysicalMutationDeadline, Failure> {
+        self.entries
             .iter()
             .map(|(_, publication)| publication.deadline)
             .min_by_key(|deadline| deadline.signal_deadline().get())
-        else {
-            return Err(Failure::Empty);
-        };
-        let _writer = self.admit_writer(deadline, interruption.as_deref())?;
+            .ok_or(Failure::Empty)
+    }
+
+    /// Publishes under a Home journal writer the caller already holds.
+    pub(in crate::physical_runtime::ordered_journal) fn publish_held(
+        self,
+        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> Result<OrderedJournalBundlePublished, Failure> {
+        let deadline = self.deadline()?;
+        self.refuse_unresolved()?;
+        match self.plan(deadline)? {
+            PlannedBundle::Durable(published) => Ok(published),
+            PlannedBundle::Append {
+                append, receipts, ..
+            } => self.execute_planned(append, &receipts, interruption),
+        }
+    }
+
+    /// Appends a planned batch and settles every entry's receipt.
+    pub(in crate::physical_runtime::ordered_journal) fn execute_planned(
+        &self,
+        append: AnchoredRecordAppend,
+        receipts: &[BundleReceipt],
+        interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> Result<OrderedJournalBundlePublished, Failure> {
+        let outcome = self.execute(append, interruption)?;
+        self.settle(outcome, receipts)
+    }
+
+    /// Refuses, before any effect, a bundle naming a journal that holds an
+    /// indeterminate entry.
+    pub(in crate::physical_runtime::ordered_journal) fn refuse_unresolved(
+        &self,
+    ) -> Result<(), Failure> {
+        let owner = self.runtime.ordered_journal_owner();
+        let state = owner.lock().unwrap_or_else(|p| p.into_inner());
+        match self
+            .entries
+            .iter()
+            .find_map(|(name, _)| state.unresolved_first(*name).map(|p| (*name, p)))
+        {
+            Some((journal, position)) => Err(Failure::Journal {
+                journal,
+                failure: OrderedJournalPublicationFailure::Unresolved { position },
+            }),
+            None => Ok(()),
+        }
+    }
+
+    /// Frames every entry against the durable heads. Refusals have no effect.
+    pub(in crate::physical_runtime::ordered_journal) fn plan(
+        &self,
+        deadline: PhysicalMutationDeadline,
+    ) -> Result<PlannedBundle, Failure> {
         let placement = self.entries[0].1.placement;
         let mut order: Vec<usize> = (0..self.entries.len()).collect();
         order.sort_unstable_by_key(|&idx| (self.entries[idx].0, self.entries[idx].1.position));
@@ -126,7 +207,7 @@ impl OrderedJournalBundle<'_> {
         }
         if records.is_empty() {
             already.sort_unstable_by_key(|(staging_idx, _, _)| *staging_idx);
-            return Ok(OrderedJournalBundlePublished {
+            return Ok(PlannedBundle::Durable(OrderedJournalBundlePublished {
                 entries: already
                     .into_iter()
                     .map(|(_, name, entry)| {
@@ -134,7 +215,7 @@ impl OrderedJournalBundle<'_> {
                     })
                     .collect(),
                 achieved: None,
-            });
+            }));
         }
         if let Some((_, journal, _)) = already.first() {
             return Err(Failure::PartiallyCommitted { journal: *journal });
@@ -153,6 +234,7 @@ impl OrderedJournalBundle<'_> {
                 failure: OrderedJournalPublicationFailure::AnchorTableFull,
             });
         }
+        let record_bytes = records.iter().map(|record| record.len() as u64).sum();
         let append = AnchoredRecordAppend {
             records,
             advances: chains
@@ -169,55 +251,21 @@ impl OrderedJournalBundle<'_> {
             placement,
             deadline,
         };
-        let outcome = self.execute(append, interruption)?;
-        self.settle(outcome, &receipts)
+        Ok(PlannedBundle::Append {
+            append,
+            receipts,
+            record_bytes,
+        })
     }
 
-    /// Takes the Home journal writer, waiting while another original holds
-    /// it until `deadline`. Nothing is taken from the bundle before success.
-    fn admit_writer(
+    /// Takes the Home journal writer for this bundle's journals.
+    pub(in crate::physical_runtime::ordered_journal::publication) fn admit_writer(
         &self,
         deadline: PhysicalMutationDeadline,
         interruption: Option<&worth_execution::ExecutionInterruptionView>,
     ) -> Result<AdmissionReservation, Failure> {
-        let clock = worth_execution::MonotonicClock::system();
-        let until =
-            clock.now() + std::time::Duration::from_millis(deadline.signal_deadline().get());
-        let owner = self.runtime.ordered_journal_owner();
-        let any = OrderedJournal::new(self.runtime, self.entries[0].0);
-        loop {
-            if let Some(stop) = interruption.and_then(|view| view.check_live().err()) {
-                return Err(Failure::OriginalRequestStopped(stop));
-            }
-            {
-                let mut state = owner.lock().unwrap_or_else(|p| p.into_inner());
-                if let Some((journal, position)) = self
-                    .entries
-                    .iter()
-                    .find_map(|(name, _)| state.unresolved_first(*name).map(|p| (*name, p)))
-                {
-                    return Err(Failure::Journal {
-                        journal,
-                        failure: OrderedJournalPublicationFailure::Unresolved { position },
-                    });
-                }
-                let active = state
-                    .active
-                    .as_ref()
-                    .and_then(std::sync::Weak::upgrade)
-                    .is_some_and(|active| active.state().live);
-                if !state.admitting && !active {
-                    state.admitting = true;
-                    return Ok(AdmissionReservation {
-                        owner: owner.clone(),
-                    });
-                }
-            }
-            if clock.now() >= until {
-                return Err(Failure::WriterBusy);
-            }
-            any.await_active_writer(until.min(clock.now() + std::time::Duration::from_millis(20)));
-        }
+        let journals: Vec<_> = self.entries.iter().map(|(name, _)| *name).collect();
+        admit_home_writer(self.runtime, &journals, deadline, interruption)
     }
 
     fn execute(
@@ -267,7 +315,7 @@ impl OrderedJournalBundle<'_> {
     fn settle(
         &self,
         outcome: PhysicalMutationOutcome,
-        receipts: &[(usize, OrderedJournalName, u64, [u8; 32], u64)],
+        receipts: &[BundleReceipt],
     ) -> Result<OrderedJournalBundlePublished, Failure> {
         match outcome {
             PhysicalMutationOutcome::Completed(done) => {

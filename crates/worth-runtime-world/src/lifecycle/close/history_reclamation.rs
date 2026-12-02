@@ -2,12 +2,20 @@
 use crate::history::{HistoryReclamationDenial, PendingDurableHistoryRetirement};
 use crate::identity::CompositeCommitIdentity;
 use crate::lifecycle::owner::RuntimeWorldOwnerRoot;
+#[path = "history_reclamation/staged.rs"]
+mod staged;
+pub(in crate::lifecycle) use staged::StagedHistoryRetirement;
 
 /// Keep each `HistoryRetired` frame well under the 64 KiB artifact ceiling.
 const HISTORY_RETIRED_CHUNK_SIZE: usize = 1000;
 
 pub(in crate::lifecycle) enum HistoryRetirementSelection<'a> {
-    Changed,
+    /// Changed, unprotected interiors. `deferrable` is the automatic
+    /// retirement after a plain mutation, which may ride in the next one's
+    /// WAL member; an explicit request retires at once.
+    Changed {
+        deferrable: bool,
+    },
     UnprotectedBehind(&'a CompositeCommitIdentity),
     RetiredBranch(&'a CompositeCommitIdentity),
 }
@@ -36,8 +44,21 @@ where
             .map_err(HistoryReclamationDenial::Request)?;
         let history = &self.state.history;
         let (reclaimed, held) = if let Some(binding) = &self.state.durable {
+            // A retirement staged earlier settles first, in retirement order,
+            // with what the last plain mutation already retired.
+            let mut settled = self.take_unreported_retirements();
+            settled.extend(self.settle_staged_history_retirement(binding, execution));
+            if matches!(selection, Selection::Changed { deferrable: true })
+                && self.defer_changed_retirement()
+            {
+                // The next plain mutation retires these commits in its own WAL
+                // member; until then they stay ordinary readable history.
+                return Ok(crate::history::RetiredBranchHistoryRelease::new(
+                    settled, None,
+                ));
+            }
             let pending = match selection {
-                Selection::Changed => Ok(history.begin_durable_retire_changed_history()),
+                Selection::Changed { .. } => Ok(history.begin_durable_retire_changed_history()),
                 Selection::UnprotectedBehind(keep) => {
                     history.begin_durable_retire_unprotected_history(keep)
                 }
@@ -46,15 +67,17 @@ where
                 }
             }
             .map_err(HistoryReclamationDenial::Catalog)?;
-            self.drive_durable_history_retirement_with_chunk_size(
+            let (reclaimed, held) = self.drive_durable_history_retirement_with_chunk_size(
                 binding,
                 pending,
                 HISTORY_RETIRED_CHUNK_SIZE,
                 execution,
-            )?
+            )?;
+            settled.extend(reclaimed);
+            (settled, held)
         } else {
             let (retired, held) = match selection {
-                Selection::Changed => Ok((history.retire_changed_history(), None)),
+                Selection::Changed { .. } => Ok((history.retire_changed_history(), None)),
                 Selection::UnprotectedBehind(keep) => history
                     .retire_unprotected_history(keep)
                     .map(|entries| (entries, None)),
@@ -74,8 +97,13 @@ where
         mut pending: PendingDurableHistoryRetirement,
         chunk_size: usize,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<(Vec<CompositeCommitIdentity>, Option<CompositeCommitIdentity>), HistoryReclamationDenial>
-    {
+    ) -> Result<
+        (
+            Vec<CompositeCommitIdentity>,
+            Option<CompositeCommitIdentity>,
+        ),
+        HistoryReclamationDenial,
+    > {
         use crate::durability::{
             WorldArtifactInput, WorldDurableArtifact, WorldDurablePublicationStop as Stop,
             WorldDurableSettlementStop as Settlement,
