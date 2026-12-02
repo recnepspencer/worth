@@ -1,5 +1,7 @@
 //! Count-first scheduling reads only bounded descriptive suffix headers.
+mod memo;
 use super::{ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits as Limits};
+pub(crate) use memo::CadenceMemo;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::WorldDurableJournal;
 use worth_store::physical_runtime::*;
@@ -32,36 +34,13 @@ pub(crate) fn inspect(
             }
             cause => Denial::CheckpointReadProtection(cause),
         })?;
-    let names = [
-        RELATIONAL_CANONICAL_COMMITS,
-        RELATIONAL_BRANCH_TRANSITIONS,
-        WorldDurableJournal::Branches.name(),
-        WorldDurableJournal::Custody.name(),
-        WorldDurableJournal::Occurrences.name(),
-    ];
-    let mut observations = names.map(|name| ApplicationHomeCheckpointJournalObservation {
+    let mut observations = names().map(|name| ApplicationHomeCheckpointJournalObservation {
         name,
         covered: 0,
         head: 0,
         uncovered_payload_bytes: None,
     });
-    // Live idempotency bindings are reclaimed only after `retention` subsequent
-    // checkpoints commit. Space checkpoints across the remaining binding budget
-    // by counting bindings newly admitted since the last checkpoint (regardless
-    // of key issuance generation), so a finished checkpoint resets this trigger
-    // without allowing earlier-issued keys or reopened saturated registries to
-    // exhaust `live_limit`.
-    let idempotency = serving.durability_observation().idempotency_policy();
-    let live_limit = u64::from(idempotency.live_binding_limit().get().get());
-    let retention = idempotency.retention().get().get();
-    let (live_bindings, admitted_since_checkpoint) = serving.idempotency_binding_counts();
-    let remaining_bindings = live_limit.saturating_sub(live_bindings);
-    let generation_budget = (remaining_bindings / retention.saturating_add(1)).max(1);
-    // Physical WAL bytes grow several times faster than journal payload, so
-    // the WAL written since the last completed checkpoint has its own bound.
-    let mut count_due = admitted_since_checkpoint >= generation_budget
-        || serving.physical_retention_checkpoint_due()
-        || uncovered_wal_bytes >= limits.wal_bytes().get();
+    let mut count_due = home_trigger_due(serving, uncovered_wal_bytes, limits);
     // Check ALL five counts before requesting any suffix header. One count
     // trigger therefore avoids byte inspection even in another journal.
     for (index, observation) in observations.iter_mut().enumerate() {
@@ -130,6 +109,40 @@ pub(crate) fn inspect(
         journals: observations,
         due: total >= limits.payload_bytes().get(),
     })
+}
+/// The five journals one Home checkpoint covers, in coverage order.
+fn names() -> [&'static str; 5] {
+    [
+        RELATIONAL_CANONICAL_COMMITS,
+        RELATIONAL_BRANCH_TRANSITIONS,
+        WorldDurableJournal::Branches.name(),
+        WorldDurableJournal::Custody.name(),
+        WorldDurableJournal::Occurrences.name(),
+    ]
+}
+/// The request-free triggers that need no journal position at all.
+fn home_trigger_due(
+    serving: &ServingPhysicalRuntime,
+    uncovered_wal_bytes: u64,
+    limits: Limits,
+) -> bool {
+    // Live idempotency bindings are reclaimed only after `retention` subsequent
+    // checkpoints commit. Space checkpoints across the remaining binding budget
+    // by counting bindings newly admitted since the last checkpoint (regardless
+    // of key issuance generation), so a finished checkpoint resets this trigger
+    // without allowing earlier-issued keys or reopened saturated registries to
+    // exhaust `live_limit`.
+    let idempotency = serving.durability_observation().idempotency_policy();
+    let live_limit = u64::from(idempotency.live_binding_limit().get().get());
+    let retention = idempotency.retention().get().get();
+    let (live_bindings, admitted_since_checkpoint) = serving.idempotency_binding_counts();
+    let remaining_bindings = live_limit.saturating_sub(live_bindings);
+    let generation_budget = (remaining_bindings / retention.saturating_add(1)).max(1);
+    // Physical WAL bytes grow several times faster than journal payload, so
+    // the WAL written since the last completed checkpoint has its own bound.
+    admitted_since_checkpoint >= generation_budget
+        || serving.physical_retention_checkpoint_due()
+        || uncovered_wal_bytes >= limits.wal_bytes().get()
 }
 fn name(name: &'static str) -> OrderedJournalName {
     OrderedJournalName::new(name).expect("closed checkpoint journal")

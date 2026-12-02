@@ -5,7 +5,9 @@ use std::sync::MutexGuard;
 
 use super::ServingPhysicalRuntime;
 use crate::physical_runtime::ordered_journal::OrderedJournalState;
-use crate::physical_runtime::{OrderedJournal, OrderedJournalDenial, OrderedJournalName};
+use crate::physical_runtime::{
+    OrderedJournal, OrderedJournalDenial, OrderedJournalGrowth, OrderedJournalName,
+};
 
 impl ServingPhysicalRuntime {
     pub(in crate::physical_runtime) fn ordered_journal_owner(
@@ -41,6 +43,32 @@ impl ServingPhysicalRuntime {
     /// Borrows the journal of Relational's branch transitions.
     pub fn branch_transitions(&self) -> Result<OrderedJournal<'_>, OrderedJournalDenial> {
         self.ordered_journal(OrderedJournalName::relational_branch_transitions())
+    }
+
+    /// One consistent observation of each named journal's committed growth,
+    /// without a request, reader or wait: `None` while either owner is busy, a
+    /// journal is unregistered, or any tally differs from the selected root.
+    pub fn ordered_journal_growth<const N: usize>(
+        &self,
+        journals: [OrderedJournalName; N],
+    ) -> Option<[OrderedJournalGrowth; N]> {
+        if journals
+            .iter()
+            .any(|journal| !self.journal_registry.contains(*journal))
+        {
+            return None;
+        }
+        let state = match self.ordered_journals.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        let anchors = self.parts.publication.try_record_anchors()?;
+        let mut observed = journals.map(|_| None);
+        for (slot, journal) in observed.iter_mut().zip(journals) {
+            *slot = Some(state.observe_growth(journal, anchors.generation(journal.anchor()))?);
+        }
+        Some(observed.map(|growth| growth.expect("every journal was observed")))
     }
 
     pub(in crate::physical_runtime) fn ordered_journal_state(

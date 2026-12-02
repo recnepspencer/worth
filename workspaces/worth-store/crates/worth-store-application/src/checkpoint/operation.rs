@@ -49,7 +49,16 @@ impl ApplicationHomeCheckpointOperation {
         self.owner.maintenance.is_active()
     }
     /// Automatic upkeep never borrows the threshold-crossing caller's request.
+    /// When the retained exact inspection proves nothing is pending or due,
+    /// no worker starts and no journal is read: the result is the same `None`.
     pub fn automatic_checkpoint_maintenance(&self) -> Result<Option<Summary>, Denial> {
+        if self.native.cold_storage_reads().is_some()
+            && self
+                .owner
+                .advancement_is_not_due(&self.serving, &self.world, self.limits)
+        {
+            return Ok(None);
+        }
         self.owner.maintenance.advance(self, self.limits)
     }
     pub(crate) fn checkpoint_for_close(&self) -> Result<Summary, Denial> {
