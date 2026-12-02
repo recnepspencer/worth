@@ -15,6 +15,7 @@ def kindNamed : String → Except String MoveKind
   | "fast_forward" => pure .fastForward
   | "retire" => pure .retire
   | "administer" => pure .administer
+  | "navigate" => pure .navigate
   | other => throw s!"unknown move kind {other}"
 
 open SemanticGit.ReferenceCell in
@@ -27,6 +28,7 @@ def verdictWord : Except Denial Unit → String
   | .error .boundReviewRequired => "bound_review_required"
   | .error .distinctApproverRequired => "distinct_approver_required"
   | .error .administerAbilityRequired => "administer_ability_required"
+  | .error .navigationForbidden => "navigation_forbidden"
   | .error .permitMismatch => "permit_mismatch"
   | .error .staleProtectionEpoch => "stale_protection_epoch"
   | .error .staleAuthority => "stale_authority"

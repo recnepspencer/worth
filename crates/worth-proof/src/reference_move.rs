@@ -10,6 +10,10 @@ pub enum ReferenceMoveKind {
     Merge,
     /// The reference advances along first parents, without a commit.
     FastForward,
+    /// A personal workspace reference moves to a commit it already retains,
+    /// without a commit: one undo or redo step. Refused on any protected or
+    /// shared reference.
+    Navigate,
     /// The reference ends: it is deleted, replaced or archived.
     Retire,
     /// The reference's protection changes.

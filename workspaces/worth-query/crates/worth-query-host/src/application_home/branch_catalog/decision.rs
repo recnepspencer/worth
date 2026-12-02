@@ -197,7 +197,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             (ReferenceMoveKind::Administer, _) => {
                 self.require_on(authority, BranchAbility::AdministerBranchProtection)?;
             }
-            (ReferenceMoveKind::Write, _) => {}
+            (ReferenceMoveKind::Write | ReferenceMoveKind::Navigate, _) => {}
         }
         let reaches = matches!(merged, MergeAuthority::Reach(_));
         let abilities = ReferenceMoveAbilities {

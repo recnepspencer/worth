@@ -9,12 +9,13 @@ use worth_runtime_world::facade::*;
 
 use super::governed::*;
 
-const KINDS: [(ReferenceMoveKind, &str); 5] = [
+const KINDS: [(ReferenceMoveKind, &str); 6] = [
     (ReferenceMoveKind::Write, "write"),
     (ReferenceMoveKind::Merge, "merge"),
     (ReferenceMoveKind::FastForward, "fast_forward"),
     (ReferenceMoveKind::Retire, "retire"),
     (ReferenceMoveKind::Administer, "administer"),
+    (ReferenceMoveKind::Navigate, "navigate"),
 ];
 
 const ALL: ReferenceMoveAbilities = ReferenceMoveAbilities {
@@ -44,6 +45,7 @@ fn verdict<T>(result: &Result<T, BranchProtectionDenial>) -> &'static str {
         Err(Denial::BoundReviewRequired) => "bound_review_required",
         Err(Denial::DistinctApproverRequired) => "distinct_approver_required",
         Err(Denial::AdministerAbilityRequired) => "administer_ability_required",
+        Err(Denial::NavigationForbidden) => "navigation_forbidden",
         Err(Denial::PermitMismatch) => "permit_mismatch",
         Err(Denial::StaleProtectionEpoch) => "stale_protection_epoch",
         Err(Denial::StaleAuthority) => "stale_authority",
@@ -57,7 +59,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
     let request = ExecutionRequest::serial(&funding);
     let world = Governed::new();
     let mut trace = String::new();
-    for bits in 0..32u8 {
+    for bits in 0..64u8 {
         let rules = BranchProtection::from_bits(bits).unwrap();
         let mut line = |kind: &str, abilities: u8, scope: &str, result: &str| {
             writeln!(
@@ -130,6 +132,7 @@ fn every_protection_verdict_is_judged_at_the_moving_reference() {
         "bound_review_required",
         "distinct_approver_required",
         "administer_ability_required",
+        "navigation_forbidden",
         "permit_mismatch",
         "stale_protection_epoch",
         "stale_authority",

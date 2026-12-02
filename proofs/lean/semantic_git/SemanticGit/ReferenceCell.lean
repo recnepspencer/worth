@@ -26,7 +26,7 @@ namespace SemanticGit.ReferenceCell
 deriving instance DecidableEq for Except
 
 inductive MoveKind where
-  | write | merge | fastForward | retire | administer
+  | write | merge | fastForward | retire | administer | navigate
   deriving DecidableEq, Repr
 
 /-- `BranchProtection`, as its canonical bits name it. -/
@@ -36,10 +36,16 @@ structure Rules where
   requireMergeAbility : Bool
   requireBoundReview : Bool
   requireDistinctApprover : Bool
+  shareWorkspace : Bool
   deriving DecidableEq, Repr
 
 def Rules.ofBits (bits : Nat) : Rules :=
-  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4⟩
+  ⟨bits.testBit 0, bits.testBit 1, bits.testBit 2, bits.testBit 3, bits.testBit 4, bits.testBit 5⟩
+
+/-- Any rule at all: the branch is shared, never a personal workspace. -/
+def Rules.any (rules : Rules) : Bool :=
+  rules.forbidDirectWrites || rules.forbidDelete || rules.requireMergeAbility ||
+    rules.requireBoundReview || rules.requireDistinctApprover || rules.shareWorkspace
 
 structure Abilities where
   merge : Bool
@@ -82,7 +88,7 @@ structure Moved where
 
 inductive Denial where
   | immutableTag | directWriteForbidden | deleteForbidden | mergeAbilityRequired
-  | boundReviewRequired | distinctApproverRequired | administerAbilityRequired | permitMismatch
+  | boundReviewRequired | distinctApproverRequired | administerAbilityRequired | navigationForbidden | permitMismatch
   | staleProtectionEpoch | staleAuthority
   deriving DecidableEq, Repr
 
@@ -111,6 +117,7 @@ def checkRules (rules : Rules) (abilities : Abilities) : MoveKind → Except Den
       .error .distinctApproverRequired
     else .ok ()
   | .administer => if !abilities.administer then .error .administerAbilityRequired else .ok ()
+  | .navigate => if rules.any then .error .navigationForbidden else .ok ()
 
 /-- `verify_move_permit`. -/
 def verifyMovePermit (reference : Moved) (kind : MoveKind) (decision : Option Decision)
@@ -356,5 +363,14 @@ theorem self_approved_merge_is_refused :
       dualControlled.publish 4 .merge (some ⟨mergeScope, Abilities.ofBits 11⟩) servingAuthority 10
           9 = .ok { dualControlled with revision := 5, head := 10 } := by
   decide
+
+/-- No decision moves a protected or shared reference by navigation: undo and
+redo exist only on a personal workspace with no rules at all. -/
+theorem navigation_refused_on_any_rule (reference : Moved) (decision : Option Decision)
+    (serving : Nat → Option Nat) (shared : reference.rules.any = true) :
+    verifyMovePermit reference .navigate decision serving ≠ .ok () := by
+  unfold verifyMovePermit
+  by_cases t : reference.tagged <;> simp [t]
+  cases checkScope reference .navigate serving decision <;> simp [checkRules, shared]
 
 end SemanticGit.ReferenceCell

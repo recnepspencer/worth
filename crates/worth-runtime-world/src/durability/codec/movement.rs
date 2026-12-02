@@ -101,12 +101,13 @@ pub(super) fn read_open(
     Ok((commit_generation, source, read_decision(input)?))
 }
 
-const KINDS: [ReferenceMoveKind; 5] = [
+const KINDS: [ReferenceMoveKind; 6] = [
     ReferenceMoveKind::Write,
     ReferenceMoveKind::Merge,
     ReferenceMoveKind::FastForward,
     ReferenceMoveKind::Retire,
     ReferenceMoveKind::Administer,
+    ReferenceMoveKind::Navigate,
 ];
 
 pub(super) fn write_decision(
