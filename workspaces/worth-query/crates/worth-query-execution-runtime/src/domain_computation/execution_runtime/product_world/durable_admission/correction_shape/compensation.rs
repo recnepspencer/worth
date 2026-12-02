@@ -17,7 +17,37 @@ pub(super) fn classify(
     if contracts.body().is_some()
         || contracts.aftermath() != Some(aftermath)
         || aftermath.correction_disclosure().is_some()
-        || aftermath.authority() != InstalledCorrectionAuthority::RuntimeWithExternalOwner
+    {
+        return Err(Denial::UnsupportedCorrectionCompensation);
+    }
+    let Some(InstalledCorrectionMechanism::Compensation(compensation)) = aftermath.mechanism()
+    else {
+        return Err(Denial::UnsupportedCorrectionCompensation);
+    };
+    if compensation.compensating_operation_slot().is_empty() {
+        return Err(Denial::UnsupportedCorrectionCompensation);
+    }
+    if aftermath.authority() == InstalledCorrectionAuthority::RuntimeAlone {
+        if aftermath.published_posture() != PublishedAftermathPosture::Compensatable
+            || aftermath.recovery()
+                != (InstalledAftermathRecoveryContract::Admissible {
+                    posture: PublishedAftermathPosture::Compensatable,
+                })
+            || aftermath.reconciliation().is_some()
+            || !matches!(
+                aftermath.external_effect(),
+                worth_query_installation::facade::InstalledExternalEffectPosture::None
+            )
+            || !matches!(
+                contracts.external_effect(),
+                InstalledExternalEffectContract::None
+            )
+        {
+            return Err(Denial::UnsupportedCorrectionCompensation);
+        }
+        return Ok(Admission::ExistingShape);
+    }
+    if aftermath.authority() != InstalledCorrectionAuthority::RuntimeWithExternalOwner
         || aftermath.published_posture() != PublishedAftermathPosture::Reconcilable
         || aftermath.recovery()
             != (InstalledAftermathRecoveryContract::Admissible {
@@ -26,16 +56,10 @@ pub(super) fn classify(
     {
         return Err(Denial::UnsupportedCorrectionCompensation);
     }
-    let Some(InstalledCorrectionMechanism::Compensation(compensation)) = aftermath.mechanism()
-    else {
-        return Err(Denial::UnsupportedCorrectionCompensation);
-    };
     let Some(reconciliation) = aftermath.reconciliation() else {
         return Err(Denial::UnsupportedCorrectionCompensation);
     };
-    if compensation.compensating_operation_slot().is_empty()
-        || reconciliation.procedure_slot().is_empty()
-    {
+    if reconciliation.procedure_slot().is_empty() {
         return Err(Denial::UnsupportedCorrectionCompensation);
     }
     let InstalledExternalEffectContract::Declared {

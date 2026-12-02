@@ -118,8 +118,8 @@ pub use external_effect_transport::BankExternalEffectTransportDenial;
 pub use identity_runtime::{
     bank_application_home, bank_assessed_payments_home, install_payment_workflow_spec,
     open_bank_application_home, open_bank_application_home_with_transport,
-    BankAuthenticationConfiguration, BankHomeOpenRefused, BankHomeRuntime, BankIdentityRuntime,
-    BankIdentityRuntimeWorkflowBinding, BankWorkflowHome,
+    BankApplicationHomeRequest, BankAuthenticationConfiguration, BankHomeOpenRefused,
+    BankHomeRuntime, BankIdentityRuntime, BankIdentityRuntimeWorkflowBinding, BankWorkflowHome,
 };
 pub use inbound_completion::{
     BankEstateRailCompletionInstallationDenial, BankEstateRailCompletionRoute,

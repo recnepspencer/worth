@@ -17,6 +17,11 @@ impl HistoryRefValue {
     pub const fn from_opaque_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
     }
+
+    #[doc(hidden)]
+    pub const fn opaque_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
 }
 
 impl fmt::Display for HistoryRefValue {
@@ -88,7 +93,11 @@ mod tests {
         let text = value.to_string();
         assert_eq!(text, format!("wh1_{}", "ab".repeat(32)));
         assert_eq!(text.parse::<HistoryRefValue>().unwrap(), value);
-        for invalid in ["wh2_ab".to_owned(), "wh1_ab".to_owned(), format!("wh1_{}", "aB".repeat(32))] {
+        for invalid in [
+            "wh2_ab".to_owned(),
+            "wh1_ab".to_owned(),
+            format!("wh1_{}", "aB".repeat(32)),
+        ] {
             assert!(invalid.parse::<HistoryRefValue>().is_err());
         }
     }

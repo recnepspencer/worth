@@ -29,7 +29,10 @@ pub(super) fn encode_packet(
     let mut out = Canonical(Vec::new(), None);
     out.bytes(CONFLICT_PACKET_DOMAIN);
     out.bytes(&WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION.to_le_bytes());
-    out.bytes(review.to_string().as_bytes());
+    for (branch, commit) in review.canonical_heads() {
+        out.u64(branch);
+        out.bytes(commit);
+    }
     out.count(bases.len());
     bases.iter().for_each(|base| out.u64(base.ordinal()));
 

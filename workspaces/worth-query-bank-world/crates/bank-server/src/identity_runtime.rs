@@ -5,7 +5,8 @@ pub use application_custody::BankWorkflowHome;
 mod home;
 pub use home::{
     bank_application_home, bank_assessed_payments_home, open_bank_application_home,
-    open_bank_application_home_with_transport, BankHomeOpenRefused, BankHomeRuntime,
+    open_bank_application_home_with_transport, BankApplicationHomeRequest, BankHomeOpenRefused,
+    BankHomeRuntime,
 };
 mod workflow_binding;
 use std::collections::BTreeSet;

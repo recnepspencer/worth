@@ -1,22 +1,29 @@
-//! Directory-Home admission for handlers that emit `AccountActivityEffect`:
+//! Directory-Home admission and supplied-transport execution for emitting handlers:
 //! - Directly asserts BOTH `SendMoneyHandler::capabilities()` and
 //!   `DisburseEstateHandler::capabilities()` declare `Capability::ExternalEmission`
 //!   alongside `Capability::RelationalMutation`.
-//! - Verifies `SendMoney` commits cleanly on a durable Directory Home and
-//!   survives cold close and reopen.
-//! - Verifies `DisburseEstate` commits cleanly on a Memory Home and on a
-//!   Directory Home never fails supplier capability admission, with honest
-//!   reopen balance expectations matching the actual Directory outcome.
+//! - Installs a real supplied `WorthQueryExternalEffectTransport` via
+//!   `open_bank_application_home_with_transport` on BOTH initial Directory open
+//!   AND cold Directory reopen, exercising pre-readmission transport installation.
+//! - Verifies BOTH `SendMoney` AND `DisburseEstate` commit strictly cleanly (`Ok`)
+//!   on a durable Directory Home, emit account activity, and preserve their exact
+//!   updated balances across cold close and reopen.
+//! - Verifies rail-escaping `NotifyEstateDeath` dispatches through the supplied
+//!   transport both before close and after cold Directory reopen.
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use bank_domain::estate::{EstateAction, EstateDisbursement, EstatePosting};
-use bank_domain::model::{AccountId, Money, SignedMoney};
+use bank_domain::estate::{
+    DeathNoticeId, EstateAction, EstateCaseId, EstateDisbursement, EstatePosting,
+};
+use bank_domain::model::{AccountId, BankPrincipalId, Money, SignedMoney};
 use bank_domain::queries;
-use bank_domain::schema::{DisburseEstate, SendMoney};
+use bank_domain::schema::{DisburseEstate, NotifyEstateDeath, SendMoney};
 use bank_server::{
-    mutations, open_bank_application_home, BankAuthenticatedPrincipal, BankIdentityRuntime,
-    BankMutationControls, BankReadControls, DisburseEstateHandler, SendMoneyHandler,
+    mutations, open_bank_application_home_with_transport, BankAuthenticatedPrincipal,
+    BankClosedSourceCompletion, BankIdentityRuntime, BankMutationControls, BankReadControls,
+    DisburseEstateHandler, SendMoneyHandler,
 };
 use worth_query_bank_testkit_server::facade::ordinary_reads::fixture::proposals::key;
 use worth_query_bank_testkit_server::facade::support::{
@@ -27,6 +34,8 @@ use worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapabilit
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation as Location, WorthQueryHomeCloseOptions,
 };
+
+use super::estate_ledger::SpyTransport;
 
 mod seed;
 use seed::EmissionFixture;
@@ -55,6 +64,60 @@ fn balance(
         .execute()
         .expect("account summary reads");
     published.into_rows()[0].current_balance().minor_units()
+}
+
+fn activity_count(
+    bank: &BankIdentityRuntime,
+    actor: &BankAuthenticatedPrincipal,
+    account: AccountId,
+) -> usize {
+    let controls = BankReadControls::current(request_scope(), 1).unwrap();
+    let published = bank
+        .account_activity(account)
+        .as_principal(actor)
+        .execute(controls)
+        .expect("account activity reads");
+    published.rows()[0].entries().len()
+}
+
+fn notify_death(
+    bank: &BankIdentityRuntime,
+    specialist: &BankAuthenticatedPrincipal,
+    estate: EstateCaseId,
+    notice: DeathNoticeId,
+    subject: BankPrincipalId,
+    request_key: &str,
+) {
+    let scope = request_scope();
+    let intent = NotifyEstateDeath::try_from(EstateAction::NotifyDeath {
+        estate,
+        notice,
+        subject,
+    })
+    .expect("notify_estate_death intent");
+    let op = bank
+        .mutate(mutations::notify_estate_death(intent))
+        .as_principal(specialist)
+        .controls(BankMutationControls::new(scope.clone(), key(request_key)))
+        .retain_operation()
+        .expect("notify_estate_death constructs on Directory Home");
+    let req = bank.request(specialist, &scope);
+    let Advance::Completed(done) = op.advance(&req) else {
+        panic!("notify_estate_death commits cleanly on Directory Home");
+    };
+    let closed = done
+        .close_with_evidence(&req)
+        .unwrap_or_else(|(_, cause)| panic!("notify_estate_death closes cleanly: {cause:?}"));
+    let receipt = BankClosedSourceCompletion::from_query(closed);
+    let live = receipt.live_receipt().expect("live commit receipt");
+    assert!(live.co_committed_dispatch_outbox());
+    assert!(
+        live.external_dispatch_posture()
+            .expect("external dispatch declared")
+            .failure()
+            .is_none(),
+        "supplied transport must acknowledge outbound dispatch cleanly"
+    );
 }
 
 fn close_home(bank: BankIdentityRuntime) {
@@ -104,8 +167,13 @@ fn send_money_and_disburse_estate_commit_cleanly_on_a_directory_home() {
     let fixture = EmissionFixture::new();
     let dir = scratch("send-and-disburse");
     let (seed, sender_account, recipient_account) = fixture.build_seed();
-    let bank = open_bank_application_home(Location::Directory(dir.clone()), seed)
-        .expect("Directory Home opens");
+    let initial_transport = Arc::new(SpyTransport::default());
+    let bank = open_bank_application_home_with_transport(
+        Location::Directory(dir.clone()),
+        seed,
+        Some(initial_transport.clone()),
+    )
+    .expect("Directory Home opens with supplied external-effect transport");
 
     // 1. SendMoney commits cleanly on Directory Home (with ExternalEmission declared).
     let sender = authenticate(&bank, &fixture.beneficiary_identity);
@@ -122,15 +190,13 @@ fn send_money_and_disburse_estate_commit_cleanly_on_a_directory_home() {
         .expect("send_money constructs on Directory Home");
     let send_req = bank.request(&sender, &scope);
     let Advance::Completed(done) = send_op.advance(&send_req, NonZeroUsize::new(20_000)) else {
-        panic!("send_money commits cleanly on Directory Home");
+        panic!("send_money must commit cleanly on Directory Home");
     };
     done.close(&send_req)
         .unwrap_or_else(|(_, cause)| panic!("send_money closes cleanly: {cause:?}"));
 
-    // 2. DisburseEstate declares ExternalEmission alongside RelationalMutation:
-    //    it commits cleanly on an in-memory Home, and on a Directory Home it is
-    //    never refused for `UndeclaredSupplierCapabilities` (only reaching the
-    //    declared `Compensatable` aftermath gate `UnsupportedCorrectionCompensation`).
+    // 2. DisburseEstate commits STRICTLY cleanly on a durable Directory Home
+    //    (runtime-alone Compensatable aftermath + ExternalEmission capability).
     let specialist = authenticate(&bank, &fixture.specialist_identity);
     let scope = request_scope();
     let disburse_intent =
@@ -153,7 +219,7 @@ fn send_money_and_disburse_estate_commit_cleanly_on_a_directory_home() {
         }))
         .expect("disburse_estate intent");
     let disburse_op = bank
-        .mutate(mutations::disburse_estate(disburse_intent.clone()))
+        .mutate(mutations::disburse_estate(disburse_intent))
         .as_principal(&specialist)
         .controls(BankMutationControls::new(
             scope.clone(),
@@ -162,91 +228,81 @@ fn send_money_and_disburse_estate_commit_cleanly_on_a_directory_home() {
         .retain_operation()
         .expect("disburse_estate constructs on Directory Home");
     let disburse_req = bank.request(&specialist, &scope);
-    let disburse_committed_on_directory = match disburse_op.advance(&disburse_req) {
-        Advance::Refused { operation, denial } => {
-            operation
-                .close(&disburse_req)
-                .unwrap_or_else(|(_, cause)| panic!("refused disburse closes: {cause:?}"));
-            let rendered = format!("{denial:?}");
-            assert!(
-                rendered.contains("UnsupportedCorrectionCompensation")
-                    && !rendered.contains("UndeclaredSupplierCapabilities"),
-                "disburse_estate must not fail supplier capability admission: {rendered}"
-            );
-            false
-        }
-        Advance::Completed(done) => {
-            done.close_with_evidence(&disburse_req)
-                .unwrap_or_else(|(_, cause)| panic!("disburse_estate closes cleanly: {cause:?}"));
-            true
-        }
-        Advance::Terminal(stopped) => panic!(
-            "unexpected terminal disburse_estate outcome: admission={:?}, outcome={:?}",
-            stopped.native_admission_denial(),
-            stopped.native_outcome()
-        ),
-        Advance::Progress(_) => panic!("disburse_estate settles in one advance"),
+    let Advance::Completed(done) = disburse_op.advance(&disburse_req) else {
+        panic!("disburse_estate must commit strictly cleanly on Directory Home");
     };
+    done.close_with_evidence(&disburse_req)
+        .unwrap_or_else(|(_, cause)| panic!("disburse_estate closes cleanly: {cause:?}"));
+
+    // 3. Exercise the supplied transport installed prior to custody readmission
+    //    on initial Directory open.
+    notify_death(
+        &bank,
+        &specialist,
+        fixture.wire_open_estate_id,
+        fixture.wire_open_notice_id,
+        fixture.wire_open_deceased_id,
+        "dir-notify-open",
+    );
+    assert_eq!(
+        initial_transport.dispatches().len(),
+        1,
+        "initial Directory Home must dispatch through its supplied transport"
+    );
     close_home(bank);
 
-    // 3. Reopen the Directory Home and verify durable balances match the exact
-    //    Directory outcomes: SendMoney committed (-1,250 -> 3,750), while
-    //    DisburseEstate refused on UnsupportedCorrectionCompensation (leaving
-    //    sender at 3,750 and estate at 4,000; if DisburseEstate commits on
-    //    Directory in the future, sender becomes 4,500 and estate 3,250).
+    // 4. Cold-reopen the Directory Home with a FRESH supplied transport,
+    //    exercising pre-readmission transport install on an existing Directory.
     let (seed, _, _) = fixture.build_seed();
-    let reopened = open_bank_application_home(Location::Directory(dir.clone()), seed)
-        .expect("Directory Home reopens");
+    let reopen_transport = Arc::new(SpyTransport::default());
+    let reopened = open_bank_application_home_with_transport(
+        Location::Directory(dir.clone()),
+        seed,
+        Some(reopen_transport.clone()),
+    )
+    .expect("Directory Home reopens cleanly with supplied external-effect transport");
+
+    // 5. Verify exact durable balances and account activity after BOTH
+    //    SendMoney (-1,250) and DisburseEstate (+750 to sender, -750 from estate).
     let sender = authenticate(&reopened, &fixture.beneficiary_identity);
     let executor = authenticate(&reopened, &fixture.executor_identity);
     let deceased = authenticate(&reopened, &fixture.deceased_identity);
-    let expected_sender = if disburse_committed_on_directory {
+    let specialist = authenticate(&reopened, &fixture.specialist_identity);
+    assert_eq!(
+        balance(&reopened, &sender, sender_account),
         5_000 - 1_250 + 750
-    } else {
-        5_000 - 1_250
-    };
-    let expected_estate = if disburse_committed_on_directory {
-        4_000 - 750
-    } else {
-        4_000
-    };
-    assert_eq!(balance(&reopened, &sender, sender_account), expected_sender);
+    );
     assert_eq!(balance(&reopened, &executor, recipient_account), 1_250);
     assert_eq!(
         balance(&reopened, &deceased, fixture.estate_account),
-        expected_estate
+        4_000 - 750
+    );
+    assert_eq!(activity_count(&reopened, &sender, sender_account), 3);
+    assert_eq!(
+        activity_count(&reopened, &deceased, fixture.estate_account),
+        2
+    );
+
+    // 6. Verify the reopened Directory Home actively dispatches through the
+    //    freshly supplied pre-readmission transport.
+    notify_death(
+        &reopened,
+        &specialist,
+        fixture.wire_reopen_estate_id,
+        fixture.wire_reopen_notice_id,
+        fixture.wire_reopen_deceased_id,
+        "dir-notify-reopen",
+    );
+    assert_eq!(
+        reopen_transport.dispatches().len(),
+        1,
+        "cold-reopened Directory Home must dispatch through its newly supplied transport"
+    );
+    assert_eq!(
+        initial_transport.dispatches().len(),
+        1,
+        "initial transport must not receive post-reopen dispatches"
     );
     close_home(reopened);
     let _ = std::fs::remove_dir_all(dir);
-
-    // 4. Verify DisburseEstate commits cleanly on a Memory Home with its declared
-    //    ExternalEmission capability (5,000 + 750 = 5,750; estate 4,000 - 750 = 3,250).
-    let (mem_seed, mem_sender, _) = fixture.build_seed();
-    let memory =
-        open_bank_application_home(Location::MemoryOnly, mem_seed).expect("Memory Home opens");
-    let mem_specialist = authenticate(&memory, &fixture.specialist_identity);
-    let scope = request_scope();
-    let mem_op = memory
-        .mutate(mutations::disburse_estate(disburse_intent))
-        .as_principal(&mem_specialist)
-        .controls(BankMutationControls::new(
-            scope.clone(),
-            key("mem-disburse"),
-        ))
-        .retain_operation()
-        .expect("disburse_estate constructs on Memory Home");
-    let mem_req = memory.request(&mem_specialist, &scope);
-    let Advance::Completed(done) = mem_op.advance(&mem_req) else {
-        panic!("disburse_estate commits cleanly on Memory Home");
-    };
-    done.close_with_evidence(&mem_req)
-        .unwrap_or_else(|(_, cause)| panic!("memory disburse_estate closes: {cause:?}"));
-    let mem_beneficiary = authenticate(&memory, &fixture.beneficiary_identity);
-    let mem_deceased = authenticate(&memory, &fixture.deceased_identity);
-    assert_eq!(balance(&memory, &mem_beneficiary, mem_sender), 5_000 + 750);
-    assert_eq!(
-        balance(&memory, &mem_deceased, fixture.estate_account),
-        4_000 - 750
-    );
-    close_home(memory);
 }

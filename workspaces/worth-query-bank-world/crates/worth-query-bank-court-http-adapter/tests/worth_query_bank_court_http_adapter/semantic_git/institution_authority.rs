@@ -32,6 +32,7 @@ use worth_query_host::facade::{
 };
 
 use super::ledger::named;
+mod public_home_open;
 
 fn authenticate(
     bank: &BankIdentityRuntime,

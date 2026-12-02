@@ -15,6 +15,8 @@ use super::outcome::WorthQueryMergePreview;
 use super::review::WorthQueryMergeReview;
 
 mod encode;
+#[cfg(test)]
+mod tests;
 
 /// The conflict review packet's encoding version.
 pub const WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION: u16 = 1;

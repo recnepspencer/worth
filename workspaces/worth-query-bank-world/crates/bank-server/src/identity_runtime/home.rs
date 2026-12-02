@@ -3,7 +3,8 @@ use super::*;
 use crate::BankApplication;
 mod attachment;
 pub use attachment::{
-    open_bank_application_home, open_bank_application_home_with_transport, BankHomeOpenRefused,
+    open_bank_application_home, open_bank_application_home_with_transport,
+    BankApplicationHomeRequest, BankHomeOpenRefused,
 };
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAuthenticationAdapterAdmission;
 use worth_query_host::facade::{
@@ -13,13 +14,13 @@ use worth_query_host::facade::{
 /// Build Bank's full static installation without attaching workflow execution.
 /// The generic Home alone owns open/readmission/close/reclaim; seeds apply only
 /// to a fresh Home through its existing first-creation initializer.
+///
+/// Returns a [`BankApplicationHomeRequest`] whose open path enforces the
+/// stored governing-institution verification before exposing any usable Home.
 pub fn bank_application_home(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
-) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
-    BankIdentityRuntimeBuildError,
-> {
+) -> Result<BankApplicationHomeRequest<BankApplication>, BankIdentityRuntimeBuildError> {
     bank_application_home_with_index(
         location,
         seed,
@@ -27,20 +28,13 @@ pub fn bank_application_home(
             crate::application_definition::current_accounts::AccountIndexWork::default(),
         ),
     )
-    .map(|(request, _)| request)
 }
 
 fn bank_application_home_with_index(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
     index: std::sync::Arc<crate::application_definition::current_accounts::AccountIndexWork>,
-) -> Result<
-    (
-        WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
-        Option<bank_domain::model::InstitutionId>,
-    ),
-    BankIdentityRuntimeBuildError,
-> {
+) -> Result<BankApplicationHomeRequest<BankApplication>, BankIdentityRuntimeBuildError> {
     use crate::application_definition::{
         validated_bank_application, validated_bank_application_p1, validated_bank_application_p2,
     };
@@ -73,7 +67,7 @@ pub fn bank_assessed_payments_home(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
 ) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, crate::BankAssessedPaymentsApplication>,
+    BankApplicationHomeRequest<crate::BankAssessedPaymentsApplication>,
     BankIdentityRuntimeBuildError,
 > {
     use worth_query_host::facade::{
@@ -95,7 +89,6 @@ pub fn bank_assessed_payments_home(
         WorthQueryApplicationProgramRoster::new(),
         revisions,
     )
-    .map(|(request, _)| request)
 }
 
 fn home_with_program<Program>(
@@ -105,13 +98,7 @@ fn home_with_program<Program>(
     program: worth_query_host::facade::declaration::application_program::ValidatedApplicationProgram<BankSchema, Program>,
     roster: worth_query_host::facade::application_installation::WorthQueryApplicationProgramRoster<'static, BankSchema>,
     revisions: Vec<worth_query_host::facade::declaration::application_program::ApplicationProgramRevision>,
-) -> Result<
-    (
-        WorthQueryApplicationHomeRequest<'static, BankSchema, Program>,
-        Option<bank_domain::model::InstitutionId>,
-    ),
-    BankIdentityRuntimeBuildError,
->
+) -> Result<BankApplicationHomeRequest<Program>, BankIdentityRuntimeBuildError>
 where Program: worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<
     BankSchema, Contributions = <BankApplication as worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<BankSchema>>::Contributions>,
 {
@@ -165,7 +152,10 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
             .with_fork_authorization(crate::branching::fork_authorization_for(institution)),
         None => request,
     };
-    Ok((request, installed_institution))
+    Ok(BankApplicationHomeRequest::new(
+        request,
+        installed_institution,
+    ))
 }
 
 /// A borrowed Bank command/authentication view; it neither clones nor owns Home.
