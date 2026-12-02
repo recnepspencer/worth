@@ -334,3 +334,45 @@ fn workflow_owner_data_retains_pending_artifacts_after_native_resource_release()
         assert!(cold.managed_runs().next().is_none());
     }
 }
+
+/// `postureVectors` of `specs/lean/sustained_commit_retention`: only a run
+/// that completed, completed its cleanup and released every resource is
+/// discharged with its release record.
+#[test]
+fn completed_cleanly_reproduces_the_lean_model_vectors() {
+    let resources = |native_released| QueryManagedRunResources {
+        native_released,
+        checkpoint: None,
+        provider_execution: None,
+        restored_execution: None,
+    };
+    let direct = |terminal, disposition, released| QueryManagedRunPosture::DirectCleanup {
+        terminal,
+        disposition,
+        resources: resources(released),
+    };
+    let vectors = [
+        (QueryManagedRunPosture::Active, false),
+        (
+            direct(Terminal::Completed, Cleanup::CleanupComplete, true),
+            true,
+        ),
+        (
+            direct(Terminal::Failed, Cleanup::CleanupComplete, true),
+            false,
+        ),
+        (QueryManagedRunPosture::AdmissionReleased, false),
+        (
+            direct(Terminal::Completed, Cleanup::CleanupPending, true),
+            false,
+        ),
+        (
+            direct(Terminal::Completed, Cleanup::CleanupComplete, false),
+            false,
+        ),
+    ];
+    for (posture, cleanly) in vectors {
+        assert_eq!(posture.completed_cleanly(), cleanly, "{posture:?}");
+        assert!(!cleanly || posture.resources_released(), "{posture:?}");
+    }
+}

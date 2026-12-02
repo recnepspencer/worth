@@ -229,8 +229,8 @@ impl ExtentArenaAllocationOwner {
         self.require_range_capacity(required)
     }
 
-    /// Whether publishing `range` free still leaves half the range budget for
-    /// in-flight reservations, the share a batch of extents plans with.
+    /// Whether publishing `range` free still leaves the batch share of the
+    /// range budget for in-flight reservations, the share a batch plans with.
     pub(in crate::physical_runtime::record_serving) fn release_keeps_allocation_headroom(
         &self,
         range: ExtentArenaRange,
@@ -244,7 +244,7 @@ impl ExtentArenaAllocationOwner {
             // Coalescing preserves or reduces the free-range index.
             return true;
         }
-        self.required_ranges(entries, self.maximum_ranges / 2)
+        self.required_ranges(entries, super::batch_range_share(self.maximum_ranges))
             .is_ok_and(|required| required <= self.maximum_ranges)
     }
 

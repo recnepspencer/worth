@@ -146,18 +146,31 @@ impl QueryObligationHistory {
             // The original local carrier can outlive acknowledged logical disposal.
             return Ok(());
         };
-        if row.posture == posture && row.attempt == attempt {
-            return Ok(());
+        // A run that completed and released everything cleanly, with no
+        // recorded failure or cold release, has nothing left to report: its
+        // release record discharges it in the same publication, so the
+        // ledger holds only runs that are live or have something to report.
+        let discharge =
+            posture.completed_cleanly() && row.recovery.is_none() && row.cold_release.is_none();
+        if row.posture != posture || row.attempt != attempt {
+            driver.stage(
+                medium.as_ref(),
+                QueryManagedRunRecord::Handoff {
+                    identity,
+                    posture,
+                    attempt: attempt.to_owned(),
+                },
+                request,
+            )?;
         }
-        driver.stage(
-            medium.as_ref(),
-            QueryManagedRunRecord::Handoff {
-                identity,
-                posture,
-                attempt: attempt.to_owned(),
-            },
-            request,
-        )
+        if discharge {
+            driver.stage(
+                medium.as_ref(),
+                QueryManagedRunRecord::Discharge { identity },
+                request,
+            )?;
+        }
+        Ok(())
     }
     pub fn associate_managed_run_original(
         &self,

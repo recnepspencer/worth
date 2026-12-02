@@ -6,23 +6,22 @@
 //! placement policy's arena range budget, and by the WAL, which places a
 //! batch's whole group (data frames and root projection) in one WAL segment.
 //! Each refuses an oversized batch before any effect. The door plans batches
-//! within every bound with headroom: half the arena range budget for extents,
-//! leaving the rest for free ranges, and half a WAL segment for record bytes,
-//! leaving the rest for framing and the root projection. Releases keep that
-//! half free (`release_keeps_allocation_headroom`), but a fresh arena's
+//! within every bound with headroom: the batch share of the arena range budget
+//! for extents (half of it, at most seven ranges, `batch_range_share`), leaving
+//! the rest for free ranges, and half a WAL segment for record bytes, leaving
+//! the rest for framing and the root projection. Releases keep that share free
+//! (`release_keeps_allocation_headroom`), but a fresh arena's
 //! unreserved tail is one free range beyond it. So a batch also never plans
 //! more extents than the index has entries left beside one such tail: a
 //! publication whose bytes fit that tail opens no second fresh arena. A batch
 //! the runtime still refuses (an arena more fragmented than this) is a typed
 //! `MemberWrite` refusal that leaves the anchor where it was.
 
-use crate::physical_runtime::record_serving::arena_range_budget;
+use crate::physical_runtime::record_serving::{arena_range_budget, batch_range_share};
 use crate::physical_runtime::{AdmittedRecordPlacementPolicy, ServingPhysicalRuntime};
 
 /// The share of one WAL segment a batch's record bytes may fill.
 pub(in crate::physical_runtime) const WAL_SEGMENT_SHARE_DIVISOR: u64 = 2;
-/// The share of the arena range budget a batch's extents may reserve.
-const ARENA_RANGE_SHARE_DIVISOR: usize = 2;
 /// The free range a fresh arena's unreserved tail adds beside a batch.
 const FRESH_ARENA_TAIL_RANGES: usize = 1;
 
@@ -48,7 +47,7 @@ impl BatchCapacity {
             .get()
             .get();
         let ranges = arena_range_budget(u64::from(placement.arena_index_bytes().get()));
-        let share = ranges / ARENA_RANGE_SHARE_DIVISOR;
+        let share = batch_range_share(ranges);
         let extents = runtime.arena_range_occupancy().map_or(
             share.saturating_sub(FRESH_ARENA_TAIL_RANGES),
             |(used, maximum)| {
