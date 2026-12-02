@@ -20,30 +20,28 @@ fn a_rule_declares_its_operation_write_markers_and_derived_identities() {
     )
     .expect("the rule expands");
     for emitted in [
-        "OperationWrites < Fire > for records :: __WorthRuleRecordColumn_revision",
-        "OperationWrites < Fire > for records :: __WorthRuleRecordColumn_lifecycle",
-        "OperationWrites < Fire > for records :: __WorthRuleRecordColumn_due_ns",
-        "OperationWrites < Fire > for records :: __WorthRuleRecordColumn_fired_count",
+        "column_member (\"revision\") } > > :: WriteMarker",
+        "column_member (\"lifecycle\") } > > :: WriteMarker",
+        "column_member (\"due_ns\") } > > :: WriteMarker",
+        "column_member (\"fired_count\") } > > :: WriteMarker",
         "const NODE : & 'static str = \"court.recurrence.v1.due\"",
         "const CLOCK : & 'static str = \"court.recurrence.v1.clock\"",
         "type Mode = :: worth_query_decl :: facade :: application_schema :: PrincipalOnly",
-        ". operation_requires_principal (op)",
+        "principal_only : []",
         "next_occurrence_on_schedule",
         "Scalar < :: worth_query_host :: facade :: temporal_contribution :: WorthQueryRecurringGate > for Codecs",
     ] {
         assert!(expanded.contains(emitted), "{emitted}\n{expanded}");
     }
 
+    assert!(!expanded.contains("WorthQueryRecurringFire :: new"));
+
     let governed = expansion(", authorize(RunRules)", "struct Recurrence;").unwrap();
     assert!(
         governed.contains("RequiresAbilities < (RunRules ,) >"),
         "{governed}"
     );
-    assert!(
-        governed.contains("OperationRequiresAbility < Fire > for RunRules"),
-        "{governed}"
-    );
-    assert!(governed.contains(". operation_requires_ability (op , < RunRules > :: reference ())"));
+    assert!(governed.contains("requires_abilities : [RunRules]"));
     assert!(!governed.contains("Scalar <"), "{governed}");
 }
 
@@ -91,4 +89,79 @@ fn a_rule_without_one_authorization_or_with_a_bad_identity_is_refused() {
         .expect_err("whitespace is refused")
         .to_string();
     assert!(refused.contains("identity is non-empty"), "{refused}");
+}
+
+#[test]
+fn a_hook_uses_the_fire_operation_and_extends_its_access_set() {
+    let expanded = expansion(
+        ", principal_only, on_fire = effects::create_task, prepare_fire(effects::target, Target), \
+         access(read_entities: [Project]; read_relations: [RuleProject]; \
+         read_fields: [records::RuleRecord::COL.fired_count, ProjectRecord::COL.key]; \
+         creates: [Task]; writes: [records::RuleRecord::COL.fired_count, TaskRecord::COL.title]; \
+         links: [ProjectTasks]; creates: [Task];)",
+        "struct Recurrence;",
+    )
+    .unwrap();
+    for expected in [
+        "read_entities : [Project]",
+        "read_relations : [RuleProject]",
+        "creates : [Task]",
+        "links : [ProjectTasks]",
+        "column_member (\"title\") } > > :: WriteMarker",
+        "effects :: target",
+        "effects :: create_task",
+        "& __worth_firing , __worth_decision , __worth_effects",
+    ] {
+        assert!(expanded.contains(expected), "missing {expected}");
+    }
+    assert_eq!(expanded.matches("creates : [Task]").count(), 1);
+    assert_eq!(
+        expanded.matches("column_member (\"fired_count\")").count(),
+        1
+    );
+
+    let unprepared = expansion(
+        ", principal_only, on_fire = effects::create_task",
+        "struct Recurrence;",
+    )
+    .unwrap();
+    assert!(unprepared.contains("& __worth_firing , __worth_effects"));
+}
+
+#[test]
+fn a_hook_cannot_override_the_operation_authorization() {
+    let refusal = expansion(
+        ", principal_only, on_fire = create_task, access(requires_abilities: [Other];)",
+        "struct Recurrence;",
+    )
+    .unwrap_err();
+    assert!(refusal
+        .to_string()
+        .contains("unsupported recurring fire access clause"));
+    let refusal = expansion(
+        ", principal_only, prepare_fire(prepare, Decision)",
+        "struct Recurrence;",
+    )
+    .unwrap_err();
+    assert!(refusal.to_string().contains("require `on_fire`"));
+}
+
+#[test]
+fn single_segment_hooks_keep_their_names_when_invoker_locals_would_shadow_them() {
+    let expanded = expansion(
+        ", principal_only, on_fire = effects, prepare_fire(reader, Decision)",
+        "struct Recurrence;",
+    )
+    .unwrap();
+
+    for expected in [
+        "__worth_reader : & mut",
+        "let __worth_decision = reader (",
+        "& __worth_firing , __worth_reader)",
+        "__worth_effects : & mut",
+        "effects (:: worth_query_host",
+        "& __worth_firing , __worth_decision , __worth_effects)",
+    ] {
+        assert!(expanded.contains(expected), "missing {expected}");
+    }
 }

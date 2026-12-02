@@ -30,13 +30,18 @@
 //! `Completed`. `Rule::seed_hub` and `Rule::seed_rule` create the hub and
 //! initial rules from a Home's initial state; a session pumps missed
 //! occurrences with `session.schedule().catch_up_until::<Rule>(now, policy)`.
+//! Optional `on_fire = handler` authors domain effects in the fire's candidate.
+//! `prepare_fire(handler, Decision)` reads on its admitted basis and passes the
+//! decision to the effect hook. `access(..)` extends the fire operation.
 //! Every installed part's identity derives from `identity`.
 use crate::grammar::{flag, type_list, unit_struct, unknown_key, value, visit_keys, Header, Once};
 use proc_macro2::{Span, TokenStream};
 use syn::{DeriveInput, Ident, LitStr, Path, Type, Visibility};
 
+mod access;
 mod binding;
 mod emit;
+mod fire;
 
 const DERIVE: &str = "WorthQueryRecurringRule";
 const KEYS: &[&str] = &[
@@ -53,6 +58,9 @@ const KEYS: &[&str] = &[
     "principal_only",
     "authorize",
     "bindings",
+    "on_fire",
+    "prepare_fire",
+    "access",
 ];
 
 /// How the fire operation is authorized: by its mapped principal alone or by
@@ -77,6 +85,9 @@ pub(crate) struct RecurringRule {
     pub(crate) hub: LitStr,
     pub(crate) authorization: FireAuthorization,
     pub(crate) bindings: Option<Type>,
+    on_fire: Option<Path>,
+    prepare_fire: Option<fire::Preparation>,
+    access: access::Access,
 }
 
 impl RecurringRule {
@@ -92,25 +103,6 @@ impl RecurringRule {
     pub(crate) fn column(&self, field: &str) -> TokenStream {
         let (record, field) = (&self.record, Ident::new(field, Span::call_site()));
         quote::quote!(#record::COL.#field)
-    }
-
-    /// The nominal key the record derive generated for one column, which an
-    /// operation's write marker names.
-    pub(crate) fn column_key(&self, field: &str) -> syn::Result<Path> {
-        let mut key = self.record.clone();
-        let last = key
-            .segments
-            .last_mut()
-            .ok_or_else(|| syn::Error::new_spanned(&self.record, "expected a record type"))?;
-        if !last.arguments.is_empty() {
-            return Err(syn::Error::new_spanned(
-                &self.record,
-                "a recurring rule's record is not generic",
-            ));
-        }
-        let field = Ident::new(field, Span::call_site());
-        last.ident = crate::grammar::field_selector::column_key(&last.ident, &field);
-        Ok(key)
     }
 }
 
@@ -148,6 +140,9 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
     let mut principal_only = Once::<bool>::new("principal_only");
     let mut abilities = Once::<Vec<Type>>::new("authorize");
     let mut bindings = Once::<Type>::new("bindings");
+    let mut on_fire = Once::<Path>::new("on_fire");
+    let mut prepare_fire = Once::<fire::Preparation>::new("prepare_fire");
+    let mut access = Once::<access::Access>::new("access");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
         "identity" => identity.set(meta, value(meta)?),
@@ -167,10 +162,20 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
             }
             abilities.set(meta, list)
         }
+        "on_fire" => on_fire.set(meta, value(meta)?),
+        "prepare_fire" => prepare_fire.set(meta, fire::Preparation::parse(meta)?),
+        "access" => access.set(meta, access::Access::parse(meta)?),
         "bindings" => bindings.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;
     let missing = header.ident.span();
+    let on_fire = on_fire.optional();
+    if on_fire.is_none() && (prepare_fire.span().is_some() || access.span().is_some()) {
+        return Err(syn::Error::new(
+            missing,
+            "`prepare_fire` and `access` require `on_fire`",
+        ));
+    }
     let authorization = match (principal_only.span(), abilities.optional()) {
         (Some(span), Some(_)) => {
             return Err(syn::Error::new(
@@ -213,6 +218,9 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
         hub,
         authorization,
         bindings: bindings.optional(),
+        on_fire,
+        prepare_fire: prepare_fire.optional(),
+        access: access.optional().unwrap_or_default(),
     })
 }
 

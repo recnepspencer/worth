@@ -264,3 +264,6 @@ fn a_derived_rule_fires_each_missed_occurrence_once_across_directory_reopen() {
         home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
     }
 }
+
+#[path = "recurring_rule_dx/on_fire.rs"]
+mod on_fire;
