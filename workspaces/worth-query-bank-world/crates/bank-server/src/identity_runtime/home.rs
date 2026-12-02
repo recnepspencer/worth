@@ -107,7 +107,14 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
     let declaration =
         worth_query_host::facade::declaration::application_schema::fragment::declare(BankSchema)
             .map_err(|cause| BankIdentityRuntimeBuildError::SchemaDeclaration(Box::new(cause)))?;
-    Ok(WorthQueryApplicationHomeRequest::new(
+    let installed_institution = {
+        let mut institutions = world.snapshot.institutions();
+        match (institutions.next(), institutions.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        }
+    };
+    let request = WorthQueryApplicationHomeRequest::new(
         location,
         program,
         roster,
@@ -124,7 +131,12 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
             crate::graph_bootstrap::bind_program_deployment_scopes(graph, &revisions)?;
             installation::bind_world_truth(graph, Some(&world))
         },
-    ))
+    );
+    Ok(match installed_institution {
+        Some(institution) => request
+            .with_branch_authorization(crate::branching::branch_authorization_for(institution)),
+        None => request,
+    })
 }
 
 /// A borrowed Bank command/authentication view; it neither clones nor owns Home.

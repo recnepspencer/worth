@@ -45,43 +45,11 @@ pub enum BankHttpBranchMergeOutcome {
     OutcomeUnknown { request_id: String },
 }
 
-/// One conflict: its stable kind code, and what it is of.
+/// One conflict: its stable kind code and subject code, from the platform.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BankHttpMergeConflict {
     pub kind: String,
-    pub subject: BankHttpConflictSubject,
-}
-
-/// What a conflict is of, by record kind and column name.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "of", rename_all = "snake_case")]
-pub enum BankHttpConflictSubject {
-    Field {
-        record: Option<String>,
-        column: String,
-    },
-    Relation {
-        relation: String,
-    },
-    RelationField {
-        relation: String,
-        column: String,
-    },
-    Record {
-        record: Option<String>,
-    },
-    /// A rule the merged ledger would break: one the Bank declares, or a law
-    /// of its schema.
-    Rule {
-        declared: bool,
-    },
-    Workflow {
-        workflow: String,
-    },
-    Naming,
-    Capability {
-        ability: String,
-    },
+    pub subject: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

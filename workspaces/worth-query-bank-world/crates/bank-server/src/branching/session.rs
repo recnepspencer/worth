@@ -1,5 +1,7 @@
 //! An authenticated Bank principal's session on the Home that holds its branches.
 use bank_domain::schema::BankSchema;
+use worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope;
+use worth_query_host::facade::forks::{AuthContext, Fork, ForkDenial, ForkPosture, ForkSession};
 use worth_query_host::facade::{
     WorthQueryHostSession, WorthQueryRefusalCategory, WorthQueryRefusalSummary,
     WorthQueryUserFacingRefusal,
@@ -42,5 +44,23 @@ impl BankIdentityRuntime {
             BankApplicationCustody::Home(home) => Ok(home.session(principal.external())),
             BankApplicationCustody::Memory(_) => Err(BankBranchingUnavailable),
         }
+    }
+}
+
+impl BankAuthenticatedPrincipal {
+    /// Opens a session inside an environment `fork` as this authenticated
+    /// principal under `scope`.
+    pub fn fork_session<'fork, Posture: ForkPosture, Promotion>(
+        &self,
+        fork: &'fork Fork<BankApplication, Posture, Promotion>,
+        scope: &WorthQueryRequestScope,
+    ) -> Result<ForkSession<'fork, BankApplication>, ForkDenial> {
+        fork.session(self.external(), scope)
+    }
+
+    /// The fork lifecycle authority context (e.g. for discarding a fork) bound
+    /// to this authenticated principal and `scope`.
+    pub fn fork_auth(&self, scope: &WorthQueryRequestScope) -> AuthContext<BankSchema> {
+        AuthContext::new(self.external(), scope)
     }
 }

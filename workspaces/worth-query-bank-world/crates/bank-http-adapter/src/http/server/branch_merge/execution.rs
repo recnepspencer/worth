@@ -8,15 +8,15 @@ use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_host::facade::branches::{
-    BranchName, ConflictSubject, MergeConflict, MergeOutcome, PreviewOutcome, RefSpec, ViolatedRule,
+    BranchName, MergeConflict, MergeOutcome, PreviewOutcome, RefSpec,
 };
 use worth_query_host::facade::{
     WorthQueryHostSession, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
 };
 
 use super::super::super::protocol::{
-    BankHttpBranchMergeOutcome as Outcome, BankHttpBranchRefusal, BankHttpConflictSubject,
-    BankHttpMergeConflict, BankHttpRefusalCategory,
+    BankHttpBranchMergeOutcome as Outcome, BankHttpBranchRefusal, BankHttpMergeConflict,
+    BankHttpRefusalCategory,
 };
 use super::super::authentication::BankHttpApplicationAuthenticator;
 use super::AdmittedBankHttpBranchMerge;
@@ -110,44 +110,9 @@ fn conflicts(conflicts: &[MergeConflict]) -> Vec<BankHttpMergeConflict> {
         .iter()
         .map(|conflict| BankHttpMergeConflict {
             kind: conflict.kind().code().to_owned(),
-            subject: subject(conflict.subject()),
+            subject: conflict.subject().code().to_owned(),
         })
         .collect()
-}
-
-fn subject(subject: &ConflictSubject) -> BankHttpConflictSubject {
-    let record = |entity: &worth_query_host::facade::branches::MergedEntity| {
-        entity.kind().map(str::to_owned)
-    };
-    match subject {
-        ConflictSubject::Field { entity, column } => BankHttpConflictSubject::Field {
-            record: record(entity),
-            column: column.field().to_owned(),
-        },
-        ConflictSubject::Relation { kind, .. } => BankHttpConflictSubject::Relation {
-            relation: kind.clone(),
-        },
-        ConflictSubject::RelationField { kind, column, .. } => {
-            BankHttpConflictSubject::RelationField {
-                relation: kind.clone(),
-                column: column.field().to_owned(),
-            }
-        }
-        ConflictSubject::EntityLifecycle { entity } => BankHttpConflictSubject::Record {
-            record: record(entity),
-        },
-        ConflictSubject::Invariant { rule } => BankHttpConflictSubject::Rule {
-            declared: matches!(rule, ViolatedRule::Declared(_)),
-        },
-        ConflictSubject::Workflow { workflow, .. }
-        | ConflictSubject::WorkflowEvidence { workflow, .. } => BankHttpConflictSubject::Workflow {
-            workflow: workflow.clone(),
-        },
-        ConflictSubject::Naming { .. } => BankHttpConflictSubject::Naming,
-        ConflictSubject::Capability { ability } => BankHttpConflictSubject::Capability {
-            ability: ability.clone(),
-        },
-    }
 }
 
 /// The platform's own end-user summary of a refusal, field for field.

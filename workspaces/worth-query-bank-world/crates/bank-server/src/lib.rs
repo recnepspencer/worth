@@ -42,8 +42,8 @@ pub use application_definition::{
     DepositDelivery, OpeningFundingAction, OpeningFundingDelivery, PostingIntegrityRefusal,
     PostingIntegrityRefusalBinding, RejectedPaymentAssessmentAction, RejectedPaymentAssessmentRoot,
     ReverseJournalAction, ReverseJournalDelivery, SendMoneyAction, SendMoneyDelivery,
-    WithdrawalAction, WithdrawalDelivery, APPROVAL_LIMIT, APPROVAL_LIMIT_OPERAND,
-    JOURNAL_REVERSED_TWICE,
+    WithdrawalAction, WithdrawalDelivery, ACCOUNT_OVERDRAWN, APPROVAL_LIMIT,
+    APPROVAL_LIMIT_OPERAND, JOURNAL_REVERSED_TWICE,
 };
 pub use application_query::{
     BankAccountActivityContinuation, BankAccountActivityHistoricalResult,
@@ -82,7 +82,10 @@ pub use approved_payment_workflow::{
 pub use authenticated_principal::BankAuthenticatedPrincipal;
 pub use authentication_boundary::BankAuthenticationBoundary;
 pub use bank_projection::{BankProjectionDenial, WorthQueryInvariantAggregateDenial};
-pub use branching::{disclosed_accounts, BankBranchingUnavailable, LEDGER_INSTITUTION};
+pub use branching::{
+    branch_authorization_for, disclosed_accounts, fork_authorization_for,
+    serving_ledger_protection, BankBranchingUnavailable, LEDGER_INSTITUTION,
+};
 pub use committed_dispatch_outbox::{
     BankCommittedDispatchOutboxObservation, WorthQueryCommittedDispatchOutboxReadDenial,
     WorthQueryDurableDispatchRecordDenial, WorthQueryExternalDispatchAttemptDenial,

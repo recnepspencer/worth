@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::super::super::protocol::{
-    BankHttpBranchMergeOutcome as Outcome, BankHttpConflictSubject, BankHttpRefusalCategory,
+    BankHttpBranchMergeOutcome as Outcome, BankHttpRefusalCategory,
 };
 use super::fixture::branch_ledger::{branch_ledger, OPENING};
 use super::{bind_application, BankHttpServerConfiguration};
@@ -69,10 +69,29 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
         panic!("one rule is broken: {body}");
     };
     assert_eq!(conflict.kind, "post_merge_invariant");
-    assert_eq!(
-        conflict.subject,
-        BankHttpConflictSubject::Rule { declared: true }
-    );
+    assert_eq!(conflict.subject, "invariant");
+
+    // Two debits whose sum exceeds the account's balance also answer 409 with
+    // the platform's own conflict kind and subject codes, and move nothing.
+    let overdraw = ledger.cut("overdraw").await;
+    ledger
+        .withdraw("slip-over-draft", 6_000, Some(overdraw))
+        .await;
+    ledger.withdraw("slip-over-main", 6_000, None).await;
+    let (status, over_body) = post(&endpoint, merge("supervisor", "overdraw")).await;
+    assert_eq!(status, 409, "{over_body}");
+    let Outcome::Conflicted {
+        conflicts: over_conflicts,
+        ..
+    } = decoded(&over_body)
+    else {
+        panic!("an overdrawn merge lists its conflicts: {over_body}");
+    };
+    let [over_conflict] = over_conflicts.as_slice() else {
+        panic!("one overdraft rule is broken: {over_body}");
+    };
+    assert_eq!(over_conflict.kind, "post_merge_invariant");
+    assert_eq!(over_conflict.subject, "invariant");
 
     // A stranger is refused before either branch is read: the answer for a
     // branch that holds a dispute is the answer for one that does not exist.
@@ -110,7 +129,7 @@ async fn ledger_branch_merges_answer_409_for_conflicts_403_for_strangers_and_200
     );
     assert_eq!(
         ledger.balance("owner").await,
-        OPENING - 500,
-        "refunded once, not twice"
+        OPENING - 6_000 - 500,
+        "refunded once, overdrawn merge refused, clean debit merged"
     );
 }

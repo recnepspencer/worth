@@ -41,7 +41,9 @@ pub const AUDITOR: usize = 3;
 pub const SUPERVISOR: usize = 4;
 /// Holds no role at the institution and views no account.
 pub const STRANGER: usize = 5;
-const PRINCIPALS: usize = 6;
+/// A second supervisor (teller + auditor), distinct from `SUPERVISOR`.
+pub const SECOND_SUPERVISOR: usize = 6;
+const PRINCIPALS: usize = 7;
 const CASH: u64 = 100;
 /// Each customer account opens with this many cents.
 pub const OPENING: i64 = 10_000;
@@ -109,7 +111,8 @@ impl Ledger {
         let home = self.bank.into_home().ok().expect("the ledger holds a Home");
         // As the Bank process closes it: under the Home's own installed limits.
         let policy = home
-            .primary_graph()
+            .runtime()
+            .runtime()
             .installed_execution_policy()
             .unwrap_or(worth_query_host::facade::DEFAULT_HOST_EXECUTION_POLICY);
         let scope = request_scope();
@@ -358,6 +361,8 @@ fn seed(identities: &[DynamicIdentity]) -> (BankWorldSeed, AccountId, AccountId)
         (AUDITOR, EmployeeRole::Auditor),
         (SUPERVISOR, EmployeeRole::Teller),
         (SUPERVISOR, EmployeeRole::Auditor),
+        (SECOND_SUPERVISOR, EmployeeRole::Teller),
+        (SECOND_SUPERVISOR, EmployeeRole::Auditor),
     ];
     let mut seed = BankWorldSeed::new(snapshot);
     for (assignment, (who, role)) in (1..).zip(employees) {

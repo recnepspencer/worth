@@ -15,8 +15,11 @@ use bank_domain::schema::{
 };
 use worth_query_decl::facade::application_schema::fragment::{select_field, RecordSelection};
 use worth_query_decl::facade::application_schema::ApplicationAbilityRef;
-use worth_query_host::facade::branches::{BranchAuthorization, DisclosureScope, MergePolicies};
+use worth_query_host::facade::branches::{
+    BranchAuthorization, BranchProtection, DisclosureScope, MergePolicies,
+};
 use worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion;
+use worth_query_host::facade::forks::ForkAuthorization;
 use worth_query_host::InstallableProgram;
 
 use crate::BankApplication;
@@ -24,32 +27,82 @@ use crate::BankApplication;
 mod session;
 pub use session::BankBranchingUnavailable;
 
-/// The institution whose employees govern the Home's branches.
+/// The default ledger institution when a Home is opened without an installed
+/// branch-authorization override.
 ///
-/// A program names its branch abilities once, without its installation, so the
-/// scope they are asked on is fixed here rather than read from the world seed.
+/// Bank Homes built from a seeded world install [`branch_authorization_for`]
+/// for their own institution via `with_branch_authorization`, so non-default
+/// institutions are governed by their own employees.
 pub const LEDGER_INSTITUTION: InstitutionId = match InstitutionId::new(1) {
     Some(institution) => institution,
     None => panic!("the ledger institution identity is nonzero"),
 };
 
+/// Branch authority bound to `institution`: tellers read, cut and propose
+/// merges; auditors merge, approve, protect, delete, tag and are disclosed
+/// account rows; per-account reach checks `ViewAccount`.
+pub fn branch_authorization_for(institution_id: InstitutionId) -> BranchAuthorization<BankSchema> {
+    BranchAuthorization::reading(institution_for(
+        ServiceInstitutionAccount::reference(),
+        institution_id,
+    ))
+    .creating(institution_for(
+        ServiceInstitutionAccount::reference(),
+        institution_id,
+    ))
+    .deleting(institution_for(
+        AuditInstitution::reference(),
+        institution_id,
+    ))
+    .tagging(institution_for(
+        AuditInstitution::reference(),
+        institution_id,
+    ))
+    .merging(institution_for(
+        AuditInstitution::reference(),
+        institution_id,
+    ))
+    .administering(institution_for(
+        AuditInstitution::reference(),
+        institution_id,
+    ))
+    .disclosing(
+        disclosed_accounts(),
+        institution_for(AuditInstitution::reference(), institution_id),
+    )
+    .reaching(account_identity(), viewing)
+}
+
+/// Fork authority bound to `institution`: only auditors may create sandboxed
+/// environment forks. Live outbound overrides and impersonation stay undeclared
+/// (fail-closed).
+pub fn fork_authorization_for(institution_id: InstitutionId) -> ForkAuthorization<BankSchema> {
+    ForkAuthorization::forking(institution_for(
+        AuditInstitution::reference(),
+        institution_id,
+    ))
+}
+
+/// Dual-control protection for a serving ledger: no direct writes, merge
+/// ability required, bound review packet required, and distinct approver
+/// required (neither the proposer nor any review author may approve).
+pub const fn serving_ledger_protection() -> BranchProtection {
+    BranchProtection::protected()
+        .forbid_direct_writes()
+        .require_merge_ability()
+        .require_bound_review_packet()
+        .require_distinct_approver()
+}
+
 impl InstallableProgram for BankApplication {
     type Schema = BankSchema;
 
     fn branch_authorization() -> Option<BranchAuthorization<BankSchema>> {
-        Some(
-            BranchAuthorization::reading(institution(ServiceInstitutionAccount::reference()))
-                .creating(institution(ServiceInstitutionAccount::reference()))
-                .deleting(institution(AuditInstitution::reference()))
-                .tagging(institution(AuditInstitution::reference()))
-                .merging(institution(AuditInstitution::reference()))
-                .administering(institution(AuditInstitution::reference()))
-                .disclosing(
-                    disclosed_accounts(),
-                    institution(AuditInstitution::reference()),
-                )
-                .reaching(account_identity(), viewing),
-        )
+        Some(branch_authorization_for(LEDGER_INSTITUTION))
+    }
+
+    fn fork_authorization() -> Option<ForkAuthorization<BankSchema>> {
+        Some(fork_authorization_for(LEDGER_INSTITUTION))
     }
 
     /// Each posting raises its account's revision by one on whichever branch it
@@ -87,8 +140,9 @@ fn viewing(
     )
 }
 
-fn institution<Ability>(
+fn institution_for<Ability>(
     ability: ApplicationAbilityRef<BankSchema, Ability, Institution>,
+    institution_id: InstitutionId,
 ) -> WorthQueryEligibilityQuestion<BankSchema, BankBindingContext, Ability, InstitutionIdentityField>
 {
     WorthQueryEligibilityQuestion::new(
@@ -100,7 +154,7 @@ fn institution<Ability>(
             InstitutionIdentity,
             "InstitutionIdentityField",
         ),
-        LEDGER_INSTITUTION,
+        institution_id,
     )
 }
 

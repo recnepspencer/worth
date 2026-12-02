@@ -26,7 +26,7 @@ fn merged(ledger: &Ledger, into: Branch, from: Branch) -> MergeOutcome {
 #[test]
 fn debits_on_two_branches_within_the_balance_merge_into_their_sum() {
     on_each_medium("debits-within", |ledger| {
-        let (main, draft) = (ledger.main(), ledger.cut("draft"));
+        let draft = ledger.cut("draft");
         let owner = ledger.owner_account;
         assert_eq!(
             ledger.withdraw(owner, 2_000, "on-draft", Some(draft)),
@@ -60,14 +60,10 @@ fn debits_on_two_branches_within_the_balance_merge_into_their_sum() {
     });
 }
 
-/// Held: a commit-boundary rule cannot read an account's incoming posting sum,
-/// so nothing judges the merged balance. Today the two debits below merge to
-/// -2000. See `bank-server/src/branching.rs` and the Phase 8 report.
 #[test]
-#[ignore = "held on a WORTH platform gap: commit-boundary invariants cannot read the incoming-sum aggregate (worth-query-execution-query application_invariant/typed_view)"]
 fn debits_on_two_branches_that_would_overdraw_refuse_and_leave_the_head() {
     on_each_medium("debits-over", |ledger| {
-        let (main, draft) = (ledger.main(), ledger.cut("draft"));
+        let draft = ledger.cut("draft");
         let owner = ledger.owner_account;
         assert_eq!(
             ledger.withdraw(owner, 6_000, "on-draft", Some(draft)),
@@ -77,15 +73,26 @@ fn debits_on_two_branches_that_would_overdraw_refuse_and_leave_the_head() {
             ledger.withdraw(owner, 6_000, "on-main", None),
             Posted::Committed
         );
+        let ledger = ledger.reopened();
+        let (main, draft) = (ledger.main(), ledger.branch("draft"));
         let at = ledger.revision(main);
         let MergeOutcome::Conflicted(preview) = merged(&ledger, main, draft) else {
             panic!("an overdrawn account is a conflict");
         };
-        assert!(preview
-            .conflicts()
-            .iter()
-            .any(|conflict| conflict.kind() == ConflictKind::PostMergeInvariant));
+        let [conflict] = preview.conflicts() else {
+            panic!("one overdraft rule is broken: {:?}", preview.conflicts());
+        };
+        assert_eq!(conflict.kind(), ConflictKind::PostMergeInvariant);
+        assert_eq!(conflict.subject().code(), "invariant");
+        assert!(matches!(
+            conflict.subject(),
+            ConflictSubject::Invariant { rule: ViolatedRule::Declared(rule) }
+                if format!("{rule:?}").contains("BankNonNegativeBalance")
+        ));
         assert_eq!(ledger.revision(main), at, "nothing moved");
+        assert_eq!(ledger.balance(OWNER, owner), OPENING - 6_000);
+        let ledger = ledger.reopened();
+        assert_eq!(ledger.revision(ledger.main()), at, "still untouched");
         assert_eq!(ledger.balance(OWNER, owner), OPENING - 6_000);
     });
 }

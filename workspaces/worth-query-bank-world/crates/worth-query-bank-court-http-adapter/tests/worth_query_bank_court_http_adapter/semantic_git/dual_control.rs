@@ -1,12 +1,17 @@
 //! Dual control: a teller proposes a ledger merge, and only a principal with
 //! the auditor's merge ability lands it, on the digest it reviewed.
+use bank_server::serving_ledger_protection;
 use worth_query_host::facade::audit::BranchAuditOperation as Audited;
 use worth_query_host::facade::branches::{
-    BranchAbility, BranchDenial, BranchRequestKey, MergeProposal, ProposeOutcome,
+    BranchAbility, BranchDenial, BranchProtectionDenial, BranchRequestKey, MergeDenial,
+    MergeProposal, ProposeOutcome, ResumedReview,
 };
 use worth_query_host::facade::product::WorthQueryProductBranch as Branch;
+use worth_query_host::facade::WorthQueryUserFacingRefusal;
 
 use super::ledger::*;
+
+const DISTINCT_APPROVER_REQUIRED: &str = "world.branch_protection.distinct_approver_required";
 
 fn key(text: &str) -> BranchRequestKey {
     BranchRequestKey::new(text).unwrap()
@@ -145,4 +150,103 @@ fn an_approval_after_the_ledger_moved_is_refused_and_moves_nothing() {
         assert_eq!(ledger.revision(main), moved);
         assert_eq!(ledger.balance(OWNER, owner), OPENING - 500);
     });
+}
+
+#[test]
+fn a_proposer_cannot_approve_its_own_merge_across_reopen_and_a_distinct_supervisor_lands_it() {
+    on_each_medium("dual-control-distinct-approver", |ledger| {
+        let draft = ledger.cut("draft");
+        let owner = ledger.owner_account;
+        let supervisor = ledger.principal(SUPERVISOR);
+        let session = ledger.bank.branch_session(&supervisor).unwrap();
+        let main = session.branch();
+        session
+            .branches()
+            .set_protection(main, serving_ledger_protection())
+            .expect("an auditor installs dual-control protection");
+        drop(session);
+
+        assert_eq!(
+            ledger.withdraw(owner, 2_500, "on-draft", Some(draft)),
+            Posted::Committed
+        );
+
+        // Supervisor holds both Teller and Auditor abilities, and proposes.
+        let session = ledger.bank.branch_session(&supervisor).unwrap();
+        let at = session.branches().observe(main).unwrap().revision();
+        let ProposeOutcome::Proposed(proposal) = session
+            .branches()
+            .propose_merge(main, at, draft, key("self-proposal"))
+            .expect("supervisor proposes merge")
+        else {
+            panic!("a clean draft proposes directly");
+        };
+        let review_id = proposal.id();
+        let reviewed = session
+            .branches()
+            .review_packet(review_id)
+            .unwrap()
+            .digest();
+        let refused = session
+            .branches()
+            .approve_merge(main, &proposal, reviewed, at, key("self-approve"))
+            .unwrap_err();
+        assert_distinct_approver_required(&refused);
+        assert_eq!(session.branches().observe(main).unwrap().revision(), at);
+        let audit = session.branches().audit_log(None, 64).unwrap();
+        let last = audit.last().expect("refusal is audited");
+        assert_eq!(last.operation(), Some(Audited::ApproveMerge));
+        assert_eq!(last.principal().1, ledger.subject(SUPERVISOR));
+        assert_eq!(last.refusal_code(), Some(DISTINCT_APPROVER_REQUIRED));
+        drop(session);
+
+        // Cold Directory close & reopen preserves proposer authorship and protection.
+        let ledger = ledger.reopened();
+        let supervisor = ledger.principal(SUPERVISOR);
+        let session = ledger.bank.branch_session(&supervisor).unwrap();
+        let main = session.branch();
+        let ResumedReview::Proposed(proposal) = session
+            .branches()
+            .resume_review(review_id)
+            .expect("the proposed review survives reopen")
+        else {
+            panic!("the review remains proposed after reopen");
+        };
+        let refused_again = session
+            .branches()
+            .approve_merge(main, &proposal, reviewed, at, key("self-approve-reopened"))
+            .unwrap_err();
+        assert_distinct_approver_required(&refused_again);
+        assert_eq!(session.branches().observe(main).unwrap().revision(), at);
+        drop(session);
+
+        // A genuinely distinct supervisor approves and lands the merge.
+        let second = ledger.principal(SECOND_SUPERVISOR);
+        let session = ledger.bank.branch_session(&second).unwrap();
+        let approved = session
+            .branches()
+            .approve_merge(main, &proposal, reviewed, at, key("distinct-approve"))
+            .expect("a distinct auditor lands the merge");
+        assert!(approved.settled_revision() > at);
+        drop(session);
+        assert_eq!(ledger.balance(OWNER, owner), OPENING - 2_500);
+        let ledger = ledger.reopened();
+        assert_eq!(ledger.balance(OWNER, owner), OPENING - 2_500);
+    });
+}
+
+fn assert_distinct_approver_required(denial: &BranchDenial) {
+    assert!(
+        matches!(
+            denial,
+            BranchDenial::Merge(MergeDenial::Protected(
+                BranchProtectionDenial::DistinctApproverRequired
+            ))
+        ),
+        "{denial:?}"
+    );
+    assert_eq!(
+        denial.user_summary().code(),
+        Some(DISTINCT_APPROVER_REQUIRED)
+    );
 }
