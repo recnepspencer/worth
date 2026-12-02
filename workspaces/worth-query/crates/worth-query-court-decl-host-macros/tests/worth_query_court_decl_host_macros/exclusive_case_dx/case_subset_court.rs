@@ -1,8 +1,16 @@
 //! Case-subset one-of projections declare only selected cases and project others as None.
+use worth_query_decl::facade::{
+    application_query::ApplicationQueryOneOfRef, worth_query_one_of_cases,
+    worth_query_portable_type,
+};
+
 use super::kind::SetKind;
 use super::program::{ANGLE, FREE, LENGTH};
 use super::schema::*;
 use super::{Sketch, Store};
+
+struct HandwrittenKindSlot;
+worth_query_portable_type!(HandwrittenKindSlot => "exclusive-case.dx.v1.handwritten-kind-slot");
 
 fn read_numeric(sketch: &Sketch, dimension: u64) -> NumericDimensionView {
     let mut rows = sketch
@@ -11,6 +19,33 @@ fn read_numeric(sketch: &Sketch, dimension: u64) -> NumericDimensionView {
         .expect("subset query succeeds");
     assert_eq!(rows.len(), 1);
     rows.remove(0)
+}
+
+#[test]
+fn handwritten_optional_cases_selects_the_same_verified_subset() {
+    let derived: Vec<_> = NumericDimensionView::kind::<ReadNumericDimensionQuery>()
+        .columns(None)
+        .expect("derived subset columns resolve")
+        .into_iter()
+        .map(|column| column.case())
+        .collect();
+    let handwritten = ApplicationQueryOneOfRef::<
+        ReadNumericDimensionQuery,
+        HandwrittenKindSlot,
+        SketchSchema,
+        KindCases,
+        _,
+    >::optional_cases(
+        "kind",
+        worth_query_one_of_cases!(KindCases => kind_cases::LengthAspect, kind_cases::AngleAspect),
+    );
+    let handwritten_cases: Vec<_> = handwritten
+        .columns(None)
+        .expect("handwritten subset columns resolve")
+        .into_iter()
+        .map(|column| column.case())
+        .collect();
+    assert_eq!(handwritten_cases, derived);
 }
 
 #[test]

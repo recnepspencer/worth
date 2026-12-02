@@ -51,7 +51,8 @@ mod related_predicate;
 mod result_field_presence;
 mod result_field_selector;
 pub use one_of::{
-    one_of_case_name, ApplicationQueryOneOfRef, OneOfGroupKind, OptionalOneOf, RequiredOneOf,
+    one_of_case_name, ApplicationQueryOneOfRef, OneOfCaseName, OneOfCaseSelection, OneOfGroupKind,
+    OptionalOneOf, RequiredOneOf,
 };
 pub use optional_aspect_field::ApplicationQueryOptionalAspectFieldRef;
 pub use result_field_presence::ApplicationQueryResultFieldPresence;

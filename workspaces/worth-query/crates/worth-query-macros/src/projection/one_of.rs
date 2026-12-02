@@ -69,9 +69,13 @@ pub(super) fn selector(
         (Some(cases), _) => (
             quote!(OptionalOneOf),
             quote! {
-                const __WORTH_ONE_OF_CASES: &[&str] = &[
+                const __WORTH_ONE_OF_CASE_NAMES: &[#query::OneOfCaseName<#group>] = &[
                     #(#query::one_of_case_name::<#group, #cases, _>(),)*
                 ];
+                const __WORTH_ONE_OF_CASES: #query::OneOfCaseSelection<#group> =
+                    #query::OneOfCaseSelection::<#group>::from_verified_cases(
+                        __WORTH_ONE_OF_CASE_NAMES,
+                    );
                 #query::ApplicationQueryOneOfRef::optional_cases(#output, __WORTH_ONE_OF_CASES)
             },
         ),

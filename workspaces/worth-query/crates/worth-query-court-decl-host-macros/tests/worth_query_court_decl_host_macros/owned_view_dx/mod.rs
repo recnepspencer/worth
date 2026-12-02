@@ -13,7 +13,7 @@ mod write_court;
 
 use element::{Draw, Rename, RetireSketch, SolveElement};
 use program::SketchProgram;
-use reads::{Found, InspectElement, ListElements, Listed};
+use reads::{CountElements, Found, InspectElement, ListElements, Listed};
 use std::path::PathBuf;
 use worth_query_host::{
     facade::{
@@ -128,5 +128,15 @@ impl Sketches {
 
     fn retire_sketch(&self, sketch: u64) -> Result<(), RunDenial> {
         self.session().run(RetireSketch { sketch }).map(drop)
+    }
+
+    fn count_elements(&self, key: &str) -> u64 {
+        self.session()
+            .run(CountElements {
+                owner: 1,
+                key: key.to_owned(),
+            })
+            .unwrap_or_else(|denial| panic!("the owner counts elements: {denial:?}"))
+            .into_result()
     }
 }

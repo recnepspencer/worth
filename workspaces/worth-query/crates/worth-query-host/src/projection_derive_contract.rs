@@ -271,3 +271,71 @@
 //!     pub due: Option<CanonicalDate>,
 //! }
 //! ```
+//!
+//! One-of `cases(..)` rejects duplicate case aspects even when spelled
+//! differently through a type alias, via compile-time const evaluation after
+//! type resolution:
+//!
+//! ```
+//! # use worth_query_decl::facade::application_schema::fragment::{Exclusive, NativeScalars};
+//! # use worth_query_decl::facade::{application_identity::*, *};
+//! # use worth_query_host::facade::WorthQueryProjection;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(schema, owner = "doc.oneof", name = "oneof", members(Frag))]
+//! # pub struct Schema;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(fragment, bindings = NativeScalars, members(Dim))]
+//! # pub struct Frag;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(entity, aspects(DimFacts, Exclusive<KindCases>))]
+//! # pub struct Dim;
+//! # #[derive(WorthQueryRecord)]
+//! # #[worth_query(bindings = NativeScalars, aspect = DimFacts, fragment = Frag, entity = Dim)]
+//! # pub struct DimRow { #[worth_query(equality, read_only)] pub id: u64 }
+//! # #[derive(Clone, Debug, WorthQueryOneOf)]
+//! # #[worth_query(bindings = NativeScalars, fragment = Frag, entity = Dim)]
+//! # pub enum Kind { Free, Length { value: u64 }, Angle { degrees: u64 } }
+//! # const ROWS: ApplicationIdentityNamespace = worth_query_identity_namespace!("doc.oneof.rows.v1");
+//! use kind_cases::LengthAspect as Length;
+//! #[derive(Clone, Debug, WorthQueryProjection)]
+//! #[worth_query(schema = Schema, root = Dim, namespace = ROWS, member)]
+//! pub struct DistinctSubsetRow {
+//!     #[worth_query(field = DimRow::COL.id)]
+//!     pub id: u64,
+//!     #[worth_query(one_of = KindCases, cases(Length, kind_cases::AngleAspect))]
+//!     pub kind: Option<Kind>,
+//! }
+//! # fn main() {}
+//! ```
+//!
+//! ```compile_fail,E0080
+//! # use worth_query_decl::facade::application_schema::fragment::{Exclusive, NativeScalars};
+//! # use worth_query_decl::facade::{application_identity::*, *};
+//! # use worth_query_host::facade::WorthQueryProjection;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(schema, owner = "doc.oneof", name = "oneof", members(Frag))]
+//! # pub struct Schema;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(fragment, bindings = NativeScalars, members(Dim))]
+//! # pub struct Frag;
+//! # #[derive(Clone, Copy, WorthQuerySchema)]
+//! # #[worth_query(entity, aspects(DimFacts, Exclusive<KindCases>))]
+//! # pub struct Dim;
+//! # #[derive(WorthQueryRecord)]
+//! # #[worth_query(bindings = NativeScalars, aspect = DimFacts, fragment = Frag, entity = Dim)]
+//! # pub struct DimRow { #[worth_query(equality, read_only)] pub id: u64 }
+//! # #[derive(Clone, Debug, WorthQueryOneOf)]
+//! # #[worth_query(bindings = NativeScalars, fragment = Frag, entity = Dim)]
+//! # pub enum Kind { Free, Length { value: u64 }, Angle { degrees: u64 } }
+//! # const ROWS: ApplicationIdentityNamespace = worth_query_identity_namespace!("doc.oneof.rows.v1");
+//! use kind_cases::LengthAspect as Length;
+//! #[derive(Clone, Debug, WorthQueryProjection)]
+//! #[worth_query(schema = Schema, root = Dim, namespace = ROWS, member)]
+//! pub struct DuplicateAliasSubsetRow {
+//!     #[worth_query(field = DimRow::COL.id)]
+//!     pub id: u64,
+//!     #[worth_query(one_of = KindCases, cases(Length, kind_cases::LengthAspect))]
+//!     pub kind: Option<Kind>,
+//! }
+//! # fn main() {}
+//! ```

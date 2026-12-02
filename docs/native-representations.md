@@ -51,13 +51,19 @@ raw candidate write can activate a case only when its observations and pending
 effects establish that every sibling is absent. Removing the only active case
 of a required group requires `View::write_one_of`.
 
-Reading the group uses actual aspect presence. Multiple present cases are a
-typed corruption refusal before any case constructor runs. Applications do not
-maintain a discriminator. The SDK owns any indexing scalar it requires.
-In `#[derive(WorthQueryRow)]`, `#[worth_query(one_of = Group)]` projects the
-whole group, while `#[worth_query(one_of = Group, cases(CaseA, CaseB))]` on an
-`Option<Enum>` field selects a compile-time checked case subset whose
-unselected cases project as `None`.
+Reading the group uses actual aspect presence. Applications do not maintain a
+discriminator; the SDK owns any indexing scalar it requires. In
+`#[derive(WorthQueryRow)]`, a whole-group slot (`#[worth_query(one_of = Group)]`)
+reads every case aspect of the group and refuses any multi-case corruption
+across the whole group (or absence for a required group) as a typed corruption
+refusal before any case constructor runs. An opt-in subset slot
+(`#[worth_query(one_of = Group, cases(CaseA, CaseB))]` on an `Option<Enum>`
+field) selects a compile-time verified, non-empty, distinct subset of cases and
+intentionally excludes unselected cases from the query's declared read
+footprint: unselected cases project as `None`, multiple active cases among the
+selected subset still refuse as corrupt on read, and exclusivity against
+unselected cases is enforced on commit and merge by Native's
+`EntityAspectExclusion` rule rather than observed by the subset read.
 
 The [fragment courts](../workspaces/worth-query/crates/worth-query-court-decl-host-native-fragments/tests/worth_query_court_decl_host_native_fragments/native_fragments/mod.rs)
 exercise actual sibling removal, optional absence and bootstrap refusal of

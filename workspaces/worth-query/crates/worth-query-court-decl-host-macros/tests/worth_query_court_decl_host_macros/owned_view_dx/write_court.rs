@@ -57,6 +57,9 @@ fn cascades_owned_children_holding_unit_and_populated_cases(store: Store, label:
         sketches.inspect(1, "constrained-populated"),
         Found::Constrained(b"cascade certificate".to_vec())
     );
+    assert_eq!(sketches.count_elements("unsolved-unit"), 1);
+    assert_eq!(sketches.count_elements("constrained-populated"), 1);
+    assert_eq!(sketches.count_elements("survivor-unit"), 1);
 
     sketches
         .retire_sketch(1)
@@ -68,12 +71,20 @@ fn cascades_owned_children_holding_unit_and_populated_cases(store: Store, label:
             .is_err(),
         "retired sketch must not resolve"
     );
+    // Observe both cascaded elements independently of the deleted sketch so
+    // surviving orphan elements cannot hide behind Sketch(1)'s absence.
+    assert_eq!(sketches.count_elements("unsolved-unit"), 0);
+    assert_eq!(sketches.count_elements("constrained-populated"), 0);
+    assert_eq!(sketches.count_elements("survivor-unit"), 1);
 
     let sketches = sketches.reopen();
     assert!(sketches
         .session()
         .run(super::reads::ListElements { sketch: 1 })
         .is_err());
+    assert_eq!(sketches.count_elements("unsolved-unit"), 0);
+    assert_eq!(sketches.count_elements("constrained-populated"), 0);
+    assert_eq!(sketches.count_elements("survivor-unit"), 1);
     assert_eq!(sketches.inspect(2, "survivor-unit"), Found::Unsolved);
 }
 

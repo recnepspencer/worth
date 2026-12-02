@@ -242,6 +242,10 @@ fn a_one_of_case_subset_expands_optional_cases_and_refuses_invalid_shapes() {
         "{expanded}"
     );
     assert!(
+        expanded.contains("OneOfCaseSelection :: < KindCases > :: from_verified_cases"),
+        "{expanded}"
+    );
+    assert!(
         expanded.contains("one_of_case_name :: < KindCases , LengthAspect , _ > ()"),
         "{expanded}"
     );

@@ -73,6 +73,29 @@ pub struct ListElements {
     pub sketch: u64,
 }
 
+worth_query_structured_value_binding!(pub ElementCountBinding for u64 {
+    identity: "owned-view.dx.v1.element-count"
+});
+
+/// Counts live `Element` entities holding `key` across the whole store,
+/// independent of any owning `Sketch`.
+#[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
+#[worth_query(
+    schema = SketchSchema, context = Desktop, namespace = OWNED_VIEW, member,
+    input = CountElementsInput, operation = CountElementsOp, binding = CountElementsBinding,
+    delivery = ElementsCounted, result = ElementCountBinding,
+    decision = u64, program, principal_only,
+    access(
+        read_entities: [Owner, Element];
+        read_fields: [OwnerRow::COL.id, ElementRow::COL.key];
+    )
+)]
+pub struct CountElements {
+    #[worth_query(scope = OwnerRow::COL.id)]
+    pub owner: u64,
+    pub key: String,
+}
+
 /// The children a stamp decides on.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum Sought {
@@ -195,6 +218,27 @@ impl OperationHandler<SketchSchema, ListElementsBinding> for ElementHandler {
         _: &mut CandidateWriter<'_, SketchSchema, ListElementsBinding>,
     ) -> Result<Listed, Failure> {
         Ok(listed)
+    }
+}
+
+impl OperationHandler<SketchSchema, CountElementsBinding> for ElementHandler {
+    fn decide(
+        &self,
+        input: &CountElements,
+        reader: &mut DecisionReader<'_, '_, '_, SketchSchema, CountElementsBinding>,
+    ) -> Result<u64, Failure> {
+        let held = reader
+            .select_entities(ElementRow::COL.key, input.key.clone(), 64)
+            .map_err(execution)?;
+        Ok(held.len() as u64)
+    }
+    fn build_candidate(
+        &self,
+        _: &CountElements,
+        count: u64,
+        _: &mut CandidateWriter<'_, SketchSchema, CountElementsBinding>,
+    ) -> Result<u64, Failure> {
+        Ok(count)
     }
 }
 
