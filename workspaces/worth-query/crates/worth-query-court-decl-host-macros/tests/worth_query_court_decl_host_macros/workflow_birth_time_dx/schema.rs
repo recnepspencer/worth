@@ -5,9 +5,10 @@ use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{fragment::*, *},
     authentication::*,
-    worth_query_identity, worth_query_identity_namespace, worth_query_native_scalar_bindings,
-    worth_query_principal_binding, worth_query_structured_value_binding, WorthQuery,
-    WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema,
+    worth_query_ability, worth_query_identity, worth_query_identity_namespace,
+    worth_query_native_scalar_bindings, worth_query_policy, worth_query_principal_binding,
+    worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQueryRelation,
+    WorthQueryRow, WorthQuerySchema,
 };
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 
@@ -45,7 +46,7 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 #[worth_query(
     entity,
     aspects(OwnerFacts),
-    relations(Grantor, Grantee),
+    relations(Grantor, Grantee, OpenedRequest),
     reference(BirthSchema, Records)
 )]
 pub struct Owner;
@@ -92,6 +93,10 @@ pub struct MappingOwner;
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Company, from = Request, reference(BirthSchema, Records))]
 pub struct RequestCompany;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Request, from = Owner, reference(BirthSchema, Records))]
+pub struct OpenedRequest;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Grant, from = Owner, reference(BirthSchema, Records))]
@@ -197,10 +202,14 @@ pub struct RequestView {
     pub approved: bool,
 }
 
+worth_query_ability!(pub ReadOpenedRequest scoped_to Request, in BirthSchema);
+worth_query_policy!(pub OpenedRequestPolicy in BirthSchema);
+
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BirthSchema, context = Desktop, namespace = BIRTH, member,
     result = RequestView, root = Request, scope = RequestId, cardinality = ExactlyOne, limits = 1,
+    ability = ReadOpenedRequest::reference(),
 )]
 pub struct ReadRequest {
     #[worth_query(scope)]

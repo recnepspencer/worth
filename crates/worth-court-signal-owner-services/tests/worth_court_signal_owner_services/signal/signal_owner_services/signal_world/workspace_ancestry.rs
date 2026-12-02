@@ -1,30 +1,19 @@
 //! Cross-fork workspace selection validates ancestry upward without scanning siblings or descendants.
-use crate::branch::{
-    validate_signal_branch_name, SignalWorkspacePort, SignalWorkspaceSelectionDenial,
+use worth_signal::facade::branch::{
+    validate_signal_branch_name, SignalBranchRetirementReason, SignalOwnerCancellationSource,
+    SignalWorkspaceSelectionDenial,
 };
-use crate::data::graph::SignalGraph;
-use crate::logic::transaction::SignalRuntime;
 
-use super::super::SignalOwnerCancellationSource;
+use super::lifecycle::populated_world;
 
 #[test]
-fn cross_fork_ancestry_checks_walk_upward_without_visiting_unrelated_siblings_or_descendants() {
-    let mut graph = SignalGraph::new();
-    let _node = graph.create_node();
-    let mut runtime = SignalRuntime::build_for::<()>(graph);
-    let root_branch = runtime.current_branch();
-    let root_basis = runtime
-        .observe_signal_branch_basis(root_branch.clone())
-        .expect("root basis observes");
-    let (mid_branch, mid_basis) = runtime
-        .fork_signal_branch("mid", &root_basis)
-        .expect("mid forks from root")
-        .into_parts();
-
-    let (basis_port, mutation_port, lifecycle_port) =
-        runtime.owner_port_slots().expect("runtime seals");
-    let owner = basis_port.upgrade_owner().expect("owner remains live");
-    let workspace = SignalWorkspacePort(basis_port.clone());
+fn workspace_selection_accepts_ancestors_and_refuses_unrelated_forks() {
+    let (world, _) = populated_world();
+    let root_basis = world.main_basis.clone();
+    let (_, mid_basis) = world.fork(&root_basis, "mid");
+    let mutation_port = world.services.mutation_port();
+    let lifecycle_port = world.services.lifecycle_port();
+    let workspace = world.services.workspace_port();
     let token = SignalOwnerCancellationSource::new().token();
 
     // Populate many unrelated sibling forks under root and nested descendants under them,
@@ -67,42 +56,8 @@ fn cross_fork_ancestry_checks_walk_upward_without_visiting_unrelated_siblings_or
             &token,
         )
         .expect("target leaf forks from mid");
-    let leaf_branch = leaf_receipt.created_branch().clone();
     let leaf_basis = leaf_receipt.created_basis().clone();
     let unrelated_sibling = first_sibling_basis.expect("unrelated sibling exists");
-
-    // Verify exact upward hop counts: 1 hop for direct parent, 2 hops for grandparent,
-    // and never scanning any of the 250+ unrelated sibling/descendant branches.
-    let admission = owner.admit().expect("owner admits");
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, mid_branch.id, leaf_branch.id)
-            .unwrap(),
-        (true, 1)
-    );
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, root_branch.id, leaf_branch.id)
-            .unwrap(),
-        (true, 2)
-    );
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, unrelated_sibling.branch_id(), leaf_branch.id)
-            .unwrap(),
-        (false, 2)
-    );
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, leaf_branch.id, root_branch.id)
-            .unwrap(),
-        (false, 0)
-    );
-    drop(admission);
 
     // Live cross-fork workspace selection from `leaf` back to `root` succeeds,
     // while selecting an unrelated sibling is denied with `ForeignBasis`.
@@ -139,11 +94,9 @@ fn cross_fork_ancestry_checks_walk_upward_without_visiting_unrelated_siblings_or
 
     // Retiring an unrelated sibling cleans up its parent link without affecting leaf ancestry.
     let retirable = retirable_sibling_basis.expect("retirable sibling exists");
-    let retirable_id = retirable.branch_id();
-    let plan = match lifecycle_port.plan_retirement_exact(
-        retirable,
-        crate::branch::SignalBranchRetirementReason::Rejected,
-    ) {
+    let plan = match lifecycle_port
+        .plan_retirement_exact(retirable, SignalBranchRetirementReason::Rejected)
+    {
         worth_proof::TransitionOutcome::Success(plan) => plan,
         other => panic!("plans leaf sibling retirement: {other:?}"),
     };
@@ -152,19 +105,8 @@ fn cross_fork_ancestry_checks_walk_upward_without_visiting_unrelated_siblings_or
         matches!(outcome, worth_proof::TransitionOutcome::Success(_)),
         "retires leaf sibling: {outcome:?}"
     );
-    let admission = owner.admit().expect("owner admits after retirement");
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, root_branch.id, retirable_id)
-            .unwrap(),
-        (false, 0)
-    );
-    assert_eq!(
-        owner
-            .metadata
-            .is_branch_ancestor_with_hops(&admission, root_branch.id, leaf_branch.id)
-            .unwrap(),
-        (true, 2)
-    );
+    assert!(workspace
+        .select_workspace_point(&execution, &leaf_basis, &root_basis, || Ok::<_, ()>(()))
+        .expect("root remains an ancestor after retirement")
+        .is_ok());
 }

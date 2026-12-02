@@ -1,4 +1,5 @@
 //! A born request is approved through its program-typed Home by a second principal.
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -113,6 +114,18 @@ fn birth_and_propose(home: &Home<BirthProgram>, subject: &RequestSubject) {
             &2,
         )
         .unwrap();
+    let read = ReadRequest {
+        request: subject.request,
+    };
+    let birth_snapshot = author
+        .snapshot_at_commit(birth.commit().receipt(), NonZeroUsize::new(8).unwrap())
+        .unwrap();
+    assert_eq!(
+        birth_snapshot.query(read.clone()).unwrap()[0].id,
+        subject.request
+    );
+    let stranger = home.session(outsider(home.installed_schema()).principal);
+    assert!(stranger.query(read).is_err());
     let scope = author.fresh_scope();
     let outcome = author
         .request(&scope)

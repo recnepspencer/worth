@@ -2,6 +2,7 @@
 use super::super::{
     ApplicationOperationBodyCreatedField as Field, ApplicationOperationBodyCreation as Creation,
     ApplicationOperationBodyCreationLinkDirection as Direction,
+    ApplicationOperationBodyCreationLinkSource as Source,
 };
 use crate::application_schema::{
     ApplicationFieldPresence as Presence, ApplicationOperationBodyProgram as Body,
@@ -22,14 +23,21 @@ pub(in crate::application_schema::operation_definition::body) fn validate_creati
     let Some(signing) = creation.signing() else {
         return false;
     };
+    let has_scope_link = |relation: &str| {
+        creation.links().iter().any(|link| {
+            link.relation == relation
+                && link.from == spec.source_entity
+                && link.to == creation.entity()
+                && link.direction == Direction::FromScope
+                && matches!(link.source, Source::Scope)
+        })
+    };
     spec.maximum_evidence > 0 && !spec.consequence_relation.is_empty()
         && spec.history_relation != spec.current_relation && spec.current_relation != spec.consequence_relation
         && creation.fields().iter().any(|field| matches!(field, Field::SigningProvenance { field, binding }
             if field == signing.provenance() && (*binding == ApplicationSigningSubjectProvenanceBinding::IDENTITY || *binding == ApplicationSigningGraphSubjectProvenanceBinding::IDENTITY)))
-        && creation.links().iter().any(|link| link.relation == spec.history_relation
-            && link.from == spec.source_entity && link.to == creation.entity() && link.direction == Direction::FromScope)
-        && creation.links().iter().any(|link| link.relation == spec.current_relation
-            && link.from == spec.source_entity && link.to == creation.entity() && link.direction == Direction::FromScope)
+        && has_scope_link(&spec.history_relation)
+        && has_scope_link(&spec.current_relation)
         && creation.entity() != spec.consequence_field.entity()
         && spec.source_entity != spec.consequence_field.entity()
 }

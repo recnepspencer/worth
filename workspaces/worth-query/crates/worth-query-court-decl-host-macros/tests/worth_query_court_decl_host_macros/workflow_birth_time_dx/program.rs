@@ -9,7 +9,8 @@ use worth_query_host::facade::runtime::time::ControlledTime;
 use worth_query_decl::facade::application_program::*;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::{
-    ApplicationSchemaDeclarationBuilder, ApplicationSchemaDeclarationDenial,
+    ApplicationAuthorizationPathBuilder, ApplicationSchemaDeclarationBuilder,
+    ApplicationSchemaDeclarationDenial,
 };
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{
@@ -73,6 +74,17 @@ impl ApplicationFeatureDefinition<BirthSchema> for BirthDefinition {
         let schema = <Actions as ApplicationFeatureDefinition<BirthSchema>>::members(schema);
         let schema = disclosure::declare(grants::declare(control::declare(schema)));
         super::approval::declare(subject_control::declare(schema))
+            .policy(OpenedRequestPolicy::reference())
+            .ability(ReadOpenedRequest::reference())
+            .ability_policy(
+                ReadOpenedRequest::reference(),
+                OpenedRequestPolicy::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .forward(OpenedRequest::reference())
+                        .allow(Request::reference()),
+                ],
+            )
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         vec![ApplicationFeatureSpec::root::<BirthSchema, BirthFeature>()

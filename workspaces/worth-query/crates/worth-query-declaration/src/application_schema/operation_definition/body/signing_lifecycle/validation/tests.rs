@@ -311,3 +311,22 @@ fn lifecycle_associations_and_limits_are_canonical_schema_meaning() {
         assert_ne!(base, identity(changed));
     }
 }
+
+#[test]
+fn lifecycle_links_must_use_the_observed_scope_even_when_it_has_the_principal_kind() {
+    let (body, _) = fixture();
+    let creation = body.creation().unwrap();
+    assert!(super::validate_creation(creation));
+
+    for index in 0..creation.links().len() {
+        let mut links = creation.links().to_vec();
+        links[index].source = super::Source::Principal {
+            mutation_binding: "signer".into(),
+            principal_binding: "actor".into(),
+            identity: Locus::new("Draft", "Facts", "Id"),
+        };
+        assert!(!super::validate_creation(
+            &creation.clone().with_untrusted_links(links)
+        ));
+    }
+}

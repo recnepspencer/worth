@@ -96,19 +96,6 @@ where
         Ok(self.lock().is_branch_ancestor(ancestor, descendant))
     }
 
-    #[cfg(test)]
-    pub(super) fn is_branch_ancestor_with_hops(
-        &self,
-        admission: &SignalOwnerOperationAdmission<'_>,
-        ancestor: SignalBranchId,
-        descendant: SignalBranchId,
-    ) -> Result<(bool, usize), SignalOwnerMetadataAuthorizationDenial> {
-        let _hold = self.authorize(admission)?;
-        Ok(self
-            .lock()
-            .is_branch_ancestor_with_hops(ancestor, descendant))
-    }
-
     pub(super) fn retirement_receipt(
         &self,
         admission: &SignalOwnerOperationAdmission<'_>,

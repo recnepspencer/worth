@@ -4,3 +4,5 @@ pub(crate) mod baseline;
 pub(crate) mod facade;
 #[path = "lifecycle/mod.rs"]
 pub(crate) mod lifecycle;
+
+mod workspace_ancestry;
