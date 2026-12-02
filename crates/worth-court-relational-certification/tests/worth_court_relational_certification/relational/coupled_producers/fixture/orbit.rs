@@ -30,6 +30,7 @@ impl World {
             false,
             Extra::aggregate_graph(graph),
             RETAIN,
+            None,
         )
     }
 }

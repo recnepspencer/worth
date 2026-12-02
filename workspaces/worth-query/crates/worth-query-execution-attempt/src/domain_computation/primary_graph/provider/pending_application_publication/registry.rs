@@ -198,7 +198,7 @@ impl WorthQueryApplicationPublicationRecoveryReservation {
     ) {
         assert_eq!(self.occurrence, pending.product_incarnation());
         if let Some(binding) = self.slot.binding {
-            assert_eq!(binding, pending.idempotency());
+            assert_eq!(Some(binding), pending.idempotency());
         }
         let mut state = self
             .slot
@@ -239,9 +239,12 @@ impl WorthQueryApplicationPublicationRecoverySlot {
                 Some(binding) => WorthQueryPendingApplicationIdempotency::Pending(binding),
                 None => WorthQueryPendingApplicationIdempotency::Reserved,
             }),
-            WorthQueryApplicationPublicationRecoveryState::Pending(pending) => Some(
-                WorthQueryPendingApplicationIdempotency::Pending(pending.idempotency()),
-            ),
+            WorthQueryApplicationPublicationRecoveryState::Pending(pending) => {
+                Some(match pending.idempotency() {
+                    Some(binding) => WorthQueryPendingApplicationIdempotency::Pending(binding),
+                    None => WorthQueryPendingApplicationIdempotency::Reserved,
+                })
+            }
             WorthQueryApplicationPublicationRecoveryState::Complete => None,
         }
     }

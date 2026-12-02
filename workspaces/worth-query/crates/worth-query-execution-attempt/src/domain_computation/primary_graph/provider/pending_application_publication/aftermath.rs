@@ -18,21 +18,17 @@ pub(super) fn seal(
     pending: &mut WorthQueryPendingApplicationPublication,
     after: &worth_relational::facade::snapshots::SnapshotHandle,
 ) -> Result<(), WorthQueryProviderSessionFailure> {
-    let Some(relation) = pending
-        .attempt
-        .as_ref()
-        .and_then(|attempt| attempt.aftermath_causality())
-        .cloned()
-    else {
+    let Some(root) = pending.application_root() else {
         return Ok(());
     };
-    let application = pending
-        .application
-        .as_ref()
-        .expect("pending application retains its evidence until cutover");
-    if application.aftermath_causality().is_some() {
+    let Some(relation) = root.attempt.aftermath_causality().cloned() else {
+        return Ok(());
+    };
+    if root.application.aftermath_causality().is_some() {
         return Ok(());
     }
+    let outcome_identity = root.outcome_identity;
+    let commit_reference = root.application.commit_reference().clone();
     provider.fault_port.aftermath_ready_for_sealing();
     let committed = provider
         .resolve_aftermath_causality_in_snapshot(
@@ -41,15 +37,15 @@ pub(super) fn seal(
             &pending.next_basis,
             after,
             &relation,
-            Some(pending.outcome_identity),
+            Some(outcome_identity),
         )
         .map_err(sealing_denial)?
-        .filter(|committed| committed.child() == application.commit_reference())
+        .filter(|committed| committed.child() == &commit_reference)
         .ok_or_else(|| failure("published commit does not carry its aftermath causality"))?;
     pending
-        .application
-        .as_mut()
+        .application_root_mut()
         .expect("pending application retains its evidence until cutover")
+        .application
         .seal_aftermath_causality(committed);
     Ok(())
 }

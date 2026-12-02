@@ -40,8 +40,11 @@ pub use registered_reads::RegisteredPrimaryRead;
 pub mod owned_members;
 pub mod staged;
 use commit_completion::WorthQueryPreparedProviderApplicationAttempt;
-pub use commit_preparation::{commit_prepared_application, dry_run_prepared_application};
 pub use commit_preparation::RebaseVerificationFailure;
+pub use commit_preparation::{
+    commit_prepared_application, dry_run_prepared_application, WorthQueryPreparedSettlementCommit,
+    WorthQueryPublishedSettlement, WorthQuerySettlementPublicationDenial,
+};
 pub use commit_preparation::{FactlessCurrentness, OwnEffectOnReads, RebaseVerificationReason};
 pub use commit_preparation::{
     WorthQueryMutationWorkCommitSeal, WorthQueryPreImageRetentionWork,
@@ -188,9 +191,12 @@ impl WorthQueryPrimaryGraphApplicationAttemptStore {
     }
 
     pub(super) fn take_savepoint_transaction(
-        &mut self, session: WorthQueryProviderSessionView<'_>,
+        &mut self,
+        session: WorthQueryProviderSessionView<'_>,
     ) -> Option<Box<crate::ports::SavepointTransaction>> {
-        self.attempt_state_mut(session)?.attempt_mut().take_savepoint_transaction()
+        self.attempt_state_mut(session)?
+            .attempt_mut()
+            .take_savepoint_transaction()
     }
 
     pub(super) fn retain_invariant_approved(

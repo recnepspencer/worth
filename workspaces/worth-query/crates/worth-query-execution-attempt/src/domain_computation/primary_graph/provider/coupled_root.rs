@@ -24,6 +24,26 @@ pub struct WorthQuerySettlementCoupledRoot {
     support: std::sync::Mutex<CandidateReadSupports>,
 }
 
+impl WorthQuerySettlementCoupledRoot {
+    /// The reads this settlement's wave retained. Exclusive access: once its
+    /// assembly ends nothing else borrows the root, so no gate is taken.
+    pub fn candidate_read_support(&mut self) -> &[super::RetainedCandidateRead] {
+        self.support
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retained()
+    }
+
+    /// Transfer the wave's retained reads and their funding into publication.
+    pub(super) fn take_candidate_read_support(&self) -> CandidateReadSupports {
+        let mut guard = self
+            .support
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::mem::take(&mut *guard)
+    }
+}
+
 impl WorthQueryCoupledRoot {
     /// A fresh settlement root, holding no retained read.
     pub fn settlement() -> Self {
@@ -35,6 +55,14 @@ impl WorthQueryCoupledRoot {
         match self {
             Self::Application(session) => Some(session),
             Self::Settlement(_) => None,
+        }
+    }
+
+    /// The settlement root when this wave is rooted in a settlement commit.
+    pub fn settlement_root(&self) -> Option<&WorthQuerySettlementCoupledRoot> {
+        match self {
+            Self::Settlement(root) => Some(root),
+            Self::Application(_) => None,
         }
     }
 
@@ -68,5 +96,23 @@ impl super::WorthQueryPrimaryGraphProvider {
                 act(&mut root.support.lock().unwrap_or_else(|p| p.into_inner()))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every Application-only door (the authored prefix's retention among
+    /// them) asks the root first; a settlement earns `ForeignPhase` there.
+    #[test]
+    fn a_settlement_root_is_foreign_where_only_an_attempt_may_act() {
+        let root = WorthQueryCoupledRoot::settlement();
+        assert!(root.application().is_none());
+        let refused = root
+            .require_application("a settlement root authors no stage")
+            .err()
+            .expect("a settlement has no attempt to act for");
+        assert_eq!(refused.kind(), Kind::ForeignPhase);
     }
 }

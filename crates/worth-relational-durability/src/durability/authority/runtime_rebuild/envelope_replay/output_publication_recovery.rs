@@ -77,8 +77,8 @@ impl RecordedOutputPublication {
     pub fn ownership_seeds(&self, into: &mut Vec<RecordRef>) {
         let mut seed = |scope: EntityId| into.push(RecordRef::Entity(scope));
         if let Some(coupled) = &self.coupled {
-            // A decoded coupled header always names its authored prefix source;
-            // a corrupt one selects less and fails replay's allocation parity.
+            // Use the same distinguished source as live preparation. A
+            // settlement records its ordered roster rather than an edit prefix.
             if let Some(subject) = coupled_subject(&coupled.sources) {
                 seed(subject);
             }
@@ -162,10 +162,11 @@ fn validate_authored_births(
         .0
 }
 
-/// The authored prefix source a coupled group was admitted under.
+/// The first settlement source or the authored prefix for a coupled group.
 fn coupled_subject(sources: &CanonicalCoupledAuthoredSources) -> Option<EntityId> {
     match sources {
         CanonicalCoupledAuthoredSources::Edit { sources }
+        | CanonicalCoupledAuthoredSources::Settlement { sources }
         | CanonicalCoupledAuthoredSources::MemberEditRetirement { sources, .. }
         | CanonicalCoupledAuthoredSources::MemberEditRestoration { sources, .. } => {
             sources.first().copied()

@@ -4,6 +4,10 @@ pub mod commit_execution;
 pub(super) use commit_execution::PreparedTouchedRecords;
 pub mod evidence_seal;
 pub use commit_execution::ManagedUnpublishedAttempt;
+pub use commit_execution::{
+    WorthQueryPreparedSettlementCommit, WorthQueryPublishedSettlement,
+    WorthQuerySettlementPublicationDenial,
+};
 
 pub use commit_execution::WorthQueryPrimaryGraphCommittedApplication;
 
@@ -38,7 +42,6 @@ pub(super) fn commit_owner_validated(
         provider,
         prepared,
         WorthQueryCommitProgressionMint::witness(),
-
         allocation_policy,
     )
     .map_err(|stop| {

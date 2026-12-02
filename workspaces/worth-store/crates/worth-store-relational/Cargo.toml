@@ -20,6 +20,7 @@ worth-store-physical-integrity.workspace = true
 worth-store.workspace = true
 sha2 = "0.10"
 [dev-dependencies]
+worth-store-recovery-runtime.workspace = true
 worth-store-testkit-store = { path = "../worth-store-testkit-store" }
 "tempfile" = "3"
 

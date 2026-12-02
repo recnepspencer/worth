@@ -44,25 +44,33 @@ impl World {
             false,
             BARE,
             RETAIN,
+            None,
         )
     }
     pub fn new_with_status(execution: &ExecutionRequest<'_, '_>) -> Self {
-        Self::with_aspects(execution, true, true, true, false, false, BARE, RETAIN)
+        Self::with_aspects(
+            execution, true, true, true, false, false, BARE, RETAIN, None,
+        )
     }
     /// An owned-source world whose relation kind is deleted with an endpoint.
     pub fn new_cascading(execution: &ExecutionRequest<'_, '_>) -> Self {
-        Self::with_aspects(execution, true, true, false, false, false, BARE, CASCADE)
+        Self::with_aspects(
+            execution, true, true, false, false, false, BARE, CASCADE, None,
+        )
     }
     /// An owned-source world whose kind also declares the Struct aspect `summary`.
     pub fn new_with_summary(execution: &ExecutionRequest<'_, '_>) -> Self {
-        let mut world = Self::with_aspects(execution, true, true, false, true, false, BARE, RETAIN);
+        let mut world = Self::with_aspects(
+            execution, true, true, false, true, false, BARE, RETAIN, None,
+        );
         world.summary = true;
         world
     }
     /// An owned-source world without `LifecycleTransition`, declaring only the
     /// Optional Struct aspect `summary`, matching Query-compiled fieldless kinds.
     pub fn new_optional_struct_only(execution: &ExecutionRequest<'_, '_>) -> Self {
-        let mut world = Self::with_aspects(execution, true, true, false, true, true, BARE, RETAIN);
+        let mut world =
+            Self::with_aspects(execution, true, true, false, true, true, BARE, RETAIN, None);
         world.summary = true;
         world.optional_struct_only = true;
         world
@@ -80,8 +88,26 @@ impl World {
             false,
             Extra::rule(rule),
             RETAIN,
+            None,
         )
     }
+    pub(super) fn with_durable_medium(
+        execution: &ExecutionRequest<'_, '_>,
+        medium: Box<dyn worth_relational::facade::durability::RelationalDurableMedium>,
+    ) -> Self {
+        Self::with_aspects(
+            execution,
+            true,
+            true,
+            false,
+            false,
+            false,
+            BARE,
+            RETAIN,
+            Some(medium),
+        )
+    }
+
     fn with_aspects(
         execution: &ExecutionRequest<'_, '_>,
         storage: bool,
@@ -91,6 +117,7 @@ impl World {
         optional_struct_only: bool,
         extra: Extra,
         cascade: CascadeDeletePolicy,
+        medium: Option<Box<dyn worth_relational::facade::durability::RelationalDurableMedium>>,
     ) -> Self {
         let mut fixture = if optional_struct_only {
             AspectSchemaFixture::default()
@@ -142,7 +169,11 @@ impl World {
         } else {
             builder
         };
-        let mut runtime = builder.build().unwrap();
+        let mut runtime = match medium {
+            Some(medium) => builder.build_durable(medium),
+            None => builder.build(),
+        }
+        .unwrap();
         let receipt = runtime
             .prepare_initial_schema_installation()
             .unwrap()

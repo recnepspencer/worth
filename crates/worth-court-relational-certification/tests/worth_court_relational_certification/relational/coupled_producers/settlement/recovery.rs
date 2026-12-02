@@ -1,0 +1,152 @@
+//! The settlement reopens from only the medium's original journal or checkpoint.
+use super::*;
+use worth_relational::facade::durability::{RecoveryCoverage, RecoveryVerificationMode};
+use worth_testkit_relational::durable_medium::TestDurableMedium;
+
+#[test]
+fn a_reopened_settlement_keeps_every_output_anchored_at_its_commit() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let medium = TestDurableMedium::new();
+    let world = World::with_durable_medium(execution, medium.attachment());
+    let settled = Settled::from_world(execution, world);
+    let proposal = settled
+        .settle(execution, atomic::writers(&settled))
+        .unwrap();
+    let result = settled.world.publish(execution, proposal);
+    let commit = result.semantic_result().receipt().commit_id;
+    release_test_commit_snapshot(&settled.world.runtime, &result);
+
+    let (reopened, installed, coverage) = reopen(execution, &settled, &medium);
+    assert!(coverage.checkpoint_covered_position.is_none());
+    assert!(coverage.replayed_tail_commits > 0);
+    assert_current(execution, &settled, &reopened, &installed, commit);
+    assert_corrupt_publication_refused(execution, &medium, commit);
+
+    super::super::super::durable_publication::branch_history_recovery::checkpoint(
+        execution,
+        &settled.world.runtime,
+        &medium,
+    );
+    let (reopened, installed, coverage) = reopen(execution, &settled, &medium);
+    assert!(coverage.checkpoint_covered_position.is_some());
+    assert_eq!(coverage.replayed_tail_commits, 0);
+    assert_current(execution, &settled, &reopened, &installed, commit);
+}
+
+fn reopen(
+    execution: &ExecutionRequest<'_, '_>,
+    settled: &Settled,
+    medium: &std::sync::Arc<TestDurableMedium>,
+) -> (
+    RelationalRuntime,
+    RelationalInstalledApplicationPublicationAuthority,
+    RecoveryCoverage,
+) {
+    let mut reopened = RelationalRuntimeApi::builder()
+        .schema_registry(settled.world.registry.clone().unwrap())
+        .build_durable(medium.attachment())
+        .unwrap();
+    let receipt = reopened
+        .prepare_initial_schema_installation()
+        .unwrap()
+        .install(worth_relational::facade::schema::RelationalSchemaRegistry::new())
+        .unwrap();
+    let plan = reopened
+        .durability()
+        .recovery_plan_from_source(
+            execution,
+            medium.recovery_source(),
+            RecoveryVerificationMode::NormalRecoveryVerification,
+        )
+        .expect("original settlement evidence readmits");
+    let outcome = reopened
+        .durability_recovery()
+        .recover(execution, plan)
+        .expect("recorded settlement evidence accounts for every replay allocation");
+    let receipt = reopened
+        .readmit_recovered_initial_schema_installation(receipt)
+        .unwrap();
+    let (_, installed) = receipt.issue_application_publication_owner();
+    let installed = installed.with_source_scope_owned_producers([(OWNED.into(), KindId(1))]);
+    (reopened, installed, outcome.coverage)
+}
+
+fn assert_current(
+    execution: &ExecutionRequest<'_, '_>,
+    settled: &Settled,
+    reopened: &RelationalRuntime,
+    installed: &RelationalInstalledApplicationPublicationAuthority,
+    commit: worth_relational::facade::history::CommitId,
+) {
+    let basis = reopened
+        .observe_branch(&reopened.main_branch_identity())
+        .unwrap()
+        .1;
+    assert_eq!(basis.observation().commit_id(), Some(commit));
+    let current = |source| {
+        reopened
+            .readmit_current_owned_output_successor(
+                execution,
+                installed,
+                &basis,
+                OWNED,
+                &settled.meaning(source),
+            )
+            .unwrap()
+            .expect("a current output")
+            .authority()
+            .publication_coordinate()
+    };
+    let mut slots = settled
+        .sources()
+        .into_iter()
+        .map(|source| {
+            let (anchor, slot) = current(source);
+            assert_eq!(anchor, commit.0);
+            slot
+        })
+        .collect::<Vec<_>>();
+    slots.sort_unstable();
+    slots.dedup();
+    assert_eq!(slots.len(), 3);
+    assert_eq!(
+        current(settled.world.carrier),
+        settled.unrelated.authority().publication_coordinate(),
+    );
+}
+
+fn assert_corrupt_publication_refused(
+    execution: &ExecutionRequest<'_, '_>,
+    medium: &TestDurableMedium,
+    commit: worth_relational::facade::history::CommitId,
+) {
+    use worth_relational::facade::durability::{
+        RelationalCanonicalCommitArtifact as Artifact,
+        RelationalCanonicalCommitArtifactFrameRefusal as Frame,
+        RelationalCanonicalCommitArtifactRefusal as Refusal,
+    };
+    let original = medium
+        .committed_artifacts()
+        .unwrap()
+        .into_iter()
+        .find(|artifact| artifact.commit_id() == commit)
+        .expect("the settlement has a WAL artifact");
+    Artifact::readmit(original.as_bytes(), execution).expect("original evidence readmits");
+    let mut damaged = original.as_bytes().to_vec();
+    let publication = b"coupled_authored_publication";
+    let offset = damaged
+        .windows(publication.len())
+        .position(|bytes| bytes == publication)
+        .expect("the WAL contains the coupled publication evidence");
+    damaged[offset] ^= 1;
+    let refusal = Artifact::readmit(&damaged, execution)
+        .expect_err("altered settlement evidence must refuse");
+    assert!(
+        matches!(
+            refusal,
+            Refusal::Frame(Frame::DigestMismatch { .. } | Frame::SealMismatch)
+        ),
+        "{refusal:?}",
+    );
+}

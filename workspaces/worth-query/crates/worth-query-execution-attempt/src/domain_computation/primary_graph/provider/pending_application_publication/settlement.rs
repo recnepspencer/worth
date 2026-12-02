@@ -1,7 +1,10 @@
 //! Exact per-writer lineage and receipt settlement after the one World movement.
+use super::custody::PendingPublicationRoot;
 use super::*;
+use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
+
 pub(super) fn finish_writer(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,
@@ -14,16 +17,21 @@ pub(super) fn finish_writer(
     WorthQueryPrimaryGraphCommittedApplication,
     super::super::original_attempt_completion::OriginalCompletionPublisher,
 ) {
-    let committed_product_publication = pending
-        .application
-        .as_ref()
-        .expect("performed group publication")
-        .committed_product_publication()
-        .clone();
-    let mut attempt = pending
-        .attempt
-        .take()
-        .expect("pending application publication retains causality until final cutover");
+    let PendingPublicationRoot::Application(root) =
+        std::mem::replace(&mut pending.root, PendingPublicationRoot::Settled)
+    else {
+        unreachable!("application writer finish requires an unsettled application root")
+    };
+    let custody::PendingApplicationRoot {
+        mut attempt,
+        application: mut completed,
+        emitted_effect_count,
+        outcome_identity,
+        mut required_prerequisites,
+        mut prepared_lineage_slot,
+        ..
+    } = *root;
+    let committed_product_publication = completed.committed_product_publication().clone();
     // The output's lineage record and its settlement row hold the consumed
     // outputs; the completed receipt evidence never does.
     let original_completion = attempt.affinity().take_original_completion_publisher();
@@ -51,33 +59,18 @@ pub(super) fn finish_writer(
             predicate,
             pending.group_emissions.take(),
         );
-        assert_eq!(
-            causality.emitted_effect_count(),
-            pending.emitted_effect_count
-        );
-        assert_eq!(causality.outcome_identity(), pending.outcome_identity);
+        assert_eq!(causality.emitted_effect_count(), emitted_effect_count);
+        assert_eq!(causality.outcome_identity(), outcome_identity);
     }
     if let Some(outstanding) = outstanding {
-        outstanding.commit(
-            commit_id,
-            pending
-                .application
-                .as_ref()
-                .expect("performed World publication remains in pending evidence")
-                .committed_product_publication(),
-        );
+        outstanding.commit(commit_id, completed.committed_product_publication());
     }
     pending.release_before(runtime);
-    let mut completed = pending
-        .application
-        .take()
-        .expect("completed publication retains exact commit evidence until cutover");
     assert!(
-        pending.required_prerequisites.is_none() || pending.prepared_lineage_slot.is_some(),
+        required_prerequisites.is_none() || prepared_lineage_slot.is_some(),
         "managed publication must carry a prepared output lineage slot"
     );
-    let recorded = pending
-        .prepared_lineage_slot
+    let recorded = prepared_lineage_slot
         .take()
         .map(|slot| slot.record(&completed, Arc::clone(&consumed_outputs)));
     let settlement_identity = recorded
@@ -86,11 +79,10 @@ pub(super) fn finish_writer(
     if let Some(identity) = settlement_identity.as_ref() {
         completed.retain_exact_output_settlement(Arc::clone(identity));
     }
-    let work_membership = pending
-        .required_prerequisites
+    let work_membership = required_prerequisites
         .as_ref()
         .and_then(|prerequisites| prerequisites.work_membership());
-    let superseded = pending.required_prerequisites.take().map(|prerequisites| {
+    let superseded = required_prerequisites.take().map(|prerequisites| {
         prerequisites.publish(Arc::clone(
             settlement_identity
                 .as_ref()
@@ -133,4 +125,68 @@ pub(super) fn finish_writer(
         (None, None) => {}
     }
     (completed, original_completion)
+}
+
+/// Complete a settlement-rooted pending publication once all coupled members
+/// have settled. No application attempt, idempotency, or root receipt is
+/// fabricated: the settlement publishes its real World movement, predicate
+/// notices, member emissions, and durable coupled-output queue entries.
+pub(super) fn finish_settlement(
+    provider: &WorthQueryPrimaryGraphProvider,
+    runtime: &worth_relational::facade::runtime::RelationalRuntime,
+    pending: &mut WorthQueryPendingApplicationPublication,
+    member_settlements: &[Arc<
+        crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
+    >],
+) -> CompositeCommitIdentity {
+    let PendingPublicationRoot::Settlement(root) =
+        std::mem::replace(&mut pending.root, PendingPublicationRoot::Settled)
+    else {
+        unreachable!("settlement finish requires an unsettled settlement root")
+    };
+    let custody::PendingSettlementRoot {
+        product_publication,
+        before_observation,
+        causality_delivery,
+        wakes,
+    } = *root;
+    pending.release_before(runtime);
+    let publication =
+        crate::domain_computation::primary_graph::WorthQueryCommittedProductPublication::from_receipt(
+            product_publication,
+        );
+    let settled = publication.composite_commit().clone();
+    let notices = pending
+        .predicate
+        .as_ref()
+        .map(|owner| owner.publication_for(&before_observation, &publication));
+    let emissions = pending.group_emissions.take().unwrap_or_else(|| {
+        crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch::admit(Vec::new())
+            .expect("empty settlement emission batch")
+    });
+    let (_, live_wakes) = provider.enqueue_application_commit_causality(
+        causality_delivery,
+        publication.clone(),
+        emissions,
+        notices,
+    );
+    let _ = wakes.set(live_wakes);
+    if let Some(owner) = settled.owner_identity().durable() {
+        let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
+            owner,
+            settled.ordinal(),
+        );
+        let branch = publication.product_branch().name().as_str();
+        let mut lineage = provider
+            .graph
+            .output_lineage_ref()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = lineage.enqueue_coupled_outputs_from_settlements(
+            commit,
+            branch,
+            member_settlements.iter().map(Arc::as_ref),
+        );
+    }
+    settled
 }

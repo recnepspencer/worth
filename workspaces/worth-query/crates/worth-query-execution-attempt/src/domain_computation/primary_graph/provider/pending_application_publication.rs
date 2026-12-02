@@ -107,7 +107,7 @@ impl WorthQueryPrimaryGraphProvider {
                 if result.is_err() {
                     pending.release_before(runtime);
                 }
-                if pending.attempt.is_none() {
+                if pending.is_settled() {
                     retired.retire(&mut pending.predicate);
                 }
                 result.map(|world| (world, Arc::clone(&pending.committed)))
@@ -165,7 +165,10 @@ fn publish_with_snapshot(
             "application commit basis does not select the published commit",
         ));
     }
-    prepare_writer(execution, provider, runtime, pending, after)?;
+    let is_settlement = matches!(pending.root, custody::PendingPublicationRoot::Settlement(_));
+    if !is_settlement {
+        prepare_writer(execution, provider, runtime, pending, after)?;
+    }
     if pending.receipt_basis_lease.is_none() {
         pending.receipt_basis_lease = Some(
             runtime
@@ -177,28 +180,18 @@ fn publish_with_snapshot(
         .graph
         .bind_truth_head_basis_in_runtime(runtime, &pending.next_basis)
         .map_err(bridge_head_failure)?;
-    let dispatch_claims = usize::from(
-        pending
-            .attempt
-            .as_ref()
-            .expect("root writer")
-            .dispatch_outbox()
-            .is_some(),
-    ) + pending
-        .members
-        .iter()
-        .filter(|member| {
-            member
-                .pending
-                .as_ref()
-                .expect("member pending custody")
-                .attempt
-                .as_ref()
-                .expect("member writer")
-                .dispatch_outbox()
-                .is_some()
-        })
-        .count();
+    let dispatch_claims = usize::from(pending.has_dispatch_outbox())
+        + pending
+            .members
+            .iter()
+            .filter(|member| {
+                member
+                    .pending
+                    .as_ref()
+                    .expect("member pending custody")
+                    .has_dispatch_outbox()
+            })
+            .count();
     for member in &mut pending.members {
         prepare_writer(
             execution,
@@ -228,6 +221,7 @@ fn publish_with_snapshot(
     // consumptions settle against.
     let mut order = (0..pending.members.len()).collect::<Vec<_>>();
     order.sort_by_key(|&ordinal| pending.members[ordinal].consumption_rank);
+    let mut member_settlements = Vec::new();
     for ordinal in order {
         let member = &mut pending.members[ordinal];
         let leaf = member
@@ -239,12 +233,21 @@ fn publish_with_snapshot(
         // A member has a real receipt, but the root owns the one product delivery
         // and history lifecycle. Native publication custody remains on its slot.
         completed.detach_coupled_delivery();
-        pending
-            .application
-            .as_ref()
-            .expect("root receipt")
-            .complete_coupled_member(ordinal, completed.clone());
+        if let Some(root) = pending.application_root() {
+            root.application
+                .complete_coupled_member(ordinal, completed.clone());
+        } else if let Some(identity) = completed.exact_output_settlement() {
+            member_settlements.push(Arc::clone(identity));
+        }
         original_completion.complete(completed);
+    }
+    if is_settlement {
+        return Ok(settlement::finish_settlement(
+            provider,
+            runtime,
+            pending,
+            &member_settlements,
+        ));
     }
     let (completed, original_completion) = settlement::finish_writer(
         execution, provider, runtime, pending, after, commit_id, true,
@@ -288,9 +291,12 @@ fn prepare_writer(
     pending: &mut WorthQueryPendingApplicationPublication,
     after: &worth_relational::facade::snapshots::SnapshotHandle,
 ) -> Result<(), WorthQueryProviderSessionFailure> {
+    let Some(root) = pending.application_root_mut() else {
+        return Ok(());
+    };
     // Custody is already registered in pending publication. Report the exact
     // read stop once; recovery keeps the evidence and can verify its source.
-    if let Some(cause) = pending.source_read_stop.take() {
+    if let Some(cause) = root.source_read_stop.take() {
         return Err(WorthQueryProviderSessionFailure::checked_read_stopped(
             super::relational_execution_denial::relational_execution_kind(cause, None),
             WorthQueryProviderSessionProtocolStage::Commit,
@@ -298,36 +304,25 @@ fn prepare_writer(
         )
         .with_recovery_posture(WorthQueryProviderSessionRecoveryPosture::RecoveryRequired));
     }
-    if let Some(slot) = &pending.prepared_lineage_slot {
+    if let Some(slot) = &root.prepared_lineage_slot {
         slot.seal_published_source(execution, runtime, after)
             .map_err(WorthQueryProviderSessionFailure::managed_source_publication)?;
     }
     aftermath::seal(execution, provider, runtime, pending, after)?;
+    let root = pending
+        .application_root()
+        .expect("performed original remains in pending custody");
     provider
-        .seal_correction_material(
-            pending
-                .application
-                .as_ref()
-                .expect("performed original remains in pending custody"),
-            execution,
-        )
+        .seal_correction_material(&root.application, execution)
         .map_err(|cause| {
             failure("original correction material publication remains in custody")
                 .with_correction_material_denial(cause)
         })?;
-    if let Some(causality) = pending
-        .attempt
-        .as_ref()
-        .expect("pending original retains its attempt")
-        .aftermath_causality()
-    {
+    if let Some(causality) = root.attempt.aftermath_causality() {
         provider
             .release_correction_preparation(
                 causality.prepared_correction(),
-                pending
-                    .application
-                    .as_ref()
-                    .expect("performed original remains in pending custody"),
+                &root.application,
                 execution,
             )
             .map_err(|cause| {

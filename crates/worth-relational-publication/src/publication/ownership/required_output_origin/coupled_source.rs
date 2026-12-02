@@ -120,15 +120,8 @@ pub(super) fn install(
                 .chain(group.stages.iter().map(|stage| stage.source))
                 .collect(),
         }),
-        // History records the coupled sources and their participants, not the
-        // authority that admitted them: a settlement's is an Edit's record. The
-        // World's commit parent edges record that the commit settled a merge.
-        CoupledSource::Settlement { sources } => Ok(Sources::Edit {
-            sources: sources
-                .iter()
-                .copied()
-                .chain(group.stages.iter().map(|stage| stage.source))
-                .collect(),
+        CoupledSource::Settlement { sources } => Ok(Sources::Settlement {
+            sources: sources.clone(),
         }),
         CoupledSource::Restoration { plan, .. }
         | CoupledSource::MemberEditRestoration { plan, .. } => {

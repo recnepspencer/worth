@@ -16,7 +16,7 @@ pub(super) fn quote(
                         add(
                             &mut sources,
                             match variant {
-                                "Edit" => edit_sources(event, request)?,
+                                "Edit" | "Settlement" => written_sources(event, request)?,
                                 "Retirement" => corrective_sources(
                                     event,
                                     request,
@@ -112,12 +112,12 @@ fn corrective_sources(
     Ok(bytes)
 }
 
-fn edit_sources(
+fn written_sources(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<OwnerAllocation, Refusal> {
     let mut bytes = OwnerAllocation::default();
-    let (mut field_seen, mut prefix_seen) = (false, false);
+    let (mut field_seen, mut source_seen) = (false, false);
     value.fields(request, |field, value| {
         if field != "sources" || field_seen {
             return Err(Refusal::NonCanonicalPayload);
@@ -126,12 +126,12 @@ fn edit_sources(
         let sources = vector::<
             worth_relational_contracts::internal_port::identity::data::record_ids::EntityId,
         >(value, request, |_| {
-            prefix_seen = true;
+            source_seen = true;
             Ok(OwnerAllocation::default())
         })?;
         add(&mut bytes, sources)
     })?;
-    if !prefix_seen {
+    if !source_seen {
         return Err(Refusal::NonCanonicalPayload);
     }
     Ok(bytes)

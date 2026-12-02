@@ -9,12 +9,33 @@ pub struct ClosedCoupledInvariantReceipts<'candidate> {
     native_work: u64,
 }
 impl<'candidate> ClosedCoupledInvariantReceipts<'candidate> {
+    /// Close an authored root's candidate: each rule it runs is required by
+    /// the root or a member, or found itself inapplicable.
     pub fn admit(
         candidate: &'candidate ValidatedRelationalProposal,
         requirements: &[WorthQueryInstalledInvariantExecutionRequirement],
     ) -> Result<Self, WorthQueryInvariantExecutionFailure> {
+        Self::close(candidate, requirements, UnrequestedReceipts::Inapplicable)
+    }
+    /// Close a settlement's candidate: members' requirements stay exact, and
+    /// a rule no member lists that the merge body passed is the settlement's.
+    pub fn admit_settlement(
+        candidate: &'candidate ValidatedRelationalProposal,
+        requirements: &[WorthQueryInstalledInvariantExecutionRequirement],
+    ) -> Result<Self, WorthQueryInvariantExecutionFailure> {
+        Self::close(
+            candidate,
+            requirements,
+            UnrequestedReceipts::SettlementOwned,
+        )
+    }
+    fn close(
+        candidate: &'candidate ValidatedRelationalProposal,
+        requirements: &[WorthQueryInstalledInvariantExecutionRequirement],
+        unrequested: UnrequestedReceipts,
+    ) -> Result<Self, WorthQueryInvariantExecutionFailure> {
         let native_work =
-            validate_receipt_closure(candidate.invariant_evidence(), requirements, 0)?;
+            validate_receipt_closure(candidate.invariant_evidence(), requirements, 0, unrequested)?;
         Ok(Self {
             candidate,
             native_work,

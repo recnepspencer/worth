@@ -7,6 +7,12 @@ impl<S: ApplicationSchema>
     fn is_authored_edit(&self) -> bool {
         self.demands.authored_stages.is_some()
     }
+    fn settlement_root(
+        &self,
+    ) -> Option<&crate::domain_computation::primary_graph::provider::WorthQuerySettlementCoupledRoot>
+    {
+        self.root.settlement_root()
+    }
     fn authored_stage_sources(&self) -> Vec<worth_relational::facade::identity::EntityId> {
         self.stage_captures()
             .iter()

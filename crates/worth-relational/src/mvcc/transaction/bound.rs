@@ -106,6 +106,18 @@ impl BranchBoundRelationalTransaction {
         &self.footprint
     }
 
+    /// Explicit relation deletions staged in this candidate, before validation.
+    pub fn staged_relation_deletions(
+        &self,
+    ) -> impl Iterator<Item = crate::identity::data::RelationId> + '_ {
+        use worth_relational_contracts::internal_port::transactions::data::intents::mutation_intent::MutationIntentOwnerPort as _;
+        self.overlay
+            .batches()
+            .iter()
+            .flat_map(|batch| batch.intents.iter())
+            .filter_map(|intent| intent.deleted_relation())
+    }
+
     /// Attaches a commit-time persistent naming and lineage posture plan to be
     /// validated and minted by Relational's commit finalization authority
     /// against Relational's own branch lineage state.

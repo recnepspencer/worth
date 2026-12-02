@@ -40,30 +40,31 @@ impl RelationalRuntime {
                 restoration,
             );
         }
-        Ok(Some(if (*restoration
-            .retirement()
-            .owner_coupled_authored_publication())
-        .is_some()
-        {
-            self.readmit_authored_restoration_coupled_owners(execution, installed, restoration)?
+        Ok(Some(
+            if (*restoration
+                .retirement()
+                .owner_coupled_authored_publication())
+            .is_some()
+            {
+                self.readmit_authored_restoration_coupled_owners(execution, installed, restoration)?
                 .ok_or_else(|| {
                     crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
                         "recorded restoration lost its coupled owners",
                     )
                 })?
-        } else {
-            if installed.runtime_instance_id() != self.runtime_instance_id()
-                || restoration.before().descriptor().runtime_instance_id()
-                    != self.runtime_instance_id()
-                || !restoration.before().is_current()
-            {
-                return Err(
+            } else {
+                if installed.runtime_instance_id() != self.runtime_instance_id()
+                    || restoration.before().descriptor().runtime_instance_id()
+                        != self.runtime_instance_id()
+                    || !restoration.before().is_current()
+                {
+                    return Err(
                     crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
                         "foreign restoration envelope basis",
                     ),
                 );
-            }
-            let source = restoration
+                }
+                let source = restoration
                 .retirement()
                 .authored_source_retirement()
                 .ok_or_else(|| {
@@ -71,23 +72,24 @@ impl RelationalRuntime {
                         "restoration has no actual retirement",
                     )
                 })?;
-            let anchor = source.anchor;
-            let before = restoration.before().clone();
-            let retirements = restoration.publications().clone();
-            RelationalAuthoredCoupledOwners::bind_restoration(
-                before,
-                crate::mvcc::CoupledSource::Restoration {
-                    anchor,
-                    plan: Arc::new(restoration),
-                },
-                retirements,
-                Vec::new(),
-                Vec::new(),
-                Default::default(),
-                Vec::new(),
-                None,
-            )
-        }))
+                let anchor = source.anchor;
+                let before = restoration.before().clone();
+                let retirements = restoration.publications().clone();
+                RelationalAuthoredCoupledOwners::bind_restoration(
+                    before,
+                    crate::mvcc::CoupledSource::Restoration {
+                        anchor,
+                        plan: Arc::new(restoration),
+                    },
+                    retirements,
+                    Vec::new(),
+                    Vec::new(),
+                    Default::default(),
+                    Vec::new(),
+                    None,
+                )
+            },
+        ))
     }
 
     pub fn readmit_authored_restoration_coupled_owners(
@@ -108,10 +110,11 @@ impl RelationalRuntime {
                 | CanonicalCoupledAuthoredSources::MemberEditRetirement { prefix, .. } => {
                     prefix.anchor
                 }
-                CanonicalCoupledAuthoredSources::Edit { sources } => {
+                CanonicalCoupledAuthoredSources::Edit { sources }
+                | CanonicalCoupledAuthoredSources::Settlement { sources } => {
                     *sources.first().ok_or_else(|| {
                         crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
-                            "coupled edit source list has no authored prefix",
+                            "coupled source list is empty",
                         )
                     })?
                 }

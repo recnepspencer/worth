@@ -56,6 +56,7 @@ mod review_packet;
 mod review_packet_transport;
 mod settled_outputs;
 mod settlement;
+mod settlement_coupled;
 mod subject_reach;
 mod workflows;
 
@@ -114,6 +115,7 @@ pub use review_packet::{
 };
 pub use review_packet_transport::WorthQueryTransportedReview;
 pub use settled_outputs::settled_outputs;
+pub use settlement_coupled::publish_settlement_coupled;
 pub use subject_reach::{
     touched_subjects, WorthQueryReachKey, WorthQueryTouchedSubject, WorthQueryTouchedSubjects,
     WorthQueryTouchingSides,

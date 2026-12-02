@@ -8,7 +8,7 @@ use worth_relational::facade::{
 };
 use worth_testkit_relational::{durable_medium::TestDurableMedium, durable_publication::capture};
 
-pub(super) fn checkpoint(
+pub(in super::super) fn checkpoint(
     request: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     medium: &Arc<TestDurableMedium>,

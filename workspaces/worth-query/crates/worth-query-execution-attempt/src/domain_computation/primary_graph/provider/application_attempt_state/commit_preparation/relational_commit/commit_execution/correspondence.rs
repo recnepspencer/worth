@@ -3,7 +3,7 @@ use super::*;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
 #[derive(Debug)]
-pub(super) enum OutputCorrespondencePreparationDenial {
+pub(in super::super) enum OutputCorrespondencePreparationDenial {
     Native(worth_relational::facade::mvcc::TransactionCommitError),
     Mismatch {
         cause:
@@ -11,6 +11,39 @@ pub(super) enum OutputCorrespondencePreparationDenial {
         role: String,
     },
 }
+
+pub(in super::super) fn admit_members(
+    members: &mut [crate::domain_computation::primary_graph::provider::CoupledApplicationMember],
+    prepared: &worth_relational::facade::mvcc::RelationalPreparedOutputPublications,
+) -> Result<(), OutputCorrespondencePreparationDenial> {
+    let correspondence_denial =
+        |(cause, role)| OutputCorrespondencePreparationDenial::Mismatch { cause, role };
+    for member in members {
+        if !member
+            .owned
+            .as_ref()
+            .expect("actual participant")
+            .commit
+            .as_ref()
+            .expect("prepared participant")
+            .publication_required
+        {
+            // Native allocation correspondence was admitted from the real
+            // ordinary part before candidate preparation, with no origin.
+            continue;
+        }
+        let crate::domain_computation::primary_graph::provider::CoupledApplicationMemberKind::Producer { producer, meaning } = &member.kind else { continue };
+        member
+            .owned
+            .as_mut()
+            .expect("actual prepared coupled writer")
+            .attempt
+            .admit_owned_output_correspondence(prepared, producer, meaning)
+            .map_err(correspondence_denial)?;
+    }
+    Ok(())
+}
+
 pub(super) fn admit(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     provider: &WorthQueryPrimaryGraphProvider,
@@ -24,29 +57,7 @@ pub(super) fn admit(
     let correspondence_denial =
         |(cause, role)| OutputCorrespondencePreparationDenial::Mismatch { cause, role };
     if let Some(prepared) = prepared_group_publications {
-        for member in members {
-            if !member
-                .owned
-                .as_ref()
-                .expect("actual participant")
-                .commit
-                .as_ref()
-                .expect("prepared participant")
-                .publication_required
-            {
-                // Native allocation correspondence was admitted from the real
-                // ordinary part before candidate preparation, with no origin.
-                continue;
-            }
-            let crate::domain_computation::primary_graph::provider::CoupledApplicationMemberKind::Producer { producer, meaning } = &member.kind else { continue };
-            member
-                .owned
-                .as_mut()
-                .expect("actual prepared coupled writer")
-                .attempt
-                .admit_owned_output_correspondence(prepared, producer, meaning)
-                .map_err(correspondence_denial)?;
-        }
+        admit_members(members, prepared)?;
     } else if let Some(publisher) = &provider.graph.application_publication_ref() {
         let publications = candidate
             .prepare_required_output_publications(execution, &publisher.native)
