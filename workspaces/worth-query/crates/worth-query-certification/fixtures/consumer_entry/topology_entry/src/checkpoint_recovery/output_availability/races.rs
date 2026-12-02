@@ -153,6 +153,7 @@ mod serial {
                             "original prepared candidate holds its actual branch lane"
                         );
                         let blocked = app.observe_application_branch_commit_contention_for_test();
+                        blocked.hold_contender(Duration::from_secs(20));
                         let (done, completion) = std::sync::mpsc::channel();
                         std::thread::scope(|workers| {
                             let upstream = workers.spawn(move || {
@@ -166,12 +167,6 @@ mod serial {
                                 completion.try_recv(),
                                 Err(std::sync::mpsc::TryRecvError::Empty)
                             );
-                            // The queued producer already tried the real lane. Park
-                            // its publication until the original Pending owner returns.
-                            let queued = app
-                                .pause_after_application_candidate_preparation_for_test(
-                                    NonZeroUsize::MIN,
-                                );
                             pause.release();
                             assert!(
                                 reached,
@@ -184,7 +179,7 @@ mod serial {
                             original_done.recv_timeout(Duration::from_secs(10)).expect(
                                 "the original operation returns before the queued publication",
                             );
-                            queued.release();
+                            blocked.release_contender();
                             upstream.join().unwrap();
                             completion.recv().unwrap();
                         });

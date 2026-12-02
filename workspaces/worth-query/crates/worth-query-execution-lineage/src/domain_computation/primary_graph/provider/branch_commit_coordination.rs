@@ -99,7 +99,7 @@ impl WorthQueryApplicationBranchCommitLane {
 
     pub fn enter(&self) -> WorthQueryApplicationBranchCommitCoordination<'_> {
         // Ordinary entry is the same blocking mutex. The receiver's armed
-        // certification recorder only reports an actual native contention.
+        // certification control reaches only an actual native contention.
         let guard = if self.contention.armed() {
             match self.transition.try_lock() {
                 Ok(guard) => guard,

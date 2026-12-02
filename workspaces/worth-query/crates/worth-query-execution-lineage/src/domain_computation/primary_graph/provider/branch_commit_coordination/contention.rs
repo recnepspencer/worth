@@ -1,4 +1,4 @@
-//! Read-only receipt of actual contention on this runtime's existing lane.
+//! Certification at actual contention on this runtime's existing commit lane.
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Condvar, Mutex,
@@ -13,10 +13,16 @@ pub struct ContentionControl {
 }
 #[derive(Default)]
 struct Receipt {
-    occurrence: Mutex<Option<ProductBranchIncarnation>>,
+    state: Mutex<Contention>,
     changed: Condvar,
 }
-/// Closed certification recorder; it neither schedules nor admits a commit.
+#[derive(Default)]
+struct Contention {
+    occurrence: Option<ProductBranchIncarnation>,
+    hold: Option<Duration>,
+}
+
+/// Closed certification control. It can park a contender but grants no lane access.
 pub struct WorthQueryApplicationBranchCommitContentionForTest {
     owner: Arc<ContentionControl>,
     receipt: Arc<Receipt>,
@@ -41,30 +47,58 @@ impl ContentionControl {
     }
     /// Called ONLY after this actual existing lane mutex reports WouldBlock.
     pub fn observe(&self, occurrence: ProductBranchIncarnation) {
-        let pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(receipt) = pending.as_ref() {
-            *receipt.occurrence.lock().unwrap_or_else(|e| e.into_inner()) = Some(occurrence);
-            receipt.changed.notify_all();
+        let receipt = self
+            .pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let Some(receipt) = receipt else { return };
+        let mut state = receipt.state.lock().unwrap_or_else(|e| e.into_inner());
+        let first = state.occurrence.replace(occurrence).is_none();
+        receipt.changed.notify_all();
+        if let Some(timeout) = state.hold.filter(|_| first) {
+            let (state, _) = receipt
+                .changed
+                .wait_timeout_while(state, timeout, |state| state.hold.is_some())
+                .unwrap_or_else(|e| e.into_inner());
+            assert!(
+                state.hold.is_none(),
+                "contender was not released before the backstop"
+            );
         }
     }
 }
 impl WorthQueryApplicationBranchCommitContentionForTest {
-    pub fn wait_until_blocked(&self, timeout: Duration) -> bool {
-        let observed = self
-            .receipt
-            .occurrence
+    /// Defer the first observed contender before it enters the ordinary lock.
+    pub fn hold_contender(&self, backstop: Duration) {
+        let mut state = self.receipt.state.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(state.occurrence.is_none(), "arm before a contender arrives");
+        state.hold = Some(backstop);
+    }
+
+    pub fn release_contender(&self) {
+        self.receipt
+            .state
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|e| e.into_inner())
+            .hold = None;
+        self.receipt.changed.notify_all();
+    }
+
+    pub fn wait_until_blocked(&self, timeout: Duration) -> bool {
+        let observed = self.receipt.state.lock().unwrap_or_else(|e| e.into_inner());
         self.receipt
             .changed
-            .wait_timeout_while(observed, timeout, |value| value.is_none())
+            .wait_timeout_while(observed, timeout, |state| state.occurrence.is_none())
             .unwrap_or_else(|e| e.into_inner())
             .0
+            .occurrence
             .is_some()
     }
 }
 impl Drop for WorthQueryApplicationBranchCommitContentionForTest {
     fn drop(&mut self) {
+        self.release_contender();
         let mut pending = self.owner.pending.lock().unwrap_or_else(|e| e.into_inner());
         if pending
             .as_ref()
