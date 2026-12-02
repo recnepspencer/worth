@@ -208,6 +208,15 @@ pub fn program_target(target: &ApplicationOperationProgramTarget) -> String {
         } => {
             format!("initialize-relation:{relation}:{from}->{to}/{aspect}/{field}")
         }
+        ApplicationOperationProgramTarget::WriteRelationField {
+            relation,
+            from,
+            to,
+            aspect,
+            field,
+        } => {
+            format!("write-relation:{relation}:{from}->{to}/{aspect}/{field}")
+        }
         ApplicationOperationProgramTarget::Unlink { relation, from, to } => {
             format!("unlink:{relation}:{from}->{to}")
         }
