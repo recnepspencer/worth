@@ -54,6 +54,7 @@ pub(in crate::history::catalog) const fn installed_undo_window(
 pub(super) fn within(
     state: &CompositeHistoryCatalogState,
     child: &CompositeCommitIdentity,
+    preserve_live_head: bool,
 ) -> bool {
     let window = state.limits.undo_window();
     let mut index = lock_index(&state.reachability);
@@ -62,8 +63,11 @@ pub(super) fn within(
         let Some(record) = index.lookup(&current) else {
             return false;
         };
-        if record.held_by_product_head() || record.descendant_dependencies() == 0 {
+        if record.held_by_product_head() && preserve_live_head {
             return true;
+        }
+        if record.descendant_dependencies() == 0 {
+            return !record.held_by_product_head();
         }
         match record.sole_installed_child() {
             Some(next) => current = next.clone(),

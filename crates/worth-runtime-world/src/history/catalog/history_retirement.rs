@@ -88,7 +88,7 @@ impl CompositeHistoryCatalog {
 
     /// Automatic owner-wide retirement visits only changed reachability slots.
     /// Returned payloads must be dropped after releasing the catalog lock.
-    pub(crate) fn retire_changed_history(&self) -> RetiredHistoryEntries {
+    pub(crate) fn retire_changed_history(&self, preserve_undo: bool) -> RetiredHistoryEntries {
         let mut state = lock_state(&self.state);
         let mut retired = Vec::new();
         loop {
@@ -96,9 +96,13 @@ impl CompositeHistoryCatalog {
             let Some(commit) = next else {
                 break;
             };
-            let left = undo_window::leaving(&state, &commit);
+            let left = preserve_undo
+                .then(|| undo_window::leaving(&state, &commit))
+                .flatten();
             for commit in std::iter::once(commit).chain(left) {
-                if let Some(eligible) = EligibleInterior::assess_outside_undo(&state, &commit) {
+                if let Some(eligible) =
+                    EligibleInterior::assess_changed(&state, &commit, preserve_undo)
+                {
                     retired.push(eligible.retire(&mut state));
                 }
             }
@@ -117,7 +121,7 @@ impl CompositeHistoryCatalog {
         let mut retired = Vec::new();
         let mut child = keep.clone();
         for commit in &ancestry {
-            let Some(eligible) = EligibleInterior::assess_outside_undo(&state, commit) else {
+            let Some(eligible) = EligibleInterior::assess_changed(&state, commit, false) else {
                 child = commit.clone();
                 continue;
             };

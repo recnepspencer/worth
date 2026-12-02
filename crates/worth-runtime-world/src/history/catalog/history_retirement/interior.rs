@@ -14,15 +14,15 @@ pub(super) struct EligibleInterior {
 }
 
 impl EligibleInterior {
-    /// [`Self::assess`] keeping the commits a head or an undone tip may still
-    /// undo or redo to. Every new retirement is selected this way; only an
-    /// acknowledged durable retirement, already chosen, applies without it.
-    pub(super) fn assess_outside_undo(
+    /// Preserve the redo line for an undone head. Automatic retirement
+    /// also honors the window behind an authored head.
+    pub(super) fn assess_changed(
         state: &CompositeHistoryCatalogState,
         commit: &CompositeCommitIdentity,
+        preserve_undo: bool,
     ) -> Option<Self> {
         Self::assess(state, commit)
-            .filter(|eligible| !super::undo_window::within(state, &eligible.child))
+            .filter(|eligible| !super::undo_window::within(state, &eligible.child, preserve_undo))
     }
 
     pub(super) fn assess(

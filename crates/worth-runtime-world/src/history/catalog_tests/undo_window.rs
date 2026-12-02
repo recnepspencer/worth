@@ -23,7 +23,7 @@ fn the_undo_window_keeps_the_commits_just_below_a_tip_and_slides_with_it() {
             .unwrap();
     }
     let tip = catalog.protect_explicit_commit(&commits[5]).unwrap();
-    drop(catalog.retire_changed_history());
+    drop(catalog.retire_changed_history(true));
     assert_eq!(
         kept(&catalog),
         [false, false, false, true, true, true, false],
@@ -35,7 +35,7 @@ fn the_undo_window_keeps_the_commits_just_below_a_tip_and_slides_with_it() {
         .unwrap();
     let _advanced = catalog.protect_explicit_commit(&commits[6]).unwrap();
     drop(tip);
-    drop(catalog.retire_changed_history());
+    drop(catalog.retire_changed_history(true));
     assert_eq!(
         kept(&catalog),
         [false, false, false, false, true, true, true],

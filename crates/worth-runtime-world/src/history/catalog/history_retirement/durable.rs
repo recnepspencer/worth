@@ -165,7 +165,10 @@ impl Drop for PendingDurableHistoryRetirement {
 }
 
 impl CompositeHistoryCatalog {
-    pub(crate) fn begin_durable_retire_changed_history(&self) -> PendingDurableHistoryRetirement {
+    pub(crate) fn begin_durable_retire_changed_history(
+        &self,
+        preserve_undo: bool,
+    ) -> PendingDurableHistoryRetirement {
         let mut state = lock_state(&self.state);
         let mut commits = Vec::new();
         loop {
@@ -173,12 +176,14 @@ impl CompositeHistoryCatalog {
             let Some(commit) = next else {
                 break;
             };
-            let left = super::undo_window::leaving(&state, &commit);
+            let left = preserve_undo
+                .then(|| super::undo_window::leaving(&state, &commit))
+                .flatten();
             for commit in std::iter::once(commit).chain(left) {
                 if state.retiring.contains(&commit) {
                     continue;
                 }
-                if EligibleInterior::assess_outside_undo(&state, &commit).is_some() {
+                if EligibleInterior::assess_changed(&state, &commit, preserve_undo).is_some() {
                     state.retiring.insert(commit.clone());
                     commits.push(commit);
                 }
@@ -212,7 +217,7 @@ impl CompositeHistoryCatalog {
             if state.retiring.contains(commit) {
                 continue;
             }
-            if EligibleInterior::assess_outside_undo(&state, commit).is_some() {
+            if EligibleInterior::assess_changed(&state, commit, false).is_some() {
                 commits.push(commit.clone());
             }
         }

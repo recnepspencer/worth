@@ -21,12 +21,12 @@ fn a_released_gap_splices_behind_held_endpoints_without_losing_generation_span()
     let _first = catalog.protect_explicit_commit(&commits[0]).unwrap();
     let middle = catalog.protect_explicit_commit(&commits[2]).unwrap();
     let _last = catalog.protect_explicit_commit(&commits[4]).unwrap();
-    drop(catalog.retire_changed_history());
+    drop(catalog.retire_changed_history(true));
     assert_eq!(catalog.len(), 3);
     assert!(catalog.lookup(commits[1].identity()).is_none());
     assert!(catalog.lookup(commits[3].identity()).is_none());
     drop(middle);
-    let retired = catalog.retire_changed_history();
+    let retired = catalog.retire_changed_history(true);
     assert_eq!(retired.len(), 1);
     drop(retired);
     let trace = catalog
@@ -59,7 +59,7 @@ fn forming_and_sibling_dependencies_keep_their_actual_parents_until_release() {
     let forming = fixture.child_of(&commits[1]);
     let reserved = catalog.reserve(&forming).unwrap();
     assert!(
-        catalog.retire_changed_history().is_empty(),
+        catalog.retire_changed_history(true).is_empty(),
         "a sole forming dependency is not an installed child"
     );
     assert!(
@@ -69,7 +69,7 @@ fn forming_and_sibling_dependencies_keep_their_actual_parents_until_release() {
     reserved
         .install(forming.clone(), fixture.history_pins(&forming))
         .unwrap();
-    let retired = catalog.retire_changed_history();
+    let retired = catalog.retire_changed_history(true);
     assert_eq!(
         retired.len(),
         1,
@@ -85,7 +85,7 @@ fn forming_and_sibling_dependencies_keep_their_actual_parents_until_release() {
     assert_eq!(held, None);
     assert_eq!(released.len(), 1);
     drop(released);
-    let retired = catalog.retire_changed_history();
+    let retired = catalog.retire_changed_history(true);
     assert_eq!(
         retired.len(),
         1,
@@ -125,7 +125,7 @@ fn manual_ancestry_scope_and_owner_wide_changed_scope_remain_distinct() {
         catalog.lookup(sibling.identity()).is_some(),
         "the manual walk cannot retire sibling history"
     );
-    let retired = catalog.retire_changed_history();
+    let retired = catalog.retire_changed_history(true);
     assert_eq!(retired.len(), 1);
     drop(retired);
     assert!(catalog.lookup(sibling.identity()).is_none());
@@ -151,12 +151,12 @@ fn external_history_ordinals_defer_interior_retirement_in_o1_until_released() {
 
     // Single durable pass with BOTH excluded (`commits[1]`) and non-excluded
     // (`commits[0]`, `commits[2]`) eligible commits skips `commits[1]`.
-    let pending = catalog.begin_durable_retire_changed_history();
+    let pending = catalog.begin_durable_retire_changed_history(true);
     assert_eq!(pending.remaining().len(), 2);
     assert!(!pending.remaining().contains(commits[1].identity()));
     // Abort once via ProvenNoEffect and re-begin cleanly.
     pending.release_remaining_proven_no_effect();
-    let mut pending = catalog.begin_durable_retire_changed_history();
+    let mut pending = catalog.begin_durable_retire_changed_history(true);
     assert_eq!(pending.remaining().len(), 2);
     let retired = pending.commit_next(2);
     assert_eq!(retired.len(), 2);
@@ -180,9 +180,9 @@ fn external_history_ordinals_defer_interior_retirement_in_o1_until_released() {
 
     // Unchanged externally retained commits do NOT stay in the dirty frontier (O(1) cost).
     let lookups_before = catalog.counters().reachability_lookups();
-    assert!(catalog.retire_changed_history().is_empty());
+    assert!(catalog.retire_changed_history(true).is_empty());
     assert!(catalog
-        .begin_durable_retire_changed_history()
+        .begin_durable_retire_changed_history(true)
         .remaining()
         .is_empty());
     assert_eq!(
@@ -193,7 +193,7 @@ fn external_history_ordinals_defer_interior_retirement_in_o1_until_released() {
 
     // Releasing the external ordinal wakes the commit once so durable retirement reclaims it.
     catalog.release_external_history_ordinals(&[retained_ordinal]);
-    let mut pending_released = catalog.begin_durable_retire_changed_history();
+    let mut pending_released = catalog.begin_durable_retire_changed_history(true);
     assert_eq!(
         pending_released.remaining(),
         std::slice::from_ref(commits[1].identity())
@@ -220,7 +220,7 @@ fn retaining_external_ordinal_respects_durable_retiring_fence() {
             .unwrap();
     }
     let _head = catalog.protect_explicit_commit(&commits[2]).unwrap();
-    let mut pending = catalog.begin_durable_retire_changed_history();
+    let mut pending = catalog.begin_durable_retire_changed_history(true);
     assert_eq!(pending.remaining().len(), 2);
     // Attempting to retain an ordinal already fenced in `state.retiring` must
     // be ignored so `commit_next` settles cleanly without violating the fence.

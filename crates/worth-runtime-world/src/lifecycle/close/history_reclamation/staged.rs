@@ -74,7 +74,10 @@ where
         if !self.state.retirement_due.swap(false, Ordering::AcqRel) {
             return;
         }
-        let pending = self.state.history.begin_durable_retire_changed_history();
+        let pending = self
+            .state
+            .history
+            .begin_durable_retire_changed_history(true);
         let retired = match self.stage_history_retirement(binding, pending, execution) {
             Ok(retired) => retired,
             Err(pending) => self
