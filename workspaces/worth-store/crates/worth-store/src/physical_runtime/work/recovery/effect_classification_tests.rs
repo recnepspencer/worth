@@ -2,7 +2,7 @@ use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
     super::PhysicalWorkOperationFamily as Family,
-    effect_classification::{journaling, PhysicalEffectJournaling},
+    effect_classification::{journaling, PhysicalEffectExposure, PhysicalEffectJournaling},
     PhysicalCheckpointRecoveryAction as Action, PhysicalWorkRecoveryTarget as Target,
 };
 use PhysicalEffectJournaling::{BeforeEffect, OnlyIfRetained};
@@ -36,9 +36,29 @@ fn every_family_and_target_variant_has_pinned_journaling() {
                 FamilyJournaling::OnlyIfRetained => OnlyIfRetained,
             };
             assert_eq!(
-                journaling(family, target),
+                journaling(family, target, PhysicalEffectExposure::Target),
                 expected,
                 "{family:?} effect on {target:?}"
+            );
+        }
+    }
+}
+
+/// A buffered write no durable root reads leaves the same media whether a
+/// crash interrupts it or follows its completion, so it never journals
+/// before its effect, whatever its family or target.
+#[test]
+fn an_unreached_buffered_write_journals_only_if_retained() {
+    for (family, _) in family_table() {
+        for (target, _) in target_table() {
+            assert_eq!(
+                journaling(
+                    family,
+                    target,
+                    PhysicalEffectExposure::UnreachedBufferedWrite
+                ),
+                OnlyIfRetained,
+                "{family:?} unreached write on {target:?}"
             );
         }
     }

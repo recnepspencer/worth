@@ -87,6 +87,10 @@ impl PhysicalScheduledWriteback {
         })
     }
 
+    pub(in crate::physical_runtime) const fn range_posture(&self) -> PhysicalWritebackRangePosture {
+        self.range_posture
+    }
+
     pub(in crate::physical_runtime) fn validate(
         claim: &PhysicalWritebackClaim,
         plan: &QueueExecutionReadyPlan,

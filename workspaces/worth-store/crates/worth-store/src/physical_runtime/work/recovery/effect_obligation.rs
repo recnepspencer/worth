@@ -15,7 +15,7 @@ use worth_store_physical_format::physical_work_obligation::{
 use super::{
     super::{PhysicalWorkIdentity, PhysicalWorkOperationFamily},
     checkpoint_stream::CheckpointStreamRole,
-    effect_classification::{journaling, PhysicalEffectJournaling},
+    effect_classification::{journaling, PhysicalEffectExposure, PhysicalEffectJournaling},
     format_mapping::{operation_to_format, target_to_format},
     journal_counters::PhysicalRecoveryJournalCounters,
     PhysicalWorkRecoveryTarget,
@@ -69,6 +69,7 @@ impl PhysicalEffectJournal {
         operation: PhysicalWorkOperationFamily,
         target: PhysicalWorkRecoveryTarget,
         payload_digest: Option<[u8; 32]>,
+        exposure: PhysicalEffectExposure,
     ) -> Result<PreparedPhysicalEffect, ()> {
         let artifact = self
             .directory
@@ -82,7 +83,7 @@ impl PhysicalEffectJournal {
         let stream =
             CheckpointStreamRole::of(target, |sequence| self.streams().contains_key(&sequence));
         let record = encode_record(identity, operation, target, payload_digest);
-        let record = match journaling(operation, target) {
+        let record = match journaling(operation, target, exposure) {
             _ if stream.covered() => PreparedObligationRecord::Covered,
             PhysicalEffectJournaling::OnlyIfRetained => PreparedObligationRecord::Deferred(record),
             PhysicalEffectJournaling::BeforeEffect => {

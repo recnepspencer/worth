@@ -84,7 +84,8 @@ pub(in crate::physical_runtime) use recovery::admit_recovered_obligation;
 pub use recovery::PhysicalCheckpointRecoveryAction;
 pub use recovery::PhysicalRecoveryJournalCounters;
 pub(in crate::physical_runtime) use recovery::{
-    PhysicalEffectJournal, PhysicalEffectRecoveryInventory, PreparedPhysicalEffect,
+    PhysicalEffectExposure, PhysicalEffectJournal, PhysicalEffectRecoveryInventory,
+    PreparedPhysicalEffect,
 };
 pub use recovery::{
     PhysicalWorkRecoveryAdmissionCounters, PhysicalWorkRecoveryAdmissionObservation,

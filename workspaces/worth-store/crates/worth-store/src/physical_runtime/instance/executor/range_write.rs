@@ -11,6 +11,14 @@ use crate::physical_runtime::{
     PhysicalExecutorOutcome, PhysicalWriteExecutorCommand,
 };
 
+/// Whether a durable root may read the bytes a range write replaces.
+#[derive(Clone, Copy)]
+enum RangeDestination {
+    MayBeRead,
+    /// A freshly allocated arena extent: free space no durable root reads.
+    Unreached,
+}
+
 #[derive(Clone, Copy)]
 enum PhysicalRangeWriteRole {
     ExactWrite,
@@ -23,7 +31,11 @@ impl PhysicalWorkExecutor {
         command: PhysicalWriteExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
-        self.dispatch_range_write(command, PhysicalRangeWriteRole::ExactWrite)
+        self.dispatch_range_write(
+            command,
+            PhysicalRangeWriteRole::ExactWrite,
+            RangeDestination::MayBeRead,
+        )
     }
 
     pub(super) fn dispatch_publication_write(
@@ -31,13 +43,32 @@ impl PhysicalWorkExecutor {
         command: PhysicalWriteExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
-        self.dispatch_range_write(command, PhysicalRangeWriteRole::Publication)
+        self.dispatch_range_write(
+            command,
+            PhysicalRangeWriteRole::Publication,
+            RangeDestination::MayBeRead,
+        )
+    }
+
+    /// Writes a freshly allocated extent of an existing arena: free space no
+    /// durable root reads.
+    pub(super) fn dispatch_allocated_extent_write(
+        &self,
+        command: PhysicalWriteExecutorCommand,
+    ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
+    {
+        self.dispatch_range_write(
+            command,
+            PhysicalRangeWriteRole::Publication,
+            RangeDestination::Unreached,
+        )
     }
 
     fn dispatch_range_write(
         &self,
         command: PhysicalWriteExecutorCommand,
         role: PhysicalRangeWriteRole,
+        destination: RangeDestination,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
         let PhysicalWriteExecutorCommand {
@@ -49,11 +80,16 @@ impl PhysicalWorkExecutor {
         } = command;
         let durability = write_durability(work.intent().durability());
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
-        let prepared = self.prepare_effect_recovery(
-            &dispatched,
-            crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
-            Some(payload_digest),
-        )?;
+        let prepared = match destination {
+            RangeDestination::MayBeRead => self.prepare_effect_recovery(
+                &dispatched,
+                crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
+                Some(payload_digest),
+            )?,
+            RangeDestination::Unreached => {
+                self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?
+            }
+        };
         let tree = PhysicalRecordArtifactTree::new(&self.media);
         let physical = if retirement_retry.is_some() {
             tree.write_retirement_candidate_retry(

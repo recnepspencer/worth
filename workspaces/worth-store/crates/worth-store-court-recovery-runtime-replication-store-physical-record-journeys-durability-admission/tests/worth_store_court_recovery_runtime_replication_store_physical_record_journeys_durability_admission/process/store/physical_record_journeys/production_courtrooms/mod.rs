@@ -103,7 +103,17 @@ fn record_world_survives_fresh_processes() {
     let placement_identity_set = placement_identities(&walk);
     assert_eq!(placement_identity_set, locator_identity_set);
     assert_ne!(writer_completion.positioned_writes, 0);
-    assert!(writer_completion.file_barriers >= writer_completion.positioned_writes);
+    // Unreached candidate frames buffer multiple positioned writes per file and
+    // synchronize once per touched file before publication, so file barriers
+    // cover every synchronized artifact and publication rather than every write.
+    assert!(
+        writer_completion.file_barriers >= writer_completion.catalog_replacements
+            && writer_completion.file_barriers >= segment_files(&root) as u64,
+        "file_barriers={} catalog_replacements={} segment_files={}",
+        writer_completion.file_barriers,
+        writer_completion.catalog_replacements,
+        segment_files(&root)
+    );
     assert_eq!(writer_completion.catalog_replacements, 12);
     // Each publication makes one catalog replacement (three renames: both
     // root selectors and the catalog), followed by exactly one barrier on

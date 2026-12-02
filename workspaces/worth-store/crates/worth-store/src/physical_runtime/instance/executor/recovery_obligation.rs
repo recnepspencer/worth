@@ -1,7 +1,10 @@
+use worth_store_physical_backend::ArtifactRangeWriteDurabilityRequirement;
+use worth_store_physical_format::RecordFrameCoordinate;
+
 use super::PhysicalWorkExecutor;
 use crate::physical_runtime::{
-    DispatchedPhysicalWork, PhysicalEffectRecoveryObligation, PhysicalWorkPreEffectDenial,
-    PhysicalWorkRecoveryTarget,
+    work::PhysicalEffectExposure, DispatchedPhysicalWork, PhysicalEffectRecoveryObligation,
+    PhysicalWorkDurabilityRequirement, PhysicalWorkPreEffectDenial, PhysicalWorkRecoveryTarget,
 };
 
 pub(super) fn scheduler_recovery(
@@ -25,6 +28,47 @@ impl PhysicalWorkExecutor {
         payload_digest: Option<[u8; 32]>,
     ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
     {
+        self.prepare_exposed_recovery(
+            dispatched,
+            target,
+            payload_digest,
+            PhysicalEffectExposure::Target,
+        )
+    }
+
+    /// Prepares the obligation of a range write to bytes no durable root
+    /// reads: a new artifact, a freshly allocated arena extent or a root
+    /// candidate's frame. Buffered, it journals only if retained; a
+    /// synchronized write keeps its record until its bytes are durable.
+    pub(super) fn prepare_unreached_range_recovery(
+        &self,
+        dispatched: &DispatchedPhysicalWork,
+        coordinate: RecordFrameCoordinate,
+        payload_digest: [u8; 32],
+    ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
+    {
+        let exposure = match dispatched.intent().durability() {
+            PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(
+                ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
+            ) => PhysicalEffectExposure::UnreachedBufferedWrite,
+            _ => PhysicalEffectExposure::Target,
+        };
+        self.prepare_exposed_recovery(
+            dispatched,
+            PhysicalWorkRecoveryTarget::Range(coordinate),
+            Some(payload_digest),
+            exposure,
+        )
+    }
+
+    fn prepare_exposed_recovery(
+        &self,
+        dispatched: &DispatchedPhysicalWork,
+        target: PhysicalWorkRecoveryTarget,
+        payload_digest: Option<[u8; 32]>,
+        exposure: PhysicalEffectExposure,
+    ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
+    {
         self.recovery
             .prepare(
                 &self.media,
@@ -32,6 +76,7 @@ impl PhysicalWorkExecutor {
                 dispatched.intent().operation(),
                 target,
                 payload_digest,
+                exposure,
             )
             .map_err(|_| PhysicalWorkPreEffectDenial::RecoveryJournalUnavailable)
     }
