@@ -91,7 +91,7 @@ pub use identity::{RelationalBranchIdentity, RelationalBranchIdentityDenial};
 pub use lifecycle::{
     ArchivedRelationalBranch, DeletedRelationalBranch, RelationalBranchArchiveDenial,
     RelationalBranchDeleteDenial, RelationalBranchDeletionOutcome, RelationalBranchDeletionPending,
-    RelationalBranchLifecyclePosture,
+    RelationalBranchLifecyclePosture, RelationalBranchNavigationDenial,
 };
 pub use materialization::completion::{
     PendingRelationalMaterializationSuspension,

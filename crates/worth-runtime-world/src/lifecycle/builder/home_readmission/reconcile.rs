@@ -15,11 +15,14 @@ mod branch_closure;
 mod creation;
 use branch_closure::reconcile_branch_closure;
 mod recovered_references;
+use recovered_references::{key_of, Descriptors};
 mod reference_policy;
 use recovered_references::{find, insert};
 mod root_selection;
 use root_selection::install_adopted_root;
 mod horizon;
+mod navigation;
+mod signal_selection;
 #[cfg(test)]
 pub(crate) use horizon::require_retained_native_predecessor;
 mod unpublished;
@@ -32,11 +35,6 @@ type ReferenceKey = (
 type Observations = ExecutionOrderedMap<ReferenceKey, crate::branch::ProductBranchObservation>;
 type Points =
     ExecutionOrderedMap<ReferenceKey, worth_signal::facade::durability::SignalRecordedSourcePoint>;
-type Descriptors = ExecutionOrderedMap<
-    worth_foundational::facade::DurableCompositeCommitIdentity,
-    worth_relational::facade::branch::RecordedRelationalComponentReference,
->;
-
 pub(super) fn reconcile<D, I, E, Ctx, T>(
     root: &RuntimeWorldOwnerRoot<D, I, E, Ctx, T>,
     binding: &Arc<WorldDurableMediumBinding>,
@@ -73,6 +71,7 @@ where
         let mut points = Points::default();
         let mut descriptors = Descriptors::default();
         let mut horizon = horizon::HorizonContext::default();
+        let mut signal_selection = signal_selection::RecoveredSignalSelection::default();
         for key in recovered.admitted_order.values() {
             let reference = recovered
                 .references
@@ -81,7 +80,11 @@ where
             execution.consult().map_err(|cause| {
                 Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
             })?;
+            if matches!(&reference.record().record, WorldRecord::OpenAttempt(_)) {
+                signal_selection.note_publication(reference.event_position(), recovered);
+            }
             let commit_id = reference.fields().2;
+            descriptors.note_origin(commit_id, key, execution)?;
             if recovered.retired_history.contains_key(&commit_id) {
                 horizon.note_disposed(
                     root,
@@ -157,16 +160,13 @@ where
                             .clone(),
                     );
                     horizon.note_creation_head(key.0, created);
+                    let before_native = descriptors
+                        .get(&created.intent.source)
+                        .ok_or(Denial::MissingPredecessor)?;
+                    let source_point = points
+                        .get(&key_of(&created.intent.source))
+                        .ok_or(Denial::MissingPredecessor)?;
                     if let Ok(before) = find(&observations, &created.intent.source) {
-                        let before_native = descriptors
-                            .get(&created.intent.source.commit)
-                            .ok_or(Denial::MissingPredecessor)?;
-                        let source_point = points
-                            .get(&(
-                                created.intent.source.incarnation,
-                                created.intent.source.generation,
-                            ))
-                            .ok_or(Denial::MissingPredecessor)?;
                         let observed = creation::install(
                             root,
                             created,
@@ -184,15 +184,6 @@ where
                             created.components.signal.point().clone(),
                         )
                     } else {
-                        let before_native = descriptors
-                            .get(&created.intent.source.commit)
-                            .ok_or(Denial::MissingPredecessor)?;
-                        let source_point = points
-                            .get(&(
-                                created.intent.source.incarnation,
-                                created.intent.source.generation,
-                            ))
-                            .ok_or(Denial::MissingPredecessor)?;
                         horizon.install_surviving_created(
                             root,
                             created,
@@ -212,7 +203,7 @@ where
                             .get(&reference.event_position())
                             .ok_or(Denial::MissingPredecessor)?;
                         let before_native = descriptors
-                            .get(&open.expected.commit)
+                            .get(&open.expected)
                             .ok_or(Denial::MissingPredecessor)?;
                         let (owners, after) = super::occurrence_owners::readmit(
                             occurrence,
@@ -279,6 +270,29 @@ where
                         )?
                     }
                 }
+                WorldRecord::Navigated(step) => {
+                    let installed = navigation::Installed {
+                        observations: &observations,
+                        descriptors: &descriptors,
+                        ancestors: &horizon.ancestors,
+                    };
+                    let (observed, after, target_signal) =
+                        navigation::install(root, step, &installed, native, authority, execution)?;
+                    let selected = descriptors
+                        .origin(&step.selected.commit)
+                        .ok_or(Denial::MissingPredecessor)?;
+                    let point = points.get(selected).ok_or(Denial::MissingPredecessor)?;
+                    let before = points
+                        .get(&key_of(&step.expected))
+                        .ok_or(Denial::MissingPredecessor)?;
+                    let kept = signal_selection.note_navigation(
+                        before,
+                        point,
+                        observed.basis().signal_basis(),
+                        &target_signal,
+                    );
+                    (observed, after, kept)
+                }
                 WorldRecord::Owner { .. }
                 | WorldRecord::Occurrence { .. }
                 | WorldRecord::Released { .. }
@@ -297,7 +311,7 @@ where
             horizon.branch_heads.insert(key.0, observation.clone());
             custody.observations.push(observation.clone());
             insert(&mut observations, key, &observation, execution)?;
-            insert(&mut descriptors, &commit_id, &after, execution)?;
+            descriptors.record(key, &after, execution)?;
             insert(&mut points, key, &point, execution)?;
             if let Some(retired) = recovered.retired_branches.get(&key.0)
                 && retired.head().generation == key.1
@@ -305,7 +319,9 @@ where
                 reconcile_branch_closure(root, &observation, retired.is_archived())?;
             }
         }
+        signal_selection.install(signal, &signal_effects, execution)?;
         install_adopted_root(root, recovered)?;
+        navigation::readmit_audit(root, recovered);
         reference_policy::install(root, recovered, execution)?;
         unpublished::install(
             root,

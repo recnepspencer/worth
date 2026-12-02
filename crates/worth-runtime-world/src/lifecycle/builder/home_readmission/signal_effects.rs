@@ -24,6 +24,15 @@ impl ReadmittedSignalEffects {
     ) -> Option<std::sync::Arc<worth_signal::facade::durability::SignalReadmittedSourcePoint>> {
         self.points.get(attempt).cloned()
     }
+    /// A durable Signal effect can be ahead of the last settled World head.
+    pub(super) fn unpublished_branches(
+        &self,
+    ) -> impl Iterator<Item = worth_foundational::facade::DurableSignalBranchIdentity> + '_ {
+        self.points
+            .values()
+            .map(|point| point.source_point().descriptor().branch())
+    }
+
     /// Absence is Signal's own no-effect proof for an unresolved creation.
     pub(super) fn creation(
         &self,

@@ -1,4 +1,4 @@
-//! Transfer final checkpoint claims into their actual owner retirement phases.
+//! Transfer final close claims into their actual owner retirement phases.
 use super::{ComponentOwnerLease, RuntimeWorldRetentionOwner};
 use crate::retention::component_obligation::RetiringHistoryComponents;
 use crate::retention::unique_component_pin::ComponentBasisPinClaim;
@@ -9,8 +9,12 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    pub(super) fn try_take_checkpoint_pair(
+    /// Retire one exact pair of `dependency` claims at close. A lease no
+    /// other claim still holds leaves the registry with the returned
+    /// retirement; a lease still shared only loses this claim.
+    pub(super) fn try_take_final_pair(
         &self,
+        dependency: ComponentClaimKind,
         relational: &ComponentBasisPinClaim,
         signal: &ComponentBasisPinClaim,
     ) -> Result<RetiringHistoryComponents, ()> {
@@ -21,7 +25,7 @@ where
         for claim in [relational, signal] {
             let entry = state.entries.get(&claim.key).ok_or(())?;
             if claim.owner != state.owner_identity
-                || claim.dependency != ComponentClaimKind::RetainedCompositeHistory
+                || claim.dependency != dependency
                 || entry.lease_identity != claim.lease_identity
                 || entry.counts.get(claim.dependency) == 0
             {

@@ -27,6 +27,21 @@ pub(super) fn validate_successor_snapshot(
     current: &ProductBranchReferenceSnapshot,
     successor_snapshot: &ProductBranchReferenceSnapshot,
 ) -> Result<(), ProductBranchReferenceCellDenial> {
+    validate_successor_occurrence(current, successor_snapshot)?;
+    if successor_snapshot.commit().parent().mainline() != Some(current.selected_commit()) {
+        return Err(ProductBranchReferenceCellDenial::FastForwardRequired);
+    }
+    Ok(())
+}
+
+/// What every move of a reference keeps, whatever commit it selects: the same
+/// owner, branch and incarnation, at exactly the next generation. A
+/// publication also requires the current head as first parent; a navigation
+/// selects a retained commit instead.
+pub(super) fn validate_successor_occurrence(
+    current: &ProductBranchReferenceSnapshot,
+    successor_snapshot: &ProductBranchReferenceSnapshot,
+) -> Result<(), ProductBranchReferenceCellDenial> {
     if successor_snapshot.owner() != current.owner() {
         return Err(ProductBranchReferenceCellDenial::SuccessorOwnerMismatch);
     }
@@ -47,9 +62,6 @@ pub(super) fn validate_successor_snapshot(
                 actual: successor_snapshot.generation(),
             },
         );
-    }
-    if successor_snapshot.commit().parent().mainline() != Some(current.selected_commit()) {
-        return Err(ProductBranchReferenceCellDenial::FastForwardRequired);
     }
     Ok(())
 }

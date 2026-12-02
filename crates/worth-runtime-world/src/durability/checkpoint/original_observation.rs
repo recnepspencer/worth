@@ -144,6 +144,7 @@ impl WorldProgramActivationHistory {
                 | WorldRecord::BranchClosed { .. }
                 | WorldRecord::ReferencePolicy(_)
                 | WorldRecord::RootAdopted { .. }
+                | WorldRecord::Navigated(_)
                 | WorldRecord::HistoryRetired { .. } => {
                     unreachable!("validated history stores only origins and original opens")
                 }

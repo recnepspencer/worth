@@ -46,7 +46,7 @@ pub(in crate::durability) fn admit(
                 .ok_or(Denial::SizeLimit)?
         }
         7 | 8 => super::creation_name_extent::read(&mut read)?,
-        13 => {
+        13 | super::NAVIGATED_TAG => {
             let expected = read.branch_name_bytes()?;
             read.take(4 * std::mem::size_of::<u64>())?;
             expected

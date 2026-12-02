@@ -33,7 +33,10 @@ mod protection_gate;
 use durable_movement::ProductMovementPhase;
 pub(crate) use durable_movement::WorldProductMovementPermit;
 pub(crate) use policy::{ReferencePolicyState, ReferenceRevisions, WorldProductPolicyPermit};
-pub use protection_gate::{BranchProtection, BranchProtectionDenial, BranchProtectionState};
+pub use protection_gate::{
+    BranchProtection, BranchProtectionDenial, BranchProtectionState, WorkspaceCustodyMode,
+};
+mod navigation;
 mod publication;
 #[cfg(test)]
 pub(crate) mod publication_unwind;

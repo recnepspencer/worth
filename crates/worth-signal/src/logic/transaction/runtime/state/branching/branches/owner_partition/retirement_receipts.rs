@@ -117,6 +117,7 @@ where
             .filter_map(|key| self.snapshots.remove(&key))
             .collect();
         self.children_by_parent.remove(&branch_id);
+        self.parent_by_child.remove(&branch_id);
         if let Some(parent_branch_id) = parent_branch_id {
             let remove_parent = self
                 .children_by_parent

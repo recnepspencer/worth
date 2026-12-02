@@ -162,6 +162,7 @@ mod branch_data;
 
 mod owner_evidence;
 
+mod durable_navigation;
 mod durable_siblings;
 
 mod frontier_index;

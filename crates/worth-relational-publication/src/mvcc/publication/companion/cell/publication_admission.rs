@@ -130,6 +130,18 @@ impl<T: Send + Sync + 'static> CompanionBranchCellSlot<T> {
             }
         }
     }
+    /// The admitted cell a publication's preflight edits: one whose image
+    /// still selects the branch head the publication extends. A branch head
+    /// that moved without a publication (a workspace undo or redo) leaves the
+    /// cell's image behind; `None` then, and the participant starts a fresh
+    /// cell at that head, as for a new branch or after reopen.
+    pub fn selected_for_preflight(
+        &self,
+        context: &PublicationCompanionPreflight<'_>,
+    ) -> Option<CompanionBranchCell<T>> {
+        self.admitted()
+            .filter(|cell| selects_head(&cell.core, context))
+    }
     /// True only when an unpublished preflight cutover slot has expired with
     /// no admitted cell and no live pending candidate retaining its core.
     pub fn is_expired_pending(&self) -> bool {
@@ -155,7 +167,11 @@ impl<T: Send + Sync + 'static> CompanionBranchCellSlot<T> {
         let SlotSource::Cutover(admission) = &self.source else {
             return Ok(None);
         };
-        if admission.cell.get().is_some() {
+        if let Some(core) = admission.cell.get() {
+            // An admitted cell its head left behind: the caller starts afresh.
+            if !selects_head(core, context) {
+                return Ok(None);
+            }
             return Err(CompanionPreflightStop::SelectedSourceMismatch);
         }
         let Some(core) = admission.pending.upgrade() else {
@@ -187,4 +203,14 @@ impl<T: Send + Sync + 'static> CompanionBranchCell<T> {
             source: SlotSource::Head(self),
         }
     }
+}
+
+/// Whether `core`'s image is the head `context`'s publication extends.
+fn selects_head(
+    core: &CompanionBranchCellCore,
+    context: &PublicationCompanionPreflight<'_>,
+) -> bool {
+    let current = core.read_image();
+    current.image().root_id() == context.expected_root_id()
+        && current.image().commit_id() == context.expected_commit_id()
 }

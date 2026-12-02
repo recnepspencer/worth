@@ -60,7 +60,7 @@ impl SourceInvalidationOwner {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(slot) = branches.cells.get(context.branch_id()) {
-            if let Some(cell) = slot.admitted() {
+            if let Some(cell) = slot.selected_for_preflight(context) {
                 return Ok(super::publication_cell::SelectedPublicationCell::Admitted(
                     cell,
                 ));

@@ -16,6 +16,8 @@ where
     pub(in crate::branch::owner_services) generation: u64,
     pub(in crate::branch::owner_services) restore_snapshot: Option<SignalSnapshotId>,
     pub(in crate::branch::owner_services) source_changed: bool,
+    pub(in crate::branch::owner_services) source_definition:
+        Option<worth_foundational::facade::SignalDefinitionTransitionReference>,
     pub(in crate::branch::owner_services) transaction: Box<TransactionResult>,
     pub(in crate::branch::owner_services) conditional:
         Option<Box<SignalPreparedConditionalDefinition>>,

@@ -3,6 +3,7 @@ mod associated_effects;
 mod cell_control;
 mod recorded_point;
 mod topology;
+mod workspace;
 use super::{SignalDurableBranchHandle, SignalOwner, SignalOwnerUnavailable};
 use crate::branch::{
     SignalBranchBasisObservationDenial, SignalBranchBasisReadmissionDenial,

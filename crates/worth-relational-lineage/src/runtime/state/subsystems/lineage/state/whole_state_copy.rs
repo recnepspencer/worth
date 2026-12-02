@@ -22,6 +22,8 @@ impl LineageState {
             published_event_positions: self.published_event_positions.clone(),
             published_group_lineage: self.published_group_lineage.clone(),
             group_states: self.group_states.fork_all(),
+            navigation_leads: self.navigation_leads.shared(),
+            navigation_cuts: self.navigation_cuts.clone(),
             cold_naming: self.cold_naming.clone(),
             cold_base_moves: self.cold_base_moves,
             branch_generations: self.branch_generations.clone(),

@@ -20,6 +20,9 @@ pub(crate) struct AdmittedSignalBranchBasisInner {
     pub(crate) admission_identity: super::SignalBranchBasisAdmissionIdentity,
     pub(crate) _proof: SignalBranchBasisProof,
     pub(crate) _retention: SignalBranchAdmissionLease,
+    pub(crate) recorded_workspace_point:
+        OnceLock<Box<crate::durability::SignalRecordedSourcePoint>>,
+    pub(crate) workspace_point: OnceLock<Box<dyn std::any::Any + Send + Sync>>,
     pub(crate) registry_lease: OnceLock<super::basis_registry::SignalBranchBasisRegistryLease>,
 }
 
@@ -76,6 +79,8 @@ pub(crate) fn admit_signal_branch_observation(
         admission_identity: super::SignalBranchBasisAdmissionIdentity::issue(),
         _proof: proof,
         _retention: retention,
+        recorded_workspace_point: OnceLock::new(),
+        workspace_point: OnceLock::new(),
         registry_lease: OnceLock::new(),
     }))
 }

@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
-use worth_runtime_world::facade::CompositeCommitIdentity;
+use worth_runtime_world::facade::ProductBranchReferenceGeneration;
 
 use super::recipe::WholeResultInvalidationRecipe;
 use super::{
@@ -46,10 +46,10 @@ where
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         execution: &ExecutionRequest<'_, '_>,
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
-        publication: WorthQueryCommittedProductPublication,
+        publication: Option<WorthQueryCommittedProductPublication>,
         product: crate::basis::WorthQueryProductObservationLease,
         delivery: &crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveDelivery,
-        mut watermark: CompositeCommitIdentity,
+        mut watermark: ProductBranchReferenceGeneration,
         mut observer: O,
     ) -> WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
         let application_basis =
@@ -161,8 +161,11 @@ where
             result_set_observation,
             receipt,
         );
-        WorthQueryApplicationWholeResultLiveOutcome::Delivered(
-            WorthQueryApplicationWholeResultLiveUpdate::new(publication, snapshot),
-        )
+        match publication {
+            Some(publication) => WorthQueryApplicationWholeResultLiveOutcome::Delivered(
+                WorthQueryApplicationWholeResultLiveUpdate::new(publication, snapshot),
+            ),
+            None => WorthQueryApplicationWholeResultLiveOutcome::ReferenceMoved(snapshot),
+        }
     }
 }

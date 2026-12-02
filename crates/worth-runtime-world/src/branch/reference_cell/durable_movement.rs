@@ -18,6 +18,11 @@ pub(super) enum ProductMovementPhase {
     RetirementRecoveryRequired,
     ProtectionInFlight,
     ProtectionRecoveryRequired,
+    /// A workspace step is journaled and its components are moving.
+    NavigationInFlight,
+    /// A step's journal record or a moved component may disagree with the
+    /// reference; reopen reconciles them.
+    NavigationRecoveryRequired,
     Archived,
     RecoveryRequired {
         _subject: WorldDurableArtifact,
@@ -32,10 +37,12 @@ impl ProductMovementPhase {
             Self::MovementInFlight { .. }
             | Self::CreationInFlight(_)
             | Self::ProtectionInFlight
+            | Self::NavigationInFlight
             | Self::RetirementInFlight => Some(ProductBranchReferenceCellDenial::MovementInFlight),
             Self::RecoveryRequired { .. }
             | Self::CreationRecoveryRequired(_)
             | Self::ProtectionRecoveryRequired
+            | Self::NavigationRecoveryRequired
             | Self::RetirementRecoveryRequired => {
                 Some(ProductBranchReferenceCellDenial::RecoveryRequired)
             }
@@ -305,7 +312,9 @@ impl Drop for WorldProductMovementPermit {
             | ProductMovementPhase::RetirementInFlight
             | ProductMovementPhase::RetirementRecoveryRequired
             | ProductMovementPhase::ProtectionInFlight
-            | ProductMovementPhase::ProtectionRecoveryRequired) => phase,
+            | ProductMovementPhase::ProtectionRecoveryRequired
+            | ProductMovementPhase::NavigationInFlight
+            | ProductMovementPhase::NavigationRecoveryRequired) => phase,
         };
     }
 }

@@ -1,7 +1,8 @@
 //! Roots sharing the same authenticated members must agree on leaf facts.
 use super::{
-    fields, memory_runtime, request, rewrite_row, rewritten, sequence, BranchId, ExecutionRequest,
-    RecoveryFailureClass, RelationalNativeCheckpoint, RelationalRecoveryStop, CHECKPOINT_MAGIC,
+    fields, map, memory_runtime, request, rewrite_row, rewritten, sequence, BranchId,
+    ExecutionRequest, RecoveryFailureClass, RelationalNativeCheckpoint, RelationalRecoveryStop,
+    CHECKPOINT_MAGIC,
 };
 use worth_relational::facade::{
     identity::{KindId, PartitionId},
@@ -38,16 +39,18 @@ worth_relational::facade::durability::RelationalCheckpointArtifactPolicy::Extern
 
     let envelope = fields(native.bytes().strip_prefix(CHECKPOINT_MAGIC).unwrap());
     let manifest = fields(envelope["manifest"]);
-    let roots = sequence(manifest["roots"]);
+    let roster = fields(manifest["roots"]);
+    let roots = sequence(roster["roots"]);
     assert_eq!(roots.len(), 2);
-    let first = fields(sequence(fields(roots[0])["regions"])[0]);
-    let shared = sequence(fields(roots[1])["regions"])
-        .iter()
-        .position(|region| {
-            let leaf = fields(region);
-            leaf["head"] == first["head"] && leaf["history"] == first["history"]
-        })
-        .expect("the retained roots share their first partition's real members");
+    let indexes = |root| rmp_serde::from_slice::<Vec<u32>>(fields(root)["regions"]).unwrap();
+    assert_eq!(indexes(roots[0]), [0]);
+    assert_eq!(
+        indexes(roots[1]),
+        [0, 1],
+        "both roots name the same first leaf"
+    );
+    let regions = sequence(roster["regions"]);
+    assert_eq!(regions.len(), 2);
 
     for name in [
         "content_digest",
@@ -56,8 +59,8 @@ worth_relational::facade::durability::RelationalCheckpointArtifactPolicy::Extern
         "unavailable_records",
     ] {
         let forged = rewritten(native.bytes(), false, |manifest| {
-            let roots = rewrite_row(&manifest["roots"], 1, |root| {
-                let regions = rewrite_row(&root["regions"], shared, |leaf| {
+            let roots = map(&manifest["roots"], |roster| {
+                let changed = map(regions[0], |leaf| {
                     let value = leaf.get_mut(name).unwrap();
                     if name == "content_digest" {
                         *value.last_mut().unwrap() ^= 1;
@@ -66,7 +69,14 @@ worth_relational::facade::durability::RelationalCheckpointArtifactPolicy::Extern
                         *value = rmp_serde::to_vec(&(count + 1)).unwrap();
                     }
                 });
-                root.insert("regions".into(), regions);
+                roster.insert(
+                    "regions".into(),
+                    [&[0x93], regions[0], &changed, regions[1]].concat(),
+                );
+                let roots = rewrite_row(&roster["roots"], 1, |root| {
+                    root.insert("regions".into(), rmp_serde::to_vec(&[1_u32, 2]).unwrap());
+                });
+                roster.insert("roots".into(), roots);
             });
             manifest.insert("roots".into(), roots);
         });

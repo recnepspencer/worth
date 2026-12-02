@@ -21,6 +21,9 @@ pub enum HomeBranchCustodyDenial {
     PromotionUnknown,
     /// The promotion's fate is already recorded.
     PromotionSettled,
+    /// An undo step label is empty, longer than 256 bytes, or holds a control
+    /// character.
+    InvalidUndoLabel,
     /// The recorded catalog contradicts itself, or a record would.
     Malformed,
     /// The Home that issued this catalog has released its storage.
@@ -67,6 +70,7 @@ impl Reportable for HomeBranchCustodyDenial {
             Self::ReviewUnknown | Self::ConflictUnknown | Self::PromotionUnknown => {
                 DenialClass::NotFound
             }
+            Self::InvalidUndoLabel => DenialClass::InvalidInput,
             Self::Malformed => DenialClass::Defect,
             Self::PublicationUnresolved => DenialClass::Indeterminate,
             Self::Execution(cause) => cause.denial_class(),
@@ -93,6 +97,7 @@ impl Reportable for HomeBranchCustodyDenial {
             | Self::RequestKeyInUse
             | Self::PromotionUnknown
             | Self::PromotionSettled
+            | Self::InvalidUndoLabel
             | Self::OwnerUnavailable => Disposition::Final,
         }
     }

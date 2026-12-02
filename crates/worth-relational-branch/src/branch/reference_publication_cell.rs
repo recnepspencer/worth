@@ -150,6 +150,14 @@ impl RelationalBranchPublicationStateGuard<'_> {
             .is_ok()
         })
     }
+    pub fn identity(&self) -> &crate::branch::identity::RelationalBranchIdentity {
+        self.cell.identity()
+    }
+
+    pub(super) fn mutable_state(&self) -> &RelationalBranchReferenceMutableState {
+        &self.state
+    }
+
     pub fn selected_root(&self) -> Option<Arc<crate::branch::root::RelationalBranchRoot>> {
         self.state.root.as_ref().map(Arc::clone)
     }

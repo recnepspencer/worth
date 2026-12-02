@@ -74,12 +74,12 @@ impl AsRef<[RelationalCheckpointRoot]> for CheckpointRoots {
 }
 impl Serialize for CheckpointRoots {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.as_ref().serialize(serializer)
+        super::shared_regions::serialize(self.as_ref(), serializer)
     }
 }
 impl<'de> Deserialize<'de> for CheckpointRoots {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        Vec::<RelationalCheckpointRoot>::deserialize(deserializer).map(Self::from_ordinary)
+        super::shared_regions::deserialize(deserializer).map(Self::from_ordinary)
     }
 }
 pub(crate) struct PreparedCheckpointRoots {

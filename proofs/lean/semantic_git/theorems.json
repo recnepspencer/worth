@@ -697,6 +697,10 @@
       "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), reference.rules.forbidDelete = Bool.true → SemanticGit.ReferenceCell.verifyMovePermit reference SemanticGit.ReferenceCell.MoveKind.retire decision serving ≠ Except.ok ()"
     },
     {
+      "name": "SemanticGit.ReferenceCell.navigation_refused_on_any_rule",
+      "type": "∀ (reference : SemanticGit.ReferenceCell.Moved) (decision : Option SemanticGit.ReferenceCell.Decision) (serving : Nat → Option Nat), reference.rules.any = Bool.true → SemanticGit.ReferenceCell.verifyMovePermit reference SemanticGit.ReferenceCell.MoveKind.navigate decision serving ≠ Except.ok ()"
+    },
+    {
       "name": "SemanticGit.ReferenceCell.checkRules_merging",
       "type": "∀ (rules : SemanticGit.ReferenceCell.Rules) (abilities : SemanticGit.ReferenceCell.Abilities) (kind : SemanticGit.ReferenceCell.MoveKind), kind = SemanticGit.ReferenceCell.MoveKind.merge ∨ kind = SemanticGit.ReferenceCell.MoveKind.fastForward → SemanticGit.ReferenceCell.checkRules rules abilities kind = Except.ok () → ((rules.forbidDirectWrites || rules.requireMergeAbility) = Bool.true → abilities.merge = Bool.true) ∧ (rules.requireBoundReview = Bool.true → abilities.boundReview = Bool.true) ∧ (rules.requireDistinctApprover = Bool.true → abilities.distinctApprover = Bool.true)"
     },

@@ -214,8 +214,6 @@ where
         });
         revocation::cancel_if_revoked(watch, outcome)
     }
-
-
 }
 
 fn finish_next<Q, R>(
@@ -226,7 +224,11 @@ fn finish_next<Q, R>(
 ) -> Result<WorthQueryManagedIndexWatchOutcome<Q, R>, WorthQueryApplicationRequestQueryDenial> {
     match (advancement, completed) {
         (_, Some(Ok(outcome)))
-            if matches!(&outcome, WorthQueryManagedIndexWatchOutcome::Delivered(_)) =>
+            if matches!(
+                &outcome,
+                WorthQueryManagedIndexWatchOutcome::Delivered(_)
+                    | WorthQueryManagedIndexWatchOutcome::ReferenceMoved(_)
+            ) =>
         {
             Ok(outcome)
         }

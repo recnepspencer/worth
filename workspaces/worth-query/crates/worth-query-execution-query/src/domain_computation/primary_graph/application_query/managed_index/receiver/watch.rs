@@ -75,8 +75,12 @@ impl<Query, Row> WorthQueryManagedIndexWatchUpdate<Query, Row> {
 }
 pub enum WorthQueryManagedIndexWatchOutcome<Query, Row> {
     Delivered(WorthQueryManagedIndexWatchUpdate<Query, Row>),
+    /// The selected root changed through navigation, with no authored publication.
+    ReferenceMoved(WorthQueryApplicationOneShotResult<Query, Row>),
     Pending,
-    Overflow { missed_commit_batches: u64 },
+    Overflow {
+        missed_commit_batches: u64,
+    },
     Unavailable,
     Closed,
 }

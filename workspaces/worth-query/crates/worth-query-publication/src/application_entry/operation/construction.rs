@@ -60,6 +60,7 @@ impl<Schema: ApplicationSchema, Intent: ApplicationMutationIntent<Schema>>
         };
         let self_native = self.native;
         Ok(WorthQueryOperationDescription {
+            local_hold: None,
             original: None,
             intent: self_native.intent,
             producer_round_limits: self_native.producer_round_limits,

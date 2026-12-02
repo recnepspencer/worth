@@ -13,10 +13,10 @@ compacting history never removes a parent of an installed commit: the
 promoted head stays locally reachable from the destination.
 
 proof-mirror: crates/worth-runtime-world/src/history/catalog/admission.rs:175-180 sha256:8707b9440df42599ad818da9fe339acd8eaf17cc49bf2c501aa06a907792b53b
-proof-mirror: crates/worth-runtime-world/src/history/catalog.rs:345-355 sha256:64f18a058b56b32235ab02db59dca0e9fb602ffabdb8c4736ada3dc0240a1e4c
+proof-mirror: crates/worth-runtime-world/src/history/catalog.rs:370-380 sha256:64f18a058b56b32235ab02db59dca0e9fb602ffabdb8c4736ada3dc0240a1e4c
 proof-mirror: crates/worth-runtime-world/src/history/catalog/support.rs:183-194 sha256:d70c48c74046591dcb50294968f046af370e11ffec795ae9f56da64fffb107c7
 proof-mirror: crates/worth-runtime-world/src/history/catalog/support.rs:219-231 sha256:687d10cf0f9618aa429de763481d62f38faa4b68fbc1c7d166d13030ff76e00a
-proof-mirror: crates/worth-runtime-world/src/history/catalog/history_retirement/interior.rs:37-52 sha256:af583d463c6b559a0167014f610718211a242413846ff1bd13244c8911a46c3d
+proof-mirror: crates/worth-runtime-world/src/history/catalog/history_retirement/interior.rs:48-63 sha256:af583d463c6b559a0167014f610718211a242413846ff1bd13244c8911a46c3d
 proof-mirror: crates/worth-runtime-world/src/history/catalog/history_retirement/durable.rs:93-103 sha256:c6584bc5745b6823043c55873a9a921fa28f810da6ff268abfd3f8b110d3295b
 proof-mirror: crates/worth-runtime-world/src/history/catalog/reachability/record.rs:34-38 sha256:383476ba60d94d580e535740bcbdc6397c2a190e86604d9602f0c07cb96a6e20
 proof-mirror: crates/worth-runtime-world/src/history/catalog/reachability/installed_children.rs:75-89 sha256:56e0ed9a932bb1064c09d8319ad4eae30cd179520df64e9efbd32b070d2acb46

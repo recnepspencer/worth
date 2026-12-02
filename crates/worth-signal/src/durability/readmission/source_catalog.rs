@@ -66,6 +66,8 @@ pub(crate) struct SignalOwnerSourceReadmission {
     advances:
         BTreeMap<worth_foundational::facade::SignalBranchAdvanceIdentity, RecordedAdvanceLocation>,
     pub(crate) branches: BTreeMap<DurableSignalBranchIdentity, RecoveredAuthoredBranch>,
+    pub(super) branch_descriptors:
+        BTreeMap<(DurableSignalBranchIdentity, u64), SignalDurableBranchDescriptor>,
     pub(crate) snapshots: BTreeMap<DurableSignalSnapshotIdentity, RecoveredAuthoredSnapshot>,
     pub(crate) frontiers: SignalRecordedIdentityContribution,
     _storage: Option<worth_execution::ExecutionMemoryReservation>,
@@ -82,6 +84,7 @@ impl SignalOwnerSourceReadmission {
             frontiers,
             _storage,
             branches,
+            branch_descriptors,
             snapshots,
             definitions_by_identity,
         } = self;
@@ -91,7 +94,13 @@ impl SignalOwnerSourceReadmission {
             frontiers,
             execution,
         )?;
-        drop((original, branches, snapshots, definitions_by_identity));
+        drop((
+            original,
+            branches,
+            branch_descriptors,
+            snapshots,
+            definitions_by_identity,
+        ));
         drop(_storage);
         Ok(locations)
     }
@@ -151,6 +160,12 @@ impl SignalOwnerSourceReadmission {
             })
             .and_then(|charge| {
                 charge.checked_add(btree_structure_charge::<
+                    (DurableSignalBranchIdentity, u64),
+                    SignalDurableBranchDescriptor,
+                >(advances)?)
+            })
+            .and_then(|charge| {
+                charge.checked_add(btree_structure_charge::<
                     DurableSignalSnapshotIdentity,
                     RecoveredAuthoredSnapshot,
                 >(advances)?)
@@ -165,6 +180,7 @@ impl SignalOwnerSourceReadmission {
             definitions_by_identity: BTreeMap::new(),
             advances: BTreeMap::new(),
             branches: BTreeMap::new(),
+            branch_descriptors: BTreeMap::new(),
             snapshots: BTreeMap::new(),
             frontiers: contribution,
             _storage,

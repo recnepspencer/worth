@@ -83,13 +83,10 @@ impl ManagedDerivedViewRegistry {
             .source_branches
             .get(selected.identity().branch_id())
             .and_then(|entry| entry.slot.admitted());
-        let image = cell.as_ref().map(|cell| cell.read_image());
-        if image
+        let image = cell
             .as_ref()
-            .is_some_and(|image| image.root_id() != selected.descriptor().root_identity())
-        {
-            return Err(Denial::ForeignSource);
-        }
+            .map(|cell| cell.read_image())
+            .filter(|image| image.root_id() == selected.descriptor().root_identity());
         let initialization = self
             .initialization
             .lock()
@@ -195,7 +192,7 @@ impl ManagedDerivedViewRegistry {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(entry) = state.source_branches.get(context.branch_id()) {
             let slot = &entry.slot;
-            if let Some(cell) = slot.admitted() {
+            if let Some(cell) = slot.selected_for_preflight(context) {
                 return cell.reserve_preflight(context).map(Some);
             }
             if let Some(cell) = slot.pending_for_preflight(context)? {

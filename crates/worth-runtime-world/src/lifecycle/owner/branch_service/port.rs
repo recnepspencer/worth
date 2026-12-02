@@ -117,8 +117,36 @@ where
         request: &worth_execution::ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         candidate: &ProductBranchObservation,
+        group_label: Option<&str>,
     ) -> Result<(), crate::lifecycle::ProductRootAdoptionDenial> {
-        RuntimeWorldOwnerRoot::adopt_product_root(self, request, expected, candidate)
+        RuntimeWorldOwnerRoot::adopt_product_root(self, request, expected, candidate, group_label)
+    }
+
+    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Option<std::sync::Arc<str>>)> {
+        self.state
+            .adopted_groups
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&commit)
+            .map(|group| (group.base, group.label.clone()))
+    }
+
+    fn recovered_navigation_audits(&self) -> Vec<crate::lifecycle::RecoveredNavigationAudit> {
+        self.state
+            .recovered_navigation_audits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    fn navigate_product_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        target: &ProductBranchObservation,
+        principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
+    ) -> Result<ProductBranchObservation, crate::lifecycle::ProductBranchNavigationDenial> {
+        RuntimeWorldOwnerRoot::navigate_product_branch(self, request, expected, target, principal)
     }
 
     fn with_home_program_binding(

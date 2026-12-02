@@ -215,6 +215,15 @@ impl WorldPublicationTask {
         state.endpoint = Some(endpoint);
         observation
     }
+    pub(super) fn worker_is_pending(&self) -> bool {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        !state.invalid
+            && matches!(
+                &state.endpoint,
+                Some(Endpoint::Ready(operation)) if operation.worker_is_pending()
+            )
+    }
+
     pub(super) fn started(&self) -> bool {
         self.state
             .lock()

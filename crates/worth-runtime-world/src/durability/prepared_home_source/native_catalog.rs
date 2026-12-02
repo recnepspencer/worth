@@ -23,6 +23,18 @@ pub(in crate::durability) fn prepare(
     selected_checkpoint: Option<Arc<RelationalWorldSourceCatalog>>,
 ) -> Result<Arc<RelationalWorldSourceCatalog>, Denial> {
     let mut sources: ExecutionOrderedMap<_, Source> = ExecutionOrderedMap::default();
+    // A step's reference selects an earlier commit at a new Relational state,
+    // so it is sourced by its reference, not by its commit.
+    let mut steps: ExecutionOrderedMap<_, Source> = ExecutionOrderedMap::default();
+    let source_of = |steps: &ExecutionOrderedMap<_, Source>,
+                     sources: &ExecutionOrderedMap<_, Source>,
+                     head: &crate::durability::DurableWorldHead| {
+        steps
+            .get(&(head.incarnation, head.generation))
+            .or_else(|| sources.get(&head.commit))
+            .cloned()
+            .ok_or(Denial::MissingPredecessor)
+    };
     let mut published = ExecutionOrderedMap::default();
     // Each exact reference appears after its source. Commit IDs alone do not
     // order a fork from a historical parent, and exact reuse shares a commit.
@@ -56,12 +68,28 @@ pub(in crate::durability) fn prepare(
                             .map_err(|cause| Denial::Medium(Medium::Ordered(cause)))?;
                         Source::Published(coordinates)
                     }
-                    None => sources
-                        .get(&open.expected.commit)
-                        .ok_or(Denial::MissingPredecessor)?
-                        .clone(),
+                    None => source_of(&steps, &sources, &open.expected)?,
                 };
                 (open.commit, source)
+            }
+            WorldRecord::Navigated(step) => {
+                let source = Source::Navigated {
+                    prior: Box::new(source_of(&steps, &sources, &step.expected)?),
+                    selected: Box::new(
+                        sources
+                            .get(&step.selected.commit)
+                            .ok_or(Denial::MissingPredecessor)?
+                            .clone(),
+                    ),
+                };
+                steps
+                    .insert_cloned_native_for_request(
+                        &(step.selected.incarnation, step.selected.generation),
+                        &source,
+                        *request,
+                    )
+                    .map_err(|cause| Denial::Medium(Medium::Ordered(cause)))?;
+                continue;
             }
             WorldRecord::Owner { .. }
             | WorldRecord::Occurrence { .. }
@@ -92,10 +120,7 @@ pub(in crate::durability) fn prepare(
         if !open.component_intent.changes_relational() {
             continue;
         }
-        let source = sources
-            .get(&open.expected.commit)
-            .ok_or(Denial::MissingPredecessor)?
-            .clone();
+        let source = source_of(&steps, &sources, &open.expected)?;
         let source_disposed = image.retired_history.contains_key(&open.expected.commit);
         let disposition = image.dispositions.get(&open.association.attempt());
         let fate = image
@@ -146,13 +171,13 @@ pub(in crate::durability) fn prepare(
         if image.retired_history.contains_key(&head.fields().2) {
             continue;
         }
+        let (_, incarnation, commit, generation) = head.fields();
+        let source = steps
+            .get(&(incarnation, generation))
+            .or_else(|| sources.get(&commit))
+            .ok_or(Denial::MissingPredecessor)?;
         heads
-            .push(
-                sources
-                    .get(&head.fields().2)
-                    .ok_or(Denial::MissingPredecessor)?
-                    .clone(),
-            )
+            .push(source.clone())
             .map_err(|cause| Denial::Medium(Medium::Backing(cause)))?;
     }
     RelationalWorldSourceCatalog::from_recorded(

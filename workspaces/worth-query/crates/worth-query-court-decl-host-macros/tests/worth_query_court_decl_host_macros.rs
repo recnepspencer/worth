@@ -87,3 +87,5 @@ mod time;
 mod unified_hard_dx;
 #[path = "worth_query_court_decl_host_macros/workflow_birth_time_dx/mod.rs"]
 mod workflow_birth_time_dx;
+#[path = "worth_query_court_decl_host_macros/workspace_undo_dx/mod.rs"]
+mod workspace_undo_dx;

@@ -13,6 +13,7 @@ use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable;
 
 pub mod checkpoint_images;
+mod navigation_successor;
 pub mod world_handoff;
 
 #[derive(Debug)]
@@ -64,6 +65,12 @@ pub struct RecoveredRootInventory {
     _sharing_memory: Option<worth_execution::ExecutionMemoryReservation>,
     /// Historical images readmitted from the checkpoint join this pool.
     historical_working_set: Option<Arc<worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant>>,
+    /// Each branch's recovered generation and truth version, which only
+    /// advance: a navigation the branch moved past was taken.
+    heads: BTreeMap<BranchId, (u64, u64)>,
+    /// States after recovered navigations no retained component recorded,
+    /// by the commit each selected; see `navigation_successor`.
+    navigated: std::sync::Mutex<Vec<(CommitId, RelationalBranchBasisDescriptor)>>,
 }
 
 impl RecoveredRootInventory {
@@ -221,9 +228,26 @@ impl RecoveredRootInventory {
                 .iter()
                 .find_map(|image| matching_observation(image, recorded)),
             worth_relational_branch::internal_port::branch::recorded_basis::RecordedRelationalComponentTarget::Canonical(target) => {
-                self.roots
-                    .get(&target.receipt().commit_id)
-                    .and_then(|image| matching_observation(image, recorded))
+                let commit = target.receipt().commit_id;
+                let Some(image) = self.roots.get(&commit) else {
+                    return Ok(None);
+                };
+                let exact = matching_observation(image, recorded);
+                if let (None, Some(navigated)) = (&exact, self.navigated_state(commit, recorded)) {
+                    let root = match image.root.root() {
+                        Some(root) => root,
+                        None => self.materialize_commit_image(
+                            execution, history, schema, symbols, commit, image,
+                        )?,
+                    };
+                    let descriptor = checkpoint_images::bind_recorded_descriptor(
+                        &navigated,
+                        history.runtime_instance_id,
+                        &root,
+                    )?;
+                    return Ok(Some((root, descriptor)));
+                }
+                exact
             }
         };
         let Some((image, descriptor)) = selected else {
@@ -263,6 +287,12 @@ impl RecoveredRootInventory {
                 &cell, &root,
             )
             .map_err(|cause| corrupt(format!("recovered root observation: {cause:?}")))?;
+        let axes = (
+            descriptor.reference().generation().get(),
+            descriptor.truth_version().as_u64(),
+        );
+        let head = self.heads.entry(branch_id.clone()).or_insert(axes);
+        *head = (*head).max(axes);
         if matches!(
             cell.observation().target(),
             worth_foundational::FoundationalBranchTarget::Empty

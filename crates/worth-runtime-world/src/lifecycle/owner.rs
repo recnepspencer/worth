@@ -103,6 +103,9 @@ where
     /// Whose decisions may move this World's protected references.
     pub(super) move_authority: std::sync::OnceLock<worth_proof::InstalledReferenceMoveAuthority>,
     pub(super) branches: ProductBranchRegistry,
+    pub(super) adopted_groups:
+        Mutex<std::collections::HashMap<u64, super::workspace_metadata::AdoptedWorkspaceGroup>>,
+    pub(super) recovered_navigation_audits: Mutex<Vec<super::RecoveredNavigationAudit>>,
     pub(super) custody: crate::branch::OwnerCreatedComponentCustodyRegistry,
     pub(super) recovery: RecoveryCatalog,
     pub(super) bootstrap: Mutex<RuntimeWorldBootstrapState>,
@@ -152,7 +155,8 @@ where
             crate::history::RuntimeWorldHistoryCatalogContract::installed(
                 budgets.retained_composite_commits(),
                 budgets.history_metadata_bytes(),
-            ),
+            )
+            .with_installed_undo_window(&budgets),
         );
         let frontiers = match &durable {
             Some(binding) => Arc::clone(binding.frontiers()),
@@ -167,7 +171,9 @@ where
             budgets.in_flight_pin_acquisition_reservations(),
             budgets.active_observations(),
         );
-        let branches = ProductBranchRegistry::new(owner_identity, budgets.live_product_branches());
+        let operation_control = super::RuntimeWorldOperationControlForTest::default();
+        let branches = ProductBranchRegistry::new(owner_identity, budgets.live_product_branches())
+            .with_operation_control(operation_control.clone());
         let custody = crate::branch::OwnerCreatedComponentCustodyRegistry::new(
             budgets.owner_created_component_custody_records(),
         );
@@ -180,7 +186,7 @@ where
             RuntimeWorldPublicationCapacityLedger::new(budgets.active_publication_attempts());
         Ok(Self {
             state: Arc::new(RuntimeWorldOwnerState {
-                operation_control: super::RuntimeWorldOperationControlForTest::default(),
+                operation_control,
                 owner_present: AtomicBool::new(true),
                 owner_identity,
                 identities: Mutex::new(identities),
@@ -196,6 +202,8 @@ where
                 frontier_retention: std::sync::OnceLock::new(),
                 move_authority: std::sync::OnceLock::new(),
                 branches,
+                adopted_groups: Mutex::default(),
+                recovered_navigation_audits: Mutex::default(),
                 custody,
                 recovery,
                 bootstrap: Mutex::new(RuntimeWorldBootstrapState::Unperformed),

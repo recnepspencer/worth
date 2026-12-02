@@ -87,6 +87,7 @@ impl WorldImageHead {
             | WorldRecord::CreationReleased { .. }
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::ReferencePolicy(_)
             | WorldRecord::HistoryRetired { .. } => unreachable!("branch origin"),
         };
@@ -117,6 +118,23 @@ impl WorldImageHead {
             origin_position,
             event_position,
         })
+    }
+    /// A workspace step's head: the selected commit at the next generation.
+    pub(crate) fn navigated(
+        record: Arc<DecodedWorldRecord>,
+        origin_position: u64,
+        event_position: u64,
+    ) -> Self {
+        let WorldRecord::Navigated(navigation) = &record.record else {
+            unreachable!("navigated head")
+        };
+        let generation = navigation.selected.generation;
+        Self {
+            record,
+            generation,
+            origin_position,
+            event_position,
+        }
     }
     pub(in crate::durability) fn program_record(&self) -> &DecodedWorldRecord {
         &self.record
@@ -156,7 +174,8 @@ impl WorldImageHead {
             WorldRecord::Branch { head, .. } => head.commit_generation,
             WorldRecord::BranchCreated(created) => created.intent.destination.commit_generation,
             WorldRecord::OpenAttempt(open) => open.commit_generation,
-            _ => unreachable!("only a branch origin or occurrence owns a head"),
+            WorldRecord::Navigated(navigation) => navigation.selected.commit_generation,
+            _ => unreachable!("only a branch origin, occurrence or step owns a head"),
         }
     }
 
@@ -211,6 +230,10 @@ fn branch_fields(
             open.expected.incarnation,
             open.commit,
         ),
+        WorldRecord::Navigated(navigation) => {
+            let head = &navigation.selected;
+            (&head.branch, head.incarnation, head.commit)
+        }
         WorldRecord::Owner { .. }
         | WorldRecord::PlannedSignalLeg(_)
         | WorldRecord::Occurrence { .. }
@@ -233,6 +256,8 @@ pub(crate) struct WorldCheckpointImage {
     pub(crate) frontiers: WorldIdentityFrontiers,
     pub(crate) branches: ExecutionOrderedMap<DurableProductBranchIncarnation, WorldBranchImageKey>,
     pub(crate) root_adoptions: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
+    /// Workspace steps, in journal order.
+    pub(crate) navigations: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
     /// Protection changes and tags, in journal order.
     pub(crate) reference_policies: ExecutionOrderedMap<u64, (Arc<DecodedWorldRecord>, [u8; 32])>,
     /// The references admitted, each after everything it depends on.
@@ -308,6 +333,7 @@ impl WorldCheckpointImage {
             branches: Default::default(),
             retired_branches: Default::default(),
             root_adoptions: Default::default(),
+            navigations: Default::default(),
             reference_policies: Default::default(),
             admitted_order: Default::default(),
             selected_root: None,

@@ -143,6 +143,7 @@ mod serial {
             let pause =
                 app.pause_after_application_candidate_preparation_for_test(NonZeroUsize::MIN);
             let settled = std::thread::scope(|threads| {
+                let (original_returned, original_done) = std::sync::mpsc::channel();
                 let pause = &pause;
                 let app = &app;
                 let other = threads.spawn(move || {
@@ -152,6 +153,7 @@ mod serial {
                             "original prepared candidate holds its actual branch lane"
                         );
                         let blocked = app.observe_application_branch_commit_contention_for_test();
+                        blocked.hold_contender(Duration::from_secs(20));
                         let (done, completion) = std::sync::mpsc::channel();
                         std::thread::scope(|workers| {
                             let upstream = workers.spawn(move || {
@@ -165,8 +167,6 @@ mod serial {
                                 completion.try_recv(),
                                 Err(std::sync::mpsc::TryRecvError::Empty)
                             );
-                            // Release before assertions so a failing witness cannot
-                            // strand a genuine queued native producer during unwind.
                             pause.release();
                             assert!(
                                 reached,
@@ -176,6 +176,10 @@ mod serial {
                                 unfinished,
                                 "queued producer cannot finish while original holds lane"
                             );
+                            original_done.recv_timeout(Duration::from_secs(10)).expect(
+                                "the original operation returns before the queued publication",
+                            );
+                            blocked.release_contender();
                             upstream.join().unwrap();
                             completion.recv().unwrap();
                         });
@@ -184,13 +188,14 @@ mod serial {
                     result.unwrap();
                 });
                 let settled = finish!(original, &request);
+                original_returned.send(()).unwrap();
                 other.join().unwrap();
                 settled
             });
-            // Use the original parent-owned pinned observation honestly as history.
-            // Upstream may already have completed before this worker is scheduled.
+            // Read the original root's pinned basis. The aggregate settlement
+            // can also carry a refreshed root after the queued completion.
             let historical = request
-                .at(settled.settlement().observation())
+                .at(settled.settlement().root_observation())
                 .query(read::Read(publication::output_key("population")))
                 .execute()
                 .unwrap();

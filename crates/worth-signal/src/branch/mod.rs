@@ -81,17 +81,17 @@ pub use owner_services::{
     SignalConditionalServiceExecutionDenial, SignalConditionalServiceExecutionRequest,
     SignalConditionalServiceIssuanceDenial, SignalConditionalSuccessorTransition,
     SignalConditionalTemporalPartition, SignalConditionalTemporalPartitionDenial,
-    SignalConditionalTemporalPreviousValueDenial,
-    SignalConditionalTemporalPromotion, SignalConditionalTemporalPromotionView,
-    SignalOwnedAsyncCompletionAdmission, SignalOwnedAsyncCompletionCommit,
-    SignalOwnedAsyncManagedAdmission, SignalOwnedAsyncManagedProgress,
-    SignalOwnedAsyncManagedQueueBinding, SignalOwnedAsyncManagedReport,
-    SignalOwnedAsyncQueueDenial, SignalOwnedAsyncReleasedResource, SignalOwnedAsyncReleasedRetry,
-    SignalOwnedAsyncRequestAdmission, SignalOwnedAsyncResourceReleaseRefusal,
-    SignalOwnedAsyncRetentionStorageForTest, SignalOwnedAsyncRetryAdmission,
-    SignalOwnedAsyncRetrySchedule, SignalOwnedAsyncRevalidationAdmission,
-    SignalOwnedAsyncSourceBinding, SignalOwnedAsyncTimeoutAdmission, SignalOwnerCancellationSource,
-    SignalOwnerCancellationToken, SignalOwnerLifecycleObservation, SignalOwnerServiceCostSnapshot,
+    SignalConditionalTemporalPreviousValueDenial, SignalConditionalTemporalPromotion,
+    SignalConditionalTemporalPromotionView, SignalOwnedAsyncCompletionAdmission,
+    SignalOwnedAsyncCompletionCommit, SignalOwnedAsyncManagedAdmission,
+    SignalOwnedAsyncManagedProgress, SignalOwnedAsyncManagedQueueBinding,
+    SignalOwnedAsyncManagedReport, SignalOwnedAsyncQueueDenial, SignalOwnedAsyncReleasedResource,
+    SignalOwnedAsyncReleasedRetry, SignalOwnedAsyncRequestAdmission,
+    SignalOwnedAsyncResourceReleaseRefusal, SignalOwnedAsyncRetentionStorageForTest,
+    SignalOwnedAsyncRetryAdmission, SignalOwnedAsyncRetrySchedule,
+    SignalOwnedAsyncRevalidationAdmission, SignalOwnedAsyncSourceBinding,
+    SignalOwnedAsyncTimeoutAdmission, SignalOwnerCancellationSource, SignalOwnerCancellationToken,
+    SignalOwnerLifecycleObservation, SignalOwnerServiceCostSnapshot,
     SignalOwnerServiceIssuanceDenial, SignalOwnerServicePorts, SignalOwnerUnavailable,
     SignalPreparedConditionalInstallationExtension,
 };
@@ -134,3 +134,5 @@ pub use retention::{
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+pub use owner_services::{SignalWorkspacePort, SignalWorkspaceSelectionDenial};

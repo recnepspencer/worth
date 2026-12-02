@@ -1,9 +1,9 @@
 //! proof-mirror: crates/worth-runtime-world/src/durability/checkpoint/image/root_selection.rs:39-41 sha256:21e9be5cfbf0dd85b6e10321801a2895720ce730465581d9829bf338c9824838
 //! proof-mirror: crates/worth-runtime-world/src/identity/branch.rs:70-78 sha256:632d8e80e114d70f91f36fef75f4c9c4aa74f8a08dcb18fa74d0df804bea7f5a
 //! proof-mirror: crates/worth-runtime-world/src/durability/artifact/creation.rs:91-92 sha256:a77e232bc649201fecf5cd1d8058e6c9a6f9a18e1507c8378351d95819b49bd8
-//! proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:51-53 sha256:fad4ff334552ca0cb3bc7fc381e4183ecb6d8ea963dfdcc60a754deb318b3626
+//! proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:31-33 sha256:fad4ff334552ca0cb3bc7fc381e4183ecb6d8ea963dfdcc60a754deb318b3626
 //! proof-mirror: crates/worth-runtime-world/src/durability/readmission/open.rs:16-38 sha256:9be38afccd560df148266a3b110f35f245436489c5d0845be15f9df299c1a003
-//! proof-mirror: crates/worth-runtime-world/src/durability/readmission/journal.rs:267-271 sha256:5c9f487a94a4ae2535e5430c529f792b0b153e58740edbebb7cc5011ba0dcdff
+//! proof-mirror: crates/worth-runtime-world/src/durability/readmission/journal.rs:270-274 sha256:5c9f487a94a4ae2535e5430c529f792b0b153e58740edbebb7cc5011ba0dcdff
 //!
 //! World reference and recovery transitions after the owners supply the exact
 //! selected commit, its first parent, and the admitted journal disposition.

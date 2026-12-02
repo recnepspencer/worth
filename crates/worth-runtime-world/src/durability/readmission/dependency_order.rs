@@ -15,6 +15,8 @@ pub(crate) enum CollectedWorldHistoryStep {
     BranchCreated(DurableCompositePublicationAttemptIdentity),
     Occurrence(u64),
     BranchRetired(DurableProductBranchIncarnation),
+    /// A workspace step, by its Branches journal position.
+    Navigated(u64),
 }
 
 type StepKey = (
@@ -53,6 +55,7 @@ impl StepDependencies {
                     let name = image.retired_branches[incarnation].head().branch.name();
                     closed_names.entry(name.to_owned()).or_default().push(*key);
                 }
+                CollectedWorldHistoryStep::Navigated(_) => {}
             }
         }
         Ok(Self {
@@ -82,6 +85,20 @@ impl StepDependencies {
                     .source
                     .and_then(|source| self.minted_by.get(&source.commit).copied());
                 [Some(previous), drawn].into_iter().flatten().find(&unmet)
+            }
+            CollectedWorldHistoryStep::Navigated(position) => {
+                let (record, _) = image.navigations.get(position)?;
+                let crate::durability::WorldRecord::Navigated(navigation) = &record.record else {
+                    return None;
+                };
+                let expected = &navigation.expected;
+                let previous = (expected.incarnation, expected.generation, 0);
+                // A redo selects a commit minted later on the same line.
+                let selected = self.minted_by.get(&navigation.selected.commit).copied();
+                [Some(previous), selected]
+                    .into_iter()
+                    .flatten()
+                    .find(&unmet)
             }
             CollectedWorldHistoryStep::BranchCreated(attempt) => {
                 let intent = &image.created[attempt].created().intent;
@@ -207,6 +224,9 @@ impl WorldCheckpointImage {
             }
             CollectedWorldHistoryStep::BranchRetired(incarnation) => {
                 self.admit_collected_branch_retirement(incarnation, request)
+            }
+            CollectedWorldHistoryStep::Navigated(position) => {
+                self.admit_navigation(position, request)
             }
         }
     }

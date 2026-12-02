@@ -25,7 +25,7 @@ mod burned_symbol_frontier;
 mod shared_members;
 mod unknown_fields;
 
-const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK27\n";
+const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK28\n";
 
 fn capture_external(
     execution: &ExecutionRequest<'_, '_>,
@@ -272,6 +272,15 @@ fn restore_refuses_unknown_fields_before_publishing_any_model_state() {
                     root.insert("future_field".into(), vec![0xc0]);
                 });
                 fields.insert(owner.into(), root);
+            } else if owner == "roots" {
+                // CHK28: the roster is the region table and the roots indexing it.
+                let roster = map(&fields[owner], |roster| {
+                    let rows = rewrite_row(&roster["roots"], 0, |row| {
+                        row.insert("future_field".into(), vec![0xc0]);
+                    });
+                    roster.insert("roots".into(), rows);
+                });
+                fields.insert(owner.into(), roster);
             } else {
                 let rows = rewrite_row(&fields[owner], 0, |row| {
                     row.insert("future_field".into(), vec![0xc0]);

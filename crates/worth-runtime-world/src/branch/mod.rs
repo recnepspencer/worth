@@ -25,7 +25,7 @@ pub(crate) use reference_cell::{
 };
 pub use reference_cell::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState, ProductBranchCheckout,
-    ProductBranchCheckoutDenial,
+    ProductBranchCheckoutDenial, WorkspaceCustodyMode,
 };
 pub(crate) use reference_cell::{
     ReferencePolicyState, ReferenceRevisions, WorldProductPolicyPermit,

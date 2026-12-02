@@ -284,7 +284,20 @@ pub(crate) trait RuntimeWorldBranchService:
         request: &worth_execution::ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         candidate: &ProductBranchObservation,
+        group_label: Option<&str>,
     ) -> Result<(), super::ProductRootAdoptionDenial>;
+
+    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Option<std::sync::Arc<str>>)>;
+
+    fn recovered_navigation_audits(&self) -> Vec<super::RecoveredNavigationAudit>;
+
+    fn navigate_product_branch(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        target: &ProductBranchObservation,
+        principal: Option<super::ProductNavigationPrincipal>,
+    ) -> Result<ProductBranchObservation, super::ProductBranchNavigationDenial>;
 
     fn with_home_program_binding(
         &self,

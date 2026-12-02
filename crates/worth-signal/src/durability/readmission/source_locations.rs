@@ -145,6 +145,16 @@ impl SignalRecoveredSourceLocations {
             .cloned()
             .ok_or(D::MissingDefinition(descriptor.definition()))
     }
+    pub(crate) fn definition_record_by_reference(
+        &self,
+        reference: SignalDefinitionTransitionReference,
+    ) -> Result<Arc<SignalDefinitionSourceRecord>, D> {
+        self.definitions
+            .get(&reference.identity())
+            .filter(|record| record.location.reference == reference)
+            .cloned()
+            .ok_or(D::MissingDefinition(reference))
+    }
 }
 impl SignalAdvanceSourceRecord {
     pub(crate) fn matches_point(

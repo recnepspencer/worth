@@ -12,7 +12,25 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryOriginalOperationDenial, WorthQueryOriginalOperationOwner,
 };
 
+pub use worth_query_execution_lineage::facade::domain_computation::primary_graph::query_obligations::history::local_operation::QueryLocalOperationHold;
+
 impl<S: ApplicationSchema, P> WorthQueryProgramApplicationRuntime<S, P> {
+    pub fn retain_local_operation_in_advancement(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        _: &WorthQueryProgramPublicationAccess,
+        branch: WorthQueryProductBranch,
+    ) -> Result<QueryLocalOperationHold, WorthQueryOriginalOperationDenial> {
+        let selected = self
+            .runtime()
+            .on_branch(branch)
+            .select(phase)
+            .map_err(|_| WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable)?;
+        self.original_history()?
+            .retain_local_operation(selected.product().lifecycle_incarnation())
+            .ok_or(WorthQueryOriginalOperationDenial::OwnershipMaterialUnavailable)
+    }
+
     fn original_history(
         &self,
     ) -> Result<

@@ -207,7 +207,7 @@ impl LineageState {
         source: &BranchId,
         fork_commit: CommitId,
     ) {
-        let inherited = match self.name_indexes.by_branch.get(source) {
+        let inherited = match self.fork_source_index(source, fork_commit) {
             Some(BranchNameIndex::Current(index)) => {
                 match index.fork_at(target.clone(), fork_commit) {
                     Ok(fork) => BranchNameIndex::Current(fork),
@@ -272,7 +272,11 @@ impl LineageState {
             let own: Vec<_> = self
                 .published_events
                 .iter()
-                .filter(|p| p.event.branch_id() == ancestor && p.publication_commit_id <= *bound)
+                .filter(|p| {
+                    p.event.branch_id() == ancestor
+                        && p.publication_commit_id <= *bound
+                        && !self.navigation_hides(ancestor, p.publication_commit_id, *bound)
+                })
                 .cloned()
                 .collect();
             let groups = self.own_group_lineage(ancestor, *bound);

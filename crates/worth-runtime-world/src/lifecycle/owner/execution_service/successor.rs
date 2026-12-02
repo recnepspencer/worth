@@ -12,7 +12,7 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    pub(super) fn issue_successor_basis(
+    pub(in crate::lifecycle::owner) fn issue_successor_basis(
         &self,
         relational: AdmittedRelationalBranchBasis,
         signal: AdmittedSignalBranchBasis,

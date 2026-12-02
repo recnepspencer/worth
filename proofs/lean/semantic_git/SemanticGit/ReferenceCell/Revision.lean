@@ -8,7 +8,7 @@ next generation of the same incarnation whose first parent is the current head
 (`validate_successor_snapshot`); retirement and protection changes leave the
 generation where it is. So `ProductRevision` never goes back.
 
-proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:26-55 sha256:b57a39890799a7333a692c7356691771b6d978c287221cd9c4ab9da161076ba2
+proof-mirror: crates/worth-runtime-world/src/branch/reference_cell/successor_validation.rs:26-67 sha256:bcd89080cf6fa5407de57a6717a5048af25524562f928743eb9725d1dc333d82
 -/
 
 namespace SemanticGit.ReferenceCell

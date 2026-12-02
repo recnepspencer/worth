@@ -373,12 +373,15 @@ Canonical commit payloads reference schema by digest and include projection mate
 on transitions. Self-contained checkpoint and artifact exports retain the vocabulary
 needed for cold readmission. Branch-root image version 5 and canonical artifact
 version 7 refuse prior encodings before admitting their different commitments.
-Native checkpoints are `CHK27` frames whose region members are `REG10` images;
+Native checkpoints are `CHK28` frames whose region members are `REG10` images;
 the paged and chunked manifest grammar described below arrived with the
 Milestone 4 `CHK24`/`REG8` cutover, `CHK26`/`REG9` (M4.8b) paged each
-region's current rows, and `CHK27`/`REG10` moved every per-slot head fact into
-those pages and gave each page a content summary. An earlier frame such as
-`CHK26`, `CHK25`, `REG9` or `REG8` is
+region's current rows, `CHK27`/`REG10` moved every per-slot head fact into
+those pages and gave each page a content summary, and `CHK28` writes each
+distinct region leaf once in a table the retained roots index, so the roots a
+workspace's undo window keeps cost one index per region rather than a copy of
+each leaf. An earlier frame such as
+`CHK27`, `CHK26`, `CHK25`, `REG9` or `REG8` is
 refused before any body byte is read,
 with the typed `RecoveryFailureClass::UnsupportedCheckpointVersion` or
 `RelationalStorageUnavailableCause::UnsupportedRegionImageVersion`; there is no

@@ -4,6 +4,7 @@ use worth_query_execution::publication_boundary::original_operation::{
     QueryOriginalOperationData, QueryOriginalOperationPosition, WorthQueryOriginalOperationDenial,
     WorthQueryOriginalOperationOwner, WorthQueryOriginalSourceData,
 };
+pub(super) use worth_query_execution::publication_boundary::QueryLocalOperationHold;
 mod fork_settlement;
 mod readmission;
 pub(super) use fork_settlement::settlement_report;
@@ -172,6 +173,13 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
             .runtime()
             .original_operation_requires_record(&access)
         {
+            if self.local_hold.is_none() {
+                self.local_hold = Some(runtime.retain_local_operation_in_advancement(
+                    phase,
+                    &access,
+                    self.branch,
+                )?);
+            }
             return Ok(());
         }
         if let Some(original) = &self.original {
@@ -306,6 +314,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S>>
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> Result<(), WorthQueryOperationCloseDenial> {
         self.admit_original_discharge()?;
+        self.local_hold = None;
         if let Some(original) = &self.original {
             request
                 .application

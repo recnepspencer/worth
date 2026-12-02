@@ -108,6 +108,12 @@ pub use workflow::{
     SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
     WorthQuerySessionWorkflowOperationDenial,
 };
+pub(crate) mod undo;
+// Application Home names workspace undo through these, never a flat method.
+pub(crate) use undo::{
+    denial as step_denial, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome,
+    UndoRewindBarrier, WorkspaceUndoMode,
+};
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{

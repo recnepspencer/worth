@@ -342,6 +342,8 @@ pub(super) use checkpoint::CheckpointCellSource;
 pub use checkpoint::RelationalBranchCellCheckpoint;
 #[path = "reference_coordination_access.rs"]
 pub mod coordination_access;
+#[path = "reference_navigation.rs"]
+pub mod navigation;
 #[path = "reference_root_access.rs"]
 pub mod root_access;
 pub use root_access::CheckpointComponentCellSource;

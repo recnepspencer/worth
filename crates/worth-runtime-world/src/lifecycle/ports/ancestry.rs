@@ -24,11 +24,31 @@ pub(crate) trait RuntimeWorldAncestryService {
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
         budget: NonZeroUsize,
     ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial>;
+    /// A retained commit descending from `head`'s commit by first parents,
+    /// observed on the head's branch at the head's revision: a redo target.
+    fn observe_redo_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+
     fn observe_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+    /// This World's own commit with a recorded ordinal, as a step target on
+    /// `head`'s first-parent line: an ancestor (undo) or a retained
+    /// descendant (redo). A durable undo record names commits by ordinal.
+    fn observe_recorded_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        ordinal: u64,
         budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
     fn merge_bases(

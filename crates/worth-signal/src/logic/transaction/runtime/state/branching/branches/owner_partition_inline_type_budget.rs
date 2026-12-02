@@ -20,6 +20,7 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
             );
         owner.field::<usize>("maximum_stored_snapshots");
         owner.field::<BTreeMap<SignalBranchId, BTreeSet<SignalBranchId>>>("children_by_parent");
+        owner.field::<BTreeMap<SignalBranchId, SignalBranchId>>("parent_by_child");
         owner.field::<BTreeSet<SignalBranchId>>("retirement_reservations");
         owner.field::<BTreeMap<SignalBranchId, SignalBranchRetirementReceipt>>(
             "retirement_receipts",

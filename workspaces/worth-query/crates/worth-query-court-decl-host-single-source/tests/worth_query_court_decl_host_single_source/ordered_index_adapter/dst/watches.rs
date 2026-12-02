@@ -64,6 +64,11 @@ where
                 }
                 delivered = Some(got);
             }
+            WorthQueryManagedIndexWatchOutcome::ReferenceMoved(_) => {
+                return Err(format!(
+                    "{label} watch observed an unexpected reference move"
+                ));
+            }
             WorthQueryManagedIndexWatchOutcome::Pending => {
                 if expected_pending && delivered.is_none() {
                     return Err(format!(

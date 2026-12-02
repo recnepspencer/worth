@@ -44,7 +44,7 @@ impl WorldCheckpointImage {
     }
 
     /// Whether `ancestor` is on the recorded first-parent chain of `commit`.
-    pub(super) fn descends_by_first_parent(
+    pub(in crate::durability) fn descends_by_first_parent(
         &self,
         commit: DurableCompositeCommitIdentity,
         ancestor: DurableCompositeCommitIdentity,

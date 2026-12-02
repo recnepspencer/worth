@@ -7,7 +7,9 @@ use crate::domain_computation::primary_graph::{
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    ProductBranchLeaseInternalPort as _, ProductObservationLeaseInternalPort as _,
+};
 
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     pub fn next_application_managed_index_watch<B, I>(
@@ -148,7 +150,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 }
                 WorthQueryLivePredicatePoll::Ready => {}
             }
-            let (notification, disposition) = state
+            let (batch, disposition) = state
                 .queue
                 .front()
                 .expect("a ready queue owns its genuine notification");
@@ -158,10 +160,17 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     .map_err(|_| ReceiverCause::Refused(Refusal::TerminalReleaseMismatch))?;
                 return Ok(WorthQueryManagedIndexWatchOutcome::Unavailable);
             }
-            if context.selected.product().selected_commit() < notification.composite_commit() {
+            if context
+                .selected
+                .product()
+                .observation()
+                .reference_generation()
+                .get()
+                < batch.product().observation().reference_generation().get()
+            {
                 return Err(ReceiverCause::Refused(Refusal::StaleImage));
             }
-            let notification = notification.clone();
+            let notification = batch.publication().cloned();
             let mut read = self.read_managed_parent::<B>(
                 &execution,
                 plan,
@@ -193,12 +202,15 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 .acknowledged_resume_basis()
                 .or(watch.resume_basis);
             state.selection = selection;
-            Ok(WorthQueryManagedIndexWatchOutcome::Delivered(
-                WorthQueryManagedIndexWatchUpdate {
-                    notification,
-                    read: completed.read,
-                },
-            ))
+            Ok(match notification {
+                Some(notification) => WorthQueryManagedIndexWatchOutcome::Delivered(
+                    WorthQueryManagedIndexWatchUpdate {
+                        notification,
+                        read: completed.read,
+                    },
+                ),
+                None => WorthQueryManagedIndexWatchOutcome::ReferenceMoved(completed.read),
+            })
         })();
         outcome.map_err(|cause| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(cause, Some(allocation)))
     }

@@ -30,7 +30,11 @@ fn admit<Schema: ApplicationSchema>(
     source: &ProductBranchObservation,
 ) -> Result<(), Denial> {
     let target_open = branch_obligations_open(application, target);
-    let source_open = branch_obligations_open(application, source);
+    let source_open = if source.lifecycle_incarnation() == target.lifecycle_incarnation() {
+        target_open
+    } else {
+        branch_obligations_open(application, source)
+    };
     super::custody::refused(check_obligation_participant(target_open, source_open))
 }
 

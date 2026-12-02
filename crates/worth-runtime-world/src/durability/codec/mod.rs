@@ -6,6 +6,7 @@ mod creation;
 mod creation_name_extent;
 mod initial_components;
 mod movement;
+mod workspace_metadata;
 #[cfg(test)]
 pub(in crate::durability) use initial_components::bridge_decode_denial;
 pub(in crate::durability) mod occurrence_backing;
@@ -26,6 +27,7 @@ const MAGIC: &[u8; 8] = b"WWRLDART";
 const MAXIMUM: usize = 64 << 10;
 const BRANCH_RETIRED_TAG: u8 = 11;
 const BRANCH_ARCHIVED_TAG: u8 = 14;
+const NAVIGATED_TAG: u8 = 16;
 const fn spec(magic: &[u8; 8]) -> FramedEnvelopeSpec {
     FramedEnvelopeSpec {
         magic: *magic,
@@ -127,8 +129,10 @@ fn decode_record(
             publishing_incarnation: HomeIncarnation::from_recorded(read.number()?)
                 .ok_or(Denial::Malformed)?,
             movement: movement::read_decision(&mut read)?,
+            group_label: workspace_metadata::read_group_label(&mut read)?,
         },
         15 => WorldRecord::ReferencePolicy(movement::read_policy(&mut read)?),
+        NAVIGATED_TAG => WorldRecord::Navigated(movement::read_navigation(&mut read)?),
         12 => {
             let owner = read.owner()?;
             let retiring_incarnation =
@@ -251,16 +255,22 @@ pub(in crate::durability) fn write_record(
             selected,
             publishing_incarnation,
             movement: decision,
+            group_label,
         } => {
             out(&[13])?;
             head(out, expected)?;
             head(out, selected)?;
             number(out, publishing_incarnation.get())?;
-            movement::write_decision(out, decision.as_ref())
+            movement::write_decision(out, decision.as_ref())?;
+            workspace_metadata::write_group_label(out, group_label.as_deref())
         }
         WorldRecord::ReferencePolicy(policy) => {
             out(&[15])?;
             movement::write_policy(out, policy)
+        }
+        WorldRecord::Navigated(navigation) => {
+            out(&[NAVIGATED_TAG])?;
+            movement::write_navigation(out, navigation)
         }
         WorldRecord::BranchClosed {
             head: value,

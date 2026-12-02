@@ -236,6 +236,20 @@ pub fn readmit_lineage(
         working_set,
     ));
     lineage.install_cold_naming(naming_source, &directory.manifest.naming);
+    // A branch captured while navigated back holds its lead's naming; cut it
+    // at the branch head again.
+    lineage.naming_basis_binding().restore_navigated_heads(
+        checkpoint
+            .branch_cells
+            .iter()
+            .filter_map(|cell| match cell.observation.target() {
+                worth_foundational::FoundationalBranchTarget::Basis(target) => Some((
+                    cell.branch_id.clone(),
+                    contracts::history::data::coordinates::CommitId(target.selected_commit_id()),
+                )),
+                worth_foundational::FoundationalBranchTarget::Empty => None,
+            }),
+    );
     selection.register_naming_ack_hook(lineage.naming_ack_hook());
     Ok(())
 }

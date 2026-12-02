@@ -92,7 +92,7 @@ impl HorizonContext {
                     key.0,
                     components.relational.descriptor().branch_id().clone(),
                 );
-                super::insert(descriptors, &head.commit, &components.relational, execution)?;
+                descriptors.record(key, &components.relational, execution)?;
                 super::insert(points, key, components.signal.point(), execution)?;
             }
             WorldRecord::BranchCreated(created) => {
@@ -117,12 +117,7 @@ impl HorizonContext {
                         (ancestor, dist.saturating_add(1)),
                     );
                 }
-                super::insert(
-                    descriptors,
-                    &created.intent.destination.commit,
-                    &created.components.relational,
-                    execution,
-                )?;
+                descriptors.record(key, &created.components.relational, execution)?;
                 super::insert(points, key, created.components.signal.point(), execution)?;
             }
             WorldRecord::OpenAttempt(open) => {
@@ -143,11 +138,11 @@ impl HorizonContext {
                         && let Ok(after) =
                             authority.recorded_publication_successor(execution, native, &effect)
                     {
-                        super::insert(descriptors, &open.commit, &after, execution)?;
+                        descriptors.record(key, &after, execution)?;
                     }
                 } else {
-                    if let Some(before) = descriptors.get(&open.expected.commit).cloned() {
-                        super::insert(descriptors, &open.commit, &before, execution)?;
+                    if let Some(before) = descriptors.get(&open.expected).cloned() {
+                        descriptors.record(key, &before, execution)?;
                     }
                     if let Some(prev) = self
                         .disposed_native_commits
@@ -165,6 +160,22 @@ impl HorizonContext {
                         .clone(),
                 };
                 super::insert(points, key, &point, execution)?;
+            }
+            // A disposed step: carry the state it installed for any later
+            // reference that names it.
+            WorldRecord::Navigated(step) => {
+                if let Some(after) =
+                    super::navigation::navigated_state(step, descriptors, authority, execution)?
+                {
+                    descriptors.record(key, &after, execution)?;
+                }
+                if let Some(point) = descriptors
+                    .origin(&step.selected.commit)
+                    .and_then(|origin| points.get(origin))
+                    .cloned()
+                {
+                    super::insert(points, key, &point, execution)?;
+                }
             }
             _ => return Err(Denial::BranchLineage),
         }
@@ -238,7 +249,7 @@ impl HorizonContext {
                 let after = authority
                     .recorded_publication_successor(execution, native, &effect)
                     .map_err(Denial::NativeSuccessor)?;
-                if let Some(before_native) = descriptors.get(&open.expected.commit) {
+                if let Some(before_native) = descriptors.get(&open.expected) {
                     authority
                         .validate_recorded_publication_predecessor(
                             execution,
@@ -273,7 +284,7 @@ impl HorizonContext {
                 (
                     None,
                     descriptors
-                        .get(&open.expected.commit)
+                        .get(&open.expected)
                         .ok_or(Denial::MissingPredecessor)?
                         .clone(),
                 )

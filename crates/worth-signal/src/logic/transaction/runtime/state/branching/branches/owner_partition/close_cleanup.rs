@@ -52,6 +52,9 @@ where
                 }
                 _ => {
                     if let Some((_branch_id, children)) = self.children_by_parent.pop_first() {
+                        for child in &children {
+                            self.parent_by_child.remove(child);
+                        }
                         lineages.push(children);
                     } else {
                         break;

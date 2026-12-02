@@ -38,6 +38,10 @@ where
         self.mutation.clone()
     }
 
+    pub fn workspace_port(&self) -> super::SignalWorkspacePort<D, I, T> {
+        super::SignalWorkspacePort(self.basis.clone())
+    }
+
     pub fn lifecycle_port(&self) -> SignalBranchLifecyclePort<D, I, T> {
         self.lifecycle.clone()
     }

@@ -8,6 +8,7 @@ use worth_foundational::facade::{
     DurableSignalSnapshotIdentity, SignalDefinitionTransitionReference,
 };
 
+#[derive(Clone)]
 pub(super) struct SignalDurableCellCoordinates {
     reference: worth_foundational::facade::SignalBranchAdvanceReference,
     position: std::num::NonZeroU64,
@@ -29,14 +30,7 @@ where
             descriptor.snapshot().map(|id| id.ordinal()),
             self.handle.head_snapshot_id.map(|id| id.0)
         );
-        self.durable_coordinates = Some(SignalDurableCellCoordinates {
-            reference: point.reference(),
-            position: std::num::NonZeroU64::new(point.position())
-                .expect("source positions are nonzero"),
-            cell: descriptor.cell(),
-            admission: descriptor.admission(),
-            definition: descriptor.definition(),
-        });
+        self.durable_coordinates = Some(SignalDurableCellCoordinates::from_point(&point));
     }
     pub(in crate::branch::owner_services) fn durable_source_point(
         &self,
@@ -85,5 +79,23 @@ where
                 )
             })
             .transpose()
+    }
+}
+
+impl SignalDurableCellCoordinates {
+    pub(super) fn from_point(point: &SignalRecordedSourcePoint) -> Self {
+        let descriptor = point.descriptor();
+        Self {
+            reference: point.reference(),
+            position: std::num::NonZeroU64::new(point.position())
+                .expect("source positions are nonzero"),
+            cell: descriptor.cell(),
+            admission: descriptor.admission(),
+            definition: descriptor.definition(),
+        }
+    }
+
+    pub(super) fn definition(&self) -> SignalDefinitionTransitionReference {
+        self.definition
     }
 }

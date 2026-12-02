@@ -31,6 +31,11 @@ pub(super) fn copy_transition(
         RelationalBranchTransition::Archive { branch, .. }
         | RelationalBranchTransition::DeletionRequested { branch, .. }
         | RelationalBranchTransition::Delete { branch, .. } => Some(branch.0.len()),
+        RelationalBranchTransition::Navigate { branch, head, .. } => head
+            .parent_commit_ids()
+            .len()
+            .checked_mul(8)
+            .and_then(|parents| branch.0.len().checked_add(parents)),
     }
     .ok_or_else(|| corrupt("transition source backing overflow"))?;
     let association_bytes = entry

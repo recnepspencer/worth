@@ -15,7 +15,7 @@ fn a_new_child_does_not_revisit_the_unchanged_protected_history() {
                 .append(commit.clone(), fixture.history_pins(commit))
                 .unwrap();
             held.push(catalog.protect_explicit_commit(commit).unwrap());
-            assert!(catalog.retire_changed_history().is_empty());
+            assert!(catalog.retire_changed_history(true).is_empty());
         }
         let before = catalog.counters().reachability_lookups();
         let next = fixture.child_of(commits.last().unwrap());
@@ -23,11 +23,11 @@ fn a_new_child_does_not_revisit_the_unchanged_protected_history() {
             .append(next.clone(), fixture.history_pins(&next))
             .unwrap();
         held.push(catalog.protect_explicit_commit(&next).unwrap());
-        assert!(catalog.retire_changed_history().is_empty());
+        assert!(catalog.retire_changed_history(true).is_empty());
         visits.push(catalog.counters().reachability_lookups() - before);
         assert_eq!(catalog.len(), retained + 1);
         let unchanged = catalog.counters().reachability_lookups();
-        assert!(catalog.retire_changed_history().is_empty());
+        assert!(catalog.retire_changed_history(true).is_empty());
         assert_eq!(
             catalog.counters().reachability_lookups(),
             unchanged,

@@ -216,7 +216,7 @@ impl HomeBranchCustody {
         self.read(|ledger| Ok(ledger.review(review)?.revision))
     }
 
-    fn record(
+    pub(super) fn record(
         &self,
         request: &ExecutionRequest<'_, '_>,
         record: CustodyRecord,
@@ -236,6 +236,44 @@ impl HomeBranchCustody {
         Ok(position)
     }
 
+    /// An authored successor supersedes an earlier redo tip on the same branch.
+    pub fn release_superseded_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        committed: u64,
+    ) -> Result<(), Denial> {
+        self.release_matching_redo_tip(request, branch, |tip| tip.tip_commit < committed)
+    }
+
+    /// Release exactly the pin observed before adopting another branch.
+    pub fn release_observed_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        observed: super::undo::HomeRedoTip,
+    ) -> Result<(), Denial> {
+        self.release_matching_redo_tip(request, branch, |tip| tip == observed)
+    }
+
+    fn release_matching_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        matches: impl FnOnce(super::undo::HomeRedoTip) -> bool,
+    ) -> Result<(), Denial> {
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        if state.ledger.undo().redo_tip(branch).is_some_and(matches) {
+            self.write(request, state, CustodyRecord::RedoTipReleased { branch })?;
+            self.drain_review_frontiers(state);
+            drop(slot);
+            self.recorded.notify_all();
+        }
+        Ok(())
+    }
+
     fn settle_unresolved(
         &self,
         request: &ExecutionRequest<'_, '_>,
@@ -245,6 +283,7 @@ impl HomeBranchCustody {
             let frontier = match &earlier {
                 CustodyRecord::ReviewOpened { frontier_pin, .. }
                 | CustodyRecord::ReviewImported { frontier_pin, .. } => Some(*frontier_pin),
+                CustodyRecord::RedoTipPinned { tip, .. } => Some(tip.frontier_pin),
                 _ => None,
             };
             match self.write(request, state, earlier) {
@@ -289,6 +328,11 @@ impl HomeBranchCustody {
             | CustodyRecord::SettlementLanded { review, .. } => {
                 Some(state.ledger.review(*review)?.frontier_pin)
             }
+            CustodyRecord::RedoTipReleased { branch } => state
+                .ledger
+                .undo()
+                .redo_tip(*branch)
+                .map(|tip| tip.frontier_pin),
             _ => None,
         };
         (state.ledger).apply(position, record::digest(&frame), record)?;
@@ -296,7 +340,10 @@ impl HomeBranchCustody {
         Ok(position)
     }
 
-    fn read<T>(&self, read: impl FnOnce(&CustodyLedger) -> Result<T, Denial>) -> Result<T, Denial> {
+    pub(super) fn read<T>(
+        &self,
+        read: impl FnOnce(&CustodyLedger) -> Result<T, Denial>,
+    ) -> Result<T, Denial> {
         read(&(self.state().as_ref().ok_or(Denial::OwnerUnavailable)?).ledger)
     }
 

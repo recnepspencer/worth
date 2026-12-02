@@ -53,7 +53,8 @@ pub fn validate(
         }
         RelationalBranchTransition::Archive { .. }
         | RelationalBranchTransition::DeletionRequested { .. }
-        | RelationalBranchTransition::Delete { .. } => return Err(Cause::NotFork),
+        | RelationalBranchTransition::Delete { .. }
+        | RelationalBranchTransition::Navigate { .. } => return Err(Cause::NotFork),
     }
     Ok(())
 }

@@ -192,7 +192,8 @@ impl<'a> WorldSources<'a> {
             Transition::Fork { source, .. } => source,
             Transition::Archive { .. }
             | Transition::DeletionRequested { .. }
-            | Transition::Delete { .. } => entry.transition.branch(),
+            | Transition::Delete { .. }
+            | Transition::Navigate { .. } => entry.transition.branch(),
             Transition::RetainedFork { .. } => return Ok(()),
         };
         let current = fold.current.get(branch).ok_or(Refusal::Malformed)?;

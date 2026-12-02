@@ -5,7 +5,8 @@
 //! Plain `cargo` compiles this exact body without `vstd`, and
 //! `tools/verus/run_verus.py check` proves it: no move of a tag is admitted, a
 //! decided move is admitted only at the protection epoch it was decided under
-//! and while its authority still serves, and each rule refuses what it names.
+//! and while its authority still serves, each rule refuses what it names, and
+//! navigation is admitted only on a reference with no rules at all.
 
 #[macro_use]
 mod macros;
@@ -25,6 +26,9 @@ verus_items! {
         /// The bound review's approver is its proposer.
         DistinctApproverRequired,
         AdministerAbilityRequired,
+        /// The reference is protected or shared, so its history only moves
+        /// forward: a compensating revert replaces navigation.
+        NavigationForbidden,
         /// The decision was made for a different reference, revision, kind or Home.
         PermitMismatch,
         /// The protection changed after the decision.
@@ -43,6 +47,8 @@ verus_items! {
         Advance,
         Retire,
         Administer,
+        /// An undo or redo step to a commit the reference already retains.
+        Navigate,
     }
 
     /// The rules in force on the reference at this instant.
@@ -53,6 +59,7 @@ verus_items! {
         pub require_merge_ability: bool,
         pub require_bound_review_packet: bool,
         pub require_distinct_approver: bool,
+        pub share_workspace: bool,
     }
 
     /// A decided move, judged against the reference at this instant.
@@ -95,6 +102,9 @@ verus! {
                 && (!rules.require_bound_review_packet || holds(permit, 1))
                 && (!rules.require_distinct_approver || holds(permit, 3)),
             GuardedMove::Administer => holds(permit, 2),
+            GuardedMove::Navigate => !(rules.forbid_direct_writes || rules.forbid_delete
+                || rules.require_merge_ability || rules.require_bound_review_packet
+                || rules.require_distinct_approver || rules.share_workspace),
         }
     }
 }
@@ -154,7 +164,19 @@ kernel_fn! {
             GuardedMove::Administer if !administer => {
                 Err(BranchProtectionDenial::AdministerAbilityRequired)
             }
-            GuardedMove::DirectWrite | GuardedMove::Retire | GuardedMove::Administer => Ok(()),
+            GuardedMove::Navigate
+                if rules.forbid_direct_writes
+                    || rules.forbid_delete
+                    || rules.require_merge_ability
+                    || rules.require_bound_review_packet
+                    || rules.require_distinct_approver || rules.share_workspace =>
+            {
+                Err(BranchProtectionDenial::NavigationForbidden)
+            }
+            GuardedMove::DirectWrite
+            | GuardedMove::Retire
+            | GuardedMove::Administer
+            | GuardedMove::Navigate => Ok(()),
         }
     }
 }

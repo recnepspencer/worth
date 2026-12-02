@@ -13,12 +13,17 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<u64>("definition_basis");
         owner.field::<BranchState<(), (), ()>>("state");
         owner.field::<u64>("head_generation");
+        owner.field::<u64>("issued_generation");
         owner.field::<Option<SignalSnapshotId>>("restore_snapshot_id");
         owner.field::<Option<durable_coordinates::SignalDurableCellCoordinates>>(
             "durable_coordinates",
         );
         owner.field::<Option<SignalPublishedConditionalExecutionBasis>>(
             "conditional_execution_basis",
+        );
+        owner.field::<bool>("cross_branch_selected");
+        owner.field::<Option<worth_foundational::facade::SignalDefinitionTransitionReference>>(
+            "cross_branch_definition",
         );
     }
 }

@@ -1,5 +1,5 @@
 //! Linear `O(V + E)` combined live + retired fork-ancestry validation and
-//! index for read-free `CHK27` manifest validation.
+//! index for read-free checkpoint manifest validation.
 
 use std::collections::{BTreeMap, BTreeSet};
 

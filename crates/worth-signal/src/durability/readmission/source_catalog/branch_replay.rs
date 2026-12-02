@@ -50,11 +50,12 @@ impl SignalOwnerSourceReadmission {
                     if let Some(parent) = parent {
                         self.frontiers.observe_descriptor(parent)?;
                         self.definition_location(parent.definition(), parent.branch())?;
-                        if !self
-                            .branches
-                            .get(&parent.branch())
-                            .is_some_and(|branch| branch.head.descriptor() == parent)
-                        {
+                        let parent_live = self.branches.contains_key(&parent.branch());
+                        let parent_recorded = self
+                            .branch_descriptors
+                            .get(&(parent.branch(), parent.generation().ordinal()))
+                            == Some(parent);
+                        if !parent_live || !parent_recorded {
                             return Err(D::BranchChainMismatch(parent.branch()));
                         }
                     }
@@ -73,6 +74,10 @@ impl SignalOwnerSourceReadmission {
                             ),
                             restored: false,
                         },
+                    );
+                    self.branch_descriptors.insert(
+                        (descriptor.branch(), descriptor.generation().ordinal()),
+                        descriptor.clone(),
                     );
                 }
                 SignalAuthoredBranchChange::Advanced => {
@@ -117,6 +122,8 @@ impl SignalOwnerSourceReadmission {
                         return Err(D::BranchChainMismatch(descriptor.branch()));
                     }
                     self.branches.remove(&descriptor.branch());
+                    self.branch_descriptors
+                        .retain(|(branch, _), _| *branch != descriptor.branch());
                     // Runtime retirement releases this branch's snapshot state.
                     // Original definition records still resolve through their
                     // immutable source index; historical bytes are not deleted.
@@ -154,6 +161,10 @@ impl SignalOwnerSourceReadmission {
             std::num::NonZeroU64::new(position).expect("original journal position"),
         );
         branch.restored = restored;
+        self.branch_descriptors.insert(
+            (descriptor.branch(), descriptor.generation().ordinal()),
+            descriptor.clone(),
+        );
         Ok(())
     }
 }

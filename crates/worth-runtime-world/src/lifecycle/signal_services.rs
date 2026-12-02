@@ -28,6 +28,14 @@ where
             Self::Authored(attachment) => attachment.basis_port(),
         }
     }
+    pub(super) fn workspace_port(
+        &self,
+    ) -> worth_signal::facade::branch::SignalWorkspacePort<D, I, T> {
+        match self {
+            Self::Memory { services, .. } => services.workspace_port(),
+            Self::Authored(attachment) => attachment.workspace_port(),
+        }
+    }
     pub(super) fn authored(
         &self,
     ) -> Option<&Arc<RuntimeWorldAuthoredSignalAttachment<D, I, E, Ctx, T>>> {

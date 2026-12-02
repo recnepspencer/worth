@@ -1,6 +1,7 @@
 mod branch;
 mod custody;
 mod lifecycle;
+mod navigation;
 mod observation;
 mod publication;
 mod recovery;
@@ -10,6 +11,7 @@ pub use branch::RuntimeWorldBranchPort;
 pub use custody::RuntimeWorldHistoryCustodyPort;
 pub(crate) use custody::RuntimeWorldHistoryCustodyService;
 pub use lifecycle::RuntimeWorldLifecyclePort;
+pub use navigation::ProductBranchNavigationDenial;
 pub use observation::RuntimeWorldObservationPort;
 pub use publication::RuntimeWorldPublicationPort;
 pub use recovery::RuntimeWorldRecoveryPort;

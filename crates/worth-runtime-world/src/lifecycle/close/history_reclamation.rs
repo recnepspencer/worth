@@ -12,7 +12,7 @@ const HISTORY_RETIRED_CHUNK_SIZE: usize = 1000;
 pub(in crate::lifecycle) enum HistoryRetirementSelection<'a> {
     /// Changed, unprotected interiors. `deferrable` is the automatic
     /// retirement after a plain mutation, which may ride in the next one's
-    /// WAL member; an explicit request retires at once.
+    /// WAL member; an explicit request retires at once and may trim undo depth.
     Changed {
         deferrable: bool,
     },
@@ -58,7 +58,9 @@ where
                 ));
             }
             let pending = match selection {
-                Selection::Changed { .. } => Ok(history.begin_durable_retire_changed_history()),
+                Selection::Changed { deferrable } => {
+                    Ok(history.begin_durable_retire_changed_history(deferrable))
+                }
                 Selection::UnprotectedBehind(keep) => {
                     history.begin_durable_retire_unprotected_history(keep)
                 }
@@ -77,7 +79,9 @@ where
             (settled, held)
         } else {
             let (retired, held) = match selection {
-                Selection::Changed { .. } => Ok((history.retire_changed_history(), None)),
+                Selection::Changed { deferrable } => {
+                    Ok((history.retire_changed_history(deferrable), None))
+                }
                 Selection::UnprotectedBehind(keep) => history
                     .retire_unprotected_history(keep)
                     .map(|entries| (entries, None)),

@@ -7,7 +7,7 @@ pub(super) mod journey;
 use journey::*;
 mod authored_retirement;
 mod durable_cancellation;
-mod mixed_definition;
+pub(super) mod mixed_definition;
 mod publication_time;
 mod recovered_owners;
 mod transport;

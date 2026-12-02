@@ -42,6 +42,31 @@ impl WorldSources<'_> {
                 }
                 Ok((descriptor.branch_id().clone(), state.clone()))
             }
+            Source::Navigated { prior, selected } => {
+                let (branch, before) = self.source(fold, prior)?;
+                let (_, target) = self.source(fold, selected)?;
+                let commit = target.commit.as_deref().ok_or(Refusal::Malformed)?;
+                let generation = before
+                    .generation
+                    .checked_advance()
+                    .map_err(|_| Refusal::Malformed)?;
+                let truth = before
+                    .truth
+                    .as_u64()
+                    .checked_add(1)
+                    .ok_or(Refusal::Malformed)?;
+                let key = ObservationKey::live(
+                    &branch,
+                    generation,
+                    contracts::branch::version::RelationalBranchVersion::new(truth),
+                    commit.commit.commit_id,
+                );
+                // The step the fold saw, or the state it left when it never ran.
+                match fold.observations.get(&key) {
+                    Some(after) if !after.removed => Ok((branch, after.clone())),
+                    _ => Ok((branch, before)),
+                }
+            }
             Source::Published(coordinates) => {
                 let state = fold
                     .canonical

@@ -1,4 +1,5 @@
 //! One pending whole-Parent notification uses the existing Live occupancy/ACK owner.
+use super::source::WorthQueryLiveCommitBatch;
 use super::{
     WorthQueryLiveDelivery, WorthQueryLiveDeliverySource, WorthQueryLivePredicateSubscription,
     WorthQueryLiveSourcePoll,
@@ -8,7 +9,6 @@ use crate::domain_computation::{
     primary_graph::{
         application_query::{derived_view::PredicateNoticeDisposition, WatchSlot},
         source_facts::SourceFactsAllocation,
-        WorthQueryCommittedProductPublication,
     },
 };
 use worth_execution::ExecutionRequest;
@@ -46,15 +46,10 @@ impl WorthQueryLivePredicateQueue {
         self.subscription.subscription().acknowledged_resume_basis()
     }
 
-    pub fn front(
-        &self,
-    ) -> Option<(
-        &WorthQueryCommittedProductPublication,
-        PredicateNoticeDisposition,
-    )> {
+    pub fn front(&self) -> Option<(&WorthQueryLiveCommitBatch, PredicateNoticeDisposition)> {
         self.pending
             .as_ref()
-            .map(|pending| (&pending.batch.batch().publication, pending.disposition))
+            .map(|pending| (pending.batch.batch(), pending.disposition))
     }
     pub fn fill(
         &mut self,
@@ -81,10 +76,12 @@ impl WorthQueryLivePredicateQueue {
                 }
                 WorthQueryLiveSourcePoll::Closed => return Ok(WorthQueryLivePredicatePoll::Closed),
             };
-            let disposition = if let Some(notices) = &batch.batch().predicate {
-                notices.disposition(execution, slot)?
-            } else {
-                None
+            let disposition = match &batch.batch().predicate {
+                Some(notices) => notices.disposition(execution, slot)?,
+                None if batch.batch().publication().is_none() => {
+                    Some(PredicateNoticeDisposition::Refresh)
+                }
+                None => None,
             };
             if let Some(disposition) = disposition {
                 let admission = match basis.bridge.enqueue_managed_queue(1) {

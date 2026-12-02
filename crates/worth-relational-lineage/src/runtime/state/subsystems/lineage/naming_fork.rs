@@ -27,7 +27,8 @@ impl LineageState {
         source: BranchId,
         fork_commit_id: CommitId,
     ) -> Result<PreparedForkLineage, NamingBasisUnavailable> {
-        if let Some(BranchNameIndex::Current(index)) = self.name_indexes.by_branch.get(&source)
+        if let Some(BranchNameIndex::Current(index)) =
+            self.fork_source_index(&source, fork_commit_id)
             && index
                 .retention_floor()
                 .is_some_and(|floor| fork_commit_id < floor)
@@ -43,7 +44,7 @@ impl LineageState {
             name_index: None,
         };
         if let Some(BranchNameIndex::Current(index)) =
-            self.name_indexes.by_branch.get(&prepared.source)
+            self.fork_source_index(&prepared.source, fork_commit_id)
             && index.head().is_some_and(|head| head > fork_commit_id)
         {
             let fork = index
@@ -51,7 +52,7 @@ impl LineageState {
                 .map_err(|denial| NamingBasisUnavailable::from(&denial))?;
             prepared.name_index = Some(fork);
         }
-        if let Some(Ok(groups)) = self.group_states.by_branch.get(&prepared.source)
+        if let Some(Ok(groups)) = self.fork_source_groups(&prepared.source, fork_commit_id)
             && groups.latest_commit().is_some_and(|at| at > fork_commit_id)
         {
             prepared.group_state = Some(groups.forked_to(&prepared.target, fork_commit_id));

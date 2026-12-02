@@ -64,7 +64,7 @@ where
             None
         };
         let mut conditional = None;
-        let mut generation = self.head_generation;
+        let mut generation = self.issued_generation;
         let mut restore_snapshot = self.restore_snapshot_id;
         let transaction = match candidate.execute_canonical_transaction(
             execution,
@@ -88,7 +88,8 @@ where
                 )))
             }
         };
-        let source_changed = !self.state.shares_authored_storage_with(&candidate);
+        let source_changed = !self.state.shares_authored_storage_with(&candidate)
+            || self.cross_branch_definition.is_some();
         if conditional.is_none()
             && source_changed
             && !candidate
@@ -116,6 +117,7 @@ where
             generation,
             restore_snapshot,
             source_changed,
+            source_definition: self.cross_branch_definition,
             transaction,
             conditional,
         }))
@@ -163,8 +165,11 @@ where
             );
             std::mem::swap(&mut self.state, &mut prepared.state);
             self.head_generation = prepared.generation;
+            self.issued_generation = prepared.generation;
             self.restore_snapshot_id = prepared.restore_snapshot;
             self.conditional_execution_basis = None;
+            self.cross_branch_selected = false;
+            self.cross_branch_definition = None;
             self.install_durable_coordinates(record.source_point());
             (
                 prepared.state,

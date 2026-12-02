@@ -64,6 +64,7 @@ mod validation_posture;
 mod branch_aspect_history;
 mod branch_checkpoint_journeys;
 mod branch_endpoint_history;
+mod branch_head_navigation;
 pub(in crate::relational) mod branch_history_publications;
 pub(super) mod branch_history_recovery;
 mod definition_lookup_snapshot;

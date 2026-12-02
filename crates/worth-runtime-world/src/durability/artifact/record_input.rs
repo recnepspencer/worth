@@ -1,6 +1,7 @@
 //! Borrowed writer inputs are copied only inside the admitted artifact owner.
 use super::*;
 mod creation;
+mod name_budget;
 use crate::durability::{RecordedWorldInitialComponents, WorldDurableMediumDenial as Denial};
 pub(crate) use creation::{WorldCreationIntentInput, WorldRelationalCreationInput};
 
@@ -164,6 +165,14 @@ pub(crate) enum WorldArtifactInput<'a> {
         selected: WorldHeadInput<'a>,
         publishing_incarnation: HomeIncarnation,
         movement: Option<ReferenceMoveDecision>,
+        group_label: Option<std::sync::Arc<str>>,
+    },
+    Navigated {
+        expected: WorldHeadInput<'a>,
+        selected: WorldHeadInput<'a>,
+        publishing_incarnation: HomeIncarnation,
+        movement: Option<ReferenceMoveDecision>,
+        principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
     },
     BranchClosed {
         head: WorldHeadInput<'a>,
@@ -188,32 +197,6 @@ pub(crate) enum WorldArtifactInput<'a> {
     },
 }
 impl WorldArtifactInput<'_> {
-    pub(super) fn name_bytes(&self) -> Result<usize, Denial> {
-        match self {
-            Self::Branch { head, .. }
-            | Self::BranchClosed { head, .. }
-            | Self::ReferencePolicy { head, .. } => Ok(head.name.len()),
-            Self::RootAdopted {
-                expected, selected, ..
-            } => expected
-                .name
-                .len()
-                .checked_add(selected.name.len())
-                .ok_or(WorldDurableFrameDenial::SizeLimit.into()),
-            Self::HistoryRetired { commits, .. } => commits
-                .len()
-                .checked_mul(std::mem::size_of::<DurableCompositeCommitIdentity>())
-                .ok_or(WorldDurableFrameDenial::SizeLimit.into()),
-            Self::OpenAttempt(open) => open.name_bytes(),
-            Self::CreationIntent(intent) | Self::BranchCreated { intent, .. } => {
-                intent.name_bytes()
-            }
-            Self::CreationReleased { association, .. } => Ok(association.branch().name().len()),
-            Self::Released { association, .. }
-            | Self::Continued { association, .. }
-            | Self::PlannedSignalLeg { association, .. } => Ok(association.branch().name().len()),
-        }
-    }
     pub(super) fn materialize(self) -> Result<WorldRecord, Denial> {
         Ok(match self {
             Self::PlannedSignalLeg {
@@ -272,12 +255,31 @@ impl WorldArtifactInput<'_> {
                 selected,
                 publishing_incarnation,
                 movement,
+                group_label,
             } => WorldRecord::RootAdopted {
                 expected: expected.materialize()?,
                 selected: selected.materialize()?,
                 publishing_incarnation,
                 movement,
+                group_label,
             },
+            Self::Navigated {
+                expected,
+                selected,
+                publishing_incarnation,
+                movement,
+                principal,
+            } => {
+                let record = super::WorldNavigationRecord {
+                    expected: expected.materialize()?,
+                    selected: selected.materialize()?,
+                    publishing_incarnation,
+                    movement,
+                    principal,
+                };
+                record.validate_description()?;
+                WorldRecord::Navigated(record)
+            }
             Self::BranchClosed {
                 head,
                 retiring_incarnation,

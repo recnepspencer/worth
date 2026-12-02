@@ -64,7 +64,19 @@ where
         relational: &ComponentBasisPinClaim,
         signal: &ComponentBasisPinClaim,
     ) -> Result<crate::retention::component_obligation::RetiringHistoryComponents, ()> {
-        self.try_take_checkpoint_pair(relational, signal)
+        self.try_take_final_pair(
+            ComponentClaimKind::RetainedCompositeHistory,
+            relational,
+            signal,
+        )
+    }
+
+    fn try_take_head_pair_for_close(
+        &self,
+        relational: &ComponentBasisPinClaim,
+        signal: &ComponentBasisPinClaim,
+    ) -> Result<crate::retention::component_obligation::RetiringHistoryComponents, ()> {
+        self.try_take_final_pair(ComponentClaimKind::ProductBranchHead, relational, signal)
     }
 
     fn fork_history_pair(

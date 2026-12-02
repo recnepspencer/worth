@@ -64,7 +64,8 @@ impl WorldCheckpointImage {
             (self.branches.len()
                 + self.retired_branches.len()
                 + self.root_adoptions.len()
-                + self.reference_policies.len()) as u64,
+                + self.reference_policies.len()
+                + self.navigations.len()) as u64,
         )?;
         for branch in self.branches.values() {
             location(out, branch.position, &branch.digest)?;
@@ -74,8 +75,11 @@ impl WorldCheckpointImage {
             location(out, retired.position(), retired.digest())?;
             semantic_row(out, &retired.record().record, request, stop)?;
         }
-        for (position, (record, digest)) in
-            self.root_adoptions.iter().chain(&self.reference_policies)
+        for (position, (record, digest)) in self
+            .root_adoptions
+            .iter()
+            .chain(&self.reference_policies)
+            .chain(&self.navigations)
         {
             location(out, *position, digest)?;
             semantic_row(out, &record.record, request, stop)?;

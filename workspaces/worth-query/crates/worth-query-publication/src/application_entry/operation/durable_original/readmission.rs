@@ -238,6 +238,7 @@ where
                 .ok_or(D::OwnershipMaterialUnavailable)?;
             Ok((
                 WorthQueryOperationDescription {
+                    local_hold: None,
                     original: Some(OriginalCustody {
                         owner,
                         position: row.position,

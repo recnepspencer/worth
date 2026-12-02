@@ -41,6 +41,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         digest.finish()
     }
 
+    /// Release the redo tip `branch` pins, if it was rewound: the branch no
+    /// longer leads back to it.
+    pub(super) fn release_redo_tip(&self, branch: u64) -> Result<(), BranchDenial> {
+        Ok(self.custody().release_redo_tip(self.execution, branch)?)
+    }
+
     /// The live branch occurrence a custody record names. One deleted, or cut
     /// again under its name, is not it.
     pub(super) fn occurrence_of(
@@ -54,4 +60,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .find(|occurrence| occurrence.ordinal() == ordinal)
             .ok_or(BranchDenial::BranchIncarnationMismatch)
     }
+}
+
+pub(crate) fn release_superseded_redo_tip(
+    environments: &crate::application_home::environment_fork::EnvironmentForks,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    branch: u64,
+    committed: u64,
+) {
+    let _ = environments
+        .branch_custody()
+        .release_superseded_redo_tip(execution, branch, committed);
 }

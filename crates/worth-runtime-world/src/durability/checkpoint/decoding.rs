@@ -158,6 +158,7 @@ fn read_rows(
             | WorldRecord::BranchCreated(_)
             | WorldRecord::BranchClosed { .. }
             | WorldRecord::RootAdopted { .. }
+            | WorldRecord::Navigated(_)
             | WorldRecord::ReferencePolicy(_) => branch,
             WorldRecord::OpenAttempt(_)
             | WorldRecord::CreationIntent(_)

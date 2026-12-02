@@ -1,5 +1,5 @@
 use super::VisibilityProjectionView;
-use crate::identity::data::{EntityId, KindId, RelationId};
+use crate::identity::data::{EntityId, KindId, RelationId, VersionId};
 use crate::storage::data::RecordLifecycleState;
 use crate::visibility::snapshot_states::SnapshotStateBasis;
 use worth_foundational::facade::AuthoritativeRecordAspectState;
@@ -133,6 +133,32 @@ impl VisibilityProjectionView {
             metadata,
             slot.extra().authoritative_aspect_state(),
         )))
+    }
+
+    /// Birth and current structural revisions of the exact selected relation.
+    pub fn read_exact_relation_versions(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        relation: RelationId,
+    ) -> Result<Option<(VersionId, VersionId)>, RelationalBorrowedRecordReadDenial> {
+        if !self.is_exact_basis() {
+            return Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired);
+        }
+        self.demand_regions_head(execution, [relation.partition_id])
+            .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
+        Ok((|| {
+            let partition = self.admitted_head_region(relation.partition_id)?;
+            let arena = partition.relation_arena();
+            let slot = arena.get(&relation)?;
+            if !slot.is_live() {
+                return None;
+            }
+            let index = relation.slot_index();
+            Some((
+                arena.created_at_for_slot(index)?,
+                arena.current_metadata_at(index)?.effective_at,
+            ))
+        })())
     }
 
     /// Exact metadata only; names and aspect values stay in the pinned root.

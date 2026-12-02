@@ -7,8 +7,10 @@
 //! absent and not retired and its source is live with the recorded
 //! generation, truth version and head; a retained fork applies only when its
 //! recorded historical head resolves to the exact root recovery rebuilt; an
-//! archive or delete applies only to the recorded prior generation and truth
-//! version. Anything else refuses before any effect.
+//! archive, delete or navigation applies only to the recorded prior
+//! generation and truth version, and a navigation only to a target head that
+//! resolves to the exact root recovery rebuilt. Anything else refuses before
+//! any effect.
 
 use crate::branch::fork::recovered_retained::RecordedRetainedForkSource;
 use crate::branch::lifecycle::RelationalBranchDeletionKind;
@@ -21,6 +23,7 @@ use crate::runtime::RelationalRuntime;
 use super::root_inventory::RecoveredRootInventory;
 pub(crate) use worth_relational_durability::internal_port::durability::authority::runtime_rebuild::transition_replay::refusal;
 use refusal::{refused, replay_stop};
+use worth_relational_contracts::internal_port::branch::target::RelationalBranchTargetOwnerPort as _;
 
 /// Apply `recorded` to `restored`.
 ///
@@ -99,6 +102,43 @@ pub(super) fn replay_branch_transition(
                 target,
             )?;
         }
+        RelationalBranchTransition::Navigate { branch, head, .. } => {
+            let commit = crate::history::data::CommitId(head.selected_commit_id());
+            let root = recovered_roots
+                .retained_fork_source(
+                    execution,
+                    &restored.history,
+                    &restored.config.schema.registry,
+                    &restored.services.symbols,
+                    commit,
+                )?
+                .ok_or_else(|| {
+                    refused(
+                        recorded,
+                        format!(
+                            "navigation target commit {} is not retained by recorded history",
+                            commit.0
+                        ),
+                    )
+                })?;
+            let expected = restored
+                .recovered_current_basis(branch)
+                .map_err(|cause| refused(recorded, cause))?;
+            let target = crate::branch::lifecycle::navigate::RelationalNavigationTarget {
+                head: head.rebind_runtime_instance_id(restored.runtime_instance_id()),
+                root,
+            };
+            restored
+                .navigate_branch_with(execution, &step, &expected, target, |_| {
+                    Ok::<(), std::convert::Infallible>(())
+                })
+                .map_err(|failure| replay_stop(recorded, failure))?;
+            recovered_roots.retain_current(
+                &restored.history,
+                &restored.config.schema.registry,
+                branch,
+            )?;
+        }
         RelationalBranchTransition::Archive { branch, .. } => {
             let identity = recorded_branch_identity(restored, recorded, branch)?;
             restored
@@ -129,6 +169,23 @@ pub(super) fn replay_branch_transition(
         }
     }
     Ok(())
+}
+
+impl RelationalRuntime {
+    /// The admitted basis of `branch`'s recovered live head.
+    fn recovered_current_basis(
+        &self,
+        branch: &crate::history::data::BranchId,
+    ) -> Result<crate::branch::AdmittedRelationalBranchBasis, String> {
+        let identity = self.branch_identity(branch).map_err(|denial| {
+            format!(
+                "names branch `{}`, which recovery does not hold: {denial:?}",
+                branch.0
+            )
+        })?;
+        self.admit_branch_basis(&identity)
+            .map_err(|denial| format!("branch `{}` has no current basis: {denial:?}", branch.0))
+    }
 }
 
 fn recorded_branch_identity(

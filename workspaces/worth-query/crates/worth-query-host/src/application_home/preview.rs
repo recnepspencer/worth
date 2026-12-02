@@ -305,21 +305,38 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 denial: WorthQueryPreviewAdoptDenial::ReadOverlay,
             });
         }
+        let source = preview.expected_source().lifecycle_incarnation().ordinal();
+        let observed_tip = self
+            .environments
+            .branch_custody()
+            .redo_tip(source)
+            .ok()
+            .flatten();
         let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
         let result = self
             .graph_runtime()
             .with_application_completion(&scope, |phase| {
                 let _root_change = self.lock_root_change();
-                preview.expected.adopt_product_root(&phase)
+                preview
+                    .expected
+                    .adopt_product_root(&phase, Some(preview.label()))
             });
-        result
+        let adopted = result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
             .and_then(|adopted| {
                 adopted
                     .into_outcome()
                     .map_err(WorthQueryPreviewAdoptDenial::Adoption)
-            })
-            .map_err(|denial| WorthQueryPreviewAdoptFailure { preview, denial })
+            });
+        match adopted {
+            Ok((previous, tip)) => {
+                if let Some(tip) = observed_tip {
+                    super::branch_catalog::release_adopted_redo_tip(self, source, tip);
+                }
+                Ok((previous, tip))
+            }
+            Err(denial) => Err(WorthQueryPreviewAdoptFailure { preview, denial }),
+        }
     }
 
     /// Closes a previously replaced branch (such as the branch returned by

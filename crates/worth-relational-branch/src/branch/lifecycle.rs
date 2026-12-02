@@ -1,7 +1,7 @@
 //! Branch lifecycle: the posture a branch reference holds and the durable
 //! transitions that change it.
 //!
-//! Archive and delete are durable branch transitions (Milestone 2 D8): every
+//! Archive, delete and navigation are durable branch transitions (Milestone 2 D8): every
 //! fallible step runs before the transition is published, and the posture,
 //! the branch registry, retention and the head index change only after the
 //! medium answers `Committed`.
@@ -11,7 +11,9 @@ pub mod denials;
 #[path = "lifecycle_outcomes.rs"]
 pub mod outcomes;
 
-pub use denials::{RelationalBranchArchiveDenial, RelationalBranchDeleteDenial};
+pub use denials::{
+    RelationalBranchArchiveDenial, RelationalBranchDeleteDenial, RelationalBranchNavigationDenial,
+};
 pub use outcomes::{
     ArchivedRelationalBranch, DeletedRelationalBranch, RelationalBranchDeletionOutcome,
     RelationalBranchDeletionPending,

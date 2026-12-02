@@ -50,6 +50,7 @@ where
     snapshots: BTreeMap<(SignalBranchId, SignalSnapshotId), SnapshotBranchState<D, I, T>>,
     maximum_stored_snapshots: usize,
     children_by_parent: BTreeMap<SignalBranchId, BTreeSet<SignalBranchId>>,
+    parent_by_child: BTreeMap<SignalBranchId, SignalBranchId>,
     retirement_reservations: BTreeSet<SignalBranchId>,
     retirement_receipts: BTreeMap<SignalBranchId, SignalBranchRetirementReceipt>,
     maximum_retirement_receipts: usize,
@@ -87,10 +88,18 @@ where
     T: Copy + Ord,
 {
     fn from_manager(branches: &mut BranchManager<D, I, T>) -> Self {
+        let children_by_parent = std::mem::take(&mut branches.children_by_parent);
+        let mut parent_by_child = BTreeMap::new();
+        for (&parent, children) in &children_by_parent {
+            for &child in children {
+                parent_by_child.insert(child, parent);
+            }
+        }
         Self {
             snapshots: std::mem::take(&mut branches.snapshots),
             maximum_stored_snapshots: branches.maximum_stored_snapshots,
-            children_by_parent: std::mem::take(&mut branches.children_by_parent),
+            children_by_parent,
+            parent_by_child,
             retirement_reservations: BTreeSet::new(),
             retirement_receipts: std::mem::take(&mut branches.retirement_receipts),
             maximum_retirement_receipts: MAXIMUM_RETAINED_SIGNAL_BRANCH_RETIREMENT_RECEIPTS,
@@ -152,6 +161,8 @@ where
             .entry(parent_branch_id)
             .or_default()
             .insert(child_branch_id);
+        self.parent_by_child
+            .insert(child_branch_id, parent_branch_id);
     }
 
     pub(crate) fn remove_fork_child(
@@ -159,6 +170,7 @@ where
         parent_branch_id: SignalBranchId,
         child_branch_id: SignalBranchId,
     ) {
+        self.parent_by_child.remove(&child_branch_id);
         let remove_parent = self
             .children_by_parent
             .get_mut(&parent_branch_id)
@@ -176,6 +188,44 @@ where
             .get(&branch_id)
             .map(|children| children.iter().copied().collect())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn is_branch_ancestor(
+        &self,
+        ancestor: SignalBranchId,
+        descendant: SignalBranchId,
+    ) -> bool {
+        self.check_branch_ancestor(ancestor, descendant).0
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_branch_ancestor_with_hops(
+        &self,
+        ancestor: SignalBranchId,
+        descendant: SignalBranchId,
+    ) -> (bool, usize) {
+        self.check_branch_ancestor(ancestor, descendant)
+    }
+
+    fn check_branch_ancestor(
+        &self,
+        ancestor: SignalBranchId,
+        descendant: SignalBranchId,
+    ) -> (bool, usize) {
+        let mut current = descendant;
+        let mut hops = 0usize;
+        let bound = self.parent_by_child.len();
+        while let Some(&parent) = self.parent_by_child.get(&current) {
+            hops += 1;
+            if parent == ancestor {
+                return (true, hops);
+            }
+            if hops >= bound {
+                break;
+            }
+            current = parent;
+        }
+        (false, hops)
     }
 
     pub(crate) fn retain_retirement_receipt(&mut self, receipt: SignalBranchRetirementReceipt) {

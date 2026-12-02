@@ -17,6 +17,16 @@ pub struct BranchProtection {
     require_merge_ability: bool,
     require_bound_review_packet: bool,
     require_distinct_approver: bool,
+    share_workspace: bool,
+}
+
+/// Whose workspace a branch is. A personal workspace undoes and redoes by
+/// navigation; a shared one only moves forward, so its history changes only
+/// through auditable commits such as a revert.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum WorkspaceCustodyMode {
+    Personal,
+    Shared,
 }
 
 impl BranchProtection {
@@ -28,6 +38,7 @@ impl BranchProtection {
             require_merge_ability: false,
             require_bound_review_packet: false,
             require_distinct_approver: false,
+            share_workspace: false,
         }
     }
 
@@ -63,6 +74,27 @@ impl BranchProtection {
         self
     }
 
+    /// Mark the branch as a shared workspace: its history only moves forward,
+    /// so undo and redo by navigation are refused.
+    pub const fn share_workspace(mut self) -> Self {
+        self.share_workspace = true;
+        self
+    }
+
+    /// Any rule at all makes the branch shared: a protected branch is never
+    /// a personal workspace.
+    pub const fn custody_mode(self) -> WorkspaceCustodyMode {
+        if self.bits() == 0 {
+            WorkspaceCustodyMode::Personal
+        } else {
+            WorkspaceCustodyMode::Shared
+        }
+    }
+
+    pub const fn shares_workspace(self) -> bool {
+        self.share_workspace
+    }
+
     pub const fn forbids_direct_writes(self) -> bool {
         self.forbid_direct_writes
     }
@@ -90,10 +122,11 @@ impl BranchProtection {
             | (self.require_merge_ability as u8) << 2
             | (self.require_bound_review_packet as u8) << 3
             | (self.require_distinct_approver as u8) << 4
+            | (self.share_workspace as u8) << 5
     }
 
     pub const fn from_bits(bits: u8) -> Option<Self> {
-        if bits > 0b1_1111 {
+        if bits > 0b11_1111 {
             return None;
         }
         Some(Self {
@@ -102,6 +135,7 @@ impl BranchProtection {
             require_merge_ability: bits & 4 != 0,
             require_bound_review_packet: bits & 8 != 0,
             require_distinct_approver: bits & 16 != 0,
+            share_workspace: bits & 32 != 0,
         })
     }
 }
@@ -176,12 +210,14 @@ pub(crate) fn verify_move_permit(
         require_merge_ability: rules.require_merge_ability,
         require_bound_review_packet: rules.require_bound_review_packet,
         require_distinct_approver: rules.require_distinct_approver,
+        share_workspace: rules.share_workspace,
     };
     let kind = match kind {
         ReferenceMoveKind::Write => GuardedMove::DirectWrite,
         ReferenceMoveKind::Merge | ReferenceMoveKind::FastForward => GuardedMove::Advance,
         ReferenceMoveKind::Retire => GuardedMove::Retire,
         ReferenceMoveKind::Administer => GuardedMove::Administer,
+        ReferenceMoveKind::Navigate => GuardedMove::Navigate,
     };
     verify_move(reference.tagged, epoch, rules, kind, permit)
 }
@@ -221,6 +257,11 @@ crate::denial_report::world_denial_report!(BranchProtectionDenial, "branch_prote
         "administer_ability_required",
         "Changing a branch's protection requires its administration ability.",
         (Authorization, Reauthorize)
+    ),
+    Self::NavigationForbidden => (
+        "navigation_forbidden",
+        "The branch is protected or shared, so its history only moves forward: revert instead.",
+        (Authorization, Final)
     ),
     Self::PermitMismatch => (
         "permit_mismatch",

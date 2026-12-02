@@ -379,7 +379,7 @@ impl ProductBranchRegistryReservation {
         }
         state.reserved_names.remove(installed.name.as_str());
         if self.root {
-            self.registry.install_root(installed.lifecycle, false);
+            self.registry.install_root(installed.lifecycle, false, None);
         }
         #[cfg(test)]
         if self.installation.is_some() {

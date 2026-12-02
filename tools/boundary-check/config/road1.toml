@@ -1207,11 +1207,25 @@ guidance = "Query application declarations may not author inverse undo"
 [[source_identifier_denials]]
 root = "workspaces/worth-query/crates/worth-query-host/src"
 forbidden_identifiers = [
-    "undo", "undo_with_key", "redo", "redo_with_key",
     "undo_authored", "undo_authored_with_key", "redo_authored", "redo_authored_with_key",
     "correction_history", "correction_history_with_scope",
 ]
-guidance = "Application Home and Workflow Application Home may not expose flat inverse undo or redo history"
+guidance = "Query Host may not expose authored inverse undo or redo history"
+
+# Workspace navigation belongs to session/undo, including when Home impls
+# live outside application_home or program.
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates/worth-query-host/src"
+exclude_paths = [
+    "workspaces/worth-query/crates/worth-query-host/src/session.rs",
+    "workspaces/worth-query/crates/worth-query-host/src/session/undo",
+    "workspaces/worth-query/crates/worth-query-host/src/refusal_summary.rs",
+    "workspaces/worth-query/crates/worth-query-host/src/refusal_summary/undo.rs",
+    "workspaces/worth-query/crates/worth-query-host/src/facade.rs",
+    "workspaces/worth-query/crates/worth-query-host/src/facade/undo.rs",
+]
+forbidden_identifiers = ["undo", "undo_with_key", "redo", "redo_with_key"]
+guidance = "Home may not expose flat undo or redo; workspace undo is session.undo()"
 
 [[source_identifier_denials]]
 root = "workspaces/worth-query-bank-world"

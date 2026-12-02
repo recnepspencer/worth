@@ -82,7 +82,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     }
 
     /// Records actual contention on this runtime's existing branch commit lane.
-    /// This closed recorder cannot pause, unlock or authorize a transition.
+    /// The control can park a contender before the mutex wait. It grants no transition authority.
     #[doc(hidden)]
     pub fn observe_application_branch_commit_contention_for_test(
         &self,

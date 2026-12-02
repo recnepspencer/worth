@@ -86,6 +86,7 @@ pub struct WorthQueryOperationDescription<
     Schema: ApplicationSchema,
     Intent: ApplicationMutationIntent<Schema>,
 > {
+    pub(super) local_hold: Option<super::durable_original::QueryLocalOperationHold>,
     pub(super) original: Option<super::durable_original::OriginalCustody>,
     pub(super) intent: Intent,
     pub(super) producer_round_limits: crate::application_entry::ApplicationProducerRoundLimits,

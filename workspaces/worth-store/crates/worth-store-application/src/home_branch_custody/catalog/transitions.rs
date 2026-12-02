@@ -209,4 +209,24 @@ impl HomeBranchCustody {
     ) -> Result<(), Denial> {
         self.record(request, CustodyRecord::Audit(audit)).map(drop)
     }
+
+    /// Project one committed World's move into the branch audit, once per
+    /// reference incarnation and revision.
+    pub fn record_navigation_audit(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        incarnation: u64,
+        audit: HomeBranchAudit,
+    ) -> Result<(), Denial> {
+        let revision = audit.revision.ok_or(Denial::Malformed)?;
+        self.record(
+            request,
+            CustodyRecord::NavigationAudit {
+                incarnation,
+                revision,
+                audit,
+            },
+        )
+        .map(drop)
+    }
 }

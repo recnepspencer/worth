@@ -1,6 +1,13 @@
 //! The retained root roster carries logical references and exact immutable leaves.
+//!
+//! Each distinct leaf is written once, in the roster's shared region table
+//! (`CHK28`), and each root names its leaves by position in it: the roots a
+//! workspace's undo window retains share almost every leaf.
 use super::reference;
 use crate::durability::authority::checkpoint_complete::roots::CapturedRoots;
+use crate::durability::data::checkpoint_roots::shared_regions::{
+    shared_region_table, SharedRegionTable,
+};
 use crate::durability::data::RelationalCheckpointManifest;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial as Denial;
 use serde::{
@@ -10,7 +17,6 @@ use serde::{
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
 use worth_foundational::CanonicalDigestId;
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_storage::internal_port::storage::data::checkpoint_region::RelationalCheckpointRegion;
 
 pub(in crate::internal_port::durability::authority::checkpoint_complete) fn encode(
     manifest: &RelationalCheckpointManifest,
@@ -32,18 +38,21 @@ struct RootDirectory<'a> {
 }
 impl Serialize for RootDirectory<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut record = serializer.serialize_struct("CheckpointRootAdmissionDirectory", 3)?;
-        record.serialize_field("roots", &RootRows(self))?;
+        let table = shared_region_table(&self.manifest.roots)
+            .ok_or_else(|| serde::ser::Error::custom("checkpoint region table overflow"))?;
+        let mut record = serializer.serialize_struct("CheckpointRootAdmissionDirectory", 4)?;
+        record.serialize_field("regions", &table.regions)?;
+        record.serialize_field("roots", &RootRows(self, &table))?;
         record.serialize_field("empty", &EmptyRows(self.manifest))?;
         record.serialize_field("schemas", &self.manifest.schemas)?;
         record.end()
     }
 }
-struct RootRows<'a>(&'a RootDirectory<'a>);
+struct RootRows<'a>(&'a RootDirectory<'a>, &'a SharedRegionTable<'a>);
 impl Serialize for RootRows<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut sequence = serializer.serialize_seq(Some(self.0.manifest.roots.len()))?;
-        for header in &self.0.manifest.roots {
+        for (header, regions) in self.0.manifest.roots.iter().zip(&self.1.indexes) {
             let original = self
                 .0
                 .originals
@@ -54,7 +63,7 @@ impl Serialize for RootRows<'_> {
                     commit: header.commit_id,
                     components: Components(&header.recorded_components),
                     schema: CanonicalDigestId::new(header.schema_carrier_digest),
-                    regions: &header.regions,
+                    regions,
                 },
                 original.output_publication_positions.checkpoint_view(),
             ))?;
@@ -67,7 +76,8 @@ struct Header<'a> {
     commit: contracts::history::data::coordinates::CommitId,
     components: Components<'a>,
     schema: CanonicalDigestId,
-    regions: &'a [RelationalCheckpointRegion],
+    /// Positions in the directory's shared region table.
+    regions: &'a [u32],
 }
 struct Components<'a>(&'a [worth_relational_branch::internal_port::branch::basis_descriptor::RelationalBranchBasisDescriptor]);
 impl Serialize for Components<'_> {
@@ -99,7 +109,7 @@ struct Empty<'a> {
     schema: CanonicalDigestId,
 }
 
-/// Join authenticated projections to the SAME CHK18 directory. The manifest's
+/// Join authenticated projections to the same CHK28 directory. The manifest's
 /// serialized canonical leaf is not used to authenticate these meanings.
 pub(in crate::internal_port::durability) fn validate_manifest(
     roots: &[u8],
@@ -120,17 +130,20 @@ pub(in crate::internal_port::durability) fn validate_manifest(
     };
     require_projection(&manifest.schemas, select("schemas")?.0, request)?;
     require_projection(&EmptyRows(manifest), select("empty")?.0, request)?;
+    let table = shared_region_table(&manifest.roots).ok_or(Refusal::InvalidProjectedMeaning)?;
+    require_projection(&table.regions, select("regions")?.0, request)?;
     let mut ordinal = 0;
     let mut refused = None;
     select("roots")?.elements(request, |row| {
         let result = (|| {
             let header = manifest.roots.get(ordinal).ok_or(Refusal::InvalidProjectedMeaning)?;
+            let regions = table.indexes.get(ordinal).ok_or(Refusal::InvalidProjectedMeaning)?;
             let mut first = None;
             row.elements(request, |value| { if first.is_none() { first = Some(value); } Ok(()) })
                 .map_err(contracts::durability::checkpoint_admission::refusal::projected_stop)?;
             require_projection(&Header {
                 commit: header.commit_id, components: Components(&header.recorded_components),
-                schema: CanonicalDigestId::new(header.schema_carrier_digest), regions: &header.regions,
+                schema: CanonicalDigestId::new(header.schema_carrier_digest), regions,
             }, first.ok_or(Refusal::InvalidProjectedMeaning)?.0, request)?;
             ordinal += 1;
             Ok(())

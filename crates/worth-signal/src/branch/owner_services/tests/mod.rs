@@ -32,6 +32,7 @@ mod root_destruction;
 pub(super) mod runtime_root;
 mod snapshot_identity;
 mod snapshot_reservation_ordering;
+mod workspace_ancestry;
 
 fn with_movement_permit(operation: impl FnOnce(&super::SignalOwnerMovementPermit<'_>)) {
     let source = super::SignalOwnerCancellationSource::new();

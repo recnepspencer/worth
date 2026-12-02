@@ -14,6 +14,17 @@ pub(super) struct EligibleInterior {
 }
 
 impl EligibleInterior {
+    /// Preserve the redo line for an undone head. Automatic retirement
+    /// also honors the window behind an authored head.
+    pub(super) fn assess_changed(
+        state: &CompositeHistoryCatalogState,
+        commit: &CompositeCommitIdentity,
+        preserve_undo: bool,
+    ) -> Option<Self> {
+        Self::assess(state, commit)
+            .filter(|eligible| !super::undo_window::within(state, &eligible.child, preserve_undo))
+    }
+
     pub(super) fn assess(
         state: &CompositeHistoryCatalogState,
         commit: &CompositeCommitIdentity,

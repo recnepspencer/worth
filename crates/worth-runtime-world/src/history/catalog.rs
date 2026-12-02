@@ -80,6 +80,9 @@ pub(crate) use traversal::HistoryTraversalControl;
 pub(crate) struct RuntimeWorldHistoryCatalogContract {
     maximum_commits: RuntimeWorldBudgetLimit,
     maximum_metadata_bytes: RuntimeWorldBudgetLimit,
+    /// Commits kept on the first-parent line below each live head or undone
+    /// tip, so personal undo and redo can return to them.
+    undo_window: usize,
 }
 
 impl RuntimeWorldHistoryCatalogContract {
@@ -90,7 +93,29 @@ impl RuntimeWorldHistoryCatalogContract {
         Self {
             maximum_commits,
             maximum_metadata_bytes,
+            undo_window: 0,
         }
+    }
+
+    pub(crate) const fn with_installed_undo_window(
+        mut self,
+        budgets: &crate::budget::RuntimeWorldBudgets,
+    ) -> Self {
+        if !cfg!(test) {
+            self.undo_window = history_retirement::installed_undo_window(budgets);
+        }
+        self
+    }
+
+    pub(crate) const fn undo_window(self) -> usize {
+        self.undo_window
+    }
+
+    /// This contract keeping `commits` below each head and tip for undo.
+    #[cfg(test)]
+    pub(crate) const fn with_undo_window(mut self, commits: usize) -> Self {
+        self.undo_window = commits;
+        self
     }
 
     pub(crate) const fn maximum_commits(self) -> RuntimeWorldBudgetLimit {

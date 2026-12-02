@@ -17,7 +17,8 @@ impl WorldSelectionReplay {
             Transition::Fork { source, .. } => source,
             Transition::Archive { .. }
             | Transition::DeletionRequested { .. }
-            | Transition::Delete { .. } => transition.branch(),
+            | Transition::Delete { .. }
+            | Transition::Navigate { .. } => transition.branch(),
             Transition::RetainedFork { .. } => return Ok(()),
         };
         let Some(cell) = inputs.history.branch_cell(branch) else {
@@ -50,7 +51,12 @@ impl WorldSelectionReplay {
         if original.receipt().map(|receipt| &receipt.branch_id) != Some(branch) {
             return Ok(());
         }
-        let source_matches_branch = match original.source() {
+        let mut source = original.source();
+        // A step stays on the branch it left.
+        while let Source::Navigated { prior, .. } = source {
+            source = prior;
+        }
+        let source_matches_branch = match source {
             Source::Recorded(source) => source.descriptor().branch_id() == branch,
             Source::Published(coordinates) => {
                 &self
@@ -59,6 +65,7 @@ impl WorldSelectionReplay {
                     .branch_id
                     == branch
             }
+            Source::Navigated { .. } => unreachable!("every step is unwound to its origin"),
         };
         if !source_matches_branch {
             return Err(corrupt(
@@ -91,6 +98,11 @@ fn matches_transition(current: &RelationalBranchBasisDescriptor, transition: &Tr
                 })
         }
         Transition::Archive {
+            prior_generation,
+            prior_truth_version,
+            ..
+        }
+        | Transition::Navigate {
             prior_generation,
             prior_truth_version,
             ..

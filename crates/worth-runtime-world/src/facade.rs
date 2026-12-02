@@ -44,7 +44,7 @@ pub use crate::basis::AdmittedCompositeRuntimeWorldBasis;
 pub use crate::branch::{
     BranchProtection, BranchProtectionDenial, BranchProtectionState, CurrentProductHead,
     FrontierTag, HomeFrontierId, ProductBranchMergeDenial, RuntimeWorldReferenceDenial, TagName,
-    TAG_REFERENCE_PREFIX,
+    WorkspaceCustodyMode, TAG_REFERENCE_PREFIX,
 };
 
 pub use crate::branch::{
@@ -217,6 +217,9 @@ pub use crate::lifecycle::RuntimeWorldAuthoredHomeBuilder;
 
 pub use crate::publication::world_branch_program_source_commitment;
 
-pub use crate::lifecycle::ProductRootAdoptionDenial;
+pub use crate::lifecycle::{
+    ProductBranchNavigationDenial, ProductNavigationPrincipal, ProductRootAdoptionDenial,
+    RecoveredNavigationAudit,
+};
 
 pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};

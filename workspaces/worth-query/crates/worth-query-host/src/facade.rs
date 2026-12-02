@@ -161,6 +161,7 @@ pub use crate::source_custody::{
     WorthQuerySourceCustodyPhase, WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
 };
 pub mod temporal_contribution;
+pub mod undo;
 pub mod world_management;
 pub use worth_foundational::facade::{CanonicalDigestId, DurableOwnerFamily};
 /// Typed refusal from fresh authored-program installation before Home service.

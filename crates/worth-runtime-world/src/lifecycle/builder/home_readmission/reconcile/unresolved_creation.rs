@@ -200,7 +200,7 @@ where
     };
     let before = references
         .descriptors
-        .get(&intent.source.commit)
+        .get(&intent.source)
         .ok_or(Denial::MissingPredecessor)?;
     let identity = native
         .branch_identity(target)

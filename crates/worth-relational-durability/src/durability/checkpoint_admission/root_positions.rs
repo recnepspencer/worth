@@ -17,7 +17,12 @@ pub(super) fn read(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<ExecutionOrderedMap<CommitId, RequiredOutputPublicationPositions>, Refusal> {
     traversal(roots.len(), request)?;
-    let roots = named_field(roots, "roots", &["roots", "empty", "schemas"], request)?;
+    let roots = named_field(
+        roots,
+        "roots",
+        &["regions", "roots", "empty", "schemas"],
+        request,
+    )?;
     let mut positions = ExecutionOrderedMap::default();
     let mut stopped = None;
     traversal(roots.0.len(), request)?;

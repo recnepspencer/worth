@@ -68,12 +68,10 @@ pub(super) fn validate(
                 cell.branch_id.0
             ))
         })?;
-        validate_branch_root_headers(
-            manifest,
-            root,
-            head,
-            &mut any_index_branch,
-        )?;
+        // A branch navigated back from newer commits is captured at its lead,
+        // whose naming may run past the head, never past the covered tail.
+        let naming_bound = tail_commit.map_or(head, |tail| tail.max(head));
+        validate_branch_root_headers(manifest, root, naming_bound, &mut any_index_branch)?;
 
         // Per-branch authoritative coverage: neither own lineage events nor
         // inherited fork lineage/groups may be silently replaced by an empty root,
@@ -119,7 +117,9 @@ pub(super) fn validate(
         }
     }
     if !manifest.lineage_events.is_empty() && !any_index_branch {
-        return Err(corrupt("checkpoint lineage events lack a corresponding branch name index"));
+        return Err(corrupt(
+            "checkpoint lineage events lack a corresponding branch name index",
+        ));
     }
     Ok(())
 }
@@ -267,7 +267,6 @@ fn validate_branch_root_headers(
                     "branch naming basis claims events without any naming pages",
                 ));
             }
-
         }
     } else if has_naming_pages {
         return Err(corrupt("branch omitted naming header despite naming pages"));
