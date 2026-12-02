@@ -46,6 +46,10 @@ impl WorthQueryUserFacingRefusal for UndoDenial {
                 "Finish or cancel the open edit before undoing.",
             ),
             Self::InvalidLabel => say(Validation, "That step name can't be used."),
+            Self::RecoveryRequired => say(
+                Unavailable,
+                "Reopen this workspace to find out whether the step completed.",
+            ),
             Self::Unavailable(_) => say(Unavailable, "Undo is unavailable right now. Try again."),
         };
         summary.with_report(self)

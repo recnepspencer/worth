@@ -89,6 +89,11 @@ where
     pub fn basis_port(&self) -> SignalBranchBasisPort<D, I, T> {
         self.services.basis_port()
     }
+    pub(super) fn workspace_port(
+        &self,
+    ) -> worth_signal::facade::branch::SignalWorkspacePort<D, I, T> {
+        self.services.workspace_port()
+    }
     pub fn source_port(&self) -> SignalDurableBranchSourcePort<D, I, T> {
         self.services.source_port()
     }

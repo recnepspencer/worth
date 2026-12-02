@@ -119,3 +119,49 @@ fn a_review_cannot_reuse_a_redo_tip_pin() {
         Err(Denial::Malformed)
     ));
 }
+
+#[test]
+fn adoption_cleanup_releases_only_the_observed_redo_pin() {
+    use crate::VolatileHomeRetention;
+    use worth_foundational::facade::HomeIncarnation;
+    use worth_runtime_world::facade::{
+        HomeFrontierComponents, HomeRootManifest, PhysicalRootPointer,
+    };
+
+    let custody = super::HomeBranchCustody::memory(
+        super::ledger_tests::home(),
+        VolatileHomeRetention::new(|| {
+            let at = |position| PhysicalRootPointer::from_retention_owner(1, position);
+            HomeRootManifest::seal(
+                HomeIncarnation::initial(),
+                1,
+                HomeFrontierComponents {
+                    native_root: at(1),
+                    world_root: at(2),
+                    signal_root: at(3),
+                    product_map_root: at(4),
+                },
+                [0; 32],
+            )
+        }),
+    );
+    let funding = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(None),
+        worth_execution::CancellationSource::new().token(),
+        None,
+    );
+    let request = worth_execution::ExecutionRequest::serial(&funding);
+    let observed = custody.pin_redo_tip(&request, 3, 30).unwrap();
+    custody
+        .release_observed_redo_tip(&request, 3, observed)
+        .unwrap();
+    assert_eq!(custody.redo_tip(3).unwrap(), None);
+
+    // The old branch undoes again at the same tip while adoption's cleanup is pending.
+    let newer = custody.pin_redo_tip(&request, 3, 30).unwrap();
+    assert_ne!(newer.frontier_pin, observed.frontier_pin);
+    custody
+        .release_observed_redo_tip(&request, 3, observed)
+        .unwrap();
+    assert_eq!(custody.redo_tip(3).unwrap(), Some(newer));
+}

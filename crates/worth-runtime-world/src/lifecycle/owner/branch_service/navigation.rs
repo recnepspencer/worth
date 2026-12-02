@@ -75,16 +75,51 @@ where
                 _ => Denial::HeadMoved,
             })?;
         let journaled = Journaled::new(false);
-        let prepared = self.navigate_relational(request, expected, target, |relational| {
-            let successor = self.navigated_head(expected, target, relational.clone())?;
-            let observation = self.observe_navigation_successor(&successor)?;
-            match self.journal_navigation(request, expected, target, principal) {
-                Ok(recorded) => journaled.set(recorded),
-                Err(Ok(denial)) | Err(Err(denial)) => return Err(denial),
-            }
-            Ok((successor, observation))
-        });
-        let (successor, observation) = match prepared.and_then(|prepared| prepared) {
+        let navigate = || {
+            self.navigate_relational(request, expected, target, |relational| {
+                let successor = self.navigated_head(expected, target, relational.clone())?;
+                let observation = self.observe_navigation_successor(&successor)?;
+                match self.journal_navigation(request, expected, target, principal) {
+                    Ok(recorded) => {
+                        journaled.set(recorded);
+                        if recorded
+                            && self
+                                .state
+                                .operation_control
+                                .stop_after_navigation_record_for_test()
+                        {
+                            return Err(Denial::RecoveryRequired);
+                        }
+                    }
+                    Err(Ok(denial)) | Err(Err(denial)) => return Err(denial),
+                }
+                Ok((successor, observation))
+            })
+            .and_then(|prepared| prepared)
+        };
+        let (before, selected) = (
+            expected.basis().signal_basis(),
+            target.basis().signal_basis(),
+        );
+        let prepared = if before.admission_identity() == selected.admission_identity() {
+            navigate()
+        } else {
+            let basis = self.state.signal.workspace_port();
+            let retain = match self.state.signal.authored() {
+                Some(authored) if before.branch_id() == selected.branch_id() => authored
+                    .source_port()
+                    .retain_workspace_point(request, selected)
+                    .map_err(|_| Denial::Signal),
+                _ => Ok(()),
+            };
+            retain.and_then(|()| {
+                basis
+                    .select_workspace_point(request, before, selected, navigate)
+                    .map_err(|_| Denial::Signal)
+                    .and_then(std::convert::identity)
+            })
+        };
+        let (successor, observation) = match prepared {
             Ok(prepared) => prepared,
             Err(_) if journaled.get() => return Err(Denial::RecoveryRequired),
             Err(Denial::RecoveryRequired) => return Err(Denial::RecoveryRequired),

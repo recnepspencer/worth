@@ -29,15 +29,23 @@ where
         group_label: Option<&str>,
     ) -> Result<(), Denial> {
         let group = group_label
-            .filter(|label| crate::lifecycle::workspace_metadata::group_label_is_valid(label))
             .filter(|_| candidate.selected_commit() != expected.selected_commit())
-            .map(
-                |label| crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
+            .map(|label| {
+                let label = (!label.is_empty()
+                    && crate::lifecycle::workspace_metadata::group_label_is_valid(label))
+                .then(|| std::sync::Arc::from(label));
+                crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
                     base: expected.selected_commit().ordinal(),
-                    label: std::sync::Arc::from(label),
-                },
-            );
-        let group_label = group.as_ref().map(|group| group.label.clone());
+                    label,
+                }
+            });
+        // A present empty wire label represents an anonymous group.
+        let group_label = group.as_ref().map(|group| {
+            group
+                .label
+                .clone()
+                .unwrap_or_else(|| std::sync::Arc::from(""))
+        });
         let install_group = || {
             if let Some(group) = group {
                 self.state
@@ -114,6 +122,14 @@ where
             })
             .transpose()
             .map_err(Denial::Durable)?;
+        let install = || {
+            install_group();
+            root.hand_protection_to(&successor);
+            branches.install_root(candidate.lifecycle_incarnation(), true);
+            self.state
+                .operation_control
+                .root_installed_for_test(candidate.selected_commit().ordinal());
+        };
         source
             .while_both_current(target, (), |(), _, _| {
                 request.check_live().map_err(Denial::Stopped)?;
@@ -132,9 +148,7 @@ where
                     let mut publication = RootPublicationFence::new(branches);
                     match binding.publish_until_settled(&subject, request, None) {
                         Ok(_) => {
-                            install_group();
-                            root.hand_protection_to(&successor);
-                            branches.install_root(candidate.lifecycle_incarnation(), true);
+                            install();
                             publication.resolve();
                             return Ok(());
                         }
@@ -154,9 +168,7 @@ where
                         Err(_) => return Err(Denial::RecoveryRequired),
                     }
                 }
-                install_group();
-                root.hand_protection_to(&successor);
-                branches.install_root(candidate.lifecycle_incarnation(), true);
+                install();
                 Ok(())
             })
             .map_err(|_| Denial::HeadMoved)?

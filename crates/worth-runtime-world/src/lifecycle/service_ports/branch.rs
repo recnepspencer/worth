@@ -63,6 +63,7 @@ impl RuntimeWorldBranchPort {
     }
 
     /// Select a root and record the adopted modal step in the same movement.
+    /// Pass an empty label to record a group without a display label.
     pub fn adopt_workspace_root(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
@@ -75,7 +76,7 @@ impl RuntimeWorldBranchPort {
             .adopt_product_root(request, expected, candidate, group_label)
     }
 
-    pub fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Arc<str>)> {
+    pub fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Option<Arc<str>>)> {
         self.service().ok()?.adopted_workspace_group(commit)
     }
 

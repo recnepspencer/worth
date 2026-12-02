@@ -80,3 +80,52 @@ fn signal_only_and_mixed_steps_reselect_the_retained_memory_points() {
         court.finish();
     }
 }
+
+#[test]
+fn a_fresh_signal_edit_can_commit_from_the_undone_memory_head() {
+    use crate::court::ordinary_context::routing::INPUT;
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let court = CompositeSupplyChainCourt::compile();
+    let base = court.bootstrap();
+    let token = RuntimeWorldCancellationSource::new().token();
+    let port = court.world.publication_port();
+    let edit = |head: &ProductBranchObservation| {
+        let prepared = port
+            .prepare_with_signal(
+                head.clone(),
+                CompositePublicationIntent::with_signal(None),
+                &token,
+                None,
+            )
+            .unwrap();
+        let outcome = port.execute_with_signal(
+            request,
+            prepared,
+            &mut court.context(&request, head),
+            &token,
+            |tx| tx.mark_changed(court.nodes.source, INPUT),
+        );
+        let RuntimeWorldPublicationOutcome::Performed(done) = outcome else {
+            panic!("Signal edit: {outcome:?}");
+        };
+        drop(done.consume());
+        court.observe(head)
+    };
+    let tip = edit(&base);
+    let branches = court.world.branch_port();
+    let target = branches
+        .observe_recorded_step(&request, &tip, base.selected_commit().ordinal(), BUDGET)
+        .unwrap();
+    let undone = branches
+        .navigate_product_branch(&request, &tip, &target)
+        .unwrap();
+    let edited = edit(&undone);
+    assert_eq!(edited.parent_commit(), Some(base.selected_commit()));
+    assert!(
+        edited.basis().signal_basis().observation().generation()
+            > tip.basis().signal_basis().observation().generation()
+    );
+    drop((base, tip, target, undone, edited));
+    court.finish();
+}

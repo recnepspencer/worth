@@ -64,7 +64,7 @@ where
             None
         };
         let mut conditional = None;
-        let mut generation = self.head_generation;
+        let mut generation = self.issued_generation;
         let mut restore_snapshot = self.restore_snapshot_id;
         let transaction = match candidate.execute_canonical_transaction(
             execution,
@@ -163,6 +163,7 @@ where
             );
             std::mem::swap(&mut self.state, &mut prepared.state);
             self.head_generation = prepared.generation;
+            self.issued_generation = prepared.generation;
             self.restore_snapshot_id = prepared.restore_snapshot;
             self.conditional_execution_basis = None;
             self.install_durable_coordinates(record.source_point());

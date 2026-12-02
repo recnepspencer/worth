@@ -287,7 +287,7 @@ pub(crate) trait RuntimeWorldBranchService:
         group_label: Option<&str>,
     ) -> Result<(), super::ProductRootAdoptionDenial>;
 
-    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, std::sync::Arc<str>)>;
+    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Option<std::sync::Arc<str>>)>;
 
     fn recovered_navigation_audits(&self) -> Vec<super::RecoveredNavigationAudit>;
 

@@ -108,6 +108,7 @@ pub(crate) fn step<P: InstallableProgram>(
             Err(refused) => Err(denial::from_branch(refused)),
         };
         if let Err(refused) = &moved
+            && !matches!(refused, UndoDenial::RecoveryRequired)
             && let Err(cause) = operation.audit_refused_step(way, refused)
         {
             return Ok(Err(UndoDenial::Unavailable(

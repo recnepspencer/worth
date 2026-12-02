@@ -17,6 +17,7 @@ mod conditional_execution;
 mod conditional_owned_async;
 mod durable_advance;
 mod durable_coordinates;
+mod workspace;
 use conditional_capture::SignalPublishedConditionalExecutionBasis;
 
 /// The one canonical mutable state payload for a sealed live branch.
@@ -36,6 +37,7 @@ where
     definition_basis: u64,
     state: BranchState<D, I, T>,
     head_generation: u64,
+    issued_generation: u64,
     restore_snapshot_id: Option<SignalSnapshotId>,
     conditional_execution_basis: Option<SignalPublishedConditionalExecutionBasis>,
     durable_coordinates: Option<durable_coordinates::SignalDurableCellCoordinates>,
@@ -100,6 +102,7 @@ where
             definition_basis,
             state,
             head_generation,
+            issued_generation: head_generation,
             restore_snapshot_id,
             conditional_execution_basis: None,
             durable_coordinates: None,
@@ -167,6 +170,7 @@ where
         std::mem::swap(&mut self.state, &mut prepared.state);
         self.handle.head_snapshot_id = Some(prepared.snapshot.meta.snapshot_id);
         self.head_generation = prepared.generation;
+        self.issued_generation = prepared.generation;
         self.restore_snapshot_id = None;
         self.conditional_execution_basis = None;
     }
@@ -194,6 +198,7 @@ where
         self.state = prepared.state;
         self.handle.head_snapshot_id = Some(prepared.snapshot_id);
         self.head_generation = prepared.generation;
+        self.issued_generation = prepared.generation;
         self.restore_snapshot_id = Some(prepared.snapshot_id);
         self.conditional_execution_basis = None;
     }
@@ -218,7 +223,7 @@ where
     }
 
     fn next_generation(&self) -> Result<u64, SignalError> {
-        FoundationalBranchReferenceGeneration::new(self.head_generation)
+        FoundationalBranchReferenceGeneration::new(self.issued_generation)
             .checked_advance()
             .map(FoundationalBranchReferenceGeneration::get)
             .map_err(|denial| {
@@ -271,16 +276,23 @@ where
     where
         F: FnOnce(&mut SignalTransaction<'_, D, I, E, Ctx, T>) -> Result<(), SignalError>,
     {
+        let mut generation = self.issued_generation;
         self.state
             .execute_canonical_transaction(
                 execution,
-                &mut self.head_generation,
+                &mut generation,
                 &mut self.restore_snapshot_id,
                 Some(conditional_operation_scope),
                 runtime_ctx,
                 apply,
             )
-            .map(|outcome| outcome.map(|transaction| *transaction))
+            .map(|outcome| {
+                outcome.map(|transaction| {
+                    self.head_generation = generation;
+                    self.issued_generation = generation;
+                    *transaction
+                })
+            })
     }
 }
 #[cfg(test)]

@@ -43,6 +43,8 @@ mod owner_backing;
 mod owner_metadata;
 mod service_ports;
 mod unavailable;
+mod workspace_port;
+pub use workspace_port::{SignalWorkspacePort, SignalWorkspaceSelectionDenial};
 
 pub(crate) use cancellation::SignalOwnerMovementPermit;
 pub(in crate::branch) use cell_incarnation::SignalBranchCellIncarnation;
@@ -75,16 +77,16 @@ pub use conditional_execution::{
     SignalConditionalServiceExecutionRequest, SignalConditionalServiceIssuanceDenial,
     SignalConditionalSuccessorTransition, SignalConditionalTemporalPartition,
     SignalConditionalTemporalPartitionDenial, SignalConditionalTemporalPreviousValueDenial,
-    SignalConditionalTemporalPromotion,
-    SignalConditionalTemporalPromotionView, SignalOwnedAsyncCompletionAdmission,
-    SignalOwnedAsyncCompletionCommit, SignalOwnedAsyncManagedAdmission,
-    SignalOwnedAsyncManagedProgress, SignalOwnedAsyncManagedQueueBinding,
-    SignalOwnedAsyncManagedReport, SignalOwnedAsyncQueueDenial, SignalOwnedAsyncReleasedResource,
-    SignalOwnedAsyncReleasedRetry, SignalOwnedAsyncRequestAdmission,
-    SignalOwnedAsyncResourceReleaseRefusal, SignalOwnedAsyncRetentionStorageForTest,
-    SignalOwnedAsyncRetryAdmission, SignalOwnedAsyncRetrySchedule,
-    SignalOwnedAsyncRevalidationAdmission, SignalOwnedAsyncSourceBinding,
-    SignalOwnedAsyncTimeoutAdmission, SignalPreparedConditionalInstallationExtension,
+    SignalConditionalTemporalPromotion, SignalConditionalTemporalPromotionView,
+    SignalOwnedAsyncCompletionAdmission, SignalOwnedAsyncCompletionCommit,
+    SignalOwnedAsyncManagedAdmission, SignalOwnedAsyncManagedProgress,
+    SignalOwnedAsyncManagedQueueBinding, SignalOwnedAsyncManagedReport,
+    SignalOwnedAsyncQueueDenial, SignalOwnedAsyncReleasedResource, SignalOwnedAsyncReleasedRetry,
+    SignalOwnedAsyncRequestAdmission, SignalOwnedAsyncResourceReleaseRefusal,
+    SignalOwnedAsyncRetentionStorageForTest, SignalOwnedAsyncRetryAdmission,
+    SignalOwnedAsyncRetrySchedule, SignalOwnedAsyncRevalidationAdmission,
+    SignalOwnedAsyncSourceBinding, SignalOwnedAsyncTimeoutAdmission,
+    SignalPreparedConditionalInstallationExtension,
 };
 pub(crate) use counters::SignalOwnerServiceCounters;
 pub use lifecycle_port::SignalBranchLifecyclePort;

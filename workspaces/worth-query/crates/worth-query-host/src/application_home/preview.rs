@@ -305,6 +305,13 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 denial: WorthQueryPreviewAdoptDenial::ReadOverlay,
             });
         }
+        let source = preview.expected_source().lifecycle_incarnation().ordinal();
+        let observed_tip = self
+            .environments
+            .branch_custody()
+            .redo_tip(source)
+            .ok()
+            .flatten();
         let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
         let result = self
             .graph_runtime()
@@ -323,7 +330,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             });
         match adopted {
             Ok((previous, tip)) => {
-                super::branch_catalog::release_adopted_redo_tip(self, &preview.expected_source());
+                if let Some(tip) = observed_tip {
+                    super::branch_catalog::release_adopted_redo_tip(self, source, tip);
+                }
                 Ok((previous, tip))
             }
             Err(denial) => Err(WorthQueryPreviewAdoptFailure { preview, denial }),

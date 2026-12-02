@@ -15,6 +15,7 @@ pub enum ProductBranchNavigationDenial {
     Protection(crate::branch::BranchProtectionDenial),
     Branch(crate::branch::RuntimeWorldBranchAdmissionDenial),
     Relational(worth_relational::facade::branch::RelationalBranchNavigationDenial),
+    Signal,
     /// The component heads no longer correspond.
     Correspondence,
     /// Head retention or history protection could not be issued.
@@ -68,6 +69,11 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
         "relational",
         "The Relational owner refused to move its branch head.",
         (Conflict, Retry(AfterBackoff))
+    ),
+    Self::Signal => (
+        "signal",
+        "The Signal owner could not select the retained workspace point.",
+        (Conflict, Retry(AfterBasisAdvance))
     ),
     Self::Correspondence => (
         "correspondence",

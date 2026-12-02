@@ -28,8 +28,7 @@ pub enum UndoRewindBarrier {
 /// [`WorthQueryUserFacingRefusal`](crate::refusal_summary::WorthQueryUserFacingRefusal).
 ///
 /// Every refusal leaves the branch
-/// as it was, except `Unavailable` reporting a step World completes when the
-/// Home next opens.
+/// as it was, except `RecoveryRequired` whose outcome is resolved on reopen.
 #[derive(Debug)]
 pub enum UndoDenial {
     HomeClosed,
@@ -56,12 +55,14 @@ pub enum UndoDenial {
     RewindBlocked(UndoRewindBarrier),
     /// A step label must be 1..=256 bytes of text without control characters.
     InvalidLabel,
+    /// The step may be durable. Reopen the Home to resolve its outcome.
+    RecoveryRequired,
     /// Storage, World or execution stopped the step; the code says which.
     Unavailable(String),
 }
 
 worth_query_admission::query_denial_report!(
-    UndoDenial, "query.host.undo", "The undo or redo did not move.",
+    UndoDenial, "query.host.undo", "The undo or redo did not return a settled move.",
     match {
         Self::HomeClosed => (NotFound),
         Self::AuthenticationExpired | Self::Unauthorized => (Authorization),
@@ -69,6 +70,7 @@ worth_query_admission::query_denial_report!(
         Self::SharedBranchRequiresRevert { .. } => (Conflict),
         Self::AtRoot | Self::AtTip | Self::InvalidLabel => (InvalidInput),
         Self::RewindBlocked(_) => (Conflict),
+        Self::RecoveryRequired => (Indeterminate),
         Self::Unavailable(_) => (Unavailable),
     }
 );
@@ -105,6 +107,12 @@ pub(crate) fn from_step(denial: &StepDenial) -> UndoDenial {
     ) && barrier_of(denial).is_none()
     {
         return UndoDenial::Unauthorized;
+    }
+    if matches!(
+        denial,
+        StepDenial::Navigation(NavigationDenial::RecoveryRequired)
+    ) {
+        return UndoDenial::RecoveryRequired;
     }
     match barrier_of(denial) {
         Some(UndoRewindBarrier::SharedOrProtectedBranch) => {

@@ -1,4 +1,5 @@
 mod initial_empty_stop;
+
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
@@ -35,6 +36,7 @@ pub(crate) mod retirement;
 pub(crate) mod retirement_planning;
 pub(crate) mod snapshot;
 mod unpublished_state;
+mod workspace;
 
 pub(in crate::branch::owner_services) use fork_custody::SignalBranchForkSourceCustody;
 

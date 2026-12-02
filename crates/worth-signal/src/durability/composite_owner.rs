@@ -25,6 +25,10 @@ where
     pub fn source_port(&self) -> SignalDurableBranchSourcePort<D, I, T> {
         self.source.clone()
     }
+    pub fn workspace_port(&self) -> crate::branch::SignalWorkspacePort<D, I, T> {
+        crate::branch::SignalWorkspacePort(self.basis.clone())
+    }
+
     pub fn mutation_port(&self) -> SignalDurableBranchMutationPort<D, I, E, Ctx, T> {
         self.mutation.clone()
     }

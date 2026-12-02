@@ -17,6 +17,8 @@ pub(crate) use currentness_hold::ProductCurrentnessLatchForTest;
 pub use currentness_hold::RuntimeWorldProductCurrentnessPauseForTest;
 #[path = "operation_control/performed_publication.rs"]
 mod performed_publication;
+#[path = "operation_control/workspace.rs"]
+mod workspace;
 
 #[derive(Clone, Default)]
 pub struct RuntimeWorldOperationControlForTest {
@@ -24,6 +26,7 @@ pub struct RuntimeWorldOperationControlForTest {
     recovered_disposition: Arc<recovered_disposition::RecoveredDispositionSlot>,
     pending_product_compare: Arc<ProductCompareSlot>,
     pending_currentness: Arc<ProductCurrentnessSlot>,
+    workspace: Arc<workspace::WorkspaceControls>,
 }
 #[derive(Default)]
 struct ProductCompareSlot {

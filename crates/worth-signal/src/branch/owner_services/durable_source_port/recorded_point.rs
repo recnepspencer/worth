@@ -81,6 +81,10 @@ where
                 || owner.acquire_admitted_retention(&admission, id),
             )
             .map_err(|denial| D::Source(S::Retention(denial)))?;
+        let _ = basis
+            .0
+            .recorded_workspace_point
+            .set(Box::new(point.clone()));
         Ok(SignalReadmittedSourcePoint::from_owner(
             point.clone(),
             original,

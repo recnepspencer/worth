@@ -95,13 +95,12 @@ fn a_crash_after_reaching_the_tip_releases_its_pin_on_reopen() {
             let rows: Vec<_> = audit
                 .iter()
                 .filter(|entry| {
-                    entry.operation() == Some(operation)
-                        && entry.revision() == Some(revision)
-                        && entry.refusal_code().is_none()
+                    entry.operation() == Some(operation) && entry.revision() == Some(revision)
                 })
                 .collect();
             assert_eq!(rows.len(), 1, "each committed revision is audited once");
             assert_eq!(rows[0].principal(), original_principal);
+            assert!(rows[0].refusal_code().is_none());
         }
     };
     assert_audits(&desk);
@@ -219,4 +218,37 @@ fn a_cursor_inspecting_a_pinned_undo_leaves_the_redo_available() {
         desk.redone();
         assert_eq!(desk.on_hand("bolt"), 103);
     });
+}
+
+#[test]
+fn an_unresolved_navigation_gets_one_committed_audit_on_reopen() {
+    use worth_query_host::facade::branches::BranchAuditOperation;
+
+    let desk = three_edits();
+    let before = desk.cursor().head;
+    desk.home
+        .runtime()
+        .runtime()
+        .world_operation_control_for_test()
+        .stop_after_navigation_record_once_for_test();
+    assert!(matches!(
+        desk.undo(before),
+        Err(UndoDenial::RecoveryRequired)
+    ));
+
+    let mut desk = desk.crashed();
+    for _ in 0..2 {
+        assert_eq!(desk.on_hand("bolt"), 103);
+        assert_eq!(desk.cursor().head.generation(), before.generation() + 1);
+        let audit = desk.session().branches().audit_log(None, 64).unwrap();
+        let undo: Vec<_> = audit
+            .iter()
+            .filter(|entry| entry.operation() == Some(BranchAuditOperation::Undo))
+            .collect();
+        assert_eq!(undo.len(), 1, "complete audit trail: {audit:?}");
+        assert_eq!(undo[0].revision(), Some(before.generation() + 1));
+        assert_eq!(undo[0].principal().1, "owner");
+        assert!(undo[0].refusal_code().is_none());
+        desk = desk.reopened();
+    }
 }

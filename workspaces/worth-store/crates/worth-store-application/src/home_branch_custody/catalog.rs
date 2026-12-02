@@ -243,15 +243,29 @@ impl HomeBranchCustody {
         branch: u64,
         committed: u64,
     ) -> Result<(), Denial> {
+        self.release_matching_redo_tip(request, branch, |tip| tip.tip_commit < committed)
+    }
+
+    /// Release exactly the pin observed before adopting another branch.
+    pub fn release_observed_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        observed: super::undo::HomeRedoTip,
+    ) -> Result<(), Denial> {
+        self.release_matching_redo_tip(request, branch, |tip| tip == observed)
+    }
+
+    fn release_matching_redo_tip(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        branch: u64,
+        matches: impl FnOnce(super::undo::HomeRedoTip) -> bool,
+    ) -> Result<(), Denial> {
         let mut slot = self.state();
         let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
         self.settle_unresolved(request, state)?;
-        if state
-            .ledger
-            .undo()
-            .redo_tip(branch)
-            .is_some_and(|tip| tip.tip_commit < committed)
-        {
+        if state.ledger.undo().redo_tip(branch).is_some_and(matches) {
             self.write(request, state, CustodyRecord::RedoTipReleased { branch })?;
             self.drain_review_frontiers(state);
             drop(slot);

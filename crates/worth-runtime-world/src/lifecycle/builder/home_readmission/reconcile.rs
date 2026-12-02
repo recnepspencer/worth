@@ -22,6 +22,7 @@ mod root_selection;
 use root_selection::install_adopted_root;
 mod horizon;
 mod navigation;
+mod signal_selection;
 #[cfg(test)]
 pub(crate) use horizon::require_retained_native_predecessor;
 mod unpublished;
@@ -70,6 +71,7 @@ where
         let mut points = Points::default();
         let mut descriptors = Descriptors::default();
         let mut horizon = horizon::HorizonContext::default();
+        let mut signal_selection = signal_selection::RecoveredSignalSelection::default();
         for key in recovered.admitted_order.values() {
             let reference = recovered
                 .references
@@ -78,6 +80,9 @@ where
             execution.consult().map_err(|cause| {
                 Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
             })?;
+            if matches!(&reference.record().record, WorldRecord::OpenAttempt(_)) {
+                signal_selection.note_publication(reference.event_position(), recovered);
+            }
             let commit_id = reference.fields().2;
             descriptors.note_origin(commit_id, key, execution)?;
             if recovered.retired_history.contains_key(&commit_id) {
@@ -283,6 +288,14 @@ where
                         .origin(&step.selected.commit)
                         .ok_or(Denial::MissingPredecessor)?;
                     let point = points.get(selected).ok_or(Denial::MissingPredecessor)?;
+                    let before = points
+                        .get(&key_of(&step.expected))
+                        .ok_or(Denial::MissingPredecessor)?;
+                    signal_selection.note_navigation(
+                        before,
+                        point,
+                        observed.basis().signal_basis(),
+                    );
                     (observed, after, point.clone())
                 }
                 WorldRecord::Owner { .. }
@@ -311,6 +324,7 @@ where
                 reconcile_branch_closure(root, &observation, retired.is_archived())?;
             }
         }
+        signal_selection.install(signal, &signal_effects, execution)?;
         install_adopted_root(root, recovered)?;
         navigation::readmit_audit(root, recovered);
         reference_policy::install(root, recovered, execution)?;

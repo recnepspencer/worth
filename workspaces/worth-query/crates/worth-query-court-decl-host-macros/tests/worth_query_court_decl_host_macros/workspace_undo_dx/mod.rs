@@ -11,6 +11,7 @@ mod fork_reopen;
 mod group_court;
 mod linear_court;
 mod shared_court;
+mod signal_court;
 
 use std::num::NonZeroUsize;
 use std::path::PathBuf;

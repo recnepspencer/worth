@@ -12,7 +12,7 @@ where
     I: Copy + Ord,
     T: Copy + Ord,
 {
-    pub(in crate::logic::transaction::runtime) fn readmit_authored(
+    pub(crate) fn readmit_authored(
         graph: Box<SignalGraph>,
         config: SignalRuntimeConfig<T>,
         handle: &SignalBranchHandle,

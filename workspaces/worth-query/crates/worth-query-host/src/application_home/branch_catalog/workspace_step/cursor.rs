@@ -60,7 +60,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
 
     fn step_label(&self, commit: u64) -> Result<Option<String>, UndoDenial> {
         if let Some((_, label)) = self.branch_port().adopted_workspace_group(commit) {
-            return Ok(Some(label.to_string()));
+            return Ok(label.as_deref().map(str::to_owned));
         }
         let step = self
             .custody()

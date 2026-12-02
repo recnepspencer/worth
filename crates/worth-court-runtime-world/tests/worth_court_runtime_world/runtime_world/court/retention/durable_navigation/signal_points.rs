@@ -83,3 +83,55 @@ fn signal_only_and_mixed_steps_restore_their_selected_points_on_reopen() {
         f.finish(&request);
     }
 }
+
+#[test]
+fn a_fresh_signal_edit_can_commit_after_undo_and_cold_readmission() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let publish = |f: &Fixture, from: &ProductBranchObservation| {
+        let token = RuntimeWorldCancellationSource::new().token();
+        let port = f.world.publication_port();
+        let WorldOpenAttemptOutcome::Opened(opened) = port
+            .prepare_query_publication_with_signal(
+                &request,
+                from.clone(),
+                f.recorder.program_source(from),
+                None,
+                &token,
+                None,
+            )
+            .unwrap()
+            .advance(&request)
+        else {
+            panic!("Signal open")
+        };
+        let prepared = opened.prepare_signal(&f.native, &request, None).unwrap();
+        let outcome = port.execute_durable_with_signal(request, prepared, &mut (), &token, |tx| {
+            tx.emit_event(());
+            Ok(())
+        });
+        let WorldDurablePublicationOutcome::Performed(done) = outcome else {
+            panic!("Signal edit from the selected point: {outcome:?}");
+        };
+        drop(done.consume());
+        head(f)
+    };
+    for reopen in [false, true] {
+        let mut f = Fixture::journal(&request);
+        let base_commit = at(&root(&mut f, &request)).0;
+        let tip = publish(&f, &head(&f));
+        let prior_generation = tip.basis().signal_basis().observation().generation();
+        let undone = step_to(&f, &request, &tip, base_commit).unwrap();
+        assert_eq!(at(&undone).0, base_commit);
+        drop((tip, undone));
+        let f = if reopen { f.reopen(&request) } else { f };
+        let edited = publish(&f, &head(&f));
+        assert_eq!(parent(&edited), Some(base_commit));
+        assert!(edited.basis().signal_basis().observation().generation() > prior_generation);
+        let selected = at(&edited);
+        drop(edited);
+        let f = f.reopen(&request);
+        assert_eq!(at(&head(&f)), selected);
+        f.finish(&request);
+    }
+}

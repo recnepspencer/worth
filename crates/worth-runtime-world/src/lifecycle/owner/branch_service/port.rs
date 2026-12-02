@@ -122,7 +122,7 @@ where
         RuntimeWorldOwnerRoot::adopt_product_root(self, request, expected, candidate, group_label)
     }
 
-    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, std::sync::Arc<str>)> {
+    fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Option<std::sync::Arc<str>>)> {
         self.state
             .adopted_groups
             .lock()

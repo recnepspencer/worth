@@ -27,7 +27,7 @@ where
                 selected.commit.ordinal(),
                 crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
                     base: expected.commit.ordinal(),
-                    label: label.clone(),
+                    label: (!label.is_empty()).then(|| label.clone()),
                 },
             );
         }

@@ -74,13 +74,11 @@ impl CompositeRuntimeWorldCommit {
                 if signal.basis().admission_identity() != basis.signal_basis().admission_identity()
                     || signal.basis().observation().branch_id()
                         != before.signal_basis().observation().branch_id()
-                    || before
-                        .signal_basis()
-                        .observation()
-                        .generation()
-                        .get()
-                        .checked_add(1)
-                        != Some(signal.basis().observation().generation().get())
+                    // Signal has already verified consecutive issuance in its
+                    // own journal. The selected predecessor can be older
+                    // than that journal's tip after workspace navigation.
+                    || signal.basis().observation().generation()
+                        <= before.signal_basis().observation().generation()
                 {
                     return Err(mismatch());
                 }

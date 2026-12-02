@@ -48,11 +48,9 @@ pub struct RecoveredNavigationAudit {
 #[derive(Clone, Debug)]
 pub(crate) struct AdoptedWorkspaceGroup {
     pub base: u64,
-    pub label: Arc<str>,
+    pub label: Option<Arc<str>>,
 }
 
 pub(crate) fn group_label_is_valid(label: &str) -> bool {
-    !label.is_empty()
-        && label.len() <= MAXIMUM_WORKSPACE_TEXT_BYTES
-        && !label.chars().any(char::is_control)
+    label.len() <= MAXIMUM_WORKSPACE_TEXT_BYTES && !label.chars().any(char::is_control)
 }

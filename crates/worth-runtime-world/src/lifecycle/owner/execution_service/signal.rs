@@ -73,6 +73,13 @@ where
             Option<worth_signal::facade::branch::SignalConditionalDefinitionAdvanceBinding>,
         ) -> Result<(), SignalError>,
     {
+        if attempt.plan().signal().posture() == SignalComponentPlanPosture::AdvanceExact {
+            self.state
+                .signal
+                .workspace_port()
+                .retain_workspace_point(&execution, attempt.plan().signal().expected())
+                .map_err(|_| activation_failure(SignalAttemptProgress::untouched()))?;
+        }
         match (attempt.plan().signal().posture(), request) {
             (SignalComponentPlanPosture::RetainExact, _) => Ok(()),
             (SignalComponentPlanPosture::AdoptSettled, request) => {
