@@ -47,6 +47,32 @@ pub enum WorthQueryMergeReviewMismatch {
 }
 
 impl WorthQueryMergeReview {
+    #[cfg(test)]
+    pub(super) const fn from_canonical_heads(
+        target_branch: u64,
+        target_commit: HistoryRefValue,
+        source_branch: u64,
+        source_commit: HistoryRefValue,
+    ) -> Self {
+        Self {
+            target: ReviewedHead {
+                branch: target_branch,
+                commit: target_commit,
+            },
+            source: ReviewedHead {
+                branch: source_branch,
+                commit: source_commit,
+            },
+        }
+    }
+
+    pub(super) const fn canonical_heads(&self) -> [(u64, &[u8; 32]); 2] {
+        [
+            (self.target.branch, self.target.commit.opaque_bytes()),
+            (self.source.branch, self.source.commit.opaque_bytes()),
+        ]
+    }
+
     pub(super) fn of<S>(
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
         execution: &ExecutionRequest<'_, '_>,

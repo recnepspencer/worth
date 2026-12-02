@@ -38,8 +38,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<NotifyEstateDeath>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()
@@ -94,8 +94,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<FreezeEstateAccount>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()
@@ -150,8 +150,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<OpenEstateCase>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()
@@ -206,8 +206,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<RetransmitEstateDeathNotice>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()

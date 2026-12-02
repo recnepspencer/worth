@@ -49,6 +49,8 @@ pub struct WorthQueryOwnedSession<Schema: ApplicationSchema, Program> {
     environments: Arc<EnvironmentForks>,
     branch_authorization:
         Option<Arc<crate::application_home::branch_catalog::BranchAuthorization<Schema>>>,
+    fork_authorization:
+        Option<Arc<crate::application_home::environment_fork::ForkAuthorization<Schema>>>,
     pulse: WorthQueryCommitPulse,
     settings: SessionSettings<Schema>,
 }
@@ -125,6 +127,7 @@ impl<Schema: ApplicationSchema, Program> Clone for WorthQueryOwnedSession<Schema
             commit_watch: Arc::clone(&self.commit_watch),
             environments: Arc::clone(&self.environments),
             branch_authorization: self.branch_authorization.clone(),
+            fork_authorization: self.fork_authorization.clone(),
             pulse: self.pulse.clone(),
             settings: self.settings.clone(),
         }
@@ -158,6 +161,7 @@ where
             commit_watch: Arc::clone(self.home.commit_watch()),
             environments: Arc::clone(self.home.environments()),
             branch_authorization: self.home.installed_branch_authorization(),
+            fork_authorization: self.home.installed_fork_authorization(),
             pulse: self.home.graph_runtime().commit_pulse(),
             settings: self.settings,
         }
@@ -252,6 +256,7 @@ where
                     &self.commit_watch,
                     &self.environments,
                     self.branch_authorization.as_ref(),
+                    self.fork_authorization.as_ref(),
                 ),
                 settings: self.settings.clone(),
             }));

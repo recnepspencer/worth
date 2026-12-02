@@ -68,6 +68,7 @@ where
     pub(super) external_effect_transport:
         Option<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,
     pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,
+    pub(super) fork_authorization: Option<super::environment_fork::ForkAuthorization<Schema>>,
     pub(super) initial_state: InitialStateFn<'authoring, Schema>,
 }
 
@@ -113,6 +114,7 @@ where
             merge_policies: None,
             external_effect_transport: None,
             branch_authorization: None,
+            fork_authorization: None,
             initial_state: Box::new(|_, _, _| Ok(())),
         }
     }
@@ -132,13 +134,24 @@ where
     /// `InstallableProgram::branch_authorization`, in every session of the Home:
     /// borrowed, owned or on one of its forks. A configurable program binds its
     /// branch abilities to the tenant, institution or site this Home is
-    /// installed for. Forking itself stays governed by
-    /// `InstallableProgram::fork_authorization`.
+    /// installed for. Use [`Self::with_fork_authorization`] to bind environment
+    /// fork abilities alongside it.
     pub fn with_branch_authorization(
         mut self,
         authorization: super::branch_catalog::BranchAuthorization<Schema>,
     ) -> Self {
         self.branch_authorization = Some(authorization);
+        self
+    }
+
+    /// Governs this installation's environment forks by `authorization` in
+    /// place of the program's `InstallableProgram::fork_authorization`, in
+    /// every session and sandbox fork of the Home.
+    pub fn with_fork_authorization(
+        mut self,
+        authorization: super::environment_fork::ForkAuthorization<Schema>,
+    ) -> Self {
+        self.fork_authorization = Some(authorization);
         self
     }
 

@@ -71,6 +71,13 @@ pub struct BankBindingContext<
     Denial: ApplicationStructuredValueBinding = super::MoneyMovementDenialBinding,
 >(std::marker::PhantomData<fn() -> Denial>);
 
+impl BankBindingContext {
+    /// The context an eligibility question about a Bank principal is asked through.
+    pub const fn principal() -> Self {
+        Self(std::marker::PhantomData)
+    }
+}
+
 pub use crate::schema::entities::storage_model::{
     ExternalIdentityKey, ExternalMappingStatus, ExternalPrincipalIdentity, PrincipalIdentity,
     PrincipalIdentityField,

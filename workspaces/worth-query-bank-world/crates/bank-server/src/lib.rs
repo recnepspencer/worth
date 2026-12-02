@@ -16,6 +16,7 @@ mod approval_authentication;
 mod authenticated_principal;
 mod authentication_boundary;
 mod bank_projection;
+mod branching;
 mod committed_dispatch_outbox;
 mod error;
 #[cfg(test)]
@@ -41,7 +42,8 @@ pub use application_definition::{
     DepositDelivery, OpeningFundingAction, OpeningFundingDelivery, PostingIntegrityRefusal,
     PostingIntegrityRefusalBinding, RejectedPaymentAssessmentAction, RejectedPaymentAssessmentRoot,
     ReverseJournalAction, ReverseJournalDelivery, SendMoneyAction, SendMoneyDelivery,
-    WithdrawalAction, WithdrawalDelivery, APPROVAL_LIMIT, APPROVAL_LIMIT_OPERAND,
+    WithdrawalAction, WithdrawalDelivery, ACCOUNTING_REVISION_MISMATCH, ACCOUNT_OVERDRAWN,
+    APPROVAL_LIMIT, APPROVAL_LIMIT_OPERAND, JOURNAL_REVERSED_TWICE,
 };
 pub use application_query::{
     BankAccountActivityContinuation, BankAccountActivityHistoricalResult,
@@ -80,6 +82,10 @@ pub use approved_payment_workflow::{
 pub use authenticated_principal::BankAuthenticatedPrincipal;
 pub use authentication_boundary::BankAuthenticationBoundary;
 pub use bank_projection::{BankProjectionDenial, WorthQueryInvariantAggregateDenial};
+pub use branching::{
+    branch_authorization_for, disclosed_accounts, fork_authorization_for,
+    serving_ledger_protection, BankBranchingUnavailable, LEDGER_INSTITUTION,
+};
 pub use committed_dispatch_outbox::{
     BankCommittedDispatchOutboxObservation, WorthQueryCommittedDispatchOutboxReadDenial,
     WorthQueryDurableDispatchRecordDenial, WorthQueryExternalDispatchAttemptDenial,
@@ -111,13 +117,15 @@ pub use estate_progression::{
 pub use external_effect_transport::BankExternalEffectTransportDenial;
 pub use identity_runtime::{
     bank_application_home, bank_assessed_payments_home, install_payment_workflow_spec,
-    open_bank_application_home, BankAuthenticationConfiguration, BankHomeOpenRefused,
+    open_bank_application_home, open_bank_application_home_with_transport,
+    BankApplicationHomeRequest, BankAuthenticationConfiguration, BankHomeOpenRefused,
     BankHomeRuntime, BankIdentityRuntime, BankIdentityRuntimeWorkflowBinding, BankWorkflowHome,
 };
 pub use inbound_completion::{
     BankEstateRailCompletionInstallationDenial, BankEstateRailCompletionRoute,
     BankPaymentRailCompletionRoute,
 };
+pub use mutation_handlers::{DisburseEstateHandler, SendMoneyHandler};
 pub use operation_commit::{
     BankClosedCapabilityCommand, BankClosedSourceCompletion, BankCommitCanonicalWorkEvidence,
     BankCommitCanonicalWorkPhases, BankCommitReceipt, BankCommitRecoveryKind,

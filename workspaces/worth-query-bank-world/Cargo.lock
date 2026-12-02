@@ -3721,6 +3721,7 @@ dependencies = [
  "bank-domain",
  "bank-external-rail",
  "bank-http-adapter",
+ "bank-server",
  "ed25519-dalek",
  "serde",
  "serde_json",

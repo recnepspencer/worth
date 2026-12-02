@@ -2,7 +2,10 @@
 use super::*;
 use crate::BankApplication;
 mod attachment;
-pub use attachment::{open_bank_application_home, BankHomeOpenRefused};
+pub use attachment::{
+    open_bank_application_home, open_bank_application_home_with_transport,
+    BankApplicationHomeRequest, BankHomeOpenRefused,
+};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAuthenticationAdapterAdmission;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
@@ -11,13 +14,13 @@ use worth_query_host::facade::{
 /// Build Bank's full static installation without attaching workflow execution.
 /// The generic Home alone owns open/readmission/close/reclaim; seeds apply only
 /// to a fresh Home through its existing first-creation initializer.
+///
+/// Returns a [`BankApplicationHomeRequest`] whose open path enforces the
+/// stored governing-institution verification before exposing any usable Home.
 pub fn bank_application_home(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
-) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
-    BankIdentityRuntimeBuildError,
-> {
+) -> Result<BankApplicationHomeRequest<BankApplication>, BankIdentityRuntimeBuildError> {
     bank_application_home_with_index(
         location,
         seed,
@@ -31,10 +34,7 @@ fn bank_application_home_with_index(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
     index: std::sync::Arc<crate::application_definition::current_accounts::AccountIndexWork>,
-) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, BankApplication>,
-    BankIdentityRuntimeBuildError,
-> {
+) -> Result<BankApplicationHomeRequest<BankApplication>, BankIdentityRuntimeBuildError> {
     use crate::application_definition::{
         validated_bank_application, validated_bank_application_p1, validated_bank_application_p2,
     };
@@ -67,7 +67,7 @@ pub fn bank_assessed_payments_home(
     location: WorthQueryApplicationHomeLocation,
     seed: BankWorldSeed,
 ) -> Result<
-    WorthQueryApplicationHomeRequest<'static, BankSchema, crate::BankAssessedPaymentsApplication>,
+    BankApplicationHomeRequest<crate::BankAssessedPaymentsApplication>,
     BankIdentityRuntimeBuildError,
 > {
     use worth_query_host::facade::{
@@ -98,7 +98,7 @@ fn home_with_program<Program>(
     program: worth_query_host::facade::declaration::application_program::ValidatedApplicationProgram<BankSchema, Program>,
     roster: worth_query_host::facade::application_installation::WorthQueryApplicationProgramRoster<'static, BankSchema>,
     revisions: Vec<worth_query_host::facade::declaration::application_program::ApplicationProgramRevision>,
-) -> Result<WorthQueryApplicationHomeRequest<'static, BankSchema, Program>, BankIdentityRuntimeBuildError>
+) -> Result<BankApplicationHomeRequest<Program>, BankIdentityRuntimeBuildError>
 where Program: worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<
     BankSchema, Contributions = <BankApplication as worth_query_host::facade::declaration::application_program::ApplicationProgramDefinition<BankSchema>>::Contributions>,
 {
@@ -107,7 +107,28 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
     let declaration =
         worth_query_host::facade::declaration::application_schema::fragment::declare(BankSchema)
             .map_err(|cause| BankIdentityRuntimeBuildError::SchemaDeclaration(Box::new(cause)))?;
-    Ok(WorthQueryApplicationHomeRequest::new(
+    let installed_institution = {
+        let mut institutions = world.snapshot.institutions();
+        match (
+            institutions.next(),
+            institutions.next(),
+            world.governing_institution,
+        ) {
+            (Some(one), None, None) => Some(one),
+            (Some(one), None, Some(explicit)) if explicit == one => Some(one),
+            (None, _, Some(explicit)) => Some(explicit),
+            // Empty bootstrap seed without an explicit governing institution,
+            // or a multi-institution seed: fail closed with no whole-ledger
+            // branch or fork authorization rather than falling back to institution 1.
+            (None, _, None) | (Some(_), Some(_), None) => None,
+            (Some(_), _, Some(_)) => {
+                return Err(BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::GoverningInstitutionMismatch,
+                ));
+            }
+        }
+    };
+    let request = WorthQueryApplicationHomeRequest::new(
         location,
         program,
         roster,
@@ -124,6 +145,16 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
             crate::graph_bootstrap::bind_program_deployment_scopes(graph, &revisions)?;
             installation::bind_world_truth(graph, Some(&world))
         },
+    );
+    let request = match installed_institution {
+        Some(institution) => request
+            .with_branch_authorization(crate::branching::branch_authorization_for(institution))
+            .with_fork_authorization(crate::branching::fork_authorization_for(institution)),
+        None => request,
+    };
+    Ok(BankApplicationHomeRequest::new(
+        request,
+        installed_institution,
     ))
 }
 

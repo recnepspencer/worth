@@ -5,7 +5,7 @@ pub(super) fn finish_existing_home<Schema, Program>(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     home: UnsharedReadmittedApplicationHome,
     query: PreparedHomeNativeMeaning<Schema, Program>,
-    (checkpoint_limits, branch_authorization): HomeServing<Schema>,
+    serving: HomeServing<Schema>,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
     WorthQueryApplicationHome<Schema, Program>,
@@ -19,7 +19,7 @@ where
 {
     let (query, home) = finalize_native(phase, home, query)?;
     let (query, home) = attach_source(phase, home, query, &observation)?;
-    let (query, home) = attach_world(phase, home, query, checkpoint_limits)?;
+    let (query, home) = attach_world(phase, home, query, serving.checkpoint_limits)?;
     observation.arrive_for_test(
         ApplicationHomeOpeningStage::QueryReadmission,
         ApplicationHomeOpeningEdge::After,
@@ -28,7 +28,7 @@ where
         phase,
         query,
         home,
-        (checkpoint_limits, branch_authorization),
+        serving,
         WorthQueryHomeOpenDisposition::Opened,
         observation,
     )

@@ -85,6 +85,8 @@ where
         configuration.opaque_handle_lifetime(),
         mutations.clone(),
     );
+    let branches =
+        branch_merge::BankHttpBranchExecutor::start(Arc::clone(&application), mutations.clone());
     let live_shutdown = live.shutdown_signal();
     let rail_maintenance_wake = Arc::new(tokio::sync::Notify::new());
     let rail_maintenance_task = rail.as_ref().map(|route| {
@@ -105,6 +107,7 @@ where
         continuations,
         recovery,
         elevation,
+        branches,
         rail.clone(),
         std::sync::Arc::new(tokio::sync::Semaphore::new(
             configuration.maximum_concurrency().get(),

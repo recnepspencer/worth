@@ -23,7 +23,7 @@ mod send_money;
 pub(crate) use account_access::{GrantAccountAccessHandler, RevokeAccountAccessHandler};
 pub(crate) use create_business_account::CreateBusinessAccountHandler;
 pub(crate) use create_personal_account::CreatePersonalAccountHandler;
-pub(crate) use disburse_estate::DisburseEstateHandler;
+pub use disburse_estate::DisburseEstateHandler;
 pub(crate) use freeze_estate_account::FreezeEstateAccountHandler;
 pub(crate) use initiate_business_payment::InitiateBusinessPaymentHandler;
 pub(crate) use institution_money_movement::{
@@ -38,4 +38,4 @@ pub(crate) use rejected_payment_assessment::RejectedPaymentAssessmentHandler;
 pub(crate) use release_estate::ReleaseEstateHandler;
 pub(crate) use retransmit_death_notice::RetransmitEstateDeathNoticeHandler;
 pub(crate) use reverse_journal::ReverseJournalHandler;
-pub(crate) use send_money::SendMoneyHandler;
+pub use send_money::SendMoneyHandler;

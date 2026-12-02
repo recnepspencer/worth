@@ -163,7 +163,12 @@ where
         }
         match self.dry_run(auth, plan) {
             Ok((view, report)) => {
-                let fork = Fork::from_parts(view, self.custody, self.branch_authorization);
+                let fork = Fork::from_parts(
+                    view,
+                    self.custody,
+                    self.branch_authorization,
+                    self.fork_authorization,
+                );
                 Ok((fork, report))
             }
             Err(ForkDenial::MigrationUnsettled) => Err((None, ForkDenial::MigrationUnsettled)),

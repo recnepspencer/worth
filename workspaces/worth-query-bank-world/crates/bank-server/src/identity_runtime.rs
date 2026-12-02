@@ -1,11 +1,12 @@
 mod advancement;
 mod application_custody;
-use application_custody::BankApplicationCustody;
+pub(crate) use application_custody::BankApplicationCustody;
 pub use application_custody::BankWorkflowHome;
 mod home;
 pub use home::{
     bank_application_home, bank_assessed_payments_home, open_bank_application_home,
-    BankHomeOpenRefused, BankHomeRuntime,
+    open_bank_application_home_with_transport, BankApplicationHomeRequest, BankHomeOpenRefused,
+    BankHomeRuntime,
 };
 mod workflow_binding;
 use std::collections::BTreeSet;
@@ -143,6 +144,21 @@ impl BankIdentityRuntime {
     ) -> WorthQueryApplicationRequest<'application, 'principal, 'scope, BankSchema> {
         self.application_program()
             .request(principal.external(), scope)
+    }
+
+    /// A request on `branch`, or on the serving branch when none is named. An
+    /// operation admitted on a branch advances only under a request on it.
+    pub fn request_on<'application, 'principal, 'scope>(
+        &'application self,
+        principal: &'principal BankAuthenticatedPrincipal,
+        scope: &'scope WorthQueryRequestScope,
+        branch: Option<worth_query_host::facade::product::WorthQueryProductBranch>,
+    ) -> WorthQueryApplicationRequest<'application, 'principal, 'scope, BankSchema> {
+        let request = self.request(principal, scope);
+        match branch {
+            Some(branch) => request.on_branch(branch),
+            None => request,
+        }
     }
 
     pub fn install(
@@ -316,6 +332,7 @@ struct BankGraphSeed {
     employees: Vec<BankEmployeeAssignmentSeed>,
     estate: Option<BankEstateWorld>,
     deployment_grants: Vec<crate::BankProgramDeploymentGrantSeed>,
+    governing_institution: Option<bank_domain::model::InstitutionId>,
     #[cfg(test)]
     execution_policy: Option<worth_foundational::ExecutionRequestPolicy>,
 }
@@ -325,21 +342,21 @@ fn prepare_world(
 ) -> Result<(Vec<PreparedBankPrincipalSeed>, BankGraphSeed), BankIdentityRuntimeBuildError> {
     #[cfg(test)]
     let execution_policy = seed.execution_policy;
+    let governing_institution = seed.governing_institution_override();
     let (snapshot, principals, owners, employees, estate, deployment_grants) = seed.into_parts();
     let principals = prepare_seeds(principals)?;
     validate_world_principals(&snapshot, &principals)?;
-    Ok((
-        principals,
-        BankGraphSeed {
-            snapshot,
-            owners,
-            employees,
-            estate,
-            deployment_grants,
-            #[cfg(test)]
-            execution_policy,
-        },
-    ))
+    let graph = BankGraphSeed {
+        snapshot,
+        owners,
+        employees,
+        estate,
+        deployment_grants,
+        governing_institution,
+        #[cfg(test)]
+        execution_policy,
+    };
+    Ok((principals, graph))
 }
 
 fn prepare_seeds(

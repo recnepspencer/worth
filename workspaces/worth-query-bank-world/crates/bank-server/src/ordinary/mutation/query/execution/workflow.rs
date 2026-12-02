@@ -34,8 +34,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<InitiateBusinessPayment>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()
@@ -86,8 +86,8 @@ impl
         >,
         crate::BankOperationConstructionRefusal<RejectPayment>,
     > {
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(self.mutation.input)
             .without_source()
@@ -142,8 +142,8 @@ impl
             payment: self.mutation.payment,
             rejecting_principal: self.principal.principal_id(),
         };
-        let (scope, key) = self.controls.into_parts();
-        let request = self.runtime.request(self.principal, &scope);
+        let (scope, key, branch) = self.controls.into_parts();
+        let request = self.runtime.request_on(self.principal, &scope, branch);
         request
             .mutate(input)
             .without_source()

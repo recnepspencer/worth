@@ -1,6 +1,7 @@
 mod account_activity;
 mod account_summary;
 mod aftermath;
+mod branch_merge;
 mod controls;
 mod correction_source;
 mod credential;
@@ -22,6 +23,10 @@ pub use account_summary::{
     BankHttpAccountSummaryOutcome, BankHttpAccountSummaryRequest,
 };
 pub use aftermath::{BankHttpEstateDisbursementOutcome, BankHttpEstateDisbursementRequest};
+pub use branch_merge::{
+    BankHttpBranchMergeOutcome, BankHttpBranchMergeRequest, BankHttpBranchRefusal,
+    BankHttpMergeConflict, BankHttpMergeReviewPacket, BankHttpRefusalCategory,
+};
 pub use controls::{BankHttpEffectControls, BankHttpProtocolVersion, BankHttpRequestControls};
 pub use correction_source::{
     BankHttpCorrectionCommit, BankHttpCorrectionSource, BankHttpCorrectionSourceMember,

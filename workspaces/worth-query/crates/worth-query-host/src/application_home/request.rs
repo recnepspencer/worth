@@ -43,6 +43,12 @@ pub struct WorthQueryApplicationHomeRequest<
     pub(super) authorization_time_source:
         Option<worth_query_execution::facade::primary_graph::WorthQueryRuntimeClock>,
     pub(super) branch_authorization: super::runtime::InstalledBranchAuthorization<Schema>,
+    pub(super) fork_authorization: super::runtime::InstalledForkAuthorization<Schema>,
+    pub(super) external_effect_transport: Option<
+        std::sync::Arc<
+            dyn worth_query_execution::facade::primary_graph::WorthQueryExternalEffectTransport,
+        >,
+    >,
     pub(super) initial_state: Box<
         dyn FnOnce(
                 &WorthQueryBootstrapAdvancementPhase<'_>,
@@ -87,6 +93,8 @@ where
             opening_control: None,
             authorization_time_source: None,
             branch_authorization: None,
+            fork_authorization: None,
+            external_effect_transport: None,
             initial_state: Box::new(initial_state),
         }
     }
@@ -137,6 +145,30 @@ where
         authorization: super::branch_catalog::BranchAuthorization<Schema>,
     ) -> Self {
         self.branch_authorization = Some(std::sync::Arc::new(authorization));
+        self
+    }
+
+    /// Governs this Home's environment forks by `authorization` in place of the
+    /// program's `InstallableProgram::fork_authorization`: every session and
+    /// sandbox fork of the opened Home asks it for fork abilities.
+    pub fn with_fork_authorization(
+        mut self,
+        authorization: super::environment_fork::ForkAuthorization<Schema>,
+    ) -> Self {
+        self.fork_authorization = Some(std::sync::Arc::new(authorization));
+        self
+    }
+
+    /// Supplies the transport every declared external effect of this Home is
+    /// dispatched and recovered through. Installed before the opened Home
+    /// finishes opening or serves any request.
+    pub fn with_external_effect_transport(
+        mut self,
+        transport: std::sync::Arc<
+            dyn worth_query_execution::facade::primary_graph::WorthQueryExternalEffectTransport,
+        >,
+    ) -> Self {
+        self.external_effect_transport = Some(transport);
         self
     }
 

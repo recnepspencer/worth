@@ -118,6 +118,11 @@ impl<'a> From<&'a BankApplicationCustody>
 }
 
 impl BankIdentityRuntime {
+    /// The installation this runtime borrows: a Home, or one built in memory.
+    pub(crate) const fn custody(&self) -> &BankApplicationCustody {
+        &self.runtime
+    }
+
     pub(crate) fn inbound(&self) -> WorthQueryApplicationInboundOccurrences<'_, BankSchema> {
         match &self.runtime {
             BankApplicationCustody::Memory(runtime) => {

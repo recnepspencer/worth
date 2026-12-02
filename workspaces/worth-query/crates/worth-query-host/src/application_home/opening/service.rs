@@ -26,7 +26,12 @@ pub(in crate::application_home) fn finish_service<
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     query: ReadmittedHomeQueryService<Schema, Program>,
     home: DirectoryHome,
-    (checkpoint_limits, branch_authorization): HomeServing<Schema>,
+    HomeServing {
+        checkpoint_limits,
+        branch_authorization,
+        fork_authorization,
+        external_effect_transport,
+    }: HomeServing<Schema>,
     open_disposition: WorthQueryHomeOpenDisposition,
     observation: ApplicationHomeOpeningObservation,
 ) -> Result<
@@ -41,6 +46,11 @@ pub(in crate::application_home) fn finish_service<
         home.forks(),
         home.branch_custody(),
     );
+    if let Some(transport) = external_effect_transport {
+        query
+            .install_external_effect_transport(transport)
+            .expect("a Home this call just opened carries no transport yet");
+    }
     let custody = super::custody::readmit(phase, query, home, &environments)?.consume(
         |super::custody::AdmittedHomeCustody { query, home }| {
             CustodyReadmitted::from_owner(HomeServiceCustody { query, home })
@@ -117,6 +127,7 @@ pub(in crate::application_home) fn finish_service<
         memory_historical_bases: std::sync::OnceLock::new(),
         retained_branch_custody: std::sync::Mutex::new(retained_branch_custody),
         branch_authorization,
+        fork_authorization,
     });
     observation.arrive_for_test(
         ApplicationHomeOpeningStage::ServiceHandoff,

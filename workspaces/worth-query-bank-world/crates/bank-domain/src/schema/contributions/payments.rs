@@ -13,10 +13,12 @@ use super::super::{
     governance::{AccountActivityEffect, DistinctApproverPolicy},
     install_approved_business_payment_authority, install_approved_payment_assessment,
     install_payment_approval_grant_minting, install_rejected_payment_assessment,
+    non_negative_balance::BankNonNegativeBalance,
     operations::*,
     posting_integrity::BankPostingIntegrity,
     precondition_manifest::install_payment_preconditions,
     program_manifest::{install_money_programs, install_payment_program},
+    single_reversal::BankSingleReversal,
     ApprovedBusinessPaymentAdvanceBinding, ApprovedBusinessPaymentAdvanceOperation,
     ApprovedBusinessPaymentApprovalBinding, ApprovedBusinessPaymentApprovalOperation,
     ApprovedBusinessPaymentAuthoringBinding, ApprovedBusinessPaymentAuthoringOperation,
@@ -105,6 +107,8 @@ impl Registration<BankSchema> for Contracts {
             let schema = install_payment_preconditions(schema);
             let schema = install_payment_decision_reads(schema)
                 .invariant(BankPostingIntegrity::definition())
+                .invariant(BankSingleReversal::definition())
+                .invariant(BankNonNegativeBalance::definition())
                 .policy(DistinctApproverPolicy::reference())
                 .effect(AccountActivityEffect::reference())
                 .effect(ApprovedPaymentSettlementEffect::reference())

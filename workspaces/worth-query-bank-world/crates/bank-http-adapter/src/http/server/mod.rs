@@ -3,6 +3,7 @@ mod application;
 mod authenticated_owner;
 mod authentication;
 mod authorization_denial;
+mod branch_merge;
 mod closure;
 mod configuration;
 mod continuation_executor;

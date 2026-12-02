@@ -38,6 +38,7 @@ pub(super) struct BankHttpRouteState {
     pub(super) continuations: BankHttpContinuationExecutor,
     pub(super) recovery: BankHttpRecoveryExecutor,
     pub(super) elevation: BankHttpElevationExecutor,
+    pub(super) branches: super::branch_merge::BankHttpBranchExecutor,
     pub(super) rail: Option<std::sync::Arc<dyn BankRailCompletionRoute>>,
     pub(super) rail_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub(super) rail_maintenance_wake: std::sync::Arc<tokio::sync::Notify>,
@@ -53,6 +54,7 @@ impl BankHttpRouteState {
         continuations: BankHttpContinuationExecutor,
         recovery: BankHttpRecoveryExecutor,
         elevation: BankHttpElevationExecutor,
+        branches: super::branch_merge::BankHttpBranchExecutor,
         rail: Option<std::sync::Arc<dyn BankRailCompletionRoute>>,
         rail_slots: std::sync::Arc<tokio::sync::Semaphore>,
         rail_maintenance_wake: std::sync::Arc<tokio::sync::Notify>,
@@ -66,6 +68,7 @@ impl BankHttpRouteState {
             continuations,
             recovery,
             elevation,
+            branches,
             rail,
             rail_slots,
             rail_maintenance_wake,
@@ -95,6 +98,10 @@ pub(super) fn router(state: BankHttpRouteState, maximum_body_bytes: usize) -> Ro
         .route("/v1/estate/elevation/revoke", post(revoke_elevation))
         .route("/v1/estate/elevation/review", post(complete_review))
         .route("/v1/estate/notify-death", post(notify_death))
+        .route(
+            "/v1/branches/merge",
+            post(super::branch_merge::merge_branch),
+        )
         .route(
             "/v1/inbound/rail-completions",
             post(rail_completion).layer(DefaultBodyLimit::max(MAXIMUM_COMPLETION_BYTES)),

@@ -1,11 +1,12 @@
 use crate::model::{
-    AccountId, AccountJournalRevision, InstitutionId, JournalEntryId, SignedMoney, USD,
+    AccountId, AccountJournalRevision, InstitutionId, JournalEntryId, PostingId, SignedMoney, USD,
 };
 use crate::schema::PostingPurpose;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccountActivityItem {
     account: AccountId,
+    posting: PostingId,
     account_sequence: AccountJournalRevision,
     journal: JournalEntryId,
     purpose: PostingPurpose,
@@ -16,6 +17,7 @@ pub struct AccountActivityItem {
 impl AccountActivityItem {
     pub const fn from_projection(
         account: AccountId,
+        posting: PostingId,
         account_sequence: AccountJournalRevision,
         journal: JournalEntryId,
         purpose: PostingPurpose,
@@ -24,6 +26,7 @@ impl AccountActivityItem {
     ) -> Self {
         Self {
             account,
+            posting,
             account_sequence,
             journal,
             purpose,
@@ -36,12 +39,22 @@ impl AccountActivityItem {
         self.account
     }
 
+    pub const fn posting(self) -> PostingId {
+        self.posting
+    }
+
     pub const fn journal(self) -> JournalEntryId {
         self.journal
     }
 
     pub const fn account_sequence(self) -> AccountJournalRevision {
         self.account_sequence
+    }
+
+    /// Canonical, duplicate-free per-account chronology key matching
+    /// `AccountActivityQuery`'s deterministic `(PostingAccountSequence, PostingIdentityField)` order.
+    pub fn chronology_key(self) -> (AccountJournalRevision, String) {
+        (self.account_sequence, self.posting.canonical_text())
     }
 
     pub const fn purpose(self) -> PostingPurpose {

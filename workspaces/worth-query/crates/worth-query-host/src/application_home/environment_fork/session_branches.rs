@@ -77,6 +77,7 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
             self.session.home.runtime().clone(),
             custody,
             self.session.home.installed_branch_authorization(),
+            self.session.home.installed_fork_authorization(),
         ))
     }
 
@@ -114,8 +115,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 .ok_or(ForkDenial::NotDryRun)
         })?;
         let custody = ForkCustody::of(&self.session.home, entry)?;
-        let installed = self.session.home.installed_branch_authorization();
-        Ok(Fork::from_parts(view, custody, installed))
+        let installed_branch = self.session.home.installed_branch_authorization();
+        let installed_fork = self.session.home.installed_fork_authorization();
+        Ok(Fork::from_parts(
+            view,
+            custody,
+            installed_branch,
+            installed_fork,
+        ))
     }
 
     /// End elapsed leases and release drained forks with whole-product disclosure.

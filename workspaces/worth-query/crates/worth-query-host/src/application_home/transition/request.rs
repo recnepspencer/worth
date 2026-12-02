@@ -63,6 +63,8 @@ where
             opening_control: self.opening_control,
             authorization_time_source: self.authorization_time_source,
             branch_authorization: self.branch_authorization,
+            fork_authorization: self.fork_authorization,
+            external_effect_transport: self.external_effect_transport,
             initial_state: self.initial_state,
         }
     }

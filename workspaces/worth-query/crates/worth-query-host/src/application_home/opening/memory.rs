@@ -50,6 +50,12 @@ where
             query
         })
         .map(|query| {
+            if let Some(transport) = request.external_effect_transport {
+                query
+                    .runtime()
+                    .install_external_effect_transport(transport)
+                    .expect("a Home this call just opened carries no transport yet");
+            }
             let environments =
                 crate::application_home::environment_fork::EnvironmentForks::of_memory(
                     &query,
@@ -69,6 +75,7 @@ where
                 memory_historical_bases: std::sync::OnceLock::new(),
                 retained_branch_custody: std::sync::Mutex::default(),
                 branch_authorization: request.branch_authorization,
+                fork_authorization: request.fork_authorization,
             })
         })
         .map_err(|cause| Refused::from_phase(Phase::Preparation(cause)))

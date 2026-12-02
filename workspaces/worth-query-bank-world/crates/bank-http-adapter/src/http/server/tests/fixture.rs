@@ -113,7 +113,9 @@ impl CausalHttpApplication {
         let clock = self.runtime.request_clock();
         let scope = WorthQueryRequestScope::new(
             Some(clock.now() + Duration::from_secs(5)),
-            cancellation.token(), clock.clone());
+            cancellation.token(),
+            clock.clone(),
+        );
         let principal = self.authenticate(&scope).await;
         self.runtime
             .query(queries::estate_case(estate))
@@ -140,9 +142,7 @@ impl WorthQueryAuthenticationAdapter for CausalAuthenticationAdapter {
         scope: &'a WorthQueryRequestScope,
     ) -> WorthQueryAuthenticationFuture<'a> {
         Box::pin(async move {
-            let now = scope.clock().sampler()
-                .system_time()
-                .unwrap();
+            let now = scope.clock().sampler().system_time().unwrap();
             WorthQueryValidatedExternalPrincipal::new(
                 credential.identity,
                 audience(),
@@ -380,4 +380,5 @@ fn method() -> WorthQueryAuthenticationMethod {
     WorthQueryAuthenticationMethod::of(CausalHttpTestMethod)
 }
 
+pub(super) mod branch_ledger;
 pub(super) mod expiring_notification;

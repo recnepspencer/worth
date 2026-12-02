@@ -187,33 +187,36 @@ pub(super) fn encoded_packet(
 }
 
 /// Every part's length precedes it, so no two encodings share bytes.
-struct Canonical<'a>(Vec<u8>, Option<&'a WorthQueryImportedRecords>);
+pub(super) struct Canonical<'a>(
+    pub(super) Vec<u8>,
+    pub(super) Option<&'a WorthQueryImportedRecords>,
+);
 
 impl Canonical<'_> {
-    fn bytes(&mut self, bytes: &[u8]) {
+    pub(super) fn bytes(&mut self, bytes: &[u8]) {
         self.0
             .extend_from_slice(&(bytes.len() as u64).to_le_bytes());
         self.0.extend_from_slice(bytes);
     }
 
-    fn tag(&mut self, tag: u8) {
+    pub(super) fn tag(&mut self, tag: u8) {
         self.0.push(tag);
     }
 
-    fn u64(&mut self, value: u64) {
+    pub(super) fn u64(&mut self, value: u64) {
         self.0.extend_from_slice(&value.to_le_bytes());
     }
 
-    fn count(&mut self, count: usize) {
+    pub(super) fn count(&mut self, count: usize) {
         self.u64(count as u64);
     }
 
-    fn text(&mut self, text: Option<&str>) {
+    pub(super) fn text(&mut self, text: Option<&str>) {
         self.tag(u8::from(text.is_some()));
         self.bytes(text.unwrap_or("").as_bytes());
     }
 
-    fn value(&mut self, value: Option<&AspectValue>) {
+    pub(super) fn value(&mut self, value: Option<&AspectValue>) {
         self.tag(u8::from(value.is_some()));
         let archived = value.map(|value| match self.1 {
             Some(imported) => imported.archived_value(value),
@@ -228,7 +231,7 @@ impl Canonical<'_> {
         );
     }
 
-    fn entity(&mut self, entity: &WorthQueryMergedEntity) {
+    pub(super) fn entity(&mut self, entity: &WorthQueryMergedEntity) {
         self.text(entity.kind());
         self.value(entity.key());
         self.tag(u8::from(entity.identity().is_some()));
@@ -244,12 +247,12 @@ impl Canonical<'_> {
         self.u64(u64::from(id.2));
     }
 
-    fn column(&mut self, column: &WorthQueryMergedColumn) {
+    pub(super) fn column(&mut self, column: &WorthQueryMergedColumn) {
         self.bytes(column.aspect().as_bytes());
         self.bytes(column.field().as_bytes());
     }
 
-    fn name_key(&mut self, name: worth_relational::facade::lineage::PersistentNameKey) {
+    pub(super) fn name_key(&mut self, name: worth_relational::facade::lineage::PersistentNameKey) {
         use worth_relational::facade::lineage::PersistentNameKey as Key;
         self.tag(match name {
             Key::Entity(_) => 0,
@@ -259,7 +262,7 @@ impl Canonical<'_> {
         self.bytes(name.digest());
     }
 
-    fn change(&mut self, change: &WorthQuerySemanticChange) {
+    pub(super) fn change(&mut self, change: &WorthQuerySemanticChange) {
         let imported = self.1;
         match change {
             WorthQuerySemanticChange::Entity {

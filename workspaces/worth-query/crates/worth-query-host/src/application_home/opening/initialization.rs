@@ -20,13 +20,12 @@ where
     let preparation::DirectoryOpening {
         query,
         home,
-        checkpoint_limits,
+        serving,
         initial_state,
         observation,
-        branch_authorization,
     } = opening;
     // Exactly one origin below consumes it.
-    let mut branch_authorization = Some(branch_authorization);
+    let mut serving = Some(serving);
     let request = phase.execution_request();
     // Existing/Consumed origin never invokes the callback. Keep Query out
     // of its closure's ownership until Store has actually admitted it.
@@ -43,7 +42,9 @@ where
                 .take()
                 .expect("the one admitted recipe consumes Query once"),
             initial_state,
-            (checkpoint_limits, branch_authorization.take().flatten()),
+            serving
+                .take()
+                .expect("the one admitted recipe consumes serving configuration once"),
             observation.clone(),
         ));
     });
@@ -55,7 +56,9 @@ where
                     phase,
                     home.into_home(),
                     query.take().expect("existing origin retained Query"),
-                    (checkpoint_limits, branch_authorization.take().flatten()),
+                    serving
+                        .take()
+                        .expect("existing origin retained serving configuration"),
                     observation,
                 )
             }

@@ -41,7 +41,7 @@ fn project_posting(
     account: AccountId,
     row: &WorthQueryApplicationProjectionRow<'_, BankSchema, InstitutionAuditQuery>,
 ) -> Result<AccountActivityItem, WorthQueryApplicationProjectionDenial> {
-    let _posting = row.field(posting_identity())?;
+    let posting = row.field(posting_identity())?;
     let sequence = row.field(posting_sequence())?;
     let amount = row.field(posting_amount())?;
     let purpose = row.field(posting_purpose())?;
@@ -58,6 +58,7 @@ fn project_posting(
         .transpose()?;
     Ok(AccountActivityItem::from_projection(
         account,
+        posting,
         sequence,
         journal_id,
         purpose,

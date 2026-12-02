@@ -26,7 +26,7 @@ where
     pub(super) fn attach(
         self,
         phase: &WorthQueryBootstrapAdvancementPhase<'_>,
-        (checkpoint_limits, branch_authorization): HomeServing<B>,
+        serving: HomeServing<B>,
         observation: ApplicationHomeOpeningObservation,
     ) -> Result<WorthQueryApplicationHome<B, BP>, OldRefused<B, BP>> {
         let Self {
@@ -79,12 +79,13 @@ where
             }
         };
         drop(bindings);
-        let (query, home) = opening::existing::attach_world(phase, home, after, checkpoint_limits)?;
+        let (query, home) =
+            opening::existing::attach_world(phase, home, after, serving.checkpoint_limits)?;
         opening::service::finish_service(
             phase,
             query,
             home,
-            (checkpoint_limits, branch_authorization),
+            serving,
             super::super::runtime::WorthQueryHomeOpenDisposition::Opened,
             observation,
         )

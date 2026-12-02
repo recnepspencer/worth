@@ -22,7 +22,7 @@ use super::fork::{Fork, ForkCustody};
 use super::maintenance::ForkSettlement;
 use super::spec::{ForkOrigin, ForkSpec};
 use super::typestate::{ForkPosture, Promotable};
-use super::{ForkAbility, ForkAuthorization, ForkDenial};
+use super::{ForkAbility, ForkDenial};
 use crate::program::InstallableProgram;
 use crate::session::WorthQueryHostSession;
 
@@ -75,11 +75,13 @@ where
         },
     )??;
     let custody = ForkCustody::of(&session.home, entry)?;
-    let installed = session.home.installed_branch_authorization();
+    let installed_branch = session.home.installed_branch_authorization();
+    let installed_fork = session.home.installed_fork_authorization();
     Ok(Fork::from_parts(
         session.home.runtime().clone(),
         custody,
-        installed,
+        installed_branch,
+        installed_fork,
     ))
 }
 
@@ -89,7 +91,9 @@ fn require_abilities<P: InstallableProgram, Posture>(
     phase: &WorthQueryAdvancementPhase<'_>,
     spec: &ForkSpec<Posture>,
 ) -> Result<(), ForkDenial> {
-    let authorization: ForkAuthorization<P::Schema> = P::fork_authorization()
+    let authorization = session
+        .home
+        .fork_authorization()
         .ok_or(ForkDenial::AbilityNotDeclared(ForkAbility::ForkEnvironment))?;
     let principal = session.call_principal();
     let request = session.request_as(&principal, scope);

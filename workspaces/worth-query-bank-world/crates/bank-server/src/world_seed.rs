@@ -74,6 +74,7 @@ pub struct BankWorldSeed {
     employees: Vec<BankEmployeeAssignmentSeed>,
     estate: Option<BankEstateWorld>,
     deployment_grants: Vec<BankProgramDeploymentGrantSeed>,
+    governing_institution: Option<InstitutionId>,
     #[cfg(test)]
     pub(crate) execution_policy: Option<worth_foundational::ExecutionRequestPolicy>,
 }
@@ -87,9 +88,31 @@ impl BankWorldSeed {
             employees: Vec::new(),
             estate: None,
             deployment_grants: Vec::new(),
+            governing_institution: None,
             #[cfg(test)]
             execution_policy: None,
         }
+    }
+
+    /// An empty bootstrap seed for reopening an existing Directory Home.
+    pub fn empty() -> Self {
+        let snapshot = bank_domain::proposals::BankSnapshotBuilder::new(
+            bank_domain::model::BankSnapshotVersion::new(1)
+                .expect("bank snapshot version 1 is nonzero"),
+        )
+        .build()
+        .expect("empty bank snapshot builds");
+        Self::new(snapshot)
+    }
+
+    /// Explicitly binds this Home's branch and fork authority to `institution`.
+    ///
+    /// Required when reopening an existing single-institution Directory Home
+    /// with an empty bootstrap seed; refused when the seed's snapshot contains
+    /// multiple institutions or a different single institution.
+    pub const fn governing_institution(mut self, institution: InstitutionId) -> Self {
+        self.governing_institution = Some(institution);
+        self
     }
 
     #[cfg(test)]
@@ -125,6 +148,10 @@ impl BankWorldSeed {
     pub fn estate(mut self, estate: BankEstateWorld) -> Self {
         self.estate = Some(estate);
         self
+    }
+
+    pub(crate) const fn governing_institution_override(&self) -> Option<InstitutionId> {
+        self.governing_institution
     }
 
     pub(crate) fn into_parts(

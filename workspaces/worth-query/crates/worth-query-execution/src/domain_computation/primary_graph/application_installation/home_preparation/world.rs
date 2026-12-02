@@ -46,6 +46,22 @@ impl<Schema, Program> ReadmittedHomeQueryService<Schema, Program> {
         )
     }
 
+    /// Install the request's external-effect transport before dispatch-custody
+    /// readmission so recovery-during-open observes the same transport.
+    pub fn install_external_effect_transport(
+        &self,
+        transport: std::sync::Arc<
+            dyn crate::facade::primary_graph::WorthQueryExternalEffectTransport,
+        >,
+    ) -> Result<(), crate::facade::primary_graph::WorthQueryExternalTransportInstallationDenial>
+    where
+        Schema: worth_query_installation::facade::ApplicationSchema,
+    {
+        self.runtime
+            .runtime()
+            .install_external_effect_transport(transport)
+    }
+
     pub fn correction_material_admission(
         &self,
     ) -> Option<worth_proof::AdmittedHomeQueryCorrections> {

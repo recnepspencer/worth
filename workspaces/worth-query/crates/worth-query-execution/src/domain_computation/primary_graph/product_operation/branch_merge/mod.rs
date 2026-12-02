@@ -341,3 +341,9 @@ fn publish_decided<Schema: ApplicationSchema>(
         phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
     settlement::publish(application, &binding, proposal, scope, execution)
 }
+
+mod conflict_review_packet;
+pub use conflict_review_packet::{
+    WorthQueryConflictReviewDigest, WorthQueryConflictReviewPacket,
+    WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION, WORTH_QUERY_CONFLICT_REVIEW_PACKET_VERSION_TAG,
+};

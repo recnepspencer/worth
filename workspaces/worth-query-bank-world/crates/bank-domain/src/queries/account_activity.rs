@@ -206,6 +206,10 @@ pub fn account_activity_definition() -> ApplicationQueryDefinitionBuilder<
             posting_sequence(),
             ApplicationQueryOrderingDirection::Ascending,
         )
+        .order_by(
+            posting_identity(),
+            ApplicationQueryOrderingDirection::Ascending,
+        )
         .continue_by(account_postings())
         .live_by::<Posting, AccountActivityLiveCause>(account_identity(), posting_identity())
 }
@@ -230,7 +234,7 @@ fn project_posting(
     account: AccountId,
     posting: &WorthQueryApplicationProjectionRow<'_, BankSchema, AccountActivityQuery>,
 ) -> Result<AccountActivityItem, WorthQueryApplicationProjectionDenial> {
-    let _posting_id = posting.field(posting_identity())?;
+    let posting_id = posting.field(posting_identity())?;
     let sequence = posting.field(posting_sequence())?;
     let amount = posting.field(posting_amount())?;
     let purpose = posting.field(posting_purpose())?;
@@ -248,6 +252,7 @@ fn project_posting(
         .transpose()?;
     Ok(AccountActivityItem::from_projection(
         account,
+        posting_id,
         sequence,
         journal_id,
         purpose,

@@ -9,7 +9,7 @@ use worth_query_execution::facade::{
 };
 
 use crate::application_home::branch_catalog::BranchAuthorization;
-use crate::application_home::environment_fork::EnvironmentForks;
+use crate::application_home::environment_fork::{EnvironmentForks, ForkAuthorization};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::WorthQueryApplicationHome;
 use crate::background::commit_watch::CommitWatchRegistry;
@@ -21,6 +21,7 @@ pub(crate) struct SessionHome<'home, Schema, Program> {
     environments: &'home Arc<EnvironmentForks>,
     home: Option<&'home WorthQueryApplicationHome<Schema, Program>>,
     installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
+    installed_fork_authorization: Option<&'home Arc<ForkAuthorization<Schema>>>,
 }
 
 impl<Schema, Program> Clone for SessionHome<'_, Schema, Program> {
@@ -40,6 +41,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             environments: &home.environments,
             home: Some(home),
             installed_branch_authorization: home.branch_authorization.as_ref(),
+            installed_fork_authorization: home.fork_authorization.as_ref(),
         }
     }
 
@@ -50,6 +52,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         commit_watch: &'home Arc<CommitWatchRegistry>,
         environments: &'home Arc<EnvironmentForks>,
         installed_branch_authorization: Option<&'home Arc<BranchAuthorization<Schema>>>,
+        installed_fork_authorization: Option<&'home Arc<ForkAuthorization<Schema>>>,
     ) -> Self {
         Self {
             runtime,
@@ -58,6 +61,7 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
             environments,
             home: None,
             installed_branch_authorization,
+            installed_fork_authorization,
         }
     }
 
@@ -66,6 +70,11 @@ impl<'home, Schema, Program> SessionHome<'home, Schema, Program> {
         &self,
     ) -> Option<Arc<BranchAuthorization<Schema>>> {
         self.installed_branch_authorization.cloned()
+    }
+
+    /// The abilities the Home's configuration installed for its forks, if any.
+    pub(crate) fn installed_fork_authorization(&self) -> Option<Arc<ForkAuthorization<Schema>>> {
+        self.installed_fork_authorization.cloned()
     }
 
     pub(crate) const fn runtime(
@@ -99,10 +108,17 @@ impl<Schema, Program> SessionHome<'_, Schema, Program>
 where
     Program: crate::InstallableProgram<Schema = Schema>,
 {
-    /// The abilities that govern the Home's branches, tags and forks: those its
+    /// The abilities that govern the Home's branches and tags: those its
     /// configuration installed, or else its program's.
     pub(crate) fn branch_authorization(&self) -> Option<Arc<BranchAuthorization<Schema>>> {
         self.installed_branch_authorization()
             .or_else(|| Program::branch_authorization().map(Arc::new))
+    }
+
+    /// The abilities that govern the Home's environment forks: those its
+    /// configuration installed, or else its program's.
+    pub(crate) fn fork_authorization(&self) -> Option<Arc<ForkAuthorization<Schema>>> {
+        self.installed_fork_authorization()
+            .or_else(|| Program::fork_authorization().map(Arc::new))
     }
 }
