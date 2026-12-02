@@ -173,12 +173,15 @@ impl CompositeHistoryCatalog {
             let Some(commit) = next else {
                 break;
             };
-            if state.retiring.contains(&commit) {
-                continue;
-            }
-            if EligibleInterior::assess(&state, &commit).is_some() {
-                state.retiring.insert(commit.clone());
-                commits.push(commit);
+            let left = super::undo_window::leaving(&state, &commit);
+            for commit in std::iter::once(commit).chain(left) {
+                if state.retiring.contains(&commit) {
+                    continue;
+                }
+                if EligibleInterior::assess_outside_undo(&state, &commit).is_some() {
+                    state.retiring.insert(commit.clone());
+                    commits.push(commit);
+                }
             }
         }
         let armed = !commits.is_empty();
@@ -209,7 +212,7 @@ impl CompositeHistoryCatalog {
             if state.retiring.contains(commit) {
                 continue;
             }
-            if EligibleInterior::assess(&state, commit).is_some() {
+            if EligibleInterior::assess_outside_undo(&state, commit).is_some() {
                 commits.push(commit.clone());
             }
         }

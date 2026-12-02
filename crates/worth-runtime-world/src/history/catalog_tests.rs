@@ -34,3 +34,5 @@ mod ancestor_selection;
 mod branch_release;
 #[path = "catalog_tests/branch_release_custody.rs"]
 mod branch_release_custody;
+#[path = "catalog_tests/undo_window.rs"]
+mod undo_window;

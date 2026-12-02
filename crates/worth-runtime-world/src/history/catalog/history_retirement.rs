@@ -14,7 +14,9 @@
 //! child now depends on the retired commit's parent and records how many
 //! generations the edge spans. A fork point and every protected commit stay, so a
 //! long-lived sibling or an old held read keeps only itself, never the history
-//! between it and the head.
+//! between it and the head. The one exception is a head's own undo window: the
+//! last commits of a contract's undo window on the first-parent line below a live head or an
+//! undone tip stay, so personal undo can return to them.
 
 use std::sync::{Arc, OnceLock};
 
@@ -27,6 +29,8 @@ mod durable;
 pub(crate) use durable::PendingDurableHistoryRetirement;
 mod interior;
 use interior::EligibleInterior;
+mod undo_window;
+pub(super) use undo_window::installed_undo_window;
 
 /// Entries removed from the catalog. Dropping them releases their component
 /// pins, so the caller drops them only after the catalog lock is gone.
@@ -92,8 +96,11 @@ impl CompositeHistoryCatalog {
             let Some(commit) = next else {
                 break;
             };
-            if let Some(eligible) = EligibleInterior::assess(&state, &commit) {
-                retired.push(eligible.retire(&mut state));
+            let left = undo_window::leaving(&state, &commit);
+            for commit in std::iter::once(commit).chain(left) {
+                if let Some(eligible) = EligibleInterior::assess_outside_undo(&state, &commit) {
+                    retired.push(eligible.retire(&mut state));
+                }
             }
         }
         retired
@@ -110,7 +117,7 @@ impl CompositeHistoryCatalog {
         let mut retired = Vec::new();
         let mut child = keep.clone();
         for commit in &ancestry {
-            let Some(eligible) = EligibleInterior::assess(&state, commit) else {
+            let Some(eligible) = EligibleInterior::assess_outside_undo(&state, commit) else {
                 child = commit.clone();
                 continue;
             };

@@ -58,7 +58,7 @@ where
         budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
         let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
-        match self.observe_ancestor(request, head, &commit, budget) {
+        match self.observe_line_step(request, head, &commit, budget, LineStep::Back) {
             Ok(ancestor) => Ok(ancestor),
             Err(_) => self.observe_redo_step(request, head, &commit, budget),
         }
@@ -71,27 +71,7 @@ where
         commit: &CompositeCommitIdentity,
         budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
-        use crate::history::FastForwardRelation::FastForward;
-        use CompositeMergeBaseDenial as Denial;
-        let history = &self.state.history;
-        let line = history.first_parent_fast_forward(
-            request,
-            head.selected_commit(),
-            commit,
-            Some(budget),
-        )?;
-        if line.relation() != FastForward {
-            return Err(Denial::EmptyIntersection);
-        }
-        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
-        let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
-        history::observe_retained(
-            self,
-            (head.branch_identity(), head.lifecycle_incarnation()),
-            head.reference_generation(),
-            step,
-        )
-        .map_err(|_| Denial::HistoryUnavailable)
+        self.observe_line_step(request, head, commit, budget, LineStep::Forward)
     }
 
     fn observe_ancestor(
@@ -215,5 +195,55 @@ where
             HomeIncarnationDomain::from_entropy(digest.finish())
                 .expect("a digest is not the zero digest")
         })
+    }
+}
+
+/// Which way along the head's first-parent line a step looks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineStep {
+    /// To a commit the head descends from by first parents.
+    Back,
+    /// To a retained commit descending from the head by first parents.
+    Forward,
+}
+
+impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    /// `commit` observed on `head`'s reference, where it is on the head's own
+    /// first-parent line. Only the line between the two is walked, so a step
+    /// back to a commit whose own parents history no longer holds still
+    /// observes.
+    fn observe_line_step(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        commit: &CompositeCommitIdentity,
+        budget: NonZeroUsize,
+        way: LineStep,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        use crate::history::FastForwardRelation::FastForward;
+        use CompositeMergeBaseDenial as Denial;
+        let history = &self.state.history;
+        let (older, newer) = match way {
+            LineStep::Back => (commit, head.selected_commit()),
+            LineStep::Forward => (head.selected_commit(), commit),
+        };
+        let line = history.first_parent_fast_forward(request, older, newer, Some(budget))?;
+        if line.relation() != FastForward {
+            return Err(Denial::EmptyIntersection);
+        }
+        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
+        let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
+        history::observe_retained(
+            self,
+            (head.branch_identity(), head.lifecycle_incarnation()),
+            head.reference_generation(),
+            step,
+        )
+        .map_err(|_| Denial::HistoryUnavailable)
     }
 }
