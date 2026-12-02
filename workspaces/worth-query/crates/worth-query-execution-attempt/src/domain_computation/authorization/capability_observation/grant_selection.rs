@@ -67,9 +67,12 @@ fn lookup_candidate_grants(
         indexed_resource(installed, request)?,
         MAX_BOUNDED_INDEX_CANDIDATES,
     )
-    .map_err(|cause| WorthQueryOperationAuthorizationDenial::grant_lookup_rejected(
-        installed.contract().name(), cause,
-    ))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::grant_lookup_rejected(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
     late_cancellation::cancel_at_join();
     let lookup = relational
         .index_access()
@@ -221,7 +224,13 @@ pub(super) fn prepare_grant_path(
         .plan
         .clone()
         .with_predicates(predicates)
-        .with_entity_anchors(super::path_preparation::context_anchors(request, template)?);
+        .with_entity_anchors(
+            super::path_preparation::context_anchors(request, template)?
+                .into_iter()
+                .chain(super::path_preparation::resource_anchor(
+                    installed, request, template,
+                )),
+        );
     if let (Some(traversal), Some(entity)) =
         (&installed.request().related_relation, request.related())
     {

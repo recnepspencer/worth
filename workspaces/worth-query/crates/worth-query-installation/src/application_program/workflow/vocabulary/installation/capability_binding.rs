@@ -87,6 +87,12 @@ where
             operation_marker: TypeId::of::<Operation>(),
             operation_identifier: Operation::IDENTIFIER,
             installed_identity: *installed.identity().bytes(),
+            scope_entity: installed
+                .contract()
+                .target()
+                .resource_path()
+                .scope_entity()
+                .to_owned(),
         })
     }
 
