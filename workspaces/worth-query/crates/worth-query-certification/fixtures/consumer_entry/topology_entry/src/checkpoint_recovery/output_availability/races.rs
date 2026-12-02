@@ -187,10 +187,10 @@ mod serial {
                 other.join().unwrap();
                 settled
             });
-            // Use the original parent-owned pinned observation honestly as history.
-            // Upstream may already have completed before this worker is scheduled.
+            // Read the original root's pinned basis. The aggregate settlement
+            // can also carry a refreshed root after the queued completion.
             let historical = request
-                .at(settled.settlement().observation())
+                .at(settled.settlement().root_observation())
                 .query(read::Read(publication::output_key("population")))
                 .execute()
                 .unwrap();
