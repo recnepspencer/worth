@@ -99,14 +99,7 @@ watch.
 
 ## Limits
 
-- **Undo depth.** A Home keeps, below each live head and each undone tip, a
-  quarter of its retained-commit budget, and at most 128 commits. The default
-  preset keeps 32. Undo stops with `AtRoot` at the oldest step kept, and at
-  the Home's first commit.
-- **Not yet supported in Phase 1.** Each of these is refused or skipped in
-  the court:
-  - A Directory Home cannot close after a workspace step
-    (`WorldOwnerRetirement(Close(CleanupRequired))`), so a cold reopen while
-    undone does not run yet.
-  - A commit from an undone head refuses while the program has managed
-    companion outputs (`CompanionPreflight(SelectedSourceMismatch)`).
+Each live head and undone tip keeps up to 128 previous commits. The Home
+sets the depth from the installed history and component-pin budgets and the
+number of branches those budgets admit. Undo returns `AtRoot` at the oldest
+retained commit.

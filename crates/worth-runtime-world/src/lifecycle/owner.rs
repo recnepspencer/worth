@@ -152,7 +152,8 @@ where
             crate::history::RuntimeWorldHistoryCatalogContract::installed(
                 budgets.retained_composite_commits(),
                 budgets.history_metadata_bytes(),
-            ),
+            )
+            .with_installed_undo_window(&budgets),
         );
         let frontiers = match &durable {
             Some(binding) => Arc::clone(binding.frontiers()),

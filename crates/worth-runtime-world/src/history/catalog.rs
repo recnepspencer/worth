@@ -93,8 +93,18 @@ impl RuntimeWorldHistoryCatalogContract {
         Self {
             maximum_commits,
             maximum_metadata_bytes,
-            undo_window: history_retirement::installed_undo_window(maximum_commits),
+            undo_window: 0,
         }
+    }
+
+    pub(crate) const fn with_installed_undo_window(
+        mut self,
+        budgets: &crate::budget::RuntimeWorldBudgets,
+    ) -> Self {
+        if !cfg!(test) {
+            self.undo_window = history_retirement::installed_undo_window(budgets);
+        }
+        self
     }
 
     pub(crate) const fn undo_window(self) -> usize {

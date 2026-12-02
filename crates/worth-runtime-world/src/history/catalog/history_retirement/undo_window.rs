@@ -9,21 +9,31 @@ use crate::identity::CompositeCommitIdentity;
 /// installed World keeps for personal undo and redo.
 const UNDO_WINDOW: usize = 128;
 
-/// The undo window of a history holding at most `maximum_commits`: a quarter
-/// of them, so the windows of a few heads never crowd out what else history
-/// holds, and at most [`UNDO_WINDOW`]. A workspace undoes at most this many
-/// steps. The catalog's own unit tests keep none unless they ask, so they
-/// observe retirement right behind a head.
+/// Bound the undo windows of all admitted branches to half of each installed
+/// resource they consume. Each retained commit can hold two exact component
+/// pins. The other half remains available to heads, publication, and other
+/// retention obligations.
 pub(in crate::history::catalog) const fn installed_undo_window(
-    maximum_commits: crate::budget::RuntimeWorldBudgetLimit,
+    budgets: &crate::budget::RuntimeWorldBudgets,
 ) -> usize {
-    if cfg!(test) {
-        return 0;
+    let branches = match budgets.live_product_branches().get() {
+        Some(branches) => branches,
+        None => 1,
+    };
+    let mut window = UNDO_WINDOW;
+    if let Some(commits) = budgets.retained_composite_commits().get() {
+        let per_branch = commits / 2 / branches;
+        if per_branch < window {
+            window = per_branch;
+        }
     }
-    match maximum_commits.get() {
-        Some(commits) if commits / 4 < UNDO_WINDOW => commits / 4,
-        _ => UNDO_WINDOW,
+    if let Some(pins) = budgets.unique_exact_component_pins().get() {
+        let per_branch = pins / 4 / branches;
+        if per_branch < window {
+            window = per_branch;
+        }
     }
+    window
 }
 
 /// Whether a retirement candidate whose sole child is `child` is at most the
