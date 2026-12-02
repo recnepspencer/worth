@@ -172,16 +172,17 @@ impl OperationHandler<Schema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)?;
                 let mut work = |_, _| Ok(());
                 match input.case {
-                    Case::First { value } => {
-                        view.write(&root, First, &FirstRow { first_value: value }, &mut work)
-                    }
-                    Case::Second { value, required } => view.write(
+                    Case::First { value } => view.write_one_of(
                         &root,
-                        Second,
-                        &SecondRow {
+                        &MeaningRow::First(FirstRow { first_value: value }),
+                        &mut work,
+                    ),
+                    Case::Second { value, required } => view.write_one_of(
+                        &root,
+                        &MeaningRow::Second(SecondRow {
                             second_value: value,
                             second_required: required,
-                        },
+                        }),
                         &mut work,
                     ),
                     Case::Annotation { .. } | Case::Unchanged => {

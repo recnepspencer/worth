@@ -11,7 +11,7 @@ mod refusal_court;
 mod schema;
 mod write_court;
 
-use element::{Draw, Rename, SolveElement};
+use element::{Draw, Rename, RetireSketch, SolveElement};
 use program::SketchProgram;
 use reads::{Found, InspectElement, ListElements, Listed};
 use std::path::PathBuf;
@@ -124,5 +124,9 @@ impl Sketches {
             .run(ListElements { sketch })
             .unwrap_or_else(|denial| panic!("the owner lists the elements: {denial:?}"))
             .into_result()
+    }
+
+    fn retire_sketch(&self, sketch: u64) -> Result<(), RunDenial> {
+        self.session().run(RetireSketch { sketch }).map(drop)
     }
 }

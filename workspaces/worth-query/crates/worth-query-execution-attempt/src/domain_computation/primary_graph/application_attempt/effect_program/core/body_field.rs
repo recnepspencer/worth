@@ -42,6 +42,7 @@ impl EffectCore<'_> {
                 field.field(),
             ));
         }
+        self.require_exclusive_write(field.entity(), *entity_id, &locator)?;
         self.write_required_value(field, *entity_id, locator, value)
     }
     pub fn write_body_optional_field(
@@ -68,6 +69,9 @@ impl EffectCore<'_> {
                 WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
                 field.field(),
             ));
+        }
+        if value.is_some() {
+            self.require_exclusive_write(field.entity(), *entity_id, &locator)?;
         }
         self.write_optional_value(field, *entity_id, locator, value)
     }

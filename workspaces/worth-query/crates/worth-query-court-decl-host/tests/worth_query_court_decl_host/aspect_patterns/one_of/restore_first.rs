@@ -139,7 +139,11 @@ impl OperationHandler<Schema, Binding> for Handler {
             let mut view = writer.fragment(PatternModel)?;
             let root = view.target(&target)?;
             let mut work = |_, _| Ok(());
-            view.write(&root, First, &FirstRow { first_value: first }, &mut work)
+            view.write_one_of(
+                &root,
+                &MeaningRow::First(FirstRow { first_value: first }),
+                &mut work,
+            )
         })();
         match effect {
             Ok(()) => Ok(authoring::Edited),

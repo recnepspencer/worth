@@ -42,17 +42,22 @@ An entity lists `Exclusive<Form>` in `Aspects`; `Form::Cases` lists the case
 aspects once. The enum owner supplies `From<CaseRow>` for every distinct row.
 Use `Option<Exclusive<Form>>` when absence is lawful.
 
-A whole-case write through `CandidateWriter::fragment` clears its sibling cases
-in that transaction. Installation lowers the group to a Native
+A whole-case write through `View::write_one_of` clears its sibling cases
+atomically in that transaction. Installation lowers the group to a Native
 `SchemaCompliance` rule. Native checks the applied post-state and refuses a
 touched live entity with zero cases in a required group or multiple cases in
-any group. A raw candidate write can activate a case only when its observations
-and pending effects establish that the siblings are absent.
-Removing the only active case of a required group requires a whole-case write.
+any group (including across branch merges). A single-aspect `View::write` or
+raw candidate write can activate a case only when its observations and pending
+effects establish that every sibling is absent. Removing the only active case
+of a required group requires `View::write_one_of`.
 
 Reading the group uses actual aspect presence. Multiple present cases are a
 typed corruption refusal before any case constructor runs. Applications do not
 maintain a discriminator. The SDK owns any indexing scalar it requires.
+In `#[derive(WorthQueryRow)]`, `#[worth_query(one_of = Group)]` projects the
+whole group, while `#[worth_query(one_of = Group, cases(CaseA, CaseB))]` on an
+`Option<Enum>` field selects a compile-time checked case subset whose
+unselected cases project as `None`.
 
 The [fragment courts](../workspaces/worth-query/crates/worth-query-court-decl-host-native-fragments/tests/worth_query_court_decl_host_native_fragments/native_fragments/mod.rs)
 exercise actual sibling removal, optional absence and bootstrap refusal of

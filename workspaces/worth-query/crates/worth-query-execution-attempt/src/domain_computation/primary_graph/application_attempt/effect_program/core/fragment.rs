@@ -183,11 +183,31 @@ impl EffectCore<'_> {
         // Resolve the complete encoded row before retaining its first effect.
         let prepared = prepare_fields(definition, fields)?;
         if let Some(index) = native.created_effect {
+            let Some(Effect::CreateEntity { fields, .. }) = self.effects.get(index) else {
+                return Err(Denial::new(Kind::ForeignEffectTarget, definition.path()).into());
+            };
+            for (field, value) in &prepared {
+                if value.is_some() {
+                    let locus = field.recipe().locus();
+                    let locator =
+                        self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
+                    self.require_exclusive_initialization(native, &locator, fields)?;
+                }
+            }
             self.revise_effect(index);
             let Some(Effect::CreateEntity { fields, .. }) = self.effects.get_mut(index) else {
                 return Err(Denial::new(Kind::ForeignEffectTarget, definition.path()).into());
             };
             fields.retain(|field, _| field.aspect().aspect_key().as_str() != definition.name());
+        } else if let EntityReference::Existing(id) = native.reference {
+            for (field, value) in &prepared {
+                if value.is_some() {
+                    let locus = field.recipe().locus();
+                    let locator =
+                        self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
+                    self.require_exclusive_write(locus.entity(), *id, &locator)?;
+                }
+            }
         }
         for (field, value) in prepared {
             self.write_prepared_record_field(native, field, value)?;

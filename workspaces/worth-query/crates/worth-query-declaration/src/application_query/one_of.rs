@@ -5,7 +5,7 @@ use super::{
     ApplicationQueryResultSlotKey,
 };
 use crate::application_schema::fragment::{
-    CaseColumn, CaseRows, DeclaredOneOf, Entity, Fragment, GroupWitness, In, OneOf,
+    Aspect, CaseColumn, CaseRows, DeclaredOneOf, Entity, Fragment, GroupWitness, In, OneOf,
     OptionalGroupWitness, RecordRefusal,
 };
 use crate::application_schema::ApplicationFieldPresence;
@@ -18,10 +18,33 @@ pub struct RequiredOneOf(());
 /// The group may have no case; the slot projects `Option` of its enum.
 pub struct OptionalOneOf(());
 
+mod sealed {
+    pub trait OneOfGroupKind {}
+    impl OneOfGroupKind for super::GroupWitness {}
+    impl OneOfGroupKind for super::OptionalGroupWitness {}
+}
+
+/// Either `Exclusive<G>` or `Option<Exclusive<G>>` on the declaring entity.
+#[doc(hidden)]
+pub trait OneOfGroupKind: sealed::OneOfGroupKind {}
+impl<T: sealed::OneOfGroupKind> OneOfGroupKind for T {}
+
+/// Proves at compile time that case aspect `A` belongs to `G::Cases` and
+/// returns its wire case name for case-subset projection.
+#[doc(hidden)]
+pub const fn one_of_case_name<G, A, P>() -> &'static str
+where
+    G: DeclaredOneOf,
+    A: Aspect + In<G::Cases, P, G::Entity>,
+{
+    A::NAME
+}
+
 /// A query-bound one-of slot. Each stored column is an ordinary result field
 /// that schema installation checks; this reference never names one to a caller.
 pub struct ApplicationQueryOneOfRef<Query, Slot, Schema, G, Presence> {
     output_name: &'static str,
+    selected_cases: Option<&'static [&'static str]>,
     marker: PhantomData<fn() -> (Query, Slot, Schema, G, Presence)>,
 }
 
@@ -52,6 +75,7 @@ where
     {
         Self {
             output_name,
+            selected_cases: None,
             marker: PhantomData,
         }
     }
@@ -72,6 +96,29 @@ where
     {
         Self {
             output_name,
+            selected_cases: None,
+            marker: PhantomData,
+        }
+    }
+
+    /// Selects a subset of `G`'s cases, whether `G` is required or optional on
+    /// its entity. Unselected cases project as `None`; multiple active selected
+    /// cases still refuse as corrupt.
+    pub fn optional_cases<EntityPosition, GroupKind>(
+        output_name: &'static str,
+        selected_cases: &'static [&'static str],
+    ) -> Self
+    where
+        GroupKind: OneOfGroupKind,
+        G: In<
+            <G::Fragment as Fragment>::Members,
+            (EntityPosition, GroupKind),
+            (G::Fragment, G::Entity),
+        >,
+    {
+        Self {
+            output_name,
+            selected_cases: Some(selected_cases),
             marker: PhantomData,
         }
     }
@@ -102,6 +149,9 @@ where
     pub fn columns(&self, aspect: Option<&str>) -> Result<Vec<CaseColumn>, RecordRefusal> {
         let mut columns = Vec::new();
         G::Cases::columns(self.entity(), aspect, &mut columns)?;
+        if let Some(selected) = self.selected_cases {
+            columns.retain(|column| selected.contains(&column.case()));
+        }
         Ok(columns)
     }
 

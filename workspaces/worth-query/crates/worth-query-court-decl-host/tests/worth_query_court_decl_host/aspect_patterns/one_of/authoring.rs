@@ -188,13 +188,12 @@ impl OperationHandler<Schema, Binding> for Handler {
                 let mut view = writer.fragment(PatternModel)?;
                 let target = view.target(&decision.selected)?;
                 let mut work = |_, _| Ok(());
-                view.write(
+                view.write_one_of(
                     &target,
-                    Second,
-                    &SecondRow {
+                    &MeaningRow::Second(SecondRow {
                         second_value: 22,
                         second_required: 220,
-                    },
+                    }),
                     &mut work,
                 )
             })();

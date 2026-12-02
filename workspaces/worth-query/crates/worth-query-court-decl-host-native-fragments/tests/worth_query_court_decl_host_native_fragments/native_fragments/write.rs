@@ -60,7 +60,7 @@ fn writing_a_case_clears_its_native_siblings_in_the_same_commit() {
             .fragment_candidate(&mut candidate, Fixture)
             .unwrap();
         let item = view.target(&target).unwrap();
-        work(|work| view.write(&item, Measured, &measured(), work)).unwrap();
+        work(|work| view.write_one_of(&item, &FormValue::Measured(measured()), work)).unwrap();
     }
     committed(&world, candidate, 81);
     assert_eq!(world.read().unwrap(), FormValue::Measured(measured()));
@@ -77,13 +77,13 @@ fn repeated_case_selection_reuses_only_its_own_pending_clears() {
             .unwrap();
         let item = view.target(&target).unwrap();
         work(|work| {
-            view.write(&item, Measured, &measured(), work).unwrap();
-            view.write(
+            view.write_one_of(&item, &FormValue::Measured(measured()), work)
+                .unwrap();
+            view.write_one_of(
                 &item,
-                Named,
-                &Caption {
+                &FormValue::Named(Caption {
                     text: "final".to_owned(),
-                },
+                }),
                 work,
             )
             .unwrap();
@@ -109,12 +109,11 @@ fn child_field_authority_cannot_clear_a_sibling_and_retains_no_effect_prefix() {
             .unwrap();
         let item = view.target(&target).unwrap();
         assert!(matches!(
-            work(|work| view.write(
+            work(|work| view.write_one_of(
                 &item,
-                Named,
-                &Caption {
+                &FormValue::Named(Caption {
                     text: "forbidden".to_owned()
-                },
+                }),
                 work
             )),
             Err(FragmentDenial::Write(_))
@@ -155,13 +154,13 @@ fn created_case_selection_removes_the_previous_cases_fields_before_birth() {
             view.write(&item, Metrics, &measured(), work).unwrap();
             view.write(&item, RequiredNote, &OptionalText { text: None }, work)
                 .unwrap();
-            view.write(&item, Measured, &measured(), work).unwrap();
-            view.write(
+            view.write_one_of(&item, &FormValue::Measured(measured()), work)
+                .unwrap();
+            view.write_one_of(
                 &item,
-                Named,
-                &Caption {
+                &FormValue::Named(Caption {
                     text: "born".to_owned(),
-                },
+                }),
                 work,
             )
             .unwrap();
@@ -186,7 +185,8 @@ fn an_all_none_case_has_native_presence_after_selection() {
             .fragment_candidate(&mut candidate, Fixture)
             .unwrap();
         let item = view.target(&target).unwrap();
-        work(|work| view.write(&item, Noted, &OptionalText { text: None }, work)).unwrap();
+        work(|work| view.write_one_of(&item, &FormValue::Noted(OptionalText { text: None }), work))
+            .unwrap();
     }
     committed(&world, candidate, 85);
     assert_eq!(
@@ -304,7 +304,7 @@ fn an_optional_case_value_and_its_presence_are_committed_together() {
             .fragment_candidate(&mut candidate, Fixture)
             .unwrap();
         let item = view.target(&target).unwrap();
-        work(|work| view.write(&item, Noted, &value, work)).unwrap();
+        work(|work| view.write_one_of(&item, &FormValue::Noted(value.clone()), work)).unwrap();
     }
     committed(&world, candidate, 89);
     assert_eq!(world.read().unwrap(), FormValue::Noted(value));
@@ -358,4 +358,24 @@ fn creation_retains_explicit_presence_for_a_required_record_with_all_optional_va
         world.inspect_required_note(47).unwrap(),
         OptionalText { text: None }
     );
+}
+
+#[test]
+fn raw_sibling_record_write_refuses_without_clearing_the_active_case() {
+    let world = World::new(Mode::Named);
+    let before = world.read().unwrap();
+    let (mut candidate, target) = world.candidate(ChangeForm::reference());
+    {
+        let mut view = world
+            .application
+            .fragment_candidate(&mut candidate, Fixture)
+            .unwrap();
+        let item = view.target(&target).unwrap();
+        let denied = work(|work| view.write(&item, Measured, &measured(), work));
+        assert!(
+            matches!(denied, Err(FragmentDenial::Write(denial)) if denial.kind() == WorthQueryApplicationAttemptDenialKind::ConflictingEffectStep)
+        );
+    }
+    committed(&world, candidate, 93);
+    assert_eq!(world.read().unwrap(), before);
 }

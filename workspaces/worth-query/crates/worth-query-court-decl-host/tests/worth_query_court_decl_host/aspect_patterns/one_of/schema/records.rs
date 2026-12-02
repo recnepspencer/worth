@@ -239,10 +239,21 @@ impl fragment::OneOf for Meaning {
     type Row = MeaningRow;
     type Cases = (First, Second, Third);
 }
-#[expect(
-    dead_code,
-    reason = "This fixture projects case fields separately and consumes the enum discriminant."
-)]
+impl fragment::DeclaredOneOf for Meaning {
+    const NAME: &'static str = "Meaning";
+    type Fragment = PatternModel;
+    type Entity = Record;
+}
+impl fragment::WorthQueryOneOfValue<PatternModel, Record> for MeaningRow {
+    type Group = Meaning;
+    fn visit_case<V: fragment::OneOfCaseVisitor<PatternModel>>(&self, visitor: V) -> V::Output {
+        match self {
+            Self::First(row) => visitor.case::<First>(row),
+            Self::Second(row) => visitor.case::<Second>(row),
+            Self::Third(row) => visitor.case::<Third>(row),
+        }
+    }
+}
 pub enum MeaningRow {
     First(FirstRow),
     Second(SecondRow),

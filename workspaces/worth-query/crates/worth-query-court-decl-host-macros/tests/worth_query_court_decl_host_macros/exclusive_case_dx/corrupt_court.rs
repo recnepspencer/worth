@@ -144,6 +144,26 @@ fn an_optional_one_of_refuses_multiple_active_cases() {
     assert_corrupt(read(both), Note::NAME, "StyleCases", &["Bold", "Plain"]);
 }
 
+#[test]
+fn a_case_subset_one_of_still_refuses_multiple_active_selected_cases() {
+    let selector = NumericDimensionView::kind::<ReadNumericDimensionQuery>();
+    let read = |fields| project(fields, |row| row.optional_one_of(selector));
+    assert_eq!(read(Vec::new()).unwrap(), None);
+
+    let length = Kind::Length {
+        value: 40,
+        label: "mm".to_owned(),
+    };
+    let mut both = projected(selector, &length);
+    both.extend(projected(selector, &Kind::Angle { degrees: 30 }));
+    assert_corrupt(
+        read(both),
+        Dimension::NAME,
+        "KindCases",
+        &["Angle", "Length"],
+    );
+}
+
 fn assert_corrupt<T: std::fmt::Debug>(
     result: Result<T, FragmentDenial>,
     expected_entity: &str,

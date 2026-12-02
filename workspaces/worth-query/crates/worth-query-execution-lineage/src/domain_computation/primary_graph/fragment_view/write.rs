@@ -47,7 +47,9 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
     }
 
     /// Replaces the complete row. After creation, a row containing a key or
-    /// read-only column requires [Self::apply_edit] for updates.
+    /// read-only column requires [Self::apply_edit] for updates. Writing an
+    /// exclusive case when another case of the same group is present refuses;
+    /// use [Self::write_one_of] to switch cases atomically.
     #[inline(always)]
     pub fn write<E, A, EntityWitness, AspectWitness>(
         &mut self,
@@ -61,12 +63,14 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
         F::Bindings: Record<A::Row>,
     {
-        self.write_row::<E, A>(target, value)
+        let (definition, encoded) = encode_writable_row::<F, E, A>(self.definition, target, value)?;
+        self.access.port.record(&target.erased, definition, encoded)
     }
 
-    fn write_row<E, A>(
+    pub(super) fn write_case_row<E, A>(
         &mut self,
         target: &CandidateEntity<E>,
+        group: &worth_query_declaration::facade::application_schema::fragment::GroupDefinition,
         value: &A::Row,
     ) -> Result<(), FragmentDenial>
     where
@@ -74,27 +78,23 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         A: Aspect,
         F::Bindings: Record<A::Row>,
     {
-        let definition = installed_aspect::<E, A>(self.definition)?;
-        if target.erased.created_effect.is_none()
-            && let Some(field) = definition.fields().iter().find(|field| !field.writable())
-        {
-            return Err(FragmentDenial::ReadOnly {
-                path: field.path().to_owned(),
-            });
-        }
-        let encoded = definition.encode::<F::Bindings, A::Row>(value)?;
-        write_record(
-            self.access.port,
-            self.definition,
-            &target.erased,
-            (
-                crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
-                crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
-                E::NAME,
-            ),
-            definition,
-            encoded,
-        )
+        let (definition, encoded) = encode_writable_row::<F, E, A>(self.definition, target, value)?;
+        let entity = crate::equality_type_id::EqualityTypeId::of::<E>().into_external();
+        let cases = group
+            .cases()
+            .iter()
+            .map(|case| {
+                self.definition.case_aspect_by_identity(entity, case).ok_or(
+                    FragmentDenial::MemberNotInstalled {
+                        entity: E::NAME,
+                        member: case.name(),
+                    },
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.access
+            .port
+            .case_record(&target.erased, definition, group, &cases, encoded)
     }
 
     /// Updates an existing row using only the selected columns.
@@ -222,6 +222,32 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
     }
 }
 
+fn encode_writable_row<'a, F: Fragment, E: Entity, A: Aspect>(
+    fragment: &'a FragmentDefinition,
+    target: &CandidateEntity<E>,
+    value: &A::Row,
+) -> Result<
+    (
+        &'a AspectDefinition,
+        std::collections::BTreeMap<String, worth_foundational::facade::AspectValue>,
+    ),
+    FragmentDenial,
+>
+where
+    F::Bindings: Record<A::Row>,
+{
+    let definition = installed_aspect::<E, A>(fragment)?;
+    if target.erased.created_effect.is_none()
+        && let Some(field) = definition.fields().iter().find(|field| !field.writable())
+    {
+        return Err(FragmentDenial::ReadOnly {
+            path: field.path().to_owned(),
+        });
+    }
+    let encoded = definition.encode::<F::Bindings, A::Row>(value)?;
+    Ok((definition, encoded))
+}
+
 fn installed_aspect<E: Entity, A: Aspect>(
     fragment: &FragmentDefinition,
 ) -> Result<&AspectDefinition, FragmentDenial> {
@@ -233,30 +259,4 @@ fn installed_aspect<E: Entity, A: Aspect>(
             entity: E::NAME,
             member: A::NAME,
         })
-}
-
-fn write_record(
-    port: &mut dyn super::WritePort,
-    fragment: &worth_query_declaration::facade::application_schema::fragment::FragmentDefinition,
-    target: &super::ErasedCandidate,
-    member: (std::any::TypeId, std::any::TypeId, &'static str),
-    definition: &worth_query_declaration::facade::application_schema::fragment::AspectDefinition,
-    encoded: std::collections::BTreeMap<String, worth_foundational::facade::AspectValue>,
-) -> Result<(), FragmentDenial> {
-    if let Some(group) = fragment.case_group_by_identity(member.0, member.1) {
-        let cases = group
-            .cases()
-            .iter()
-            .map(|case| {
-                fragment.case_aspect_by_identity(member.0, case).ok_or(
-                    FragmentDenial::MemberNotInstalled {
-                        entity: member.2,
-                        member: case.name(),
-                    },
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        return port.case_record(target, definition, group, &cases, encoded);
-    }
-    port.record(target, definition, encoded)
 }
