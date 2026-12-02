@@ -146,6 +146,7 @@ pub struct CompositeRuntimeWorldCommit {
     lineage: CompositeCommitLineage,
     component_evidence: CompositeComponentEvidence,
     caller_correlation: Option<CompositeCallerCorrelation>,
+    navigated: bool,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -168,6 +169,7 @@ impl CompositeRuntimeWorldCommit {
             },
             component_evidence,
             caller_correlation,
+            navigated: false,
             _memory: None,
         })
     }
@@ -255,6 +257,7 @@ impl CompositeRuntimeWorldCommit {
             },
             component_evidence,
             caller_correlation,
+            navigated: false,
             _memory: memory,
         })
     }
@@ -287,6 +290,7 @@ impl CompositeRuntimeWorldCommit {
             },
             component_evidence,
             caller_correlation: None,
+            navigated: false,
             _memory: memory,
         })
     }

@@ -41,6 +41,9 @@ where
     restore_snapshot_id: Option<SignalSnapshotId>,
     conditional_execution_basis: Option<SignalPublishedConditionalExecutionBasis>,
     durable_coordinates: Option<durable_coordinates::SignalDurableCellCoordinates>,
+    cross_branch_selected: bool,
+    cross_branch_definition:
+        Option<worth_foundational::facade::SignalDefinitionTransitionReference>,
 }
 
 pub(crate) struct SignalPreparedBranchSnapshot<D, I, T>
@@ -106,6 +109,8 @@ where
             restore_snapshot_id,
             conditional_execution_basis: None,
             durable_coordinates: None,
+            cross_branch_selected: false,
+            cross_branch_definition: None,
         }
     }
 
@@ -173,6 +178,8 @@ where
         self.issued_generation = prepared.generation;
         self.restore_snapshot_id = None;
         self.conditional_execution_basis = None;
+        self.cross_branch_selected = false;
+        self.cross_branch_definition = None;
     }
 
     pub(crate) fn prepare_restore(
@@ -201,6 +208,8 @@ where
         self.issued_generation = prepared.generation;
         self.restore_snapshot_id = Some(prepared.snapshot_id);
         self.conditional_execution_basis = None;
+        self.cross_branch_selected = false;
+        self.cross_branch_definition = None;
     }
 
     pub(crate) fn fork_state(
@@ -290,6 +299,8 @@ where
                 outcome.map(|transaction| {
                     self.head_generation = generation;
                     self.issued_generation = generation;
+                    self.cross_branch_selected = false;
+                    self.cross_branch_definition = None;
                     *transaction
                 })
             })

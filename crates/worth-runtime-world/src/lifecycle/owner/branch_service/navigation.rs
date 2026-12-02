@@ -101,16 +101,18 @@ where
             expected.basis().signal_basis(),
             target.basis().signal_basis(),
         );
-        let prepared = if before.admission_identity() == selected.admission_identity() {
+        let basis = self.state.signal.workspace_port();
+        let prepared = if before.admission_identity() == selected.admission_identity()
+            && !basis.has_cross_branch_selection(before)
+        {
             navigate()
         } else {
-            let basis = self.state.signal.workspace_port();
             let retain = match self.state.signal.authored() {
-                Some(authored) if before.branch_id() == selected.branch_id() => authored
+                Some(authored) => authored
                     .source_port()
-                    .retain_workspace_point(request, selected)
+                    .retain_workspace_point_for_cell(request, before, selected)
                     .map_err(|_| Denial::Signal),
-                _ => Ok(()),
+                None => Ok(()),
             };
             retain.and_then(|()| {
                 basis

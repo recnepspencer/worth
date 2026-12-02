@@ -160,13 +160,13 @@ where
                             .clone(),
                     );
                     horizon.note_creation_head(key.0, created);
+                    let before_native = descriptors
+                        .get(&created.intent.source)
+                        .ok_or(Denial::MissingPredecessor)?;
+                    let source_point = points
+                        .get(&key_of(&created.intent.source))
+                        .ok_or(Denial::MissingPredecessor)?;
                     if let Ok(before) = find(&observations, &created.intent.source) {
-                        let before_native = descriptors
-                            .get(&created.intent.source)
-                            .ok_or(Denial::MissingPredecessor)?;
-                        let source_point = points
-                            .get(&key_of(&created.intent.source))
-                            .ok_or(Denial::MissingPredecessor)?;
                         let observed = creation::install(
                             root,
                             created,
@@ -184,12 +184,6 @@ where
                             created.components.signal.point().clone(),
                         )
                     } else {
-                        let before_native = descriptors
-                            .get(&created.intent.source)
-                            .ok_or(Denial::MissingPredecessor)?;
-                        let source_point = points
-                            .get(&key_of(&created.intent.source))
-                            .ok_or(Denial::MissingPredecessor)?;
                         horizon.install_surviving_created(
                             root,
                             created,
@@ -282,7 +276,7 @@ where
                         descriptors: &descriptors,
                         ancestors: &horizon.ancestors,
                     };
-                    let (observed, after) =
+                    let (observed, after, target_signal) =
                         navigation::install(root, step, &installed, native, authority, execution)?;
                     let selected = descriptors
                         .origin(&step.selected.commit)
@@ -291,12 +285,13 @@ where
                     let before = points
                         .get(&key_of(&step.expected))
                         .ok_or(Denial::MissingPredecessor)?;
-                    signal_selection.note_navigation(
+                    let kept = signal_selection.note_navigation(
                         before,
                         point,
                         observed.basis().signal_basis(),
+                        &target_signal,
                     );
-                    (observed, after, point.clone())
+                    (observed, after, kept)
                 }
                 WorldRecord::Owner { .. }
                 | WorldRecord::Occurrence { .. }

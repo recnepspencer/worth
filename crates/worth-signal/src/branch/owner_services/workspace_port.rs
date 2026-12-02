@@ -39,6 +39,13 @@ where
         })
     }
 
+    /// Whether `expected`'s cell currently serves a retained point selected
+    /// across an ancestor fork boundary.
+    pub fn has_cross_branch_selection(&self, expected: &AdmittedSignalBranchBasis) -> bool {
+        self.with_workspace_cell(expected, |state| Ok(state.has_cross_branch_selection()))
+            .unwrap_or(false)
+    }
+
     /// Prepare the retained point under the exact current cell. Install it
     /// only when the caller has successfully prepared and moved its siblings.
     pub fn select_workspace_point<P, E>(
@@ -56,10 +63,27 @@ where
             return Err(Denial::ForeignBasis);
         }
         if expected.branch_id() != target.branch_id() {
-            self.0
-                .compare_current_exact(target)
-                .map_err(|_| Denial::HeadMoved)?;
-            return Ok(prepare());
+            let admission = owner.admit().map_err(|_| Denial::OwnerUnavailable)?;
+            let is_ancestor = owner
+                .metadata
+                .is_branch_ancestor(&admission, target.branch_id(), expected.branch_id())
+                .map_err(|_| Denial::OwnerUnavailable)?;
+            drop(admission);
+            if !is_ancestor {
+                return Err(Denial::ForeignBasis);
+            }
+            if target.0.workspace_point.get().is_none() {
+                let _ = self.retain_workspace_point(execution, target);
+            }
+            return self.with_workspace_cell(expected, |state| {
+                state.retain_workspace_point(execution, expected)?;
+                let install = state.prepare_cross_branch_workspace_selection(target)?;
+                let prepared = prepare();
+                if prepared.is_ok() {
+                    install(state);
+                }
+                Ok(prepared)
+            });
         }
         self.with_workspace_cell(expected, |state| {
             state.retain_workspace_point(execution, expected)?;

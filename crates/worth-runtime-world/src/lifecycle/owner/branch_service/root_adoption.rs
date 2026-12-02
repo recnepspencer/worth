@@ -125,10 +125,11 @@ where
         let install = || {
             install_group();
             root.hand_protection_to(&successor);
-            branches.install_root(candidate.lifecycle_incarnation(), true);
-            self.state
-                .operation_control
-                .root_installed_for_test(candidate.selected_commit().ordinal());
+            branches.install_root(
+                candidate.lifecycle_incarnation(),
+                true,
+                Some(candidate.selected_commit().ordinal()),
+            );
         };
         source
             .while_both_current(target, (), |(), _, _| {

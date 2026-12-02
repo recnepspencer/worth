@@ -31,7 +31,14 @@ pub(super) fn install<D, I, E, Ctx, T>(
     native: &RelationalRuntime,
     authority: &RecoveredRelationalRuntimeAuthority,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<(ProductBranchObservation, Recorded), Denial>
+) -> Result<
+    (
+        ProductBranchObservation,
+        Recorded,
+        worth_signal::facade::branch::AdmittedSignalBranchBasis,
+    ),
+    Denial,
+>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,
@@ -45,6 +52,7 @@ where
         .filter(|(_, distance)| *distance == 0)
         .map(|(observation, _)| observation)
         .ok_or(Denial::MissingPredecessor)?;
+    let target_signal = target.basis().signal_basis().clone();
     let before_native = installed
         .descriptors
         .get(expected)
@@ -61,7 +69,7 @@ where
             target,
             before.basis().relational_basis().clone(),
         )?;
-        return Ok((observation, before_native.clone()));
+        return Ok((observation, before_native.clone(), target_signal));
     }
     let recorded = authority
         .recorded_navigation_successor(execution, before_native, target_native)
@@ -91,7 +99,7 @@ where
         }
     };
     let observation = root.install_readmitted_navigation(before, target, relational)?;
-    Ok((observation, after))
+    Ok((observation, after, target_signal))
 }
 
 /// The Relational state a step from the first commit to the second

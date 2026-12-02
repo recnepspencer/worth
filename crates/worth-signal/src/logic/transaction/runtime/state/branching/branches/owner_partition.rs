@@ -178,6 +178,23 @@ where
             .unwrap_or_default()
     }
 
+    pub(crate) fn is_branch_ancestor(
+        &self,
+        ancestor: SignalBranchId,
+        descendant: SignalBranchId,
+    ) -> bool {
+        let mut stack = vec![ancestor];
+        while let Some(current) = stack.pop() {
+            if let Some(children) = self.children_by_parent.get(&current) {
+                if children.contains(&descendant) {
+                    return true;
+                }
+                stack.extend(children.iter().copied());
+            }
+        }
+        false
+    }
+
     pub(crate) fn retain_retirement_receipt(&mut self, receipt: SignalBranchRetirementReceipt) {
         self.retirement_receipts
             .insert(receipt.retired_branch().id, receipt);

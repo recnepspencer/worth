@@ -88,7 +88,8 @@ where
                 )))
             }
         };
-        let source_changed = !self.state.shares_authored_storage_with(&candidate);
+        let source_changed = !self.state.shares_authored_storage_with(&candidate)
+            || self.cross_branch_definition.is_some();
         if conditional.is_none()
             && source_changed
             && !candidate
@@ -116,6 +117,7 @@ where
             generation,
             restore_snapshot,
             source_changed,
+            source_definition: self.cross_branch_definition,
             transaction,
             conditional,
         }))
@@ -166,6 +168,8 @@ where
             self.issued_generation = prepared.generation;
             self.restore_snapshot_id = prepared.restore_snapshot;
             self.conditional_execution_basis = None;
+            self.cross_branch_selected = false;
+            self.cross_branch_definition = None;
             self.install_durable_coordinates(record.source_point());
             (
                 prepared.state,

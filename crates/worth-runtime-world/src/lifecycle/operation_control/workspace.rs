@@ -11,6 +11,13 @@ pub(super) struct WorkspaceControls {
     stop_navigation: AtomicBool,
 }
 
+impl std::fmt::Debug for RuntimeWorldOperationControlForTest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RuntimeWorldOperationControlForTest")
+            .finish_non_exhaustive()
+    }
+}
+
 impl RuntimeWorldOperationControlForTest {
     /// Observe the selected commit as soon as the new serving root is installed.
     pub fn observe_root_installation_once_for_test(

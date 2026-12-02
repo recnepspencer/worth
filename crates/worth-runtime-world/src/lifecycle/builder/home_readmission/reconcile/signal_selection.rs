@@ -10,9 +10,14 @@ use worth_signal::facade::{
     branch::AdmittedSignalBranchBasis, durability::SignalRecordedSourcePoint,
 };
 
+struct SelectedSignalPoint {
+    cell_basis: AdmittedSignalBranchBasis,
+    target_basis: AdmittedSignalBranchBasis,
+}
+
 #[derive(Default)]
 pub(super) struct RecoveredSignalSelection(
-    BTreeMap<DurableSignalBranchIdentity, AdmittedSignalBranchBasis>,
+    BTreeMap<DurableSignalBranchIdentity, SelectedSignalPoint>,
 );
 
 impl RecoveredSignalSelection {
@@ -32,10 +37,23 @@ impl RecoveredSignalSelection {
         &mut self,
         before: &SignalRecordedSourcePoint,
         point: &SignalRecordedSourcePoint,
-        target: &AdmittedSignalBranchBasis,
-    ) {
-        if before != point && before.descriptor().branch() == point.descriptor().branch() {
-            self.0.insert(point.descriptor().branch(), target.clone());
+        cell_basis: &AdmittedSignalBranchBasis,
+        target_basis: &AdmittedSignalBranchBasis,
+    ) -> SignalRecordedSourcePoint {
+        let same_branch = before.descriptor().branch() == point.descriptor().branch();
+        if before != point || !same_branch {
+            self.0.insert(
+                before.descriptor().branch(),
+                SelectedSignalPoint {
+                    cell_basis: cell_basis.clone(),
+                    target_basis: target_basis.clone(),
+                },
+            );
+        }
+        if same_branch {
+            point.clone()
+        } else {
+            before.clone()
         }
     }
 
@@ -55,19 +73,41 @@ impl RecoveredSignalSelection {
         }
         let source = signal.source_port();
         let basis = signal.workspace_port();
-        for (branch, target) in self.0 {
+        for (branch, selection) in self.0 {
             let descriptor = source.observe(branch).map_err(|_| Denial::BranchLineage)?;
             let current = source
                 .readmit_descriptor(&descriptor)
                 .map_err(|_| Denial::BranchLineage)?;
-            if current.basis().admission_identity() != target.admission_identity() {
+            if current.basis().admission_identity() != selection.cell_basis.admission_identity() {
                 source
-                    .retain_workspace_point(execution, &target)
+                    .retain_workspace_point(execution, &selection.cell_basis)
                     .map_err(|_| Denial::BranchLineage)?;
                 basis
-                    .select_workspace_point(execution, current.basis(), &target, || {
-                        Ok::<_, Denial>(())
-                    })
+                    .select_workspace_point(
+                        execution,
+                        current.basis(),
+                        &selection.cell_basis,
+                        || Ok::<_, Denial>(()),
+                    )
+                    .map_err(|_| Denial::BranchLineage)??;
+            }
+            if selection.cell_basis.admission_identity()
+                != selection.target_basis.admission_identity()
+            {
+                source
+                    .retain_workspace_point_for_cell(
+                        execution,
+                        &selection.cell_basis,
+                        &selection.target_basis,
+                    )
+                    .map_err(|_| Denial::BranchLineage)?;
+                basis
+                    .select_workspace_point(
+                        execution,
+                        &selection.cell_basis,
+                        &selection.target_basis,
+                        || Ok::<_, Denial>(()),
+                    )
                     .map_err(|_| Denial::BranchLineage)??;
             }
         }

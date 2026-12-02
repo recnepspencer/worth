@@ -171,7 +171,9 @@ where
             budgets.in_flight_pin_acquisition_reservations(),
             budgets.active_observations(),
         );
-        let branches = ProductBranchRegistry::new(owner_identity, budgets.live_product_branches());
+        let operation_control = super::RuntimeWorldOperationControlForTest::default();
+        let branches = ProductBranchRegistry::new(owner_identity, budgets.live_product_branches())
+            .with_operation_control(operation_control.clone());
         let custody = crate::branch::OwnerCreatedComponentCustodyRegistry::new(
             budgets.owner_created_component_custody_records(),
         );
@@ -184,7 +186,7 @@ where
             RuntimeWorldPublicationCapacityLedger::new(budgets.active_publication_attempts());
         Ok(Self {
             state: Arc::new(RuntimeWorldOwnerState {
-                operation_control: super::RuntimeWorldOperationControlForTest::default(),
+                operation_control,
                 owner_present: AtomicBool::new(true),
                 owner_identity,
                 identities: Mutex::new(identities),

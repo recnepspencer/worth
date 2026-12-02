@@ -24,6 +24,9 @@ where
         let location =
             SignalAdvanceLocationReservation::reserve(execution).map_err(Dn::Readmission)?;
         if prepared.source_changed {
+            let predecessor_ref = prepared
+                .source_definition
+                .unwrap_or_else(|| prepared.predecessor.definition());
             let (identity, previous_source) = {
                 let mut source = self
                     .source
@@ -37,9 +40,11 @@ where
                     .frontiers
                     .observe_graph(branch, prepared.state.graph(), execution)
                     .map_err(Dn::Readmission)?;
-                let previous = source
-                    .definition_record(&prepared.predecessor)
-                    .map_err(Dn::Readmission)?;
+                let previous = match prepared.source_definition {
+                    Some(reference) => source.definition_record_by_reference(reference),
+                    None => source.definition_record(&prepared.predecessor),
+                }
+                .map_err(Dn::Readmission)?;
                 (identity, previous)
             };
             let previous = previous_source
@@ -55,7 +60,60 @@ where
                 .config()
                 .capture_authored_image(prepared.state.graph(), &self.vocabulary, branch, execution)
                 .map_err(Dn::Image)?;
-            let mut occurrences = previous.conditional_occurrences().collect::<Vec<_>>();
+            let (previous_for_bridge, mut occurrences) = if previous.branch() == branch {
+                (None, previous.conditional_occurrences().collect::<Vec<_>>())
+            } else if !previous.bridge_bytes().is_empty() {
+                let branch_previous = {
+                    let source = self
+                        .source
+                        .lock()
+                        .map_err(|_| Dn::PublicationStatePoisoned)?;
+                    source
+                        .definition_record(&prepared.predecessor)
+                        .map_err(Dn::Readmission)?
+                }
+                .read(self.medium.as_ref(), execution)
+                .map_err(Dn::Readmission)?;
+                let same_nodes = previous
+                    .conditional_occurrences()
+                    .map(|row| (row.node().index(), row.node().generation()))
+                    .eq(branch_previous
+                        .conditional_occurrences()
+                        .map(|row| (row.node().index(), row.node().generation())));
+                if !same_nodes {
+                    return Err(Dn::ConditionalDefinitionPublicationRequired);
+                }
+                let occurrences = branch_previous
+                    .conditional_occurrences()
+                    .collect::<Vec<_>>();
+                (Some(branch_previous), occurrences)
+            } else {
+                let mut source = self
+                    .source
+                    .lock()
+                    .map_err(|_| Dn::PublicationStatePoisoned)?;
+                let mut rebound = Vec::new();
+                for inherited in previous.conditional_occurrences() {
+                    let node = inherited.node();
+                    let occurrence = source
+                        .frontiers
+                        .issue_conditional()
+                        .map_err(Dn::Readmission)?;
+                    rebound.push(
+                        worth_foundational::facade::DurableSignalConditionalDefinitionOccurrence::from_recorded(
+                            worth_foundational::facade::DurableSignalNodeIdentity::from_recorded(
+                                branch,
+                                node.index(),
+                                node.generation(),
+                            ),
+                            occurrence,
+                        )
+                        .map_err(|_| Dn::ConditionalDefinitionMismatch)?,
+                    );
+                }
+                (None, rebound)
+            };
+            let bridge_source = previous_for_bridge.as_ref().unwrap_or(&previous);
             let bridge = if let Some(conditional) = prepared.conditional.as_ref() {
                 let contract = &conditional.contract;
                 let mut source = self
@@ -85,19 +143,19 @@ where
                             original,
                             identity,
                             occurrence,
-                            predecessor: &previous,
+                            predecessor: bridge_source,
                             contract,
                             custody: &conditional.custody,
                         },
                     )?
             } else {
-                previous.bridge_section()
+                bridge_source.bridge_section()
             };
             let definition = SignalDefinitionTransitionArtifact::capture(
                 execution,
                 identity,
                 branch,
-                Some(prepared.predecessor.definition()),
+                Some(predecessor_ref),
                 &image,
                 &runtime,
                 &occurrences,

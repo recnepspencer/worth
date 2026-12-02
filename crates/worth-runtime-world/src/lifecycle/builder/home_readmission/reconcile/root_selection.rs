@@ -47,7 +47,7 @@ where
         branches
             .branch_cell_by_lifecycle(occurrence)
             .ok_or(Denial::BranchLineage)?;
-        branches.install_root(occurrence, true);
+        branches.install_root(occurrence, true, None);
     }
     Ok(())
 }

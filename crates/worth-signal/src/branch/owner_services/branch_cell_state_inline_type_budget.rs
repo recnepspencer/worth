@@ -21,5 +21,9 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<Option<SignalPublishedConditionalExecutionBasis>>(
             "conditional_execution_basis",
         );
+        owner.field::<bool>("cross_branch_selected");
+        owner.field::<Option<worth_foundational::facade::SignalDefinitionTransitionReference>>(
+            "cross_branch_definition",
+        );
     }
 }

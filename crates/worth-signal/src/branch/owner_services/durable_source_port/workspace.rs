@@ -14,11 +14,20 @@ where
         execution: &ExecutionRequest<'_, '_>,
         target: &AdmittedSignalBranchBasis,
     ) -> Result<(), D> {
+        self.retain_workspace_point_for_cell(execution, target, target)
+    }
+
+    pub fn retain_workspace_point_for_cell(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        cell_basis: &AdmittedSignalBranchBasis,
+        target: &AdmittedSignalBranchBasis,
+    ) -> Result<(), D> {
         if target.0.workspace_point.get().is_some() {
             return Ok(());
         }
         let owner = self.owner()?;
-        if !owner.basis_has_owner_affinity(target) {
+        if !owner.basis_has_owner_affinity(cell_basis) || !owner.basis_has_owner_affinity(target) {
             return Err(D::ForeignBasis);
         }
         let point = target
@@ -30,7 +39,7 @@ where
         let (_, definition) = publication
             .read_source_point(point, execution)
             .map_err(|_| D::DescriptorMismatch)?;
-        let id = target.owner_branch_id();
+        let id = cell_basis.owner_branch_id();
         let admission = owner
             .admit()
             .map_err(super::super::basis_port::denial_mapping::map_basis_admission_denial)

@@ -94,4 +94,8 @@ impl SignalDurableCellCoordinates {
             definition: descriptor.definition(),
         }
     }
+
+    pub(super) fn definition(&self) -> SignalDefinitionTransitionReference {
+        self.definition
+    }
 }

@@ -18,7 +18,30 @@ impl CompositeRuntimeWorldCommit {
             lineage: target.lineage.clone(),
             component_evidence: target.component_evidence.clone(),
             caller_correlation: target.caller_correlation,
+            navigated: true,
             _memory: None,
         })
+    }
+
+    pub(crate) fn matches_navigated_entry(&self, entry: &Self) -> bool {
+        self.navigated
+            && self.identity == entry.identity
+            && self.lineage.provenance == entry.lineage.provenance
+            && self.lineage.ancestry.generation() == entry.lineage.ancestry.generation()
+            && self.lineage.ancestry.parent() == entry.lineage.ancestry.parent()
+            && self.component_evidence == entry.component_evidence
+            && self.caller_correlation == entry.caller_correlation
+            && self
+                .basis()
+                .relational_basis()
+                .descriptor()
+                .reference()
+                .target()
+                == entry
+                    .basis()
+                    .relational_basis()
+                    .descriptor()
+                    .reference()
+                    .target()
     }
 }

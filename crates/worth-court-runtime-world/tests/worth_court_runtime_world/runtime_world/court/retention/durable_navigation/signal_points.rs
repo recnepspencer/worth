@@ -135,3 +135,263 @@ fn a_fresh_signal_edit_can_commit_after_undo_and_cold_readmission() {
         f.finish(&request);
     }
 }
+
+fn publish_signal_on(
+    f: &Fixture,
+    request: &ExecutionRequest<'_, '_>,
+    from: &ProductBranchObservation,
+) -> ProductBranchObservation {
+    let branch = from.branch_identity().clone();
+    let token = RuntimeWorldCancellationSource::new().token();
+    let port = f.world.publication_port();
+    let WorldOpenAttemptOutcome::Opened(opened) = port
+        .prepare_query_publication_with_signal(
+            request,
+            from.clone(),
+            f.recorder.program_source(from),
+            None,
+            &token,
+            None,
+        )
+        .unwrap()
+        .advance(request)
+    else {
+        panic!("Signal open")
+    };
+    let prepared = opened.prepare_signal(&f.native, request, None).unwrap();
+    let outcome = port.execute_durable_with_signal(*request, prepared, &mut (), &token, |tx| {
+        tx.emit_event(());
+        Ok(())
+    });
+    let WorldDurablePublicationOutcome::Performed(done) = outcome else {
+        panic!("Signal edit: {outcome:?}");
+    };
+    drop(done.consume());
+    f.world
+        .observation_port()
+        .observe_product_branch(&branch)
+        .unwrap()
+}
+
+fn fork_both_owners(
+    f: &Fixture,
+    request: &ExecutionRequest<'_, '_>,
+    source: &ProductBranchObservation,
+    name: &str,
+) -> ProductBranchObservation {
+    let intent = ProductBranchCreationIntent::from_source(
+        name,
+        ProductBranchCreationPlans::new(
+            RelationalBranchCreationPlan::ForkExact {
+                target: worth_relational::facade::history::BranchId(format!("{name}-native")),
+            },
+            SignalBranchCreationPlan::fork_exact_named(format!("{name}-signal")).unwrap(),
+        ),
+    )
+    .unwrap();
+    let outcome = f
+        .world
+        .branch_port()
+        .create_home_product_branch(
+            request,
+            RuntimeWorldHomeBranchCreationRequest::new(
+                source.clone(),
+                f.recorder.program_source(source),
+                intent,
+            ),
+            &RuntimeWorldCancellationSource::new().token(),
+        )
+        .unwrap();
+    match outcome {
+        RuntimeWorldBranchCreationOutcome::Performed(branch) => branch,
+        other => panic!("fork {name}: {other:?}"),
+    }
+}
+
+fn observe_named(
+    f: &Fixture,
+    request: &ExecutionRequest<'_, '_>,
+    name: &str,
+) -> ProductBranchObservation {
+    let installed = f
+        .world
+        .observation_port()
+        .installed_product_branches(request)
+        .unwrap();
+    let branch = installed
+        .branches()
+        .iter()
+        .find(|branch| branch.branch_identity().name().as_str() == name)
+        .unwrap();
+    f.world
+        .observation_port()
+        .observe_product_branch(branch.branch_identity())
+        .unwrap()
+}
+
+#[test]
+fn forking_exact_signal_from_a_rewound_head_reopens_and_advances_monotonically() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut f = Fixture::journal(&request);
+    let base = root(&mut f, &request);
+    let gen1 = publish_signal_on(&f, &request, &base);
+    let gen2 = publish_signal_on(&f, &request, &gen1);
+    assert_eq!(
+        gen1.basis().signal_basis().observation().generation().get(),
+        1
+    );
+    assert_eq!(
+        gen2.basis().signal_basis().observation().generation().get(),
+        2
+    );
+
+    let rewound = step_to(&f, &request, &gen2, at(&gen1).0).unwrap();
+    assert_eq!(
+        rewound
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get(),
+        1
+    );
+    let forked = fork_both_owners(&f, &request, &rewound, "from-rewound");
+    let main_at = at(&rewound);
+    let fork_at = at(&forked);
+    drop((base, gen1, gen2, rewound, forked));
+
+    let f = f.reopen(&request);
+    let reopened_main = head(&f);
+    let reopened_fork = observe_named(&f, &request, "from-rewound");
+    assert_eq!(at(&reopened_main), main_at);
+    assert_eq!(
+        reopened_main
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get(),
+        1
+    );
+    assert_eq!(at(&reopened_fork), fork_at);
+    assert_eq!(
+        reopened_fork
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get(),
+        0
+    );
+
+    let main_next = publish_signal_on(&f, &request, &reopened_main);
+    let fork_next = publish_signal_on(&f, &request, &reopened_fork);
+    assert!(
+        main_next
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get()
+            > 2
+    );
+    assert_eq!(
+        fork_next
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get(),
+        1
+    );
+    let (main_final, fork_final) = (at(&main_next), at(&fork_next));
+    drop((reopened_main, reopened_fork, main_next, fork_next));
+
+    let f = f.reopen(&request);
+    assert_eq!(at(&head(&f)), main_final);
+    assert_eq!(at(&observe_named(&f, &request, "from-rewound")), fork_final);
+    f.finish(&request);
+}
+
+#[test]
+fn advancing_signal_on_the_source_branch_does_not_block_undo_on_an_independent_durable_fork() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut f = Fixture::journal(&request);
+    let base = root(&mut f, &request);
+    let commit_a = publish_signal_on(&f, &request, &base);
+    let fork_b = fork_both_owners(&f, &request, &commit_a, "independent");
+    let fork_signal_branch = fork_b.basis().signal_basis().branch_id();
+    let source_advanced = publish_signal_on(&f, &request, &commit_a);
+    let (a_commit, b_commit, base_commit) = (at(&commit_a).0, at(&fork_b).0, at(&base).0);
+
+    let fork_at_a = step_to(&f, &request, &fork_b, a_commit).unwrap();
+    assert_eq!(at(&fork_at_a).0, a_commit);
+    assert_eq!(
+        fork_at_a.basis().signal_basis().branch_id(),
+        fork_signal_branch
+    );
+    owners_agree(&f, &source_advanced);
+    let expected_fork = at(&fork_at_a);
+    let expected_main = at(&source_advanced);
+    drop((base, commit_a, fork_b, source_advanced, fork_at_a));
+
+    let f = f.reopen(&request);
+    let reopened_main = head(&f);
+    let reopened_fork = observe_named(&f, &request, "independent");
+    assert_eq!(at(&reopened_main), expected_main);
+    assert_eq!(at(&reopened_fork), expected_fork);
+
+    // Undo even further back to base (pre-fork), redo back to B, then undo to A and edit both.
+    let fork_at_base = step_to(&f, &request, &reopened_fork, base_commit).unwrap();
+    assert_eq!(at(&fork_at_base).0, base_commit);
+    let fork_redone = step_to(&f, &request, &fork_at_base, b_commit).unwrap();
+    assert_eq!(at(&fork_redone).0, b_commit);
+    let fork_rewound = step_to(&f, &request, &fork_redone, a_commit).unwrap();
+    let fork_edited = publish_signal_on(&f, &request, &fork_rewound);
+    assert_eq!(parent(&fork_edited), Some(a_commit));
+    assert_eq!(
+        fork_edited.basis().signal_basis().branch_id(),
+        fork_signal_branch
+    );
+    assert!(
+        fork_edited
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get()
+            > 0
+    );
+    let main_edited = publish_signal_on(&f, &request, &reopened_main);
+    assert!(
+        main_edited
+            .basis()
+            .signal_basis()
+            .observation()
+            .generation()
+            .get()
+            > reopened_main
+                .basis()
+                .signal_basis()
+                .observation()
+                .generation()
+                .get()
+    );
+    let (main_final, fork_final) = (at(&main_edited), at(&fork_edited));
+    drop((
+        reopened_main,
+        reopened_fork,
+        fork_at_base,
+        fork_redone,
+        fork_rewound,
+        fork_edited,
+        main_edited,
+    ));
+
+    let f = f.reopen(&request);
+    assert_eq!(at(&head(&f)), main_final);
+    assert_eq!(at(&observe_named(&f, &request, "independent")), fork_final);
+    f.finish(&request);
+}

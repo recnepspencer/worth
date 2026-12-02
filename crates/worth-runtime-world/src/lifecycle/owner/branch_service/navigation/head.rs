@@ -21,11 +21,14 @@ where
         relational: AdmittedRelationalBranchBasis,
     ) -> Result<ProductBranchHeadProtection, Denial> {
         let current = expected.basis();
-        let basis = self.issue_successor_basis(
-            relational,
-            target.basis().signal_basis().clone(),
-            current.correspondence_basis().clone(),
-        );
+        let signal =
+            if current.signal_basis().branch_id() == target.basis().signal_basis().branch_id() {
+                target.basis().signal_basis().clone()
+            } else {
+                current.signal_basis().clone()
+            };
+        let basis =
+            self.issue_successor_basis(relational, signal, current.correspondence_basis().clone());
         if !self.successor_correspondence_is_valid(&basis) {
             return Err(Denial::Correspondence);
         }

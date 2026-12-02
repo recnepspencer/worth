@@ -80,6 +80,7 @@ pub(crate) struct ProductBranchRegistry {
     served_roots: served_roots::ServedRoots,
     /// The serving root and the current revision of each installed reference.
     revisions: Arc<super::ReferenceRevisions>,
+    operation_control: crate::lifecycle::RuntimeWorldOperationControlForTest,
     pub(crate) root_movement: Arc<Mutex<()>>,
     pub(crate) root_recovery_required: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -100,9 +101,18 @@ impl ProductBranchRegistry {
             })),
             served_roots: Arc::default(),
             revisions: Arc::default(),
+            operation_control: crate::lifecycle::RuntimeWorldOperationControlForTest::default(),
             root_movement: Arc::default(),
             root_recovery_required: Arc::default(),
         }
+    }
+
+    pub(crate) fn with_operation_control(
+        mut self,
+        operation_control: crate::lifecycle::RuntimeWorldOperationControlForTest,
+    ) -> Self {
+        self.operation_control = operation_control;
+        self
     }
 
     pub(crate) fn reserve_root(
@@ -158,11 +168,19 @@ impl ProductBranchRegistry {
             .and_then(|occurrence| self.branch_cell_by_lifecycle(occurrence))
     }
 
-    pub(crate) fn install_root(&self, occurrence: ProductBranchIncarnation, adopted: bool) {
+    pub(crate) fn install_root(
+        &self,
+        occurrence: ProductBranchIncarnation,
+        adopted: bool,
+        observed_commit: Option<u64>,
+    ) {
         if adopted {
             self.mark_served_root(occurrence);
         }
         self.revisions.install_root(occurrence, adopted);
+        if let Some(commit) = observed_commit {
+            self.operation_control.root_installed_for_test(commit);
+        }
     }
 
     pub(crate) fn set_root_moving(&self, moving: bool) {
