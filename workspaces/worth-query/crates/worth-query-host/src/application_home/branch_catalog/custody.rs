@@ -41,6 +41,12 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         digest.finish()
     }
 
+    /// Release the redo tip `branch` pins, if it was rewound: the branch no
+    /// longer leads back to it.
+    pub(super) fn release_redo_tip(&self, branch: u64) -> Result<(), BranchDenial> {
+        Ok(self.custody().release_redo_tip(self.execution, branch)?)
+    }
+
     /// The live branch occurrence a custody record names. One deleted, or cut
     /// again under its name, is not it.
     pub(super) fn occurrence_of(

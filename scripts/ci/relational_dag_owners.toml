@@ -82,7 +82,10 @@ layer = 3
 # +58 for the Semantic Git 7B `LineageReplayExact` rebuilt-row sweep, which
 # calls the crate-private `add_edge`/`selected_edges` and checks each selection
 # against an independent fold before writing the Rust -> Lean trace.
-cap = 28494
+# +460 for workspace undo's navigated branch naming (`naming_navigation.rs`):
+# the name index and group state move with a navigated head, through undo,
+# redo, checkpoint and recovery, reusing the historical-fork cut.
+cap = 28954
 floor = 7100
 depends = ["contracts", "storage", "branch"]
 

@@ -37,10 +37,13 @@ pub enum BranchAuditOperation {
     FastForward,
     SetProtection,
     UseEmergencyElevation,
+    /// A personal workspace step back, from `session.undo()`.
+    Undo,
+    Redo,
 }
 
 impl BranchAuditOperation {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::CreateBranch,
         Self::DeleteBranch,
         Self::Merge,
@@ -60,6 +63,8 @@ impl BranchAuditOperation {
         Self::FastForward,
         Self::SetProtection,
         Self::UseEmergencyElevation,
+        Self::Undo,
+        Self::Redo,
     ];
 
     /// The stable name an audit record stores.
@@ -84,6 +89,8 @@ impl BranchAuditOperation {
             Self::FastForward => "fast_forward",
             Self::SetProtection => "set_protection",
             Self::UseEmergencyElevation => "use_emergency_elevation",
+            Self::Undo => "undo",
+            Self::Redo => "redo",
         }
     }
 

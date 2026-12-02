@@ -49,8 +49,8 @@ fn a_step_is_recorded_once_and_returns_to_an_earlier_commit() {
         label: Some(HomeUndoStepLabel::new("Edit Sketch").unwrap()),
     };
     record(&mut ledger, CustodyRecord::UndoStepRecorded(group.clone())).unwrap();
-    assert_eq!(ledger.undo().step(3, 30), Some(&group));
-    assert_eq!(ledger.undo().step(4, 30), None, "steps are per branch");
+    assert_eq!(ledger.undo().step(30), Some(&group));
+    assert_eq!(ledger.undo().step(10), None, "only the stepped commit");
     assert!(ledger.holds(&CustodyRecord::UndoStepRecorded(group.clone())));
 
     let relabelled = HomeUndoStep {

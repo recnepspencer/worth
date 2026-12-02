@@ -1,0 +1,135 @@
+//! Why an undo or redo did not move, and how an end user is told.
+use worth_query_execution::facade::application_home_integration::WorthQueryWorkspaceStepDenial as StepDenial;
+use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
+use worth_runtime_world::facade::ProductBranchNavigationDenial as NavigationDenial;
+
+use super::UndoHeadToken;
+use crate::application_home::branch_catalog::BranchDenial;
+use crate::application_home::branch_catalog::BranchName;
+use crate::session::workspace::SessionWorkspaceDenial;
+
+/// What an undo would have to pass and must not.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum UndoRewindBarrier {
+    /// The branch is protected or shared: reverse a change with a revert commit.
+    SharedOrProtectedBranch,
+    /// A commit in the step sent something outside the app.
+    ExternalEffectCommitted,
+    /// Outbound or inbound aftermath of a commit in the step is unsettled, or
+    /// was committed.
+    AftermathUnsettled,
+    /// A Query obligation on the branch is still open.
+    ObligationUnsettled,
+    /// A modal group (workspace gesture) on the branch is still open.
+    ActiveGroupInFlight,
+}
+
+/// Why an undo, redo or cursor read refused. Its end-user sentence is
+/// [`WorthQueryUserFacingRefusal`](crate::refusal_summary::WorthQueryUserFacingRefusal).
+///
+/// Every refusal leaves the branch
+/// as it was, except `Unavailable` reporting a step World completes when the
+/// Home next opens.
+#[derive(Debug)]
+pub enum UndoDenial {
+    HomeClosed,
+    AuthenticationExpired,
+    /// The principal may not move this branch. The same refusal whatever the
+    /// branch holds.
+    Unauthorized,
+    /// A sandbox copy's own session cannot step its parent.
+    ActiveBranchRequired,
+    /// Protected or shared: use `session.branches().revert_commit`, or fork a
+    /// personal branch.
+    SharedBranchRequiresRevert {
+        branch: Option<BranchName>,
+    },
+    /// Another editor committed or stepped since `expected` was read.
+    HeadMoved {
+        expected: UndoHeadToken,
+        actual: UndoHeadToken,
+    },
+    /// Nothing earlier to return to.
+    AtRoot,
+    /// Nothing undone to redo.
+    AtTip,
+    RewindBlocked(UndoRewindBarrier),
+    /// A step label must be 1..=256 bytes of text without control characters.
+    InvalidLabel,
+    /// Storage, World or execution stopped the step; the code says which.
+    Unavailable(String),
+}
+
+worth_query_admission::query_denial_report!(
+    UndoDenial, "query.host.undo", "The undo or redo did not move.",
+    match {
+        Self::HomeClosed => (NotFound),
+        Self::AuthenticationExpired | Self::Unauthorized => (Authorization),
+        Self::ActiveBranchRequired | Self::HeadMoved { .. } => (Conflict),
+        Self::SharedBranchRequiresRevert { .. } => (Conflict),
+        Self::AtRoot | Self::AtTip | Self::InvalidLabel => (InvalidInput),
+        Self::RewindBlocked(_) => (Conflict),
+        Self::Unavailable(_) => (Unavailable),
+    }
+);
+
+/// The barrier a step's custody refusal is, if it is one.
+pub(crate) fn barrier_of(denial: &StepDenial) -> Option<UndoRewindBarrier> {
+    use UndoRewindBarrier as Barrier;
+    match denial {
+        StepDenial::Custody(cause) => match cause {
+            MergeDenial::ExternalEffectCannotRewind => Some(Barrier::ExternalEffectCommitted),
+            MergeDenial::AftermathCannotRewind
+            | MergeDenial::AftermathUnsettled
+            | MergeDenial::AftermathCustodyUnavailable
+            | MergeDenial::ExternalDispatchUnsettled => Some(Barrier::AftermathUnsettled),
+            MergeDenial::ObligationUnsettled => Some(Barrier::ObligationUnsettled),
+            MergeDenial::WorkspaceGestureUnsettled
+            | MergeDenial::WorkspaceGestureCustodyUnavailable => Some(Barrier::ActiveGroupInFlight),
+            _ => None,
+        },
+        StepDenial::Navigation(NavigationDenial::Protection(_)) => {
+            Some(Barrier::SharedOrProtectedBranch)
+        }
+        _ => None,
+    }
+}
+
+/// A step refusal as the caller sees it.
+pub(crate) fn from_step(denial: &StepDenial) -> UndoDenial {
+    use worth_execution::report::Reportable as _;
+    match barrier_of(denial) {
+        Some(UndoRewindBarrier::SharedOrProtectedBranch) => {
+            UndoDenial::SharedBranchRequiresRevert { branch: None }
+        }
+        Some(barrier) => UndoDenial::RewindBlocked(barrier),
+        None => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
+    }
+}
+
+/// A branch operation's refusal. Every authority refusal reads alike, so a
+/// principal learns nothing of a branch it may not move.
+pub(crate) fn from_branch(denial: BranchDenial) -> UndoDenial {
+    use worth_execution::report::Reportable as _;
+    match denial {
+        BranchDenial::AuthenticationExpired => UndoDenial::AuthenticationExpired,
+        BranchDenial::AbilityNotDeclared(_)
+        | BranchDenial::AbilityDenied(_)
+        | BranchDenial::Ability(_)
+        | BranchDenial::DisclosureInsufficient
+        | BranchDenial::HistoryNotDisclosed => UndoDenial::Unauthorized,
+        BranchDenial::ForkConfined => UndoDenial::ActiveBranchRequired,
+        denial => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
+    }
+}
+
+pub(crate) fn from_workspace(denial: SessionWorkspaceDenial) -> UndoDenial {
+    use worth_execution::report::Reportable as _;
+    match denial {
+        SessionWorkspaceDenial::HomeClosed => UndoDenial::HomeClosed,
+        SessionWorkspaceDenial::AuthenticationExpired => UndoDenial::AuthenticationExpired,
+        SessionWorkspaceDenial::ActiveBranchRequired => UndoDenial::ActiveBranchRequired,
+        SessionWorkspaceDenial::InvalidLabel => UndoDenial::InvalidLabel,
+        denial => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
+    }
+}

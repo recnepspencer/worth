@@ -108,6 +108,7 @@ pub use workflow::{
     SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
     WorthQuerySessionWorkflowOperationDenial,
 };
+pub(crate) mod undo;
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{

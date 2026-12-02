@@ -24,6 +24,7 @@ pub(crate) mod program_adoption;
 pub(crate) mod query;
 mod relational_change_delivery;
 mod transaction;
+mod workspace_undo;
 
 pub use branches::{
     fast_forward_product_root, WorthQueryApplicationProductBranches,
@@ -91,6 +92,9 @@ pub use query::WorthQueryRetainedBatchQueryAdmissionDenial;
 pub use transaction::{
     WorthQueryAdmittedChange, WorthQueryAppliedProductTransaction, WorthQueryProductTransaction,
     WorthQueryProductTransactionCommitError,
+};
+pub use workspace_undo::{
+    admit_workspace_step, observe_workspace_step, step_workspace, WorthQueryWorkspaceStepDenial,
 };
 #[cfg(test)]
 #[path = "product_operation_inline_type_budget.rs"]

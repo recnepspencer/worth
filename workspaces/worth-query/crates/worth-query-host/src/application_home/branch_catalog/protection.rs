@@ -5,7 +5,7 @@ use worth_query_execution::facade::{
     application_home_integration::{admit_reference_move, fast_forward_product_root},
     product::WorthQueryProductBranch,
 };
-use worth_runtime_world::facade::{BranchProtection, BranchProtectionState};
+use worth_runtime_world::facade::{BranchProtection, BranchProtectionState, WorkspaceCustodyMode};
 
 use super::audit_trail::{AuditedOutcome, BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
@@ -15,7 +15,8 @@ use crate::program::InstallableProgram;
 
 impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
     /// Replace a branch's rules. The change is recorded with its principal, and
-    /// every permit decided under the earlier rules is void.
+    /// every permit decided under the earlier rules is void. Any rule makes the
+    /// branch shared: it refuses undo, and a redo it was holding is released.
     pub fn set_protection(
         &self,
         branch: WorthQueryProductBranch,
@@ -29,9 +30,15 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                 let head = operation.observe(branch)?;
                 let decided =
                     operation.decide(&head, ReferenceMoveKind::Administer, &[rules.bits()])?;
+                let branch = head.lifecycle_incarnation().ordinal();
                 let target = admit_reference_move(operation.graph, head, &decided)?;
                 let port = operation.branch_port();
-                Ok(port.set_branch_protection(operation.execution, &target, rules)?)
+                let state = port.set_branch_protection(operation.execution, &target, rules)?;
+                if rules.custody_mode() == WorkspaceCustodyMode::Shared {
+                    // A shared branch takes no redo: its pinned tip is released.
+                    operation.release_redo_tip(branch)?;
+                }
+                Ok(state)
             })
         })
     }
@@ -111,13 +118,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let draft = target.selected_commit().ordinal().to_le_bytes();
         let decided = self.decide(&root, ReferenceMoveKind::FastForward, &draft)?;
-        fast_forward_product_root(
+        let replaced = fast_forward_product_root(
             self.graph,
             candidate,
             target.selected_commit(),
             &decided,
             self.phase,
         )
-        .map_err(BranchDenial::from)
+        .map_err(BranchDenial::from)?;
+        // The serving head moved past the replaced branch: its redo is gone.
+        self.release_redo_tip(root.lifecycle_incarnation().ordinal())?;
+        Ok(replaced)
     }
 }

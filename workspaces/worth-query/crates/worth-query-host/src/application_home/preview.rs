@@ -312,14 +312,26 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 let _root_change = self.lock_root_change();
                 preview.expected.adopt_product_root(&phase)
             });
-        result
+        let adopted = result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
             .and_then(|adopted| {
                 adopted
                     .into_outcome()
                     .map_err(WorthQueryPreviewAdoptDenial::Adoption)
-            })
-            .map_err(|denial| WorthQueryPreviewAdoptFailure { preview, denial })
+            });
+        match adopted {
+            Ok((previous, tip)) => {
+                // One undo returns over the whole adopted group.
+                super::branch_catalog::record_adopted_group(
+                    self,
+                    &preview.expected_source(),
+                    &tip,
+                    preview.label(),
+                );
+                Ok((previous, tip))
+            }
+            Err(denial) => Err(WorthQueryPreviewAdoptFailure { preview, denial }),
+        }
     }
 
     /// Closes a previously replaced branch (such as the branch returned by

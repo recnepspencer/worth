@@ -83,5 +83,6 @@ pub use crate::domain_computation::primary_graph::product_operation::branch_merg
     WorthQueryUnpublishedSettlement,
 };
 pub use crate::domain_computation::primary_graph::product_operation::{
-    fast_forward_product_root, WorthQueryRootFastForwardDenial,
+    admit_workspace_step, fast_forward_product_root, observe_workspace_step, step_workspace,
+    WorthQueryRootFastForwardDenial, WorthQueryWorkspaceStepDenial,
 };

@@ -4,6 +4,10 @@
 //! A step is what one undo reverses: the commit it lands on and the commit it
 //! returns to. An unrecorded commit is a step of its own, back to its first
 //! parent; a modal group records one step over every commit it adopted.
+//! Commits are World commit ordinals, unique in the Home, so a step is found
+//! by its commit on every branch whose history holds it: adopting a group
+//! moves the workspace to the group's branch, whose history holds the steps
+//! recorded before it.
 //!
 //! While a workspace is undone below its forward tip, one Store frontier pin
 //! keeps that tip and every commit between it and the head. The pin is taken
@@ -59,17 +63,17 @@ pub struct HomeRedoTip {
     pub frontier_pin: PinId,
 }
 
-/// The fold of undo records: steps by `(branch, commit)` and the redo tip of
-/// each rewound branch.
+/// The fold of undo records: steps by commit and the redo tip of each
+/// rewound branch.
 #[derive(Default)]
 pub(super) struct UndoCustody {
-    steps: HashMap<(u64, u64), HomeUndoStep>,
+    steps: HashMap<u64, HomeUndoStep>,
     redo_tips: HashMap<u64, HomeRedoTip>,
 }
 
 impl UndoCustody {
-    pub(super) fn step(&self, branch: u64, commit: u64) -> Option<&HomeUndoStep> {
-        self.steps.get(&(branch, commit))
+    pub(super) fn step(&self, commit: u64) -> Option<&HomeUndoStep> {
+        self.steps.get(&commit)
     }
 
     pub(super) fn redo_tip(&self, branch: u64) -> Option<HomeRedoTip> {
@@ -85,7 +89,7 @@ impl UndoCustody {
     pub(super) fn check(&self, record: &CustodyRecord) -> Result<(), Denial> {
         match record {
             CustodyRecord::UndoStepRecorded(step) => {
-                match step.base != step.commit && !self.steps.contains_key(&step.key()) {
+                match step.base < step.commit && !self.steps.contains_key(&step.commit) {
                     true => Ok(()),
                     false => Err(Denial::Malformed),
                 }
@@ -109,7 +113,7 @@ impl UndoCustody {
     /// Whether an undo record is folded already, exactly as it would fold now.
     pub(super) fn holds(&self, record: &CustodyRecord) -> bool {
         match record {
-            CustodyRecord::UndoStepRecorded(step) => self.steps.get(&step.key()) == Some(step),
+            CustodyRecord::UndoStepRecorded(step) => self.steps.get(&step.commit) == Some(step),
             CustodyRecord::RedoTipPinned { branch, tip } => self.redo_tips.get(branch) == Some(tip),
             _ => false,
         }
@@ -119,7 +123,7 @@ impl UndoCustody {
     pub(super) fn apply(&mut self, record: CustodyRecord) -> Option<PinId> {
         match record {
             CustodyRecord::UndoStepRecorded(step) => {
-                self.steps.insert(step.key(), step);
+                self.steps.insert(step.commit, step);
                 None
             }
             CustodyRecord::RedoTipPinned { branch, tip } => {
@@ -134,16 +138,10 @@ impl UndoCustody {
     }
 }
 
-impl HomeUndoStep {
-    fn key(&self) -> (u64, u64) {
-        (self.branch, self.commit)
-    }
-}
-
 impl HomeBranchCustody {
-    /// The step undoing `commit` on `branch`, where one was recorded.
-    pub fn undo_step(&self, branch: u64, commit: u64) -> Result<Option<HomeUndoStep>, Denial> {
-        self.read(|ledger| Ok(ledger.undo().step(branch, commit).cloned()))
+    /// The step undoing `commit`, where one was recorded.
+    pub fn undo_step(&self, commit: u64) -> Result<Option<HomeUndoStep>, Denial> {
+        self.read(|ledger| Ok(ledger.undo().step(commit).cloned()))
     }
 
     pub fn record_undo_step(
