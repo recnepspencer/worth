@@ -4,9 +4,9 @@ pub enum ProductBranchNavigationDenial {
     OwnerUnavailable,
     /// The expected head is no longer the reference's head.
     HeadMoved,
-    /// The target is not exactly one first-parent step from the head, or is
-    /// observed on another reference.
-    NotOneStep,
+    /// The target is not another commit on the head's first-parent line, or
+    /// is observed on another reference.
+    NotOnFirstParentLine,
     /// A commit between the head and the target changed the Signal component.
     /// Signal retains no historical heads to return to.
     SignalComponentChanged,
@@ -40,9 +40,9 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
         "The branch head moved before the step.",
         (Conflict, Retry(AfterBasisAdvance))
     ),
-    Self::NotOneStep => (
-        "not_one_step",
-        "The target is not one first-parent step from the branch head.",
+    Self::NotOnFirstParentLine => (
+        "not_on_first_parent_line",
+        "The target is not on the branch head's first-parent line.",
         (InvalidInput, CorrectInput)
     ),
     Self::SignalComponentChanged => (

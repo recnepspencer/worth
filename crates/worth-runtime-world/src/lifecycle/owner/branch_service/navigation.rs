@@ -1,10 +1,12 @@
 //! One undo or redo step of a personal workspace reference.
 //!
-//! The reference moves exactly one first-parent step: to its head's first
-//! parent (undo) or to a retained commit whose first parent is its head
-//! (redo). Relational moves its branch head to that commit's retained root;
-//! World then installs the same commit occurrence, rebased onto the moved
-//! component heads, at the next generation. No commit is authored.
+//! The reference moves along its own first-parent line: back to a first-parent
+//! ancestor of its head (undo) or forward to a retained commit that descends
+//! from its head by first parents (redo). Which commit one step reaches is the
+//! caller's: a modal group spans every commit it adopted. Relational moves its
+//! branch head to that commit's retained root; World then installs the same
+//! commit occurrence, rebased onto the moved component heads, at the next
+//! generation. No commit is authored.
 use super::*;
 use crate::history::CompositeRuntimeWorldCommit;
 use crate::lifecycle::ports::RuntimeWorldObservationService as _;
@@ -29,7 +31,7 @@ where
         if self.state.durable.is_some() {
             return Err(Denial::DurableHomeUnsupported);
         }
-        require_one_step(expected, target)?;
+        self.require_first_parent_line(request, expected, target)?;
         if expected.basis().signal_basis().observation()
             != target.basis().signal_basis().observation()
         {
@@ -184,22 +186,41 @@ where
     }
 }
 
-/// The target is the head's first parent, or a commit whose first parent is
-/// the head, observed on the head's own reference at the head's revision.
-fn require_one_step(
-    expected: &ProductBranchObservation,
-    target: &ProductBranchObservation,
-) -> Result<(), Denial> {
-    let same_reference = target.branch_identity() == expected.branch_identity()
-        && target.lifecycle_incarnation() == expected.lifecycle_incarnation()
-        && target.reference_generation() == expected.reference_generation();
-    let head = expected.selected_commit();
-    let step = target.selected_commit();
-    let undo = expected.snapshot().commit().parent().mainline() == Some(step);
-    let redo = target.snapshot().commit().parent().mainline() == Some(head);
-    if same_reference && step != head && (undo || redo) {
-        Ok(())
-    } else {
-        Err(Denial::NotOneStep)
+impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
+where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    /// The target is another commit on the head's own first-parent line,
+    /// observed on the head's reference at the head's revision: an ancestor
+    /// the head descends from by first parents, or a commit descending from
+    /// the head by first parents. A merged parent leads to neither.
+    fn require_first_parent_line(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        expected: &ProductBranchObservation,
+        target: &ProductBranchObservation,
+    ) -> Result<(), Denial> {
+        use crate::history::FastForwardRelation::FastForward;
+        let same_reference = target.branch_identity() == expected.branch_identity()
+            && target.lifecycle_incarnation() == expected.lifecycle_incarnation()
+            && target.reference_generation() == expected.reference_generation();
+        let (head, step) = (expected.selected_commit(), target.selected_commit());
+        if !same_reference || step == head {
+            return Err(Denial::NotOnFirstParentLine);
+        }
+        let history = &self.state.history;
+        let descends = |from, to| {
+            history
+                .first_parent_fast_forward(request, from, to, None)
+                .map(|relation| relation.relation() == FastForward)
+                .map_err(|_| Denial::NotOnFirstParentLine)
+        };
+        if descends(step, head)? || descends(head, step)? {
+            Ok(())
+        } else {
+            Err(Denial::NotOnFirstParentLine)
+        }
     }
 }

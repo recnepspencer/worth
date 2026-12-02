@@ -1,6 +1,6 @@
-//! Undo and redo of a personal workspace reference: one first-parent step to
-//! a retained commit, at the next generation, refused on any protected or
-//! shared reference before any component moves.
+//! Undo and redo of a personal workspace reference: a move along the head's
+//! own first-parent line to a retained commit, at the next generation, refused
+//! on any protected or shared reference before any component moves.
 use super::governed::*;
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
@@ -108,7 +108,7 @@ fn a_protected_or_shared_reference_refuses_navigation_and_stays_put() {
 }
 
 #[test]
-fn a_stale_head_or_a_non_adjacent_target_refuses() {
+fn one_step_spans_several_first_parent_commits_but_never_leaves_the_line() {
     let world = Governed::new();
     world.publish(&world.root).unwrap();
     let first = world.court.observe(&world.root);
@@ -119,12 +119,41 @@ fn a_stale_head_or_a_non_adjacent_target_refuses() {
         navigate(&world, &first, &first_parent),
         Err(ProductBranchNavigationDenial::HeadMoved)
     ));
-    let grandparent = undo_target(&world, &undo_target(&world, &second));
     assert!(matches!(
-        navigate(&world, &second, &grandparent),
-        Err(ProductBranchNavigationDenial::NotOneStep)
+        navigate(&world, &second, &second),
+        Err(ProductBranchNavigationDenial::NotOnFirstParentLine)
     ));
-    assert_eq!(&world.court.observe(&second), &second);
-    drop((first, first_parent, second, grandparent));
+
+    // A modal group's undo returns over every commit it adopted, and its redo
+    // lands on the group's last commit again.
+    let grandparent = undo_target(&world, &undo_target(&world, &second));
+    let undone = navigate(&world, &second, &grandparent).unwrap();
+    assert_eq!(undone.selected_commit(), grandparent.selected_commit());
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let port = world.court.world.branch_port();
+    let tip = port
+        .observe_redo_step(&request, &undone, second.selected_commit(), BUDGET)
+        .unwrap();
+    let redone = navigate(&world, &undone, &tip).unwrap();
+    assert_eq!(redone.selected_commit(), second.selected_commit());
+
+    // Once the head diverges, the old tip is on no line of it.
+    let rewound = navigate(&world, &redone, &undo_target(&world, &redone)).unwrap();
+    world.publish(&rewound).unwrap();
+    let diverged = world.court.observe(&rewound);
+    assert!(port
+        .observe_redo_step(&request, &diverged, second.selected_commit(), BUDGET)
+        .is_err());
+    drop((
+        first,
+        first_parent,
+        second,
+        grandparent,
+        undone,
+        tip,
+        redone,
+    ));
+    drop((rewound, diverged));
     finish(world);
 }

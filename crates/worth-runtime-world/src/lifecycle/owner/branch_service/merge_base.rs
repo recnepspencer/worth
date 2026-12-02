@@ -57,13 +57,20 @@ where
         commit: &CompositeCommitIdentity,
         budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        use crate::history::FastForwardRelation::FastForward;
         use CompositeMergeBaseDenial as Denial;
         let history = &self.state.history;
-        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
-        let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
-        if step.parent().mainline() != Some(head.selected_commit()) {
+        let line = history.first_parent_fast_forward(
+            request,
+            head.selected_commit(),
+            commit,
+            Some(budget),
+        )?;
+        if line.relation() != FastForward {
             return Err(Denial::EmptyIntersection);
         }
+        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
+        let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
         history::observe_retained(
             self,
             (head.branch_identity(), head.lifecycle_incarnation()),

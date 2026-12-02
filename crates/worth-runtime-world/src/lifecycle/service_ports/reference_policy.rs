@@ -129,8 +129,8 @@ impl RuntimeWorldBranchPort {
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
-    /// A retained commit whose first parent is `head`'s commit, observed on
-    /// the head's branch at the head's revision: the target of one redo step.
+    /// A retained commit descending from `head`'s commit by first parents,
+    /// observed on the head's branch at the head's revision: a redo target.
     pub fn observe_redo_step(
         &self,
         request: &ExecutionRequest<'_, '_>,
