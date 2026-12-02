@@ -63,6 +63,7 @@ pub(crate) fn finish_reopened_release(root: &Path) {
     let appended = completed(prepare(&serving, placement, [117; 32], &replacement).execute());
     let identity = appended.persisted_records()[0];
     let record = appended.into_acknowledgment().record_ids().next().unwrap();
+    serving.certification_publish_committed_root(); // routes are read from media
     let reused = current_extent_route(root, identity);
     assert_eq!([reused.arena, reused.offset, reused.length], range);
     assert_eq!(read_record(&serving, record), replacement);
@@ -103,6 +104,7 @@ pub(crate) fn reallocate_then_park(marker: &Path, root: &Path) -> ! {
     let replacement = vec![REALLOCATED_BYTE; EXTENT_PAYLOAD_BYTES];
     let appended = completed(prepare(&serving, placement, [152; 32], &replacement).execute());
     let identity = appended.persisted_records()[0];
+    serving.certification_publish_committed_root(); // the parent reads it from media
     let mut bytes = identity.allocation_epoch().to_vec();
     bytes.extend_from_slice(&identity.ordinal().to_le_bytes());
     std::fs::write(marker.join("reallocated"), bytes).unwrap();

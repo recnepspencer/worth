@@ -71,8 +71,10 @@ fn final_payload(
         [0; 7]
     });
     field(&mut projection, &destination);
-    projection.extend_from_slice(&0_u64.to_le_bytes());
-    projection.extend_from_slice(&0_u64.to_le_bytes());
+    // Segment updates, segment removals and manifests: none.
+    for _ in 0..3 {
+        projection.extend_from_slice(&0_u64.to_le_bytes());
+    }
     if let Some(semantic) = semantic {
         field(&mut projection, semantic);
     }

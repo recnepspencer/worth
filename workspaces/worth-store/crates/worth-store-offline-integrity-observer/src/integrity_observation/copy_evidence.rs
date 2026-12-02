@@ -277,6 +277,9 @@ impl CopyFinalFact {
                 read_u64(destination, 65),
             ) != intent.destination
             || destination[73..] != intent.destination_route_metadata
+            // No segment updates, segment removals or manifests (v17), then
+            // the literal `None` operation.
+            || projection.u64()? != 0
             || projection.u64()? != 0
             || projection.u64()? != 0
             || projection.field()? != [0]

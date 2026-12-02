@@ -88,6 +88,11 @@ impl ServingPhysicalRuntime {
             .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)
     }
 
+    /// The extent arena index's entries in use and its range budget.
+    pub(in crate::physical_runtime) fn arena_range_occupancy(&self) -> Option<(usize, usize)> {
+        self.parts.publication.arena_range_occupancy()
+    }
+
     pub(in crate::physical_runtime) fn completed_displaced_exact(
         &self,
         expected: crate::physical_runtime::durability::DisplacedArtifact,

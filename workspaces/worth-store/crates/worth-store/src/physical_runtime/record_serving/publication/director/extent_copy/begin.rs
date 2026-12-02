@@ -48,6 +48,11 @@ impl RecordPublicationDirector {
         Result<PhysicalExtentCopyProgress, PhysicalMutationPreparationOutcome>,
         RecordAppendError,
     > {
+        // The copy's intent names its source root, and its publication stacks
+        // a root on it: as every root-changing transition does, it starts
+        // from a root on media, so WAL-first commits are published first.
+        self.publish_committed_chain()
+            .map_err(|_| RecordAppendError::Denied(RecordAppendDenial::PhysicalPressure))?;
         let mut slot = self.extent_copy.lock().unwrap_or_else(|e| e.into_inner());
         if slot.is_some() {
             return Err(RecordAppendError::Denied(

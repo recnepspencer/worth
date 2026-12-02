@@ -82,6 +82,15 @@ impl ExtentArenaAllocationOwner {
         Ok(())
     }
 
+    /// Index entries in use (free ranges and in-flight reservations) and the
+    /// range budget they share.
+    pub(in crate::physical_runtime::record_serving) fn range_occupancy(&self) -> (usize, usize) {
+        (
+            self.free.len() + self.reservations.len(),
+            self.maximum_ranges,
+        )
+    }
+
     pub(in crate::physical_runtime::record_serving) const fn alignment(&self) -> u64 {
         self.alignment
     }

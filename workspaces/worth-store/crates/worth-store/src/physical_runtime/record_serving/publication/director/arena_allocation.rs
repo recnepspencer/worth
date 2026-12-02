@@ -5,6 +5,18 @@ use crate::physical_runtime::record_serving::{
 };
 
 impl RecordPublicationDirector {
+    /// The arena index's entries in use and its range budget, once the
+    /// allocator is reconstructed; `None` before the first extent placement.
+    pub(in crate::physical_runtime) fn arena_range_occupancy(&self) -> Option<(usize, usize)> {
+        let preparation = self.preparation.lock().unwrap_or_else(|e| e.into_inner());
+        let owner = preparation.arenas.as_ref()?;
+        let occupancy = owner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .range_occupancy();
+        Some(occupancy)
+    }
+
     pub(super) fn arena_allocation_owner(
         &self,
         allocation: &worth_store_buffer_pool::OperationAllocationGrant,

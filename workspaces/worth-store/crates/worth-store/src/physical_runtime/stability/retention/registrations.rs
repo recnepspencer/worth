@@ -265,18 +265,24 @@ mod counted {
     use super::PhysicalReadProtectionDenial;
 
     /// Map whose reads count each consulted key. The stored entries are private,
-    /// so a caller cannot walk every key without a counting scan.
+    /// so a caller cannot walk every key without a counting scan. Keys are also
+    /// kept in order, so a range query is one probe of that ordered index.
     pub(super) struct CountedMap<K, V> {
         entries: HashMap<K, V>,
+        ordered: Vec<K>,
     }
 
-    impl<K: Eq + std::hash::Hash, V> CountedMap<K, V> {
+    impl<K: Eq + Ord + Copy + std::hash::Hash, V> CountedMap<K, V> {
         pub(super) fn with_capacity(capacity: usize) -> Result<Self, PhysicalReadProtectionDenial> {
             let mut entries = HashMap::new();
             entries
                 .try_reserve(capacity)
                 .map_err(|_| PhysicalReadProtectionDenial::MetadataUnavailable)?;
-            Ok(Self { entries })
+            let mut ordered = Vec::new();
+            ordered
+                .try_reserve_exact(capacity)
+                .map_err(|_| PhysicalReadProtectionDenial::MetadataUnavailable)?;
+            Ok(Self { entries, ordered })
         }
 
         pub(super) fn consult<'a>(&'a self, key: &K) -> (u64, Option<&'a V>) {
@@ -288,16 +294,21 @@ mod counted {
             (visited, value.is_some())
         }
 
-        /// One stored key satisfying `matches`. Charges every stored key as
-        /// visited, whether or not the scan stops early.
-        pub(super) fn find_key(&self, matches: impl Fn(&K) -> bool) -> (u64, Option<K>)
-        where
-            K: Copy,
-        {
-            let visited = self.entries.len() as u64;
+        /// The least stored key in `range`: one probe of the ordered index,
+        /// however many keys are stored.
+        pub(super) fn first_in(&self, range: impl std::ops::RangeBounds<K>) -> (u64, Option<K>) {
+            use std::ops::Bound;
+            let start = match range.start_bound() {
+                Bound::Included(start) => self.ordered.partition_point(|key| key < start),
+                Bound::Excluded(start) => self.ordered.partition_point(|key| key <= start),
+                Bound::Unbounded => 0,
+            };
             (
-                visited,
-                self.entries.keys().copied().find(|key| matches(key)),
+                1,
+                self.ordered
+                    .get(start)
+                    .copied()
+                    .filter(|key| range.contains(key)),
             )
         }
 
@@ -313,20 +324,32 @@ mod counted {
             self.entries.len()
         }
 
-        pub(super) fn entry(&mut self, key: K) -> std::collections::hash_map::Entry<'_, K, V> {
-            self.entries.entry(key)
-        }
-
         pub(super) fn get_mut(&mut self, key: &K) -> Option<&mut V> {
             self.entries.get_mut(key)
         }
 
+        /// The stored value for `key`, inserting `insert()` first if absent.
+        pub(super) fn get_or_insert_with(&mut self, key: K, insert: impl FnOnce() -> V) -> &mut V {
+            if !self.entries.contains_key(&key) {
+                self.insert(key, insert());
+            }
+            self.entries.get_mut(&key).expect("key was just stored")
+        }
+
         pub(super) fn insert(&mut self, key: K, value: V) -> Option<V> {
-            self.entries.insert(key, value)
+            let previous = self.entries.insert(key, value);
+            if previous.is_none() {
+                let at = self.ordered.partition_point(|stored| *stored < key);
+                self.ordered.insert(at, key);
+            }
+            previous
         }
 
         pub(super) fn remove(&mut self, key: &K) -> Option<V> {
-            self.entries.remove(key)
+            let removed = self.entries.remove(key)?;
+            let at = self.ordered.partition_point(|stored| stored < key);
+            self.ordered.remove(at);
+            Some(removed)
         }
     }
 }
