@@ -19,12 +19,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         Entity: OperationCreates<Operation>,
     {
-        self.program(
-            operation.name(),
-            ApplicationOperationProgramTarget::Create {
-                entity: entity.name().to_string(),
-            },
-        )
+        self.push_member(create_program(operation.name(), entity.name()))
     }
 
     pub fn operation_delete<Operation, Input, Entity>(
@@ -35,12 +30,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         Entity: OperationDeletes<Operation>,
     {
-        self.program(
-            operation.name(),
-            ApplicationOperationProgramTarget::Delete {
-                entity: entity.name().to_string(),
-            },
-        )
+        self.push_member(delete_program(operation.name(), entity.name()))
     }
 
     #[inline(always)]
@@ -64,14 +54,12 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         Relation: OperationLinks<Operation>,
     {
-        self.program(
+        self.push_member(link_program(
             operation.name(),
-            ApplicationOperationProgramTarget::Link {
-                relation: relation.name().to_string(),
-                from: relation.from().to_string(),
-                to: relation.to().to_string(),
-            },
-        )
+            relation.name(),
+            relation.from(),
+            relation.to(),
+        ))
     }
 
     pub fn operation_unlink<Operation, Input, Relation, From, To>(
@@ -82,14 +70,12 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         Relation: OperationUnlinks<Operation>,
     {
-        self.program(
+        self.push_member(unlink_program(
             operation.name(),
-            ApplicationOperationProgramTarget::Unlink {
-                relation: relation.name().to_string(),
-                from: relation.from().to_string(),
-                to: relation.to().to_string(),
-            },
-        )
+            relation.name(),
+            relation.from(),
+            relation.to(),
+        ))
     }
 
     pub fn operation_emit<Operation, Input, Effect, Payload>(
@@ -100,19 +86,11 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
     where
         Effect: OperationEmits<Operation>,
     {
-        self.program(
-            operation.name(),
-            ApplicationOperationProgramTarget::Emit {
-                effect: effect.name().to_string(),
-            },
-        )
+        self.push_member(emit_program(operation.name(), effect.name()))
     }
 
     fn program(self, operation: &str, target: ApplicationOperationProgramTarget) -> Self {
-        self.push_member(ApplicationSchemaMember::OperationProgram {
-            operation: operation.to_string(),
-            target,
-        })
+        self.push_member(operation_program(operation, target))
     }
 }
 
@@ -128,4 +106,68 @@ fn declared_column(
     };
     fragments.expect_field(recipe);
     target
+}
+
+fn create_program(operation: &str, entity: &str) -> ApplicationSchemaMember {
+    operation_program(
+        operation,
+        ApplicationOperationProgramTarget::Create {
+            entity: entity.to_owned(),
+        },
+    )
+}
+
+fn delete_program(operation: &str, entity: &str) -> ApplicationSchemaMember {
+    operation_program(
+        operation,
+        ApplicationOperationProgramTarget::Delete {
+            entity: entity.to_owned(),
+        },
+    )
+}
+
+fn emit_program(operation: &str, effect: &str) -> ApplicationSchemaMember {
+    operation_program(
+        operation,
+        ApplicationOperationProgramTarget::Emit {
+            effect: effect.to_owned(),
+        },
+    )
+}
+
+fn link_program(operation: &str, relation: &str, from: &str, to: &str) -> ApplicationSchemaMember {
+    operation_program(
+        operation,
+        ApplicationOperationProgramTarget::Link {
+            relation: relation.to_owned(),
+            from: from.to_owned(),
+            to: to.to_owned(),
+        },
+    )
+}
+
+fn unlink_program(
+    operation: &str,
+    relation: &str,
+    from: &str,
+    to: &str,
+) -> ApplicationSchemaMember {
+    operation_program(
+        operation,
+        ApplicationOperationProgramTarget::Unlink {
+            relation: relation.to_owned(),
+            from: from.to_owned(),
+            to: to.to_owned(),
+        },
+    )
+}
+
+fn operation_program(
+    operation: &str,
+    target: ApplicationOperationProgramTarget,
+) -> ApplicationSchemaMember {
+    ApplicationSchemaMember::OperationProgram {
+        operation: operation.to_owned(),
+        target,
+    }
 }

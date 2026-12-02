@@ -89,7 +89,11 @@ impl WorthQueryRelationalSourceOwner {
             let identity = runtime
                 .branch_identity(branch)
                 .map_err(HeadCellRegistrationStop::branch_identity_refused)?;
-            self.invalidation_owner.mint_cell_at_head(&self.canonical_subscription, runtime, &identity)
+            self.invalidation_owner.mint_cell_at_head(
+                &self.canonical_subscription,
+                runtime,
+                &identity,
+            )
         })
     }
 
@@ -138,11 +142,20 @@ impl WorthQueryRelationalSourceOwner {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         read: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>, &RelationalRuntime) -> T,
     ) -> T {
+        let mut read = Some(read);
+        let mut output = None;
+        self.with_runtime_erased(&mut |runtime| {
+            let read = read.take().expect("runtime reader is called once");
+            output = Some(read(execution, runtime));
+        });
+        output.expect("runtime reader completed")
+    }
+
+    fn with_runtime_erased(&self, read: &mut dyn FnMut(&RelationalRuntime)) {
         if crate::domain_computation::execution_observation::is_installed() {
             super::read_observation::record_read_for_test();
         }
-        self.runtime
-            .with_runtime(|runtime| read(execution, runtime))
+        self.runtime.with_runtime(read);
     }
 
     pub fn bridge_source(&self) -> RuntimeBridgeRelationalSource {
