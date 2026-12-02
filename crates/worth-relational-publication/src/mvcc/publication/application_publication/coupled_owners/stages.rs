@@ -33,6 +33,7 @@ impl AuthoredPublicationReads<'_> {
             || owners.before.descriptor().runtime_instance_id() != self.runtime_instance_id()
             || !owners.before.is_current()
             || !owners.stages.is_empty()
+            || owners.source.settlement_sources().is_some()
         {
             return Err(origin_denial(
                 "later authored stages have a different admission basis",

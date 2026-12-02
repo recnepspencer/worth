@@ -15,7 +15,12 @@ use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBra
 use worth_relational_contracts::internal_port as contracts;
 pub mod corrective_root;
 pub mod edit;
+mod fields_port;
+pub use fields_port::RelationalAuthoredCoupledOwnersFieldsPort;
 pub mod member_edit;
+pub mod settlement;
+#[cfg(test)]
+mod source_roster_tests;
 pub mod stages;
 
 // Request-local correspondence only. It never admits a retirement or publication.
@@ -75,6 +80,12 @@ pub enum CoupledSource {
         source: EntityId,
         plan: Arc<RelationalAuthoredRestoration>,
     },
+    /// A settlement commit's records, carried for every named source, in
+    /// ascending order and never empty. Bound only under the installed
+    /// owner's `AdmittedSettlementCoupling`.
+    Settlement {
+        sources: Vec<EntityId>,
+    },
 }
 impl CoupledSource {
     pub fn subject(&self) -> EntityId {
@@ -84,6 +95,7 @@ impl CoupledSource {
             Self::Restoration { anchor, .. } => *anchor,
             Self::MemberEditRetirement { source, .. }
             | Self::MemberEditRestoration { source, .. } => *source,
+            Self::Settlement { sources } => sources[0],
         }
     }
     pub fn restoration(&self) -> Option<&Arc<RelationalAuthoredRestoration>> {
@@ -95,8 +107,30 @@ impl CoupledSource {
     pub fn is_edit(&self) -> bool {
         matches!(
             self,
-            Self::Edit(_) | Self::MemberEditRetirement { .. } | Self::MemberEditRestoration { .. }
+            Self::Edit(_)
+                | Self::MemberEditRetirement { .. }
+                | Self::MemberEditRestoration { .. }
+                | Self::Settlement { .. }
         )
+    }
+    /// How many edited sources this prefix contributes to the consumed source
+    /// roster: every named source of a settlement, the one source of an edit.
+    pub fn edit_source_count(&self) -> usize {
+        match self {
+            Self::Settlement { sources } => sources.len(),
+            _ => usize::from(self.is_edit()),
+        }
+    }
+    /// The sources a settlement named; `None` for an authored source.
+    pub fn settlement_sources(&self) -> Option<&[EntityId]> {
+        match self {
+            Self::Settlement { sources } => Some(sources),
+            _ => None,
+        }
+    }
+    /// Whether every current owner is a writer optional to republish.
+    fn optional_owners(&self) -> bool {
+        matches!(self, Self::Edit(_) | Self::Settlement { .. })
     }
     pub(crate) fn is_member_edit(&self) -> bool {
         matches!(
@@ -175,7 +209,7 @@ impl RelationalAuthoredCoupledOwners {
                         {
                             return Ok(Some(match posture {
                                 Recorded::Retiring => RelationalDeclaredCoupledOwner::Retiring,
-                                Recorded::Owner if !matches!(self.source, CoupledSource::Edit(_)) => {
+                                Recorded::Owner if !self.source.optional_owners() => {
                                     RelationalDeclaredCoupledOwner::RequiredSurviving(owner)
                                 }
                                 Recorded::Owner | Recorded::Survivor => {
@@ -210,7 +244,7 @@ impl RelationalAuthoredCoupledOwners {
     }
 
     pub(crate) fn required_owners(&self) -> &[RelationalRequiredOutputPublication] {
-        if matches!(self.source, CoupledSource::Edit(_)) {
+        if self.source.optional_owners() {
             &[]
         } else {
             &self.owners
@@ -299,36 +333,6 @@ impl AuthoredPublicationReads<'_> {
                 })
             })
             .map_err(custody::execution_stop)?
-    }
-}
-
-#[doc(hidden)]
-pub trait RelationalAuthoredCoupledOwnersFieldsPort: Sized {
-    fn corrective_root(&self) -> &Option<AuthoredRootCorrespondence>;
-    fn stages(&self) -> &Vec<EntityId>;
-
-    fn before(&self) -> &AdmittedRelationalBranchBasis;
-    fn retirements(&self) -> &Vec<RelationalRequiredOutputPublication>;
-    fn source(&self) -> &CoupledSource;
-}
-
-impl RelationalAuthoredCoupledOwnersFieldsPort for RelationalAuthoredCoupledOwners {
-    fn corrective_root(&self) -> &Option<AuthoredRootCorrespondence> {
-        &self.corrective_root
-    }
-
-    fn stages(&self) -> &Vec<EntityId> {
-        &self.stages
-    }
-
-    fn before(&self) -> &AdmittedRelationalBranchBasis {
-        &self.before
-    }
-    fn retirements(&self) -> &Vec<RelationalRequiredOutputPublication> {
-        &self.retirements
-    }
-    fn source(&self) -> &CoupledSource {
-        &self.source
     }
 }
 
