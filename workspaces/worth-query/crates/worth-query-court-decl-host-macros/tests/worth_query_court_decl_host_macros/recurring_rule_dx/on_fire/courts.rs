@@ -44,6 +44,29 @@ fn observe(
 }
 
 #[test]
+fn unqualified_callbacks_resolve_despite_generated_locals_with_the_same_names() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = Home::<Program>::open_memory(config(&clock, true)).unwrap();
+    let session = home.local_session(owner(), &clock).unwrap();
+    let report = session
+        .schedule()
+        .catch_up_until::<Recurrence>(
+            WorthQueryClockCoordinate::from_nanoseconds(10),
+            WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap(),
+        )
+        .unwrap();
+
+    assert_eq!(report.fired(), 1);
+    observe(
+        &session,
+        (2, 20, 1, WorthQueryRecurringLifecycle::Active),
+        &[10],
+    );
+    drop(session);
+    home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+}
+
+#[test]
 fn catch_up_commits_one_linked_task_with_each_rule_advance_on_both_media() {
     use WorthQueryRecurringLifecycle::{Active, Completed};
     use WorthQueryTemporalCatchUpStatus::{CaughtUp, StepLimitReached};

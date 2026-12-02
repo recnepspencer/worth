@@ -185,13 +185,14 @@ struct ReadTasks {
 }
 
 /// The whole recurring rule: identity, fire operation, its authorization,
-/// invoker, projector, owner and caller-pumped clock.
+/// invoker, projector, owner and caller-pumped clock. The unqualified callback
+/// names deliberately collide with locals in the generated invoker.
 #[derive(WorthQueryRecurringRule)]
 #[worth_query(
     schema = Schema, identity = "court.recurring-fire.v1", operation = FireRule,
     context = Desktop, entity = Rule, record = RuleRecord, row = RuleView,
     query = ReadRulesBinding, link = HubRules, hub = "hub", principal_only,
-    bindings = Codecs, on_fire = create_task, prepare_fire(prepare, ProjectDecision),
+    bindings = Codecs, on_fire = __worth_effects, prepare_fire(__worth_reader, ProjectDecision),
     access(
         read_entities: [Rule, Project];
         read_relations: [RuleProject];
@@ -205,7 +206,7 @@ struct Recurrence;
 
 type ProjectDecision = (WorthQueryInvariantMutationTarget<Schema, Project>, bool);
 
-fn prepare(
+fn __worth_reader(
     _: WorthQueryRecurringFire<'_>,
     rule: &WorthQueryInvariantEntityIdentity<Schema, Rule>,
     reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, FireRule>,
@@ -227,7 +228,7 @@ fn prepare(
     Ok((reader.mutation_target(project).unwrap(), accepts_tasks))
 }
 
-fn create_task(
+fn __worth_effects(
     fire: WorthQueryRecurringFire<'_>,
     _: &WorthQueryApplicationEffectEntity<Schema, Rule>,
     (project, accepts_tasks): ProjectDecision,
