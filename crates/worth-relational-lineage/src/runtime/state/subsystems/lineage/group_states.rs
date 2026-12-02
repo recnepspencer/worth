@@ -168,7 +168,7 @@ impl LineageState {
         source: &BranchId,
         fork_commit: CommitId,
     ) {
-        let inherited = match self.group_states.by_branch.get(source) {
+        let inherited = match self.fork_source_groups(source, fork_commit) {
             None => return,
             Some(Err(denial)) => Err(denial.clone()),
             Some(Ok(groups)) => Ok(groups.forked_to(target, fork_commit)),
@@ -216,10 +216,10 @@ impl LineageState {
         let mut state = BranchGroupState::default();
         let records = self.published_group_lineage.iter();
         for record in records.take_while(|record| record.commit <= cutoff) {
-            if bounds
-                .get(&record.branch)
-                .is_some_and(|bound| record.commit <= *bound)
-            {
+            if bounds.get(&record.branch).is_some_and(|bound| {
+                record.commit <= *bound
+                    && !self.navigation_hides(&record.branch, record.commit, *bound)
+            }) {
                 state.apply(record.commit, &record.transitions)?;
             }
         }
@@ -244,7 +244,11 @@ impl LineageState {
     ) -> Vec<&PublishedGroupLineage> {
         self.published_group_lineage
             .iter()
-            .filter(|record| &record.branch == branch && record.commit <= bound)
+            .filter(|record| {
+                &record.branch == branch
+                    && record.commit <= bound
+                    && !self.navigation_hides(branch, record.commit, bound)
+            })
             .collect()
     }
 }

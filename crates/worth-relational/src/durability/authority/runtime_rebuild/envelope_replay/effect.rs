@@ -68,6 +68,9 @@ pub(super) fn replay_envelope_effect(
             })?;
         restored
             .lineage
+            .settle_branch_commit(&envelope.commit.branch_id);
+        restored
+            .lineage
             .install_recovered_event_batch(envelope.lineage_events(), envelope.commit.commit_id)
             .map_err(|detail| DurabilityError::new(RecoveryFailureClass::ReplayFailure, detail))?;
         return Ok(());

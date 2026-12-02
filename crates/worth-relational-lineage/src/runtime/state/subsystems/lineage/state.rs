@@ -31,6 +31,11 @@ pub struct LineageState {
     pub(super) published_event_positions: CowMap<u64, usize>,
     pub(super) published_group_lineage: im::Vector<super::group_states::PublishedGroupLineage>,
     pub(super) group_states: super::group_states::BranchGroupStates,
+    /// Each navigated branch's naming at its redo tip.
+    pub(super) navigation_leads:
+        super::branch_tables::BranchTables<super::naming_navigation::NamingLead>,
+    /// The undone commits each branch abandoned, for canonical rebuilds.
+    pub(super) navigation_cuts: CowMap<BranchId, crate::lineage::tiered::HiddenCommits>,
     pub(super) cold_naming: Option<Arc<dyn ColdNamingSource>>,
     /// Moves whenever a checkpoint becomes the branches' cold base.
     pub(super) cold_base_moves: u64,
@@ -67,6 +72,8 @@ impl LineageState {
             published_event_positions: CowMap::new(),
             published_group_lineage: im::Vector::new(),
             group_states: Default::default(),
+            navigation_leads: Default::default(),
+            navigation_cuts: CowMap::new(),
             cold_naming: None,
             cold_base_moves: 0,
             branch_generations: CowMap::new(),

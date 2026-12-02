@@ -268,6 +268,32 @@ impl LineageNamingBasisBinding {
             .register_fork_ancestry(target_branch, source_branch, fork_commit_id);
     }
 
+    /// Prepares the naming a branch-head navigation from `from` to `to`
+    /// installs; see [`super::naming_navigation`].
+    pub fn prepare_head_navigation(
+        &self,
+        branch: &BranchId,
+        from: CommitId,
+        to: CommitId,
+    ) -> Result<super::PreparedNamingNavigation, NamingBasisUnavailable> {
+        self.state.read().prepare_head_navigation(branch, from, to)
+    }
+
+    pub fn install_head_navigation(&self, prepared: super::PreparedNamingNavigation) {
+        self.state.write().install_head_navigation(prepared);
+    }
+
+    /// A commit authored on `branch` abandons any navigation lead it holds.
+    pub fn settle_branch_commit(&self, branch: &BranchId) {
+        self.state.write().settle_branch_commit(branch);
+    }
+
+    /// After a checkpoint reopen: cuts each branch whose naming leads its head
+    /// back to that head, keeping the reopened naming as its lead.
+    pub fn restore_navigated_heads(&self, heads: impl IntoIterator<Item = (BranchId, CommitId)>) {
+        self.state.write().restore_navigated_heads(heads);
+    }
+
     /// Complexity: O(N) full scan; audits and courts only.
     pub fn authoritative_basis(&self, branch_id: &BranchId) -> AuthoritativeLineageBasis {
         self.state

@@ -49,4 +49,10 @@ impl LineageSubsystem {
         }
         self.install_validated_event_batch(events, publication_commit_id);
     }
+
+    /// A commit authored on `branch` abandons any navigation lead it holds.
+    /// Every commit settles this, with or without lineage.
+    pub fn settle_branch_commit(&self, branch: &BranchId) {
+        self.state.write().settle_branch_commit(branch);
+    }
 }

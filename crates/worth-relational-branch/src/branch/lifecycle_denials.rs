@@ -62,6 +62,10 @@ pub enum RelationalBranchNavigationDenial {
     RetentionOwnerUnavailable,
     /// The target's inherited derived-index selection could not be prepared.
     DerivedIndexPreparation,
+    /// The branch's persistent naming cannot be moved to the target: its
+    /// basis is below the name index's retention floor, or no lead holds the
+    /// naming of the commit a redo returns to.
+    NamingUnavailable,
     /// The medium proved the navigation had no durable effect; nothing changed.
     DurablePublicationRefused(RelationalDurablePublicationRefusal),
     /// No branch transition sequence remains.

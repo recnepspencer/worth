@@ -108,6 +108,8 @@ pub(super) fn finalize_publication_phase(
             envelope_cell,
         },
     );
+    // Authoring from a navigated head abandons the branch's naming lead.
+    inputs.lineage.settle_branch_commit(&branch_id);
     inputs.lineage.install_published_lineage(
         validated_lineage_events,
         commit_id,

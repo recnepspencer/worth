@@ -119,6 +119,11 @@ impl RelationalRuntime {
         if !state.matches_current_basis(expected) {
             return Err(denied(Denial::StaleExpectedHead));
         }
+        // The branch's naming moves with its head, prepared before the step
+        // is durable and installed in its cutover.
+        let naming = self
+            .prepare_naming_navigation(identity.branch_id(), state.observation().target(), &target)
+            .map_err(denied)?;
         let transition = RelationalBranchTransition::Navigate {
             branch: identity.branch_id().clone(),
             prior_generation: state.observation().generation(),
@@ -144,6 +149,9 @@ impl RelationalRuntime {
                 if let Some(indexes) = indexes {
                     indexes.publish();
                 }
+                self.lineage
+                    .naming_basis_binding()
+                    .install_head_navigation(naming);
                 navigated
             },
         )?;
@@ -152,6 +160,29 @@ impl RelationalRuntime {
         drop(publication);
         navigated.settle_visibility(identity.branch_id(), self.into());
         Ok(basis)
+    }
+}
+
+impl RelationalRuntime {
+    fn prepare_naming_navigation(
+        &self,
+        branch: &crate::history::data::BranchId,
+        current: &FoundationalBranchTarget<RelationalBranchTarget>,
+        target: &RelationalNavigationTarget,
+    ) -> Result<
+        worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::PreparedNamingNavigation,
+        Denial,
+    >{
+        let FoundationalBranchTarget::Basis(head) = current else {
+            return Err(Denial::TargetMismatch);
+        };
+        let commit = |head: &RelationalBranchTarget| {
+            crate::history::data::CommitId(head.selected_commit_id())
+        };
+        self.lineage
+            .naming_basis_binding()
+            .prepare_head_navigation(branch, commit(head), commit(&target.head))
+            .map_err(|_| Denial::NamingUnavailable)
     }
 }
 

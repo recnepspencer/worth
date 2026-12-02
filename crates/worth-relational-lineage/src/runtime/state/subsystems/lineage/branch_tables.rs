@@ -53,6 +53,10 @@ impl<T> BranchTables<T> {
         self.by_branch.iter()
     }
 
+    pub(super) fn remove(&mut self, branch: &BranchId) {
+        self.by_branch.remove(branch);
+    }
+
     pub(super) fn clear(&mut self) {
         self.by_branch.clear();
     }

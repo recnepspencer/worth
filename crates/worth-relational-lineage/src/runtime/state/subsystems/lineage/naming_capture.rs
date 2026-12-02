@@ -203,8 +203,17 @@ impl LineageSubsystem {
         let branches: BTreeMap<BranchId, FrozenBranch> = ids
             .into_iter()
             .map(|branch| {
-                let index = state.name_indexes.by_branch.get(&branch);
-                let groups = state.group_states.by_branch.get(&branch);
+                // A navigated branch is captured at its lead; reopen cuts it
+                // at the branch head again.
+                let lead = state.navigation_lead(&branch);
+                let index = match lead {
+                    Some(lead) => lead.index.as_ref(),
+                    None => state.name_indexes.by_branch.get(&branch),
+                };
+                let groups = match lead {
+                    Some(lead) => lead.groups.as_ref(),
+                    None => state.group_states.by_branch.get(&branch),
+                };
                 let frozen = FrozenBranch {
                     index: index.map(BranchTable::separate),
                     groups: groups.map(BranchTable::separate),

@@ -73,6 +73,25 @@ fn consolidate_locked(
             continue;
         }
         let link = NamingBaseLink::new(source.clone(), root.branch.clone());
+        if let Some(lead) = state.navigation_leads.get_mut(&root.branch) {
+            // The root holds the lead the capture froze; the branch is cut
+            // from it again.
+            if let Some(BranchNameIndex::Current(index)) = &mut lead.index {
+                index.rebind_clean(link.clone());
+                if let Some(header) = root.index {
+                    index.adopt_checkpointed_span(
+                        header.earliest_commit.map(CommitId),
+                        header.head.map(CommitId),
+                    );
+                }
+            }
+            if let Some(Ok(groups)) = &mut lead.groups {
+                groups.rebind_clean(link);
+            }
+            state.recut_navigated(&root.branch);
+            cleaned.insert(root.branch.clone());
+            continue;
+        }
         if let Some(BranchNameIndex::Current(index)) =
             state.name_indexes.by_branch.get_mut(&root.branch)
         {
@@ -95,6 +114,7 @@ fn consolidate_locked(
         .by_branch
         .keys()
         .chain(state.group_states.by_branch.keys())
+        .chain(state.navigation_leads.keys())
         .filter(|b| !cleaned.contains(*b))
         .cloned()
         .collect();
@@ -122,15 +142,29 @@ fn consolidate_locked(
         {
             index.rebind_source(&source, Some(anc));
         }
-        if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(&branch) {
+        let mask = captured_branches
+            .get(anc)
+            .and_then(|(_, mask)| mask.as_ref());
+        let paged = root
+            .groups
+            .as_ref()
+            .and_then(|header| header.latest_commit)
+            .map(CommitId);
+        let route_groups = |groups: &mut BranchGroupState| {
             groups.rebind_source(&source, Some(anc));
-            if let Some((_, Some(mask))) = captured_branches.get(anc) {
-                let paged = root
-                    .groups
-                    .as_ref()
-                    .and_then(|header| header.latest_commit)
-                    .map(CommitId);
+            if let Some(mask) = mask {
                 groups.adopt_settlement(mask, paged);
+            }
+        };
+        if let Some(Ok(groups)) = state.group_states.by_branch.get_mut(&branch) {
+            route_groups(groups);
+        }
+        if let Some(lead) = state.navigation_leads.get_mut(&branch) {
+            if let Some(BranchNameIndex::Current(index)) = &mut lead.index {
+                index.rebind_source(&source, Some(anc));
+            }
+            if let Some(Ok(groups)) = &mut lead.groups {
+                route_groups(groups);
             }
         }
     }
@@ -182,6 +216,8 @@ impl LineageSubsystem {
         state.published_group_lineage.clear();
         state.name_indexes.clear();
         state.group_states.by_branch.clear();
+        state.navigation_leads.clear();
+        state.navigation_cuts = crate::lineage::tiered::CowMap::new();
         for root in &naming.branches {
             let branch: BranchId = root.branch.clone();
             let link = NamingBaseLink::new(source.clone(), branch.clone());
