@@ -43,17 +43,16 @@ fn step_work(history: usize, path: Option<PathBuf>) -> [usize; 3] {
 }
 
 fn costs_the_same(medium: &str, short: [usize; 3], long: [usize; 3]) {
-    for (name, (short, long)) in ["cursor", "undo", "redo"]
-        .iter()
-        .zip(short.into_iter().zip(long))
-    {
+    let cases = ["cursor", "undo", "redo"]
+        .into_iter()
+        .zip(short.into_iter().zip(long));
+    let mut scaled = false;
+    for (name, (short, long)) in cases {
         let ratio = long as f64 / short as f64;
         eprintln!("{medium} {name}: {short} / {long} allocations ({ratio:.3}x)");
-        assert!(
-            ratio <= 1.1,
-            "{medium} {name}: {short} allocations at 100 commits, {long} at 1000 ({ratio:.3}x)"
-        );
+        scaled |= ratio > 1.1;
     }
+    assert!(!scaled, "{medium} step allocations grew by more than 10%");
 }
 
 #[test]
