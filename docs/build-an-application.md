@@ -10326,7 +10326,34 @@ and the conditional binding. Install it with `conditionals: Config { rule: Rule 
 configure it with `WorthQueryRecurringConfig::new(owner, clock)`, seed it with
 `Rule::seed_hub` and `Rule::seed_rule`, and pump it as in step 5. The
 [recurring rule court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx.rs)
-declares one. Other timed intents use the parts directly:
+declares one.
+
+Add `on_fire = create_task` to author domain effects in the same commit as
+the rule's schedule advance. The function takes a `WorthQueryRecurringFire<'_>`
+with the due time, fire number and a deterministic `entity_key()`, the typed
+firing rule effect entity by reference, and the mutable
+`WorthQueryApplicationEffectProgramBuilder<Schema, FireOperation,
+WorthQueryRecurringOccurrence, RuleEntity>`. It returns `Result<(), E>` with
+`E: Debug`. If it returns `Err`, catch-up reports an effect refusal and the
+occurrence stays due without any of its writes.
+
+Use `access(creates: [Task]; writes: [TaskRecord::COL.title]; links: [ProjectTasks];)`
+to add the hook's requirements to the generated fire operation. Use
+`create_entity_in_context` to create a row in the resolved project's partition
+and `initialize_field` to populate it. If the effect needs to follow a
+relation or read a field first, declare it with
+`prepare_fire(find_project, ProjectDecision)` and include the corresponding
+`read_entities`, `read_relations` and `read_fields` in `access(..)`. The
+preparation function takes the same fire metadata, a reference to the resolved
+rule identity and the mutable operation projection reader. Use
+`decision_relations_from` and `decision_field` to capture the dependencies. Return
+`Result<ProjectDecision, E>` with `E: Debug`. Pass reader-issued mutation
+targets in that decision. The derive passes it by value to `on_fire` just
+before the effects builder, which uses `projected_entity` to access those
+targets. See the [task creation court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx/on_fire.rs)
+for the full Rule-to-Project example.
+
+Other timed intents use the parts directly:
 
 1. **Derive the conditional package contract once** from typed schema field
    selections with `WorthQueryDesktopTemporalNodeSpec::from_fields(..)`, then

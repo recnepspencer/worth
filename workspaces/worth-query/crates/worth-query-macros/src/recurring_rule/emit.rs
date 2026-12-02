@@ -5,18 +5,6 @@ use crate::facade_paths::{declaration, fragment, host};
 use proc_macro2::TokenStream;
 use quote::quote;
 
-/// The rule-record columns the fire operation reads; the last four it writes.
-const READS: &[&str] = &[
-    "rule_id",
-    "revision",
-    "due_ns",
-    "interval_ns",
-    "max_fires",
-    "fired_count",
-    "lifecycle",
-];
-const WRITES: &[&str] = &["revision", "due_ns", "fired_count", "lifecycle"];
-
 pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
     let (decl, host, frag) = (declaration(), host(), fragment());
     let temporal = quote!(#host::temporal_contribution);
@@ -39,27 +27,16 @@ pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
         }
     });
     let model = quote!(#decl::application_schema);
-    let (mode, abilities, requirement) = match &rule.authorization {
-        FireAuthorization::PrincipalOnly => (
-            quote!(#model::PrincipalOnly),
-            TokenStream::new(),
-            quote!(.operation_requires_principal(op)),
-        ),
+    let (mode, authorization) = match &rule.authorization {
+        FireAuthorization::PrincipalOnly => {
+            (quote!(#model::PrincipalOnly), quote!(principal_only: [];))
+        }
         FireAuthorization::Abilities(list) => (
             quote!(#model::RequiresAbilities<(#(#list,)*)>),
-            quote!(#(impl #model::OperationRequiresAbility<#operation> for #list {})*),
-            quote!(#(.operation_requires_ability(op, <#list>::reference()))*),
+            quote!(requires_abilities: [#(#list),*];),
         ),
     };
-    // The fire writes `fired_count` and the installed rule rewrites `revision`,
-    // `due_ns` and `lifecycle`, so the operation declares each write at the
-    // record's generated column key.
-    let markers = WRITES
-        .iter()
-        .map(|field| rule.column_key(field))
-        .collect::<syn::Result<Vec<_>>>()?;
-    let reads = READS.iter().map(|field| rule.column(field));
-    let writes = WRITES.iter().map(|field| rule.column(field));
+    let (access, markers) = rule.access.emit(rule)?;
     let (node, clock, projector) = (rule.part("due"), rule.part("clock"), rule.part("projector"));
     let (invoker, owner) = (rule.part("invoker"), rule.part("owner"));
     let copied = [
@@ -75,13 +52,13 @@ pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
         #scalars
         #decl::worth_query_operation!(
             #visibility #operation for #schema,
-            input #temporal::WorthQueryRecurringOccurrenceBinding
+            input #temporal::WorthQueryRecurringOccurrenceBinding;
+            access { #access #authorization };
+            writes [#(#markers),*]
         );
         impl #model::ApplicationOperationAuthorization<#schema> for #operation {
             type Mode = #mode;
         }
-        #abilities
-        #(impl #model::OperationWrites<#operation> for #markers {})*
         impl #temporal::WorthQueryRecurringRuleIdentity for #name {
             const NODE: &'static str = #node;
             const CLOCK: &'static str = #clock;
@@ -109,11 +86,8 @@ pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
             > {
                 let op = #operation::reference();
                 ::core::result::Result::Ok(builder
-                    .operation(op.definition().no_external_effect().no_aftermath().finish())
-                    .operation_projection_work_budget(op, 16)
-                    #(.operation_read_field(op, #reads))*
-                    #(.operation_write(op, #writes))*
-                    #requirement)
+                    .declared_operation(op.definition().no_external_effect().no_aftermath().finish())
+                    .operation_projection_work_budget(op, 16))
             }
         }
         #seeders
