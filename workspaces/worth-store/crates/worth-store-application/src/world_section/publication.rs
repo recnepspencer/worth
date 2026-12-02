@@ -32,6 +32,9 @@ pub(super) fn publish(
     if let Some(terminal) = task.observation() {
         return terminal;
     }
+    if task.worker_is_pending() && execution.consult().is_ok() {
+        return WorldPublicationObservation::Pending;
+    }
     let serving = match medium.serving() {
         Ok(serving) => serving,
         Err(cause) => return task.remember_refusal(no_effect(cause)),

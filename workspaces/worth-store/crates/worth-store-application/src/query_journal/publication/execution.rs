@@ -11,6 +11,17 @@ impl QueryJournalPublication {
         if let Some(outcome) = self.outcome() {
             return outcome;
         }
+        let worker_pending = {
+            let state = self.state();
+            !state.invalid
+                && matches!(
+                    &state.endpoint,
+                    Endpoint::Ready(operation) if operation.worker_is_pending()
+                )
+        };
+        if worker_pending && request.consult().is_ok() {
+            return Outcome::Pending;
+        }
         let journal = match journal(serving, self.journal) {
             Ok(journal) => journal,
             Err(cause) => return Outcome::Refused(cause),

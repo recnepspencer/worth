@@ -148,6 +148,16 @@ impl JournalPublicationShared {
     }
 }
 impl OrderedJournalPublicationOperation {
+    /// The submitted original has a live worker and no visible terminal yet.
+    /// Pollers can return Pending without entering a new execution scope.
+    pub fn worker_is_pending(&self) -> bool {
+        let state = self.shared.state();
+        !state.stopped
+            && state.live
+            && state.visibility == JournalTerminalVisibility::AwaitingBasePublication
+            && state.attempt.strong_count() != 0
+    }
+
     pub fn observe(&self) -> OrderedJournalPublicationObservation {
         self.shared.observe()
     }
