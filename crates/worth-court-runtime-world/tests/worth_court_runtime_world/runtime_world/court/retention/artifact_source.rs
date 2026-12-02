@@ -10,6 +10,7 @@ use worth_runtime_world::facade::*;
 use worth_signal::facade::durability::SignalDurableOwner;
 
 pub(super) mod bridge_owner;
+mod checkpointed;
 mod journal;
 pub(super) mod signal_medium;
 pub(super) use journal::Recorder;
@@ -155,6 +156,15 @@ impl Fixture {
         self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, WorldReadmissionDenial> {
+        self.try_reopen_selected(request, None)
+    }
+    /// Reopen from `selected`, a World checkpoint image, and the journal
+    /// rows it does not cover.
+    pub(super) fn try_reopen_selected(
+        self,
+        request: &ExecutionRequest<'_, '_>,
+        selected: Option<worth_execution::ExecutionImmutableBytes>,
+    ) -> Result<Self, WorldReadmissionDenial> {
         let Self {
             clock: _,
             native_medium,
@@ -196,7 +206,7 @@ impl Fixture {
             native_medium,
             recorder,
             request,
-            Admission::Recovered(authority),
+            Admission::Recovered(authority, selected),
             kind,
             signal_medium,
             RuntimeWorldBudgets::without_policy_limits(),
@@ -260,7 +270,7 @@ impl Fixture {
                 let builder = bridge_owner::builder(bridge);
                 let assembly = match &admission {
                     Admission::Fresh(_) => bridge_owner::fresh(builder, &signal_medium, request),
-                    Admission::Recovered(_) => {
+                    Admission::Recovered(..) => {
                         bridge_owner::readmit(builder, &signal_medium, request)
                     }
                 };
@@ -297,10 +307,14 @@ impl Fixture {
                 &native,
                 &admission,
             )?,
-            Admission::Recovered(authority) => {
+            Admission::Recovered(authority, selected) => {
+                let source = match selected {
+                    Some(selected) => recorder.data_snapshot(Some(selected), |_| {}),
+                    None => recorder.snapshot(),
+                };
                 let prepared = PreparedWorldHomeData::from_home_source(
                     recorder.binding().clone(),
-                    recorder.snapshot(),
+                    source,
                     request,
                 )?
                 .bind(recorder.clone(), request)
@@ -366,5 +380,8 @@ impl Fixture {
 
 enum Admission {
     Fresh(FreshRelationalSourceAdmission),
-    Recovered(RecoveredRelationalRuntimeAuthority),
+    Recovered(
+        RecoveredRelationalRuntimeAuthority,
+        Option<worth_execution::ExecutionImmutableBytes>,
+    ),
 }
