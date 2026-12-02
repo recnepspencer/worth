@@ -70,6 +70,18 @@ impl DurableHomeRetention {
         self.inner.serving.root_pins().map_err(denial)
     }
 
+    pub(crate) fn read_lease_state(
+        &self,
+        pin: PinId,
+    ) -> Result<Option<LeaseState>, RetentionPortDenial> {
+        let pins = self.pins()?;
+        let state = pins.state(root_pin(pin));
+        if state.is_none() && !pins.restored() {
+            return Err(RetentionPortDenial::StorageUnavailable);
+        }
+        Ok(state.map(lease_state))
+    }
+
     fn write() -> Result<PhysicalRootPinWrite, RetentionPortDenial> {
         Ok(PhysicalRootPinWrite {
             placement: crate::open::physical_admission::placement(),
@@ -214,7 +226,7 @@ impl RuntimeWorldRetentionPort for DurableHomeRetention {
     }
 
     fn lease_state(&self, pin: PinId) -> Option<LeaseState> {
-        self.pins().ok()?.state(root_pin(pin)).map(lease_state)
+        self.read_lease_state(pin).ok().flatten()
     }
 
     fn read_pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {

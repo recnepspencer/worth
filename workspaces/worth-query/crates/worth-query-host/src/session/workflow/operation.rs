@@ -1,5 +1,4 @@
 //! Execute an issued workflow operation with the Session's authority and funding.
-use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_operation::{
@@ -14,10 +13,13 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
+use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_publication::facade::application_entry::{
-    RequiredWorkflowOperation, WorthQueryApplicationRequestMutationDenial,
-    WorthQueryOperationConstructionDenial, WorthQueryOwnedWorkflowBinding,
-    WorthQueryWorkflowOperation, WorthQueryWorkflowOperationBindingDenial,
+    advanced::WorthQueryApplicationMutationRequestWithIdempotency, RequiredWorkflowOperation,
+    WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestMutationDenial,
+    WorthQueryMutationSourcePrepared, WorthQueryOperationConstructionDenial,
+    WorthQueryOwnedWorkflowBinding, WorthQueryWorkflowOperation,
+    WorthQueryWorkflowOperationBindingDenial,
 };
 
 use super::SessionWorkflows;
@@ -65,28 +67,9 @@ where
                 <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity,
             >,
     {
-        use WorthQuerySessionWorkflowOperationDenial as Denial;
-        let vocabulary = self
-            .vocabulary::<Spec>()
-            .ok_or(Denial::WorkflowNotRetained)?;
-        let session = self.session;
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let lease = session.open_lease(&scope).map_err(operation_lease_denial)?;
-        let outcome = session
-            .request_as(&principal, &scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(key)
-            .for_workflow_operation(vocabulary, required)
-            .map_err(Denial::Binding)?
-            .execute_in_program(
-                session.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
-        map_mutation_outcome(outcome).map_err(Denial::Run)
+        self.execute_bound_operation::<Spec, I>(required, intent, key, |phase, bound| {
+            bound.execute_in_program_in_advancement(phase, self.session.home.runtime())
+        })
     }
 
     /// Execute a capability-bound mutation, including its installed
@@ -113,27 +96,63 @@ where
         <Binding<S, I> as ApplicationMutationBinding<S>>::ScopeBinding:
             ApplicationMutationScopeResolution<S, <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity>,
 {
+        self.execute_bound_operation::<Spec, I>(required, intent, key, |phase, bound| {
+            bound.execute_capability_in_program_in_advancement(phase, self.session.home.runtime())
+        })
+    }
+
+    fn execute_bound_operation<Spec, I>(
+        &self,
+        required: &RequiredWorkflowOperation,
+        intent: I,
+        key: &<Binding<S, I> as ApplicationMutationBinding<S>>::IdempotencyKey,
+        execute: impl FnOnce(
+            &WorthQueryAdvancementPhase<'_>,
+            WorthQueryApplicationMutationRequestWithIdempotency<
+                '_,
+                '_,
+                '_,
+                '_,
+                S,
+                I,
+                WorthQueryMutationSourcePrepared,
+            >,
+        ) -> Result<
+            WorthQueryApplicationMutationOutcome<DomainDenial<S, I>, OperationResult<S, I>>,
+            WorthQueryApplicationRequestMutationDenial,
+        >,
+    ) -> Result<
+        WorthQuerySessionCommit<OperationResult<S, I>>,
+        WorthQuerySessionWorkflowOperationDenial<DomainDenial<S, I>>,
+    >
+    where
+        Spec: ApplicationWorkflowSpec<Schema = S>,
+        I: ApplicationMutationIntent<S>,
+        Binding<S, I>:
+            ApplicationMutationBinding<S, SourceExpectation = NoApplicationMutationSource>,
+        <Binding<S, I> as ApplicationMutationBinding<S>>::Input: Clone,
+    {
         use WorthQuerySessionWorkflowOperationDenial as Denial;
         let vocabulary = self
             .vocabulary::<Spec>()
             .ok_or(Denial::WorkflowNotRetained)?;
-        let session = self.session;
-        let scope = session.fresh_scope();
-        let principal = session.call_principal();
-        let lease = session.open_lease(&scope).map_err(operation_lease_denial)?;
-        let outcome = session
-            .request_as(&principal, &scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(key)
-            .for_workflow_operation(vocabulary, required)
-            .map_err(Denial::Binding)?
-            .execute_capability_in_program(
-                session.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
+        let outcome = self
+            .with_request(|request, phase| {
+                let bound = request
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(key)
+                    .for_workflow_operation_in_advancement(phase, vocabulary, required)
+                    .map_err(Denial::Binding)?;
+                execute(phase, bound)
+                    .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))
+            })
+            .map_err(|cause| {
+                Denial::Binding(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
+                    cause,
+                ))
+            })??;
         map_mutation_outcome(outcome).map_err(Denial::Run)
     }
 
@@ -157,14 +176,6 @@ where
     {
         binding.retain_operation::<P, A>(self.session.home.runtime())
     }
-}
-
-fn operation_lease_denial<D>(
-    cause: worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,
-) -> WorthQuerySessionWorkflowOperationDenial<D> {
-    WorthQuerySessionWorkflowOperationDenial::Run(WorthQuerySessionRunDenial::Request(
-        WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
-    ))
 }
 
 worth_query_admission::query_denial_report!(

@@ -156,7 +156,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         let environments = self.session.home.environments();
         let _turn = environments.lifecycle();
         let now = maintenance_time(self.graph)?;
-        let (entries, more) = environments.catalog().active_page(after, limit, now)?;
+        let (entries, more) =
+            environments
+                .catalog()
+                .active_page(self.execution, after, limit, now)?;
         let forks = entries
             .into_iter()
             .map(|entry| {

@@ -5,10 +5,13 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding},
 };
-use worth_query_execution::facade::application_installation::WorthQueryWorkflowVocabulary;
+use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementPhase,
+    application_installation::WorthQueryWorkflowVocabulary,
+};
 use worth_query_execution::publication_boundary::workflow_advance::{
     PreparedWorkflowAdvance, RequiredWorkflowOperation, WorkflowProgressOutcome,
-    WorthQueryWorkflowAdvanceAdapter,
+    WorthQueryWorkflowActorContext, WorthQueryWorkflowAdvanceAdapter,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -82,7 +85,7 @@ where
     /// The input is encoded here, once, and compared with the requirement; the
     /// request keeps it, so executing the request encodes only its key.
     pub fn for_workflow_operation<'workflow, Spec>(
-        mut self,
+        self,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'workflow, Schema, Spec>>,
         required: &RequiredWorkflowOperation,
     ) -> Result<Self, WorthQueryWorkflowOperationBindingDenial>
@@ -90,31 +93,49 @@ where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
         <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone,
     {
-        let workflow = workflow.into();
+        self.bind_workflow_operation(workflow.into(), required, None)
+    }
+
+    /// Binds the workflow operation inside the request's existing advancement.
+    pub fn for_workflow_operation_in_advancement<'workflow, Spec>(
+        self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        workflow: impl Into<WorthQueryWorkflowVocabulary<'workflow, Schema, Spec>>,
+        required: &RequiredWorkflowOperation,
+    ) -> Result<Self, WorthQueryWorkflowOperationBindingDenial>
+    where
+        Spec: ApplicationWorkflowSpec<Schema = Schema>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone,
+    {
+        phase
+            .check_live_for(self.application_runtime().product_runtime())
+            .map_err(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest)?;
+        self.bind_workflow_operation(workflow.into(), required, Some(phase))
+    }
+
+    fn bind_workflow_operation<Spec>(
+        mut self,
+        workflow: WorthQueryWorkflowVocabulary<'_, Schema, Spec>,
+        required: &RequiredWorkflowOperation,
+        phase: Option<&WorthQueryAdvancementPhase<'_>>,
+    ) -> Result<Self, WorthQueryWorkflowOperationBindingDenial>
+    where
+        Spec: ApplicationWorkflowSpec<Schema = Schema>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone,
+    {
         let input = self
             .encode_input()
             .map_err(WorthQueryWorkflowOperationBindingDenial::Identity)?;
         self.validate_workflow_operation_binding(workflow, required, input.identity())?;
-        let actor = self
-            .application_runtime()
-            .with_application_advancement(self.request_scope(), |phase| {
-                let installed = workflow
-                    .workflow_spec_on(&phase, self.product_branch())
-                    .map_err(WorthQueryWorkflowOperationBindingDenial::ProductSelection)?;
-                WorthQueryWorkflowAdvanceAdapter::bind_operation_actor_context::<
-                    Schema,
-                    Spec,
-                    Intent::Binding,
-                >(
-                    &worth_query_execution::publication_boundary::program_publication_access(),
-                    installed,
-                    required,
-                )
-                .map_err(|cause| {
-                    WorthQueryWorkflowOperationBindingDenial::ActorContext(Box::new(cause))
+        let actor = match phase {
+            Some(phase) => self.bind_operation_actor(phase, workflow, required)?,
+            None => self
+                .application_runtime()
+                .with_application_advancement(self.request_scope(), |phase| {
+                    self.bind_operation_actor(&phase, workflow, required)
                 })
-            })
-            .map_err(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest)??;
+                .map_err(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest)??,
+        };
 
         if !required.authority_slot().was_issued() {
             return Err(WorthQueryWorkflowOperationBindingDenial::AuthorityUnavailable);
@@ -154,21 +175,7 @@ where
         let actor = self
             .application_runtime()
             .with_application_advancement(self.request_scope(), |phase| {
-                let installed = workflow
-                    .workflow_spec_on(&phase, self.product_branch())
-                    .map_err(WorthQueryWorkflowOperationBindingDenial::ProductSelection)?;
-                WorthQueryWorkflowAdvanceAdapter::bind_operation_actor_context::<
-                    Schema,
-                    Spec,
-                    Intent::Binding,
-                >(
-                    &worth_query_execution::publication_boundary::program_publication_access(),
-                    installed,
-                    required,
-                )
-                .map_err(|cause| {
-                    WorthQueryWorkflowOperationBindingDenial::ActorContext(Box::new(cause))
-                })
+                self.bind_operation_actor(&phase, workflow, required)
             })
             .map_err(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest)??;
 
@@ -185,6 +192,30 @@ where
             captured,
         );
         Ok(self)
+    }
+
+    fn bind_operation_actor<Spec>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        workflow: WorthQueryWorkflowVocabulary<'_, Schema, Spec>,
+        required: &RequiredWorkflowOperation,
+    ) -> Result<Option<WorthQueryWorkflowActorContext>, WorthQueryWorkflowOperationBindingDenial>
+    where
+        Spec: ApplicationWorkflowSpec<Schema = Schema>,
+    {
+        let installed = workflow
+            .workflow_spec_on(phase, self.product_branch())
+            .map_err(WorthQueryWorkflowOperationBindingDenial::ProductSelection)?;
+        WorthQueryWorkflowAdvanceAdapter::bind_operation_actor_context::<
+            Schema,
+            Spec,
+            Intent::Binding,
+        >(
+            &worth_query_execution::publication_boundary::program_publication_access(),
+            installed,
+            required,
+        )
+        .map_err(|cause| WorthQueryWorkflowOperationBindingDenial::ActorContext(Box::new(cause)))
     }
 
     pub(in crate::application_entry) fn validate_workflow_operation_binding<Spec>(

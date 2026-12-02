@@ -1,7 +1,8 @@
+mod capability;
+
 use crate::application_entry::mutation::recorded_replay::RecordedReplay;
 use worth_query_declaration::facade::application_operation::{
-    ApplicationCapabilityMutationBinding, ApplicationMutationBinding, ApplicationMutationIntent,
-    ApplicationMutationScopeBinding, ApplicationMutationScopeResolution,
+    ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
 };
 use worth_query_declaration::facade::application_program::ApplicationProgramDefinition;
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
@@ -202,89 +203,6 @@ where
                 super::WorthQueryApplicationMutationAttemptReport::new(Err(denial), decision_work)
             }
         }
-    }
-
-    /// Capability counterpart to [`Self::execute_in_program`],
-    /// including its fail-closed removed-action presentation.
-    pub fn execute_capability_in_program<Program>(
-        self,
-        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
-        allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<
-        WorthQueryApplicationMutationOutcome<
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Denial,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Result,
-        >,
-        WorthQueryApplicationRequestMutationDenial,
-    >
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-        Intent::Binding: ApplicationCapabilityMutationBinding<Schema>,
-        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input:
-            worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest<
-                Schema,
-                <Intent::Binding as ApplicationCapabilityMutationBinding<Schema>>::Capability,
-                Scope = <<Intent::Binding as ApplicationMutationBinding<
-                    Schema,
-                >>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
-            >,
-{
-        match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
-            let selected = request.select_program_owner(phase, application)?.selected;
-            super::authorization::prepare_capability_selected(
-                phase, request, identities, staged, &selected,
-            )
-        }) {
-            RecordedReplay::Replayed(outcome) => {
-                return Ok(outcome);
-            }
-            RecordedReplay::Refused(refusal) => return Err(refusal),
-            RecordedReplay::Miss => {}
-        }
-        let request_scope = self.request_scope().clone();
-        let runtime = self.request.application;
-        runtime
-            .with_funded_application_advancement(
-                &request_scope,
-                allocation_policy,
-                |active_phase| {
-                    let phase = &active_phase;
-                    let SelectedProgram {
-                        selected,
-                        owner,
-                        selected_owns_action,
-                    } = self.select_program_owner(phase, application)?;
-                    self.execute_with_preparation_and_commit(
-                        phase,
-                        move |request, identities, staged| {
-                            super::authorization::prepare_capability_selected(
-                                phase, request, identities, staged, &selected,
-                            )
-                        },
-                        |_, program, binding| {
-                            if selected_owns_action {
-                                owner.commit_program_action_in_advancement(
-                                    phase,
-                                    program,
-                                    binding.identities(),
-                                    |idempotency| binding.extension().apply(idempotency),
-                                    allocation_policy,
-                                )
-                            } else {
-                                application.commit_program_action_in_advancement(
-                                    phase,
-                                    program,
-                                    binding.identities(),
-                                    |idempotency| binding.extension().apply(idempotency),
-                                    allocation_policy,
-                                )
-                            }
-                        },
-                        allocation_policy,
-                    )
-                },
-            )
-            .map_err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest)?
     }
 }
 

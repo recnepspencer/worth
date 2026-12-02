@@ -5,6 +5,9 @@ use std::sync::Arc;
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::{
     facade::{
+        application_contribution::{
+            WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
+        },
         application_discovery::{
             WorthQueryWorkflowIndexRead, WorthQueryWorkflowInstanceRead,
             WorthQueryWorkflowReadExtent,
@@ -13,7 +16,10 @@ use worth_query_host::{
         primary_graph::{
             WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
         },
-        runtime::time::{system_time_sampler, ControlledTime},
+        runtime::{
+            time::{system_time_sampler, ControlledTime},
+            ExecutionBudget, ExecutionRequestPolicy,
+        },
         WorthQuerySessionRunDenial, WorthQuerySessionWorkflowOperationDenial,
         DEFAULT_HOST_EXECUTION_POLICY,
     },
@@ -275,6 +281,53 @@ fn a_born_workflow_rejects_its_proposer_and_commits_another_principals_approval(
         .unwrap()
         .reclaim();
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn workflow_binding_refuses_a_session_with_zero_work() {
+    let subject = subject(COMPANY, 603);
+    let home = open(Arc::new(ControlledTime::at_unix_secs(1_800_000_000)), None);
+    birth_and_propose(&home, &subject);
+    let author = home.session(owner(home.installed_schema()).principal);
+    let WorkflowProgressOutcome::AwaitingOperation(required) =
+        advance(&author, instance(&author, &subject), &subject, 4)
+    else {
+        panic!("the proposal requires the approval operation");
+    };
+    let default = DEFAULT_HOST_EXECUTION_POLICY;
+    let zero_work = ExecutionRequestPolicy::new(
+        default.posture(),
+        default.determinism(),
+        ExecutionBudget::new(
+            default.max_workers(),
+            default.charged_memory_bytes(),
+            Some(0),
+        ),
+    );
+    let approver = home
+        .session(outsider(home.installed_schema()).principal)
+        .with_policy(zero_work);
+    let refusal = approver
+        .workflows()
+        .execute_capability_operation::<RequestWorkflow, _>(&required, subject.clone(), &5);
+    assert!(
+        matches!(
+            refusal,
+            Err(WorthQuerySessionWorkflowOperationDenial::Binding(
+                WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
+                    WorthQueryAdvancementDenial::Resource(
+                        WorthQueryManagedComputationResourceDenial::WorkExhausted
+                    )
+                )
+            ))
+        ),
+        "{refusal:?}"
+    );
+    approver
+        .with_policy(default)
+        .workflows()
+        .execute_capability_operation::<RequestWorkflow, _>(&required, subject, &5)
+        .expect("the same requirement can still be executed with funding");
 }
 
 #[test]
