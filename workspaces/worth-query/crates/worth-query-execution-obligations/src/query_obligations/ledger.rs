@@ -277,16 +277,21 @@ impl QueryObligationLedger {
         Ok(())
     }
 
-    /// Inspect the admitted fold and the pending acquisition for one branch.
+    /// Check the selected occurrence using the admitted and proven staged rows.
     pub fn has_open_branch_obligations(
         &self,
         branch: DurableProductBranchIncarnation,
         pending: Option<&QueryObligationFrame>,
+        staged: &[QueryObligationFrame],
+        committed: impl Fn(&QueryObligationFrame) -> bool,
         run_released: impl Fn(&QueryManagedRunObligation) -> bool,
     ) -> bool {
-        self.branch_custody.is_open(branch, pending, |identity| {
-            self.runs.get(&identity).is_some_and(&run_released)
-        })
+        self.branch_custody
+            .is_open(branch, pending, staged, committed, |identity, staged| {
+                staged
+                    .or_else(|| self.runs.get(&identity))
+                    .is_some_and(&run_released)
+            })
     }
 
     pub fn owns_original_operation(

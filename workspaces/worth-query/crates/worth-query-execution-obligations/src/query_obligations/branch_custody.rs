@@ -20,22 +20,57 @@ pub(super) struct BranchCustody {
 }
 
 impl BranchCustody {
+    /// Project only this occurrence's open subjects through the proven
+    /// staged prefix. Unproven acquisitions keep it fenced until settlement.
     pub(super) fn is_open(
         &self,
         branch: DurableProductBranchIncarnation,
         pending: Option<&QueryObligationFrame>,
-        run_released: impl Fn(ManagedRunObligationIdentity) -> bool,
+        staged: &[QueryObligationFrame],
+        committed: impl Fn(&QueryObligationFrame) -> bool,
+        run_released: impl Fn(ManagedRunObligationIdentity, Option<&QueryManagedRunObligation>) -> bool,
     ) -> bool {
-        let unsettled = |subjects: &BTreeSet<Subject>| {
-            subjects.iter().any(|subject| match subject {
-                Subject::ManagedRun(identity) => !run_released(*identity),
+        if pending
+            .and_then(acquisition)
+            .is_some_and(|(_, scopes)| scopes.contains(&branch))
+        {
+            return true;
+        }
+        let mut prefix_proven = true;
+        let mut changed = BTreeMap::new();
+        for frame in staged {
+            prefix_proven = prefix_proven && committed(frame);
+            if prefix_proven && let Some(subject) = release(frame.record()) {
+                changed.insert(subject, false);
+                continue;
+            }
+            let Some((subject, scopes)) = acquisition(frame) else {
+                continue;
+            };
+            if !scopes.contains(&branch) {
+                continue;
+            }
+            if !prefix_proven {
+                return true;
+            }
+            let open = match frame.record() {
+                QueryObligationRecord::ManagedRun(QueryManagedRunRecord::Retain(run)) => {
+                    !run_released(run.identity, Some(run))
+                }
                 _ => true,
+            };
+            changed.insert(subject, open);
+        }
+        changed.values().any(|open| *open)
+            || self.open.get(&branch).is_some_and(|subjects| {
+                subjects.iter().any(|subject| {
+                    !changed.contains_key(subject)
+                        && match subject {
+                            Subject::ManagedRun(identity) => !run_released(*identity, None),
+                            _ => true,
+                        }
+                })
             })
-        };
-        self.open.get(&branch).is_some_and(unsettled)
-            || pending
-                .and_then(acquisition)
-                .is_some_and(|(_, scopes)| scopes.contains(&branch))
     }
 
     pub(super) fn owns_original(
@@ -256,8 +291,17 @@ mod tests {
                 &mut generations,
             )
             .unwrap();
-        assert!(ledger.has_open_branch_obligations(branch, Some(&release), |_| false));
+        assert!(ledger.has_open_branch_obligations(
+            branch,
+            Some(&release),
+            &[],
+            |_| false,
+            |_| false,
+        ));
+        let staged = std::slice::from_ref(&release);
+        assert!(ledger.has_open_branch_obligations(branch, None, staged, |_| false, |_| false,));
+        assert!(!ledger.has_open_branch_obligations(branch, None, staged, |_| true, |_| false,));
         ledger.readmit(release).unwrap();
-        assert!(!ledger.has_open_branch_obligations(branch, None, |_| false));
+        assert!(!ledger.has_open_branch_obligations(branch, None, &[], |_| false, |_| false,));
     }
 }
