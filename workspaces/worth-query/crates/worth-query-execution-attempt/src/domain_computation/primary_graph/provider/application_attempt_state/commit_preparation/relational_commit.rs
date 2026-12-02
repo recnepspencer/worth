@@ -114,6 +114,7 @@ pub fn publish_recovered(
     provider: &WorthQueryPrimaryGraphProvider,
     mut committed: commit_execution::WorthQueryCommittedApplicationSession,
     producer_memory: Option<Option<worth_execution::ExecutionMemoryReservation>>,
+    retired: &mut crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement,
     retain: impl FnOnce(Option<std::sync::Arc<crate::domain_computation::primary_graph::application_output_demand::RecoveredProducerOutputFacts>>),
 ) -> Result<
     crate::domain_computation::WorthQueryProviderTerminalDescription,
@@ -124,7 +125,6 @@ pub fn publish_recovered(
         producer_memory.map(|memory| committed.retain_recovered_producer_facts(&evidence, memory));
     retain(facts);
     let mut predicate = committed.take_predicate_preparation();
-    let mut retired = crate::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement::default();
     provider.graph.with_runtime(execution, |runtime| {
         committed.publish_and_encode(
             execution,
@@ -132,7 +132,7 @@ pub fn publish_recovered(
             runtime,
             evidence,
             &mut predicate,
-            &mut retired,
+            retired,
         )
     })
 }

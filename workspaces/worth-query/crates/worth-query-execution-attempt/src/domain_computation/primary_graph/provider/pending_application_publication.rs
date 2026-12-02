@@ -256,7 +256,7 @@ fn publish_with_snapshot(
             .as_mut()
             .expect("group keeps member until shared cutover");
         let (mut completed, original_completion) =
-            settlement::finish_writer(execution, provider, runtime, leaf, after, commit_id, false);
+            settlement::finish_writer(execution, provider, runtime, leaf, after, commit_id, None);
         // A member has a real receipt, but the root owns the one product delivery
         // and history lifecycle. Native publication custody remains on its slot.
         completed.detach_coupled_delivery();
@@ -273,7 +273,13 @@ fn publish_with_snapshot(
         return Ok(());
     }
     let (completed, original_completion) = settlement::finish_writer(
-        execution, provider, runtime, pending, after, commit_id, true,
+        execution,
+        provider,
+        runtime,
+        pending,
+        after,
+        commit_id,
+        Some(retired),
     );
     let settled = completed
         .committed_product_publication()

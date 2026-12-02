@@ -80,3 +80,67 @@ pub(super) fn assert_recovery_wakes_after_branch_release(
     drop((subscription, target, settled));
     workshop.close();
 }
+
+/// Commits an ordinary keyed edit whose post-commit snapshot admission fails so
+/// its subscriber wake stays pending, then invokes `replay` and verifies the
+/// subscriber wakes only after the branch lane has been released.
+pub(super) fn assert_ordinary_writer_recovery_wakes_after_branch_release(
+    initial: impl FnOnce(&Session<'_>, u64),
+    replay: impl FnOnce(&Session<'_>, u64),
+) {
+    let workshop = Workshop::open(None);
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let session = workshop.session().with_live_wake(wake.clone());
+    let watched = PART_IDS[0];
+    let edited = PART_IDS[1];
+    initial(&session, edited);
+    let subscription = session.subscribe(ReadPart { part: watched }).unwrap();
+    let generation = wake.generation();
+    let application = workshop.home.runtime().runtime();
+    let target = home_branch_observation(application, session.branch()).unwrap();
+    let (_, runtime) = application.settlement_assembly_runtime_for_test();
+    let provider = runtime.primary_provider_ref();
+    let lane = provider.application_branch_commit_lane(&target);
+    let reenter = Arc::new(Reenter {
+        enter: Box::new(move || lane.try_enter().is_some()),
+        woken: false.into(),
+    });
+    let waker = Waker::from(reenter.clone());
+    let mut waiting = std::pin::pin!(wake.changed_since(generation));
+    assert!(waiting
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending());
+
+    let held = provider
+        .publication_fault_control_ref()
+        .hold_snapshot_failure()
+        .unwrap();
+    let stopped = session.run_with_key(
+        Widen {
+            part: watched,
+            width: 11,
+        },
+        &2_u64,
+    );
+    assert!(stopped.is_err(), "{stopped:?}");
+    assert!(provider.has_pending_application_publication_for_test());
+    assert_eq!(wake.generation(), generation);
+    assert!(!reenter.woken.load(Ordering::SeqCst));
+    let committed = home_branch_observation(application, session.branch()).unwrap();
+    assert_ne!(committed.selected_commit(), target.selected_commit());
+    drop(held);
+
+    replay(&session, edited);
+    assert!(reenter.woken.load(Ordering::SeqCst));
+    assert!(!provider.has_pending_application_publication_for_test());
+    assert_eq!(part(&session, watched).width, 11);
+    assert_eq!(
+        home_branch_observation(application, session.branch())
+            .unwrap()
+            .selected_commit(),
+        committed.selected_commit()
+    );
+    drop((subscription, target, committed));
+    workshop.close();
+}

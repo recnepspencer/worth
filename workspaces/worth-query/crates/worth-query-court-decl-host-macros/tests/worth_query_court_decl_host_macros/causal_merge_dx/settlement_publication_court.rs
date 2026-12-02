@@ -336,3 +336,36 @@ fn a_single_binding_replay_resumes_settlement_and_wakes_after_releasing_the_bran
         },
     );
 }
+
+#[test]
+fn a_single_binding_replay_resumes_ordinary_writer_and_wakes_after_releasing_the_branch() {
+    let edit = |session: &Session<'_>, edited: u64| {
+        session.run_with_key(
+            Widen {
+                part: edited,
+                width: 9,
+            },
+            &1_u64,
+        )
+    };
+    reentry::assert_ordinary_writer_recovery_wakes_after_branch_release(
+        |session, edited| {
+            assert!(edit(session, edited).is_ok());
+        },
+        |session, edited| {
+            // Execute-mode single-binding replay enters
+            // `resolve_admitted_application_idempotencies` without publishing a
+            // second commit. The only subscriber wake is the resumed ordinary
+            // writer's.
+            let replayed = edit(session, edited);
+            assert!(
+                matches!(
+                    replayed,
+                    Err(WorthQuerySessionRunDenial::AlreadyCommitted(_)
+                        | WorthQuerySessionRunDenial::RecoveredCommitted(_))
+                ),
+                "{replayed:?}"
+            );
+        },
+    );
+}

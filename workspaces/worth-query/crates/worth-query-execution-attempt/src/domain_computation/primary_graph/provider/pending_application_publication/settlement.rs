@@ -12,7 +12,7 @@ pub(super) fn finish_writer(
     pending: &mut WorthQueryPendingApplicationPublication,
     after: &worth_relational::facade::snapshots::SnapshotHandle,
     commit_id: worth_relational::facade::history::CommitId,
-    publish_causality: bool,
+    retired: Option<&mut PredicatePreparationRetirement>,
 ) -> (
     WorthQueryPrimaryGraphCommittedApplication,
     super::super::original_attempt_completion::OriginalCompletionPublisher,
@@ -46,7 +46,7 @@ pub(super) fn finish_writer(
     }
     let consumed_outputs = attempt.retain_consumed_outputs();
     let outstanding = attempt.take_outstanding_dispatch_reservation();
-    if publish_causality {
+    if let Some(retired) = retired {
         let predicate = pending.predicate.as_ref().map(|owner| {
             owner.publication_for(
                 attempt.affinity().product_publication().observation(),
@@ -58,6 +58,7 @@ pub(super) fn finish_writer(
             committed_product_publication,
             predicate,
             pending.group_emissions.take(),
+            retired,
         );
         assert_eq!(causality.emitted_effect_count(), emitted_effect_count);
         assert_eq!(causality.outcome_identity(), outcome_identity);

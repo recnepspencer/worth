@@ -1,6 +1,7 @@
 //! Fresh admission and consuming handoff for one retained original publication.
 use super::*;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryRecoveredProgramOutputSource;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -219,55 +220,64 @@ Err(PublicationDenial::Stopped(stop)) => {
             .complete(publication, definition_generation);
         let original_outcome = session.attempt().outcome_identity();
         let mut source = match &mut delivery {
-            RecoveredPublicationDelivery::Ordinary
-            | RecoveredPublicationDelivery::OwningSource => None,
+            RecoveredPublicationDelivery::Ordinary | RecoveredPublicationDelivery::OwningSource => {
+                None
+            }
             RecoveredPublicationDelivery::ProgramSource
             | RecoveredPublicationDelivery::Producer(_) => {
-                super::super::recovered_program_source_delivery::consume_first_if_armed(self, || {
-                    session.take_recovered_output_source()
-                });
+                super::super::recovered_program_source_delivery::consume_first_if_armed(
+                    self,
+                    || session.take_recovered_output_source(),
+                );
                 Some(session.take_recovered_output_source())
             }
         };
         let ordinary = matches!(&delivery, RecoveredPublicationDelivery::Ordinary);
         let producer = matches!(&delivery, RecoveredPublicationDelivery::Producer(_));
-        let publication_result = match delivery {
-            RecoveredPublicationDelivery::Producer(retain) => publish_recovered(
-                request,
-                &self.runtime.primary_provider,
-                session,
-                producer_memory,
-                |facts| {
-                    retain(ProducerRecoveryCustody {
-                        facts: facts.expect("producer recovery reserved original evidence"),
-                        carrier: source.take(),
-                        binding: bound,
-                        cleanup: Some(recovery.clone()),
-                    });
-                    // The producer continuation now owns the performed bundle.
-                    // Do not restore an empty unpublished entry on unwind.
-                    guard.finish();
-                },
-            ),
-            RecoveredPublicationDelivery::Ordinary
-            | RecoveredPublicationDelivery::ProgramSource
-            | RecoveredPublicationDelivery::OwningSource => {
-                let result = publish_recovered(
+        let publication_result =
+            PredicatePreparationRetirement::in_branch(&coordination, |retired| match delivery {
+                RecoveredPublicationDelivery::Producer(retain) => publish_recovered(
                     request,
                     &self.runtime.primary_provider,
                     session,
                     producer_memory,
-                    |_| {},
-                );
-                guard.finish();
-                result
-            }
-        };
+                    retired,
+                    |facts| {
+                        retain(ProducerRecoveryCustody {
+                            facts: facts.expect("producer recovery reserved original evidence"),
+                            carrier: source.take(),
+                            binding: bound,
+                            cleanup: Some(recovery.clone()),
+                        });
+                        // The producer continuation now owns the performed bundle.
+                        // Do not restore an empty unpublished entry on unwind.
+                        guard.finish();
+                    },
+                ),
+                RecoveredPublicationDelivery::Ordinary
+                | RecoveredPublicationDelivery::ProgramSource
+                | RecoveredPublicationDelivery::OwningSource => {
+                    let result = publish_recovered(
+                        request,
+                        &self.runtime.primary_provider,
+                        session,
+                        producer_memory,
+                        retired,
+                        |_| {},
+                    );
+                    guard.finish();
+                    result
+                }
+            });
         let publication_failure = publication_result.err();
         let (prior_cleanup_failure, pending_cleanup) = if ordinary {
             (
-                self.release_product_publication_recovery_in_advancement(phase, recovery.clone(), 0)
-                    .err(),
+                self.release_product_publication_recovery_in_advancement(
+                    phase,
+                    recovery.clone(),
+                    0,
+                )
+                .err(),
                 None,
             )
         } else if producer {
