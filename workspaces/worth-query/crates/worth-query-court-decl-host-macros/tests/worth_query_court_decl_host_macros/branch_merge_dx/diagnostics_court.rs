@@ -84,7 +84,10 @@ fn the_schema_catalog_names_every_declared_law_policy_and_contract_in_order() {
         assert_eq!(weight.merge_policy, Field::MonotonicCounter);
 
         let invariants: Vec<_> = catalog.invariants.iter().map(|rule| &rule.name).collect();
-        assert_eq!(invariants, ["branch-merge-non-negative-stock"]);
+        assert_eq!(
+            invariants,
+            ["branch-merge-item-ledger", "branch-merge-non-negative-stock"]
+        );
         let edit = catalog
             .operations
             .iter()
