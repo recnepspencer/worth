@@ -149,6 +149,21 @@ impl CustodyLedger {
                 true => Ok(()),
                 false => Err(Denial::Malformed),
             },
+            CustodyRecord::NavigationAudit {
+                incarnation,
+                revision,
+                audit,
+            } => {
+                if audit.fits()
+                    && audit.revision == Some(*revision)
+                    && audit.refusal.is_none()
+                    && !self.navigations.contains_key(&(*incarnation, *revision))
+                {
+                    Ok(())
+                } else {
+                    Err(Denial::Malformed)
+                }
+            }
             CustodyRecord::RedoTipPinned { tip, .. }
                 if self.active_frontier_pins().contains(&tip.frontier_pin) =>
             {
@@ -207,6 +222,17 @@ impl CustodyLedger {
     /// Whether `record` is already folded, exactly as it would fold now.
     pub(in super::super) fn holds(&self, record: &CustodyRecord) -> bool {
         match record {
+            CustodyRecord::NavigationAudit {
+                incarnation,
+                revision,
+                audit,
+            } => {
+                self.navigations
+                    .get(&(*incarnation, *revision))
+                    .and_then(|index| self.audit.get(*index))
+                    == Some(audit)
+            }
+
             CustodyRecord::ReviewCancelled { review, revision } => {
                 self.review(*review).is_ok_and(|entry| {
                     entry.phase == Phase::Cancelled

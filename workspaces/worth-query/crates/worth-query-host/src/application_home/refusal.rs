@@ -234,6 +234,7 @@ pub enum HomeCustodyReadmissionDenial {
     Forks(worth_store_application::HomeForkDenial),
     /// The Home's recorded reviews, promotions and branch audit could not be read.
     BranchCustody(worth_store_application::HomeBranchCustodyDenial),
+    WorkspaceNavigationAudit(worth_runtime_world::facade::RuntimeWorldOwnerUnavailable),
     WorkspaceRedoInventory(
         worth_runtime_world::facade::RuntimeWorldServiceDenial<
             worth_runtime_world::facade::ProductBranchInventoryDenial,
@@ -371,6 +372,7 @@ worth_query_admission::query_denial_report!(
         Self::DispatchJournal(_) => (Unavailable),
         Self::Forks(cause) => (from cause),
         Self::BranchCustody(cause) => (from cause),
+        Self::WorkspaceNavigationAudit(_) => (Unavailable),
         Self::WorkspaceRedoInventory(cause) => (from cause),
         Self::WorkspaceRedoProtection(cause) => (from cause),
         Self::WorkspaceRedoTarget(cause) => (from cause),

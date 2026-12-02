@@ -16,8 +16,8 @@ chain. Reverting such a commit is a forward commit the custody gate refuses
 (`ExternalEffectCannotRewind`), and because each verdict reads only durable
 history, the same holds after reopening.
 
-proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:50-72 sha256:ff8616ab8d451cb6063366e8c9b56243be3199a55fe75d90deaf8bfe4c0a195b
-proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:96-139 sha256:7b6fce19f62b47c21df0133e502a1a7b202c7e1c5786fd00eafc97c549e65a81
+proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:70-92 sha256:ff8616ab8d451cb6063366e8c9b56243be3199a55fe75d90deaf8bfe4c0a195b
+proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:117-162 sha256:2303ad4dbb7df6e3d7656bd7b5af227c794b8fc026d35730bbf881ed16bf4183
 proof-mirror: crates/worth-runtime-world/src/history/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-93 sha256:c39b9ab313031d27aa80f30799f74a3d228cf08fd8f1e0183ad533967a21f8aa

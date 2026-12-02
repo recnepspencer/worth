@@ -3,9 +3,7 @@ use super::*;
 use crate::durability::{ExpectedReclaim, RecoveredCustodyDisposition};
 use crate::identity::readmission::{readmit_attempt, readmit_commit, readmit_custody};
 use crate::recovery::RecoveredWorldPublicationInputs;
-use worth_relational::facade::{
-    branch::RecordedRelationalComponentReference, runtime::RelationalRuntime,
-};
+use worth_relational::facade::runtime::RelationalRuntime;
 
 pub(super) fn install<D, I, E, Ctx, T>(
     root: &RuntimeWorldOwnerRoot<D, I, E, Ctx, T>,
@@ -15,10 +13,7 @@ pub(super) fn install<D, I, E, Ctx, T>(
     authority: &RecoveredRelationalRuntimeAuthority,
     effects: &super::super::native_effects::ReadmittedNativeEffects,
     signal_effects: &super::super::signal_effects::ReadmittedSignalEffects,
-    descriptors: &ExecutionOrderedMap<
-        worth_foundational::facade::DurableCompositeCommitIdentity,
-        RecordedRelationalComponentReference,
-    >,
+    descriptors: &super::Descriptors,
     observations: &Observations,
     custody: &mut WorldNativeReadmissionCustody,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -49,7 +44,7 @@ where
         let disposition = image.dispositions.get(&open.association.attempt());
         let expected = find(observations, expected_head)?;
         let before = descriptors
-            .get(&expected_head.commit)
+            .get(expected_head)
             .ok_or(Denial::MissingPredecessor)?;
         let admitted = match effects.take(&open.association.attempt()) {
             Some(effect) => {

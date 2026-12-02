@@ -10,10 +10,12 @@
 //! product's publication pulse, as adopting a root does.
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
+use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
 use worth_runtime_world::facade::{
     CompositeMergeBaseDenial, ProductBranchNavigationDenial, ProductBranchObservation,
-    RuntimeWorldServiceDenial,
+    ProductNavigationPrincipal, RuntimeWorldServiceDenial,
 };
 
 use super::branch_merge::{custody, obligation_custody, rewind, WorthQueryBranchMergeDenial};
@@ -77,6 +79,36 @@ pub fn admit_workspace_step<Schema: ApplicationSchema>(
     held_custody(application, phase, head, target).map(drop)
 }
 
+/// Serialize navigation and redo pin reconciliation with branch commits.
+pub fn with_workspace_branch_custody<Schema: ApplicationSchema, R>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    branch: crate::facade::product::WorthQueryProductBranch,
+    body: impl FnOnce() -> R,
+) -> R {
+    let lane = application
+        .inner
+        .runtime
+        .primary_provider_ref()
+        .application_branch_commit_lane_for_occurrence(branch.occurrence());
+    let _turn = lane.enter();
+    body()
+}
+
+/// Inspect a cursor without waiting for a move already holding its branch.
+pub fn with_workspace_cursor_custody<Schema: ApplicationSchema, R>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    branch: crate::facade::product::WorthQueryProductBranch,
+    body: impl FnOnce(bool) -> R,
+) -> R {
+    let lane = application
+        .inner
+        .runtime
+        .primary_provider_ref()
+        .application_branch_commit_lane_for_occurrence(branch.occurrence());
+    let custody = lane.try_enter();
+    body(custody.is_some())
+}
+
 /// Step `head` to `target`, holding the branch's custody until World has
 /// installed the moved head. Returns the moved head.
 pub fn step_workspace<Schema: ApplicationSchema>(
@@ -84,7 +116,8 @@ pub fn step_workspace<Schema: ApplicationSchema>(
     phase: &WorthQueryAdvancementPhase<'_>,
     head: &ProductBranchObservation,
     target: &ProductBranchObservation,
-) -> Result<ProductBranchObservation, WorthQueryWorkspaceStepDenial> {
+    principal: ProductNavigationPrincipal,
+) -> Result<(ProductBranchObservation, BridgeLivePublicationWakes), WorthQueryWorkspaceStepDenial> {
     use WorthQueryWorkspaceStepDenial as Denial;
     let custody = held_custody(application, phase, head, target)?;
     let execution = phase
@@ -100,13 +133,12 @@ pub fn step_workspace<Schema: ApplicationSchema>(
         .map_err(|cause| Denial::Custody(cause.into()))?;
     let moved = home_world_ports(application)
         .branch_port()
-        .navigate_product_branch(&execution, head, target)
+        .navigate_workspace(&execution, head, target, Some(principal))
         .map_err(Denial::Navigation)?;
     crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();
     let wakes = live.enqueue_navigation(delivery, moved.clone());
     drop(custody);
-    wakes.wake();
-    Ok(moved)
+    Ok((moved, wakes))
 }
 
 /// The fences a step holds: gestures, aftermath claims and obligations.

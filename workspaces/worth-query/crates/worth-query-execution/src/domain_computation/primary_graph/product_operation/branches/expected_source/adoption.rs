@@ -53,7 +53,7 @@ worth_query_admission::query_denial_report!(
 
 enum AdoptionTarget<'head> {
     ApplicationHead(&'head mut WorthQueryProductBranch),
-    ProductRoot,
+    ProductRoot(Option<&'head str>),
     /// The root, if the candidate still selects the decided commit.
     ProductRootAt(&'head CompositeCommitIdentity),
 }
@@ -122,10 +122,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
     pub fn adopt_product_root(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
+        group_label: Option<&str>,
     ) -> WorthQueryProductRootAdoption {
         let mut lease = None;
         let outcome = self.adopt_into(
-            AdoptionTarget::ProductRoot,
+            AdoptionTarget::ProductRoot(group_label),
             self.source.observation(),
             phase,
             &mut lease,
@@ -172,7 +173,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         execution.check_live().map_err(adoption_stopped)?;
         let selected = match &target {
             AdoptionTarget::ApplicationHead(head) => **head,
-            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_) => {
+            AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_) => {
                 application.current_world()
             }
         };
@@ -207,7 +208,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         }
         if matches!(
             target,
-            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_)
+            AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_)
         ) {
             crate::domain_computation::primary_graph::product_operation::branch_merge::emergency_elevation::check_root_advance(
                 application, &execution, expected_source, candidate.observation(),
@@ -241,12 +242,17 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         let application = self.application;
         let world = application.inner.runtime.product_runtime_ref().owner_ref();
         let head = match target {
-            AdoptionTarget::ProductRoot | AdoptionTarget::ProductRootAt(_) => {
+            AdoptionTarget::ProductRoot(_) | AdoptionTarget::ProductRootAt(_) => {
                 use worth_runtime_world::facade::ProductRootAdoptionDenial as World;
-                return match world.branch_port().adopt_product_root(
+                let group_label = match target {
+                    AdoptionTarget::ProductRoot(label) => label,
+                    _ => None,
+                };
+                return match world.branch_port().adopt_workspace_root(
                     execution,
                     expected,
                     candidate.observation(),
+                    group_label,
                 ) {
                     Ok(()) => {
                         crate::domain_computation::execution_runtime::product_world::commit_pulse::note_publication();

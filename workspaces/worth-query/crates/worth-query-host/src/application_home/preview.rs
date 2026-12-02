@@ -310,7 +310,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .graph_runtime()
             .with_application_completion(&scope, |phase| {
                 let _root_change = self.lock_root_change();
-                preview.expected.adopt_product_root(&phase)
+                preview
+                    .expected
+                    .adopt_product_root(&phase, Some(preview.label()))
             });
         let adopted = result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
@@ -321,13 +323,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             });
         match adopted {
             Ok((previous, tip)) => {
-                // One undo returns over the whole adopted group.
-                super::branch_catalog::record_adopted_group(
-                    self,
-                    &preview.expected_source(),
-                    &tip,
-                    preview.label(),
-                );
+                super::branch_catalog::release_adopted_redo_tip(self, &preview.expected_source());
                 Ok((previous, tip))
             }
             Err(denial) => Err(WorthQueryPreviewAdoptFailure { preview, denial }),

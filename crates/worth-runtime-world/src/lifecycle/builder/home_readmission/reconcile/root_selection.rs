@@ -10,6 +10,29 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    let mut groups = root
+        .state
+        .adopted_groups
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for (record, _) in recovered.root_adoptions.values() {
+        if let WorldRecord::RootAdopted {
+            expected,
+            selected,
+            group_label: Some(label),
+            ..
+        } = &record.record
+        {
+            groups.insert(
+                selected.commit.ordinal(),
+                crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
+                    base: expected.commit.ordinal(),
+                    label: label.clone(),
+                },
+            );
+        }
+    }
+    drop(groups);
     for served in &recovered.served_roots {
         let occurrence =
             crate::identity::readmission::readmit_incarnation(root.owner_identity(), *served)

@@ -112,6 +112,11 @@ fn decode_record(input: &mut Input<'_>) -> Result<CustodyRecord, Denial> {
         20 => CustodyRecord::RedoTipReleased {
             branch: input.u64()?,
         },
+        21 => CustodyRecord::NavigationAudit {
+            incarnation: input.u64()?,
+            revision: input.u64()?,
+            audit: decode_audit(input)?,
+        },
         _ => return Err(Denial::Malformed),
     })
 }

@@ -9,9 +9,6 @@ pub enum ProductBranchNavigationDenial {
     /// The target is not another commit on the head's first-parent line, or
     /// is observed on another reference.
     NotOnFirstParentLine,
-    /// A commit between the head and the target changed the Signal component.
-    /// Signal retains no historical heads to return to.
-    SignalComponentChanged,
     /// The Home's journal refused the step's record; nothing moved.
     Journal(crate::durability::WorldDurableMediumDenial),
     /// The reference's protection refused: it is protected, shared or a tag.
@@ -28,7 +25,7 @@ pub enum ProductBranchNavigationDenial {
     RecoveryRequired,
 }
 
-use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Retry};
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Retry};
 use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
 
 crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branch_navigation", {
@@ -46,11 +43,6 @@ crate::denial_report::world_denial_report!(ProductBranchNavigationDenial, "branc
         "not_on_first_parent_line",
         "The target is not on the branch head's first-parent line.",
         (InvalidInput, CorrectInput)
-    ),
-    Self::SignalComponentChanged => (
-        "signal_component_changed",
-        "A commit in the step changed reactive Signal state, which cannot be stepped over.",
-        (Conflict, Final)
     ),
     Self::Busy => (
         "busy",

@@ -31,6 +31,7 @@ mod registry_court;
 mod review_authority_court;
 pub(super) mod roles;
 mod schema;
+mod workspace_navigation_court;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};

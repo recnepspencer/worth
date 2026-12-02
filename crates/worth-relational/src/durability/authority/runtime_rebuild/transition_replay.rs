@@ -129,7 +129,9 @@ pub(super) fn replay_branch_transition(
                 root,
             };
             restored
-                .navigate_branch_with(execution, &step, &expected, target)
+                .navigate_branch_with(execution, &step, &expected, target, |_| {
+                    Ok::<(), std::convert::Infallible>(())
+                })
                 .map_err(|failure| replay_stop(recorded, failure))?;
             recovered_roots.retain_current(
                 &restored.history,

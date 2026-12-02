@@ -1,11 +1,15 @@
 //! Workspace navigation work at 100 and 1,000 commits.
+use std::num::NonZeroU64;
 use std::time::Instant;
 
 use super::*;
 use crate::cost::measure;
 use worth_query_host::facade::storage::MediaCounterObserver;
 use worth_query_host::facade::undo::{UndoWatch, UndoWatchEvent};
-use worth_query_host::facade::{WorthQueryHomeRetirement, DEFAULT_HOST_EXECUTION_POLICY};
+use worth_query_host::facade::{
+    WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpointLimits, WorthQueryHomeRetirement,
+    DEFAULT_HOST_EXECUTION_POLICY,
+};
 
 #[derive(Clone, Copy)]
 struct StepWork {
@@ -30,9 +34,34 @@ fn measure_step<T>(
     )
 }
 
+fn open_directory_at_explicit_checkpoint_cadence(
+    path: PathBuf,
+    clock: WorthQueryAdmissionClock,
+) -> Desk {
+    let nonzero = |limit| NonZeroU64::new(limit).expect("finite checkpoint threshold");
+    // Both samples take an explicit checkpoint below. Keep the background
+    // worker's cadence above the authored fixture and measured movements so
+    // this comparison observes ordinary navigation's positioned reads.
+    let limits = WorthQueryApplicationHomeCheckpointLimits::new(nonzero(1 << 16), nonzero(1 << 30))
+        .with_wal_bytes(nonzero(4 << 30));
+    let config = program::config::<StockProgram>(&clock, 0).with_checkpoint_limits(limits);
+    let home =
+        WorthQueryApplicationHome::open_directory(&path, config).expect("scaling Home opens");
+    Desk {
+        home,
+        clock,
+        path: Some(path),
+    }
+}
+
 fn step_work(history: usize, path: Option<PathBuf>) -> [StepWork; 3] {
     let started = Instant::now();
-    let desk = Desk::open(path);
+    let desk = match path {
+        Some(path) => {
+            open_directory_at_explicit_checkpoint_cadence(path, WorthQueryAdmissionClock::system())
+        }
+        None => Desk::open(None),
+    };
     for edit in 0..history {
         desk.labelled(&format!("Edit {edit}"), "bolt", Edit::Receive(1));
     }
@@ -44,7 +73,11 @@ fn step_work(history: usize, path: Option<PathBuf>) -> [StepWork; 3] {
         desk.compact();
         let checkpoint = before_checkpoint.elapsed();
         let before_reopen = Instant::now();
-        let reopened = desk.reopened();
+        let path = desk.path.expect("the measured Home is durable");
+        desk.home
+            .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("the scaling Home closes");
+        let reopened = open_directory_at_explicit_checkpoint_cadence(path, desk.clock);
         assert_eq!(reopened.on_hand("bolt"), 100 + history as i64);
         assert!(!reopened.cursor().can_redo);
         eprintln!(

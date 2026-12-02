@@ -4066,6 +4066,7 @@ workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/wo
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/dispatch_custody/recovery_admission/refusal.rs
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-integration/tests/worth_query_court_decl_host_integration/host/application_home/reopening/checkpoint_restart/writer.rs
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/branch_merge_dx/naming/replay.rs
+workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/rebac_eligibility_dx/workspace_navigation_court.rs
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/spatial_index_dx/fold_court.rs
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/workspace_undo_dx/crash_court.rs
 workspaces/worth-query/crates/worth-query-host/ workspaces/worth-query/crates/worth-query-court-decl-host-single-source/tests/worth_query_court_decl_host_single_source/ordered_index_adapter/merge_court.rs

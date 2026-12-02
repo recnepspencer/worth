@@ -1,5 +1,6 @@
 //! The head one step installs, live and on readmission.
 use super::*;
+use crate::branch::ProductBranchReferenceObservationFailure as ObservationFailure;
 use crate::durability::WorldReadmissionDenial;
 use crate::history::CompositeRuntimeWorldCommit;
 use std::sync::Arc;
@@ -16,13 +17,13 @@ where
     pub(super) fn navigated_head(
         &self,
         expected: &ProductBranchObservation,
-        target: Arc<CompositeRuntimeWorldCommit>,
+        target: &ProductBranchObservation,
         relational: AdmittedRelationalBranchBasis,
     ) -> Result<ProductBranchHeadProtection, Denial> {
         let current = expected.basis();
         let basis = self.issue_successor_basis(
             relational,
-            current.signal_basis().clone(),
+            target.basis().signal_basis().clone(),
             current.correspondence_basis().clone(),
         );
         if !self.successor_correspondence_is_valid(&basis) {
@@ -34,7 +35,7 @@ where
             .issue_product_head(&basis)
             .map_err(|_| Denial::Retention)?;
         let commit = Arc::new(
-            CompositeRuntimeWorldCommit::navigated(&target, basis)
+            CompositeRuntimeWorldCommit::navigated(target.snapshot().commit(), basis)
                 .map_err(|_| Denial::Retention)?,
         );
         let history = self
@@ -69,7 +70,7 @@ where
         relational: AdmittedRelationalBranchBasis,
     ) -> Result<ProductBranchObservation, WorldReadmissionDenial> {
         let successor = self
-            .navigated_head(before, target.snapshot().shared_commit(), relational)
+            .navigated_head(before, target, relational)
             .map_err(|denial| match denial {
                 Denial::Correspondence => WorldReadmissionDenial::BranchLineage,
                 _ => WorldReadmissionDenial::RecoveryCapacity,
@@ -85,36 +86,27 @@ where
             .map_err(|_| WorldReadmissionDenial::RecoveryCapacity)
     }
 
-    /// The reference refused after Relational moved: return Relational to the
-    /// expected head's commit, so both owners still agree on the head.
-    pub(super) fn restore_relational(
+    /// Acquire result custody before either component or World moves.
+    pub(super) fn observe_navigation_successor(
         &self,
-        request: &ExecutionRequest<'_, '_>,
-        expected: &ProductBranchObservation,
-        cause: Denial,
-    ) -> Denial {
-        let original = expected.basis().relational_basis();
-        let Some(moved) = self
+        successor: &ProductBranchHeadProtection,
+    ) -> Result<ProductBranchObservation, Denial> {
+        let snapshot = successor.snapshot();
+        let history = self
             .state
-            .relational_services()
-            .basis_port()
-            .admit_branch_basis(original.identity())
-            .ok()
-        else {
-            return Denial::RecoveryRequired;
-        };
-        if moved.descriptor().reference().target() == original.descriptor().reference().target() {
-            return cause;
-        }
-        match self
-            .state
-            .relational_services()
-            .lifecycle_port()
-            .navigate_branch(request, &moved, original)
-        {
-            Ok(_) => cause,
-            Err(_) => Denial::RecoveryRequired,
-        }
+            .history
+            .protect_explicit_commit(snapshot.commit())
+            .map_err(ObservationFailure::HistoryProtection);
+        let observation = history.and_then(|history| {
+            let components = self
+                .state
+                .retention
+                .issue_observation(snapshot.commit())
+                .map_err(ObservationFailure::Retention)?;
+            ProductBranchObservation::owner_issued(snapshot.clone(), components, history)
+                .map_err(ObservationFailure::ObservationBinding)
+        });
+        observation.map_err(|cause| Denial::Branch(super::super::map_observation_denial(cause)))
     }
 
     /// The target is another commit on the head's own first-parent line,

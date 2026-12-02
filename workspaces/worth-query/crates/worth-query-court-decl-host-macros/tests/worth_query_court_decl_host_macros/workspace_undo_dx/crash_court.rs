@@ -75,6 +75,37 @@ fn a_crash_after_reaching_the_tip_releases_its_pin_on_reopen() {
     assert!(!reopened.can_redo, "{reopened:?}");
     assert_eq!(desk.pins(), unpinned, "the pin is released at the tip");
     assert!(matches!(desk.redo(reopened.head), Err(UndoDenial::AtTip)));
+    use worth_query_host::facade::branches::BranchAuditOperation;
+    let assert_audits = |desk: &Desk| {
+        let session = desk.session();
+        let audit = session.branches().audit_log(None, 64).unwrap();
+        let original_principal = audit
+            .iter()
+            .find(|entry| {
+                entry.operation() == Some(BranchAuditOperation::Undo)
+                    && entry.revision() == Some(at_two.head.generation())
+            })
+            .unwrap()
+            .principal();
+        assert_eq!(original_principal.1, "owner");
+        for (operation, revision) in [
+            (BranchAuditOperation::Undo, at_two.head.generation()),
+            (BranchAuditOperation::Redo, reopened.head.generation()),
+        ] {
+            let rows: Vec<_> = audit
+                .iter()
+                .filter(|entry| {
+                    entry.operation() == Some(operation)
+                        && entry.revision() == Some(revision)
+                        && entry.refusal_code().is_none()
+                })
+                .collect();
+            assert_eq!(rows.len(), 1, "each committed revision is audited once");
+            assert_eq!(rows[0].principal(), original_principal);
+        }
+    };
+    assert_audits(&desk);
+    assert_audits(&desk.reopened());
 }
 
 #[test]
@@ -151,4 +182,41 @@ fn a_volatile_home_reconciles_interrupted_steps_without_losing_the_head() {
     assert!(!steps.cursor().unwrap().can_redo);
     assert_eq!(desk.pins(), unpinned);
     assert_eq!(desk.on_hand("bolt"), 103);
+}
+
+#[test]
+fn a_cursor_inspecting_a_pinned_undo_leaves_the_redo_available() {
+    on_each_medium("cursor-during-undo", |desk| {
+        desk.labelled("First", "bolt", Edit::Receive(1));
+        desk.labelled("Second", "bolt", Edit::Receive(2));
+        let studio = desk.session();
+        let mcp = desk.session().into_owned();
+        let head = studio.undo().cursor().unwrap().head;
+        let pins = desk.pins();
+        studio
+            .undo()
+            .inspect_pinned_tip_for_test(head, || {
+                std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| {
+                            assert_eq!(desk.pins(), pins + 1);
+                            let inspection = mcp.undo().cursor().unwrap();
+                            assert_eq!(inspection.head, head);
+                            assert!(!inspection.can_redo);
+                            assert_eq!(
+                                desk.pins(),
+                                pins + 1,
+                                "the in-flight move still owns its redo pin"
+                            );
+                        })
+                        .join()
+                        .unwrap();
+                });
+            })
+            .unwrap();
+        assert_eq!(desk.on_hand("bolt"), 101);
+        assert!(desk.cursor().can_redo);
+        desk.redone();
+        assert_eq!(desk.on_hand("bolt"), 103);
+    });
 }

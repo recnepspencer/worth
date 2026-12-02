@@ -88,9 +88,10 @@ pub(crate) fn barrier_of(denial: &StepDenial) -> Option<UndoRewindBarrier> {
             | MergeDenial::WorkspaceGestureCustodyUnavailable => Some(Barrier::ActiveGroupInFlight),
             _ => None,
         },
-        StepDenial::Navigation(NavigationDenial::Protection(_)) => {
-            Some(Barrier::SharedOrProtectedBranch)
-        }
+        StepDenial::Navigation(NavigationDenial::Protection(
+            worth_runtime_world::facade::BranchProtectionDenial::NavigationForbidden
+            | worth_runtime_world::facade::BranchProtectionDenial::ImmutableTag,
+        )) => Some(Barrier::SharedOrProtectedBranch),
         _ => None,
     }
 }
@@ -98,6 +99,13 @@ pub(crate) fn barrier_of(denial: &StepDenial) -> Option<UndoRewindBarrier> {
 /// A step refusal as the caller sees it.
 pub(crate) fn from_step(denial: &StepDenial) -> UndoDenial {
     use worth_execution::report::Reportable as _;
+    if matches!(
+        denial,
+        StepDenial::Navigation(NavigationDenial::Protection(_))
+    ) && barrier_of(denial).is_none()
+    {
+        return UndoDenial::Unauthorized;
+    }
     match barrier_of(denial) {
         Some(UndoRewindBarrier::SharedOrProtectedBranch) => {
             UndoDenial::SharedBranchRequiresRevert { branch: None }
@@ -119,6 +127,11 @@ pub(crate) fn from_branch(denial: BranchDenial) -> UndoDenial {
         | BranchDenial::DisclosureInsufficient
         | BranchDenial::HistoryNotDisclosed => UndoDenial::Unauthorized,
         BranchDenial::ForkConfined => UndoDenial::ActiveBranchRequired,
+        BranchDenial::Catalog(
+            worth_query_execution::facade::application_home_integration::WorthQueryBranchCatalogDenial::Reference(
+                worth_runtime_world::facade::RuntimeWorldReferenceDenial::Protection(_),
+            ),
+        ) => UndoDenial::Unauthorized,
         denial => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
     }
 }

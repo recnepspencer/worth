@@ -3,6 +3,14 @@ pub(crate) fn court() -> RuntimeWorldBudgets {
     limited(512, 1024)
 }
 pub(crate) fn limited(history: u64, pins: u64) -> RuntimeWorldBudgets {
+    with_observation_capacity(history, pins, 512)
+}
+
+pub(crate) fn with_observation_capacity(
+    history: u64,
+    pins: u64,
+    observations: u64,
+) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
         branches: RuntimeWorldBranchBudgetInstallation {
             live_product_branches: 128,
@@ -12,7 +20,7 @@ pub(crate) fn limited(history: u64, pins: u64) -> RuntimeWorldBudgets {
             history_metadata_bytes: 16 * 1024 * 1024,
         },
         observations: RuntimeWorldObservationBudgetInstallation {
-            active_observations: 512,
+            active_observations: observations,
         },
         publication: RuntimeWorldPublicationBudgetInstallation {
             active_publication_attempts: 128,

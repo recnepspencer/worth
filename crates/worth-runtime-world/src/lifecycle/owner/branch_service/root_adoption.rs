@@ -26,7 +26,27 @@ where
         request: &ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         candidate: &ProductBranchObservation,
+        group_label: Option<&str>,
     ) -> Result<(), Denial> {
+        let group = group_label
+            .filter(|label| crate::lifecycle::workspace_metadata::group_label_is_valid(label))
+            .filter(|_| candidate.selected_commit() != expected.selected_commit())
+            .map(
+                |label| crate::lifecycle::workspace_metadata::AdoptedWorkspaceGroup {
+                    base: expected.selected_commit().ordinal(),
+                    label: std::sync::Arc::from(label),
+                },
+            );
+        let group_label = group.as_ref().map(|group| group.label.clone());
+        let install_group = || {
+            if let Some(group) = group {
+                self.state
+                    .adopted_groups
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(candidate.selected_commit().ordinal(), group);
+            }
+        };
         if TagName::of_reference(candidate.branch_identity().name()).is_some() {
             return Err(Denial::Protection(BranchProtectionDenial::ImmutableTag));
         }
@@ -86,6 +106,7 @@ where
                         selected: WorldHeadInput::from_observation(candidate)?,
                         publishing_incarnation: binding.binding().incarnation(),
                         movement: super::reference_policy::recorded_decision(expected),
+                        group_label,
                     },
                     request,
                 )
@@ -111,6 +132,7 @@ where
                     let mut publication = RootPublicationFence::new(branches);
                     match binding.publish_until_settled(&subject, request, None) {
                         Ok(_) => {
+                            install_group();
                             root.hand_protection_to(&successor);
                             branches.install_root(candidate.lifecycle_incarnation(), true);
                             publication.resolve();
@@ -132,6 +154,7 @@ where
                         Err(_) => return Err(Denial::RecoveryRequired),
                     }
                 }
+                install_group();
                 root.hand_protection_to(&successor);
                 branches.install_root(candidate.lifecycle_incarnation(), true);
                 Ok(())

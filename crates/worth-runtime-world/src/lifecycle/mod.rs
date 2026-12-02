@@ -80,3 +80,6 @@ mod signal_services;
 pub use builder::RuntimeWorldAuthoredHomeBuilder;
 
 pub use service_ports::{ProductBranchNavigationDenial, ProductRootAdoptionDenial};
+
+pub(crate) mod workspace_metadata;
+pub use workspace_metadata::{ProductNavigationPrincipal, RecoveredNavigationAudit};

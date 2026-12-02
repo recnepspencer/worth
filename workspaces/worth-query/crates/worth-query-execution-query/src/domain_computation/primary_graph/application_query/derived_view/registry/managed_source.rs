@@ -83,13 +83,10 @@ impl ManagedDerivedViewRegistry {
             .source_branches
             .get(selected.identity().branch_id())
             .and_then(|entry| entry.slot.admitted());
-        let image = cell.as_ref().map(|cell| cell.read_image());
-        if image
+        let image = cell
             .as_ref()
-            .is_some_and(|image| image.root_id() != selected.descriptor().root_identity())
-        {
-            return Err(Denial::ForeignSource);
-        }
+            .map(|cell| cell.read_image())
+            .filter(|image| image.root_id() == selected.descriptor().root_identity());
         let initialization = self
             .initialization
             .lock()

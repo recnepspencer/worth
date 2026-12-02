@@ -20,6 +20,7 @@ use crate::durability::{
 };
 use crate::lifecycle::ports::RuntimeWorldObservationService as _;
 use crate::lifecycle::ProductBranchNavigationDenial as Denial;
+use std::cell::Cell as Journaled;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::DurableProductReferenceGeneration;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
@@ -37,13 +38,9 @@ where
         request: &ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
+        principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
     ) -> Result<ProductBranchObservation, Denial> {
         self.require_first_parent_line(request, expected, target)?;
-        if expected.basis().signal_basis().observation()
-            != target.basis().signal_basis().observation()
-        {
-            return Err(Denial::SignalComponentChanged);
-        }
         let _operation = self
             .reserve_creation_operation()
             .map_err(|()| Denial::OwnerUnavailable)?;
@@ -55,67 +52,49 @@ where
             .branches
             .branch_cell_by_lifecycle(expected.lifecycle_incarnation())
             .ok_or(Denial::HeadMoved)?;
+        if let Some(principal) = &principal
+            && !expected
+                .move_decision()
+                .is_some_and(|decision| decision.principal == principal.digest())
+        {
+            return Err(Denial::Protection(
+                crate::branch::BranchProtectionDenial::PermitMismatch,
+            ));
+        }
         // The rules are judged here, under the lock that also fences the
         // reference, so a protected reference refuses before anything moves.
+        self.state
+            .operation_control
+            .before_product_compare_for_test();
         let permit = cell
-            .begin_navigation(expected)
+            .begin_navigation(expected, self.state.move_authority.get().is_some())
             .map_err(|loss| match loss.cell_denial() {
                 Cell::Protection(protection) => Denial::Protection(*protection),
                 Cell::MovementInFlight => Denial::Busy,
                 Cell::RecoveryRequired => Denial::RecoveryRequired,
                 _ => Denial::HeadMoved,
             })?;
-        let journaled = match self.journal_navigation(request, expected, target) {
-            Ok(journaled) => journaled,
-            Err(Ok(denial)) => {
-                permit.proven_no_effect();
-                return Err(denial);
+        let journaled = Journaled::new(false);
+        let prepared = self.navigate_relational(request, expected, target, |relational| {
+            let successor = self.navigated_head(expected, target, relational.clone())?;
+            let observation = self.observe_navigation_successor(&successor)?;
+            match self.journal_navigation(request, expected, target, principal) {
+                Ok(recorded) => journaled.set(recorded),
+                Err(Ok(denial)) | Err(Err(denial)) => return Err(denial),
             }
-            Err(Err(unresolved)) => {
-                drop(permit);
-                return Err(unresolved);
-            }
-        };
-        // The fence keeps the head still while Relational moves its branch.
-        let relational = match self.navigate_relational(request, expected, target) {
-            Ok(relational) => relational,
-            // The journal holds the step, or Relational's own fate is
-            // unknown: the reference stays fenced and reopen settles it.
-            Err(_) if journaled => return Err(Denial::RecoveryRequired),
-            Err(Denial::RecoveryRequired) => {
-                drop(permit);
-                return Err(Denial::RecoveryRequired);
-            }
+            Ok((successor, observation))
+        });
+        let (successor, observation) = match prepared.and_then(|prepared| prepared) {
+            Ok(prepared) => prepared,
+            Err(_) if journaled.get() => return Err(Denial::RecoveryRequired),
+            Err(Denial::RecoveryRequired) => return Err(Denial::RecoveryRequired),
             Err(denial) => {
                 permit.proven_no_effect();
                 return Err(denial);
             }
         };
-        let target_commit = target.snapshot().shared_commit();
-        let installed = self
-            .navigated_head(expected, target_commit, relational)
-            .map_err(|denial| (denial, None))
-            .and_then(|successor| {
-                permit
-                    .install(successor)
-                    .map_err(|(permit, _)| (Denial::HeadMoved, Some(permit)))
-            });
-        match installed {
-            Ok(_) => cell
-                .observe(&self.state.history, &self.state.retention)
-                .map_err(|denial| Denial::Branch(super::map_observation_denial(denial))),
-            // Both the journal and Relational hold the step; reopen installs it.
-            Err(_) if journaled => Err(Denial::RecoveryRequired),
-            Err((cause, permit)) => {
-                let denial = self.restore_relational(request, expected, cause);
-                match (permit, &denial) {
-                    (Some(permit), Denial::RecoveryRequired) => drop(permit),
-                    (Some(permit), _) => permit.proven_no_effect(),
-                    (None, _) => {}
-                }
-                Err(denial)
-            }
-        }
+        permit.install(successor);
+        Ok(observation)
     }
 
     /// Record the step before any component moves. `Ok(false)` is a Home
@@ -126,6 +105,7 @@ where
         request: &ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
+        principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
     ) -> Result<bool, Result<Denial, Denial>> {
         let Some(binding) = self.state.durable.as_ref() else {
             return Ok(false);
@@ -146,6 +126,7 @@ where
                         selected,
                         publishing_incarnation: binding.binding().incarnation(),
                         movement: super::reference_policy::recorded_decision(expected),
+                        principal,
                     },
                     request,
                 )
@@ -164,21 +145,22 @@ where
     }
 
     /// Move the Relational branch head to the target's retained commit.
-    fn navigate_relational(
+    fn navigate_relational<Prepared>(
         &self,
         request: &ExecutionRequest<'_, '_>,
         expected: &ProductBranchObservation,
         target: &ProductBranchObservation,
-    ) -> Result<AdmittedRelationalBranchBasis, Denial> {
+        prepare: impl FnOnce(&AdmittedRelationalBranchBasis) -> Result<Prepared, Denial>,
+    ) -> Result<Result<Prepared, Denial>, Denial> {
         let current = expected.basis().relational_basis();
         let retained = target.basis().relational_basis();
         if current.descriptor().reference().target() == retained.descriptor().reference().target() {
-            return Ok(current.clone());
+            return Ok(prepare(current));
         }
         self.state
             .relational_services()
             .lifecycle_port()
-            .navigate_branch(request, current, retained)
+            .navigate_branch_preparing(request, current, retained, prepare)
             .map_err(|stop| match stop {
                 worth_relational::facade::branch::RelationalBranchTransitionStop::Denied(
                     denial,

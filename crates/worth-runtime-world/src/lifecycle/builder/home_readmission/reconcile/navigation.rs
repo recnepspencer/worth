@@ -45,11 +45,24 @@ where
         .filter(|(_, distance)| *distance == 0)
         .map(|(observation, _)| observation)
         .ok_or(Denial::MissingPredecessor)?;
-    let [Some(before_native), Some(target_native)] =
-        [expected.commit, selected.commit].map(|commit| installed.descriptors.get(&commit))
-    else {
-        return Err(Denial::MissingPredecessor);
-    };
+    let before_native = installed
+        .descriptors
+        .get(expected)
+        .ok_or(Denial::MissingPredecessor)?;
+    let target_native = installed
+        .descriptors
+        .original(&selected.commit)
+        .ok_or(Denial::MissingPredecessor)?;
+    if before_native.descriptor().reference().target()
+        == target_native.descriptor().reference().target()
+    {
+        let observation = root.install_readmitted_navigation(
+            before,
+            target,
+            before.basis().relational_basis().clone(),
+        )?;
+        return Ok((observation, before_native.clone()));
+    }
     let recorded = authority
         .recorded_navigation_successor(execution, before_native, target_native)
         .map_err(Denial::NativeRecorded)?;
@@ -84,19 +97,50 @@ where
 /// The Relational state a step from the first commit to the second
 /// installed, when recovery still holds both and the step.
 pub(super) fn navigated_state(
-    (expected, selected): (
-        DurableCompositeCommitIdentity,
-        DurableCompositeCommitIdentity,
-    ),
+    step: &WorldNavigationRecord,
     descriptors: &Descriptors,
     authority: &RecoveredRelationalRuntimeAuthority,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<Option<Recorded>, Denial> {
-    let (Some(before), Some(target)) = (descriptors.get(&expected), descriptors.get(&selected))
-    else {
+    let (Some(before), Some(target)) = (
+        descriptors.get(&step.expected),
+        descriptors.original(&step.selected.commit),
+    ) else {
         return Ok(None);
     };
+    if before.descriptor().reference().target() == target.descriptor().reference().target() {
+        return Ok(Some(before.clone()));
+    }
     authority
         .recorded_navigation_successor(execution, before, target)
         .map_err(Denial::NativeRecorded)
+}
+
+/// Recover audit attribution from the movement record, including stopped steps
+/// that World has just completed and steps whose commits were later disposed.
+pub(super) fn readmit_audit<D, I, E, Ctx, T>(
+    root: &RuntimeWorldOwnerRoot<D, I, E, Ctx, T>,
+    recovered: &crate::durability::WorldRecoveredJournalState,
+) where
+    D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+    I: Copy + Ord + Send + Sync + 'static,
+    T: Copy + Ord + Send + Sync + 'static,
+{
+    let mut audits = root
+        .state
+        .recovered_navigation_audits
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    audits.extend(recovered.navigations.values().filter_map(|(record, _)| {
+        let crate::durability::WorldRecord::Navigated(step) = &record.record else {
+            return None;
+        };
+        Some(crate::lifecycle::RecoveredNavigationAudit {
+            principal: step.principal.clone()?,
+            branch: step.selected.branch.name().to_owned(),
+            incarnation: step.selected.incarnation.ordinal(),
+            revision: step.selected.generation.get(),
+            rewound: step.selected.commit.ordinal() < step.expected.commit.ordinal(),
+        })
+    }));
 }

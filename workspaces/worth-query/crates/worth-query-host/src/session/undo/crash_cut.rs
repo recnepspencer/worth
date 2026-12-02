@@ -34,4 +34,15 @@ impl<P: InstallableProgram> SessionUndo<'_, '_, P> {
         };
         workspace_step_to_cut(self.session, expected, cut)
     }
+
+    /// Inspect another editor while the real undo holds its redo pin and has
+    /// yet to compare and swap the reference.
+    #[doc(hidden)]
+    pub fn inspect_pinned_tip_for_test(
+        &self,
+        expected: UndoHeadToken,
+        mut inspect: impl FnMut(),
+    ) -> Result<(), UndoDenial> {
+        workspace_step_to_cut(self.session, expected, StepCut::InspectPinned(&mut inspect))
+    }
 }

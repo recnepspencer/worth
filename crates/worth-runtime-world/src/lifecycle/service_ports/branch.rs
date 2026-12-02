@@ -59,9 +59,30 @@ impl RuntimeWorldBranchPort {
         expected: &crate::branch::ProductBranchObservation,
         candidate: &crate::branch::ProductBranchObservation,
     ) -> Result<(), super::super::ProductRootAdoptionDenial> {
+        self.adopt_workspace_root(request, expected, candidate, None)
+    }
+
+    /// Select a root and record the adopted modal step in the same movement.
+    pub fn adopt_workspace_root(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &crate::branch::ProductBranchObservation,
+        candidate: &crate::branch::ProductBranchObservation,
+        group_label: Option<&str>,
+    ) -> Result<(), super::super::ProductRootAdoptionDenial> {
         self.service()
             .map_err(|_| super::super::ProductRootAdoptionDenial::OwnerUnavailable)?
-            .adopt_product_root(request, expected, candidate)
+            .adopt_product_root(request, expected, candidate, group_label)
+    }
+
+    pub fn adopted_workspace_group(&self, commit: u64) -> Option<(u64, Arc<str>)> {
+        self.service().ok()?.adopted_workspace_group(commit)
+    }
+
+    pub fn recovered_navigation_audits(
+        &self,
+    ) -> Result<Vec<super::super::RecoveredNavigationAudit>, RuntimeWorldOwnerUnavailable> {
+        Ok(self.service()?.recovered_navigation_audits())
     }
 
     /// Move a personal workspace reference one undo or redo step to `target`:
@@ -75,9 +96,21 @@ impl RuntimeWorldBranchPort {
         target: &crate::branch::ProductBranchObservation,
     ) -> Result<crate::branch::ProductBranchObservation, super::super::ProductBranchNavigationDenial>
     {
+        self.navigate_workspace(request, expected, target, None)
+    }
+
+    /// Move a reference and carry the caller's attribution in the same record.
+    pub fn navigate_workspace(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &crate::branch::ProductBranchObservation,
+        target: &crate::branch::ProductBranchObservation,
+        principal: Option<super::super::ProductNavigationPrincipal>,
+    ) -> Result<crate::branch::ProductBranchObservation, super::super::ProductBranchNavigationDenial>
+    {
         self.service()
             .map_err(|_| super::super::ProductBranchNavigationDenial::OwnerUnavailable)?
-            .navigate_product_branch(request, expected, target)
+            .navigate_product_branch(request, expected, target, principal)
     }
 
     /// Burn a descriptive name coordinate from the actual branch-incarnation

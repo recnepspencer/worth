@@ -92,6 +92,9 @@ pub struct UndoMoveOutcome {
     pub previous_head: UndoHeadToken,
     pub current_head: UndoHeadToken,
     pub cursor: UndoCursor,
+    /// A settled move remains successful if the audit projection was refused.
+    /// On Directory Homes, reopen reconciles the audit from the World journal.
+    pub audit_refusal: Option<String>,
 }
 
 /// Undo and redo of a session's branch. See the [module](self) docs.

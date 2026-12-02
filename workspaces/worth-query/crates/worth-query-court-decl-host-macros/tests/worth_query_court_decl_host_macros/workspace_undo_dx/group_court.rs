@@ -64,3 +64,34 @@ fn an_adopted_group_is_one_step_and_a_cancelled_group_is_none() {
         drop(studio);
     });
 }
+
+#[test]
+fn an_edit_from_another_session_does_not_split_the_adopted_group_on_reopen() {
+    on_each_medium("group-followed-by-edit", |desk| {
+        desk.labelled("Base", "bolt", Edit::Receive(1));
+        let studio = desk.session().into_owned();
+        let sketch = studio.undo().begin_group("Sketch").unwrap();
+        sketch.run(stock_edit("bolt", Edit::Receive(10))).unwrap();
+        sketch.run(stock_edit("bolt", Edit::Receive(20))).unwrap();
+        let mcp = desk.session().into_owned();
+        let adopted = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                adopted.wait();
+                mcp.with_session(|session| session.run(stock_edit("bolt", Edit::Receive(40))))
+                    .unwrap()
+                    .unwrap();
+            });
+            sketch.adopt().map_err(|(_, denial)| denial).unwrap();
+            adopted.wait();
+        });
+        drop((studio, mcp));
+        let desk = desk.reopened();
+        assert_eq!(desk.on_hand("bolt"), 171);
+        let group = desk.undone();
+        assert_eq!(desk.on_hand("bolt"), 131);
+        assert_eq!(label(&group.cursor), Some("Sketch"));
+        desk.undo(group.current_head).unwrap();
+        assert_eq!(desk.on_hand("bolt"), 101);
+    });
+}

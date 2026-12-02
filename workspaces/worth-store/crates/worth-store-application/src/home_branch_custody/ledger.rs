@@ -28,6 +28,7 @@ pub(super) struct CustodyLedger {
     occurrences: MergeOccurrences,
     imports: Vec<HomeImportedReview>,
     audit: Vec<HomeBranchAudit>,
+    navigations: HashMap<(u64, u64), usize>,
     undo: UndoCustody,
 }
 
@@ -289,6 +290,15 @@ impl CustodyLedger {
                 self.occurrences.reconcile(branch, revision);
             }
             CustodyRecord::Audit(audit) => self.audit.push(audit),
+            CustodyRecord::NavigationAudit {
+                incarnation,
+                revision,
+                audit,
+            } => {
+                self.navigations
+                    .insert((incarnation, revision), self.audit.len());
+                self.audit.push(audit);
+            }
             undo @ (CustodyRecord::UndoStepRecorded(_)
             | CustodyRecord::RedoTipPinned { .. }
             | CustodyRecord::RedoTipReleased { .. }) => {

@@ -30,8 +30,23 @@ fn workspace_navigation_reselects_spatial_rows_and_delivers_live_changes() {
         assert!(live.refresh(&session).unwrap().is_none());
 
         steps.redo(back.current_head).unwrap();
-        assert_eq!(ids(&session.query(probe).unwrap()), [1, 2]);
+        assert_eq!(ids(&session.query(probe.clone()).unwrap()), [1, 2]);
         assert_eq!(ids(&live.refresh(&session).unwrap().unwrap()), [1, 2]);
+        steps.undo(steps.cursor().unwrap().head).unwrap();
+        let fold = |min, max| {
+            worth_query_host::facade::ordered_index::WorthQuerySpatialBox3D::enclosing((
+                [min; 3].map(CanonicalF64::from_f64),
+                [max; 3].map(CanonicalF64::from_f64),
+            ))
+        };
+        let _observe = super::survey::fold_range_at_commit(1, 3);
+        session.run(add(3, [0.0; 3], [0.75; 3], None)).unwrap();
+        let (committed, proposed) = super::survey::take_commit().expect("commit invariant folded");
+        assert_eq!(committed, (fold(0.5, 1.0), fold(0.5, 1.0)));
+        assert_eq!(proposed, (fold(0.0, 1.0), fold(0.0, 1.0)));
+        assert_eq!(ids(&session.query(probe).unwrap()), [1, 3]);
+        assert_eq!(ids(&live.refresh(&session).unwrap().unwrap()), [1, 3]);
+        assert!(!steps.cursor().unwrap().can_redo);
         live.close().unwrap();
     }
 }

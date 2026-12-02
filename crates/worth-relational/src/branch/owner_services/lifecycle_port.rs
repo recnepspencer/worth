@@ -78,6 +78,24 @@ impl RelationalBranchLifecyclePort {
         owner.navigate_branch(execution, expected, target)
     }
 
+    /// Prepare the composing owner's successor before the retained head moves.
+    pub fn navigate_branch_preparing<T, E>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &AdmittedRelationalBranchBasis,
+        target: &AdmittedRelationalBranchBasis,
+        prepare: impl FnOnce(&AdmittedRelationalBranchBasis) -> Result<T, E>,
+    ) -> Result<Result<T, E>, RelationalBranchTransitionStop<RelationalBranchNavigationDenial>>
+    {
+        let owner = self
+            .owner
+            .admitted_runtime()
+            .ok_or(RelationalBranchTransitionStop::Denied(
+                RelationalBranchNavigationDenial::OwnerUnavailable,
+            ))?;
+        owner.navigate_branch_preparing(execution, expected, target, prepare)
+    }
+
     pub fn owner_lifecycle_observation(&self) -> RelationalOwnerLifecycleObservation {
         match self.owner.lifecycle_posture() {
             RelationalOwnerServiceLifecyclePosture::Open => {

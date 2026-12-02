@@ -9,16 +9,20 @@ use crate::program::InstallableProgram;
 use crate::session::{UndoCursor, UndoDenial, UndoHeadToken, UndoRewindBarrier, WorkspaceUndoMode};
 
 impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
-    pub(super) fn undo_cursor(&self) -> Result<UndoCursor, UndoDenial> {
+    pub(super) fn undo_cursor(&self, reconcile: bool) -> Result<UndoCursor, UndoDenial> {
         let head = self.workspace_head()?;
-        self.cursor_at(&head)
+        let tip = self
+            .selected_redo_tip(&head, reconcile)?
+            .map(|tip| tip.tip_commit);
+        self.cursor_with_tip(&head, tip)
     }
 
     /// Complexity: one step's custody and touches, plus the walk from the
     /// head to the redo tip; never the branch's history.
-    pub(super) fn cursor_at(
+    pub(super) fn cursor_with_tip(
         &self,
         head: &ProductBranchObservation,
+        tip: Option<u64>,
     ) -> Result<UndoCursor, UndoDenial> {
         let mode = self.workspace_mode(head)?;
         let current_label = self.step_label(ordinal(head))?;
@@ -28,14 +32,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         } else {
             self.undo_target(head)?
         };
-        let tip = if shared {
-            None
-        } else {
-            self.reconciled_redo_tip(head)?
-        };
-        let forward = match tip {
-            Some(tip) => Some(self.redo_target(head, tip.tip_commit)?),
-            None => None,
+        let forward = match (tip, shared) {
+            (Some(tip), false) => Some(self.redo_target(head, tip)?),
+            _ => None,
         };
         let undo_blocked = match (&back, shared) {
             (_, true) => Some(UndoRewindBarrier::SharedOrProtectedBranch),
@@ -60,6 +59,9 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     }
 
     fn step_label(&self, commit: u64) -> Result<Option<String>, UndoDenial> {
+        if let Some((_, label)) = self.branch_port().adopted_workspace_group(commit) {
+            return Ok(Some(label.to_string()));
+        }
         let step = self
             .custody()
             .undo_step(commit)

@@ -87,7 +87,9 @@ need the Merge ability and whole-product disclosure, as a revert does. A
 principal without them gets `Unauthorized`, which reads the same whatever the
 workspace holds. Every undo, redo and refused attempt is recorded in the
 branch `audit_log` under its principal, as `BranchAuditOperation::Undo` or
-`Redo`.
+`Redo`. A Directory Home records that attribution with the move and restores
+any missing audit entry on reopen. If the live audit write is refused,
+`UndoMoveOutcome::audit_refusal` reports it alongside the settled move.
 
 ## Watching
 

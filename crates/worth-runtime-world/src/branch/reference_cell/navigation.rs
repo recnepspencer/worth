@@ -22,6 +22,7 @@ impl ProductBranchReferenceCell {
     pub(crate) fn begin_navigation(
         &self,
         expected: &ProductBranchObservation,
+        requires_merge_authority: bool,
     ) -> Result<WorldProductNavigationPermit, ProductBranchReferenceLoss> {
         let mut current = self.state.write();
         let refused = |denial, current: &ProductBranchReferenceImage| ProductBranchReferenceLoss {
@@ -50,6 +51,18 @@ impl ProductBranchReferenceCell {
         ) {
             return Err(refused(denial, &current));
         }
+        if requires_merge_authority
+            && !expected
+                .move_decision()
+                .is_some_and(|decision| decision.abilities.merge)
+        {
+            return Err(refused(
+                ProductBranchReferenceCellDenial::Protection(
+                    BranchProtectionDenial::MergeAbilityRequired,
+                ),
+                &current,
+            ));
+        }
         current.movement = ProductMovementPhase::NavigationInFlight;
         Ok(WorldProductNavigationPermit {
             cell: self.clone(),
@@ -61,11 +74,8 @@ impl ProductBranchReferenceCell {
 
 impl WorldProductNavigationPermit {
     /// Install `successor`, the expected head's step at the next generation.
-    /// A refusal returns its custody untouched and keeps the barrier armed.
-    pub(crate) fn install(
-        mut self,
-        mut successor: ProductBranchHeadProtection,
-    ) -> Result<ProductBranchReferenceSnapshot, (Self, ProductBranchHeadProtection)> {
+    /// The permit excludes every competing mutation of this reference.
+    pub(crate) fn install(mut self, mut successor: ProductBranchHeadProtection) {
         let mut current = self.cell.state.write();
         let fenced = matches!(current.movement, ProductMovementPhase::NavigationInFlight)
             && current.snapshot == self.expected
@@ -78,10 +88,10 @@ impl WorldProductNavigationPermit {
             .is_ok()
             && successor.validate().is_ok()
             && successor.snapshot().selected_commit() != current.snapshot.selected_commit();
-        if !valid {
-            drop(current);
-            return Err((self, successor));
-        }
+        assert!(
+            valid,
+            "navigation installs the successor of its fenced head"
+        );
         let seated = current
             .protection
             .as_ref()
@@ -102,7 +112,6 @@ impl WorldProductNavigationPermit {
         self.armed = false;
         drop(current);
         drop(old_image);
-        Ok(after)
     }
 
     /// Nothing moved: the reference serves its expected head again.

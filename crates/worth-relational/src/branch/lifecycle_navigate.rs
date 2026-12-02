@@ -40,6 +40,21 @@ impl RelationalRuntime {
         expected: &AdmittedRelationalBranchBasis,
         target: &AdmittedRelationalBranchBasis,
     ) -> Result<AdmittedRelationalBranchBasis, RelationalBranchTransitionStop<Denial>> {
+        self.navigate_branch_preparing(execution, expected, target, |basis| {
+            Ok::<_, std::convert::Infallible>(basis.clone())
+        })
+        .map(|result| result.unwrap_or_else(|never| match never {}))
+    }
+
+    /// Prepare a composing owner's successor from the exact would-be basis.
+    /// A preparation refusal precedes the durable transition and its cutover.
+    pub(crate) fn navigate_branch_preparing<T, E>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        expected: &AdmittedRelationalBranchBasis,
+        target: &AdmittedRelationalBranchBasis,
+        prepare: impl FnOnce(&AdmittedRelationalBranchBasis) -> Result<T, E>,
+    ) -> Result<Result<T, E>, RelationalBranchTransitionStop<Denial>> {
         if let Some(medium) = self.durability.medium() {
             medium.admit_home_program_write(None, None).map_err(|cause| {
                 RelationalBranchTransitionStop::Denied(Denial::DurablePublicationRefused(
@@ -51,7 +66,7 @@ impl RelationalRuntime {
             .retained_navigation_target(target)
             .map_err(RelationalBranchTransitionStop::Denied)?;
         let step = LiveBranchTransitionStep::new(self.durability.medium(), execution);
-        self.navigate_branch_with(execution, &step, expected, target)
+        self.navigate_branch_with(execution, &step, expected, target, prepare)
             .map_err(Into::into)
     }
 
@@ -77,13 +92,14 @@ impl RelationalRuntime {
     /// currentness check through the cutover, so no commit can land between
     /// them. Cost: one reservation wait, the durable step, one basis issue and
     /// O(1) state changes.
-    pub(crate) fn navigate_branch_with<S: RelationalBranchTransitionDurableStep>(
+    pub(crate) fn navigate_branch_with<S: RelationalBranchTransitionDurableStep, T, E>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         step: &S,
         expected: &AdmittedRelationalBranchBasis,
         target: RelationalNavigationTarget,
-    ) -> Result<AdmittedRelationalBranchBasis, BranchTransitionRecordError<Denial, S::Stop>> {
+        prepare: impl FnOnce(&AdmittedRelationalBranchBasis) -> Result<T, E>,
+    ) -> Result<Result<T, E>, BranchTransitionRecordError<Denial, S::Stop>> {
         let denied = BranchTransitionRecordError::Denied;
         let identity = expected.identity();
         crate::branch::lifecycle::require_local_identity(self.runtime_instance_id(), identity)
@@ -139,6 +155,10 @@ impl RelationalRuntime {
         let basis = cell
             .issue_navigated_basis(&prepared)
             .map_err(|denial| denied(map_basis_denial(denial)))?;
+        let successor = match prepare(&basis) {
+            Ok(successor) => successor,
+            Err(cause) => return Ok(Err(cause)),
+        };
         let navigated = publication.record_with_cutover(
             execution,
             step,
@@ -159,7 +179,7 @@ impl RelationalRuntime {
         drop(coordination);
         drop(publication);
         navigated.settle_visibility(identity.branch_id(), self.into());
-        Ok(basis)
+        Ok(Ok(successor))
     }
 }
 

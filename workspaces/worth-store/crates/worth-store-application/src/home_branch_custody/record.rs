@@ -12,7 +12,7 @@ use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 4;
+pub(super) const VERSION: u16 = 5;
 const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
@@ -102,6 +102,11 @@ pub(super) enum CustodyRecord {
         revision: u64,
     },
     Audit(HomeBranchAudit),
+    NavigationAudit {
+        incarnation: u64,
+        revision: u64,
+        audit: HomeBranchAudit,
+    },
     /// What one undo of a workspace commit reverses, and its label.
     UndoStepRecorded(HomeUndoStep),
     /// The tip a rewound workspace can redo to, pinned before it moved off it.
@@ -240,6 +245,16 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         }
         CustodyRecord::Audit(audit) => {
             out.tag(13);
+            encode_audit(audit, &mut out);
+        }
+        CustodyRecord::NavigationAudit {
+            incarnation,
+            revision,
+            audit,
+        } => {
+            out.tag(21);
+            out.u64(*incarnation);
+            out.u64(*revision);
             encode_audit(audit, &mut out);
         }
         CustodyRecord::UndoStepRecorded(step) => {

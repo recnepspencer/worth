@@ -7,11 +7,12 @@
 //! every move and every refused attempt in the branch audit trail.
 use worth_execution::report::Reportable as _;
 use worth_query_execution::facade::application_home_integration::{
-    admit_workspace_step, observe_workspace_step, step_workspace, WorthQueryWorkspaceStepDenial,
+    admit_reference_move, admit_workspace_step, observe_workspace_step, step_workspace,
+    with_workspace_branch_custody, with_workspace_cursor_custody, WorthQueryWorkspaceStepDenial,
 };
 use worth_runtime_world::facade::{
     CompositeMergeBaseDenial, ProductBranchNavigationDenial, ProductBranchObservation,
-    RuntimeWorldServiceDenial, WorkspaceCustodyMode,
+    ProductNavigationPrincipal, RuntimeWorldServiceDenial, WorkspaceCustodyMode,
 };
 use worth_store_application::{HomeBranchAudit, HomeRedoTip};
 
@@ -26,7 +27,7 @@ use crate::session::{
 
 mod cursor;
 mod labels;
-pub(crate) use labels::{record_adopted_group, record_step_label, HomeUndoStepLabel};
+pub(crate) use labels::{record_step_label, release_adopted_redo_tip, HomeUndoStepLabel};
 
 /// Which way a step moves.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -51,19 +52,24 @@ pub(crate) fn cursor<P: InstallableProgram>(
 ) -> Result<UndoCursor, UndoDenial> {
     operate(session, |operation| {
         operation.admit_reading()?;
-        Ok(operation.undo_cursor())
+        Ok(with_workspace_cursor_custody(
+            operation.graph,
+            session.branch(),
+            |reconcile| operation.undo_cursor(reconcile),
+        ))
     })
     .map_err(denial::from_branch)?
 }
 
 /// Where a certification step stops: exactly the durable state a process
 /// that died there leaves behind.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum StepCut {
+pub(crate) enum StepCut<'a> {
     /// An undo from the tip pinned the redo tip; World has not moved.
     AfterTipPinned,
     /// A redo moved the head onto the redo tip; its pin is not released.
     BeforeTipRelease,
+    /// Inspect the in-flight undo, then let it continue to the World CAS.
+    InspectPinned(&'a mut dyn FnMut()),
 }
 
 /// One step from exactly `expected`, stopped at `cut`. Nothing after the cut
@@ -71,15 +77,17 @@ pub(crate) enum StepCut {
 pub(crate) fn step_to_cut<P: InstallableProgram>(
     session: &WorthQueryHostSession<'_, P::Schema, P>,
     expected: UndoHeadToken,
-    cut: StepCut,
+    cut: StepCut<'_>,
 ) -> Result<(), UndoDenial> {
     let way = match cut {
-        StepCut::AfterTipPinned => StepWay::Undo,
+        StepCut::AfterTipPinned | StepCut::InspectPinned(_) => StepWay::Undo,
         StepCut::BeforeTipRelease => StepWay::Redo,
     };
     operate(session, |operation| {
         Ok(match operation.admit_whole() {
-            Ok(_) => operation.move_head(expected, way, Some(cut)).map(drop),
+            Ok(_) => with_workspace_branch_custody(operation.graph, session.branch(), || {
+                operation.move_head(expected, way, Some(cut)).map(drop)
+            }),
             Err(refused) => Err(denial::from_branch(refused)),
         })
     })
@@ -94,10 +102,18 @@ pub(crate) fn step<P: InstallableProgram>(
 ) -> Result<UndoMoveOutcome, UndoDenial> {
     operate(session, |operation| {
         let moved = match operation.admit_whole() {
-            Ok(_) => operation.workspace_step(expected, way),
+            Ok(_) => with_workspace_branch_custody(operation.graph, session.branch(), || {
+                operation.workspace_step(expected, way)
+            }),
             Err(refused) => Err(denial::from_branch(refused)),
         };
-        operation.audit_step(way, &moved);
+        if let Err(refused) = &moved
+            && let Err(cause) = operation.audit_refused_step(way, refused)
+        {
+            return Ok(Err(UndoDenial::Unavailable(
+                cause.report_code().as_str().to_owned(),
+            )));
+        }
         Ok(moved)
     })
     .map_err(denial::from_branch)?
@@ -128,7 +144,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         expected: UndoHeadToken,
         way: StepWay,
     ) -> Result<UndoMoveOutcome, UndoDenial> {
-        let Some((actual, moved, tip)) = self.move_head(expected, way, None)? else {
+        let Some((actual, moved, tip, mut cursor)) = self.move_head(expected, way, None)? else {
             return Err(UndoDenial::Unavailable(
                 "query.host.undo.stopped".to_owned(),
             ));
@@ -138,10 +154,28 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             // The tip serves again: its pin is released once the head is it.
             let _ = self.custody().release_redo_tip(self.execution, branch);
         }
+        let current_head = UndoHeadToken::of(&moved);
+        cursor.head = current_head;
+        let audit_refusal = self
+            .custody()
+            .record_navigation_audit(
+                self.execution,
+                branch,
+                HomeBranchAudit {
+                    principal: self.custody_principal(),
+                    operation: way.audited().code().to_owned(),
+                    branch: moved.branch_identity().name().as_str().to_owned(),
+                    revision: Some(current_head.generation()),
+                    refusal: None,
+                },
+            )
+            .err()
+            .map(|cause| cause.report_code().as_str().to_owned());
         Ok(UndoMoveOutcome {
             previous_head: actual,
-            current_head: UndoHeadToken::of(&moved),
-            cursor: self.cursor_at(&moved)?,
+            current_head,
+            cursor,
+            audit_refusal,
         })
     }
 
@@ -153,9 +187,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         expected: UndoHeadToken,
         way: StepWay,
-        cut: Option<StepCut>,
-    ) -> Result<Option<(UndoHeadToken, ProductBranchObservation, Option<HomeRedoTip>)>, UndoDenial>
-    {
+        cut: Option<StepCut<'_>>,
+    ) -> Result<
+        Option<(
+            UndoHeadToken,
+            ProductBranchObservation,
+            Option<HomeRedoTip>,
+            UndoCursor,
+        )>,
+        UndoDenial,
+    > {
         let head = self.workspace_head()?;
         let actual = UndoHeadToken::of(&head);
         if actual != expected {
@@ -166,7 +207,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 branch: self.branch_name(&head),
             });
         }
-        let tip = self.reconciled_redo_tip(&head)?;
+        let tip = self.selected_redo_tip(&head, true)?;
         let target = match way {
             StepWay::Undo => self.undo_target(&head)?.ok_or(UndoDenial::AtRoot)?,
             StepWay::Redo => {
@@ -176,8 +217,30 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         };
         admit_workspace_step(self.graph, self.phase, &head, &target)
             .map_err(|refused| denial::from_step(&refused))?;
+        let decided = self
+            .decide(
+                &head,
+                worth_proof::ReferenceMoveKind::Navigate,
+                &ordinal(&target).to_le_bytes(),
+            )
+            .map_err(denial::from_branch)?;
+        let head = admit_reference_move(self.graph, head, &decided)
+            .map_err(|cause| denial::from_branch(cause.into()))?;
         let branch = head.lifecycle_incarnation().ordinal();
+        let principal = self.custody_principal();
+        let principal = ProductNavigationPrincipal::new(
+            principal.issuer().to_owned(),
+            principal.subject().to_owned(),
+        )
+        .ok_or(UndoDenial::Unauthorized)?;
         let pinned_here = way == StepWay::Undo && tip.is_none();
+        let forward_tip = if pinned_here {
+            Some(ordinal(&head))
+        } else {
+            tip.map(|tip| tip.tip_commit)
+                .filter(|tip| *tip != ordinal(&target))
+        };
+        let cursor = self.cursor_with_tip(&target, forward_tip)?;
         if pinned_here {
             // The tip and every step back to the head stay retained before
             // the reference first moves off the tip.
@@ -187,11 +250,13 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                     UndoDenial::Unavailable(cause.report_code().as_str().to_owned())
                 })?;
         }
-        if cut == Some(StepCut::AfterTipPinned) {
-            return Ok(None);
+        match cut {
+            Some(StepCut::AfterTipPinned) => return Ok(None),
+            Some(StepCut::InspectPinned(inspect)) => inspect(),
+            Some(StepCut::BeforeTipRelease) | None => {}
         }
-        let moved = match step_workspace(self.graph, self.phase, &head, &target) {
-            Ok(moved) => moved,
+        let moved = match step_workspace(self.graph, self.phase, &head, &target, principal) {
+            Ok(moved) => self.after_settlement(moved),
             Err(refused) => {
                 if pinned_here && !settles_on_reopen(&refused) {
                     let _ = self.custody().release_redo_tip(self.execution, branch);
@@ -199,7 +264,7 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 return Err(denial::from_step(&refused));
             }
         };
-        Ok(Some((actual, moved, tip)))
+        Ok(Some((actual, moved, tip, cursor)))
     }
 
     /// The commit one undo of `head` returns to: its recorded step's base, or
@@ -208,12 +273,16 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         &self,
         head: &ProductBranchObservation,
     ) -> Result<Option<ProductBranchObservation>, UndoDenial> {
-        let base = self
-            .custody()
-            .undo_step(ordinal(head))
-            .map_err(|cause| UndoDenial::Unavailable(cause.report_code().as_str().to_owned()))?
-            .map(|step| step.base)
-            .or_else(|| head.parent_commit().map(|parent| parent.ordinal()));
+        let recorded = self.branch_port().adopted_workspace_group(ordinal(head));
+        let base = if let Some((base, _)) = recorded {
+            Some(base)
+        } else {
+            self.custody()
+                .undo_step(ordinal(head))
+                .map_err(|cause| UndoDenial::Unavailable(cause.report_code().as_str().to_owned()))?
+                .map(|step| step.base)
+                .or_else(|| head.parent_commit().map(|parent| parent.ordinal()))
+        };
         let Some(base) = base else {
             return Ok(None);
         };
@@ -260,9 +329,10 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
     /// The branch's redo tip, released first when the head is the tip again
     /// or no longer leads to it: a commit diverged, or the Home stopped
     /// between pinning and the step.
-    fn reconciled_redo_tip(
+    fn selected_redo_tip(
         &self,
         head: &ProductBranchObservation,
+        reconcile: bool,
     ) -> Result<Option<HomeRedoTip>, UndoDenial> {
         let branch = head.lifecycle_incarnation().ordinal();
         let unavailable = |cause: worth_store_application::HomeBranchCustodyDenial| {
@@ -280,9 +350,11 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 Err(refused) => return Err(denial::from_step(&refused)),
             }
         }
-        self.custody()
-            .release_redo_tip(self.execution, branch)
-            .map_err(unavailable)?;
+        if reconcile {
+            self.custody()
+                .release_redo_tip(self.execution, branch)
+                .map_err(unavailable)?;
+        }
         Ok(None)
     }
 
@@ -290,21 +362,21 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         super::BranchName::new(head.branch_identity().name().as_str()).ok()
     }
 
-    /// Record an undo, a redo or a refused attempt under its principal.
-    fn audit_step(&self, way: StepWay, moved: &Result<UndoMoveOutcome, UndoDenial>) {
-        let (revision, refusal) = match moved {
-            Ok(outcome) => (Some(outcome.current_head.generation()), None),
-            Err(refused) => (None, Some(refused.report_code().as_str().to_owned())),
-        };
-        let audit = HomeBranchAudit {
-            principal: self.custody_principal(),
-            operation: way.audited().code().to_owned(),
-            branch: self.label(BranchLabel::Branch(self.session.branch())),
-            revision,
-            refusal,
-        };
-        // A move keeps its published fate whatever this write does.
-        let _ = self.custody().record_audit(self.execution, audit);
+    fn audit_refused_step(
+        &self,
+        way: StepWay,
+        refusal: &UndoDenial,
+    ) -> Result<(), worth_store_application::HomeBranchCustodyDenial> {
+        self.custody().record_audit(
+            self.execution,
+            HomeBranchAudit {
+                principal: self.custody_principal(),
+                operation: way.audited().code().to_owned(),
+                branch: self.label(BranchLabel::Branch(self.session.branch())),
+                revision: None,
+                refusal: Some(refusal.report_code().as_str().to_owned()),
+            },
+        )
     }
 }
 

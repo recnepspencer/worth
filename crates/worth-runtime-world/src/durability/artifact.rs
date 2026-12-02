@@ -33,7 +33,7 @@ use worth_foundational::facade::{
     DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
 use worth_proof::ReferenceMoveDecision;
-pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(9);
+pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(10);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DurableWorldHead {
@@ -119,6 +119,7 @@ pub(crate) enum WorldRecord {
         selected: DurableWorldHead,
         publishing_incarnation: HomeIncarnation,
         movement: Option<ReferenceMoveDecision>,
+        group_label: Option<std::sync::Arc<str>>,
     },
     /// A workspace step: the reference selects a retained commit again.
     Navigated(WorldNavigationRecord),

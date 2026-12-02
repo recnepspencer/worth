@@ -14,6 +14,7 @@ mod compaction;
 mod crash_cuts;
 mod protection;
 mod relational_checkpoint;
+mod signal_points;
 mod world_checkpoint;
 
 const BUDGET: NonZeroUsize = NonZeroUsize::new(64).unwrap();

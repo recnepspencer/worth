@@ -4,7 +4,10 @@
 use super::governed::*;
 use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
+use worth_proof::ReferenceMoveKind;
 use worth_runtime_world::facade::*;
+
+mod signal_points;
 
 const BUDGET: NonZeroUsize = NonZeroUsize::new(64).unwrap();
 
@@ -30,11 +33,14 @@ fn navigate(
 ) -> Result<ProductBranchObservation, ProductBranchNavigationDenial> {
     let funding = crate::test_execution_policy::serial_request();
     let request = ExecutionRequest::serial(&funding);
-    world
-        .court
-        .world
-        .branch_port()
-        .navigate_product_branch(&request, expected, target)
+    let authority = world.court.observe(&world.root);
+    let decision = world.decide(expected, &authority, ReferenceMoveKind::Navigate, MERGE);
+    let admitted = world.admit(expected, &decision);
+    world.court.world.branch_port().navigate_product_branch(
+        &request,
+        admitted.as_ref().unwrap_or(expected),
+        target,
+    )
 }
 
 #[test]
@@ -191,5 +197,74 @@ fn a_one_step_navigation_reads_one_first_parent_at_either_history_length() {
         }
     }
     drop(head);
+    finish(world);
+}
+
+#[test]
+fn a_side_navigation_refuses_when_its_serving_authority_revision_moves() {
+    let world = Governed::new();
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    world.publish(&world.root).unwrap();
+    let main = world.court.observe(&world.root);
+    let side = world.fork(&request, &main, "workshop");
+    world.publish(&side).unwrap();
+    let side_head = world.court.observe(&side);
+    let target = undo_target(&world, &side_head);
+    let decision = world.decide(&side_head, &main, ReferenceMoveKind::Navigate, MERGE);
+    let admitted = world.admit(&side_head, &decision).unwrap();
+    world.publish(&main).unwrap();
+    assert!(matches!(
+        world
+            .court
+            .world
+            .branch_port()
+            .navigate_product_branch(&request, &admitted, &target),
+        Err(ProductBranchNavigationDenial::Protection(
+            BranchProtectionDenial::StaleAuthority
+        ))
+    ));
+    assert_eq!(world.court.observe(&side_head), side_head);
+    drop((main, side, side_head, target, admitted));
+    finish(world);
+}
+
+#[test]
+fn exhausted_result_custody_leaves_both_memory_heads_usable() {
+    use crate::court::ordinary_context::{budgets, CompositeSupplyChainCourt};
+    let world = Governed::from_court(CompositeSupplyChainCourt::compile_config(
+        true,
+        budgets::with_observation_capacity(32, 64, 8),
+    ));
+    world.publish(&world.root).unwrap();
+    let first = world.court.observe(&world.root);
+    world.publish(&first).unwrap();
+    let second = world.court.observe(&first);
+    let retained = undo_target(&world, &second);
+    let world_port = world.court.world.observation_port();
+    let mut loans = Vec::new();
+    while let Ok(loan) = world_port.observe_root_product_branch() {
+        loans.push(loan);
+    }
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let decision = world.decide(&second, &second, ReferenceMoveKind::Navigate, MERGE);
+    let expected = world.admit(&second, &decision).unwrap();
+    assert!(matches!(
+        world
+            .court
+            .world
+            .branch_port()
+            .navigate_product_branch(&request, &expected, &retained),
+        Err(ProductBranchNavigationDenial::Branch(
+            RuntimeWorldBranchAdmissionDenial::CapacityExhausted
+        ))
+    ));
+    drop(loans);
+    assert_eq!(world.court.observe(&second), second);
+    world
+        .publish(&second)
+        .expect("the expected Native basis and the World reference still admit a commit");
+    drop((first, second, retained, expected));
     finish(world);
 }

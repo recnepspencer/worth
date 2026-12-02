@@ -15,6 +15,7 @@ mod branch_closure;
 mod creation;
 use branch_closure::reconcile_branch_closure;
 mod recovered_references;
+use recovered_references::{key_of, Descriptors};
 mod reference_policy;
 use recovered_references::{find, insert};
 mod root_selection;
@@ -33,11 +34,6 @@ type ReferenceKey = (
 type Observations = ExecutionOrderedMap<ReferenceKey, crate::branch::ProductBranchObservation>;
 type Points =
     ExecutionOrderedMap<ReferenceKey, worth_signal::facade::durability::SignalRecordedSourcePoint>;
-type Descriptors = ExecutionOrderedMap<
-    worth_foundational::facade::DurableCompositeCommitIdentity,
-    worth_relational::facade::branch::RecordedRelationalComponentReference,
->;
-
 pub(super) fn reconcile<D, I, E, Ctx, T>(
     root: &RuntimeWorldOwnerRoot<D, I, E, Ctx, T>,
     binding: &Arc<WorldDurableMediumBinding>,
@@ -83,6 +79,7 @@ where
                 Denial::Medium(crate::durability::WorldDurableMediumDenial::Request(cause))
             })?;
             let commit_id = reference.fields().2;
+            descriptors.note_origin(commit_id, key, execution)?;
             if recovered.retired_history.contains_key(&commit_id) {
                 horizon.note_disposed(
                     root,
@@ -160,13 +157,10 @@ where
                     horizon.note_creation_head(key.0, created);
                     if let Ok(before) = find(&observations, &created.intent.source) {
                         let before_native = descriptors
-                            .get(&created.intent.source.commit)
+                            .get(&created.intent.source)
                             .ok_or(Denial::MissingPredecessor)?;
                         let source_point = points
-                            .get(&(
-                                created.intent.source.incarnation,
-                                created.intent.source.generation,
-                            ))
+                            .get(&key_of(&created.intent.source))
                             .ok_or(Denial::MissingPredecessor)?;
                         let observed = creation::install(
                             root,
@@ -186,13 +180,10 @@ where
                         )
                     } else {
                         let before_native = descriptors
-                            .get(&created.intent.source.commit)
+                            .get(&created.intent.source)
                             .ok_or(Denial::MissingPredecessor)?;
                         let source_point = points
-                            .get(&(
-                                created.intent.source.incarnation,
-                                created.intent.source.generation,
-                            ))
+                            .get(&key_of(&created.intent.source))
                             .ok_or(Denial::MissingPredecessor)?;
                         horizon.install_surviving_created(
                             root,
@@ -213,7 +204,7 @@ where
                             .get(&reference.event_position())
                             .ok_or(Denial::MissingPredecessor)?;
                         let before_native = descriptors
-                            .get(&open.expected.commit)
+                            .get(&open.expected)
                             .ok_or(Denial::MissingPredecessor)?;
                         let (owners, after) = super::occurrence_owners::readmit(
                             occurrence,
@@ -288,8 +279,10 @@ where
                     };
                     let (observed, after) =
                         navigation::install(root, step, &installed, native, authority, execution)?;
-                    let expected = (step.expected.incarnation, step.expected.generation);
-                    let point = points.get(&expected).ok_or(Denial::MissingPredecessor)?;
+                    let selected = descriptors
+                        .origin(&step.selected.commit)
+                        .ok_or(Denial::MissingPredecessor)?;
+                    let point = points.get(selected).ok_or(Denial::MissingPredecessor)?;
                     (observed, after, point.clone())
                 }
                 WorldRecord::Owner { .. }
@@ -310,7 +303,7 @@ where
             horizon.branch_heads.insert(key.0, observation.clone());
             custody.observations.push(observation.clone());
             insert(&mut observations, key, &observation, execution)?;
-            insert(&mut descriptors, &commit_id, &after, execution)?;
+            descriptors.record(key, &after, execution)?;
             insert(&mut points, key, &point, execution)?;
             if let Some(retired) = recovered.retired_branches.get(&key.0)
                 && retired.head().generation == key.1
@@ -319,6 +312,7 @@ where
             }
         }
         install_adopted_root(root, recovered)?;
+        navigation::readmit_audit(root, recovered);
         reference_policy::install(root, recovered, execution)?;
         unpublished::install(
             root,

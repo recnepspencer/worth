@@ -103,6 +103,9 @@ where
     /// Whose decisions may move this World's protected references.
     pub(super) move_authority: std::sync::OnceLock<worth_proof::InstalledReferenceMoveAuthority>,
     pub(super) branches: ProductBranchRegistry,
+    pub(super) adopted_groups:
+        Mutex<std::collections::HashMap<u64, super::workspace_metadata::AdoptedWorkspaceGroup>>,
+    pub(super) recovered_navigation_audits: Mutex<Vec<super::RecoveredNavigationAudit>>,
     pub(super) custody: crate::branch::OwnerCreatedComponentCustodyRegistry,
     pub(super) recovery: RecoveryCatalog,
     pub(super) bootstrap: Mutex<RuntimeWorldBootstrapState>,
@@ -197,6 +200,8 @@ where
                 frontier_retention: std::sync::OnceLock::new(),
                 move_authority: std::sync::OnceLock::new(),
                 branches,
+                adopted_groups: Mutex::default(),
+                recovered_navigation_audits: Mutex::default(),
                 custody,
                 recovery,
                 bootstrap: Mutex::new(RuntimeWorldBootstrapState::Unperformed),

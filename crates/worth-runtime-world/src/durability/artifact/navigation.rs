@@ -15,6 +15,7 @@ pub(crate) struct WorldNavigationRecord {
     pub(crate) publishing_incarnation: HomeIncarnation,
     /// The decision the step was admitted under. Recovery replays it.
     pub(crate) movement: Option<ReferenceMoveDecision>,
+    pub(crate) principal: Option<crate::lifecycle::ProductNavigationPrincipal>,
 }
 
 impl WorldNavigationRecord {
@@ -29,6 +30,11 @@ impl WorldNavigationRecord {
             || selected.incarnation != expected.incarnation
             || Some(selected.generation.get()) != next
             || selected.commit == expected.commit
+            || self.principal.as_ref().is_some_and(|principal| {
+                !self.movement.is_some_and(|decision| {
+                    decision.principal == principal.digest() && decision.abilities.merge
+                })
+            })
             || self.movement.is_some_and(|decision| {
                 !super::movement::decides(
                     &decision,

@@ -52,7 +52,7 @@ impl<'call, 'home, P: InstallableProgram> LabeledSession<'call, 'home, P> {
     /// [`WorthQueryHostSession::run`], recording the label as the commit's
     /// undo step. The commit stands if the label cannot be recorded; its step
     /// then undoes unlabelled.
-    pub fn run<Intent>(&self, intent: Intent) -> Result<Committed<P, Intent>, RunDenial<P, Intent>>
+    pub fn run<Intent>(self, intent: Intent) -> Result<Committed<P, Intent>, RunDenial<P, Intent>>
     where
         Intent: ApplicationMutationIntent<P::Schema> + Clone + Send + Sync,
         Intent::Binding:
@@ -71,7 +71,7 @@ impl<'call, 'home, P: InstallableProgram> LabeledSession<'call, 'home, P> {
             .receipt()
             .committed_product_publication()
             .composite_commit();
-        record_step_label(self.session, commit, self.label.clone());
+        record_step_label(self.session, commit, self.label);
         Ok(committed)
     }
 }
@@ -89,7 +89,7 @@ impl<'session, P: InstallableProgram> OwnedLabeledSession<'session, P> {
 
     /// [`LabeledSession::run`] on the owned session's Home.
     pub fn run<Intent>(
-        &self,
+        self,
         intent: Intent,
     ) -> Result<Committed<P, Intent>, WorthQueryOwnedSessionDenial<RunDenial<P, Intent>>>
     where
@@ -105,15 +105,9 @@ impl<'session, P: InstallableProgram> OwnedLabeledSession<'session, P> {
                 <Intent::Binding as ApplicationMutationBinding<P::Schema>>::PrincipalIdentity,
             >,
     {
-        let label = &self.label;
+        let label = self.label;
         self.session
-            .with_session(|session| {
-                LabeledSession {
-                    session,
-                    label: label.clone(),
-                }
-                .run(intent)
-            })
+            .with_session(|session| LabeledSession { session, label }.run(intent))
             .map_err(|_| WorthQueryOwnedSessionDenial::HomeClosed)?
             .map_err(WorthQueryOwnedSessionDenial::Denied)
     }
