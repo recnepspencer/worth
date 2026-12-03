@@ -3,10 +3,12 @@ use super::super::durable_publication::branch_history_publications::{
     create_entity_outcome_on_branch, fork,
 };
 use super::*;
+use worth_foundational::facade::CanonicalTimestamp;
 use worth_proof::{
-    AdmittedSettlementCoupling, InstalledReferenceMoveOwner, ReferenceMoveAbilities,
-    ReferenceMoveDecision, ReferenceMoveKind, ReferenceMoveScope,
+    AdmittedSettlementCoupling, BranchSettlementTarget, InstalledReferenceMoveOwner,
+    ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind, ReferenceMoveScope,
 };
+use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::publication::AuthoredRetirementRefusal as Cause;
 mod atomic;
@@ -17,6 +19,17 @@ mod recovery;
 use producers::{Producers, Writer};
 
 const OWNED: &str = "owned";
+const SETTLEMENT_TIME: CanonicalTimestamp = CanonicalTimestamp {
+    micros_since_unix_epoch: 0,
+};
+
+fn settlement_target(basis: &AdmittedRelationalBranchBasis) -> BranchSettlementTarget {
+    BranchSettlementTarget {
+        runtime_instance: basis.identity().runtime_instance_id(),
+        root: basis.descriptor().root_identity(),
+        truth_version: basis.truth_version().as_u64(),
+    }
+}
 
 /// Main holds an owned output on `source` and an unrelated one on `carrier`;
 /// a side branch issued the two identities a merge carries into main.
@@ -72,7 +85,7 @@ impl Settled {
 
     /// The merge's records: both side records under the identities the side
     /// was issued, and the side's edit of `source`.
-    fn merging(&self, execution: &ExecutionRequest<'_, '_>) -> BranchBoundRelationalTransaction {
+    fn merge_batch(&self) -> WorkerIntentBatch {
         let mut batch = update(self.world.source, "merged-source");
         for (index, id) in self.carried.iter().enumerate() {
             batch = batch.push(MutationIntent::Create(CreateIntent::Entity(EntitySpec {
@@ -86,15 +99,27 @@ impl Settled {
                 )]),
             })));
         }
+        batch
+    }
+
+    fn merging(&self, execution: &ExecutionRequest<'_, '_>) -> BranchBoundRelationalTransaction {
+        let basis = self.world.basis();
+        let proof = self
+            .world
+            .owner
+            .admit_branch_settlement(settlement_target(&basis));
         let mut tx = self
             .world
             .runtime
-            .begin_branch_transaction(
-                &self.world.basis(),
-                RelationalTransactionIntent::carrying_identities(),
+            .begin_branch_settlement_transaction(
+                &basis,
+                &self.world.installed,
+                proof,
+                SETTLEMENT_TIME,
             )
             .unwrap();
-        tx.push_batch(batch, execution.allocation_policy()).unwrap();
+        tx.push_batch(self.merge_batch(), execution.allocation_policy())
+            .unwrap();
         tx
     }
 

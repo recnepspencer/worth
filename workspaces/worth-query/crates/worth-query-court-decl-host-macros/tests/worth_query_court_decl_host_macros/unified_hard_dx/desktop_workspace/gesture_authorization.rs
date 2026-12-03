@@ -4,6 +4,7 @@ use std::{path::Path, time::Duration};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionTimeController,
     branches::{BranchAbility, BranchAuthorization, BranchDenial, BranchProtection},
+    undo::UndoDenial,
     workspace::SessionWorkspaceDenial,
     WorkspaceGestureAdoptDenial, WorthQueryPreviewAdoptDenial,
 };
@@ -66,7 +67,16 @@ fn modal_creation_requires_the_branch_and_fork_abilities() {
     )
     .unwrap();
     for home in [&no_create, &no_fork] {
-        let session = borrowed(home, &clock).into_owned();
+        let operator = borrowed(home, &clock);
+        assert!(matches!(
+            operator.undo().begin_group("edit"),
+            Err(UndoDenial::Unauthorized)
+        ));
+        let session = operator.into_owned();
+        assert!(matches!(
+            session.undo().begin_group("edit"),
+            Err(UndoDenial::Unauthorized)
+        ));
         let result = session.begin_gesture("edit");
         if std::ptr::eq(home, &no_create) {
             assert!(matches!(

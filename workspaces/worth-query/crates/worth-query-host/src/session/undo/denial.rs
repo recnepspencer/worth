@@ -6,6 +6,7 @@ use worth_runtime_world::facade::ProductBranchNavigationDenial as NavigationDeni
 use super::UndoHeadToken;
 use crate::application_home::branch_catalog::BranchDenial;
 use crate::application_home::branch_catalog::BranchName;
+use crate::application_home::environment_fork::ForkDenial;
 use crate::session::workspace::SessionWorkspaceDenial;
 
 /// What an undo would have to pass and must not.
@@ -146,11 +147,56 @@ pub(crate) fn from_branch(denial: BranchDenial) -> UndoDenial {
 
 pub(crate) fn from_workspace(denial: SessionWorkspaceDenial) -> UndoDenial {
     use worth_execution::report::Reportable as _;
+    use SessionWorkspaceDenial as Workspace;
     match denial {
-        SessionWorkspaceDenial::HomeClosed => UndoDenial::HomeClosed,
-        SessionWorkspaceDenial::AuthenticationExpired => UndoDenial::AuthenticationExpired,
-        SessionWorkspaceDenial::ActiveBranchRequired => UndoDenial::ActiveBranchRequired,
-        SessionWorkspaceDenial::InvalidLabel => UndoDenial::InvalidLabel,
-        denial => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
+        Workspace::HomeClosed => UndoDenial::HomeClosed,
+        Workspace::AuthenticationExpired | Workspace::Fork(ForkDenial::AuthenticationExpired) => {
+            UndoDenial::AuthenticationExpired
+        }
+        Workspace::ActiveBranchRequired => UndoDenial::ActiveBranchRequired,
+        Workspace::InvalidLabel => UndoDenial::InvalidLabel,
+        Workspace::SharedBranch => UndoDenial::SharedBranchRequiresRevert { branch: None },
+        Workspace::Branch(cause) => from_branch(cause),
+        Workspace::Fork(
+            ForkDenial::AbilityNotDeclared(_)
+            | ForkDenial::AbilityDenied(_)
+            | ForkDenial::Ability(_)
+            | ForkDenial::ForeignPrincipal
+            | ForkDenial::NotForker,
+        ) => UndoDenial::Unauthorized,
+        denial @ (Workspace::Preview(_)
+        | Workspace::Advancement(_)
+        | Workspace::Inventory(_)
+        | Workspace::Fork(
+            ForkDenial::Origin(_)
+            | ForkDenial::NotFound
+            | ForkDenial::ForkExpired
+            | ForkDenial::LeaseStillActive
+            | ForkDenial::Original(_)
+            | ForkDenial::OriginalClose(_)
+            | ForkDenial::PostureMismatch
+            | ForkDenial::DryRunOnly
+            | ForkDenial::NotDryRun
+            | ForkDenial::ImpersonationNotAllowed
+            | ForkDenial::ForeignSession
+            | ForkDenial::ClockUnavailable
+            | ForkDenial::LeaseUnrepresentable
+            | ForkDenial::AlreadyRunsProgram
+            | ForkDenial::ProgramNotRostered
+            | ForkDenial::MigrationRefused(_)
+            | ForkDenial::MigrationPreparation(_)
+            | ForkDenial::MigrationUnpublished
+            | ForkDenial::MigrationUnsettled
+            | ForkDenial::Catalog(_)
+            | ForkDenial::Advancement(_)
+            | ForkDenial::Branch(_)
+            | ForkDenial::BranchSelection(_)
+            | ForkDenial::BranchObservation(_)
+            | ForkDenial::BranchInventory(_)
+            | ForkDenial::BranchClose(_)
+            | ForkDenial::ProgramInspection(_)
+            | ForkDenial::SelectedProgram(_)
+            | ForkDenial::Outbound(_),
+        )) => UndoDenial::Unavailable(denial.report_code().as_str().to_owned()),
     }
 }

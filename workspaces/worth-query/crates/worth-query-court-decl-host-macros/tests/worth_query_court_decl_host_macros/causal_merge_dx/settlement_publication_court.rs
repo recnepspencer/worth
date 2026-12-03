@@ -36,7 +36,7 @@ use worth_query_host::facade::branches::BranchName;
 use worth_query_host::facade::{
     application_entry::WorthQueryEditEnvelopeOutcome, WorthQuerySessionRunDenial,
 };
-use worth_relational::facade::{mvcc::RelationalTransactionIntent, transactions as native};
+use worth_relational::facade::transactions as native;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Cutover {
@@ -104,6 +104,7 @@ fn perform_settlement(
             &scope, &demands, WorthQueryCoupledRoot::settlement(),
         );
         let graph = provider.graph_ref();
+        let publisher = graph.application_publication_ref().unwrap();
         let layout = graph.layout_ref();
         let (transaction, subject) = graph.with_runtime(&execution, |runtime| {
             let basis = target.basis().relational_basis();
@@ -124,9 +125,19 @@ fn perform_settlement(
                     native::UpdateEntityFieldsIntent::new(row.entity_id, fields),
                 )));
             }
-            let mut transaction = runtime.begin_branch_transaction(
-                basis, RelationalTransactionIntent::carrying_identities(),
-            ).unwrap();
+            let proof = publisher.owner.admit_branch_settlement(
+                worth_proof::BranchSettlementTarget {
+                    runtime_instance: basis.identity().runtime_instance_id(),
+                    root: basis.descriptor().root_identity(),
+                    truth_version: basis.truth_version().as_u64(),
+                },
+            );
+            let admitted_at = worth_foundational::facade::CanonicalTimestamp {
+                micros_since_unix_epoch: 0,
+            };
+            let mut transaction = runtime
+                .begin_branch_settlement_transaction(basis, &publisher.native, proof, admitted_at)
+                .unwrap();
             transaction.push_batch(batch, execution.allocation_policy()).unwrap();
             (transaction, subject)
         });

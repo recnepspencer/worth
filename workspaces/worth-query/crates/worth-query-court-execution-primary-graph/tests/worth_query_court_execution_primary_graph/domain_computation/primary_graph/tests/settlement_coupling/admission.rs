@@ -4,7 +4,12 @@
 use std::cell::Cell;
 use std::ops::ControlFlow;
 use worth_execution::ExecutionRequest;
-use worth_proof::AdmittedSettlementCoupling;
+use worth_foundational::facade::CanonicalTimestamp;
+use worth_proof::{AdmittedSettlementCoupling, BranchSettlementTarget};
+use worth_query_execution_lineage::facade::{
+    ports::PrimaryGraphIntegrationHandleInternalPort as _,
+    primary_graph::WorthQueryPrimaryGraphIntegrationHandle,
+};
 use worth_query_execution_query::facade::domain_computation::primary_graph::provider::invariant_execution::WorthQuerySettlementCoupling;
 use worth_query_execution_query::facade::domain_computation::primary_graph::provider::{
     ClosedCoupledInvariantReceipts, CoupledApplicationMember, CoupledProducerAssembly,
@@ -21,7 +26,7 @@ use worth_relational::facade::identity::{EntityId, PartitionId};
 use worth_relational::facade::mvcc::{
     BranchBoundRelationalTransaction, RelationalAuthoredCoupledCandidate,
     RelationalAuthoredCoupledProducerAssembly, RelationalCoupledAssemblyFailure,
-    RelationalTransactionIntent, ValidatedRelationalProposal,
+    ValidatedRelationalProposal,
 };
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
@@ -99,12 +104,14 @@ pub(super) fn with_native<T>(
     execution: &ExecutionRequest<'_, '_>,
     run: impl FnOnce(&worth_relational::facade::runtime::RelationalRuntime) -> T,
 ) -> T {
-    let graph = (*world.application.runtime_for_test())
+    native_graph(world).with_runtime(execution, run)
+}
+
+fn native_graph(world: &AuthorizationWorld) -> WorthQueryPrimaryGraphIntegrationHandle {
+    (*world.application.runtime_for_test())
         .primary_graph_for_test()
-        .expect("the world installs its primary graph");
-    graph
+        .expect("the world installs its primary graph")
         .integration_handle_for_test()
-        .with_runtime(execution, run)
 }
 
 /// A settlement body on main that writes nothing yet.
@@ -112,12 +119,24 @@ pub(super) fn body(
     world: &AuthorizationWorld,
     execution: &ExecutionRequest<'_, '_>,
 ) -> BranchBoundRelationalTransaction {
-    with_native(world, execution, |runtime| {
+    let graph = native_graph(world);
+    let publisher = graph.application_publication_ref().unwrap();
+    graph.with_runtime(execution, |runtime| {
         let (_, basis) = runtime
             .observe_branch(&runtime.main_branch_identity())
             .unwrap();
+        let proof = publisher
+            .owner
+            .admit_branch_settlement(BranchSettlementTarget {
+                runtime_instance: basis.identity().runtime_instance_id(),
+                root: basis.descriptor().root_identity(),
+                truth_version: basis.truth_version().as_u64(),
+            });
+        let admitted_at = CanonicalTimestamp {
+            micros_since_unix_epoch: 0,
+        };
         runtime
-            .begin_branch_transaction(&basis, RelationalTransactionIntent::carrying_identities())
+            .begin_branch_settlement_transaction(&basis, &publisher.native, proof, admitted_at)
             .unwrap()
     })
 }

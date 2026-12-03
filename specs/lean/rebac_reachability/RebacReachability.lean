@@ -9,7 +9,7 @@
   and `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
 
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:40-109 sha256:9d231529763c8e66ea5042a0216cb5c77805fc897d263f17785bfe003eef0ca4
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:111-147 sha256:780d9d1fcef4e6cb198f207fb676eda296dc611889041452a6cc2c5d19546b73
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:111-149 sha256:7f37cdefc1679cc8e79d89eea7da294eddf823f76f64d778d9a2c6c7e6119a44
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:58-100 sha256:75ae02724a6215f57998f33044a3ac2673ad469b119c893917cbe9a1c906302c
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:17-123 sha256:23495960ce1aa95238b6f11c68737aa3fe72294e5d94951f69ec14c2192b3a62
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:131-227 sha256:9ec73adcb7d4b6a31cc553ce9ee1a7ad1cba77595292e6754c9097d97f6ac578

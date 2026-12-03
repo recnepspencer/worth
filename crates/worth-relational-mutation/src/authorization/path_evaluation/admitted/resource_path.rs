@@ -115,26 +115,28 @@ fn advance<A: RelationalAuthorizationObservationAdmission>(
     state: &mut State<'_, A>,
 ) -> ObservationResult<BTreeSet<Witness>, A> {
     let mut next = BTreeSet::new();
-    for (target, inputs) in layer {
-        if mode == Mode::All {
-            let mut available = BTreeMap::new();
-            for witness in frontier {
-                let entity = witness.current();
-                admission::ordered_insert::<A, (EntityId, &Witness)>(
-                    state.admission,
-                    available.len(),
-                    1,
-                    0,
-                )?;
-                available.entry(entity).or_insert(witness);
-            }
+    if mode == Mode::All && !layer.is_empty() {
+        let mut available = BTreeMap::new();
+        for witness in frontier {
+            let entity = witness.current();
+            admission::ordered_insert::<A, (EntityId, &Witness)>(
+                state.admission,
+                available.len(),
+                1,
+                0,
+            )?;
+            available.entry(entity).or_insert(witness);
+        }
+        for (target, inputs) in layer {
             admission::prepare(state.admission, inputs.len() as u64, 0)?;
             if let Some(first) = inputs.first()
                 && inputs.iter().all(|entity| available.contains_key(entity))
             {
                 available[first].extend_into(target, &mut next, state)?;
             }
-        } else {
+        }
+    } else {
+        for (target, inputs) in layer {
             for witness in frontier {
                 admission::prepare(state.admission, 1, 0)?;
                 if inputs.contains(&witness.current()) {
