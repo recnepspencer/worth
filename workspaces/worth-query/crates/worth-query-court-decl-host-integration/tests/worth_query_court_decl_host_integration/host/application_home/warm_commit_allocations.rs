@@ -18,7 +18,7 @@ use worth_query_host::facade::{
 };
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
-/// A warm commit measures ~4,450 allocations here. Growing a fresh buffer per
+/// A warm commit measures ~3,870 allocations here. Growing a fresh buffer per
 /// locator, value and patch for each canonical patch encoding (~210), copying
 /// the branch name with each snapshot key, handle, binding, identity or basis
 /// descriptor clone (~390), cloning kind registrations per projected entity
@@ -28,7 +28,7 @@ use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 /// (~2,500), allocating a kernel state cell per scope (~400) or rebuilding the
 /// mutation binding descriptor and principal binding on each lookup (~250)
 /// exceeds this ceiling.
-const WARM_COMMIT_ALLOCATIONS: u64 = 4_600;
+const WARM_COMMIT_ALLOCATIONS: u64 = 4_000;
 
 #[test]
 fn warm_local_mutation_stays_under_its_allocation_ceiling() {
