@@ -15,8 +15,15 @@ pub(super) fn input(
 ) -> Result<(u64, u64), Cause> {
     let mut retained = backing::<PortableAspectPatchOperation>(selection::groups(rows).count())?;
     let mut transient = 0;
+    // The candidate retains shared key backing after the borrowed rows are dropped.
     for group in selection::groups(rows) {
-        nested(&mut retained, group[0].binding.aspect_key().as_str().len())?;
+        nested(
+            &mut retained,
+            group[0]
+                .binding
+                .aspect_key()
+                .owned_allocation_capacity_bytes(),
+        )?;
         if !group[0].scalar {
             if purpose == PortablePatchReadmissionPurpose::RecordCreation {
                 add(
@@ -50,9 +57,9 @@ pub(super) fn input(
                 )?;
             }
             if !row.scalar {
-                nested(&mut retained, row.field.as_str().len())?;
+                nested(&mut retained, row.field.owned_allocation_capacity_bytes())?;
                 if purpose != PortablePatchReadmissionPurpose::RecordCreation {
-                    nested(&mut retained, row.field.as_str().len())?;
+                    nested(&mut retained, row.field.owned_allocation_capacity_bytes())?;
                 }
             }
         }
@@ -67,7 +74,10 @@ pub(super) fn whole_clear_input<'a>(
     for clear in clears {
         let binding = clear?;
         add(&mut bytes, backing::<PortableAspectPatchOperation>(1)?)?;
-        nested(&mut bytes, binding.aspect_key().as_str().len())?;
+        nested(
+            &mut bytes,
+            binding.aspect_key().owned_allocation_capacity_bytes(),
+        )?;
     }
     Ok(bytes)
 }
