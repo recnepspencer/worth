@@ -5,19 +5,16 @@ use worth_query_host::facade::{
         WorthQueryAdvancementDenial, WorthQueryManagedComputationInterruption,
     },
     application_entry::{
-        WorthQueryApplicationRequestQueryDenial,
-        WorthQueryTerminalSourceEvidence,
+        WorthQueryApplicationRequestQueryDenial, WorthQueryTerminalSourceEvidence,
     },
     primary_graph::{
         WorthQueryApplicationIdempotencyResolution as Resolution,
-        WorthQueryApplicationQueryAdmissionDenial,
-        WorthQueryOperationBodyDenial,
+        WorthQueryApplicationQueryAdmissionDenial, WorthQueryOperationBodyDenial,
     },
     shared_access::{AuthorizationRefusalReason, SharedAccessDenial},
     WorthQueryHomeProgramTransitionDenial, WorthQueryHomeRetirementStop,
-    WorthQueryPreviewDiscardDenial,
-    WorthQueryRefusalCategory as Category, WorthQuerySessionRunDenial,
-    WorthQueryTypedLiveRefreshDenial, WorthQueryUserFacingRefusal,
+    WorthQueryPreviewDiscardDenial, WorthQueryRefusalCategory as Category,
+    WorthQuerySessionRunDenial, WorthQueryTypedLiveRefreshDenial, WorthQueryUserFacingRefusal,
 };
 
 use super::actions::SetTaskState;
@@ -181,5 +178,58 @@ fn every_primary_refusal_family_explains_itself_without_debug_structure() {
     for (refusal, category, retryable) in &classified {
         assert_summary(refusal.as_ref(), *category, *retryable);
     }
+}
 
+#[test]
+fn output_demand_refusals_keep_the_complete_owner_report() {
+    use worth_query_host::facade::{
+        application_entry::WorthQueryApplicationOutputDemandDenial as Request,
+        primary_graph::{
+            QueryObligationDenial, WorthQueryOutputDemandDenial as Demand,
+            WorthQueryOutputDemandDenialKind as Kind,
+        },
+        DiagnosticDetail, ReportProjection, RetryHint,
+    };
+
+    for (kind, category, retry) in [
+        (
+            Kind::PublicationStale,
+            Category::Conflict,
+            Some(RetryHint::AfterBasisAdvance),
+        ),
+        (
+            Kind::CurrentControlBusy,
+            Category::Unavailable,
+            Some(RetryHint::AfterBackoff),
+        ),
+        (Kind::WorkBudgetExceeded, Category::Capacity, None),
+        (Kind::TimedOut, Category::Interrupted, None),
+        (Kind::ForeignDemand, Category::PermissionDenied, None),
+        (
+            Kind::ObligationPublication(QueryObligationDenial::PublicationUnresolved),
+            Category::Internal,
+            None,
+        ),
+    ] {
+        let denial = Demand::new(kind, "private output subject");
+        let summary = denial.user_summary();
+        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+        assert_eq!(summary.code(), Some("query.output_demand"));
+        assert_eq!(summary.category(), category);
+        assert_eq!(summary.retry_hint(), retry);
+        assert_eq!(summary.operator_report(), Some(&report));
+        assert_readable(summary.user_message());
+        assert!(!summary.user_message().contains("private output subject"));
+
+        let request = Request::Demand(denial);
+        let wrapped = request.user_summary();
+        assert_eq!(wrapped.code(), Some("query.request.output_demand"));
+        assert_eq!(wrapped.category(), category);
+        assert_eq!(wrapped.retry_hint(), retry);
+        assert_eq!(wrapped.user_message(), summary.user_message());
+        assert_eq!(
+            wrapped.operator_report(),
+            Some(&request.to_operator_report(DiagnosticDetail::Redacted))
+        );
+    }
 }

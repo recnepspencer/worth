@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use worth_execution::{WorkLedgerEvent as Work, WorkLedgerSnapshot};
 
 use crate::refusal_summary::WorthQueryRefusalCategory;
+use crate::session::UndoHeadToken;
 
 /// The most events one tap keeps undrained.
 pub const MAX_TAP_CAPACITY: usize = 4096;
@@ -64,6 +65,8 @@ pub struct TransactionEvent {
     /// The branch the call acted on; empty when it could not be named.
     pub branch_name: String,
     pub outcome: TransactionOutcome,
+    /// The exact resulting head of a native undo, redo or gesture adoption.
+    pub resulting_head: Option<UndoHeadToken>,
     pub changed_record_count: u64,
     pub emitted_effect_count: u64,
     /// The declared correlation family of a committed external effect.

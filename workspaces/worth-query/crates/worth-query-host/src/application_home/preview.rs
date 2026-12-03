@@ -285,13 +285,14 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
-        self.adopt_preview_with_head(preview)
+        self.adopt_preview_with_head(preview, |_| {})
             .map(|(previous, _)| previous)
     }
 
     pub(crate) fn adopt_preview_with_head<'home>(
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
+        on_adopted: impl FnOnce(&worth_runtime_world::facade::ProductBranchObservation),
     ) -> Result<
         (
             WorthQueryProductBranch,
@@ -324,6 +325,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         let adopted = result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
             .and_then(|adopted| {
+                if let Some(head) = adopted.adopted_head() {
+                    on_adopted(head);
+                }
                 adopted
                     .into_outcome()
                     .map_err(WorthQueryPreviewAdoptDenial::Adoption)

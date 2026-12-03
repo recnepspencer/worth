@@ -64,10 +64,16 @@ type AdoptedProductRoot = (WorthQueryProductBranch, CompositeCommitIdentity);
 #[must_use]
 pub struct WorthQueryProductRootAdoption {
     outcome: Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial>,
-    _lease: Option<WorthQueryProductBranchLease>,
+    lease: Option<WorthQueryProductBranchLease>,
 }
 
 impl WorthQueryProductRootAdoption {
+    /// The candidate observation World accepted as the new root.
+    pub fn adopted_head(&self) -> Option<&ProductBranchObservation> {
+        self.outcome.as_ref().ok()?;
+        self.lease.as_ref().map(|lease| lease.observation())
+    }
+
     pub fn into_outcome(
         self,
     ) -> Result<AdoptedProductRoot, WorthQueryExpectedProductBranchAdoptionDenial> {
@@ -131,10 +137,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             phase,
             &mut lease,
         );
-        WorthQueryProductRootAdoption {
-            outcome,
-            _lease: lease,
-        }
+        WorthQueryProductRootAdoption { outcome, lease }
     }
 
     /// Adopt the decided commit at the serving World's root, under the decision
@@ -152,10 +155,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             phase,
             &mut lease,
         );
-        WorthQueryProductRootAdoption {
-            outcome,
-            _lease: lease,
-        }
+        WorthQueryProductRootAdoption { outcome, lease }
     }
 
     fn adopt_into(

@@ -298,8 +298,8 @@ branch-owned Store roots. Other Store roots and unacknowledged journal
 intermediates are outside this projection. An admitted undo projects the
 target already checked by the first-parent and external-effect gates.
 
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:145-265 sha256:be9305d3ff07e143b26d42bf2fea824ae7880fe687dfee7a8efbfa0ac957831f
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:330-362 sha256:8d49d9343b6523de1c491c6aca4d0dd4792cc2f70af80b77f3a0e403ed38dacc
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:142-249 sha256:d5d2c206d0de8ddbd6b5c2d728756b51a3826402166f48309e1bee39259ed498
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:314-346 sha256:8d49d9343b6523de1c491c6aca4d0dd4792cc2f70af80b77f3a0e403ed38dacc
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:174-206 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:239-274 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-62 sha256:002388819247fd81f6ebb4340b5ab6a19e661c4c3de91a4fd09063cc675e57c8
