@@ -10,6 +10,8 @@ use super::super::lifecycle::record_observation::PhysicalRecordObserver;
 use super::super::RecordPublicationResidueObservation;
 
 mod blob_claim;
+mod committed_backlog;
+pub use committed_backlog::{CommittedBacklogDrainLease, PhysicalCommittedBacklogFailure};
 mod evacuation;
 pub use evacuation::{PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd};
 mod repack;

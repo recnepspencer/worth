@@ -56,7 +56,7 @@ pub(crate) fn commit(
         .unwrap();
 }
 
-pub(super) fn artifacts(
+pub(crate) fn artifacts(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
 ) -> Vec<Vec<u8>> {

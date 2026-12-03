@@ -47,7 +47,7 @@ impl RecordPublicationDirector {
             }
         };
         if *wal_first {
-            match self.wal_first_planned_admission(planned.first()) {
+            match self.wal_first_planned_admission(planned.first(), attempt) {
                 Ok(keep) => *wal_first = keep,
                 Err(cause) => return Err(self.pre_effect_terminal(one(planned), attempt, cause)),
             }

@@ -1,5 +1,10 @@
 //! One persistent Home-owned upkeep thread runs due checkpoints off the commit path.
 //!
+//! It also owns the Store's WAL-first committed backlog: a commit whose
+//! backlog reaches the soft bound wakes the thread, and a cycle that finds it
+//! there publishes it beside commits first. A commit publishes the backlog
+//! itself only at the hard bound, when writers outrun the drain.
+//!
 //! A commit that may have made a checkpoint due only raises `requested` and
 //! signals the thread: one lock, one notify, no allocation. Commits keep
 //! appending to the WAL while the checkpoint captures and encodes its
@@ -24,6 +29,7 @@ use crate::{
     ApplicationHomeCheckpointMaintenanceDenial as Maintenance,
 };
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use worth_store::physical_runtime::CommittedBacklogDrainLease;
 
 /// Consecutive unrelieving cycles a parked writer observes before refusing.
 const FAILED_CYCLES_BEFORE_REFUSAL: u32 = 2;
@@ -157,8 +163,12 @@ impl BackgroundUpkeep {
             .extend(std::alloc::Layout::new::<UpkeepSignal>())
             .ok()?
             .0;
-        let task =
-            std::alloc::Layout::new::<(Arc<UpkeepSignal>, Arc<MaintenanceWorker>, UpkeepSource)>();
+        let task = std::alloc::Layout::new::<(
+            Arc<UpkeepSignal>,
+            Arc<MaintenanceWorker>,
+            UpkeepSource,
+            CommittedBacklogDrainLease,
+        )>();
         let handle = std::alloc::Layout::new::<std::thread::JoinHandle<()>>();
         Some(
             signal
@@ -183,6 +193,7 @@ impl BackgroundUpkeep {
         worker: Arc<MaintenanceWorker>,
         source: UpkeepSource,
         hard: u64,
+        drain: CommittedBacklogDrainLease,
     ) -> Result<Self, Denial> {
         let signal = Arc::new(UpkeepSignal {
             state: Mutex::default(),
@@ -195,7 +206,7 @@ impl BackgroundUpkeep {
             .spawn({
                 let signal = signal.clone();
                 let worker = worker.clone();
-                move || serve(&signal, &worker, &source)
+                move || serve(&signal, &worker, &source, drain)
             })
             .map_err(|cause| Denial::Maintenance(Maintenance::WorkerCreation(cause.kind())))?;
         Ok(Self {
@@ -244,21 +255,39 @@ impl BackgroundUpkeep {
 }
 
 /// Publishes the thread's exit however `serve` leaves, unwinding included,
-/// so a parked writer never waits on a thread that is gone.
-struct ExitNotice<'a>(&'a UpkeepSignal);
+/// so a parked writer never waits on a thread that is gone. Soft-bound
+/// backlog publication belongs to the thread until then: the drain lease is
+/// released first, so whoever observes the exit finds commits publishing
+/// the backlog inline again.
+struct ExitNotice<'a> {
+    signal: &'a UpkeepSignal,
+    drain: Option<CommittedBacklogDrainLease>,
+    /// A contained cycle panic, published with the exit.
+    cycle_panicked: bool,
+}
 impl Drop for ExitNotice<'_> {
     fn drop(&mut self) {
-        let mut state = self.0.lock();
+        drop(self.drain.take());
+        let mut state = self.signal.lock();
         state.exited = true;
-        if std::thread::panicking() {
+        if self.cycle_panicked || std::thread::panicking() {
             state.panicked = true;
         }
-        self.0.completed.notify_all();
+        self.signal.completed.notify_all();
     }
 }
 
-fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSource) {
-    let _exit = ExitNotice(signal);
+fn serve(
+    signal: &UpkeepSignal,
+    worker: &MaintenanceWorker,
+    source: &UpkeepSource,
+    drain: CommittedBacklogDrainLease,
+) {
+    let mut exit = ExitNotice {
+        signal,
+        drain: Some(drain),
+        cycle_panicked: false,
+    };
     loop {
         let mut state = signal.lock();
         while !state.requested && !state.stopping {
@@ -294,15 +323,13 @@ fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSourc
             cycle = Some(worker.advance_inline(&operation));
         });
         drop(operation);
+        let Some(result) = cycle else {
+            exit.cycle_panicked = true;
+            break;
+        };
         let mut state = signal.lock();
         state.completed_cycles = state.completed_cycles.wrapping_add(1);
-        match cycle {
-            Some(result) => state.last_cycle_relieved = matches!(result, Ok(Some(_))),
-            None => state.panicked = true,
-        }
+        state.last_cycle_relieved = matches!(result, Ok(Some(_)));
         signal.completed.notify_all();
-        if state.panicked {
-            break;
-        }
     }
 }

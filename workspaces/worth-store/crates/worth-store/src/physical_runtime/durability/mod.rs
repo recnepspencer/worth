@@ -200,7 +200,7 @@ pub(in crate::physical_runtime) use publication::{
     synchronize_root_namespace, AdmittedFailedIngestDrop, AdmittedManifestResidueRetirement,
     AdmittedReleasedGenerationDrop, CheckpointCertificateFrame, CheckpointCustodyCandidate,
     CheckpointCustodyDenial, CheckpointCustodyOrigin, CleanReopenCheckpointCustody,
-    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
+    CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
     ManifestResidueDisplacement, ManifestResidueProof, NamespaceDurableManifestResidueRoot,
     NamespaceDurableRetirementRoot, PhysicalBlobReclaimAdmissionDenial, PhysicalBlobSessionClaim,
     PhysicalBlobSessionClaimDenial, PhysicalBlobTerminalAdmissionDenial, PhysicalCurrentRootOwner,

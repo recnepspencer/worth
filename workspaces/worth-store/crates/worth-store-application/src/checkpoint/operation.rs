@@ -66,7 +66,12 @@ impl ApplicationHomeCheckpointOperation {
     /// WAL is at the hard backpressure bound. Otherwise the checkpoint runs
     /// before return and its summary is the result.
     pub fn automatic_checkpoint_maintenance(&self) -> Result<Option<Summary>, Denial> {
-        if !self.owner.maintenance.is_active()
+        let upkeep = self.owner.maintenance.upkeep();
+        // Background upkeep also publishes the WAL-first committed backlog:
+        // a backlog at the soft bound wakes it even when no checkpoint is due.
+        let backlog = upkeep.is_some() && self.serving.committed_backlog_drain_due();
+        if !backlog
+            && !self.owner.maintenance.is_active()
             && self.native.cold_storage_reads().is_some()
             && self
                 .owner
@@ -74,11 +79,34 @@ impl ApplicationHomeCheckpointOperation {
         {
             return Ok(None);
         }
-        if let Some(upkeep) = self.owner.maintenance.upkeep() {
+        if let Some(upkeep) = upkeep {
             upkeep.wake(|| self.owner.uncovered_wal_bytes(&self.serving))?;
             return Ok(None);
         }
         self.owner.maintenance.advance(self, self.limits)
+    }
+    /// The serving runtime's one background drain delegation.
+    pub(in crate::checkpoint) fn delegate_committed_backlog_drain(
+        &self,
+    ) -> Option<worth_store::physical_runtime::CommittedBacklogDrainLease> {
+        self.serving.delegate_committed_backlog_drain()
+    }
+    /// Each upkeep cycle first publishes a WAL-first backlog at the soft bound,
+    /// beside commits.
+    pub(in crate::checkpoint) fn publish_committed_backlog(&self) -> Result<(), Denial> {
+        // Below the soft bound the checkpoint, if one is due, publishes the
+        // chain itself; a drain would only add a root publication per cycle.
+        if !self.serving.committed_backlog_drain_due() {
+            return Ok(());
+        }
+        self.serving
+            .publish_committed_backlog()
+            .map(drop)
+            .map_err(|failure| {
+                Denial::Maintenance(
+                    super::ApplicationHomeCheckpointMaintenanceDenial::CommittedBacklog(failure),
+                )
+            })
     }
     #[cfg(test)]
     pub(crate) fn panic_next_upkeep_cycle(&self) {

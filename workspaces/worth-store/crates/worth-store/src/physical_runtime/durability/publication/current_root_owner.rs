@@ -13,7 +13,7 @@ pub(in crate::physical_runtime) use clean_reopen::{
     CheckpointCustodyCandidate, CleanReopenCheckpointCustody,
 };
 pub(in crate::physical_runtime) use committed_overlay::{
-    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
+    CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
 };
 mod construction;
 mod displaced;
@@ -115,6 +115,8 @@ pub(super) struct PhysicalCurrentRootState {
     current_root: DurablePhysicalRootManifest,
     durable_root: DurablePhysicalRootManifest,
     committed: std::collections::VecDeque<CommittedRootDelta>,
+    /// Resident bytes of a taken chain whose publication has not ended.
+    taken_bytes: u64,
     superseded: Vec<SupersededCommittedFrames>,
     /// Frames of a failed collapse the committed root still reads.
     unpublished: Vec<crate::physical_runtime::record_serving::StagedCandidateFrame>,
