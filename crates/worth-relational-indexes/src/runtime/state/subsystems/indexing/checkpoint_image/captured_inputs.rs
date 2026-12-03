@@ -5,6 +5,7 @@ use crate::contracts::durability::data::recovery_errors::{
     DurabilityError, DurabilityErrorOwnerPort as _,
 };
 use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
+use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::indexes::data::definition::DerivedIndexGenerationId;
 use crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane;
 use crate::indexes::authority::checkpoint_admission::validate_checkpoint_binding_lineage;
@@ -18,6 +19,7 @@ pub fn validate(
     definitions: &[RetainedDerivedIndexDefinition],
     frontier: u64,
     captured: &CapturedCheckpointGenerations,
+    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), RelationalRecoveryStop> {
     let mut seen = worth_execution::ExecutionOrderedMap::default();
@@ -47,7 +49,14 @@ pub fn validate(
         )
         .map_err(crate::contracts::durability::data::recovery_stop::map_stop)?;
     }
-    validate_carried_bases(history, definitions, captured, &seen, request)
+    validate_carried_bases(
+        history,
+        definitions,
+        captured,
+        &seen,
+        retired_fork_parent,
+        request,
+    )
 }
 
 /// Carried selections preserve admitted affinity and writer ordering.
@@ -56,6 +65,7 @@ fn validate_carried_bases(
     definitions: &[RetainedDerivedIndexDefinition],
     captured: &CapturedCheckpointGenerations,
     seen: &ExecutionOrderedMap<DerivedIndexGenerationId, (&DerivedIndexGeneration, bool)>,
+    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), RelationalRecoveryStop> {
     let mut prior = None;
@@ -99,6 +109,7 @@ fn validate_carried_bases(
                 &basis.branch,
                 *branch_scoped,
                 generation,
+                retired_fork_parent,
             )?;
             bound = Some(*index);
         }

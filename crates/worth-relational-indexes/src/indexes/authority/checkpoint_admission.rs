@@ -141,6 +141,7 @@ pub fn verify_basis_headers(
     indexes: &IndexingState,
     basis: &IndexBasisCheckpoint,
     projection: &VisibilityProjectionView,
+    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
 ) -> Result<(), RelationalRecoveryStop> {
     let root = projection
         .selected_root()
@@ -175,6 +176,7 @@ pub fn verify_basis_headers(
             &basis.branch,
             definition.branch_scoped,
             &generation,
+            retired_fork_parent,
         )?;
     }
     for index in &basis.empty {
@@ -193,20 +195,27 @@ pub(crate) fn validate_checkpoint_binding_lineage(
     branch: &BranchId,
     branch_scoped: bool,
     generation: &DerivedIndexGeneration,
+    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
 ) -> Result<(), RelationalRecoveryStop> {
     let applies = &generation.applicability;
-    history.validate_recovered_scoped_index_basis(
+    let authoring_branch = history.validate_recovered_scoped_index_basis(
         execution,
         branch,
         generation.source_commit_id,
         applies.version_id,
         applies.schema_version,
     )?;
-    // A scoped generation can be built by a child at a commit authored by
-    // its parent. Its scope must independently flow from source to fork.
+    // The validated commit proves its author's scope. A generation built
+    // in another branch's scope needs the exact fork-source lineage as well.
     if branch_scoped
         && &applies.branch_id != branch
-        && !history.recovered_index_basis_inherits_scope(execution, branch, &applies.branch_id)?
+        && applies.branch_id != authoring_branch
+        && !history.recovered_index_basis_inherits_scope(
+            execution,
+            branch,
+            &applies.branch_id,
+            retired_fork_parent,
+        )?
     {
         return Err(corrupt(
             "checkpoint index binding is outside the branch's fork-source lineage",

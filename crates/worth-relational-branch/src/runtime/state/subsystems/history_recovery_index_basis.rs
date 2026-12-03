@@ -23,7 +23,7 @@ impl HistorySubsystem {
         commit: CommitId,
         version: VersionId,
         schema: SchemaVersionId,
-    ) -> Result<(), RelationalRecoveryStop> {
+    ) -> Result<BranchId, RelationalRecoveryStop> {
         let cell = self.branch_cell(branch).ok_or_else(|| {
             DurabilityError::corrupt_checkpoint(format!(
                 "checkpoint scoped index names unissued branch `{}`",
@@ -54,6 +54,7 @@ impl HistorySubsystem {
             &target,
             cell.fork_source_branch_id().as_ref(),
             cell.fork_provenance().as_ref(),
-        )
+        )?;
+        Ok(artifact.identity().authoring_branch().clone())
     }
 }

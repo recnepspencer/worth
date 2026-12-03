@@ -44,10 +44,11 @@ impl<'a> IssuedBranchCarriage<'a> {
     }
 
     /// A selection is carried for an issued branch whose every binding is
-    /// carried. A live branch may bind a scoped generation authored by a
-    /// deleted fork source; that selection is omitted with it, never left
-    /// dangling. `roster` ascends by `(index, generation)`; a binding it lacks
-    /// is left to the writer's roster requirement.
+    /// carried. An issued descendant and scope can stay connected through a
+    /// retired intermediate fork recorded in the checkpoint manifest. If the
+    /// scope itself is deleted, omit the selection with its generation.
+    /// `roster` ascends by `(index, generation)`; a binding it lacks is left
+    /// to the writer's roster requirement.
     pub fn carries_basis(
         &self,
         basis: &IndexBasisCheckpoint,

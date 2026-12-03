@@ -1,4 +1,4 @@
-//! proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:68-93 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
+//! proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:69-94 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
 //!
 //! Checkpoint fork ancestry with a receipt lookup abstracted as a first-parent
 //! table. The runtime charges one unit per lookup and preserves read failures.

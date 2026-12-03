@@ -69,6 +69,7 @@ pub(crate) fn verify_with_images(
             indexes,
             basis,
             projection.view(),
+            &|branch| super::retired_fork_parent(&directory.manifest, branch),
         )?;
     }
     Ok(())

@@ -1,3 +1,4 @@
+use std::ops::ControlFlow::{self, Break, Continue};
 use worth_execution::ExecutionRequest;
 use worth_foundational::FoundationalBranchTarget;
 
@@ -131,27 +132,29 @@ fn branch_lineage_contains(
         branch_id,
         candidate,
         || Ok::<_, std::convert::Infallible>(()),
-        |missing| history.retired_branch_names().contains(missing),
+        // Branch-target recovery also checks immutable commit provenance.
+        |missing| Break(history.retired_branch_names().contains(missing)),
     )
     .unwrap_or(false)
 }
 
 impl HistorySubsystem {
-    /// Check the exact fork-source lineage of a recovered index basis. A
-    /// retired source whose cell is missing cannot prove any earlier link.
+    /// Check the exact fork-source lineage of a recovered index basis.
+    /// For a missing cell, use the authenticated checkpoint's retired edge.
     /// This visits only branch metadata and charges each hop to the request.
     pub fn recovered_index_basis_inherits_scope(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         branch: &BranchId,
         scope: &BranchId,
+        retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
     ) -> Result<bool, RelationalRecoveryStop> {
         walk_fork_source_lineage(
             self,
             branch,
             scope,
             || account_work(execution, 1),
-            |_| false,
+            |missing| retired_fork_parent(missing).map_or(Break(false), Continue),
         )
     }
 }
@@ -161,9 +164,8 @@ fn walk_fork_source_lineage<E>(
     branch_id: &BranchId,
     candidate: &BranchId,
     charge_visit: impl FnMut() -> Result<(), E>,
-    accepts_missing_link: impl Fn(&BranchId) -> bool,
+    missing_link: impl Fn(&BranchId) -> ControlFlow<bool, BranchId>,
 ) -> Result<bool, E> {
-    use std::ops::ControlFlow::{Break, Continue};
     let result = crate::history::access::ancestry_walk::walk_acyclic_chain(
         branch_id.clone(),
         &mut std::collections::BTreeSet::new(),
@@ -177,9 +179,7 @@ fn walk_fork_source_lineage<E>(
                     Some(parent) => Continue(parent),
                     None => Break(false),
                 },
-                // Branch-target recovery can use its separate immutable
-                // commit provenance check at a retired fork source.
-                None => Break(accepts_missing_link(&current)),
+                None => missing_link(&current),
             })
         },
     )?;
