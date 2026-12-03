@@ -23,23 +23,36 @@ type Principal<S, B> = WorthQueryAuthenticatedPrincipal<
     <B as ApplicationQueryBinding<S>>::PrincipalIdentity,
 >;
 
-struct QueryPlanInputs<'a, S, B>
+pub(super) struct QueryPlanInputs<'a, S, B>
 where
     S: ApplicationSchema,
     B: ApplicationQueryBinding<S>,
 {
-    selected: WorthQuerySelectedProductOperation<'a, S>,
-    retained: Option<WorthQuerySelectedProductOperation<'a, S>>,
-    binding: &'a WorthQueryInstalledApplicationQueryBinding<S, B>,
-    access: WorthQueryApplicationQueryAccessContext<
+    pub(super) selected: WorthQuerySelectedProductOperation<'a, S>,
+    pub(super) retained: Option<WorthQuerySelectedProductOperation<'a, S>>,
+    pub(super) binding: &'a WorthQueryInstalledApplicationQueryBinding<S, B>,
+    pub(super) access: WorthQueryApplicationQueryAccessContext<
         'a,
         S,
         B::Principal,
         B::PrincipalIdentity,
         Scope<S, B>,
     >,
-    parameters: ApplicationQueryParameterSet<B::Query>,
-    controls: WorthQueryProductQueryControls<'a>,
+    pub(super) parameters: ApplicationQueryParameterSet<B::Query>,
+    pub(super) controls: WorthQueryProductQueryControls<'a>,
+}
+
+pub(super) struct PreparedQueryRequest<'application, 'principal, 'scope, Schema> {
+    pub(super) application: &'application WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    pub(super) principal: &'principal WorthQueryAuthenticatedExternalPrincipal<Schema>,
+    pub(super) scope: &'scope WorthQueryRequestScope,
+    pub(super) branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+    pub(super) retained: Option<Arc<WorthQueryApplicationReadObservation>>,
+    pub(super) limits: Option<NonZeroUsize>,
+    pub(super) retain_expression_context: bool,
+    pub(super) retain_projection_for_inspection: bool,
+    pub(super) root_window:
+        Option<worth_query_execution::facade::primary_graph::WorthQueryApplicationRootWindow>,
 }
 
 pub(in crate::application_entry) type RequestPlan<'a, S, B> = WorthQueryAdmittedApplicationQueryPlan<
@@ -218,6 +231,69 @@ where
             .installed_schema()
             .installed_query_binding::<Intent::Binding>()
             .map_err(WorthQueryApplicationRequestQueryDenial::BindingInstallation)?;
+        PreparedQueryRequest {
+            application: self.application,
+            principal: self.principal,
+            scope: self.scope,
+            branch: self.branch,
+            retained: self.retained,
+            limits: self.limits,
+            retain_expression_context: self.retain_expression_context,
+            retain_projection_for_inspection: self.retain_projection_for_inspection,
+            root_window: self.root_window,
+        }
+        .with_prepared_query_plan::<Intent::Binding, _, _, _, _, _>(
+            phase,
+            binding,
+            parameters,
+            |principal_identity| scope_binding.into_field_parts(principal_identity),
+            governance,
+            admit_capability,
+            admit_plan,
+            perform,
+        )
+    }
+}
+
+impl<'application, 'principal, 'scope, Schema>
+    PreparedQueryRequest<'application, 'principal, 'scope, Schema>
+where
+    Schema: ApplicationSchema,
+{
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn with_prepared_query_plan<Binding, T, C, O, I, A>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        binding: WorthQueryInstalledApplicationQueryBinding<Schema, Binding>,
+        parameters: ApplicationQueryParameterSet<Binding::Query>,
+        resolve_scope: impl FnOnce(
+            &Binding::PrincipalIdentity,
+        ) -> (
+            <Binding::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Field,
+            <Binding::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Value,
+        ),
+        governance: QueryGovernance<'_, Schema, C, O, I>,
+        admit_capability: impl FnOnce(
+            Option<InstalledQueryGovernance<'_, Schema, C, O, I>>,
+            &WorthQuerySelectedProductOperation<'_, Schema>,
+            &Principal<Schema, Binding>,
+        ) -> Result<A, WorthQueryOperationAuthorizationDenial>,
+        admit_plan: impl for<'plan> FnOnce(
+            QueryPlanInputs<'plan, Schema, Binding>,
+            A,
+        ) -> Result<RequestPlan<'plan, Schema, Binding>, WorthQueryApplicationQueryAdmissionDenial>,
+        perform: impl FnOnce(
+            &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+            &WorthQueryInstalledApplicationQueryBinding<Schema, Binding>,
+            &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+            RequestPlan<'_, Schema, Binding>,
+        ) -> Result<T, WorthQueryApplicationRequestQueryDenial>,
+    ) -> Result<T, WorthQueryApplicationRequestQueryDenial>
+    where
+        Binding: ApplicationQueryBinding<Schema>,
+        Binding::ScopeBinding:
+            ApplicationQueryScopeResolution<Schema, Binding::PrincipalIdentity>,
+    {
         let limits = match self.limits {
             Some(maximum_results) => self
                 .application
@@ -255,8 +331,7 @@ where
             .map_err(WorthQueryApplicationRequestQueryDenial::PrincipalResolution)?;
         let authority = admit_capability(governance, &selected, &principal)
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityAdmission)?;
-        let (scope_field, scope_value) =
-            scope_binding.into_field_parts(principal.principal_identity());
+        let (scope_field, scope_value) = resolve_scope(principal.principal_identity());
         let scope = selected
             .resolve_entity(
                 phase,
@@ -307,42 +382,7 @@ where
     }
 }
 
-/// Keep ordinary failure vocabulary while selecting the installed binding's executor.
-pub(super) fn execute_admitted_query<Schema, Binding>(
-    phase: &AdvancementPhase<'_>,
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    binding: &WorthQueryInstalledApplicationQueryBinding<Schema, Binding>,
-    external: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
-    plan: RequestPlan<'_, Schema, Binding>,
-) -> Result<
-    WorthQueryPublishedApplicationResult<
-        Binding::Query,
-        <Binding::ResultBinding as ApplicationStructuredValueBinding>::Value,
-    >,
-    WorthQueryApplicationRequestQueryDenial,
->
-where
-    Schema: ApplicationSchema,
-    Binding: ApplicationQueryBinding<Schema>,
-    <Binding::ResultBinding as ApplicationStructuredValueBinding>::Value:
-        WorthQueryApplicationProjection<Schema, Binding::Query>,
-{
-    let result = if binding
-        .query()
-        .read_graph()
-        .managed_index_selection()
-        .is_some()
-    {
-        application
-            .execute_application_query_binding_one_shot(phase, binding, external, plan)
-            .map_err(WorthQueryApplicationRequestQueryDenial::ManagedIndex)?
-    } else {
-        application
-            .execute_application_query_one_shot(phase, plan)
-            .map_err(WorthQueryApplicationRequestQueryDenial::Execution)?
-    };
-    Ok(publish_application_result(result.into_admitted_disclosed()))
-}
+pub(super) use super::warm_point_read::execute_admitted_query;
 
 /// Whether a read's roots can be windowed: only selections whose order is the
 /// read's declared ordering then root identity, with no whole-set metadata.

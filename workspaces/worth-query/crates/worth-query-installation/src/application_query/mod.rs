@@ -20,6 +20,8 @@ pub use managed_index::{
 mod inspection;
 mod installed_binding;
 mod installed_contract;
+mod query_binding_reuse;
+pub(crate) use query_binding_reuse::InstalledQueryBindingReuse;
 #[doc(hidden)]
 pub use installed_contract::InstalledQueryView;
 mod live_contract;

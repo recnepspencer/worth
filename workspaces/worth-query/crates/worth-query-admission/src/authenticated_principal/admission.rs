@@ -91,21 +91,32 @@ fn admit_adapter<Schema: ApplicationSchema, Adapter>(
         return Err(WorthQueryAuthenticationAdapterAdmissionDenial::InvalidConfigurationIdentity);
     }
     let binding_identity = schema.binding_identity();
-    let adapter_identity = adapter_identity(
-        &binding_identity,
-        configuration_identity,
-        &admission.audience,
-        &admission.method,
-    )
-    .map_err(|denial| match denial {
-        worth_foundational::facade::CanonicalDigestDerivationDenial::EntryLimitExceeded {
-            ..
-        } => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalEntryBudgetExceeded,
-        worth_foundational::facade::CanonicalDigestDerivationDenial::EncodedByteLimitExceeded {
-            ..
-        } => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalEncodedByteBudgetExceeded,
-        _ => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalDigestSlotRejected,
-    })?;
+    let (digest, work) = schema
+        .cached_authentication_adapter_identity(
+            configuration_identity,
+            admission.audience.as_str(),
+            admission.method.as_str(),
+            || {
+                adapter_identity(
+                    &binding_identity,
+                    configuration_identity,
+                    &admission.audience,
+                    &admission.method,
+                )
+                .map(|id| (*id.digest(), id.canonical_work()))
+            },
+        )
+        .map_err(|denial| match denial {
+            worth_foundational::facade::CanonicalDigestDerivationDenial::EntryLimitExceeded {
+                ..
+            } => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalEntryBudgetExceeded,
+            worth_foundational::facade::CanonicalDigestDerivationDenial::EncodedByteLimitExceeded {
+                ..
+            } => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalEncodedByteBudgetExceeded,
+            _ => WorthQueryAuthenticationAdapterAdmissionDenial::CanonicalDigestSlotRejected,
+        })?;
+    let adapter_identity =
+        WorthQueryAuthenticationAdapterIdentity::from_parts(digest, work);
     Ok(WorthQueryAdmittedAuthenticationAdapter {
         adapter,
         clock: admission.clock,

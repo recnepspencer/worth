@@ -109,14 +109,20 @@ impl WorthQueryInstalledGraphObligationInspection<'_> {
 ///     installation: todo!(),
 /// };
 /// ```
+#[derive(Debug, Eq, PartialEq)]
+struct InstalledGraphObligationSetBody {
+    subject: WorthQueryInstalledGraphObligationSubject,
+    rows: NonEmpty<WorthQueryInstalledGraphObligation>,
+    selection_index: WorthQueryInstalledGraphObligationSelectionIndex,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryInstalledGraphObligationSet {
     identity: WorthQueryInstalledGraphObligationSetIdentity,
     binding_identity: ApplicationSchemaBindingIdentity,
-    subject: WorthQueryInstalledGraphObligationSubject,
-    rows: NonEmpty<WorthQueryInstalledGraphObligation>,
-    selection_index: WorthQueryInstalledGraphObligationSelectionIndex,
+    subject_kind: WorthQueryInstalledGraphObligationSubjectKind,
     installation: WorthQueryInstalledGraphObligationInstallationEvidence,
+    body: Arc<InstalledGraphObligationSetBody>,
 }
 
 impl WorthQueryInstalledGraphObligationSet {
@@ -235,30 +241,7 @@ impl WorthQueryInstalledGraphObligationSet {
         let rows = materialize_rows(&identity, contracts, &resources);
         let selection_index =
             WorthQueryInstalledGraphObligationSelectionIndex::build(rows.as_slice());
-        Ok(Self {
-            identity,
-            binding_identity: binding_identity.clone(),
-            subject,
-            installation: WorthQueryInstalledGraphObligationInstallationEvidence {
-                obligation_rows: rows.len(),
-                selector_index_entries: WorthQueryInstalledGraphObligationKind::ALL.len(),
-                canonical_work,
-            },
-            rows,
-            selection_index,
-        })
-    }
-
-    pub const fn identity(&self) -> &WorthQueryInstalledGraphObligationSetIdentity {
-        &self.identity
-    }
-
-    pub const fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity {
-        &self.binding_identity
-    }
-
-    pub const fn subject_kind(&self) -> WorthQueryInstalledGraphObligationSubjectKind {
-        match self.subject {
+        let subject_kind = match subject {
             WorthQueryInstalledGraphObligationSubject::ApplicationInspection { .. } => {
                 WorthQueryInstalledGraphObligationSubjectKind::ApplicationInspection
             }
@@ -274,11 +257,39 @@ impl WorthQueryInstalledGraphObligationSet {
             WorthQueryInstalledGraphObligationSubject::ApplicationResource { .. } => {
                 WorthQueryInstalledGraphObligationSubjectKind::ApplicationResource
             }
-        }
+        };
+        let obligation_rows = rows.len();
+        Ok(Self {
+            identity,
+            binding_identity: binding_identity.clone(),
+            subject_kind,
+            installation: WorthQueryInstalledGraphObligationInstallationEvidence {
+                obligation_rows,
+                selector_index_entries: WorthQueryInstalledGraphObligationKind::ALL.len(),
+                canonical_work,
+            },
+            body: Arc::new(InstalledGraphObligationSetBody {
+                subject,
+                rows,
+                selection_index,
+            }),
+        })
+    }
+
+    pub const fn identity(&self) -> &WorthQueryInstalledGraphObligationSetIdentity {
+        &self.identity
+    }
+
+    pub const fn binding_identity(&self) -> &ApplicationSchemaBindingIdentity {
+        &self.binding_identity
+    }
+
+    pub const fn subject_kind(&self) -> WorthQueryInstalledGraphObligationSubjectKind {
+        self.subject_kind
     }
 
     pub fn subject_name(&self) -> &str {
-        match &self.subject {
+        match &self.body.subject {
             WorthQueryInstalledGraphObligationSubject::ApplicationInspection { name, .. }
             | WorthQueryInstalledGraphObligationSubject::ApplicationManagedIndex { name, .. }
             | WorthQueryInstalledGraphObligationSubject::ApplicationQuery { name, .. }
@@ -288,7 +299,7 @@ impl WorthQueryInstalledGraphObligationSet {
     }
 
     pub fn rows(&self) -> &[WorthQueryInstalledGraphObligation] {
-        self.rows.as_slice()
+        self.body.rows.as_slice()
     }
 
     pub fn inspect_kind(
@@ -296,7 +307,7 @@ impl WorthQueryInstalledGraphObligationSet {
         kind: WorthQueryInstalledGraphObligationKind,
     ) -> WorthQueryInstalledGraphObligationLookup<'_> {
         WorthQueryInstalledGraphObligationLookup {
-            rows: self.selection_index.select(self.rows.as_slice(), kind),
+            rows: self.body.selection_index.select(self.body.rows.as_slice(), kind),
             selector_index_probes: 1,
             canonical_work: WorthQueryCanonicalWorkEvidence::zero(),
         }
@@ -315,7 +326,7 @@ impl WorthQueryInstalledGraphObligationSet {
     pub fn application_query_identity(
         &self,
     ) -> Option<&WorthQueryInstalledApplicationQueryIdentity> {
-        match &self.subject {
+        match &self.body.subject {
             WorthQueryInstalledGraphObligationSubject::ApplicationQuery { identity, .. } => {
                 Some(identity)
             }
@@ -327,7 +338,7 @@ impl WorthQueryInstalledGraphObligationSet {
     }
 
     pub fn resource_purpose(&self) -> Option<&str> {
-        match &self.subject {
+        match &self.body.subject {
             WorthQueryInstalledGraphObligationSubject::ApplicationResource { purpose, .. } => {
                 Some(purpose)
             }

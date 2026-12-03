@@ -1,3 +1,4 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/warm_point_read/standing_cache.rs:53-123 sha256:e1bdce1a776a98c84d961f3dd599fb3d5441a40464bbc3c11dbf2bfd3873fbbc
 /-!
 # Warm Point-Read Domain Types (Issue #693)
 

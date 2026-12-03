@@ -1,3 +1,5 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/warm_point_read/execution.rs:95-282 sha256:67701e0ad9a9c34a71a929309678c353d23722b1589784dbc372f6af65f3e14e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/warm_point_read/recording.rs:117-172 sha256:e9115b7988bf1e0297ed5f4428e7aa311468f19d01bf791f86b8d51429f9e3ab
 import WarmPointRead.Types
 
 /-!

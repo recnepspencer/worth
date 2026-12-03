@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::sync::OnceLock;
 use worth_foundational::facade::{
     AspectKey, AspectMask, AspectMaskLocator, CanonicalFieldPath, FieldKey, LocatorAuthority,
     ProjectionMask,
@@ -13,13 +14,38 @@ pub struct ProjectionAspectScope {
     aspects: Vec<ProjectionAspectRequirement>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ProjectionAspectRequirement {
     aspect_key: AspectKey,
     mask: AspectMask<ProjectionMask>,
     locator: AspectMaskLocator<ProjectionMask>,
-    mask_basis: Option<ProjectionMaskCanonicalBasis>,
+    mask_basis: OnceLock<Option<ProjectionMaskCanonicalBasis>>,
 }
+
+impl Clone for ProjectionAspectRequirement {
+    fn clone(&self) -> Self {
+        let mask_basis = OnceLock::new();
+        if let Some(basis) = self.mask_basis.get() {
+            let _ = mask_basis.set(basis.clone());
+        }
+        Self {
+            aspect_key: self.aspect_key.clone(),
+            mask: self.mask.clone(),
+            locator: self.locator.clone(),
+            mask_basis,
+        }
+    }
+}
+
+impl PartialEq for ProjectionAspectRequirement {
+    fn eq(&self, other: &Self) -> bool {
+        self.aspect_key == other.aspect_key
+            && self.mask == other.mask
+            && self.locator == other.locator
+    }
+}
+
+impl Eq for ProjectionAspectRequirement {}
 
 impl ProjectionAspectScope {
     pub fn owned_allocation_capacity_bytes(&self) -> usize {
@@ -87,18 +113,22 @@ impl ProjectionAspectScope {
 
 impl ProjectionAspectRequirement {
     fn owned_allocation_capacity_bytes(&self) -> usize {
-        let basis_bytes = self.mask_basis.as_ref().map_or(0, |basis| {
-            basis
-                .payload()
-                .owned_allocation_capacity_bytes()
-                .saturating_add(
-                    basis
-                        .basis()
-                        .basis()
-                        .value()
-                        .owned_allocation_capacity_bytes(),
-                )
-        });
+        let basis_bytes = self
+            .mask_basis
+            .get()
+            .and_then(Option::as_ref)
+            .map_or(0, |basis| {
+                basis
+                    .payload()
+                    .owned_allocation_capacity_bytes()
+                    .saturating_add(
+                        basis
+                            .basis()
+                            .basis()
+                            .value()
+                            .owned_allocation_capacity_bytes(),
+                    )
+            });
         self.aspect_key
             .owned_allocation_capacity_bytes()
             .saturating_add(self.mask.owned_allocation_capacity_bytes())
@@ -130,18 +160,19 @@ impl ProjectionAspectRequirement {
     }
 
     pub fn mask_basis(&self) -> Option<&ProjectionMaskCanonicalBasis> {
-        self.mask_basis.as_ref()
+        self.mask_basis
+            .get_or_init(|| prepare_projection_mask_for_canonical_basis(&self.aspect_key, &self.mask))
+            .as_ref()
     }
 
     fn new(aspect_key: AspectKey, mask: AspectMask<ProjectionMask>) -> Self {
         let locator =
             AspectMaskLocator::projection(LocatorAuthority::Projected, aspect_key.clone(), &mask);
-        let mask_basis = prepare_projection_mask_for_canonical_basis(&aspect_key, &mask);
         Self {
             aspect_key,
             mask,
             locator,
-            mask_basis,
+            mask_basis: OnceLock::new(),
         }
     }
 }

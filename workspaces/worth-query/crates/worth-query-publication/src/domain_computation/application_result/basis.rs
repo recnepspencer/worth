@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationQueryAccessReceipt, WorthQueryApplicationQueryBasisPosture,
 };
@@ -7,7 +8,7 @@ use worth_query_execution::facade::primary_graph::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryPublishedApplicationBasis {
     runtime_instance: u64,
-    branch: String,
+    branch: Arc<str>,
     snapshot: u64,
     version: u64,
     posture: WorthQueryPublishedApplicationBasisPosture,
@@ -23,7 +24,7 @@ impl WorthQueryPublishedApplicationBasis {
         let identity = receipt.basis_identity();
         Self {
             runtime_instance: identity.runtime_instance_id(),
-            branch: identity.branch_id().0.clone(),
+            branch: Arc::from(identity.branch_id().0.as_str()),
             snapshot: identity.snapshot_id().0,
             version: receipt.basis_version().as_u64(),
             posture: match receipt.basis_posture() {
@@ -31,6 +32,21 @@ impl WorthQueryPublishedApplicationBasis {
                     WorthQueryPublishedApplicationBasisPosture::SelectedProduct
                 }
             },
+        }
+    }
+
+    pub(super) fn from_standing_point_read(
+        runtime_instance: u64,
+        branch: Arc<str>,
+        snapshot: u64,
+        version: u64,
+    ) -> Self {
+        Self {
+            runtime_instance,
+            branch,
+            snapshot,
+            version,
+            posture: WorthQueryPublishedApplicationBasisPosture::SelectedProduct,
         }
     }
 

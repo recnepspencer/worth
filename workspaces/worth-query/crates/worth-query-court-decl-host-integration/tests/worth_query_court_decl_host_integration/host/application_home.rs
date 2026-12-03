@@ -12,6 +12,8 @@ mod program_support;
 mod single_wal_member;
 mod sustained_commits;
 mod warm_commit_allocations;
+mod warm_point_read_allocations;
+mod warm_point_read_standing_admission;
 pub(crate) mod temporal;
 mod workflow_configuration;
 use std::{
