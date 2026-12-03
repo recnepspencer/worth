@@ -20,10 +20,10 @@ impl<S, O, I, Scope> WorthQueryApplicationEffectProgramBuilder<S, O, I, Scope> {
     #[inline(always)]
     pub(crate) fn native_selection(&self) -> EffectSelection<'_> {
         EffectSelection {
-            layout: &self.layout,
-            program: &self.program,
-            facts: &self.read_set.facts,
-            routes: &self.read_set.effect_routes,
+            layout: &self.authoring.layout,
+            program: &self.authoring.program,
+            facts: &self.read_set.core.facts,
+            routes: &self.read_set.core.effect_routes,
             runtime: self.read_set.admission.runtime_authority(),
             binding: self.read_set.admission.binding_identity(),
             admission: self.read_set.admission.admission_identity(),

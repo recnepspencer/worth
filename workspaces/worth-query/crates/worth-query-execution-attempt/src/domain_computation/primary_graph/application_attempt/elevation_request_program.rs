@@ -79,7 +79,7 @@ pub fn validate_elevation_request_program<Schema, Operation, Input, Scope>(
     let expected = request_effects(binding)?;
     let base_count = 6 + usize::from(binding.resource_relation().is_some());
     if lifecycle_effects_are_exact(
-        &program.effects,
+        &program.core.effects,
         &expected,
         base_count,
         binding.lifecycle_effect(),

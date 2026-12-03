@@ -2,6 +2,7 @@
 //! and `WorthQueryApplicationEffectProgramBuilder` internals strictly to upper
 //! execution split crates. Never exported on `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -30,7 +31,9 @@ use crate::ports::OpaqueAuthoredEditStage;
 /// Unpacked internal fields of a `WorthQueryApplicationEffectProgram` for upper
 /// execution split crates only.
 pub struct EffectProgramParts<Schema, Operation, Input, Scope> {
-    pub inbound_completion: Option<Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>>,
+    pub inbound_completion: Option<
+        Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>,
+    >,
     pub producer_round_limits: (NonZeroUsize, NonZeroUsize),
     pub authored_stages: Vec<OpaqueAuthoredEditStage<Schema>>,
     pub synchronous_outputs: Vec<CapturedSynchronousOutputs>,
@@ -45,7 +48,8 @@ pub struct EffectProgramParts<Schema, Operation, Input, Scope> {
     pub conditional_definition: Option<WorthQueryAdmittedApplicationConditionalDefinition>,
     pub effect_posture: WorthQueryApplicationEffectPosture,
     pub output_correspondence: WorthQueryApplicationOutputCorrespondenceCandidate,
-    pub persistent_names: worth_query_execution_lineage::facade::persistent_naming::AuthoredOperationNaming,
+    pub persistent_names:
+        worth_query_execution_lineage::facade::persistent_naming::AuthoredOperationNaming,
     pub retain_output_demand_observation: bool,
     pub retain_client_observation: bool,
     pub producer_required_invariants: &'static [WorthQueryProducerInvariantRequirement],
@@ -162,17 +166,20 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             authored_stages: parts.authored_stages,
             synchronous_outputs: parts.synchronous_outputs,
             read_set: parts.read_set,
-            effects: parts.effects,
-            conditional_definition: parts.conditional_definition,
-            effect_posture: parts.effect_posture,
-            output_correspondence: parts.output_correspondence,
-            persistent_names: parts.persistent_names,
-            retain_output_demand_observation: parts.retain_output_demand_observation,
-            retain_client_observation: parts.retain_client_observation,
-            producer_required_invariants: parts.producer_required_invariants,
             inbound_completion: parts.inbound_completion,
-            output_currentness_facts: parts.output_currentness_facts,
-            content_attachments: parts.content_attachments,
+
+            core: EffectProgramCore {
+                effects: parts.effects,
+                conditional_definition: parts.conditional_definition,
+                effect_posture: parts.effect_posture,
+                output_correspondence: parts.output_correspondence,
+                persistent_names: parts.persistent_names,
+                retain_output_demand_observation: parts.retain_output_demand_observation,
+                retain_client_observation: parts.retain_client_observation,
+                producer_required_invariants: parts.producer_required_invariants,
+                output_currentness_facts: parts.output_currentness_facts,
+                content_attachments: parts.content_attachments,
+            },
         }
     }
 
@@ -186,17 +193,17 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             authored_stages: self.authored_stages,
             synchronous_outputs: self.synchronous_outputs,
             read_set: self.read_set,
-            effects: self.effects,
-            conditional_definition: self.conditional_definition,
-            effect_posture: self.effect_posture,
-            output_correspondence: self.output_correspondence,
-            persistent_names: self.persistent_names,
-            retain_output_demand_observation: self.retain_output_demand_observation,
-            retain_client_observation: self.retain_client_observation,
-            producer_required_invariants: self.producer_required_invariants,
+            effects: self.core.effects,
+            conditional_definition: self.core.conditional_definition,
+            effect_posture: self.core.effect_posture,
+            output_correspondence: self.core.output_correspondence,
+            persistent_names: self.core.persistent_names,
+            retain_output_demand_observation: self.core.retain_output_demand_observation,
+            retain_client_observation: self.core.retain_client_observation,
+            producer_required_invariants: self.core.producer_required_invariants,
             inbound_completion: self.inbound_completion,
-            output_currentness_facts: self.output_currentness_facts,
-            content_attachments: self.content_attachments,
+            output_currentness_facts: self.core.output_currentness_facts,
+            content_attachments: self.core.content_attachments,
         }
     }
 
@@ -225,11 +232,11 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
     }
 
     fn effects(&self) -> &[WorthQueryApplicationRealizedEffect] {
-        &self.effects
+        &self.core.effects
     }
 
     fn effects_mut(&mut self) -> &mut Vec<WorthQueryApplicationRealizedEffect> {
-        &mut self.effects
+        &mut self.core.effects
     }
 
     fn authored_stages(&self) -> &[OpaqueAuthoredEditStage<Schema>] {
@@ -255,51 +262,51 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
     fn conditional_definition(
         &self,
     ) -> Option<&WorthQueryAdmittedApplicationConditionalDefinition> {
-        self.conditional_definition.as_ref()
+        self.core.conditional_definition.as_ref()
     }
 
     fn effect_posture(&self) -> WorthQueryApplicationEffectPosture {
-        self.effect_posture
+        self.core.effect_posture
     }
 
     fn set_effect_posture(&mut self, posture: WorthQueryApplicationEffectPosture) {
-        self.effect_posture = posture;
+        self.core.effect_posture = posture;
     }
 
     fn output_correspondence(&self) -> &WorthQueryApplicationOutputCorrespondenceCandidate {
-        &self.output_correspondence
+        &self.core.output_correspondence
     }
 
     fn output_currentness_facts(&self) -> Option<&OutputCurrentnessFacts> {
-        self.output_currentness_facts.as_ref()
+        self.core.output_currentness_facts.as_ref()
     }
 
     fn set_output_currentness_facts(&mut self, facts: Option<OutputCurrentnessFacts>) {
-        self.output_currentness_facts = facts;
+        self.core.output_currentness_facts = facts;
     }
 
     fn retain_output_demand_observation(&self) -> bool {
-        self.retain_output_demand_observation
+        self.core.retain_output_demand_observation
     }
 
     fn or_retain_output_demand_observation(&mut self, flag: bool) {
-        self.retain_output_demand_observation |= flag;
+        self.core.retain_output_demand_observation |= flag;
     }
 
     fn retain_client_observation(&self) -> bool {
-        self.retain_client_observation
+        self.core.retain_client_observation
     }
 
     fn or_retain_client_observation(&mut self, flag: bool) {
-        self.retain_client_observation |= flag;
+        self.core.retain_client_observation |= flag;
     }
 
     fn producer_required_invariants(&self) -> &'static [WorthQueryProducerInvariantRequirement] {
-        self.producer_required_invariants
+        self.core.producer_required_invariants
     }
 
     fn content_attachments(&self) -> &RelationalContentAttachments {
-        &self.content_attachments
+        &self.core.content_attachments
     }
 }
 
@@ -320,40 +327,40 @@ impl<Schema, Operation, Input, Scope>
     }
 
     fn layout(&self) -> &Arc<WorthQueryPrimaryGraphLayout> {
-        &self.layout
+        &self.authoring.layout
     }
 
     fn program_token(&self) -> &Arc<()> {
-        &self.program
+        &self.authoring.program
     }
 
     fn effects(&self) -> &[WorthQueryApplicationRealizedEffect] {
-        &self.effects
+        &self.authoring.effects
     }
 
     fn effects_mut(&mut self) -> &mut Vec<WorthQueryApplicationRealizedEffect> {
-        &mut self.effects
+        &mut self.authoring.effects
     }
 
     fn keys_mut(&mut self) -> &mut BTreeSet<(KindId, String)> {
-        &mut self.keys
+        &mut self.authoring.keys
     }
 
     fn output_correspondence_mut(
         &mut self,
     ) -> &mut WorthQueryApplicationOutputCorrespondenceCandidate {
-        &mut self.output_correspondence
+        &mut self.authoring.output_correspondence
     }
 
     fn creation_partition(&self) -> Option<WorthQueryApplicationCreationPartition> {
-        self.creation_partition
+        self.authoring.creation_partition
     }
 
     fn content_attachments_mut(&mut self) -> &mut RelationalContentAttachments {
-        &mut self.content_attachments
+        &mut self.authoring.content_attachments
     }
 
     fn content_denial_mut(&mut self) -> &mut Option<WorthQueryValueDecodeDenial> {
-        &mut self.content_denial
+        &mut self.authoring.content_denial
     }
 }

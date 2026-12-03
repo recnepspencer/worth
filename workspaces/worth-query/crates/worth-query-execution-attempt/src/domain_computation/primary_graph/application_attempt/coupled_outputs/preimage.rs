@@ -24,8 +24,8 @@ impl<'a> CoupledPreImage<'a> {
         outputs: &'a WorthQueryApplicationOutputCorrespondenceCandidate,
     ) -> Self {
         Self {
-            facts: &reads.facts,
-            projection: reads.application_projection.as_deref(),
+            facts: &reads.core.facts,
+            projection: reads.core.application_projection.as_deref(),
             demand: None,
             outputs,
         }

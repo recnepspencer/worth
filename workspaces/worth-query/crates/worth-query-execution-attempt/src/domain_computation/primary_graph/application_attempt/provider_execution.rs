@@ -21,6 +21,7 @@ pub use resource_request::application_resource_request;
 pub mod inline_type_budget;
 
 pub mod registered;
+pub(crate) use registered::ProviderAttemptRegistrationContextCore;
 pub use registered::{
     WorthQueryProviderAttemptRegistrationContext, WorthQueryRegisteredProviderAttempt,
 };

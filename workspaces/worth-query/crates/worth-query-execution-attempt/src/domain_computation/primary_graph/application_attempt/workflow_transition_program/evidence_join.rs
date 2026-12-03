@@ -2,8 +2,8 @@ use crate::domain_computation::primary_graph::application_attempt::check_request
 use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::*;
 use super::transition_publication::{self, TransitionEvidence, TransitionSettlement};
+use super::*;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<
@@ -220,8 +220,15 @@ where
 
         let progress_update = admitted.prepare_progress_update(outcome, None)?;
         Ok(transition_publication::finish(
-            admitted, layout, *compiled.program_revision(), effects, Some(evidence_currentness),
-            TransitionSettlement::Continue { progress: progress_update, evidence: TransitionEvidence::None },
+            admitted,
+            layout,
+            *compiled.program_revision(),
+            effects,
+            Some(evidence_currentness),
+            TransitionSettlement::Continue {
+                progress: progress_update,
+                evidence: TransitionEvidence::None,
+            },
         ))
     }
 }

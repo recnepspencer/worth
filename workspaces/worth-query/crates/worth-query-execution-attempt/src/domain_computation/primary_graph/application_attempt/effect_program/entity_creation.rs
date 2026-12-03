@@ -58,7 +58,8 @@ impl<Schema, Operation, Input, Scope>
         key: &str,
     ) -> Result<WorthQueryApplicationEffectEntity<Schema, ()>, WorthQueryApplicationAttemptDenial>
     {
-        let partition = super::core::context_partition(&self.program, context.borrowed())?;
+        let partition =
+            super::core::context_partition(&self.authoring.program, context.borrowed())?;
         let key = WorthQueryApplicationEntityKey::<Schema, ()>::new(key).map_err(|_| {
             denial(
                 WorthQueryApplicationAttemptDenialKind::InvalidEffectValue,

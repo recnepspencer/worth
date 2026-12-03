@@ -1,5 +1,5 @@
 use super::super::provider_execution::{
-    progression_denied, WorthQueryProviderAttemptRegistrationContext,
+    progression_denied, ProviderAttemptRegistrationContextCore,
     WorthQueryProviderProgressionOutcome, WorthQueryRegisteredProviderAttempt,
 };
 use super::super::WorthQueryApplicationCommitDenialStage as DenialStage;
@@ -48,27 +48,20 @@ pub struct WorthQueryRegisteredProviderAttemptSeal {
 
 pub struct WorthQueryProviderRegistrationInspectionPermit(());
 
-impl WorthQueryProviderRegistrationInspectionPermit {
-    fn mint() -> Self {
-        Self(())
-    }
-}
-
 impl WorthQueryProviderEffectRegistrationSeal {
     fn mint() -> Self {
         Self { _owner_mint: () }
     }
 }
 
-pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
+pub(super) fn register_provider_attempt<'run>(
     prepared: WorthQueryPreparedApplicationProviderAttempt,
     staged: crate::domain_computation::WorthQuerySessionBoundReadsAndEffects<'run>,
     authorization: crate::domain_computation::authorization::WorthQueryProviderAuthorizationDecisionFacts,
     attempt_basis: super::super::provider_execution::WorthQueryApplicationAttemptBasis,
-    context: WorthQueryProviderAttemptRegistrationContext<'_, Schema, Operation, Input, Scope>,
+    context: ProviderAttemptRegistrationContextCore<'_>,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<WorthQueryRegisteredProviderAttempt<'run>, WorthQueryProviderProgressionOutcome> {
-    let inspection = WorthQueryProviderRegistrationInspectionPermit::mint();
     let WorthQueryPreparedApplicationProviderAttempt {
         workflow_origin,
         local_action_settlement,
@@ -104,7 +97,7 @@ pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
     }
     let mut effects = effects;
     if let Err(denial) = effects.lower_persistent_names(|naming| {
-        context.provider(&inspection).lower_operation_names(
+        context.provider.lower_operation_names(
             &staged.execution_request(),
             affinity.product_publication(),
             naming,
@@ -115,13 +108,13 @@ pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
             super::super::WorthQueryApplicationCommitDenial::persistent_name_output(denial),
         ));
     }
-    let allocation_control = crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl::new(context.admission(&inspection).publication_request(), allocation_policy);
-    let control = crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(allocation_control.policy(), Some(context.admission(&inspection).publication_request()));
+    let allocation_control = crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl::new(context.admission.publication_request(), allocation_policy);
+    let control = crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(allocation_control.policy(), Some(context.admission.publication_request()));
     // The completed handler payload precedes fresh authorization's overlay.
     // Correctable ordinary sources retain all semantic reads, including the
     // projected prefix, rather than only output-source observations.
     let correction_facts = context
-        .admission(&inspection)
+        .admission
         .allowed_graph_contract()
         .aftermath()
         .filter(|contract| contract.correction_disclosure().is_some())
@@ -182,12 +175,12 @@ pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
     };
     let expected_steps = effects.shared_expected_steps();
     if let Some(source) = context
-        .aftermath_causality(&inspection)
+        .aftermath_causality
         .map(|causality| causality.prepared_correction())
         && let Err(denial) = source.validate_authored_candidate(
             &effects.native_publication_roles().collect::<Vec<_>>(),
             effects.batch(),
-            context.admission(&inspection).publication_request(),
+            context.admission.publication_request(),
         )
     {
         let _ = staged.abort();
@@ -210,7 +203,7 @@ pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
         });
     }
     if let Some(source) = context
-        .aftermath_causality(&inspection)
+        .aftermath_causality
         .map(|causality| causality.prepared_correction())
         && let Err(denial) = source.validate_workflow_candidate(effects.batch())
     {
@@ -222,40 +215,38 @@ pub(super) fn register_provider_attempt<'run, Schema, Operation, Input, Scope>(
     let no_external_effect =
         worth_query_installation::facade::InstalledExternalEffectContract::None;
     let external_effect = match effects.selected_external_contract(
-        context
-            .admission(&inspection)
-            .allowed_graph_contract()
-            .external_effect(),
+        context.admission.allowed_graph_contract().external_effect(),
         local_action_settlement.as_ref(),
     ) {
         Ok(contract) => contract.unwrap_or(&no_external_effect),
         Err(detail) => return abort_registration_with_detail(staged, detail.into()),
     };
-    let dispatch_outbox = context.provider(&inspection).register_application_attempt(
-        WorthQueryApplicationAttemptRegistration {
-            workflow_origin,
-            required_output_demand,
-            effect_owner: WorthQueryProviderEffectRegistrationSeal::mint(),
-            affinity,
-            decision_facts,
-            effects,
-            idempotency: context.idempotency(&inspection),
-            original_authority: context.original_authority(&inspection),
-            outcome_identity: context.outcome_identity(&inspection),
-            retained_authorization_fact_count: context
-                .admission(&inspection)
-                .graph_work_decision_fact_count(),
-            external_effect,
-            preimage_demand: preimage_demand.as_ref(),
-            aftermath_causality: context.aftermath_causality(&inspection).cloned(),
-            conditional_definition,
-            retain_output_demand_observation,
-            retain_client_observation,
-            producer_required_invariants,
-            source_fact_rebase,
-            consumed_outputs,
-        },
-    );
+    let dispatch_outbox =
+        context
+            .provider
+            .register_application_attempt(WorthQueryApplicationAttemptRegistration {
+                workflow_origin,
+                required_output_demand,
+                effect_owner: WorthQueryProviderEffectRegistrationSeal::mint(),
+                affinity,
+                decision_facts,
+                effects,
+                idempotency: context.idempotency,
+                original_authority: context.retain_original_authority(),
+                outcome_identity: context.outcome_identity,
+                retained_authorization_fact_count: context
+                    .admission
+                    .graph_work_decision_fact_count(),
+                external_effect,
+                preimage_demand: preimage_demand.as_ref(),
+                aftermath_causality: context.aftermath_causality.cloned(),
+                conditional_definition,
+                retain_output_demand_observation,
+                retain_client_observation,
+                producer_required_invariants,
+                source_fact_rebase,
+                consumed_outputs,
+            });
     match dispatch_outbox {
         Ok(completion) => Ok(completion.finish(
             WorthQueryRegisteredProviderAttemptSeal { _owner_mint: () },

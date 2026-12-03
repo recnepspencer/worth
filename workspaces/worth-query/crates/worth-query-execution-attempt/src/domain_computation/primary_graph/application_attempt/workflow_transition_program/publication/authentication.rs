@@ -162,6 +162,7 @@ impl<Schema> PreparedWorkflowApprovalAuthentication<Schema> {
         let expected = &self.descriptor;
         self.matches_basis(
             program
+                .core
                 .output_currentness_facts
                 .as_ref()
                 .map(|facts| facts.facts()),

@@ -3,6 +3,7 @@ use super::{
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
     WorthQueryProjectedApplicationMutation,
 };
+use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
 
 impl<Schema, Operation, Input, Scope>
     WorthQueryCompleteApplicationReadSet<
@@ -23,17 +24,20 @@ impl<Schema, Operation, Input, Scope>
             authored_stages: Vec::new(),
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
             read_set: self,
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
             inbound_completion: None,
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
+
+            core: EffectProgramCore {
+                effects,
+                conditional_definition: None,
+                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
+                persistent_names: Default::default(),
+                output_correspondence: Default::default(),
+                retain_output_demand_observation: false,
+                retain_client_observation: false,
+                producer_required_invariants: &[],
+                output_currentness_facts: None,
+                content_attachments: Default::default(),
+            },
         }
     }
 }

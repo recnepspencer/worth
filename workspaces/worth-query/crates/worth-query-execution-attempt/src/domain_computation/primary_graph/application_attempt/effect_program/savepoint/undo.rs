@@ -21,10 +21,10 @@ pub(in super::super) struct AuthoringUndo {
 impl AuthoringUndo {
     pub(in super::super) fn open<S, O, I, Scope>(builder: &Builder<S, O, I, Scope>) -> Self {
         Self {
-            prefix: builder.effects.len(),
-            staged_partition: builder.savepoints.staged_partition,
-            creation_partition: builder.creation_partition,
-            content_denial: builder.content_denial,
+            prefix: builder.authoring.effects.len(),
+            staged_partition: builder.authoring.savepoints.staged_partition,
+            creation_partition: builder.authoring.creation_partition,
+            content_denial: builder.authoring.content_denial,
             correspondence: None,
             names: None,
             content: None,
@@ -66,37 +66,44 @@ impl AuthoringUndo {
     }
 
     pub(in super::super) fn restore<S, O, I, Scope>(self, builder: &mut Builder<S, O, I, Scope>) {
-        builder.savepoints.staged_effect_count = self.prefix;
-        builder.savepoints.staged_partition = self.staged_partition;
-        builder.creation_partition = self.creation_partition;
-        builder.content_denial = self.content_denial;
+        builder.authoring.savepoints.staged_effect_count = self.prefix;
+        builder.authoring.savepoints.staged_partition = self.staged_partition;
+        builder.authoring.creation_partition = self.creation_partition;
+        builder.authoring.content_denial = self.content_denial;
         if let Some(correspondence) = self.correspondence {
-            builder.output_correspondence = correspondence;
+            builder.authoring.output_correspondence = correspondence;
         }
         if let Some(names) = self.names {
-            builder.persistent_names = names;
+            builder.authoring.persistent_names = names;
         }
         if let Some(content) = self.content {
-            builder.content_attachments = content;
+            builder.authoring.content_attachments = content;
         }
-        for effect in builder.effects.drain(self.prefix..) {
+        for effect in builder.authoring.effects.drain(self.prefix..) {
             use WorthQueryApplicationRealizedEffect as Effect;
             match effect {
                 Effect::CreateEntity { kind, key, .. }
                 | Effect::CreateRelation { kind, key, .. } => {
-                    builder.keys.remove(&(kind, key));
+                    builder.authoring.keys.remove(&(kind, key));
                 }
                 _ => {}
             }
         }
-        builder.field_write_positions.discard_suffix(self.prefix);
-        builder.case_transitions.retain(|_, groups| {
+        builder
+            .authoring
+            .field_write_positions
+            .discard_suffix(self.prefix);
+        builder.authoring.case_transitions.retain(|_, groups| {
             groups.retain(|_, slots| slots.iter().all(|slot| *slot < self.prefix));
             !groups.is_empty()
         });
-        builder.savepoints.creation_grants.split_off(&self.prefix);
+        builder
+            .authoring
+            .savepoints
+            .creation_grants
+            .split_off(&self.prefix);
         for (slot, original) in self.original {
-            builder.effects[slot] = original;
+            builder.authoring.effects[slot] = original;
         }
     }
 }

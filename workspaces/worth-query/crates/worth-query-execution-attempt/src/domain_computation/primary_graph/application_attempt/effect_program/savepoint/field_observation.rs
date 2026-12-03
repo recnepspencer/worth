@@ -14,7 +14,7 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         target: &WorthQueryApplicationEffectEntity<S, Entity>,
         field: ColumnIdentity,
     ) -> Result<Option<AspectValue>, WorthQuerySavepointDenial> {
-        if self.savepoints.transaction.is_none() {
+        if self.authoring.savepoints.transaction.is_none() {
             return Err(WorthQuerySavepointDenial::UnsupportedCandidate);
         }
         self.validate_target(target, field.entity())?;
@@ -30,10 +30,17 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         };
         let ordinal = self
             .read_set
+            .core
             .effect_routes
-            .field_ordinal(&self.read_set.facts, *entity_id, &locator)
+            .field_ordinal(&self.read_set.core.facts, *entity_id, &locator)
             .ok_or_else(read_denied)?;
-        if self.read_set.installed_read_scopes.get(ordinal).is_none() {
+        if self
+            .read_set
+            .core
+            .installed_read_scopes
+            .get(ordinal)
+            .is_none()
+        {
             return Err(read_denied().into());
         }
         let key = WorthQueryApplicationFactKey::Field {
@@ -41,7 +48,7 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
             entity_id: *entity_id,
             locator,
         };
-        let layout = Arc::clone(&self.layout);
+        let layout = Arc::clone(&self.authoring.layout);
         let mut result = None;
         self.inspect_savepoint_body(execution, &mut |pin| {
             result = Some(observe_applied_fact(execution, &layout, &key, pin));

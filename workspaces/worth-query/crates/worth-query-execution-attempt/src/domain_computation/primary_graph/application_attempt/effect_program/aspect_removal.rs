@@ -6,6 +6,7 @@ use worth_relational::facade::identity::EntityId;
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>
 {
+    #[inline(always)]
     pub fn remove_aspect<F, Entity, Aspect>(
         &mut self,
         target: &WorthQueryApplicationEffectEntity<Schema, Entity>,

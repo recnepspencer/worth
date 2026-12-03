@@ -66,15 +66,15 @@ impl<Schema, Operation, Input, Scope>
             || admission.installed_capability_identity() != Some(authority.capability)
             || admission.governed_input_identity() != Some(&authority.input_identity)
             || self.read_set.lease.product().product_branch() != authority.branch
-            || self.read_set.workflow_birth_binding.is_some()
-            || self.read_set.workflow_succession_binding.is_some()
-            || self.read_set.workflow_authority_binding.is_some()
+            || self.read_set.core.workflow_birth_binding.is_some()
+            || self.read_set.core.workflow_succession_binding.is_some()
+            || self.read_set.core.workflow_authority_binding.is_some()
             || enrollment.binding() != authority.binding
             || enrollment.role() != authority.role
         {
             return Err(mismatch("birth admission affinity changed"));
         }
-        let subject = (authority.subject)(&self.output_correspondence)?;
+        let subject = (authority.subject)(&self.core.output_correspondence)?;
         let expected_kind = self
             .read_set
             .lease
@@ -84,7 +84,7 @@ impl<Schema, Operation, Input, Scope>
         // The retained Create token must name this body's actual creation in
         // this candidate. Do not manufacture one from the role's text.
         if subject.kind_id != expected_kind || subject.client_key != worth_relational::facade::symbols::ClientKey::raw(creation.key())
-            || self.effects.iter().filter(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::CreateEntity { kind, key, partition: WorthQueryApplicationCreationPartition::Context(partition), .. }
+            || self.core.effects.iter().filter(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::CreateEntity { kind, key, partition: WorthQueryApplicationCreationPartition::Context(partition), .. }
                 if *kind == subject.kind_id && key == creation.key() && *partition == subject.partition_id)).count() != 1 {
             return Err(mismatch("birth output does not belong to this creation candidate"));
         }
@@ -111,17 +111,17 @@ impl<Schema, Operation, Input, Scope>
                 Ok::<(), WorthQueryApplicationAttemptDenial>(())
             },
         )?;
-        self.effects.try_reserve(effects.len()).map_err(|_| {
+        self.core.effects.try_reserve(effects.len()).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
                 super::super::super::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
                 "workflow birth effect allocation failed",
             )
         })?;
-        self.effects.extend(effects);
-        self.effect_posture = crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::ApplicationWithPlatform;
+        self.core.effects.extend(effects);
+        self.core.effect_posture = crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::ApplicationWithPlatform;
         self.read_set.workflow_deadline = authority.carry.deadline;
         self.read_set.new_commit_refusal = authority.refusal;
-        self.read_set.workflow_birth_binding = Some(WorkflowBirthBindingProof {
+        self.read_set.core.workflow_birth_binding = Some(WorkflowBirthBindingProof {
             binding: authority.binding,
             role: authority.role,
             key_identity: authority.key_identity,

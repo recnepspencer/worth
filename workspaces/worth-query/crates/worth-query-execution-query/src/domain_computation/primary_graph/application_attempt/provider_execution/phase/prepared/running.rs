@@ -23,9 +23,10 @@ use crate::domain_computation::primary_graph::application_attempt::{
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::provider_denial::{denied, denied_with_detail};
 use super::{LocalWorkflowSettlementPublication, WorthQueryPreparedApplicationCommit};
 use worth_query_execution_runtime::facade::ports::ApplicationOperationBindingInternalPort as _;
-use crate::domain_computation::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryPrimaryGraphApplicationRuntime,
-};
+use crate::domain_computation::primary_graph::application_runtime::WorthQueryApplicationRuntimeCore;
+use crate::domain_computation::provider_session::{WorthQueryManagedGraphWorkSession, WorthQueryMutationRunBinding};
+use crate::domain_computation::WorthQueryRunningDirectRun;
+use crate::domain_computation::authorization::WorthQueryAdmittedOperation;
 use crate::domain_computation::primary_graph::application_attempt::{
     provider_binding::WorthQueryPreparedApplicationProviderAttempt,
     snapshot_lease::WorthQueryApplicationSnapshotLease,
@@ -110,81 +111,33 @@ where
         idempotency,
         aftermath_causality,
     } = prepared;
-    if mode.is_dry_run() && coupled_outputs.is_declared() {
-        return Err(denied_with_detail(
-            DenialStage::ProposalBinding,
-            "dry-run requires an intent without coupled or authored publication stages",
-        ));
-    }
     let idempotency = *idempotency;
-    let snapshot = lease.snapshot();
-    let execution = phase
-        .execution_request_for(&application.runtime.product_runtime)
-        .map_err(|foreign| {
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(foreign)
-                .into_commit_outcome()
-        })?;
-    let completion_storage =
-        completion_storage::ApplicationCommitCompletionStorage::prepare(&execution)?;
+    let (execution, completion_storage) =
+        prepare_commit_start(phase, &application.runtime, mode, &coupled_outputs)?;
     let attempt_basis = WorthQueryApplicationAttemptBasis::capture(
         application,
         &admission,
-        snapshot,
+        lease.snapshot(),
         lease.product(),
         execution.allocation_policy(),
     )?;
     let operation = bind_execution_operation(
-        application,
-        &admission,
+        &application.runtime,
+        application.installed_schema.owner(),
+        admission.reentry_parts().0,
         &lease,
         effect_posture,
         &native_reference_invariants,
         execution,
     )?;
-    let reserved = admission
-        .graph_work_mut()
-        .take_operation_capacity()
-        .ok_or_else(|| denied(DenialStage::ResourceAdmission))?;
-    let attempt = start_reserved_direct_resource_attempt(
-        application.runtime.execution(),
+    let (running, mutation_run) = start_commit_run(
+        &application.runtime,
+        admission.graph_work_mut(),
         &operation,
-        reserved,
-    )
-    .map_err(|_| denied(DenialStage::ResourceAdmission))?;
-    let read_request = WorthQueryManagedTruthReadRequest::for_product(
-        lease.product(),
-        SnapshotReadPacket::new(Vec::new()),
-    );
-    let request_bridge = application
-        .runtime
-        .bridge
-        .ordinary()
-        .fork_managed_request_lane();
-    let run_admission = application.runtime.execution().managed_run_admission(
-        &request_bridge,
-        application.runtime.product_runtime.source(),
-    );
-    let running = if mode.is_dry_run() {
-        run_admission.admit_application_dry_run(&operation, attempt, read_request, execution)
-    } else {
-        run_admission.admit_direct(&operation, attempt, read_request, execution)
-    }
-        .map_err(|failure| {
-            let kind = failure.kind();
-            let detail = format!("{:?}: {}", kind, failure.detail());
-            failure.release();
-            match kind {
-                crate::domain_computation::WorthQueryManagedDirectRunAdmissionFailureKind::ReadExecution(cause) => WorthQueryApplicationCommitOutcome::Denied(crate::domain_computation::primary_graph::application_attempt::provider_compare_denial::provider_session_execution_denied(cause, DenialStage::ManagedRunAdmission, detail)),
-                _ => denied_with_detail(DenialStage::ManagedRunAdmission, detail),
-            }
-        })?
-        .start();
-    let Some(mutation_run) = admission.graph_work().bind_mutation_run(&running) else {
-        let _ = running
-            .terminal(WorthQueryManagedRunTerminalKind::Failed)
-            .cleanup();
-        return Err(denied(DenialStage::ManagedRunAdmission));
-    };
+        &lease,
+        mode,
+        execution,
+    )?;
     Ok(WorthQueryRunningApplicationCommit {
         completion_storage,
         mode,
@@ -203,20 +156,93 @@ where
     })
 }
 
-fn bind_execution_operation<Schema, Operation, Input, Scope>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
+fn prepare_commit_start<'scope>(
+    phase: &WorthQueryAdvancementPhase<'scope>,
+    runtime: &WorthQueryApplicationRuntimeCore,
+    mode: ApplicationCommitMode,
+    coupled_outputs: &crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
+) -> Result<
+    (
+        worth_execution::ExecutionRequest<'scope, 'scope>,
+        completion_storage::ApplicationCommitCompletionStorage,
+    ),
+    WorthQueryApplicationCommitOutcome,
+> {
+    if mode.is_dry_run() && coupled_outputs.is_declared() {
+        return Err(denied_with_detail(
+            DenialStage::ProposalBinding,
+            "dry-run requires an intent without coupled or authored publication stages",
+        ));
+    }
+    let execution = phase
+        .execution_request_for(&runtime.product_runtime)
+        .map_err(|foreign| {
+            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::from(foreign)
+                .into_commit_outcome()
+        })?;
+    let storage = completion_storage::ApplicationCommitCompletionStorage::prepare(&execution)?;
+    Ok((execution, storage))
+}
+
+fn start_commit_run(
+    runtime: &WorthQueryApplicationRuntimeCore,
+    graph_work: &mut WorthQueryManagedGraphWorkSession,
+    operation: &WorthQueryExecutionBoundOperationAuthority,
+    lease: &WorthQueryApplicationSnapshotLease,
+    mode: ApplicationCommitMode,
+    execution: worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<
+    (WorthQueryRunningDirectRun, WorthQueryMutationRunBinding),
+    WorthQueryApplicationCommitOutcome,
+> {
+    let reserved = graph_work
+        .take_operation_capacity()
+        .ok_or_else(|| denied(DenialStage::ResourceAdmission))?;
+    let attempt = start_reserved_direct_resource_attempt(runtime.execution(), operation, reserved)
+        .map_err(|_| denied(DenialStage::ResourceAdmission))?;
+    let read_request = WorthQueryManagedTruthReadRequest::for_product(
+        lease.product(),
+        SnapshotReadPacket::new(Vec::new()),
+    );
+    let request_bridge = runtime.bridge.ordinary().fork_managed_request_lane();
+    let run_admission = runtime
+        .execution()
+        .managed_run_admission(&request_bridge, runtime.product_runtime.source());
+    let running = if mode.is_dry_run() {
+        run_admission.admit_application_dry_run(operation, attempt, read_request, execution)
+    } else {
+        run_admission.admit_direct(operation, attempt, read_request, execution)
+    }
+        .map_err(|failure| {
+            let kind = failure.kind();
+            let detail = format!("{:?}: {}", kind, failure.detail());
+            failure.release();
+            match kind {
+                crate::domain_computation::WorthQueryManagedDirectRunAdmissionFailureKind::ReadExecution(cause) => WorthQueryApplicationCommitOutcome::Denied(crate::domain_computation::primary_graph::application_attempt::provider_compare_denial::provider_session_execution_denied(cause, DenialStage::ManagedRunAdmission, detail)),
+                _ => denied_with_detail(DenialStage::ManagedRunAdmission, detail),
+            }
+        })?
+        .start();
+    let Some(mutation_run) = graph_work.bind_mutation_run(&running) else {
+        let _ = running
+            .terminal(WorthQueryManagedRunTerminalKind::Failed)
+            .cleanup();
+        return Err(denied(DenialStage::ManagedRunAdmission));
+    };
+    Ok((running, mutation_run))
+}
+
+fn bind_execution_operation(
+    runtime: &WorthQueryApplicationRuntimeCore,
+    installed_owner: &str,
+    admission: &WorthQueryAdmittedOperation,
     lease: &WorthQueryApplicationSnapshotLease,
     effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture,
     native_reference_invariants: &worth_query_installation::facade::WorthQueryInvariantExecutionContract,
     execution: worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<WorthQueryExecutionBoundOperationAuthority, WorthQueryApplicationCommitOutcome>
-where
-    Schema: ApplicationSchema,
-{
+) -> Result<WorthQueryExecutionBoundOperationAuthority, WorthQueryApplicationCommitOutcome> {
     let snapshot = lease.snapshot();
-    application
-        .runtime
+    runtime
         .primary_provider
         .observe_managed_application_bridge_plan();
     let branch = admission.graph_work().branch().truth().clone();
@@ -225,7 +251,7 @@ where
         .bridge_source_observation()
         .snapshot_identity()
         .clone();
-    let bridge = application.runtime.bridge.ordinary();
+    let bridge = runtime.bridge.ordinary();
     bridge
         .plan_truth_view_packet(
             HistoricalEvaluationDeclaration::new(
@@ -254,18 +280,15 @@ where
         .map(admit_basis_capability)
         .map_err(|_| denied(DenialStage::BasisAdmission))?;
     WorthQueryExecutionBoundOperationAuthority::bind_application_parts(
-        application.runtime.execution(),
-        application.installed_schema.owner(),
+        runtime.execution(),
+        installed_owner,
         admission.retain_installed_operation_fingerprint(),
         admission.operation().into(),
         admission.retain_resource_binding_identity(),
         &basis,
         admission.allowed_graph_contract(),
-        application.runtime.primary_graph_authority(),
-        application
-            .runtime
-            .primary_provider
-            .application_resource_support(),
+        runtime.primary_graph_authority(),
+        runtime.primary_provider.application_resource_support(),
         admission.graph_work_session_identity(),
         admission.graph_work_managed_run_identity(),
         admission.admission_identity(),

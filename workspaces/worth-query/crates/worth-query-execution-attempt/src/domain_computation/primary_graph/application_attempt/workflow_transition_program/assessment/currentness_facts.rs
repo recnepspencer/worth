@@ -21,7 +21,7 @@ pub fn bind_currentness_facts<Schema, Operation, Input, Scope>(
     let mut merged = std::collections::BTreeMap::new();
     // Completion's original prefix owns the installed projection ordinals.
     // Index dependencies for conflict checks without rearranging that prefix.
-    for (ordinal, fact) in read_set.facts.iter().enumerate() {
+    for (ordinal, fact) in read_set.core.facts.iter().enumerate() {
         let locator = fact.dependency_key();
         match merged.entry(locator) {
             std::collections::btree_map::Entry::Vacant(entry) => {
@@ -29,7 +29,7 @@ pub fn bind_currentness_facts<Schema, Operation, Input, Scope>(
             }
             std::collections::btree_map::Entry::Occupied(entry) => {
                 let (_, existing) = *entry.get();
-                if read_set.facts.get(existing) != Some(fact) {
+                if read_set.core.facts.get(existing) != Some(fact) {
                     return Err(currentness_mismatch(subject));
                 }
             }
@@ -47,7 +47,7 @@ pub fn bind_currentness_facts<Schema, Operation, Input, Scope>(
                 let existing = if additional {
                     currentness_facts.get(appended[position])
                 } else {
-                    read_set.facts.get(position)
+                    read_set.core.facts.get(position)
                 };
                 if existing != Some(fact) {
                     return Err(currentness_mismatch(subject));

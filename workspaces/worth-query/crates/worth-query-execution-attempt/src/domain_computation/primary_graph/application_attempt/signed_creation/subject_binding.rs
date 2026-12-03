@@ -79,7 +79,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
             .ok_or(Denial::CandidateMismatch)?;
         revisions.insert((locator.aspect().aspect_key(), locator.field_path()), None);
     }
-    for fact in candidate.read_set.facts.iter() {
+    for fact in candidate.read_set.core.facts.iter() {
         identity::check_interruption(context)?;
         if let Fact::SourceFieldRevision {
             entity_id,

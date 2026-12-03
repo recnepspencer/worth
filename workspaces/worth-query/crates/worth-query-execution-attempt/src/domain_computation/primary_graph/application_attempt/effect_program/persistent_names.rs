@@ -10,12 +10,12 @@ use worth_query_declaration::facade::application_naming::{
     ApplicationGroupKind, ApplicationNameSubjectKind as Subject, WorthQueryGroupPartition,
     WorthQueryName,
 };
-use worth_query_execution_lineage::facade::ports::CreatedRelationInternalPort as _;
 use worth_query_execution_lineage::facade::persistent_naming::{
     admit_output_birth, admit_same_commit_names, OperationMergeKeeper, OperationNamedOutput,
     OperationNamingEntry, OperationOutputKey, OutputBirthPosture as Posture, WorthQueryOutputBirth,
     WorthQueryOutputMergeKeeper, WorthQueryOutputNameDenial,
 };
+use worth_query_execution_lineage::facade::ports::CreatedRelationInternalPort as _;
 
 use super::{
     EffectEntityBorrowedExt, WorthQueryApplicationAttemptDenial,
@@ -42,7 +42,8 @@ impl<Schema, Operation, Input, Scope>
         birth: WorthQueryOutputBirth,
     ) -> Result<(), Refused> {
         let output = self.entity_output(created, birth, Posture::Birth)?;
-        self.reversible_names().push(OperationNamingEntry::Birth(output));
+        self.reversible_names()
+            .push(OperationNamingEntry::Birth(output));
         Ok(())
     }
 
@@ -55,7 +56,8 @@ impl<Schema, Operation, Input, Scope>
         birth: WorthQueryOutputBirth,
     ) -> Result<(), Refused> {
         let output = self.relation_output(created, birth, Posture::Birth)?;
-        self.reversible_names().push(OperationNamingEntry::Birth(output));
+        self.reversible_names()
+            .push(OperationNamingEntry::Birth(output));
         Ok(())
     }
 
@@ -185,8 +187,11 @@ impl<Schema, Operation, Input, Scope>
 
     fn persistent_name_catalog(
         &self,
-    ) -> Option<&worth_query_execution_lineage::facade::persistent_naming::LoweredExecutionNameSchemeCatalog> {
-        self.layout.persistent_names().map(|names| names.catalog())
+    ) -> Option<&worth_query_execution_lineage::facade::persistent_naming::LoweredExecutionNameSchemeCatalog>{
+        self.authoring
+            .layout
+            .persistent_names()
+            .map(|names| names.catalog())
     }
 
     fn admit_output(
@@ -205,8 +210,13 @@ impl<Schema, Operation, Input, Scope>
         })?;
         let scheme_id = admit_output_birth(catalog, subject, &subject_name, &birth, posture)
             .map_err(refused)?;
-        admit_same_commit_names(catalog, &self.persistent_names, &scheme_id, &birth)
-            .map_err(refused)?;
+        admit_same_commit_names(
+            catalog,
+            &self.authoring.persistent_names,
+            &scheme_id,
+            &birth,
+        )
+        .map_err(refused)?;
         Ok(OperationNamedOutput {
             target,
             scheme_id,
@@ -277,11 +287,14 @@ impl<Schema, Operation, Input, Scope>
                 subject_name: name.clone(),
             })
         };
-        if !std::sync::Arc::ptr_eq(created.program(), self.creation_grant(created.created_effect())) {
+        if !std::sync::Arc::ptr_eq(
+            created.program(),
+            self.creation_grant(created.created_effect()),
+        ) {
             return Err(not_created());
         }
         let Some(WorthQueryApplicationRealizedEffect::CreateRelation { kind, key, .. }) =
-            self.effects.get(created.created_effect())
+            self.authoring.effects.get(created.created_effect())
         else {
             return Err(not_created());
         };
@@ -311,10 +324,13 @@ impl<Schema, Operation, Input, Scope>
             .into_iter()
             .map(|members| {
                 let members = members.into_iter();
-                members.map(|(role, name)| (role.to_owned(), name)).collect()
+                members
+                    .map(|(role, name)| (role.to_owned(), name))
+                    .collect()
             })
             .collect();
-        self.reversible_names().push(OperationNamingEntry::GroupPartition {
+        self.reversible_names()
+            .push(OperationNamingEntry::GroupPartition {
                 group_name: G::NAME.to_owned(),
                 dissolved,
                 groups,
@@ -323,7 +339,8 @@ impl<Schema, Operation, Input, Scope>
     }
 
     fn push_retire(&mut self, subject: Subject, name: [u8; 32]) -> Result<(), Refused> {
-        self.reversible_names().push(OperationNamingEntry::Retire { subject, name });
+        self.reversible_names()
+            .push(OperationNamingEntry::Retire { subject, name });
         Ok(())
     }
 
@@ -342,11 +359,16 @@ impl<Schema, Operation, Input, Scope>
     }
 }
 
-impl<Schema, Operation, Input, Scope> WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope> {
-    fn reversible_names(&mut self) -> &mut worth_query_execution_lineage::facade::persistent_naming::AuthoredOperationNaming {
-        if let Some(undo) = self.savepoints.undo.last_mut() {
-            undo.names_changed(&self.persistent_names);
+impl<Schema, Operation, Input, Scope>
+    WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>
+{
+    fn reversible_names(
+        &mut self,
+    ) -> &mut worth_query_execution_lineage::facade::persistent_naming::AuthoredOperationNaming
+    {
+        if let Some(undo) = self.authoring.savepoints.undo.last_mut() {
+            undo.names_changed(&self.authoring.persistent_names);
         }
-        &mut self.persistent_names
+        &mut self.authoring.persistent_names
     }
 }

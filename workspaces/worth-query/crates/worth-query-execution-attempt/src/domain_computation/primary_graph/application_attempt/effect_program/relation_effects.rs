@@ -13,6 +13,7 @@ use crate::domain_computation::primary_graph::WorthQueryObservedApplicationRelat
 impl<Schema, Operation, Input, Scope>
     WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>
 {
+    #[inline(always)]
     pub(crate) fn unlink_observed<Relation, From, To>(
         &mut self,
         relation: ApplicationRelationRef<Schema, Relation, From, To>,
@@ -22,17 +23,14 @@ impl<Schema, Operation, Input, Scope>
     where
         Relation: OperationReads<Operation> + OperationUnlinks<Operation>,
     {
-        self.unlink_at_target(
-            &ApplicationOperationProgramTarget::Unlink {
-                relation: relation.name().to_owned(),
-                from: relation.from().to_owned(),
-                to: relation.to().to_owned(),
-            },
-            from,
-            to,
+        self.native_effects().unlink_observed(
+            (relation.name(), relation.from(), relation.to()),
+            from.borrowed(),
+            to.borrowed(),
         )
     }
 
+    #[inline(always)]
     pub(crate) fn unlink_at_target<From, To>(
         &mut self,
         target: &ApplicationOperationProgramTarget,
@@ -43,6 +41,7 @@ impl<Schema, Operation, Input, Scope>
             .unlink_at_target(target, from.borrowed(), to.borrowed())
     }
 
+    #[inline(always)]
     pub fn link<Relation, From, To>(
         &mut self,
         relation: ApplicationRelationRef<Schema, Relation, From, To>,
@@ -53,15 +52,12 @@ impl<Schema, Operation, Input, Scope>
     where
         Relation: OperationLinks<Operation>,
     {
-        self.link_at_target(
-            &ApplicationOperationProgramTarget::Link {
-                relation: relation.name().to_string(),
-                from: relation.from().to_string(),
-                to: relation.to().to_string(),
-            },
-            key,
-            from,
-            to,
+        let mut key = Some(key);
+        self.native_effects().link_named(
+            (relation.name(), relation.from(), relation.to()),
+            &mut || key.take().expect("one admitted key conversion").into(),
+            from.borrowed(),
+            to.borrowed(),
         )
     }
 
@@ -92,6 +88,7 @@ impl<Schema, Operation, Input, Scope>
         )
     }
 
+    #[inline(always)]
     pub fn unlink<Relation, From, To>(
         &mut self,
         relation: ApplicationRelationRef<Schema, Relation, From, To>,
@@ -100,22 +97,10 @@ impl<Schema, Operation, Input, Scope>
     where
         Relation: OperationUnlinks<Operation>,
     {
-        self.unlink_at_observation(
-            &ApplicationOperationProgramTarget::Unlink {
-                relation: relation.name().to_string(),
-                from: relation.from().to_string(),
-                to: relation.to().to_string(),
-            },
-            observed,
+        self.native_effects().unlink_observation(
+            (relation.name(), relation.from(), relation.to()),
+            observed.matching_relations,
         )
-    }
-    fn unlink_at_observation<Relation, From, To>(
-        &mut self,
-        target: &ApplicationOperationProgramTarget,
-        observed: WorthQueryObservedApplicationRelation<Schema, Relation, From, To>,
-    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        self.native_effects()
-            .unlink_at_observation(target, observed.matching_relations)
     }
 }
 

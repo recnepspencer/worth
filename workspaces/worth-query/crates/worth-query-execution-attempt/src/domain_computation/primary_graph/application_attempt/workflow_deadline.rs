@@ -3,8 +3,8 @@
 //! elapsed and commit uses that same admitted instant; cancellation stays
 //! open, so an overdue instance can always end.
 
-use worth_foundational::facade::{AspectFieldLocator, AspectValue, CanonicalTimestamp};
 use crate::domain_computation::primary_graph::workflow::instance::WorkflowInstanceState;
+use worth_foundational::facade::{AspectFieldLocator, AspectValue, CanonicalTimestamp};
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -63,9 +63,12 @@ impl WorkflowPreparationTime {
     pub fn from_admitted_at(
         admitted: Result<CanonicalTimestamp, WorthQueryRuntimeTimeDenial>,
     ) -> Self {
-        Self(admitted.ok()
-            .and_then(|at| u64::try_from(at.micros_since_unix_epoch).ok())
-            .map(|micros| micros / 1_000))
+        Self(
+            admitted
+                .ok()
+                .and_then(|at| u64::try_from(at.micros_since_unix_epoch).ok())
+                .map(|micros| micros / 1_000),
+        )
     }
 
     fn unix_milliseconds(&self) -> Result<u64, WorthQueryApplicationAttemptDenial> {

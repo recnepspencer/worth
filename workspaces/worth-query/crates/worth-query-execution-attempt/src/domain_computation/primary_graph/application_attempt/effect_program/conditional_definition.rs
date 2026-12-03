@@ -13,7 +13,7 @@ impl<Schema, Operation, Input, Scope>
         change: WorthQueryAdmittedApplicationConditionalDefinition,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         self.refuse_savepoint_effect("conditional definition change")?;
-        if self.conditional_definition.is_some() {
+        if self.authoring.conditional_definition.is_some() {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::DuplicateConditionalDefinitionChange,
                 self.read_set.admission.operation(),
@@ -29,7 +29,7 @@ impl<Schema, Operation, Input, Scope>
                 self.read_set.admission.operation(),
             ));
         }
-        self.conditional_definition = Some(change);
+        self.authoring.conditional_definition = Some(change);
         Ok(())
     }
 }

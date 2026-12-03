@@ -43,7 +43,7 @@ impl<Schema, Operation, Input, Scope>
             binding.required_field_touch(),
             self.admission.allowed_graph_contract(),
         )?;
-        validate_target(binding, target, &self.facts, &self.admission)?;
+        validate_target(binding, target, &self.core.facts, &self.admission)?;
         let effect = WorthQueryApplicationRealizedEffect::UpdateEntity {
             entity: binding.target_entity().to_owned(),
             entity_id: target.entity_id(),

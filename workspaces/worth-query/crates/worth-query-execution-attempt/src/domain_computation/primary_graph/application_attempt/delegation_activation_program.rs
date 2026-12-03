@@ -1,6 +1,6 @@
-use super::elevation_lifecycle_effects::effects_are_exact;
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::denial;
+use super::elevation_lifecycle_effects::effects_are_exact;
 use super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
@@ -61,7 +61,7 @@ pub fn validate_delegation_activation_program<Schema, Operation, Input, Scope>(
         .ok_or_else(|| transition_required(program.read_set.admission.operation()))?;
     let expected =
         activation_effects(binding, program.read_set.admission.allowed_graph_contract())?;
-    if effects_are_exact(&program.effects, &expected) {
+    if effects_are_exact(&program.core.effects, &expected) {
         Ok(())
     } else {
         Err(program_mismatch(program.read_set.admission.operation()))

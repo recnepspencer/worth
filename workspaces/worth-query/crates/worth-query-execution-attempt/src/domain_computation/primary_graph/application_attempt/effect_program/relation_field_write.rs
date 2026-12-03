@@ -32,10 +32,14 @@ impl<Schema, Operation, Input, Scope>
         // them; only the one this decision read in admits them. The runtime
         // authority is a different namespace.
         let phase = self.read_set.lease.applied_qualification();
-        let admitted = self.read_set.projection_authority.is_some_and(|authority| {
-            from.local_to(authority, phase, field.from())
-                && to.local_to(authority, phase, field.to())
-        });
+        let admitted = self
+            .read_set
+            .core
+            .projection_authority
+            .is_some_and(|authority| {
+                from.local_to(authority, phase, field.from())
+                    && to.local_to(authority, phase, field.to())
+            });
         if !admitted {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,

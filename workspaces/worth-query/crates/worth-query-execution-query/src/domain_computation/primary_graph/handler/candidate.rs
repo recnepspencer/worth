@@ -57,7 +57,9 @@ where
             <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
         >,
         execution: worth_execution::ExecutionRequest<'borrow, 'borrow>,
-        issue_savepoint_partition: Option<&'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
+        issue_savepoint_partition: Option<
+            &'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>,
+        >,
         value_bindings: &'borrow worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     ) -> Self {
         Self {
@@ -202,6 +204,7 @@ where
         self.bind_member::<Family, WorthQueryRetireOutput>(suffix, target)
     }
 
+    #[inline(always)]
     fn bind_member<Family, Action>(
         &mut self,
         suffix: &str,
@@ -211,12 +214,15 @@ where
         Family: WorthQueryApplicationOutputRoleFamily<Schema = Schema, Contract = Binding::Output>,
         Action: WorthQueryApplicationOutputAction,
     {
-        let role = OutputRoleUse::member::<Family, Action>(suffix).map_err(|_| {
-            WorthQueryApplicationAttemptDenial::new(
-                WorthQueryApplicationAttemptDenialKind::InvalidOutputRole,
-                format!("{}{suffix}", Family::PREFIX),
-            )
-        })?;
+        let role = OutputRoleUse::member::<Family, Action>(suffix)
+            .map_err(|_| invalid_member(Family::PREFIX, suffix))?;
         self.candidate.bind_output(role, target)
     }
+}
+
+fn invalid_member(prefix: &str, suffix: &str) -> WorthQueryApplicationAttemptDenial {
+    WorthQueryApplicationAttemptDenial::new(
+        WorthQueryApplicationAttemptDenialKind::InvalidOutputRole,
+        format!("{prefix}{suffix}"),
+    )
 }

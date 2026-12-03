@@ -33,7 +33,9 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         let (entity, aspect, field) = locus;
         let grant = target
             .created_effect
-            .map_or(&self.program, |position| self.creation_grant(position));
+            .map_or(&self.authoring.program, |position| {
+                self.creation_grant(position)
+            });
         core::validate_target(grant, target, entity)?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Write {
             entity: entity.to_owned(),
@@ -49,7 +51,7 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         };
         if let Some(position) = target.created_effect {
             if !matches!(
-                self.effects.get(position),
+                self.authoring.effects.get(position),
                 Some(WorthQueryApplicationRealizedEffect::CreateEntity { .. })
             ) {
                 return Err(foreign());
@@ -59,12 +61,14 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
                 return Err(foreign());
             };
             let transitions = match target_use {
-                ContentTargetUse::FragmentAttachment => self.case_transitions.get(&entity_id),
+                ContentTargetUse::FragmentAttachment => {
+                    self.authoring.case_transitions.get(&entity_id)
+                }
                 ContentTargetUse::FieldWrite => None,
             };
             aspect_removal::require_parent_not_removed(
-                &self.field_write_positions,
-                &self.effects,
+                &self.authoring.field_write_positions,
+                &self.authoring.effects,
                 entity,
                 entity_id,
                 &locator,
@@ -90,19 +94,19 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         crate::domain_computation::primary_graph::content::ContentStaging {
             basis: self.read_set.lease.product().relational_basis(),
             execution: content.0,
-            current: &self.content_attachments,
+            current: &self.authoring.content_attachments,
             bindings: content.1,
-            denial: &mut self.content_denial,
+            denial: &mut self.authoring.content_denial,
         }
         .prepare(locus, input, acquire)
     }
 
     fn adopt_content(&mut self, staged: RelationalContentAttachments) {
-        if let Some(undo) = self.savepoints.undo.last_mut() {
-            undo.content_changed(&self.content_attachments);
+        if let Some(undo) = self.authoring.savepoints.undo.last_mut() {
+            undo.content_changed(&self.authoring.content_attachments);
         }
-        self.content_attachments = staged;
-        self.savepoints.body_changed();
+        self.authoring.content_attachments = staged;
+        self.authoring.savepoints.body_changed();
     }
 
     /// Stages one fragment content field's frame; the caller's record, edit

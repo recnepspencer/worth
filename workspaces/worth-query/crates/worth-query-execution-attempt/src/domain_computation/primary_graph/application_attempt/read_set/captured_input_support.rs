@@ -23,28 +23,45 @@ impl<Schema, Operation, Input, Scope>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     ) -> Result<bool, WorthQueryApplicationAttemptDenial> {
-        self.admission
+        self.core.captured_inputs_remain_equal(
+            self.admission.reentry_parts().0,
+            &self.lease,
+            execution,
+            current,
+        )
+    }
+}
+
+impl super::complete_read_set_core::CompleteReadSetCore {
+    fn captured_inputs_remain_equal(
+        &self,
+        admission: &crate::domain_computation::authorization::WorthQueryAdmittedOperation,
+        lease: &super::WorthQueryApplicationSnapshotLease,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        current: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    ) -> Result<bool, WorthQueryApplicationAttemptDenial> {
+        admission
             .validate_current_authority()
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
         let foreign = || {
             denial(
                 WorthQueryApplicationAttemptDenialKind::ProjectionAdmissionMismatch,
-                self.admission.operation(),
+                admission.operation(),
             )
         };
-        let captured = self.lease.applied_projection().ok_or_else(foreign)?;
+        let captured = lease.applied_projection().ok_or_else(foreign)?;
         if captured.candidate_identity().proposal() != current.candidate_identity().proposal() {
             return Err(foreign());
         }
-        self.lease.handle().with_runtime(execution, |runtime| {
+        lease.handle().with_runtime(execution, |runtime| {
             for fact in self.facts.iter() {
-                self.admission
+                admission
                     .validate_current_authority()
                     .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
                 if !fact.support_equal_after_own_effect(
                     execution,
                     runtime,
-                    self.lease.snapshot(),
+                    lease.snapshot(),
                     captured,
                     current,
                 )? {

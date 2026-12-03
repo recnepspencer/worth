@@ -63,9 +63,9 @@ impl<Schema, Operation, Input, Scope>
             || admission.installed_capability_identity() != Some(authority.capability)
             || admission.governed_input_identity() != Some(&authority.input_identity)
             || self.read_set.lease.product().product_branch() != authority.branch
-            || self.read_set.workflow_succession_binding.is_some()
-            || self.read_set.workflow_birth_binding.is_some()
-            || self.read_set.workflow_authority_binding.is_some()
+            || self.read_set.core.workflow_succession_binding.is_some()
+            || self.read_set.core.workflow_birth_binding.is_some()
+            || self.read_set.core.workflow_authority_binding.is_some()
             || body.binding() != authority.binding
             || body.role() != authority.role
             || body.output_match()
@@ -76,7 +76,7 @@ impl<Schema, Operation, Input, Scope>
         {
             return Err(mismatch("succession admission affinity changed"));
         }
-        let subject = (authority.subject)(&self.output_correspondence)?;
+        let subject = (authority.subject)(&self.core.output_correspondence)?;
         if subject != admission.scope_entity_id() {
             return Err(mismatch(
                 "succession output is not this exact existing scope",
@@ -84,7 +84,7 @@ impl<Schema, Operation, Input, Scope>
         }
         let output_match = authority.output_match.map(|matching| {
             let failure = match matching.target {
-                Ok(target) if self.output_correspondence.matches_predecessor_output(&matching.declaration, target) => None,
+                Ok(target) if self.core.output_correspondence.matches_predecessor_output(&matching.declaration, target) => None,
                 Ok(_) => Some(WorthQueryApplicationAttemptDenial::new(
                     super::WorthQueryApplicationAttemptDenialKind::WorkflowPredecessorOutputMismatch,
                     "selected output differs from the predecessor producer output",
@@ -120,17 +120,17 @@ impl<Schema, Operation, Input, Scope>
             .admission
             .validate_current_authority()
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
-        self.effects.try_reserve(effects.len()).map_err(|_| {
+        self.core.effects.try_reserve(effects.len()).map_err(|_| {
             WorthQueryApplicationAttemptDenial::new(
                 super::WorthQueryApplicationAttemptDenialKind::AllocationDenied,
                 "succession effect storage allocation refused",
             )
         })?;
-        self.effects.extend(effects);
-        self.effect_posture = crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::ApplicationWithPlatform;
+        self.core.effects.extend(effects);
+        self.core.effect_posture = crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::ApplicationWithPlatform;
         self.read_set.workflow_deadline = authority.carry.deadline;
         self.read_set.new_commit_refusal = authority.refusal;
-        self.read_set.workflow_succession_binding = Some(WorkflowSuccessionBindingProof {
+        self.read_set.core.workflow_succession_binding = Some(WorkflowSuccessionBindingProof {
             binding: authority.binding,
             role: authority.role,
             input_identity: authority.input_identity,

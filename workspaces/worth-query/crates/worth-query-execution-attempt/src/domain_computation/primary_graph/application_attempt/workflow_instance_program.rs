@@ -23,8 +23,8 @@ use crate::domain_computation::primary_graph::workflow::{
 };
 
 pub mod birth;
-mod enrollment_affinity;
 pub mod cancellation;
+mod enrollment_affinity;
 pub use birth::{guard_birth, WorkflowBirthBindingProof};
 pub use birth::{RequiredWorkflowBirth, WorkflowBirthAuthority, WorkflowBirthAuthoritySlot};
 pub mod discovery_intent;

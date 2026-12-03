@@ -3,6 +3,8 @@
 //! reports each one. A cancellation prepared before a step settles goes stale,
 //! and a step admitted before the cancellation commits goes stale in turn.
 
+use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
+
 pub mod publication;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 pub use publication::PreparedWorkflowInstanceCancellation;
@@ -112,7 +114,14 @@ where
             installed.resources().history_reconstruction_budget(),
         )?;
         if recorded.is_none() {
-            deny_ended_with_deadline(execution, runtime, snapshot, &layout, instance.entity_id(), true)?;
+            deny_ended_with_deadline(
+                execution,
+                runtime,
+                snapshot,
+                &layout,
+                instance.entity_id(),
+                true,
+            )?;
         }
         Ok::<_, WorthQueryApplicationAttemptDenial>(recorded)
     })?;
@@ -151,17 +160,20 @@ where
         authored_stages: Vec::new(),
         producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
             read_set: reads,
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
             inbound_completion: None,
-            output_currentness_facts: None,
-        content_attachments: Default::default(),
+
+            core: EffectProgramCore {
+                effects,
+                conditional_definition: None,
+                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
+                persistent_names: Default::default(),
+                output_correspondence: Default::default(),
+                retain_output_demand_observation: false,
+                retain_client_observation: false,
+                producer_required_invariants: &[],
+                output_currentness_facts: None,
+            content_attachments: Default::default(),
+            },
         },
     })
 }

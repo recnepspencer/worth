@@ -13,8 +13,8 @@ impl<Schema, Operation, Input, Scope>
         locator: &AspectFieldLocator,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         super::core::require_field_observation(
-            &self.read_set.effect_routes,
-            &self.read_set.facts,
+            &self.read_set.core.effect_routes,
+            &self.read_set.core.facts,
             entity_id,
             locator,
         )

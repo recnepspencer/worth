@@ -18,7 +18,7 @@ impl<Schema, Operation, Input, Scope>
 {
     #[doc(hidden)]
     pub fn effects_for_test(&self) -> &Vec<WorthQueryApplicationRealizedEffect> {
-        &self.effects
+        &self.core.effects
     }
 }
 
@@ -27,7 +27,7 @@ impl<Schema, Operation, Input, Scope>
 {
     #[doc(hidden)]
     pub fn effects_mut_for_test(&mut self) -> &mut Vec<WorthQueryApplicationRealizedEffect> {
-        &mut self.effects
+        &mut self.core.effects
     }
 }
 

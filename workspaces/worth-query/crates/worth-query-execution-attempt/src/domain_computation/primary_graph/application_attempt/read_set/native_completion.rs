@@ -1,6 +1,6 @@
 //! Checked fixed-shape facts reach ordinary completion through a funded patch.
 use super::complete_read_set_core::{
-    CompleteReadSetCore, CompletedReadFacts, NativeReadCompletion, PreparedReadCompletion,
+    CompletedReadFacts, NativeReadCompletion, PreparedReadCompletion, RoutedReadCompletion,
 };
 use super::computation_routing::NativeReadRefresh;
 use super::mutation_read_attempt_core::MutationReadAttemptCore;
@@ -169,7 +169,7 @@ impl NativeReadCompletion {
         lease: WorthQueryApplicationSnapshotLease,
         policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<
-        (CompleteReadSetCore, WorthQueryApplicationSnapshotLease),
+        (RoutedReadCompletion, WorthQueryApplicationSnapshotLease),
         WorthQueryApplicationAttemptDenial,
     > {
         let facts = &self.read.facts;
@@ -210,7 +210,7 @@ impl NativeReadCompletion {
         };
         self.read.original_read = original_read;
         Ok((
-            CompleteReadSetCore {
+            RoutedReadCompletion {
                 read: self.read,
                 effect_routes,
             },

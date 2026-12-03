@@ -30,7 +30,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
         .ok_or(Denial::CandidateMismatch)?;
     let mut value = None;
     let mut revision = None;
-    for fact in candidate.read_set.facts.iter() {
+    for fact in candidate.read_set.core.facts.iter() {
         identity::check_interruption(context)?;
         match fact {
             Fact::Field {
@@ -80,7 +80,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
         .ok_or(Denial::CandidateMismatch)?
         .slot
         .effect;
-    let Some(Effect::CreateEntity { fields, .. }) = candidate.effects.get(slot) else {
+    let Some(Effect::CreateEntity { fields, .. }) = candidate.core.effects.get(slot) else {
         return Err(Denial::CandidateMismatch);
     };
     let target = layout

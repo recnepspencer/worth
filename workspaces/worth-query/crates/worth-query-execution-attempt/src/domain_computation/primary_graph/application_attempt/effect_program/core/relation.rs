@@ -2,6 +2,58 @@
 use super::*;
 use worth_relational::facade::identity::RelationId;
 impl EffectCore<'_> {
+    pub(in super::super) fn link_named(
+        &mut self,
+        (relation, source, destination): (&str, &str, &str),
+        key: &mut dyn FnMut() -> String,
+        from: Target<'_>,
+        to: Target<'_>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.link_at_target_index(
+            &ApplicationOperationProgramTarget::Link {
+                relation: relation.to_owned(),
+                from: source.to_owned(),
+                to: destination.to_owned(),
+            },
+            key,
+            from,
+            to,
+        )
+        .map(|_| ())
+    }
+
+    pub(in super::super) fn unlink_observed(
+        &mut self,
+        (relation, source, destination): (&str, &str, &str),
+        from: Target<'_>,
+        to: Target<'_>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.unlink_at_target(
+            &ApplicationOperationProgramTarget::Unlink {
+                relation: relation.to_owned(),
+                from: source.to_owned(),
+                to: destination.to_owned(),
+            },
+            from,
+            to,
+        )
+    }
+
+    pub(in super::super) fn unlink_observation(
+        &mut self,
+        (relation, source, destination): (&str, &str, &str),
+        matching_relations: Vec<RelationId>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.unlink_at_observation(
+            &ApplicationOperationProgramTarget::Unlink {
+                relation: relation.to_owned(),
+                from: source.to_owned(),
+                to: destination.to_owned(),
+            },
+            matching_relations,
+        )
+    }
+
     pub fn link_at_target_index(
         &mut self,
         target: &ApplicationOperationProgramTarget,

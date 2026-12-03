@@ -117,13 +117,14 @@ impl<Schema, Operation, Input, Scope>
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
         Input: serde::Serialize + Send + Sync + 'static,
     {
-        let matches_handler =
-            self.read_set
-                .mutation_handler_binding
-                .as_ref()
-                .is_some_and(|proof| {
-                    proof.binding == Binding::IDENTITY && proof.input_identity == *input.identity()
-                });
+        let matches_handler = self
+            .read_set
+            .core
+            .mutation_handler_binding
+            .as_ref()
+            .is_some_and(|proof| {
+                proof.binding == Binding::IDENTITY && proof.input_identity == *input.identity()
+            });
         if !matches_handler {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::DecisionDependencyMismatch,

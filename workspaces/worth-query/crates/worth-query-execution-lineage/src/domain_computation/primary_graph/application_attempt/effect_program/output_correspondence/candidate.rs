@@ -7,6 +7,7 @@ pub mod succession;
 
 use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_query_declaration::facade::application_operation::ApplicationMutationOutputRoleCardinality;
 use worth_relational::facade::identity::EntityId;
@@ -22,6 +23,33 @@ use crate::domain_computation::primary_graph::application_attempt::effect_progra
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
 };
+/// Borrowed evidence that the target was issued by an effect program.
+#[doc(hidden)]
+pub struct OutputBindingTarget<'a> {
+    reference: &'a EntityReference,
+    entity: &'a str,
+    program: &'a Arc<()>,
+    created_effect: Option<usize>,
+}
+
+impl<'a> OutputBindingTarget<'a> {
+    #[inline(always)]
+    pub fn from_entity<Schema, Entity>(
+        target: &'a WorthQueryApplicationEffectEntity<Schema, Entity>,
+    ) -> Self {
+        Self {
+            reference: &target.reference,
+            entity: &target.entity,
+            program: &target.program,
+            created_effect: target.created_effect,
+        }
+    }
+
+    pub const fn created_effect(&self) -> Option<usize> {
+        self.created_effect
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct CandidateOutputBinding {
     posture: WorthQueryApplicationOutputPosture,
@@ -130,16 +158,26 @@ impl WorthQueryApplicationOutputCorrespondenceCandidate {
         target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
         program: &std::sync::Arc<()>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.validate_binding_target(role, &OutputBindingTarget::from_entity(target), program)
+    }
+
+    #[doc(hidden)]
+    pub fn validate_binding_target(
+        &self,
+        role: &OutputRoleUse,
+        target: &OutputBindingTarget<'_>,
+        program: &Arc<()>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let posture = role.posture;
         let name = role.name.as_str();
         validate_role_name(name)?;
-        if !std::sync::Arc::ptr_eq(program, &target.program) {
+        if !std::sync::Arc::ptr_eq(program, target.program) {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,
                 name,
             ));
         }
-        validate_reference_posture(posture, &target.reference, name)?;
+        validate_reference_posture(posture, target.reference, name)?;
         if self
             .contract_type
             .is_some_and(|existing| existing != role.contract_type)
@@ -204,12 +242,17 @@ impl WorthQueryApplicationOutputCorrespondenceCandidate {
         role: OutputRoleUse,
         target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
     ) {
+        self.insert_binding_target(role, &OutputBindingTarget::from_entity(target));
+    }
+
+    #[doc(hidden)]
+    pub fn insert_binding_target(&mut self, role: OutputRoleUse, target: &OutputBindingTarget<'_>) {
         self.contract_type = Some(role.contract_type);
         self.roles.insert(
             role.name,
             CandidateOutputBinding {
                 posture: role.posture,
-                entity_name: target.entity.clone(),
+                entity_name: target.entity.into(),
                 entity_type: role.entity_type,
                 entity: target.reference.clone(),
             },

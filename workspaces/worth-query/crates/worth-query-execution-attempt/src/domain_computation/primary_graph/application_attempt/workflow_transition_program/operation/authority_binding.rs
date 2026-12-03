@@ -16,9 +16,9 @@ impl<Schema, Operation, Input, Scope>
         Schema: ApplicationSchema,
         Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
     {
-        let preimage = crate::domain_computation::primary_graph::application_attempt::coupled_outputs::CoupledPreImage::new(&self.read_set, &self.output_correspondence);
+        let preimage = crate::domain_computation::primary_graph::application_attempt::coupled_outputs::CoupledPreImage::new(&self.read_set, &self.core.output_correspondence);
         let coupled_outputs = crate::domain_computation::primary_graph::application_attempt::coupled_outputs::capture::<Schema, Binding>(execution, identities.mutation_input(), &preimage)?;
-        self.read_set.mutation_handler_binding = Some(MutationHandlerBindingProof {
+        self.read_set.core.mutation_handler_binding = Some(MutationHandlerBindingProof {
             coupled_outputs,
             binding: Binding::IDENTITY,
             input_identity: *identities.input_identity(),
@@ -39,9 +39,9 @@ impl<Schema, Operation, Input, Scope>
         };
         let execution = &phase_request;
 
-        if self.read_set.workflow_authority_binding.is_some()
-            || self.read_set.workflow_birth_binding.is_some()
-            || self.read_set.workflow_succession_binding.is_some()
+        if self.read_set.core.workflow_authority_binding.is_some()
+            || self.read_set.core.workflow_birth_binding.is_some()
+            || self.read_set.core.workflow_succession_binding.is_some()
             || self.read_set.admission.operation() != authority.operation
             || self.read_set.admission.runtime_authority().as_u64() != authority.runtime_authority
             || self.read_set.lease.product().product_branch()
@@ -49,11 +49,11 @@ impl<Schema, Operation, Input, Scope>
         {
             return Err(mismatch("workflow operation authority"));
         }
-        let authority_fact_start = self.read_set.facts.len();
+        let authority_fact_start = self.read_set.core.facts.len();
         self.read_set
             .append_authority_facts(execution, authority.facts(), allocation_policy)?;
-        self.read_set.workflow_authority_binding = Some(WorkflowOperationBindingProof {
-            authority_fact_range: authority_fact_start..self.read_set.facts.len(),
+        self.read_set.core.workflow_authority_binding = Some(WorkflowOperationBindingProof {
+            authority_fact_range: authority_fact_start..self.read_set.core.facts.len(),
             captured_input: authority.captured_input.clone(),
             binding: authority.binding.clone(),
             transition_identity: authority.transition_identity,
@@ -75,7 +75,7 @@ impl<Schema, Operation, Input, Scope>
         Schema: ApplicationSchema,
         Binding: ApplicationMutationBinding<Schema>,
     {
-        match &self.read_set.workflow_authority_binding {
+        match &self.read_set.core.workflow_authority_binding {
             None => !Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             Some(proof) => {
                 Binding::WORKFLOW_POSTURE.requires_workflow_authority()
@@ -100,6 +100,7 @@ impl<Schema, Operation, Input, Scope>
                     && proof.binding == Binding::IDENTITY
                     && self
                         .read_set
+                        .core
                         .mutation_handler_binding
                         .as_ref()
                         .is_some_and(|handler| {

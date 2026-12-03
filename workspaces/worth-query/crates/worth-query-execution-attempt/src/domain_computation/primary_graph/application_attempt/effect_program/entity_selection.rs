@@ -32,6 +32,7 @@ impl<Schema, Operation, Input, Scope>
             .into_typed())
     }
 
+    #[inline(always)]
     pub fn projected_entity<Entity>(
         &self,
         target: &WorthQueryInvariantMutationTarget<Schema, Entity>,
