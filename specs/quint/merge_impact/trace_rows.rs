@@ -1,5 +1,5 @@
 // The Rust courts supply committed branch changes and actual host answers.
-fn seeded_impact_trace(name: &str, kind: &str, preview: impl Fn(bool, bool) -> bool) {
+pub(super) fn seeded_impact_trace(name: &str, kind: &str, preview: impl Fn(bool, bool) -> bool) {
     use worth_dst::{DstRunner, Seed, Spec};
 
     let mut states = vec![String::from(

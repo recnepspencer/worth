@@ -122,7 +122,6 @@ fn a_group_name_only_merge_impacts_the_query_that_projects_the_group() {
     });
 }
 
-include!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../../specs/quint/merge_impact/trace_rows.rs"
-));
+#[path = "../../../../../../../../specs/quint/merge_impact/trace_rows.rs"]
+mod trace_rows;
+use trace_rows::seeded_impact_trace;

@@ -151,7 +151,6 @@ fn a_workflow_only_merge_reports_impact_on_reads_of_its_subject() {
     });
 }
 
-include!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../../../specs/quint/merge_impact/trace_rows.rs"
-));
+#[path = "../../../../../../../../../../../specs/quint/merge_impact/trace_rows.rs"]
+mod trace_rows;
+use trace_rows::seeded_impact_trace;
