@@ -21,7 +21,7 @@ mod physical_checkpoint;
 mod physical_publication;
 mod physical_start;
 mod preparation;
-mod reclaim;
+pub(crate) mod reclaim;
 mod selected_source;
 pub(crate) use selected_source::SelectedHomeSource;
 pub(crate) mod publication;

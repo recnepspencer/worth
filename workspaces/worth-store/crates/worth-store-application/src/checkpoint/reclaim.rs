@@ -53,14 +53,29 @@ pub(crate) fn after_checkpoint(
     else {
         return;
     };
-    let Ok((Ok(interruption), _)) =
-        execution.run_native_with_checkpoint(|context| context.retain_interruption_view(None))
-    else {
+    let Some(interruption) = retain_interruption_view(execution) else {
         return;
     };
     let _ = serving.excluding_home_journal_writers(deadline, Some(&interruption), || {
         rounds(serving, execution)
     });
+}
+
+pub(crate) fn retain_interruption_view(
+    execution: &ExecutionRequest<'_, '_>,
+) -> Option<worth_execution::ExecutionInterruptionView> {
+    // Leased `in_scope` lends the effective lease; serial entry runs directly.
+    let retain = |lease: Option<&worth_execution::ExecutionResourceLease<'_>>| {
+        execution
+            .run_native_with_checkpoint(|context| context.retain_interruption_view(lease))
+            .ok()
+            .and_then(|(view, _)| view.ok())
+    };
+    if execution.is_leased() {
+        execution.in_scope(retain).ok().flatten()
+    } else {
+        retain(None)
+    }
 }
 
 fn rounds(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) {

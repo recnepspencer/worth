@@ -201,3 +201,48 @@ fn home_close_joins_upkeep_and_reports_its_panicked_cycle() {
         }
     ));
 }
+
+#[test]
+fn leased_checkpoint_retains_interruption_view_and_keeps_outer_lease_live() {
+    let directory = tempfile::tempdir().unwrap();
+    let policy = serial_policy();
+    let serial = ExecutionRequest::serial(&policy);
+    let home = super::open_attached_home(&directory, &serial);
+    crate::tests::native_schema::commit(home.relational().runtime(), &serial, "leased");
+
+    let limits = crate::ApplicationHomeCheckpointLimits::default();
+    let lease_policy = worth_foundational::ExecutionRequestPolicy::new(
+        worth_foundational::ExecutionPosture::Serial,
+        worth_foundational::DeterminismContract::CanonicalBitwise,
+        worth_foundational::ExecutionBudget::new(
+            std::num::NonZeroUsize::MIN,
+            Some(limits.maintenance_memory_bytes().get()),
+            Some(limits.maintenance_work().get()),
+        ),
+    );
+    let cancellation = worth_execution::CancellationSource::new();
+    let outer = worth_execution::ExecutionResourceLease::serial(worth_execution::LeaseRequest {
+        policy: lease_policy,
+        cancellation: cancellation.token(),
+        deadline: None,
+    })
+    .unwrap();
+    let outer_req = ExecutionRequest::leased(&outer);
+    let (view, _) = outer_req
+        .run_native_with_checkpoint(|_| {
+            let child = outer.controlled_child(cancellation.token(), None);
+            let leased = ExecutionRequest::leased(&child);
+            let view = crate::checkpoint::reclaim::retain_interruption_view(&leased).expect(
+                "leased reclaim must retain its interruption view without UnrelatedNestedLease",
+            );
+            assert!(view.check_live().is_ok());
+            home.checkpoint_operation(limits)
+                .unwrap()
+                .checkpoint(&leased)
+                .unwrap();
+            view
+        })
+        .expect("leased checkpoint and reclaim must not latch an UnrelatedNestedLease stop");
+    cancellation.cancel();
+    assert!(view.check_live().is_err());
+}
