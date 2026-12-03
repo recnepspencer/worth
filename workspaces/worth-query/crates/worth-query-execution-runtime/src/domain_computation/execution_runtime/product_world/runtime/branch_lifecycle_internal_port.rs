@@ -102,6 +102,11 @@ pub trait ProductRuntimeBranchLifecycleInternalPort {
         occurrence: ProductBranchIncarnation,
     ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial>;
 
+    fn admit_retained_product_observation(
+        &self,
+        lease: &crate::basis::WorthQueryProductObservationLease,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial>;
+
     fn require_live_product_occurrence(
         &self,
         occurrence: ProductBranchIncarnation,
@@ -247,6 +252,13 @@ impl ProductRuntimeBranchLifecycleInternalPort for WorthQueryProductRuntime {
         occurrence: ProductBranchIncarnation,
     ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
         Self::admit_product_occurrence(self, occurrence)
+    }
+
+    fn admit_retained_product_observation(
+        &self,
+        lease: &crate::basis::WorthQueryProductObservationLease,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
+        Self::admit_retained_product_observation(self, lease)
     }
 
     fn require_live_product_occurrence(

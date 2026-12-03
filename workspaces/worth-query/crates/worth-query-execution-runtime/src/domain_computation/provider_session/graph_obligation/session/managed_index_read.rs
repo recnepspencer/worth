@@ -151,9 +151,19 @@ impl<'a, 'request, 'authority> WorthQueryManagedIndexReadSession<'a, 'request, '
         let crate::domain_computation::primary_graph::WorthQueryApplicationBasisSelectionIdentity::Product(selected) = read.identity.selection() else {
             return Err(Denial::AuthorityMismatch);
         };
+        let head_auth = self.parent.authorization_product();
         self.product
             .with_product_observation(selected.branch_identity(), |actual| {
-                if !selected.matches_observation(&actual) {
+                let current_ok = if let Some(auth_head) = head_auth
+                    && !selected.matches_observation(auth_head.observation())
+                {
+                    // Pinned historical snapshot read: the immutable pinned root stays
+                    // valid as long as the branch lifecycle incarnation is unchanged.
+                    actual.lifecycle_incarnation() == selected.product_branch().occurrence()
+                } else {
+                    selected.matches_observation(&actual)
+                };
+                if !current_ok {
                     return Err(ProductDenial::Refused(
                         WorthQueryProductBranchAdmissionRefusalKind::ObservationStaleSourceHead,
                     ));

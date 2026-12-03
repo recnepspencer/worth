@@ -62,7 +62,7 @@ mod historical_snapshot;
 mod home_access;
 mod index_fold;
 mod keyed_refusal;
-pub use index_fold::SessionIndex;
+pub use index_fold::{SessionIndex, SessionSnapshotIndex};
 pub(crate) mod lease;
 mod live;
 pub use live::{

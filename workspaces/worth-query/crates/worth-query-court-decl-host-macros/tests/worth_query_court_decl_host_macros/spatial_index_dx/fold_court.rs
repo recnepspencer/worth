@@ -175,13 +175,13 @@ fn owned_index_folds_match_borrowed_folds_and_refuse_after_retirement() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
-fn row(id: u64) -> (u64, [f64; 3], [f64; 3]) {
+pub(super) fn row(id: u64) -> (u64, [f64; 3], [f64; 3]) {
     let at = id as f64;
     (id, [at, -at, 0.0], [at + 1.0, 0.0, 2.0])
 }
 
 /// The expected fold, built from the seeded corners and the curved ids alone.
-fn expected(
+pub(super) fn expected(
     rows: impl IntoIterator<Item = (u64, [f64; 3], [f64; 3])>,
     curved: &[u64],
 ) -> WorthQuerySpatialBox3D {

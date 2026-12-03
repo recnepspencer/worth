@@ -23,6 +23,25 @@ pub struct WorthQueryManagedIndexSourceSlot {
     pub(crate) entity: Option<worth_relational::facade::identity::EntityId>,
 }
 
+impl WorthQueryManagedIndexSourceSlot {
+    pub(crate) const fn stable_key(
+        self,
+    ) -> (Option<worth_relational::facade::identity::EntityId>, usize) {
+        (self.entity, self.ordinal)
+    }
+
+    pub(crate) const fn from_stable_key(
+        owner: WorthQueryGraphWorkSessionIdentity,
+        key: (Option<worth_relational::facade::identity::EntityId>, usize),
+    ) -> Self {
+        Self {
+            owner,
+            ordinal: key.1,
+            entity: key.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum SourceImageRows<'a> {
     Completed {
@@ -163,6 +182,18 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
     }
     pub(crate) fn image(&self) -> SourceImageView<'a> {
         self.image
+    }
+    pub(crate) fn contains_stable_key(
+        &self,
+        key: (Option<worth_relational::facade::identity::EntityId>, usize),
+    ) -> bool {
+        match (self.image.rows, key.0) {
+            (SourceImageRows::Maintained(rows), Some(entity)) if key.1 == 0 => {
+                rows.get(entity).is_some()
+            }
+            (SourceImageRows::Completed { order, .. }, None) => key.1 < order.len(),
+            _ => false,
+        }
     }
     /// Enumerate cold material without repeated rank lookups. Coordinates of
     /// maintained occurrences remain stable across insertions and retirements.

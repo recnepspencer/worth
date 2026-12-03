@@ -1,3 +1,4 @@
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/canonical_emit.rs:11-28 sha256:dd08cc6e9d6999b3f36a0bc2b28eb8179a003d57a4af86e691d78b694dfbc076
 /-!
 # Framework Multi-Key Emission Canonicalization
 

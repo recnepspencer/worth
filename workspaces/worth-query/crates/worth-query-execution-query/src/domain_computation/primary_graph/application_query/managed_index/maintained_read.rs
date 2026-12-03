@@ -13,8 +13,13 @@ use crate::domain_computation::{
     primary_graph::{
         application_attempt::ManagedSourceRead,
         application_query::{
-            authorized_read::execute_selected_authorized_body_with_native_access,
-            one_shot::{map_selected_read_stop, outcome::material::MaterialCompletion},
+            authorized_read::{
+                execute_authorized_read, execute_selected_authorized_body_with_native_access,
+            },
+            one_shot::{
+                map_authorized_read_denial, map_selected_read_stop,
+                outcome::material::MaterialCompletion,
+            },
             output_source_observation::{SourceQueryObservationStop, SourceQueryReaderAccess},
             ApplicationQueryNativeAccess, WorthQueryObservedScopeSelector,
         },
@@ -210,23 +215,41 @@ fn read_source<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 .graph_work
                 .retain_query_source_context()
                 .map_err(Denial::GraphRead)?;
-            let (observation, _, proof) = execute_selected_authorized_body_with_native_access(
-                execution,
-                application,
-                &plan,
-                native,
-                |runtime, _, source_plan| {
+            let (observation, _, proof) = if access.head_security.is_some() {
+                execute_authorized_read(execution, application, &plan, |runtime, _, source_plan| {
                     Ok(runtime.read_truth().observe_managed_index_source(
                         execution,
                         source_plan.basis.snapshot_handle(),
                         program,
                         selector.subject(),
                     ))
-                },
-            )
-            .map_err(|stop| {
-                SourceQueryObservationStop::Read(map_selected_read_stop(stop, plan.query.name()))
-            })?;
+                })
+                .map_err(|denial| {
+                    SourceQueryObservationStop::Read(
+                        crate::domain_computation::primary_graph::application_query::one_shot::WorthQueryAdmittedOneShotStop::Execution(
+                            map_authorized_read_denial(denial, plan.query.name()),
+                        ),
+                    )
+                })?
+            } else {
+                execute_selected_authorized_body_with_native_access(
+                    execution,
+                    application,
+                    &plan,
+                    native,
+                    |runtime, _, source_plan| {
+                        Ok(runtime.read_truth().observe_managed_index_source(
+                            execution,
+                            source_plan.basis.snapshot_handle(),
+                            program,
+                            selector.subject(),
+                        ))
+                    },
+                )
+                .map_err(|stop| {
+                    SourceQueryObservationStop::Read(map_selected_read_stop(stop, plan.query.name()))
+                })?
+            };
             let observation = observation.map_err(Denial::NativeSource)?;
             let root = observation
                 .payload()

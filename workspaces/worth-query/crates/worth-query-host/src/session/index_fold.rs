@@ -11,7 +11,9 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::ordered_index::{
     AdmittedOrderedIndexFold, WorthQueryManagedIndexFold, WorthQueryManagedIndexRangeFold,
 };
-use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestQueryDenial;
+use worth_query_publication::facade::application_entry::{
+    WorthQueryApplicationReadObservation, WorthQueryApplicationRequestQueryDenial,
+};
 
 use super::{QueryBinding, WorthQueryHostSession};
 
@@ -87,6 +89,77 @@ where
         self.session
             .with_funded_advancement(&scope, |phase| {
                 request
+                    .query(parent)
+                    .fold_index_range_in_advancement::<I>(&phase, keys)
+            })
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
+    }
+}
+
+/// The folds of index `I` at a pinned [`super::WorthQuerySessionSnapshot`] basis.
+///
+/// Branch-head principal authorization runs fresh on every call before any root
+/// lookup, while the index rows and summaries come strictly from the pinned
+/// commit (`proofs/lean/managed_multikey_index/ManagedMultikeyIndex/PinnedSnapshot.lean`).
+pub struct SessionSnapshotIndex<'call, 'home, Schema: ApplicationSchema, Program, I> {
+    pub(super) session: &'call WorthQueryHostSession<'home, Schema, Program>,
+    pub(super) observation: &'call WorthQueryApplicationReadObservation,
+    pub(super) index: std::marker::PhantomData<fn() -> I>,
+}
+
+impl<Schema, Program, I> SessionSnapshotIndex<'_, '_, Schema, Program, I>
+where
+    Schema: ApplicationSchema,
+    I: WorthQueryManagedIndexFold<Schema>,
+{
+    /// The summary of every row in the Parent's scope at the pinned snapshot.
+    pub fn root_summary<Parent>(
+        &self,
+        parent: Parent,
+    ) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryApplicationRequestQueryDenial>
+    where
+        Parent: ApplicationManagedIndexQueryIntent<Schema, Index = I>,
+        <QueryBinding<Schema, Parent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Parent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        let scope = self.session.fresh_scope();
+        let principal = self.session.call_principal();
+        let request = self.session.request_as(&principal, &scope);
+        self.session
+            .with_funded_advancement(&scope, |phase| {
+                request
+                    .at(self.observation)
+                    .query(parent)
+                    .fold_index_in_advancement::<I>(&phase)
+            })
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
+    }
+
+    /// The summary of the rows between two keys at the pinned snapshot.
+    pub fn range_summary<Parent>(
+        &self,
+        parent: Parent,
+        keys: impl RangeBounds<I::Key>,
+    ) -> Result<AdmittedOrderedIndexFold<I::Summary>, WorthQueryApplicationRequestQueryDenial>
+    where
+        I: WorthQueryManagedIndexRangeFold<Schema>,
+        Parent: ApplicationManagedIndexQueryIntent<Schema, Index = I>,
+        <QueryBinding<Schema, Parent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Parent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        let scope = self.session.fresh_scope();
+        let principal = self.session.call_principal();
+        let request = self.session.request_as(&principal, &scope);
+        self.session
+            .with_funded_advancement(&scope, |phase| {
+                request
+                    .at(self.observation)
                     .query(parent)
                     .fold_index_range_in_advancement::<I>(&phase, keys)
             })

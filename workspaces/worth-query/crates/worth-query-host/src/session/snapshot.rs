@@ -212,4 +212,17 @@ impl<'home, Schema: ApplicationSchema, Program>
     > {
         intent.execute_in_session(self.session, Some(&self.observation), None, None)
     }
+
+    /// Fold a natively maintained index at this snapshot's pinned commit.
+    pub const fn index<
+        I: worth_query_execution::facade::ordered_index::WorthQueryManagedIndexFold<Schema>,
+    >(
+        &self,
+    ) -> super::index_fold::SessionSnapshotIndex<'_, 'home, Schema, Program, I> {
+        super::index_fold::SessionSnapshotIndex {
+            session: self.session,
+            observation: &self.observation,
+            index: std::marker::PhantomData,
+        }
+    }
 }
