@@ -328,3 +328,31 @@ fn scope_entries() -> u64 {
     assert_eq!(budget.charged_memory_bytes(), 0);
     entry.expect("both actual reconstruction scopes were entered")
 }
+
+#[test]
+fn reconstruction_admission_funds_retained_field_patch_backing() {
+    let plan = struct_plan();
+    for names in [&["a"][..], &["a", "b"][..]] {
+        let source = fields_patch(&plan, names);
+        let candidate = portable_input::build(&source, &plan, false).unwrap();
+        let bounds = allocation::admission(&candidate, &plan).unwrap();
+        let worth_proof::TransitionOutcome::Success(patch) = readmit_portable_record_aspect_patch(
+            candidate,
+            PortablePatchReadmissionPurpose::RecordMutation,
+            &|key: &AspectKey| plan.contract_for(key),
+        ) else {
+            panic!("valid mutation against the installed struct contract");
+        };
+        let (_, field_patch) = patch.field_patches().next().unwrap();
+        assert_eq!(field_patch.mask().paths().len(), names.len());
+        let mut retained = std::mem::size_of::<FieldLevelAspectPatch>()
+            + field_patch.contract().owned_allocation_capacity_bytes()
+            + field_patch.mask().owned_allocation_capacity_bytes();
+        for (key, value) in field_patch.field_sets() {
+            retained += std::mem::size_of::<(FieldKey, AspectValue)>()
+                + key.owned_allocation_capacity_bytes()
+                + value.owned_allocation_capacity_bytes();
+        }
+        assert!(bounds.retained_bytes >= retained);
+    }
+}

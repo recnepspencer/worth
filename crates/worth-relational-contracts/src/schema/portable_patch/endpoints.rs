@@ -30,7 +30,7 @@ pub fn append(
             count = count.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
             keys = keys
                 .checked_add(
-                    u64::try_from(binding.aspect_key().as_str().len())
+                    u64::try_from(binding.aspect_key().owned_allocation_capacity_bytes())
                         .map_err(|_| Cause::ChargedBytesOverflow)?,
                 )
                 .ok_or(Cause::ChargedBytesOverflow)?;
@@ -84,5 +84,57 @@ fn foundational_id(entity_id: EntityId) -> worth_foundational::facade::EntityId 
         partition_id: worth_foundational::facade::PartitionId(entity_id.partition_id.as_u32()),
         local_slot: worth_foundational::facade::LocalSlot(entity_id.local_slot_value()),
         generation: worth_foundational::facade::Generation(entity_id.generation_value()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::data::{KindId, PartitionId};
+    use crate::schema::data::{AspectContractPlanRevision, LoweredAspectContractBinding};
+    use worth_foundational::facade::{
+        AspectContract, AspectContractRevision, AspectIdentity, AspectKey,
+        PortableRecordAspectPatch, ScalarAspectType,
+    };
+
+    #[test]
+    fn endpoint_append_funds_retained_portable_backing() {
+        let plan = LoweredAspectContractPlan {
+            kind_id: KindId(1),
+            plan_revision: AspectContractPlanRevision(1),
+            exclusion_groups: Vec::new(),
+            executable_bindings: [LoweredAspectContractBinding {
+                contract: AspectContract::scalar(
+                    AspectKey::new("source").unwrap(),
+                    AspectIdentity(1),
+                    AspectContractRevision(1),
+                    ScalarAspectType::EntityRef,
+                ),
+                target: AspectBinding::RelationSourceEndpoint,
+            }]
+            .into_iter()
+            .collect(),
+        };
+        let source = EntityId::new(PartitionId::main(), 0, 1);
+        let target = EntityId::new(PartitionId::main(), 1, 1);
+        let mut operations = Vec::new();
+        let mut retained = 0;
+        append(
+            &mut operations,
+            &mut None,
+            Some(&plan),
+            source,
+            target,
+            |_, bytes| {
+                retained = bytes;
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(operations.len(), 1);
+        assert!(
+            retained as usize
+                >= PortableRecordAspectPatch::new(operations).owned_allocation_capacity_bytes()
+        );
     }
 }

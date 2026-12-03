@@ -61,10 +61,45 @@ pub fn readmission_bytes(
         } = operation
         {
             for key in selected_fields {
-                nested(&mut bytes, key.as_str().len())?;
+                nested(&mut bytes, key.owned_allocation_capacity_bytes())?;
             }
         }
     }
     nested(&mut bytes, lookup_peak)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_foundational::facade::{
+        AspectContractRevision, AspectIdentity, AspectKey, AspectMask, AspectValue,
+        CanonicalFieldPath, FieldKey, MutationMask, PortableAspectContractBasis,
+        PortableAspectFieldSet,
+    };
+
+    #[test]
+    fn readmission_funds_selected_mask_keys() {
+        let field = FieldKey::new("title").unwrap();
+        let mask = AspectMask::<MutationMask>::new([CanonicalFieldPath::single(field.clone())]);
+        let candidate =
+            PortableRecordAspectPatch::new([PortableAspectPatchOperation::PatchFields {
+                basis: PortableAspectContractBasis::new(
+                    AspectKey::new("settings").unwrap(),
+                    AspectIdentity(1),
+                    AspectContractRevision(1),
+                ),
+                selected_fields: vec![field.clone()],
+                field_sets: vec![PortableAspectFieldSet::new(field, AspectValue::Bool(true))],
+                field_clears: vec![],
+            }]);
+        let bounds = candidate.readmission_storage_bounds().unwrap();
+        let quoted = readmission_bytes(0, &candidate, None).unwrap() as usize;
+        let mask_keys: usize = mask
+            .paths()
+            .iter()
+            .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
+            .sum();
+        assert!(quoted >= bounds.retained_bytes + bounds.transient_bytes + mask_keys);
+    }
 }

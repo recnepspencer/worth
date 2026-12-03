@@ -134,7 +134,7 @@ fn state_wire(
         work(request, 1)?;
         bytes = sum(
             bytes,
-            u64::try_from(value.key().as_str().len()).map_err(|_| overflow())?,
+            u64::try_from(value.key().owned_allocation_capacity_bytes()).map_err(|_| overflow())?,
         )?;
         match value.view() {
             View::Scalar(value) => {

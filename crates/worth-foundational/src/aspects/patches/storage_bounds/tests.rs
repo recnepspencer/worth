@@ -1,5 +1,7 @@
 use super::*;
-use crate::aspects::{CanonicalAspectStateMap, PortableRecordAspectPatch};
+use crate::aspects::{
+    AspectMask, CanonicalAspectStateMap, MutationMask, PortableRecordAspectPatch,
+};
 
 #[test]
 fn owned_patch_storage_bounds_cover_actual_backings_and_checked_overflow() {
@@ -30,9 +32,17 @@ fn owned_patch_storage_bounds_cover_actual_backings_and_checked_overflow() {
             .unwrap()
             .size();
         let keys = Layout::array::<FieldKey>(count).unwrap().size();
-        let paths = Layout::array::<CanonicalFieldPath>(count).unwrap().size();
-        assert_eq!(field.retained_bytes, pairs + keys + paths + keys);
-        assert!(field.transient_bytes >= pairs + keys + paths + keys);
+        let mask = AspectMask::<MutationMask>::new(
+            (0..count).map(|i| CanonicalFieldPath::single(FieldKey::new(format!("f{i}")).unwrap())),
+        );
+        let nested_keys: usize = mask
+            .paths()
+            .iter()
+            .map(CanonicalFieldPath::owned_allocation_capacity_bytes)
+            .sum();
+        let mask_backing = mask.owned_allocation_capacity_bytes() - nested_keys;
+        assert_eq!(field.retained_bytes, pairs + keys + mask_backing);
+        assert!(field.transient_bytes >= pairs + keys + std::mem::size_of_val(mask.paths()));
     }
     assert!(
         AuthoritativeRecordAspectPatch::construction_storage_bounds(usize::MAX, 0, 0).is_none()
