@@ -53,7 +53,8 @@ pub fn descriptor_for_cell(
         .map(|axes| axes.visibility.digest())
         .unwrap_or([0; 32]);
     let schema_commitment = root.schema_authority().authority_digest();
-    require_root_matches_reference(&cell.observation(), root)?;
+    let reference = cell.observation();
+    require_root_matches_reference(&reference, root)?;
     let posture = match cell.lifecycle_posture() {
         super::lifecycle::RelationalBranchLifecyclePosture::Live => {
             RelationalBranchBasisPosture::Live
@@ -68,8 +69,8 @@ pub fn descriptor_for_cell(
     Ok(RelationalBranchBasisDescriptor::with_posture(
         super::basis_descriptor::RelationalLiveBranchBasisDescriptorAxes {
             runtime_instance_id: cell.identity().runtime_instance_id(),
-            branch_id: cell.identity().branch_id().clone(),
-            reference: cell.observation().clone(),
+            branch_id: std::sync::Arc::clone(cell.identity().shared_branch_id()),
+            reference,
             truth_version: cell.truth_version(),
             root_identity: root.id(),
             schema_commitment,

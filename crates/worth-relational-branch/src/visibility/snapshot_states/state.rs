@@ -16,7 +16,8 @@ use super::HistoricalVisibilityBasis;
 /// immutable roots. Root identity is issued only by the Relational owner.
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 struct ExactVisibilitySnapshotStateKey {
-    branch_id: BranchId,
+    /// Shared with the branch identity; order and hash are the name's.
+    branch_id: std::sync::Arc<BranchId>,
     version_id: VersionId,
     root_id: u64,
     schema_commitment: [u8; 32],
@@ -24,7 +25,7 @@ struct ExactVisibilitySnapshotStateKey {
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 struct HistoricalVisibilitySnapshotStateKey {
-    branch_id: BranchId,
+    branch_id: std::sync::Arc<BranchId>,
     version_id: VersionId,
     source_root_id: Option<u64>,
     schema_commitment: Option<[u8; 32]>,
@@ -41,7 +42,7 @@ enum VisibilitySnapshotStateKeyKind {
 
 impl VisibilitySnapshotStateKey {
     pub fn for_selection(
-        branch_id: BranchId,
+        branch_id: std::sync::Arc<BranchId>,
         version_id: VersionId,
         root_id: u64,
         schema_commitment: [u8; 32],
@@ -59,7 +60,7 @@ impl VisibilitySnapshotStateKey {
     pub fn historical(basis: &HistoricalVisibilityBasis) -> Self {
         Self(VisibilitySnapshotStateKeyKind::Historical(
             HistoricalVisibilitySnapshotStateKey {
-                branch_id: basis.branch_id().clone(),
+                branch_id: std::sync::Arc::new(basis.branch_id().clone()),
                 version_id: basis.version_id(),
                 source_root_id: basis.source_root_id(),
                 schema_commitment: basis.schema_commitment(),
@@ -68,6 +69,11 @@ impl VisibilitySnapshotStateKey {
     }
 
     pub fn branch_id(&self) -> &BranchId {
+        self.shared_branch_id()
+    }
+
+    /// The branch name this key shares with its clones and handles.
+    pub fn shared_branch_id(&self) -> &std::sync::Arc<BranchId> {
         match &self.0 {
             VisibilitySnapshotStateKeyKind::Exact(key) => &key.branch_id,
             VisibilitySnapshotStateKeyKind::Historical(key) => &key.branch_id,

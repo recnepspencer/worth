@@ -73,3 +73,59 @@ fn field_projection_scope_carries_locator_and_canonical_basis() {
     assert!(requirement.mask_basis().is_some());
     assert_eq!(requirement.locator().aspect_key().as_str(), "summary");
 }
+
+#[test]
+fn projection_scope_clones_share_one_canonically_ordered_requirement_set() {
+    let summary = AspectKey::new("summary").unwrap();
+    let field = |name: &str| {
+        ProjectionAspectRequirement::fields(summary.clone(), [FieldKey::new(name).unwrap()])
+    };
+    let whole = ProjectionAspectRequirement::whole_aspect(summary.clone());
+    let scope =
+        ProjectionAspectScope::from_requirements([field("title"), whole.clone(), field("status")]);
+    let reordered = ProjectionAspectScope::from_requirements([
+        field("status"),
+        field("title"),
+        whole,
+        field("title"),
+    ]);
+
+    assert_eq!(
+        scope, reordered,
+        "order and duplicates do not change the scope"
+    );
+    let order: Vec<_> = scope
+        .requirements()
+        .iter()
+        .map(|requirement| {
+            requirement
+                .mask()
+                .paths()
+                .iter()
+                .map(|path| path.fields()[0].as_str())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        order,
+        [vec![], vec!["status"], vec!["title"]],
+        "whole aspect, then fields by text"
+    );
+    let clone = scope.clone();
+    assert!(
+        std::ptr::eq(clone.requirements(), scope.requirements()),
+        "a clone shares the requirement set instead of copying it"
+    );
+    assert_eq!(
+        clone.owned_allocation_capacity_bytes(),
+        scope.owned_allocation_capacity_bytes()
+    );
+    assert_eq!(
+        ProjectionAspectScope::from_requirements([]),
+        ProjectionAspectScope::empty()
+    );
+    assert_eq!(
+        ProjectionAspectScope::empty().owned_allocation_capacity_bytes(),
+        0
+    );
+}

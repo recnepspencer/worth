@@ -13,7 +13,8 @@ pub use worth_relational_contracts::internal_port::snapshots::data::coordinates;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotHandle {
     pub(crate) runtime_instance_id: u64,
-    pub(crate) branch_id: BranchId,
+    /// Shared with the binding's state key; equality is the name's.
+    pub(crate) branch_id: std::sync::Arc<BranchId>,
     pub(crate) snapshot_id: SnapshotId,
     pub(crate) version_id: VersionId,
     pub(crate) read_policy: SnapshotReadPolicy,
@@ -89,7 +90,7 @@ pub fn assemble_snapshot_handle(
 ) -> SnapshotHandle {
     SnapshotHandle {
         runtime_instance_id,
-        branch_id,
+        branch_id: std::sync::Arc::new(branch_id),
         snapshot_id,
         version_id,
         read_policy,

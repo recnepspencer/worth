@@ -124,7 +124,7 @@ impl<'a> CheckpointComponentDescriptorView<'a> {
         Ok(RelationalBranchBasisDescriptor::with_posture(
             RelationalLiveBranchBasisDescriptorAxes {
                 runtime_instance_id: CANONICAL_RUNTIME_INSTANCE_ID,
-                branch_id: self.branch.clone(),
+                branch_id: std::sync::Arc::new(self.branch.clone()),
                 reference,
                 truth_version: self.truth,
                 root_identity: 0,

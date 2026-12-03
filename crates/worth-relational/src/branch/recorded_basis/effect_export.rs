@@ -159,7 +159,7 @@ impl RelationalRuntime {
         let after_descriptor = RelationalBranchBasisDescriptor::with_recorded_posture(
             RelationalLiveBranchBasisDescriptorAxes {
                 runtime_instance_id: CANONICAL_RUNTIME_INSTANCE_ID,
-                branch_id: after_branch,
+                branch_id: after_branch.into(),
                 reference: after_reference,
                 truth_version: after_truth,
                 root_identity: 0,
@@ -277,7 +277,7 @@ impl RelationalRuntime {
                 let before_descriptor = RelationalBranchBasisDescriptor::with_recorded_posture(
                     RelationalLiveBranchBasisDescriptorAxes {
                         runtime_instance_id: CANONICAL_RUNTIME_INSTANCE_ID,
-                        branch_id: before_branch,
+                        branch_id: before_branch.into(),
                         reference: before_observation,
                         truth_version: before_truth,
                         root_identity: 0,

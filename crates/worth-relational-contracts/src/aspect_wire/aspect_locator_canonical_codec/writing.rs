@@ -1,6 +1,6 @@
 use worth_foundational::facade::{AspectFieldLocator, AspectValueLocator, LocatorAuthority};
 
-use crate::aspect_wire::{CanonicalAspectOutput, CollectCanonicalAspect};
+use crate::aspect_wire::{CanonicalAspectOutput, CanonicalLength, CollectCanonicalAspect};
 
 #[cfg(test)]
 use super::error::AspectValueLocatorCanonicalCodecError;
@@ -17,11 +17,28 @@ pub fn encode_aspect_value_locator(locator: &AspectValueLocator) -> Vec<u8> {
 }
 
 pub fn encode_aspect_field_locator(locator: &AspectFieldLocator) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    match write_aspect_field_locator(&mut CollectCanonicalAspect(&mut bytes), locator) {
-        Ok(()) => bytes,
-        Err(never) => match never {},
-    }
+    let mut bytes = Vec::with_capacity(aspect_field_locator_len(locator));
+    let Ok(()) = write_aspect_field_locator(&mut CollectCanonicalAspect(&mut bytes), locator);
+    bytes
+}
+
+/// Exact canonical byte length of one field locator.
+pub fn aspect_field_locator_len(locator: &AspectFieldLocator) -> usize {
+    let mut length = CanonicalLength::default();
+    let Ok(()) = write_aspect_field_locator(&mut length, locator);
+    length.0
+}
+
+/// Appends the locator's `u32` length prefix and canonical bytes in place.
+pub fn encode_length_prefixed_aspect_field_locator(
+    bytes: &mut Vec<u8>,
+    locator: &AspectFieldLocator,
+) {
+    let length = aspect_field_locator_len(locator);
+    bytes.reserve(length.saturating_add(4));
+    let mut out = CollectCanonicalAspect(bytes);
+    let Ok(()) = out.u32_le(length as u32);
+    let Ok(()) = write_aspect_field_locator(&mut out, locator);
 }
 
 pub fn write_aspect_value_locator<O: CanonicalAspectOutput>(

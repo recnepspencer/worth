@@ -242,24 +242,25 @@ impl RelationalBranchReferenceCell {
         )
     }
 
+    // Each accessor copies out only its own field under the lock.
     pub fn observation(&self) -> RelationalBranchReferenceObservation {
-        self.state_snapshot().observation
+        self.state().observation.clone()
     }
 
     pub fn truth_version(&self) -> RelationalBranchVersion {
-        self.state_snapshot().truth_version
+        self.state().truth_version
     }
 
     pub fn lifecycle_posture(&self) -> crate::branch::lifecycle::RelationalBranchLifecyclePosture {
-        self.state_snapshot().lifecycle
+        self.state().lifecycle
     }
 
     pub fn fork_provenance(&self) -> Option<RelationalBranchReferenceObservation> {
-        self.state_snapshot().fork_provenance
+        self.state().fork_provenance.clone()
     }
 
     pub fn fork_source_branch_id(&self) -> Option<BranchId> {
-        self.state_snapshot().fork_source_branch_id
+        self.state().fork_source_branch_id.clone()
     }
 
     pub fn advance_metadata(&self) -> Result<(), RelationalBranchCellDenial> {

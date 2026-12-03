@@ -23,7 +23,7 @@ impl VisibilitySnapshotBasis {
         }
         let handle = SnapshotHandle {
             runtime_instance_id,
-            branch_id: self.branch_id().clone(),
+            branch_id: std::sync::Arc::clone(self.shared_branch_id()),
             snapshot_id,
             version_id: self.version_id(),
             read_policy,

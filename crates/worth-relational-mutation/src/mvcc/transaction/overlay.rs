@@ -70,7 +70,7 @@ impl DetachedRelationalTransactionOverlay {
         self.index = index;
     }
     pub fn staged_entity_mutations(&self, id: EntityId) -> Staged<EntityMutationIntent> {
-        let prior = self.effective_records.entities.get(&id);
+        let prior = self.effective_records.entity(&id);
         self.extend_staged_history(IndexKey::Entity(id), prior, |intent| match intent {
             MutationIntent::Entity(intent) => Some(intent),
             _ => None,
@@ -78,7 +78,7 @@ impl DetachedRelationalTransactionOverlay {
     }
 
     pub fn staged_relation_mutations(&self, id: RelationId) -> Staged<RelationMutationIntent> {
-        let prior = self.effective_records.relations.get(&id);
+        let prior = self.effective_records.relation(&id);
         self.extend_staged_history(IndexKey::Relation(id), prior, |intent| match intent {
             MutationIntent::Relation(intent) => Some(intent),
             _ => None,
