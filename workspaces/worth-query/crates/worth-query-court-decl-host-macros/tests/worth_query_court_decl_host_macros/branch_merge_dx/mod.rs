@@ -31,6 +31,7 @@ mod policy_declaration_court;
 pub(crate) mod program;
 mod pruned_history_court;
 mod record_lifecycle_court;
+mod refused_commit_court;
 mod reference_court;
 mod reference_workflow_court;
 mod relation_payload_court;
