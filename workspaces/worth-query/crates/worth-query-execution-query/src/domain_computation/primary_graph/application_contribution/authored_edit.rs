@@ -21,6 +21,7 @@ mod dependencies;
 mod envelope;
 mod envelope_admission;
 mod execution;
+mod execution_core;
 mod planning;
 mod positioned;
 pub use dependencies::DeclaredQueryRead;
@@ -28,7 +29,8 @@ pub(in crate::domain_computation::primary_graph::application_contribution) use d
     managed_reads, ProducerDependencyScopes,
 };
 pub use envelope::{
-    with_resolved_edit_envelope, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, UnseenAuthoredEnvelope,
+    with_resolved_edit_envelope, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial,
+    UnseenAuthoredEnvelope,
 };
 mod results;
 mod stage_encoding_denial;
