@@ -4,7 +4,6 @@ use worth_store_physical_format::{
 };
 
 use super::artifact_read::read as read_artifact;
-use super::denial::invalid;
 use super::materialization::CandidateMaterialization;
 use super::resident::memory_failure;
 use crate::entry::PhysicalRecoverySuccessorCandidateDenial;
@@ -16,18 +15,6 @@ pub(super) struct ObservedSuccessorRoot {
     pub(super) artifact: RecordArtifactFile,
     pub(super) manifest: DurablePhysicalRootManifest,
     pub(super) bytes: Vec<u8>,
-}
-
-/// The generation the selected root's successor carries. The last
-/// generation has none: its root is then the artifact that is invalid.
-pub(super) fn successor_generation(
-    selected: &DurablePhysicalRootManifest,
-) -> Result<u64, PhysicalRecoverySuccessorCandidateDenial> {
-    selected.generation().checked_add(1).ok_or_else(|| {
-        invalid(RecordArtifactFile::RootManifest {
-            generation: selected.generation(),
-        })
-    })
 }
 
 /// Probes the root of `generation`, paid by `charge` before it is read. An

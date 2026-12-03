@@ -44,6 +44,7 @@ impl<'director, 'media> DurableFrameDispatch<'director, 'media> {
         let mut effects = durable.take_completed_data_prefix();
         let completed = effects.len();
         let artifacts = PublicationRecordArtifacts::new(&self.director.mutation);
+        let artifacts = artifacts.for_allocations(&durable.root_projection().arena_reservations);
         let blob_record_kind = durable.blob_record_kind();
         let mut completed_writebacks = 0_u64;
         let mut completed_arena_frames = durable

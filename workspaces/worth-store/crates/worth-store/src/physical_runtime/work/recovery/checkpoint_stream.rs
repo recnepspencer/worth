@@ -25,7 +25,7 @@ pub(super) enum CheckpointStreamRole {
     /// The candidate's creation: its record opens stream `sequence`.
     Opens { sequence: u64 },
     /// A write of an open stream, covered by the stream's record.
-    Covered,
+    Covered { sequence: u64 },
     /// The stream's last action. The namespace flush is covered by the
     /// stream's record; a removal keeps its own.
     Closes { sequence: u64, own_record: bool },
@@ -48,7 +48,7 @@ impl CheckpointStreamRole {
                 | Action::SynchronizeCandidate
                 | Action::PublishCandidate,
                 true,
-            ) => Self::Covered,
+            ) => Self::Covered { sequence },
             (Action::SynchronizeNamespace, true) => Self::Closes {
                 sequence,
                 own_record: false,
@@ -60,11 +60,18 @@ impl CheckpointStreamRole {
         }
     }
 
+    pub(super) const fn open_sequence(self) -> Option<u64> {
+        match self {
+            Self::Covered { sequence } | Self::Closes { sequence, .. } => Some(sequence),
+            Self::Unrelated | Self::Opens { .. } => None,
+        }
+    }
+
     /// Whether the effect writes no record of its own.
     pub(super) const fn covered(self) -> bool {
         matches!(
             self,
-            Self::Covered
+            Self::Covered { .. }
                 | Self::Closes {
                     own_record: false,
                     ..

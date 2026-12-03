@@ -5,6 +5,7 @@ pub struct PhysicalRecoveryCoordinationCapacity {
     cleanup_candidates: usize,
     cleanup_bytes: u64,
     recovery_allocation_bytes: Option<u64>,
+    wal_bytes: u64,
 }
 
 impl PhysicalRecoveryCoordinationCapacity {
@@ -20,17 +21,23 @@ impl PhysicalRecoveryCoordinationCapacity {
         semantic_bytes: u64,
         cleanup_candidates: u64,
         cleanup_bytes: u64,
+        wal_bytes: u64,
     ) -> Option<Self> {
         let commands = usize::try_from(commands).ok()?;
         let semantic_bytes = usize::try_from(semantic_bytes).ok()?;
         let cleanup_candidates = usize::try_from(cleanup_candidates).ok()?;
-        (commands != 0 && semantic_bytes != 0 && cleanup_candidates != 0 && cleanup_bytes != 0)
+        (commands != 0
+            && semantic_bytes != 0
+            && cleanup_candidates != 0
+            && cleanup_bytes != 0
+            && wal_bytes != 0)
             .then_some(Self {
                 commands,
                 semantic_bytes,
                 cleanup_candidates,
                 cleanup_bytes,
                 recovery_allocation_bytes: None,
+                wal_bytes,
             })
     }
 
@@ -46,6 +53,10 @@ impl PhysicalRecoveryCoordinationCapacity {
 
     pub(super) const fn recovery_allocation_bytes(self) -> Option<u64> {
         self.recovery_allocation_bytes
+    }
+
+    pub(in crate::physical_runtime) const fn wal_bytes(self) -> u64 {
+        self.wal_bytes
     }
 
     pub(super) fn work_capacity(self) -> crate::physical_runtime::PhysicalWorkCapacity {

@@ -118,6 +118,7 @@ impl PhysicalRedoProjection {
         materialization: PersistedPhysicalRecoveryProjection,
     ) -> Self {
         Self {
+            decision_range: 0..0,
             operation,
             group,
             fate,
@@ -260,27 +261,50 @@ impl ImmutablePhysicalRedoPlan {
         else {
             return false;
         };
-        let members = self
+        let mut members = 0;
+        for projection in self
             .projections
             .iter()
             .filter(|projection| projection.group.group_identity() == group.group_identity())
-            .collect::<Vec<_>>();
-        members.len() == group.member_count() as usize
-            && members.iter().all(|member| {
-                let decisions = self
-                    .decisions
-                    .iter()
-                    .filter(|decision| decision.operation == member.operation)
-                    .collect::<Vec<_>>();
-                !decisions.is_empty()
-                    && decisions.iter().all(|decision| {
-                        matches!(
-                            decision.kind,
-                            PhysicalRedoDecisionKind::SkipPageAlreadyAtOrBeyondLsn
-                                | PhysicalRedoDecisionKind::SkipOperationAlreadyMaterialized
-                                | PhysicalRedoDecisionKind::SkipHistoricallyRetiredTarget
-                        )
-                    })
+        {
+            if !self.member_is_materialized(projection) {
+                return false;
+            }
+            members += 1;
+        }
+        members == group.member_count() as usize
+    }
+
+    /// Computes complete groups once for operation-fate reconciliation. Every
+    /// member visits its own decision interval, even when some have no pages.
+    pub(crate) fn materialized_operations(&self) -> Vec<[u8; 32]> {
+        let mut members: Vec<_> = self.projections.iter().collect();
+        members.sort_unstable_by_key(|member| member.group.group_identity());
+        let mut operations = Vec::new();
+        for group in members.chunk_by(|a, b| a.group.group_identity() == b.group.group_identity()) {
+            if group.len() != group[0].group.member_count() as usize {
+                continue;
+            }
+            if group
+                .iter()
+                .all(|member| self.member_is_materialized(member))
+            {
+                operations.extend(group.iter().map(|member| member.operation));
+            }
+        }
+        operations
+    }
+
+    fn member_is_materialized(&self, member: &PhysicalRedoProjection) -> bool {
+        let decisions = &self.decisions[member.decision_range.clone()];
+        !decisions.is_empty()
+            && decisions.iter().all(|decision| {
+                matches!(
+                    decision.kind,
+                    PhysicalRedoDecisionKind::SkipPageAlreadyAtOrBeyondLsn
+                        | PhysicalRedoDecisionKind::SkipOperationAlreadyMaterialized
+                        | PhysicalRedoDecisionKind::SkipHistoricallyRetiredTarget
+                )
             })
     }
 }

@@ -1,7 +1,7 @@
 use super::*;
 
 fn successor(generation: u64) -> super::super::super::RecoveryCandidateGeneration {
-    super::super::super::RecoveryCandidateGeneration::successor(generation - 1).unwrap()
+    super::super::super::RecoveryCandidateGeneration::successor(generation - 1, generation).unwrap()
 }
 
 fn candidates(

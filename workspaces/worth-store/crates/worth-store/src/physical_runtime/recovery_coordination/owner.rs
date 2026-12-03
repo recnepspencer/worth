@@ -207,6 +207,10 @@ impl PhysicalRecoveryCoordination {
         self.cleanup_capacity
     }
 
+    pub(in crate::physical_runtime) const fn wal_byte_limit(&self) -> u64 {
+        self.cleanup_capacity.wal_bytes()
+    }
+
     /// The immutable recovery resource admission bound to this coordination owner.
     pub const fn recovery_allocation_admission(
         &self,

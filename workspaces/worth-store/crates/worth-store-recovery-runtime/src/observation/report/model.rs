@@ -20,7 +20,6 @@ pub enum RecoveryReportRefusalCause {
     EntryBindingDrift,
     PersistedStoreAdmission,
     CoordinationUnavailable,
-    RootStepContinuation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,9 +153,6 @@ fn refusal_cause(kind: &PhysicalRecoveryRefusalKind) -> RecoveryReportRefusalCau
         PhysicalRecoveryRefusalKind::CoordinationAdmission(_)
         | PhysicalRecoveryRefusalKind::CoordinationUnavailable => {
             RecoveryReportRefusalCause::CoordinationUnavailable
-        }
-        PhysicalRecoveryRefusalKind::RootStepContinuation(_) => {
-            RecoveryReportRefusalCause::RootStepContinuation
         }
     }
 }

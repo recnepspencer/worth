@@ -211,7 +211,7 @@ mod resident_memory;
 pub(crate) use resident_memory::{PlanningMemoryDenial, PlanningResidentAllowance};
 
 pub(crate) use basis::{
-    derive_execution_basis, requires_successor_candidate, verified_historical_release_transition,
+    derive_execution_basis, pending_candidate_generation, verified_historical_release_transition,
     ExecutionBasis, ExecutionBasisDenial, ExecutionBasisState, ExpectationPayload,
     RecoveryObservedCandidateArtifact, RecoveryObservedSuccessorCandidate,
     RecoveryPublicationPlanBody, RecoverySelectedSegmentPage, RecoverySelectedSourceInventory,

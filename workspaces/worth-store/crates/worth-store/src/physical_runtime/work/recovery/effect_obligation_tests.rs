@@ -12,6 +12,8 @@ use super::{
     PhysicalWorkRecoveryTarget,
 };
 
+#[cfg(feature = "certification-test-authority")]
+mod stream_fault;
 mod unreached_write;
 use crate::physical_runtime::work::{
     PhysicalOperationIdentity, PhysicalWorkGeneration, PhysicalWorkIdentity,
@@ -229,12 +231,12 @@ fn a_second_creation_for_an_open_stream_keeps_the_stream_record() {
     });
 }
 
-fn stream_step(
+fn stream_step<'journal>(
     media: &QualifiedFilesystemMedia,
-    journal: &PhysicalEffectJournal,
+    journal: &'journal PhysicalEffectJournal,
     operation: u64,
     (sequence, action): (u64, PhysicalCheckpointRecoveryAction),
-) -> super::PreparedPhysicalEffect {
+) -> super::PreparedPhysicalEffect<'journal> {
     let digest = match action {
         PhysicalCheckpointRecoveryAction::CreateCandidate { .. }
         | PhysicalCheckpointRecoveryAction::AppendCandidate { .. } => digest(),

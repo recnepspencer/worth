@@ -8,7 +8,7 @@ use super::{ExecutionBasisDenial, PlanningResidentAllowance, RecoveryStagingComm
 
 #[path = "command/spans.rs"]
 mod spans;
-use spans::{analyze, group_end, Span};
+use spans::{analyze, visit_commands, Span};
 
 pub(super) fn exact_commands<'a>(
     frames: impl ExactSizeIterator<Item = &'a PersistedPhysicalRecoveryFrame>,
@@ -61,54 +61,29 @@ pub(super) fn exact_commands<'a>(
         .checked_add(shape.largest_payload)
         .ok_or(ExecutionBasisDenial::RecoveryMemoryBytes { observed: u64::MAX })?;
     allowance.transient(payload_window)?;
-    let mut start = 0;
-    while start < spans.len() {
-        let end = group_end(&spans, start);
-        let artifact = spans[start].artifact;
-        if let RecordArtifactFile::ExtentArena { arena } = artifact {
-            for range in destination_ranges
-                .iter()
-                .filter(|range| range.arena().get() == arena)
-            {
-                let length =
-                    usize::try_from(range.length()).map_err(|_| ExecutionBasisDenial::Invalid)?;
-                let mut bytes = allowance.reserve::<u8>(length)?;
-                bytes.resize(length, 0);
-                for span in &spans[start..end] {
-                    if span.offset < range.offset() || span.offset >= range.end() {
-                        continue;
-                    }
-                    let offset = usize::try_from(span.offset - range.offset())
-                        .map_err(|_| ExecutionBasisDenial::Invalid)?;
-                    bytes[offset..offset + span.bytes.len()].copy_from_slice(span.bytes);
-                }
-                push(
-                    &mut commands,
-                    artifact,
-                    range.offset(),
-                    allowance.charge_boxed_slice(bytes)?,
-                    shape.count,
-                )?;
-            }
-        } else {
-            let length = spans[start..end]
-                .iter()
-                .try_fold(0_usize, |sum, span| sum.checked_add(span.bytes.len()))
-                .ok_or(ExecutionBasisDenial::Invalid)?;
+    visit_commands(
+        &spans,
+        source_artifacts,
+        protected_ranges,
+        destination_ranges,
+        |artifact, offset, length, frames| {
+            let length = usize::try_from(length).map_err(|_| ExecutionBasisDenial::Invalid)?;
             let mut bytes = allowance.reserve::<u8>(length)?;
-            for span in &spans[start..end] {
-                bytes.extend_from_slice(span.bytes);
+            bytes.resize(length, 0);
+            for frame in frames {
+                let start = usize::try_from(frame.offset - offset)
+                    .map_err(|_| ExecutionBasisDenial::Invalid)?;
+                bytes[start..start + frame.bytes.len()].copy_from_slice(frame.bytes);
             }
             push(
                 &mut commands,
                 artifact,
-                0,
+                offset,
                 allowance.charge_boxed_slice(bytes)?,
                 shape.count,
-            )?;
-        }
-        start = end;
-    }
+            )
+        },
+    )?;
     if commands.len() != shape.count {
         return Err(ExecutionBasisDenial::Invalid);
     }

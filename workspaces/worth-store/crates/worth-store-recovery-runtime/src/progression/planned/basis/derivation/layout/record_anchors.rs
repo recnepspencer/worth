@@ -18,7 +18,12 @@ pub(super) fn projected_record_anchors(
     for projection in &pending.projections {
         if let Semantic::RecordAnchorsAdvanced(anchored) = projection.materialization().operation()
         {
-            if anchored.candidate_root_generation() != pending.staging_generation {
+            if projection
+                .materialization()
+                .source_root_generation()
+                .checked_add(1)
+                != Some(anchored.candidate_root_generation())
+            {
                 return Err(ExecutionBasisDenial::Invalid);
             }
             // One member's advances apply together or the replay refuses.

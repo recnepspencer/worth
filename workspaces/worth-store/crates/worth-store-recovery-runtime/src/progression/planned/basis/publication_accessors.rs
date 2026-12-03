@@ -66,7 +66,6 @@ impl RecoveryPublicationPlan {
                 checkpoint: body.checkpoint,
                 source_generation: body.source_generation,
                 staging_generation: body.staging_generation,
-                deferred_root_steps: body.deferred_root_steps,
                 plan_identity: body.plan_identity,
                 root_protocol: body.root_protocol,
                 current_selector: body.current_selector,

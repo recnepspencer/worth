@@ -15,6 +15,7 @@ impl CanonicalRecordMutationPort {
         stage: RecordPublicationStage,
         coordinate: RecordFrameCoordinate,
         payload: &[u8],
+        allocation: super::super::arena::UnreachedExtentAllocation,
     ) -> Result<PreparedCanonicalRecordMutation, CanonicalRecordMutationFailure> {
         if !matches!(
             coordinate.artifact(),
@@ -59,7 +60,7 @@ impl CanonicalRecordMutationPort {
             admission.policy,
         )
         .map_err(|failure| CanonicalRecordMutationFailure::scheduler(identity, failure))?;
-        let command = PhysicalExecutorCommand::new_artifact(work, payload)
+        let command = PhysicalExecutorCommand::new_artifact_in_extent(work, payload, allocation)
             .map_err(|failure| CanonicalRecordMutationFailure::command(identity, failure))?;
         Ok(self.prepared(
             command,

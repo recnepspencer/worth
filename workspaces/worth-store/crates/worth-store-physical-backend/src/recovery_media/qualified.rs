@@ -81,14 +81,6 @@ impl QualifiedRecoveryFilesystemMedia {
         self.parts.media_generation()
     }
 
-    /// What a further recovery pass needs to qualify this same root again
-    /// after this qualification's lease is released.
-    pub fn continuation(&self) -> RecoveryMediaContinuation {
-        RecoveryMediaContinuation {
-            inner: self.parts.continuation(),
-        }
-    }
-
     pub fn recovery_effect_count(&self) -> u64 {
         self.parts.recovery_effect_count()
     }
@@ -99,22 +91,5 @@ impl QualifiedRecoveryFilesystemMedia {
         self.parts
             .admit_persisted_store()
             .map(AdmittedRecoveryFilesystemMedia::from_parts)
-    }
-}
-
-/// Re-qualifies the root a recovery qualification held, with its admission
-/// origin and fault schedule, refusing a root whose profile binding changed.
-#[derive(Clone)]
-pub struct RecoveryMediaContinuation {
-    inner: crate::filesystem_media::recovery_qualification::RecoveryQualificationContinuation,
-}
-
-impl RecoveryMediaContinuation {
-    pub fn requalify(
-        &self,
-    ) -> Result<QualifiedRecoveryFilesystemMedia, RecoveryFilesystemQualificationError> {
-        self.inner
-            .requalify()
-            .map(QualifiedRecoveryFilesystemMedia::from_parts)
     }
 }

@@ -3,7 +3,9 @@ use std::sync::{
     atomic::{AtomicU8, Ordering},
     Arc, Mutex,
 };
-use worth_store_physical_format::{ExtentArenaRange, PhysicalTierClass};
+use worth_store_physical_format::{
+    ExtentArenaRange, PhysicalTierClass, RecordArtifactFile, RecordFrameCoordinate,
+};
 
 pub(in crate::physical_runtime::record_serving) type SharedArenaAllocationOwner =
     Arc<Mutex<ExtentArenaAllocationOwner>>;
@@ -20,6 +22,36 @@ struct ArenaReservationClaim {
     token: u64,
     range: ExtentArenaRange,
     state: AtomicU8,
+}
+
+/// Custody of newly allocated bytes until the writer publishes their root.
+pub(in crate::physical_runtime) struct UnreachedExtentAllocation {
+    claim: Arc<ArenaReservationClaim>,
+}
+
+impl UnreachedExtentAllocation {
+    pub(in crate::physical_runtime) fn admits(&self, coordinate: RecordFrameCoordinate) -> bool {
+        let range = self.claim.range;
+        self.claim.state.load(Ordering::Acquire) != 3
+            && coordinate.artifact()
+                == (RecordArtifactFile::ExtentArena {
+                    arena: range.arena().get(),
+                })
+            && coordinate.offset() >= range.offset()
+            && coordinate
+                .offset()
+                .checked_add(u64::from(coordinate.length()))
+                .is_some_and(|end| end <= range.end())
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn restrict(
+        &self,
+        coordinate: RecordFrameCoordinate,
+    ) -> Option<Self> {
+        self.admits(coordinate).then(|| Self {
+            claim: Arc::clone(&self.claim),
+        })
+    }
 }
 
 /// Retains one allocation obligation without granting publication authority.
@@ -71,6 +103,14 @@ impl ArenaReservation {
 
     pub(in crate::physical_runtime::record_serving) fn range(&self) -> ExtentArenaRange {
         self.claim.range
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn unreached_allocation(
+        &self,
+    ) -> UnreachedExtentAllocation {
+        UnreachedExtentAllocation {
+            claim: Arc::clone(&self.claim),
+        }
     }
 
     pub(in crate::physical_runtime::record_serving) fn retain_obligation(

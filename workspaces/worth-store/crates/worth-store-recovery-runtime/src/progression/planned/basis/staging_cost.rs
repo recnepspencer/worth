@@ -3,21 +3,11 @@ use super::*;
 
 pub(super) fn preflight_staging_cost(
     pending: &[&worth_store_recovery_physics::PhysicalRedoProjection],
+    root_bytes: u64,
     maximum_staging_bytes: u64,
     maximum_dirty_frames: u64,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<u64, ExecutionBasisDenial> {
-    let root_bytes = pending
-        .iter()
-        .try_fold(0_u64, |total, projection| {
-            total.checked_add(
-                projection
-                    .materialization()
-                    .root_state()
-                    .root_publication_allocation_bytes(),
-            )
-        })
-        .ok_or(ExecutionBasisDenial::Invalid)?;
     let mut admission =
         StagingCostAdmission::new(root_bytes, maximum_staging_bytes, maximum_dirty_frames)?;
     let counts = pending

@@ -27,6 +27,7 @@ impl RecoveryCoordination {
             limits.observation_bytes,
             limits.cleanup_candidates,
             limits.cleanup_bytes,
+            limits.wal_bytes,
         )
         .and_then(|capacity| capacity.with_recovery_allocation_bytes(limits.recovery_memory_bytes))
         .expect("admitted recovery limits are nonzero and fit the platform");

@@ -33,10 +33,15 @@ pub(in crate::physical_runtime) struct PhysicalEffectJournal {
 }
 
 /// One effect's recovery obligation between its dispatch and its settlement.
-pub(in crate::physical_runtime) struct PreparedPhysicalEffect {
+pub(in crate::physical_runtime) struct PreparedPhysicalEffect<'journal> {
     artifact: ArtifactTreeFile,
     record: PreparedObligationRecord,
-    stream: CheckpointStreamRole,
+    stream: Option<PreparedCheckpointStream<'journal>>,
+}
+
+struct PreparedCheckpointStream<'journal> {
+    streams: MutexGuard<'journal, BTreeMap<u64, ArtifactTreeFile>>,
+    role: CheckpointStreamRole,
 }
 
 enum PreparedObligationRecord {
@@ -70,7 +75,7 @@ impl PhysicalEffectJournal {
         target: PhysicalWorkRecoveryTarget,
         payload_digest: Option<[u8; 32]>,
         exposure: PhysicalEffectExposure,
-    ) -> Result<PreparedPhysicalEffect, ()> {
+    ) -> Result<PreparedPhysicalEffect<'_>, ()> {
         let artifact = self
             .directory
             .file(&format!(
@@ -80,22 +85,24 @@ impl PhysicalEffectJournal {
                 identity.operation().get(),
             ))
             .map_err(|_| ())?;
-        let stream =
-            CheckpointStreamRole::of(target, |sequence| self.streams().contains_key(&sequence));
+        // Keep the stream record live from coverage admission through effect
+        // settlement. Unrelated effects never acquire the checkpoint lock.
+        let stream = matches!(target, PhysicalWorkRecoveryTarget::Checkpoint { .. }).then(|| {
+            let streams = self.streams();
+            let role = CheckpointStreamRole::of(target, |sequence| streams.contains_key(&sequence));
+            PreparedCheckpointStream { streams, role }
+        });
         let record = encode_record(identity, operation, target, payload_digest);
         let record = match journaling(operation, target, exposure) {
-            _ if stream.covered() => PreparedObligationRecord::Covered,
+            _ if stream.as_ref().is_some_and(|stream| stream.role.covered()) => {
+                PreparedObligationRecord::Covered
+            }
             PhysicalEffectJournaling::OnlyIfRetained => PreparedObligationRecord::Deferred(record),
             PhysicalEffectJournaling::BeforeEffect => {
                 self.persist(media, &artifact, &record)?;
                 PreparedObligationRecord::Durable
             }
         };
-        if let CheckpointStreamRole::Opens { sequence } = stream {
-            // A creation journals before its effect: the stream's record is
-            // durable before any of its writes.
-            self.streams().insert(sequence, artifact.clone());
-        }
         Ok(PreparedPhysicalEffect {
             artifact,
             record,
@@ -110,65 +117,70 @@ impl PhysicalEffectJournal {
     pub(in crate::physical_runtime) fn finish(
         &self,
         media: &QualifiedFilesystemMedia,
-        prepared: PreparedPhysicalEffect,
+        mut prepared: PreparedPhysicalEffect<'_>,
     ) -> Result<(), ()> {
-        match prepared.stream {
-            CheckpointStreamRole::Opens { .. } => Ok(()),
-            CheckpointStreamRole::Closes { sequence, .. } => {
-                self.retire_own(media, &prepared)?;
-                self.close_stream(media, sequence)
-            }
-            CheckpointStreamRole::Covered | CheckpointStreamRole::Unrelated => {
-                self.retire_own(media, &prepared)
+        let role = prepared.stream.as_ref().map(|stream| stream.role);
+        if let Some(CheckpointStreamRole::Opens { sequence }) = role {
+            let stream = prepared
+                .stream
+                .as_mut()
+                .expect("stream opening holds its lock");
+            stream.streams.insert(sequence, prepared.artifact);
+            return Ok(());
+        }
+        let retired = self.retire_own(media, &prepared);
+        if let Some(CheckpointStreamRole::Closes { sequence, .. }) = role {
+            let stream = prepared
+                .stream
+                .as_mut()
+                .expect("stream closure holds its lock");
+            if let Some(record) = stream.streams.remove(&sequence) {
+                retired?;
+                self.retire(media, &record)?;
             }
         }
+        retired
     }
 
-    /// Settles the obligation of an effect refused before it started. A
-    /// refused creation never opened its stream; a refused last action
-    /// leaves its stream open.
+    /// A refused creation never opened a stream. Other denied steps leave
+    /// their stream available to retry or remove.
     pub(in crate::physical_runtime) fn abandon(
         &self,
         media: &QualifiedFilesystemMedia,
-        prepared: PreparedPhysicalEffect,
+        prepared: PreparedPhysicalEffect<'_>,
     ) -> Result<(), ()> {
-        if let CheckpointStreamRole::Opens { sequence } = prepared.stream {
-            self.streams().remove(&sequence);
-        }
         self.retire_own(media, &prepared)
     }
 
-    /// Keeps the obligation of an effect whose outcome is retained for
-    /// inspection, writing the deferred record of a retained flush. A failed
-    /// write leaves only this runtime's fence; the caller reports it as
-    /// retained without a record.
+    /// Ends live coverage on an indeterminate step while preserving the
+    /// stream's durable creation record for recovery inspection.
     pub(in crate::physical_runtime) fn retain(
         &self,
         media: &QualifiedFilesystemMedia,
-        prepared: PreparedPhysicalEffect,
+        mut prepared: PreparedPhysicalEffect<'_>,
     ) -> Result<(), ()> {
-        let PreparedObligationRecord::Deferred(record) = prepared.record else {
-            return Ok(());
-        };
-        self.persist(media, &prepared.artifact, &record)
+        if let Some(stream) = &mut prepared.stream {
+            if let Some(sequence) = stream.role.open_sequence() {
+                stream.streams.remove(&sequence);
+            }
+        }
+        match prepared.record {
+            PreparedObligationRecord::Deferred(record) => {
+                self.persist(media, &prepared.artifact, &record)
+            }
+            PreparedObligationRecord::Durable | PreparedObligationRecord::Covered => Ok(()),
+        }
     }
 
     fn retire_own(
         &self,
         media: &QualifiedFilesystemMedia,
-        prepared: &PreparedPhysicalEffect,
+        prepared: &PreparedPhysicalEffect<'_>,
     ) -> Result<(), ()> {
         let PreparedObligationRecord::Durable = prepared.record else {
             return Ok(());
         };
         self.retire(media, &prepared.artifact)
-    }
-
-    fn close_stream(&self, media: &QualifiedFilesystemMedia, sequence: u64) -> Result<(), ()> {
-        let Some(record) = self.streams().remove(&sequence) else {
-            return Ok(());
-        };
-        self.retire(media, &record)
     }
 
     fn retire(
@@ -187,6 +199,11 @@ impl PhysicalEffectJournal {
         self.streams
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    #[cfg(test)]
+    pub(super) fn live_stream_count(&self) -> usize {
+        self.streams().len()
     }
 
     pub(in crate::physical_runtime) fn counters(&self) -> PhysicalRecoveryJournalCounters {

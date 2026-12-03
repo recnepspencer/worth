@@ -1,5 +1,7 @@
 use worth_store_physical_format::RecordFrameCoordinate;
 
+use crate::physical_runtime::record_serving::arena::{ArenaReservation, UnreachedExtentAllocation};
+
 use super::candidate_frame_residency::{
     CandidateFrame, CandidateFrameCoordinate, CandidateFramePhysicalWrite,
     CandidateFrameWriteCompletion, CandidateFrameWriteFailure,
@@ -9,6 +11,7 @@ use super::candidate_frame_residency::{
 pub(in crate::physical_runtime::record_serving) struct PublicationRecordArtifacts<'port> {
     mutation: &'port super::super::CanonicalRecordMutationPort,
     retry: Option<&'port super::super::RetirementCandidateRetryScope>,
+    allocations: &'port [ArenaReservation],
 }
 
 impl<'port> PublicationRecordArtifacts<'port> {
@@ -18,8 +21,26 @@ impl<'port> PublicationRecordArtifacts<'port> {
         Self {
             mutation,
             retry: None,
+            allocations: &[],
         }
     }
+    pub(in crate::physical_runtime::record_serving) fn for_allocations<'frame>(
+        &'frame self,
+        allocations: &'frame [ArenaReservation],
+    ) -> PublicationRecordArtifacts<'frame> {
+        PublicationRecordArtifacts {
+            mutation: self.mutation,
+            retry: self.retry,
+            allocations,
+        }
+    }
+
+    fn allocation(&self, coordinate: RecordFrameCoordinate) -> Option<UnreachedExtentAllocation> {
+        self.allocations
+            .iter()
+            .find_map(|reservation| reservation.unreached_allocation().restrict(coordinate))
+    }
+
     pub(in crate::physical_runtime::record_serving) fn retirement_retry(
         mutation: &'port super::super::CanonicalRecordMutationPort,
         retry: &'port super::super::RetirementCandidateRetryScope,
@@ -27,6 +48,7 @@ impl<'port> PublicationRecordArtifacts<'port> {
         Self {
             mutation,
             retry: Some(retry),
+            allocations: &[],
         }
     }
 
@@ -62,10 +84,14 @@ impl<'port> PublicationRecordArtifacts<'port> {
             let length = u32::try_from(bytes.len()).expect("candidate frame length is bounded");
             let coordinate = RecordFrameCoordinate::new(target.artifact(), target.offset(), length)
                 .expect("candidate frames are nonempty and offset-bounded");
+            let allocation = self
+                .allocation(coordinate)
+                .ok_or_else(super::super::CanonicalRecordMutationFailure::submission_rejected)?;
             let prepared = self.mutation.prepare_blob_ingest_artifact(
                 super::super::RecordPublicationStage::CandidateDataWrite,
                 coordinate,
                 bytes,
+                allocation,
             )?;
             after_admission_before_effect();
             Ok(prepared.execute()?.into_physical())
@@ -88,10 +114,14 @@ impl<'port> PublicationRecordArtifacts<'port> {
             let length = u32::try_from(bytes.len()).expect("candidate frame length is bounded");
             let coordinate = RecordFrameCoordinate::new(target.artifact(), target.offset(), length)
                 .expect("candidate frames are nonempty and offset-bounded");
+            let allocation = self
+                .allocation(coordinate)
+                .ok_or_else(super::super::CanonicalRecordMutationFailure::submission_rejected)?;
             let prepared = self.mutation.prepare_blob_reclaim_artifact(
                 super::super::RecordPublicationStage::CandidateDataWrite,
                 coordinate,
                 bytes,
+                allocation,
             )?;
             after_admission_before_effect();
             Ok(prepared.execute()?.into_physical())
@@ -109,7 +139,7 @@ impl<'port> PublicationRecordArtifacts<'port> {
     > {
         let coordinate = frame.coordinate();
         residency.write_frame_recoverable(frame, &mut |bytes| {
-            self.write_new_frame(stage, coordinate, bytes)
+            self.write_new_frame_with_pause(stage, coordinate, bytes, &mut || {})
         })
     }
 
@@ -126,15 +156,6 @@ impl<'port> PublicationRecordArtifacts<'port> {
         residency
             .write_frame_via_writeback_with_pause(frame, writeback, after_admission_before_effect)
             .map(|(completion, _settlement)| completion)
-    }
-
-    fn write_new_frame(
-        &self,
-        stage: super::super::RecordPublicationStage,
-        target: CandidateFrameCoordinate,
-        bytes: &[u8],
-    ) -> Result<CandidateFramePhysicalWrite, super::super::CanonicalRecordMutationFailure> {
-        self.write_new_frame_with_pause(stage, target, bytes, &mut || {})
     }
 
     fn write_new_frame_with_pause(
@@ -157,9 +178,12 @@ impl<'port> PublicationRecordArtifacts<'port> {
             after_admission_before_effect();
             return Ok(prepared.execute()?.into_physical());
         }
-        let prepared = self
-            .mutation
-            .prepare_new_artifact(stage, coordinate, bytes)?;
+        let prepared = self.mutation.prepare_new_artifact(
+            stage,
+            coordinate,
+            bytes,
+            self.allocation(coordinate),
+        )?;
         after_admission_before_effect();
         Ok(prepared.execute()?.into_physical())
     }

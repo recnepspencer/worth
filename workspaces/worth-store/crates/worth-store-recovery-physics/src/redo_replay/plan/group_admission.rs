@@ -65,15 +65,13 @@ pub(super) fn applied_group_allocation(
     decisions: &[PhysicalRedoDecision],
     copies: &[PhysicalExtentCopyAdmission],
 ) -> Result<u64, PhysicalRedoPlanningDenial> {
-    let applied_groups = decisions
+    let applied_groups = projections
         .iter()
-        .filter(|decision| decision.kind() == PhysicalRedoDecisionKind::Apply)
-        .filter_map(|decision| {
-            projections
-                .iter()
-                .find(|projection| projection.operation() == decision.operation())
-                .map(|projection| projection.group().group_identity())
+        .filter(|projection| {
+            decisions[projection.decision_range.clone()]
+                .iter().any(|decision| decision.kind() == PhysicalRedoDecisionKind::Apply)
         })
+        .map(|projection| projection.group().group_identity())
         .chain(
             projections
                 .iter()

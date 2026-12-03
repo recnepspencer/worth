@@ -140,6 +140,7 @@ pub struct PhysicalRewriteAdmission {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhysicalRedoProjection {
+    decision_range: std::ops::Range<usize>,
     operation: [u8; 32],
     group: PhysicalRedoGroupBinding,
     fate: RecoveryOperationFate,

@@ -18,10 +18,19 @@ pub(super) fn retained_with_heads(
     sample: &StoreRecoveryBindingFreshnessSample,
     checkpoint: &SharedRecoveryCheckpoint,
     heads: &ObservedHeadV14<'_>,
+    wal_owned_bytes: u64,
 ) -> Result<u64, Denial> {
-    delta::retained_memory(selected, controls, claim, projection, sample, checkpoint)?
-        .checked_add(heads.owned_heap_bytes().ok_or(Denial::BoundExceeded)?)
-        .ok_or(Denial::BoundExceeded)
+    delta::retained_memory(
+        selected,
+        controls,
+        claim,
+        projection,
+        sample,
+        checkpoint,
+        wal_owned_bytes,
+    )?
+    .checked_add(heads.owned_heap_bytes().ok_or(Denial::BoundExceeded)?)
+    .ok_or(Denial::BoundExceeded)
 }
 
 pub(super) fn extend_historical(

@@ -58,7 +58,7 @@ pub(super) fn assemble(
         }
     }
     let source_artifacts = source_artifacts::collect(selection, selected_source, allowance)?;
-    let protected_ranges = source_artifacts::protected_ranges(selection, allowance)?;
+    let mut protected_ranges = source_artifacts::protected_ranges(selection, allowance)?;
     let destination = |row: &(
         PersistedRecordIdentity,
         usize,
@@ -81,6 +81,8 @@ pub(super) fn assemble(
             .count(),
     )?;
     destination_ranges.extend(materialization.placements.iter().filter_map(destination));
+    protected_ranges.sort_unstable();
+    destination_ranges.sort_unstable();
     let commands = super::super::command::exact_commands(
         materialization.frames.iter().map(|row| row.2),
         materialization.manifests.iter().map(|row| row.2),
