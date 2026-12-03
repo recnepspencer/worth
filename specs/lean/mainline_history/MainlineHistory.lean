@@ -1,6 +1,7 @@
 -- proof-mirror: crates/worth-runtime-world/src/history/dag/mainline_jump.rs:5-22 sha256:35d94ec7da726cc800186763691b22902d92654db2bb4c2ae4109c0428a4ce79
 -- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:79-95 sha256:47ab2a5ee82c54346a1dd185dc91c26f28bcdddeac82a0f7d848147f837d2361
 -- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:110-153 sha256:6cff5e414f3aa6482847cd0bdf0d6848bb8ef1f7821a06f2ff3470b5e5c25d61
+-- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:198-217 sha256:e407e1628786a318754efd85f3b6f4967b45053ba998385b61392052cfd1c2cd
 import Std
 
 namespace MainlineHistory
@@ -86,5 +87,70 @@ theorem block_moves_logarithmic (level offset : Nat) (within : offset ≤ span l
     (Nat.le_log2 (Nat.ne_of_gt positive)).2 (span_at_least_pow level)
   have bounded := block_moves_bounded level offset within
   omega
+
+-- Walking a run of complete blocks consumes each block in one jump. The
+-- first incomplete block is the only one searched internally.
+def chainDepth : List Nat → Nat
+  | [] => 0
+  | level :: rest => span level + chainDepth rest
+
+def chainMoves : List Nat → Nat → Nat
+  | [], _ => 0
+  | level :: rest, distance =>
+    if distance ≤ span level then moves level distance
+    else 1 + chainMoves rest (distance - span level)
+
+def strictlyBelow (ceiling : Nat) : List Nat → Prop
+  | [] => True
+  | level :: rest => level < ceiling ∧ strictlyBelow level rest
+
+theorem strict_block_count (levels : List Nat) (ceiling : Nat)
+    (shape : strictlyBelow ceiling levels) : levels.length ≤ ceiling := by
+  induction levels generalizing ceiling with
+  | nil => simp
+  | cons level rest ih =>
+    have ordered := shape.1
+    have count := ih level shape.2
+    simp only [List.length_cons]
+    omega
+
+theorem chain_moves_bounded (levels : List Nat) (ceiling distance : Nat)
+    (shape : strictlyBelow ceiling levels) (within : distance ≤ chainDepth levels) :
+    chainMoves levels distance ≤ levels.length + 2 * ceiling := by
+  induction levels generalizing ceiling distance with
+  | nil => simp [chainMoves]
+  | cons level rest ih =>
+    have ordered := shape.1
+    simp only [chainMoves, List.length_cons, chainDepth] at *
+    split
+    · have budget := block_moves_bounded level distance (by assumption)
+      omega
+    · have budget := ih level (distance - span level) shape.2 (by omega)
+      omega
+
+-- A skew sequence may repeat the highest block once. Its remaining ranks
+-- strictly descend. The first rank therefore pays for the whole traversal.
+theorem chain_moves_logarithmic (level : Nat) (rest : List Nat) (distance : Nat)
+    (shape : strictlyBelow (level + 1) rest)
+    (within : distance ≤ chainDepth (level :: rest)) :
+    chainMoves (level :: rest) distance ≤
+      3 * (chainDepth (level :: rest)).log2 + 4 := by
+  have count := strict_block_count rest (level + 1) shape
+  have depth : 2 ^ level ≤ chainDepth (level :: rest) := by
+    have spanBound := span_at_least_pow level
+    simp only [chainDepth]
+    omega
+  have pos : 0 < chainDepth (level :: rest) :=
+    Nat.lt_of_lt_of_le (Nat.pow_pos (by decide)) depth
+  have ranked : level ≤ (chainDepth (level :: rest)).log2 :=
+    (Nat.le_log2 (Nat.ne_of_gt pos)).2 depth
+  simp only [chainMoves]
+  split
+  · have budget := block_moves_bounded level distance (by assumption)
+    omega
+  · have budget := chain_moves_bounded rest (level + 1) (distance - span level) shape
+      (by simp only [chainDepth] at within; omega)
+
+    omega
 
 end MainlineHistory
