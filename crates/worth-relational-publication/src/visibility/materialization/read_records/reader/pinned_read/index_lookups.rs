@@ -35,6 +35,20 @@ impl RelationalPinnedRead {
         contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregate,
         contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateDenial,
     > {
+        self.incoming_relation_aggregate_observation(execution, index, target)
+            .map(|read| read.aggregate())
+    }
+
+    /// Observe one indexed aggregate together with its immutable target entry.
+    pub fn incoming_relation_aggregate_observation(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        index: DerivedIndexId,
+        target: contracts::identity::data::EntityId,
+    ) -> Result<
+        contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateObservation,
+        contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateDenial,
+    > {
         worth_relational_indexes::internal_port::indexes::access::incoming_relation_aggregate::lookup(
             self.index_lookup(), execution, index, target,
         )

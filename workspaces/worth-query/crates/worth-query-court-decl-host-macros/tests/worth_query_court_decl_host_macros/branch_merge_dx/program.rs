@@ -24,6 +24,7 @@ use worth_query_host::facade::{
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
+use super::aggregate_reading_court::{ItemMovementCensus, ItemMovementCensusRead};
 use super::handler::StockEditor;
 use super::invariant::{self, NonNegativeStock};
 use super::item_ledger::{self, ItemLedger};
@@ -133,6 +134,7 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         <Actions as WorthQueryFeatureDefinition<StockSchema>>::configure(runtime, setup)?;
         setup.reading(ItemTitleRead::reference(), ItemTitle)?;
+        setup.reading(ItemMovementCensusRead::reference(), ItemMovementCensus)?;
         invariant::install(setup)?;
         item_ledger::install(setup)
     }
@@ -156,7 +158,7 @@ worth_query_application_program! {
         >,
         contribution: StockContribution {
             identity: "branch-merge.dx.contribution.v1",
-            members: [Records, OwnerBinding, Governance, ItemTitleRead],
+            members: [Records, OwnerBinding, Governance, ItemTitleRead, ItemMovementCensusRead],
         },
         feature_definition: StockDefinition,
     }

@@ -100,7 +100,7 @@ fn a_snapshot_pages_past_the_result_ceiling_to_exhaustion_on_one_basis() {
         "{refused:?}"
     );
 
-    let snapshot = session.snapshot().unwrap();
+    let snapshot = session.pin_snapshot().unwrap();
     let mut committed = false;
     let pages = walk(|after| {
         let page = snapshot.query_page(backlog(), width(3), after).unwrap();

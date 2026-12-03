@@ -100,7 +100,7 @@ fn conditional_clock_writeback_commits_replays_fences_feedback_and_readmits_revo
             })
             .unwrap()
     };
-    let selected_commit = || session.snapshot().unwrap().selected_commit().clone();
+    let selected_commit = || session.pin_snapshot().unwrap().selected_commit().clone();
     assert_eq!(read()[0].input, "payload");
     let before = selected_commit();
     let receipt = authority.writeback_conditional(&prepared, None).unwrap();
@@ -246,7 +246,7 @@ fn committed_writeback_is_correlated_from_the_next_native_snapshot_without_a_fee
     assert_eq!(committed.outcome.outcome_class(), AuthoritativeCommit);
 
     let reentrant = observe_source();
-    let before = session.snapshot().unwrap().selected_commit().clone();
+    let before = session.pin_snapshot().unwrap().selected_commit().clone();
     let same = authority
         .prepare_conditional(&reentrant, effect("calculated"), policy)
         .unwrap();
@@ -270,7 +270,7 @@ fn committed_writeback_is_correlated_from_the_next_native_snapshot_without_a_fee
         .unwrap();
     assert_eq!(denied.kind(), BridgeWritebackErrorKind::InvariantRejected);
     assert!(denied.to_string().contains("unsafe bridge feedback"));
-    assert_eq!(session.snapshot().unwrap().selected_commit(), &before);
+    assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &before);
 }
 
 #[test]

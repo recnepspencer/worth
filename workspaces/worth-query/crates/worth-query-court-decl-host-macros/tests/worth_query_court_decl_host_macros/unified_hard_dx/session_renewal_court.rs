@@ -72,7 +72,7 @@ fn an_expired_proof_refuses_reads_writes_and_live_opens_as_session_expired() {
     assert_session_expired(&write);
     assert_session_expired(&session.query(ready()).unwrap_err());
     assert_session_expired(&session.subscribe(live_ready()).err().unwrap());
-    let snapshot = session.snapshot().unwrap();
+    let snapshot = session.pin_snapshot().unwrap();
     assert_session_expired(&snapshot.query(ready()).unwrap_err());
 }
 

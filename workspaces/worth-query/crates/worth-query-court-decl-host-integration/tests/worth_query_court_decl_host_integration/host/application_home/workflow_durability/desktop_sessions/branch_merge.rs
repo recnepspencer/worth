@@ -127,7 +127,7 @@ impl Lane {
     fn frontier(&self, branch: Branch, original: &Original) -> Frontier {
         let (_, reviewer) = principals(&self.home);
         let session = self.home.session(&reviewer).on_branch(branch);
-        let snapshot = session.snapshot().unwrap();
+        let snapshot = session.pin_snapshot().unwrap();
         frontier_at(
             &snapshot,
             self.home

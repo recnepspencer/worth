@@ -37,7 +37,7 @@ fn managed_watch_coalesces_to_the_latest_matching_commit_and_acknowledges_it() {
             "the commit already notified Bridge"
         );
     }
-    let relevant_commit = session.snapshot().unwrap().selected_commit().clone();
+    let relevant_commit = session.pin_snapshot().unwrap().selected_commit().clone();
     session
         .run(SetTaskState {
             task: 1,

@@ -97,7 +97,7 @@ fn publish_start_propose_and_assess(home: &Home) -> (Original, Frontier) {
     );
     assert_eq!(proposed.instance(), instance);
     assert_eq!(proposed.state, WorthQueryWorkflowObservedState::Ready);
-    let held = reviewer.snapshot().unwrap();
+    let held = reviewer.pin_snapshot().unwrap();
     let quiet = home.committed_basis_version();
     let at_held = frontier_at(
         &held,
@@ -122,7 +122,7 @@ fn publish_start_propose_and_assess(home: &Home) -> (Original, Frontier) {
     );
     commits.expect_reported(home, "the structural assessment transition");
     let moved = frontier_at(
-        &reviewer.snapshot().unwrap(),
+        &reviewer.pin_snapshot().unwrap(),
         home.workflow_vocabulary::<GovernedDocumentWorkflow>()
             .unwrap(),
         &original,

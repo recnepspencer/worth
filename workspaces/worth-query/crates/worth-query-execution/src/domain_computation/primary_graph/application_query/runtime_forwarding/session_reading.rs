@@ -18,17 +18,28 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         branch: crate::basis::WorthQueryProductBranch,
+        observation: Option<
+            &crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation,
+        >,
         caller: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request: &WorthQueryRequestScope,
-        root: <R::Root as RecordSelection>::Value,
+        root: &<R::Root as RecordSelection>::Value,
         parameters: &R::Parameters,
     ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
     where
         R: WorthQuerySessionReading<Schema>,
         R::Parameters: Serialize,
         R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
     {
-        self.inner
-            .read_installed_reading::<R>(phase, branch, caller, request, root, parameters)
+        self.inner.read_installed_reading::<R>(
+            phase,
+            branch,
+            observation,
+            caller,
+            request,
+            root,
+            parameters,
+        )
     }
 }

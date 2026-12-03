@@ -116,7 +116,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Subject::Input: Clone,
         Audit::Input: Clone,
     {
-        self.snapshot()
+        self.pin_snapshot()
             .map_err(WorthQueryCausalTimelineDenial::Snapshot)?
             .causal_timeline::<History, W, Subject, Audit>(record, vocabulary, workflow)
     }

@@ -71,7 +71,7 @@ The World walk needs custody of each product parent it steps through, and a
 Home has no retention setting that keeps them: a product commit nobody holds is
 retired once newer commits supersede it. An audit view that must walk back
 across commits retains custody of each of them as it lands: keep the session
-snapshot taken after each commit (`session.snapshot()`), or the commit's
+snapshot taken after each commit (`session.pin_snapshot()`), or the commit's
 receipt, for as long as the history must stay readable. Pinning only an old
 commit does not keep the commits between it and the head. A walk that reaches
 a retired parent refuses whole; `denial.is_retired_history_gap()` is `true` for

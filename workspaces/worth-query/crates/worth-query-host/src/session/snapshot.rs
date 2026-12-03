@@ -68,8 +68,16 @@ pub struct WorthQuerySessionSnapshot<'session, 'home, Schema: ApplicationSchema,
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
-    /// Pins the session branch's current committed basis for same-basis reads.
-    pub fn snapshot(
+    /// Pins one committed basis for all reads in `body` and releases it on return.
+    pub fn snapshot<R>(
+        &self,
+        body: impl FnOnce(&WorthQuerySessionSnapshot<'_, 'home, Schema, Program>) -> R,
+    ) -> Result<R, WorthQuerySessionSnapshotDenial> {
+        self.pin_snapshot().map(|snapshot| body(&snapshot))
+    }
+
+    /// Pins the session branch's current committed basis until the handle drops.
+    pub fn pin_snapshot(
         &self,
     ) -> Result<
         WorthQuerySessionSnapshot<'_, 'home, Schema, Program>,
@@ -95,7 +103,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         Program: InstallableProgram<Schema = Schema>,
     {
         let snapshot = self
-            .snapshot()
+            .pin_snapshot()
             .map_err(WorthQuerySnapshotAtHeadDenial::Snapshot)?;
         // Admit disclosure after pinning so a grant revoked by a commit
         // cannot disclose the head that commit just installed.

@@ -1,4 +1,4 @@
-//! `session.snapshot()` runs several typed queries against one pinned
+//! `session.pin_snapshot()` runs several typed queries against one pinned
 //! committed basis while other sessions commit, and releases its pin on drop.
 use worth_query_host::facade::WorthQueryHomeRetirement;
 use worth_query_host::facade::{
@@ -31,7 +31,7 @@ fn a_snapshot_reads_one_basis_across_a_concurrent_commit_and_releases_on_drop() 
     let me = owner(&home, &clock);
     let session = home.session(&me);
     {
-        let snapshot = session.snapshot().unwrap();
+        let snapshot = session.pin_snapshot().unwrap();
         let pinned = snapshot.selected_commit().clone();
         assert_eq!(keys(&snapshot.query(ready()).unwrap()), vec![1, 3]);
         assert_eq!(
@@ -57,7 +57,7 @@ fn a_snapshot_reads_one_basis_across_a_concurrent_commit_and_releases_on_drop() 
 
         // The session itself, and a new snapshot, read the new commit.
         assert_eq!(keys(&session.query(ready()).unwrap()), vec![2, 3]);
-        let current = session.snapshot().unwrap();
+        let current = session.pin_snapshot().unwrap();
         assert_ne!(current.selected_commit(), &pinned);
         assert_eq!(current.branch_identity(), snapshot.branch_identity());
         assert!(current
@@ -69,7 +69,7 @@ fn a_snapshot_reads_one_basis_across_a_concurrent_commit_and_releases_on_drop() 
     // Each dropped snapshot releases its pin: many in sequence never exhaust
     // retention, and the Home then retires with no basis still pinned.
     for _ in 0..256 {
-        let snapshot = session.snapshot().unwrap();
+        let snapshot = session.pin_snapshot().unwrap();
         assert_eq!(keys(&snapshot.query(ready()).unwrap()), vec![2, 3]);
     }
     drop(session);

@@ -1,6 +1,7 @@
 use super::IndexAccess;
 use crate::facade::indexes::{
     DerivedIndexId, IncomingRelationAggregate, IncomingRelationAggregateDenial as Denial,
+    IncomingRelationAggregateObservation,
 };
 use crate::facade::runtime::RelationalPinnedReadAdmissionDenial as Pin;
 use crate::identity::data::EntityId;
@@ -15,6 +16,18 @@ impl IndexAccess<'_> {
         index: DerivedIndexId,
         target: EntityId,
     ) -> Result<IncomingRelationAggregate, Denial> {
+        self.incoming_relation_aggregate_observation(execution, snapshot, index, target)
+            .map(|read| read.aggregate())
+    }
+
+    /// Observe a target entry in precisely the generation selected by `snapshot`.
+    pub fn incoming_relation_aggregate_observation(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        snapshot: &SnapshotHandle,
+        index: DerivedIndexId,
+        target: EntityId,
+    ) -> Result<IncomingRelationAggregateObservation, Denial> {
         // One native pin selects one definition and one generation. Keep the
         // definition and selection maps funded through their handoff.
         use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndex;
@@ -32,6 +45,6 @@ impl IndexAccess<'_> {
                 Pin::IndexNotInstalled(_) => Denial::IndexUnavailable,
                 Pin::Request(cause) => Denial::Execution(cause),
             })?
-            .incoming_relation_aggregate(execution, index, target)
+            .incoming_relation_aggregate_observation(execution, index, target)
     }
 }

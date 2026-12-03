@@ -92,7 +92,7 @@ fn a_pinned_inactive_branch_refuses_gesture_creation() {
     let pinned = serving.clone().on_branch(preview.branch().unwrap());
 
     assert!(
-        pinned.snapshot().is_ok(),
+        pinned.pin_snapshot().is_ok(),
         "the inactive branch is still open"
     );
     assert!(matches!(

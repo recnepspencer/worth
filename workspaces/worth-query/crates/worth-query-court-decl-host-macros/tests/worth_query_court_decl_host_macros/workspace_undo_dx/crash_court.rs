@@ -129,7 +129,7 @@ fn a_reader_holding_an_abandoned_tip_keeps_reading_it_until_released() {
     let desk = three_edits();
     let unpinned = desk.pins();
     let session = desk.session();
-    let held = session.snapshot().expect("a reader holds the tip");
+    let held = session.pin_snapshot().expect("a reader holds the tip");
     let read = |snapshot: &Snapshot<'_, '_>| {
         let rows = snapshot
             .query(ReadItem {

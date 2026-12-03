@@ -10,7 +10,7 @@ fn erased_style_deltas_preserve_exact_write_and_remove_grants() {
         let sketch = Sketch::open_in(store, "erased-style-delta");
         let session = sketch.session();
         let style = |note| session.query(ReadNote { note }).unwrap()[0].style.clone();
-        let basis = || session.snapshot().unwrap().selected_commit().clone();
+        let basis = || session.pin_snapshot().unwrap().selected_commit().clone();
         let bold = Some(Style::Bold { weight: 2 });
 
         assert_eq!(style(FREE), Some(Style::Plain));

@@ -112,6 +112,32 @@ impl<'r> NativeProjectionRead<'r> {
             Self::Applied { .. } => None,
         }
     }
+    /// Observe one scoped index entry without lending the untracked runtime.
+    pub(super) fn incoming_aggregate(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        snapshot: &SnapshotHandle,
+        index: worth_relational::facade::indexes::DerivedIndexId,
+        relation: KindId,
+        target: EntityId,
+    ) -> Result<
+        worth_relational::facade::indexes::IncomingRelationAggregate,
+        worth_relational::facade::indexes::IncomingRelationAggregateDenial,
+    > {
+        use worth_relational::facade::indexes::IncomingRelationAggregateDenial as Denial;
+        let Self::Committed(runtime, recorder) = self else {
+            return Err(Denial::IndexUnavailable);
+        };
+        let observed = runtime
+            .index_access()
+            .incoming_relation_aggregate_observation(execution, snapshot, index, target)?;
+        let value = observed.aggregate();
+        if let Some(recorder) = recorder {
+            recorder.incoming_aggregate(relation, observed);
+        }
+        Ok(value)
+    }
+
     /// The recorder of a read whose dependencies the caller wants.
     pub fn footprint(&self) -> Option<&'r ReadFootprintRecorder> {
         match self {

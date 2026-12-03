@@ -31,6 +31,7 @@ impl<V: ?Sized> KeptAnswer<V> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relational: &RelationalRuntime,
         basis: Option<CommitId>,
+        aggregate_basis: Option<&worth_relational::facade::branch::AdmittedRelationalBranchBasis>,
     ) -> bool {
         if self.basis == basis {
             return true;
@@ -51,6 +52,9 @@ impl<V: ?Sized> KeptAnswer<V> {
                 },
             )
             .is_ok_and(|verdict| verdict == CommitTouchSpanVerdict::Untouched)
+            && self
+                .footprint
+                .aggregate_entries_hold(execution, relational, aggregate_basis)
     }
 }
 

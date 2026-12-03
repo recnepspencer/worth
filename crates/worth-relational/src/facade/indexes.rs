@@ -72,7 +72,8 @@ pub use crate::indexes::{
 };
 
 pub use crate::indexes::incoming_relation_aggregate::{
-    IncomingRelationAggregate, IncomingRelationAggregateDenial, IncomingRelationAggregateOp,
+    IncomingRelationAggregate, IncomingRelationAggregateDenial,
+    IncomingRelationAggregateObservation, IncomingRelationAggregateOp,
     IncomingRelationAggregateState,
 };
 pub use crate::indexes::incoming_relation_sum_scan::{

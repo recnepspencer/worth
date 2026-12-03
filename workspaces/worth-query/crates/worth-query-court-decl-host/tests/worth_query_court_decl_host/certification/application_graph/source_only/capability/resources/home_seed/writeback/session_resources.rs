@@ -113,7 +113,7 @@ fn session_resource_result_can_be_retained_and_written_back() {
             .retention_days,
         23,
     );
-    let selected = session.snapshot().unwrap().selected_commit().clone();
+    let selected = session.pin_snapshot().unwrap().selected_commit().clone();
     let publications = home
         .streams()
         .performed_publication_page(&session, None, std::num::NonZeroUsize::new(16).unwrap())

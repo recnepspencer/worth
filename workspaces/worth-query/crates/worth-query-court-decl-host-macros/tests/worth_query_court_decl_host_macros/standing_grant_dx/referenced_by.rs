@@ -101,7 +101,7 @@ fn referenced_by_returns_the_referencing_rows_at_the_head_and_at_a_pin() {
     assert_eq!(grant_ids(south.rows()), seeded("south"));
 
     // A pin taken before a new grant links keeps reading the older rows.
-    let before = session.snapshot().expect("the head pins");
+    let before = session.pin_snapshot().expect("the head pins");
     link_bob_review(&home);
     let mut after = seeded("north");
     after.push("bob-review".to_owned());

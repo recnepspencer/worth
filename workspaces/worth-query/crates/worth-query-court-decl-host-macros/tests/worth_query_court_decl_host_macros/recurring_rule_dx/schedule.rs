@@ -61,7 +61,7 @@ fn assert_schedule_refused(
     action: ScheduleRecurrence,
     expected: WorthQueryRecurringRuleRefusal,
 ) {
-    let before = session.snapshot().unwrap().selected_commit().ordinal();
+    let before = session.pin_snapshot().unwrap().selected_commit().ordinal();
     let denial = session.run(action).expect_err("schedule should be refused");
     let Run::Request(Request::Handler(MutationHandlerExecutionDenial::Handler(cause))) = denial
     else {
@@ -72,7 +72,7 @@ fn assert_schedule_refused(
         expected
     );
     assert_eq!(
-        session.snapshot().unwrap().selected_commit().ordinal(),
+        session.pin_snapshot().unwrap().selected_commit().ordinal(),
         before
     );
 }

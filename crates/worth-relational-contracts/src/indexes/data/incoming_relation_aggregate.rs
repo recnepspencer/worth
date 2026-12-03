@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
@@ -12,6 +14,56 @@ pub enum IncomingRelationAggregateOp {
 pub struct IncomingRelationAggregate {
     pub value: i64,
     pub source_count: u64,
+}
+
+/// One target entry of the selected index generation. Immutable generations
+/// share the row until maintenance replaces that target's contribution.
+pub struct IncomingRelationAggregateObservation {
+    index: super::definition::DerivedIndexId,
+    target: crate::identity::data::EntityId,
+    row: Option<Arc<IncomingRelationAggregateState>>,
+    aggregate: IncomingRelationAggregate,
+}
+
+impl IncomingRelationAggregateObservation {
+    pub fn from_index_entry(
+        index: super::definition::DerivedIndexId,
+        target: crate::identity::data::EntityId,
+        row: Option<Arc<IncomingRelationAggregateState>>,
+        op: IncomingRelationAggregateOp,
+    ) -> Result<Self, IncomingRelationAggregateDenial> {
+        let aggregate = row.as_deref().copied().unwrap_or_default().evaluate(op)?;
+        Ok(Self {
+            index,
+            target,
+            row,
+            aggregate,
+        })
+    }
+
+    pub const fn aggregate(&self) -> IncomingRelationAggregate {
+        self.aggregate
+    }
+
+    pub const fn address(
+        &self,
+    ) -> (
+        super::definition::DerivedIndexId,
+        crate::identity::data::EntityId,
+    ) {
+        (self.index, self.target)
+    }
+
+    /// An unchanged immutable row or the same empty entry at this address.
+    pub fn same_entry(&self, other: &Self) -> bool {
+        self.address() == other.address()
+            && self.aggregate == other.aggregate
+            && match (&self.row, &other.row) {
+                (Some(left), Some(right)) => Arc::ptr_eq(left, right),
+                (None, None) => true,
+                _ => false,
+            }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

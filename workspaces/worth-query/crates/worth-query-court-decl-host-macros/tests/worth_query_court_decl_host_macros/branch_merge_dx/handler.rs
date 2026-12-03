@@ -18,6 +18,7 @@ pub struct Decision {
     item: Option<Target<StockSchema, Item>>,
     label: Option<Target<StockSchema, Label>>,
     pin: Option<WorthQueryInvariantRelation<StockSchema, Pinned, Item, Label>>,
+    movement: Option<Target<StockSchema, Movement>>,
     on_hand: i64,
     balance: i64,
 }
@@ -72,6 +73,7 @@ fn decide(
         item: None,
         label: None,
         pin: None,
+        movement: None,
         on_hand: 0,
         balance: 0,
     };
@@ -135,6 +137,30 @@ fn decide(
         };
         decision.label = Some(reader.mutation_target(&label)?);
     }
+    match &input.edit {
+        Edit::UpdateMovement(id, _)
+        | Edit::DeleteMovement(id)
+        | Edit::UnlinkMovement(id)
+        | Edit::RelinkMovement(id) => {
+            let movement = reader.resolve_entity(MovementFacts::movement_id(), id.clone())?;
+            match &input.edit {
+                Edit::UpdateMovement(..) => {
+                    reader.field(&movement, MovementRow::COL.quantity)?;
+                }
+                Edit::DeleteMovement(_) => {
+                    reader.entity(&movement, Movement::reference())?;
+                }
+                Edit::UnlinkMovement(_) => {
+                    reader
+                        .relations_from(Moves::reference(), &movement)
+                        .map_err(HandlerExecutionDenial::new)?;
+                }
+                _ => {}
+            }
+            decision.movement = Some(reader.mutation_target(&movement)?);
+        }
+        _ => {}
+    }
     decision.item = Some(reader.mutation_target(&item)?);
     Ok(decision)
 }
@@ -168,6 +194,12 @@ fn build(
         .map(|label| writer.projected_entity(label))
         .transpose()?;
     let label = label.as_ref();
+    let movement = decision
+        .movement
+        .as_ref()
+        .map(|target| writer.projected_entity(target))
+        .transpose()?;
+    let movement = movement.as_ref();
     let edge = || format!("{}-{:?}-{}", input.sku, input.edit, input.by);
     match &input.edit {
         Edit::Stock { .. } | Edit::StockUnder { .. } => Ok(()),
@@ -208,6 +240,14 @@ fn build(
             writer.write_relation_field(&pin, pin_caption(), value)
         }
         Edit::Unpin(_) => writer.unlink(Pinned::reference(), &item, label.unwrap()),
+        Edit::UpdateMovement(_, quantity) => {
+            writer.write_field(movement.unwrap(), MovementRow::COL.quantity, *quantity)
+        }
+        Edit::DeleteMovement(_) => writer.delete_entity(Movement::reference(), movement.unwrap()),
+        Edit::UnlinkMovement(_) => writer.unlink(Moves::reference(), movement.unwrap(), &item),
+        Edit::RelinkMovement(_) => {
+            writer.link(Moves::reference(), edge(), movement.unwrap(), &item)
+        }
         Edit::Move(quantity) => {
             let id = format!("{}-{}", input.sku, input.by);
             let key = WorthQueryApplicationEntityKey::new(id.clone()).expect("a movement key");
