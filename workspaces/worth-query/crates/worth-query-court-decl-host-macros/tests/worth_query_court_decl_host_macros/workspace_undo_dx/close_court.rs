@@ -1,6 +1,8 @@
 //! A retiring Home closes its live workspace watch.
 use worth_query_host::facade::undo::UndoWatchEvent;
-use worth_query_host::facade::{WorthQueryHomeRetirement, DEFAULT_HOST_EXECUTION_POLICY};
+use worth_query_host::facade::{
+    WorthQueryHomeRetirement, WorthQueryOwnedSessionDenial, DEFAULT_HOST_EXECUTION_POLICY,
+};
 
 use super::*;
 
@@ -20,6 +22,27 @@ fn a_retiring_home_closes_a_live_undo_watch() {
         assert!(matches!(
             session.undo().cursor(),
             Err(UndoDenial::HomeClosed)
+        ));
+    });
+}
+
+#[test]
+fn a_retired_home_refuses_fallible_batch_before_authoring() {
+    on_each_medium("retire-fallible-batch", |desk| {
+        let session = desk.session().into_owned();
+        let labeled = session.with_step_label("Closed Wall").unwrap();
+        let batch = labeled.batch();
+        let Desk { home, .. } = desk;
+        WorthQueryHomeRetirement::new(home)
+            .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+            .map_err(|(_, stop)| stop)
+            .expect("the Home retires with the owned batch handle live");
+        let outcome = batch.try_ordered_runtime_stages(1_u64, |_| -> Result<(), ()> {
+            panic!("a retired Home must refuse before authoring");
+        });
+        assert!(matches!(
+            outcome,
+            Err(WorthQueryOwnedSessionDenial::HomeClosed)
         ));
     });
 }

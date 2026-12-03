@@ -10,10 +10,8 @@ use worth_query_publication::facade::application_entry::{
 use super::{SessionBatch, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
 use crate::application_home::branch_catalog::HomeUndoStepLabel;
 
-type Outcome = Result<
-    WorthQueryEditEnvelopeOutcome,
-    WorthQueryOwnedSessionDenial<WorthQueryEditEnvelopeExecutionDenial>,
->;
+type Outcome<T = WorthQueryEditEnvelopeOutcome> =
+    Result<T, WorthQueryOwnedSessionDenial<WorthQueryEditEnvelopeExecutionDenial>>;
 
 /// Author edit envelopes through an owned session.
 pub struct OwnedSessionBatch<'session, S: ApplicationSchema, P> {
@@ -54,6 +52,23 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S> + 'stati
         self.execute(|batch| batch.edit_envelope(author))
     }
 
+    /// [`SessionBatch::try_edit_envelope`] on the owned session.
+    pub fn try_edit_envelope<Stages, Key, E>(
+        &self,
+        author: impl for<'request> FnOnce(
+            WorthQueryEditEnvelope<'request, S, NoEditStages>,
+        ) -> Result<
+            WorthQueryKeyedEditEnvelope<'request, S, Stages, Key>,
+            E,
+        >,
+    ) -> Outcome<Result<WorthQueryEditEnvelopeOutcome, E>>
+    where
+        Stages: CaptureEditStages<S, P, Key>,
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute(|batch| batch.try_edit_envelope(author))
+    }
+
     /// [`SessionBatch::runtime_stages`] on the owned session.
     pub fn runtime_stages<Key>(
         &self,
@@ -64,6 +79,18 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S> + 'stati
         Key: serde::Serialize + Send + Sync + 'static,
     {
         self.execute(|batch| batch.runtime_stages(key, author))
+    }
+
+    /// [`SessionBatch::try_runtime_stages`] on the owned session.
+    pub fn try_runtime_stages<Key, E>(
+        &self,
+        key: Key,
+        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, S, P, Key>) -> Result<(), E>,
+    ) -> Outcome<Result<WorthQueryEditEnvelopeOutcome, E>>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute(|batch| batch.try_runtime_stages(key, author))
     }
 
     /// [`SessionBatch::ordered_runtime_stages`] on the owned session.
@@ -78,15 +105,24 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S> + 'stati
         self.execute(|batch| batch.ordered_runtime_stages(key, author))
     }
 
-    fn execute(
+    /// [`SessionBatch::try_ordered_runtime_stages`] on the owned session.
+    pub fn try_ordered_runtime_stages<Key, E>(
+        &self,
+        key: Key,
+        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, S, P, Key>) -> Result<(), E>,
+    ) -> Outcome<Result<WorthQueryEditEnvelopeOutcome, E>>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.execute(|batch| batch.try_ordered_runtime_stages(key, author))
+    }
+
+    fn execute<T>(
         &self,
         call: impl FnOnce(
             SessionBatch<'_, '_, S, P>,
-        ) -> Result<
-            WorthQueryEditEnvelopeOutcome,
-            WorthQueryEditEnvelopeExecutionDenial,
-        >,
-    ) -> Outcome {
+        ) -> Result<T, WorthQueryEditEnvelopeExecutionDenial>,
+    ) -> Outcome<T> {
         self.session
             .try_with_session(|session| call(SessionBatch::new(session, self.label.clone())))
     }

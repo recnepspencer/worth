@@ -26,7 +26,8 @@ use crate::application_home::diagnostics::{
 mod outcome;
 
 type RunResult<R, D> = Result<WorthQuerySessionCommit<R>, WorthQuerySessionRunDenial<D>>;
-type BatchResult = Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>;
+type BatchResult<E> =
+    Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>;
 
 /// What a batch reports as its operation: the envelope, whatever its stages.
 const BATCH_OPERATION: &str = "edit_envelope";
@@ -54,17 +55,22 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
     }
 
     /// Commits one batch and, while a tap is open, reports it.
-    pub(in crate::session) fn tapped_batch(
+    pub(in crate::session) fn tapped_batch<E>(
         &self,
-        call: impl FnOnce(&Self) -> BatchResult,
-    ) -> BatchResult {
+        call: impl FnOnce(&Self) -> BatchResult<E>,
+    ) -> BatchResult<E> {
         let taps = self.home.transaction_taps();
         if !taps.is_active() {
             return call(self);
         }
         let (result, work) = self.counting_work(call);
+        let settled = match &result {
+            Ok(Err(_)) => return result,
+            Ok(Ok(settled)) => Ok(settled),
+            Err(denial) => Err(denial),
+        };
         let mut event = self.transaction_event(TransactionKind::Batch, BATCH_OPERATION, work);
-        match &result {
+        match settled {
             Ok(WorthQueryEditEnvelopeOutcome::Committed(committed)) => {
                 self.record_commit(&mut event, committed.receipt());
             }

@@ -1,5 +1,7 @@
 //! Authoring and resolution of atomic edit envelopes under a Session request.
 
+use std::convert::Infallible;
+
 use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_operation::{
@@ -65,8 +67,33 @@ where
         Stages: CaptureEditStages<Schema, Program, Key>,
         Key: serde::Serialize + Send + Sync + 'static,
     {
+        self.try_edit_envelope::<_, _, Infallible>(|draft| Ok(author(draft)))
+            .map(|outcome| outcome.unwrap_or_else(|never| match never {}))
+    }
+
+    /// Author a typed envelope, discarding the draft if the author returns an error.
+    /// The inner result carries the author's error.
+    pub fn try_edit_envelope<Stages, Key, E>(
+        &self,
+        author: impl for<'request> FnOnce(
+            WorthQueryEditEnvelope<'request, Schema, NoEditStages>,
+        ) -> Result<
+            WorthQueryKeyedEditEnvelope<'request, Schema, Stages, Key>,
+            E,
+        >,
+    ) -> Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Stages: CaptureEditStages<Schema, Program, Key>,
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
         self.execute(|draft, phase| {
-            author(draft).execute_performed_in_advancement(self.session.home.runtime(), phase)
+            let envelope = match author(draft) {
+                Ok(envelope) => envelope,
+                Err(refusal) => return Ok(Err(refusal)),
+            };
+            envelope
+                .execute_performed_in_advancement(self.session.home.runtime(), phase)
+                .map(Ok)
         })
     }
 
@@ -77,6 +104,25 @@ where
         key: Key,
         author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>),
     ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
+        self.try_runtime_stages::<_, Infallible>(key, |stages| {
+            author(stages);
+            Ok(())
+        })
+        .map(|outcome| outcome.unwrap_or_else(|never| match never {}))
+    }
+
+    /// Author dependency-ordered stages, discarding the draft if the author returns an error.
+    /// The inner result carries the author's error.
+    pub fn try_runtime_stages<Key, E>(
+        &self,
+        key: Key,
+        author: impl FnOnce(
+            &mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>,
+        ) -> Result<(), E>,
+    ) -> Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>
     where
         Key: serde::Serialize + Send + Sync + 'static,
     {
@@ -94,10 +140,29 @@ where
     where
         Key: serde::Serialize + Send + Sync + 'static,
     {
+        self.try_ordered_runtime_stages::<_, Infallible>(key, |stages| {
+            author(stages);
+            Ok(())
+        })
+        .map(|outcome| outcome.unwrap_or_else(|never| match never {}))
+    }
+
+    /// Author stages in the given order, discarding the draft if the author returns an error.
+    /// The inner result carries the author's error.
+    pub fn try_ordered_runtime_stages<Key, E>(
+        &self,
+        key: Key,
+        author: impl FnOnce(
+            &mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>,
+        ) -> Result<(), E>,
+    ) -> Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>
+    where
+        Key: serde::Serialize + Send + Sync + 'static,
+    {
         self.execute_runtime_stages(key, |draft| draft.ordered(), author)
     }
 
-    fn execute_runtime_stages<Key, Order>(
+    fn execute_runtime_stages<Key, Order, E>(
         &self,
         key: Key,
         order: impl for<'request> FnOnce(
@@ -107,8 +172,10 @@ where
             Schema,
             NoEditStages<Order>,
         >,
-        author: impl FnOnce(&mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>),
-    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>
+        author: impl FnOnce(
+            &mut WorthQueryRuntimeEditEnvelope<'_, '_, Schema, Program, Key>,
+        ) -> Result<(), E>,
+    ) -> Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>
     where
         Key: serde::Serialize + Send + Sync + 'static,
     {
@@ -116,21 +183,24 @@ where
             let mut stages = order(draft)
                 .idempotency(key)
                 .runtime_stages(self.session.home.runtime());
-            author(&mut stages);
-            stages.execute_performed_in_advancement(phase)
+            if let Err(refusal) = author(&mut stages) {
+                return Ok(Err(refusal));
+            }
+            stages.execute_performed_in_advancement(phase).map(Ok)
         })
     }
 
-    fn execute(
+    fn execute<E>(
         &self,
         execute: impl FnOnce(
             WorthQueryEditEnvelope<'_, Schema, NoEditStages>,
             &super::WorthQueryAdvancementPhase<'_>,
         ) -> Result<
-            WorthQueryEditEnvelopeOutcome,
+            Result<WorthQueryEditEnvelopeOutcome, E>,
             WorthQueryEditEnvelopeExecutionDenial,
         >,
-    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial> {
+    ) -> Result<Result<WorthQueryEditEnvelopeOutcome, E>, WorthQueryEditEnvelopeExecutionDenial>
+    {
         self.session.tapped_batch(|session| {
             let scope = session.fresh_scope();
             let principal = session.call_principal();
@@ -144,8 +214,10 @@ where
                     ExecutionAllocationPolicy::Execution(&lease),
                     |phase| {
                         let outcome = execute(request.edit_envelope(), &phase)?;
-                        if let (Some(label), WorthQueryEditEnvelopeOutcome::Committed(committed)) =
-                            (&self.label, &outcome)
+                        if let (
+                            Some(label),
+                            Ok(WorthQueryEditEnvelopeOutcome::Committed(committed)),
+                        ) = (&self.label, &outcome)
                         {
                             let commit = committed
                                 .receipt()
