@@ -66,6 +66,12 @@ pub enum PhysicalRetirementDenial {
     ArenaReleaseInvalid,
     /// Deleting the generation or synchronizing its namespace failed.
     Delete,
+    /// The current segment membership could not be verified.
+    SupersededMembership,
+    /// Native residency could not admit the membership read.
+    SupersededResidency(worth_store_buffer_pool::PhysicalResidencyDenial),
+    /// The superseded generation could not be inspected on the backend.
+    SupersededArtifact(worth_store_physical_backend::ArtifactTreeFailure),
     /// The successor-root checkpoint did not complete.
     Checkpoint,
 }

@@ -1,12 +1,16 @@
 use std::{error::Error, fmt};
 use worth_execution::report::{DenialClass, Disposition, ReportCode, Reportable, RetryHint};
 
-use super::ApplicationHomeCheckpointDenial as Denial;
+use super::{ApplicationHomeCheckpointDenial as Denial, ApplicationHomeReclamationFailure};
 
 impl Denial {
     fn report_cause(&self) -> Option<&dyn Reportable> {
         match self {
-            Self::Execution(cause) => Some(cause),
+            Self::Execution(cause)
+            | Self::Reclamation {
+                cause: ApplicationHomeReclamationFailure::Execution(cause),
+                ..
+            } => Some(cause),
             Self::World(cause) => Some(cause),
             Self::WorldReadmission(cause) => Some(cause),
             Self::Payload(worth_execution::ExecutionRequestArrayDenial::Request(cause)) => {
@@ -52,7 +56,12 @@ impl Reportable for Denial {
     }
 
     fn diagnostic_summary(&self) -> &'static str {
-        "The directory Home checkpoint was refused."
+        match self {
+            Self::Reclamation { .. } => {
+                "The directory Home checkpoint completed and reclamation failed."
+            }
+            _ => "The directory Home checkpoint was refused.",
+        }
     }
 }
 

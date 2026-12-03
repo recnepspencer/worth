@@ -69,30 +69,34 @@ pub(super) fn resolve(
         attempt.integrity.owner_projection_entries(),
         attempt.integrity.owner_decoder_entries(),
     );
-    let mut observed_pages = match attempt.result {
-        Ok(observed) => PageObservationResult {
-            observations: observed.observations,
-            artifact_reads: attempt.artifact_reads,
-            bytes_read: attempt.bytes_read,
-            source_copy_reads: 0,
-            source_copy_bytes_read: 0,
-            source_copy_peak_scratch_bytes: 0,
-            historical_publication_reads: 0,
-            historical_publication_bytes_read: 0,
-            historical_publication_peak_scratch_bytes: observed.ordered_history_peak_scratch_bytes,
-            candidate_artifact_reads: 0,
-            candidate_bytes_read: 0,
-            candidate_peak_materialization_bytes: 0,
-            successor_root_integrity_admissions: 0,
-            successor_root_interpretations: 0,
-            inline_truth: observed.inline_truth,
-            selected_source: observed.selected_source,
-            manifest_budget: attempt.manifest_budget,
-            tier_custody: observed.tier_custody,
-            historical_drops: observed.historical_drops,
-            ordered_releases: observed.ordered_releases,
-            integrity: attempt.integrity,
-        },
+    let (mut observed_pages, verified_history) = match attempt.result {
+        Ok(observed) => (
+            PageObservationResult {
+                observations: observed.observations,
+                artifact_reads: attempt.artifact_reads,
+                bytes_read: attempt.bytes_read,
+                source_copy_reads: 0,
+                source_copy_bytes_read: 0,
+                source_copy_peak_scratch_bytes: 0,
+                historical_publication_reads: 0,
+                historical_publication_bytes_read: 0,
+                historical_publication_peak_scratch_bytes: observed
+                    .ordered_history_peak_scratch_bytes,
+                candidate_artifact_reads: 0,
+                candidate_bytes_read: 0,
+                candidate_peak_materialization_bytes: 0,
+                successor_root_integrity_admissions: 0,
+                successor_root_interpretations: 0,
+                inline_truth: observed.inline_truth,
+                selected_source: observed.selected_source,
+                manifest_budget: attempt.manifest_budget,
+                tier_custody: observed.tier_custody,
+                historical_drops: observed.historical_drops,
+                ordered_releases: observed.ordered_releases,
+                integrity: attempt.integrity,
+            },
+            observed.verified_history,
+        ),
         Err(denial) => {
             let (limit, page) = match denial.evidence() {
                 Ok(page) => (None, Some(page)),
@@ -134,7 +138,8 @@ pub(super) fn resolve(
         Ok(redo) => redo,
         Err(denial) => return Err(context.redo_denial_block(denial_counters, denial)),
     };
-    let fates = reconcile_materialized_operation_fates(admitted.fates, &redo);
+    let fates =
+        reconcile_materialized_operation_fates(admitted.fates, &redo, verified_history.as_deref());
     let state = ResolvedPlanningState {
         unused_backing_bytes: 0,
         capture_peak: 0,

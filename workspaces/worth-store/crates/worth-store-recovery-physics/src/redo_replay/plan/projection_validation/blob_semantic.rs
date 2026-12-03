@@ -161,7 +161,8 @@ pub(super) fn validate_blob_semantic_with_header(
             directory.record()
         }
         // A terminal head retirement member carries no data record at all.
-        PersistedPhysicalRecoveryOperation::TerminalReleaseHeadRetired(_) => {
+        PersistedPhysicalRecoveryOperation::TerminalReleaseHeadRetired(_)
+        | PersistedPhysicalRecoveryOperation::SealedPagesVacated => {
             return Err(PhysicalRedoPlanningDenial::InvalidRecoveryProjection);
         }
     };

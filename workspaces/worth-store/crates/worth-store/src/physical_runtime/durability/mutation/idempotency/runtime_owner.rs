@@ -74,7 +74,7 @@ impl PhysicalMutationIdempotencyRuntimeOwner {
     /// how many bindings were newly admitted since the last durable physical
     /// checkpoint (regardless of key issuance generation). When a reopened or
     /// saturated registry already fills `live_limit` with expirable terminal
-    /// or recovered WAL-bound bindings, reports at least `1` so cadence
+    /// or recovered bindings that can expire, reports at least `1` so cadence
     /// advances checkpoints until their leases expire and headroom returns.
     pub(in crate::physical_runtime) fn binding_counts(&self) -> (usize, usize) {
         let registry = self
@@ -91,6 +91,10 @@ impl PhysicalMutationIdempotencyRuntimeOwner {
                     super::registry::PhysicalMutationIdempotencyBindingState::Terminal { .. }
                         | super::registry::PhysicalMutationIdempotencyBindingState::WalBound {
                             recovered: true,
+                            ..
+                        }
+                        | super::registry::PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
+                            prior: super::registry::RebuiltPhysicalMutationBindingState::Unsealed,
                             ..
                         }
                 )

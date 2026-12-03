@@ -73,19 +73,40 @@ impl ServingPhysicalRuntime {
             );
             return Ok(());
         }
-        if budget.max_bytes() > 0 {
-            // Superseded tail generations are charged here, off the commit path,
-            // within the same artifact budget and execution funding the pass uses.
+        use crate::physical_runtime::{
+            PhysicalReclaimPassEnd as End, PhysicalRetirementDenial as Denial,
+        };
+        let (pending, discovery_failure) = if budget.max_bytes() > 0 {
             self.parts
                 .publication
                 .charge_superseded_inline_generations(
                     usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
                     &mut admit,
-                )?;
-        }
+                )?
+        } else {
+            (false, None)
+        };
         self.parts
             .publication
-            .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)
+            .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)?;
+        if let Some(denial) = discovery_failure {
+            if matches!(
+                pass.end,
+                End::Drained
+                    | End::BudgetExhausted
+                    | End::Denied(
+                        Denial::Absent
+                            | Denial::Protected
+                            | Denial::Waiting
+                            | Denial::ArenaIndexCapacity
+                    )
+            ) {
+                pass.end = End::Denied(denial);
+            }
+        } else if pending && pass.end == End::Drained {
+            pass.end = End::BudgetExhausted;
+        }
+        Ok(())
     }
 
     /// The extent arena index's entries in use and its range budget.

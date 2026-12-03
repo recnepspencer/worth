@@ -147,7 +147,8 @@ fn tail_drop(
         | Operation::ChunkReused(_)
         | Operation::DedupeQuarantined(_)
         | Operation::DerivedDirectory { .. }
-        | Operation::RecordAnchorsAdvanced(_) => Ok(None),
+        | Operation::RecordAnchorsAdvanced(_)
+        | Operation::SealedPagesVacated => Ok(None),
     }
 }
 

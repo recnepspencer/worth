@@ -161,6 +161,27 @@ impl PersistedPhysicalRecoveryProjection {
             segment_updates,
             manifests,
             operation,
+            Vec::new(),
+            &mut decode_storage::UnrestrictedDecodeStorage,
+        )
+        .ok()
+    }
+
+    pub fn vacate_sealed_pages(
+        source_root_generation: u64,
+        root_state: PersistedPhysicalRecoveryRootState,
+        removals: Vec<SegmentPageKey>,
+    ) -> Option<Self> {
+        Self::new_with_operation_in_storage(
+            source_root_generation,
+            root_state,
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+            PersistedPhysicalRecoveryOperation::SealedPagesVacated,
+            removals,
             &mut decode_storage::UnrestrictedDecodeStorage,
         )
         .ok()
@@ -175,14 +196,20 @@ impl PersistedPhysicalRecoveryProjection {
         segment_updates: Vec<RecordSegmentPageManifestEntry>,
         manifests: Vec<PersistedPhysicalRecoveryManifest>,
         operation: PersistedPhysicalRecoveryOperation,
+        removals: Vec<SegmentPageKey>,
         storage: &mut S,
     ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
-        // A terminal head retirement is the one record-less member: it moves no
-        // data, so it carries no record, frame, placement or inline delta.
-        let record_less = operation.is_terminal_release_head_retired();
+        let record_less = operation.is_record_less();
+        let vacates_pages = operation == PersistedPhysicalRecoveryOperation::SealedPagesVacated;
         (source_root_generation != 0
             && record_identities.is_empty() == record_less
             && frames.is_empty() == record_less
+            && (!record_less || vacates_pages != removals.is_empty())
+            && (!vacates_pages
+                || removals
+                    .first()
+                    .zip(removals.last())
+                    .is_some_and(|(first, last)| first.segment() == last.segment()))
             && (!record_less
                 || (segment_updates.is_empty()
                     && manifests.is_empty()
@@ -212,6 +239,7 @@ impl PersistedPhysicalRecoveryProjection {
             segment_removals: Box::new([]),
             manifests: manifests.into_boxed_slice(),
         })
+        .and_then(|projection| projection.apply_segment_removals(removals))
         .ok_or_else(|| PhysicalRecoveryProjectionDenial::Malformed.into())
     }
 
@@ -248,7 +276,14 @@ impl PersistedPhysicalRecoveryProjection {
     /// The same step, also removing `removals` from segment membership.
     /// `None` unless they are sorted, unique and disjoint from the updates.
     /// A source-copy step moves one extent and removes nothing.
-    pub fn with_segment_removals(mut self, removals: Vec<SegmentPageKey>) -> Option<Self> {
+    pub fn with_segment_removals(self, removals: Vec<SegmentPageKey>) -> Option<Self> {
+        if self.operation.is_record_less() {
+            return None;
+        }
+        self.apply_segment_removals(removals)
+    }
+
+    fn apply_segment_removals(mut self, removals: Vec<SegmentPageKey>) -> Option<Self> {
         let disjoint = removals.iter().all(|key| {
             self.segment_updates
                 .binary_search_by_key(key, |entry| SegmentPageKey::from(*entry))

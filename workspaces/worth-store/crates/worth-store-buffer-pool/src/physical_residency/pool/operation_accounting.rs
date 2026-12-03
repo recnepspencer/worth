@@ -83,10 +83,17 @@ impl PoolInner {
         let native_scope_limit = self
             .limits
             .usable_bytes(scope, self.limits.scope_bytes(scope));
-        let scope_limit = if scope == PhysicalOperationAllocationScope::Recovery {
-            native_scope_limit.min(state.recovery_operation_bytes_ceiling)
-        } else {
-            native_scope_limit
+        use crate::ResidencyLimitAuthority::{RecoveryProfileCeiling, ScopedReservationCeiling};
+        let (scope_limit, authority) = match (scope, state.recovery_operation_bytes_ceiling) {
+            (PhysicalOperationAllocationScope::Recovery, None) => {
+                (native_scope_limit, RecoveryProfileCeiling)
+            }
+            (PhysicalOperationAllocationScope::Recovery, Some(profile))
+                if profile < native_scope_limit =>
+            {
+                (profile, RecoveryProfileCeiling)
+            }
+            _ => (native_scope_limit, ScopedReservationCeiling),
         };
         let Some(scope_next) = scope_current
             .checked_add(requested)
@@ -95,6 +102,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority,
                     dimension: PhysicalResidencyDimension::OperationScope(scope),
                     scope,
                     requested,
@@ -123,6 +131,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::OperationBytes,
                     scope,
                     requested,
@@ -150,6 +159,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::TotalBytes,
                     scope,
                     requested,
@@ -178,6 +188,7 @@ impl PoolInner {
         self.pressure(
             &mut state,
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope,
                 requested,
@@ -210,6 +221,7 @@ impl PoolInner {
         Err(self.pressure(
             &mut state,
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                 scope,
                 requested: u64::from(frames),
@@ -234,6 +246,7 @@ impl PoolInner {
             return Err(self.pressure(
                 &mut state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                     scope,
                     requested: 0,
@@ -248,6 +261,7 @@ impl PoolInner {
             return Err(self.pressure(
                 &mut state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                     scope,
                     requested: u64::from(frames),
@@ -260,6 +274,7 @@ impl PoolInner {
             return Err(self.pressure(
                 &mut state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                     scope,
                     requested: u64::from(frames),

@@ -208,3 +208,51 @@ fn saturated_reopened_registry_of_recovered_wal_bindings_requests_a_checkpoint()
         fixture.media.close();
     }
 }
+
+#[test]
+fn recovered_unsealed_binding_retires_at_lease_expiry() {
+    let mut fixture = fixture(4);
+    let key = issue_at(&mut fixture, 1, [75; 32]);
+    let member = group_member(&fixture, key.clone(), 75, 10, [76; 32], (1, 1));
+    fixture.registry.bindings.insert(
+        key.identity(),
+        PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
+            basis: basis(&member),
+            prior: RebuiltPhysicalMutationBindingState::Unsealed,
+        },
+    );
+    for _ in 0..PAST_EVERY_LEASE {
+        let next = fixture.registry.generation.checked_successor().unwrap();
+        let expired = key.lease().is_expired_at(next);
+        assert_eq!(compact(&mut fixture, unpinned()), usize::from(!expired));
+    }
+    fixture.media.close();
+}
+
+#[test]
+fn expired_rebuilt_unsealed_binding_stays_while_its_manifest_pins_it() {
+    let mut fixture = fixture(4);
+    let (store, attempt) = (fixture.store.bytes(), [77; 16]);
+    let key = issue_at(&mut fixture, 1, manifest_pin::drop_material(store, attempt));
+    let member = group_member(&fixture, key.clone(), 77, 10, [78; 32], (1, 1));
+    fixture.registry.bindings.insert(
+        key.identity(),
+        PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
+            basis: basis(&member),
+            prior: RebuiltPhysicalMutationBindingState::Unsealed,
+        },
+    );
+    for _ in 0..PAST_EVERY_LEASE {
+        assert_eq!(
+            compact(
+                &mut fixture,
+                SelectedBlobManifestPins::one_for_test(store, attempt)
+            ),
+            1
+        );
+    }
+    let next = fixture.registry.generation.checked_successor().unwrap();
+    assert!(key.lease().is_expired_at(next));
+    assert_eq!(compact(&mut fixture, unpinned()), 0);
+    fixture.media.close();
+}

@@ -12,14 +12,14 @@ use super::{
 };
 use crate::physical_runtime::record_serving::AdoptedExtentCopy;
 
-/// Copy adoption and a terminal head retired member are separate typed
+/// Copy adoption and a root-only member are separate typed
 /// lanes, never an empty frame plan.
 pub(in crate::physical_runtime) enum PreparedPhysicalDataPlan {
     Frames(PreparedFrameDataPlan),
     SourceCopy(AdoptedExtentCopy),
     /// No data frame and no data record: the WAL member is its typed recovery
     /// operation and the root publication is its only effect.
-    TerminalHeadRetirement,
+    RootOnly,
 }
 
 pub(in crate::physical_runtime) enum WalBoundPhysicalDataPlan {
@@ -28,7 +28,7 @@ pub(in crate::physical_runtime) enum WalBoundPhysicalDataPlan {
         copy: AdoptedExtentCopy,
         publication: WalLsnRange,
     },
-    TerminalHeadRetirement {
+    RootOnly {
         publication: WalLsnRange,
     },
 }
@@ -37,14 +37,14 @@ impl PreparedPhysicalDataPlan {
     pub(in crate::physical_runtime) fn frame_count_and_bytes(&self) -> (u64, u64) {
         match self {
             Self::Frames(plan) => plan.frame_count_and_bytes(),
-            Self::SourceCopy(_) | Self::TerminalHeadRetirement => (0, 0),
+            Self::SourceCopy(_) | Self::RootOnly => (0, 0),
         }
     }
 
     pub(in crate::physical_runtime) fn source_copy(&self) -> Option<&AdoptedExtentCopy> {
         match self {
             Self::SourceCopy(copy) => Some(copy),
-            Self::Frames(_) | Self::TerminalHeadRetirement => None,
+            Self::Frames(_) | Self::RootOnly => None,
         }
     }
     pub(in crate::physical_runtime) fn new(
@@ -58,8 +58,8 @@ impl PreparedPhysicalDataPlan {
         match self {
             Self::Frames(plan) => Self::Frames(plan.with_rewrite(rewrite)),
             Self::SourceCopy(_) => unreachable!("copy adoption has its own typed redo recipe"),
-            Self::TerminalHeadRetirement => {
-                unreachable!("a terminal head retired member rewrites no page")
+            Self::RootOnly => {
+                unreachable!("a root-only member rewrites no page")
             }
         }
     }
@@ -69,7 +69,7 @@ impl PreparedPhysicalDataPlan {
             Self::Frames(plan) => plan.retained_growth(),
             // The durable copy intent owns its already-written destination charge.
             Self::SourceCopy(_) => Vec::new(),
-            Self::TerminalHeadRetirement => Vec::new(),
+            Self::RootOnly => Vec::new(),
         }
     }
 
@@ -103,14 +103,14 @@ impl PreparedPhysicalDataPlan {
                 })
             }
             // A record-less member still occupies exactly one LSN.
-            Self::TerminalHeadRetirement => {
+            Self::RootOnly => {
                 if range.start().get().checked_add(1) != Some(range.end_exclusive().get()) {
                     return Err((
-                        Self::TerminalHeadRetirement,
+                        Self::RootOnly,
                         PhysicalDataPlanBindingDenial::InvalidWalBasis,
                     ));
                 }
-                Ok(WalBoundPhysicalDataPlan::TerminalHeadRetirement { publication: range })
+                Ok(WalBoundPhysicalDataPlan::RootOnly { publication: range })
             }
         }
     }
@@ -122,19 +122,19 @@ impl WalBoundPhysicalDataPlan {
     ) -> Option<&[CanonicalVec<PhysicalRedoTargetClaim>]> {
         match self {
             Self::Frames(plan) => Some(plan.redo_targets()),
-            Self::SourceCopy { .. } | Self::TerminalHeadRetirement { .. } => None,
+            Self::SourceCopy { .. } | Self::RootOnly { .. } => None,
         }
     }
     pub(in crate::physical_runtime) fn frames(&self) -> Option<&[WalBoundPhysicalDataFrame]> {
         match self {
             Self::Frames(plan) => Some(plan.frames()),
-            Self::SourceCopy { .. } | Self::TerminalHeadRetirement { .. } => None,
+            Self::SourceCopy { .. } | Self::RootOnly { .. } => None,
         }
     }
     pub(in crate::physical_runtime) const fn rewrite(&self) -> Option<PhysicalRewriteRedo> {
         match self {
             Self::Frames(plan) => plan.rewrite(),
-            Self::SourceCopy { .. } | Self::TerminalHeadRetirement { .. } => None,
+            Self::SourceCopy { .. } | Self::RootOnly { .. } => None,
         }
     }
     pub(in crate::physical_runtime) fn source_copy(
@@ -142,15 +142,13 @@ impl WalBoundPhysicalDataPlan {
     ) -> Option<(&AdoptedExtentCopy, WalLsnRange)> {
         match self {
             Self::SourceCopy { copy, publication } => Some((copy, *publication)),
-            Self::Frames(_) | Self::TerminalHeadRetirement { .. } => None,
+            Self::Frames(_) | Self::RootOnly { .. } => None,
         }
     }
-    /// The one LSN a terminal head retired member occupies.
-    pub(in crate::physical_runtime) const fn terminal_head_retirement(
-        &self,
-    ) -> Option<WalLsnRange> {
+    /// The one LSN a root-only member occupies.
+    pub(in crate::physical_runtime) const fn root_only(&self) -> Option<WalLsnRange> {
         match self {
-            Self::TerminalHeadRetirement { publication } => Some(*publication),
+            Self::RootOnly { publication } => Some(*publication),
             Self::Frames(_) | Self::SourceCopy { .. } => None,
         }
     }
@@ -162,7 +160,7 @@ impl WalBoundPhysicalDataPlan {
                     .expect("restoring a WAL reservation proves no publication effect escaped");
                 PreparedPhysicalDataPlan::SourceCopy(copy)
             }
-            Self::TerminalHeadRetirement { .. } => PreparedPhysicalDataPlan::TerminalHeadRetirement,
+            Self::RootOnly { .. } => PreparedPhysicalDataPlan::RootOnly,
         }
     }
 }

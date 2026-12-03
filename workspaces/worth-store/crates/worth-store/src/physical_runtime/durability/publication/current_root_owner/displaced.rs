@@ -124,15 +124,22 @@ impl PhysicalCurrentRootOwner {
         deferred: &[RetiredArtifact],
     ) -> RetirementClaim {
         let state = self.lock_publication_state();
+        let mut budget_blocked = false;
         let Some(displaced) = self.publication.next_displaced_where(|displaced| {
-            !deferred.contains(&displaced.artifact) && !protected(self, &state, displaced)
+            if deferred.contains(&displaced.artifact) || protected(self, &state, displaced) {
+                return false;
+            }
+            let fits = admits(displaced.bytes);
+            budget_blocked |= !fits;
+            fits
         }) else {
-            return if self
+            return if budget_blocked {
+                RetirementClaim::BudgetExhausted
+            } else if self
                 .publication
                 .next_displaced_where(|displaced| !protected(self, &state, displaced))
                 .is_some()
             {
-                // Everything unprotected was deferred for arena index headroom.
                 RetirementClaim::Denied(PhysicalRetirementDenial::ArenaIndexCapacity)
             } else if self.publication.next_displaced().is_some() {
                 RetirementClaim::Denied(PhysicalRetirementDenial::Protected)
@@ -142,9 +149,6 @@ impl PhysicalCurrentRootOwner {
         };
         if let Some(denial) = retirement_blocked(self, &state, &displaced, None) {
             return RetirementClaim::Denied(denial);
-        }
-        if !admits(displaced.bytes) {
-            return RetirementClaim::BudgetExhausted;
         }
         match self.publication.claim_displaced(displaced.artifact) {
             GarbageClaim::Completed => RetirementClaim::SkippedCompleted,
@@ -222,7 +226,7 @@ fn protected(
     state: &PhysicalCurrentRootState,
     displaced: &DisplacedArtifact,
 ) -> bool {
-    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
+    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
     let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]
@@ -247,7 +251,7 @@ fn retirement_blocked(
     displaced: &DisplacedArtifact,
     own: Option<&crate::physical_runtime::durability::PendingPublicationLease>,
 ) -> Option<PhysicalRetirementDenial> {
-    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
+    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
     let candidate = ReclaimCandidate::of(displaced, state.artifact_births.born(displaced.artifact));
     let mut reach = ProtectedReachSet::default();
     #[cfg(any(test, feature = "certification-test-authority"))]

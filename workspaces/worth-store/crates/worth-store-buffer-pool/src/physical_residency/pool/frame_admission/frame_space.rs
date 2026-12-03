@@ -31,6 +31,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::PinLeases,
                     scope,
                     requested: 1,
@@ -43,6 +44,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::PinnedFrames,
                     scope,
                     requested: 1,
@@ -68,6 +70,7 @@ impl PoolInner {
     ) -> PhysicalResidencyPressureDemand {
         if state.accounting.frame_entries() >= self.limits.frame_entries() {
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::FrameEntries,
                 scope,
                 requested: 1,
@@ -78,6 +81,7 @@ impl PoolInner {
             > self.limits.resident_bytes()
         {
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::ResidentBytes,
                 scope,
                 requested: bytes,
@@ -86,6 +90,7 @@ impl PoolInner {
             }
         } else {
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::TotalBytes,
                 scope,
                 requested: bytes,

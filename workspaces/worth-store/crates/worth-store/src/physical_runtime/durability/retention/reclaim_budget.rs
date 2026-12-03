@@ -54,7 +54,7 @@ impl PhysicalReclaimBudget {
 pub enum PhysicalReclaimPassEnd {
     /// No displaced artifact awaits retirement.
     Drained,
-    /// The next artifact does not fit the remaining budget.
+    /// More discovery or retirement work remains for a later budget.
     BudgetExhausted,
     /// The next artifact is protected, uncovered, unresolved or failed.
     Denied(PhysicalRetirementDenial),

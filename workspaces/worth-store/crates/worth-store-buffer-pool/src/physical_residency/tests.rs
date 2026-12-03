@@ -238,6 +238,7 @@ fn pinned_frames_are_never_selected_for_eviction() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::PinLeases,
                 scope: READ_SCOPE,
                 requested: 1,

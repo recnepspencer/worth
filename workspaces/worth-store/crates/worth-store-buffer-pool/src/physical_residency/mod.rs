@@ -67,7 +67,9 @@ pub use pool_ownership::{
     CandidateFrameCleanAuthority, FrameWritebackCleanAuthority, PhysicalResidencyPoolOwner,
 };
 pub(in crate::physical_residency) use pressure::PhysicalResidencyPressureDemand;
-pub use pressure::{PhysicalResidencyLimitsBuilder, PhysicalResidencyPressureDenial};
+pub use pressure::{
+    PhysicalResidencyLimitsBuilder, PhysicalResidencyPressureDenial, ResidencyLimitAuthority,
+};
 pub use retirement::{
     PhysicalResidencyRetirementDenial, RetiredOperationAllocation, RetiredPhysicalFrame,
 };

@@ -45,10 +45,10 @@ impl RecordPublicationDirector {
                 crate::physical_runtime::DataDispatchedPhysicalMutation::from_source_copy(durable),
             );
         }
-        // A terminal head retired member has no data frame to dispatch.
-        if durable.terminal_head_retirement().is_some() {
+        // A root-only member has no data frame to dispatch.
+        if durable.root_only().is_some() {
             return PhysicalDataDispatchOutcome::Dispatched(
-                crate::physical_runtime::DataDispatchedPhysicalMutation::from_terminal_head_retirement(durable),
+                crate::physical_runtime::DataDispatchedPhysicalMutation::from_root_only(durable),
             );
         }
         let declaration = match candidate_declaration(&durable, self.current_root().generation()) {

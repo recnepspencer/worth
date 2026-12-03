@@ -21,7 +21,7 @@ use worth_proof::TransitionOutcome;
 pub enum PhysicalSealedPageRepackPassEnd {
     /// No sealed generation is sparse enough to repack.
     Idle,
-    /// The generation budget was spent; a later pass continues.
+    /// The selection or repack budget was spent. A later pass resumes.
     BudgetExhausted,
     /// Selection, the checkpoint basis or a repack refused; a later pass
     /// starts over.
@@ -92,6 +92,7 @@ impl ServingPhysicalRuntime {
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<(), Stop> {
+        use crate::physical_runtime::record_serving::publication::SealedRepackSelection;
         let director = &self.parts.publication;
         let submission = self.record_submission();
         let ceiling = director.current_tail_generation();
@@ -102,8 +103,12 @@ impl ServingPhysicalRuntime {
             }
             admit()?;
             let target = match director.next_sealed_page_repack(ceiling) {
-                Ok(Some(target)) => target,
-                Ok(None) => {
+                Ok(SealedRepackSelection::Candidate(target)) => target,
+                Ok(SealedRepackSelection::ScanExhausted) => {
+                    pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
+                    return Ok(());
+                }
+                Ok(SealedRepackSelection::Idle) => {
                     pass.end = PhysicalSealedPageRepackPassEnd::Idle;
                     return Ok(());
                 }

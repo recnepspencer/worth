@@ -30,7 +30,9 @@ pub(crate) mod step_custody;
 pub(crate) use manifest::SelectedHomeManifest;
 pub use manifest::{HomeManifestDenial, HOME_CHECKPOINT_PROTOCOL, HOME_CHECKPOINT_VERSION};
 pub use owner::ApplicationHomeCheckpointRecovery;
-pub use publication::{ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial};
+pub use publication::{
+    ApplicationHomeCheckpoint, ApplicationHomeCheckpointDenial, ApplicationHomeReclamationFailure,
+};
 
 pub(crate) fn read_with_anchor_generation(
     serving: &worth_store::physical_runtime::ServingPhysicalRuntime,

@@ -47,7 +47,6 @@ use StoreRecoveryBindingSampleAllocationDenial as Denial;
 
 pub(super) struct SamplingAllocation<'coordination> {
     owner: &'coordination PhysicalResidencyOwner,
-    original: PhysicalRecoveryAllocationAdmission,
     generation: LifecycleGeneration,
 }
 
@@ -55,14 +54,10 @@ impl<'coordination> SamplingAllocation<'coordination> {
     pub(super) fn from_coordination(
         coordination: &'coordination PhysicalRecoveryCoordination,
     ) -> Result<Self, Denial> {
-        let (owner, original, generation) = coordination
+        let (owner, _, generation) = coordination
             .sampling_allocation_basis()
             .map_err(Denial::Ownership)?;
-        Ok(Self {
-            owner,
-            original,
-            generation,
-        })
+        Ok(Self { owner, generation })
     }
 
     pub(super) fn matches_checkpoint_basis(
@@ -91,14 +86,7 @@ impl<'coordination> SamplingAllocation<'coordination> {
     }
 
     fn map_denial(&self, denial: PhysicalResidencyDenial) -> PhysicalRecoveryRejoinResidentDenial {
-        self.original.classify_denial(
-            denial,
-            self.owner
-                .admitted_policy()
-                .limits()
-                .progress_headroom_bytes(),
-            self.generation,
-        )
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, self.generation)
     }
 }
 

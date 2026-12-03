@@ -70,7 +70,7 @@ impl PhysicalPublicationAdmission {
     /// reaches retirement.
     pub(in crate::physical_runtime) fn next_displaced_where(
         &self,
-        admit: impl Fn(&DisplacedArtifact) -> bool,
+        mut admit: impl FnMut(&DisplacedArtifact) -> bool,
     ) -> Option<DisplacedArtifact> {
         let state = self.lock();
         state.garbage.iter().find_map(|(artifact, garbage)| {

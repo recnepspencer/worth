@@ -194,6 +194,7 @@ fn speculative_pressure(
         identity,
         pool.incarnation(),
         PhysicalResidencyPressureDemand {
+            authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
             dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
             scope,
             requested: 1,

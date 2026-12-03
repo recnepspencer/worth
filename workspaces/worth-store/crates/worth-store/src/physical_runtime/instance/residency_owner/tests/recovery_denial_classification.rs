@@ -1,8 +1,3 @@
-//! A refused Recovery-scope allocation blames recovery's own memory budget
-//! only when the pool refused at recovery's declared ceiling or at the usable
-//! ceiling left after the pool withholds its progress headroom. A narrower
-//! native Recovery scope limit is the allocation's own failure.
-
 use worth_store_buffer_pool::PhysicalOperationAllocationScope::Recovery;
 
 use super::{admitted_policy_with, nonzero, recovery_generation, store, PhysicalResidencyOwner};
@@ -22,7 +17,7 @@ fn recovery_scope_pressure_at_the_declared_ceiling_is_the_recovery_budget() {
         .begin_operation(Recovery, nonzero(ceiling + 1))
         .unwrap_err();
     assert_eq!(
-        original.classify_denial(denial, 0, recovery_generation()),
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, recovery_generation()),
         Denial::BudgetExceeded {
             required: ceiling + 1,
             admitted: ceiling
@@ -45,7 +40,7 @@ fn recovery_scope_pressure_at_its_headroom_withheld_usable_ceiling_is_the_recove
         .begin_operation(Recovery, nonzero(usable + 1))
         .unwrap_err();
     assert_eq!(
-        original.classify_denial(denial, headroom, recovery_generation()),
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, recovery_generation()),
         Denial::BudgetExceeded {
             required: usable + 1,
             admitted: usable
@@ -54,17 +49,20 @@ fn recovery_scope_pressure_at_its_headroom_withheld_usable_ceiling_is_the_recove
 }
 
 #[test]
-fn narrower_native_recovery_scope_pressure_stays_an_operation_allocation_failure() {
+fn scoped_recovery_pressure_at_an_equal_ceiling_stays_an_allocation_failure() {
     let policy = admitted_policy_with(false, None);
-    let owner = PhysicalResidencyOwner::admit(store(128), policy).unwrap();
+    let mut owner = PhysicalResidencyOwner::admit(store(128), policy).unwrap();
     let native = owner.recovery_allocation_admission().byte_limit();
-    let carried = PhysicalRecoveryAllocationAdmission::new(store(128), native * 2);
+    let carried = PhysicalRecoveryAllocationAdmission::new(store(128), native);
+    owner
+        .restrict_recovery_allocation(carried, recovery_generation())
+        .unwrap();
     let denial = owner
         .ports()
         .begin_operation(Recovery, nonzero(native + 1))
         .unwrap_err();
     assert_eq!(
-        carried.classify_denial(denial, 0, recovery_generation()),
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, recovery_generation()),
         Denial::OperationAllocation(PhysicalScopedAllocationFailure::from_denial(
             denial,
             recovery_generation()
