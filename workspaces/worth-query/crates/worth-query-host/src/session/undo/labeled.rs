@@ -8,8 +8,9 @@ use super::{LabeledSessionWorkflows, OwnedLabeledSessionWorkflows, UndoDenial};
 use crate::application_home::branch_catalog::{record_step_label, HomeUndoStepLabel};
 use crate::program::InstallableProgram;
 use crate::session::{
-    WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryOwnedSession,
-    WorthQueryOwnedSessionDenial, WorthQuerySessionCommit, WorthQuerySessionRunDenial,
+    OwnedSessionBatch, SessionBatch, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
+    WorthQueryOwnedSession, WorthQueryOwnedSessionDenial, WorthQuerySessionCommit,
+    WorthQuerySessionRunDenial,
 };
 
 type Binding<P, Intent> =
@@ -47,6 +48,12 @@ impl<'call, 'home, P: InstallableProgram> LabeledSession<'call, 'home, P> {
             session,
             label: checked(label)?,
         })
+    }
+
+    /// Label each newly committed envelope authored through this batch handle.
+    /// As with [`LabeledSession::run`], the commit stands if recording the label fails.
+    pub fn batch(self) -> SessionBatch<'call, 'home, P::Schema, P> {
+        SessionBatch::new(self.session, Some(self.label))
     }
 
     /// Label the commit of the next workflow birth or operation.
@@ -118,6 +125,12 @@ impl<'session, P: InstallableProgram> OwnedLabeledSession<'session, P> {
             session,
             label: checked(label)?,
         })
+    }
+
+    /// Label each newly committed envelope authored through this batch handle.
+    /// As with [`LabeledSession::run`], the commit stands if recording the label fails.
+    pub fn batch(self) -> OwnedSessionBatch<'session, P::Schema, P> {
+        OwnedSessionBatch::new(self.session, Some(self.label))
     }
 
     /// Label the commit of the next workflow birth or operation on the owned session.
