@@ -138,14 +138,14 @@ impl RecoveredBranchLineage {
     pub(super) fn readmit<'a>(
         execution: &ExecutionRequest<'_, '_>,
         cells: &BTreeMap<BranchId, RelationalBranchReferenceCell>,
-        retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)>,
+        retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)> + Clone,
     ) -> Result<Self, RelationalRecoveryStop> {
         let mut parents = HashMap::new();
         for (branch, cell) in cells {
             account_work(execution, 1)?;
             parents.insert(branch.clone(), cell.fork_source_branch_id());
         }
-        for (branch, parent) in retired_edges {
+        for (branch, parent) in retired_edges.clone() {
             account_work(execution, 1)?;
             if parents
                 .insert(branch.clone(), Some(parent.clone()))
@@ -153,6 +153,15 @@ impl RecoveredBranchLineage {
             {
                 return Err(DurabilityError::corrupt_checkpoint(
                     "checkpoint fork edge duplicates a branch",
+                )
+                .into());
+            }
+        }
+        for (_, parent) in retired_edges {
+            account_work(execution, 1)?;
+            if !parents.contains_key(parent) {
+                return Err(DurabilityError::corrupt_checkpoint(
+                    "checkpoint retired fork parent is unavailable",
                 )
                 .into());
             }

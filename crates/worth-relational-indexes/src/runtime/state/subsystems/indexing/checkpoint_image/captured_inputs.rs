@@ -1,7 +1,10 @@
 //! Validate the authenticated checkpoint roster without publishing a generation.
-use super::{admission::validate_checkpoint_generation, CapturedCheckpointGenerations};
-use crate::contracts::durability::data::recovery_errors::{
-    DurabilityError, DurabilityErrorOwnerPort as _,
+use super::{
+    admission::{
+        require_checkpoint_generation_frontier, require_unique_checkpoint_generation,
+        validate_checkpoint_generation,
+    },
+    CapturedCheckpointGenerations,
 };
 use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane;
@@ -20,14 +23,11 @@ pub fn validate(
     captured: &CapturedCheckpointGenerations,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), RelationalRecoveryStop> {
+    require_checkpoint_generation_frontier(frontier)?;
     let mut seen = worth_execution::ExecutionOrderedMap::default();
     for generation in captured.generations.iter() {
         consult(request)?;
-        if seen.get(&generation.generation_id).is_some() {
-            return Err(
-                DurabilityError::corrupt_checkpoint("duplicate original index generation").into(),
-            );
-        }
+        require_unique_checkpoint_generation(seen.get(&generation.generation_id).is_some())?;
         let definition = definitions
             .iter()
             .find(|definition| definition.index_id == generation.index_id);

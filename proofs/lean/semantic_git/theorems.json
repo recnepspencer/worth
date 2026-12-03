@@ -1061,6 +1061,8 @@
     {
       "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.post_fork_commit_refused",
       "type": "∀ (firstParent : Nat → Option Nat) {fork target : Nat}, fork < target → SemanticGit.WorkspaceRefPreserved.forkReaches firstParent target fork = false"
-    }
+    },
+    {"name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.unlinked_scope_unreachable", "type": "∀ {forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks} {target current : Nat}, forks target = none → SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Reaches forks target current → False"},
+    {"name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.direct_fork_cannot_reach_other_scope", "type": "∀ {forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks} {branch parent scope : Nat}, forks branch = some (some parent) → forks parent = some none → scope ≠ branch → scope ≠ parent → SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Reaches forks scope branch → False"}
   ]
 }

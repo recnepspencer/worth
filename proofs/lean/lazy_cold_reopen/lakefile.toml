@@ -6,5 +6,9 @@ defaultTargets = ["LazyColdReopen"]
 name = "store_m4"
 path = "../store_m4"
 
+[[require]]
+name = "semantic_git"
+path = "../semantic_git"
+
 [[lean_lib]]
 name = "LazyColdReopen"

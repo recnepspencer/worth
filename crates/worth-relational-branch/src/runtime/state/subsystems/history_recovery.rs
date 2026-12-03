@@ -26,7 +26,7 @@ impl HistorySubsystem {
         checkpoints: &[RelationalBranchCellCheckpoint],
         lifecycle: &[DurableBranchLifecycleImage],
         retired_names: &[crate::history::data::BranchId],
-        retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)>,
+        retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)> + Clone,
         roots: &std::collections::BTreeMap<CommitId, Arc<RelationalBranchRoot>>,
         schema_registry: &crate::schema::data::RelationalSchemaRegistry,
     ) -> Result<(), RelationalHistoryRecoveryDenial> {

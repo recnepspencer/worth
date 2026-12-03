@@ -170,6 +170,20 @@ impl RelationalDurableRecoverySource {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_preflight(
+        mut self,
+        checkpoint: crate::durability::medium_recovery_readmission::PreflightedCheckpoint,
+        originals: std::sync::Arc<
+            crate::durability::source_initial_inputs::source_admission::SourceOriginalInputs,
+        >,
+    ) -> Self {
+        self.preflighted_checkpoint =
+            Some(std::sync::Arc::new(std::sync::Mutex::new(Some(checkpoint))));
+        self.readmitted_originals = Some(originals);
+        self
+    }
+
     pub fn checkpoint(&self) -> Option<&RelationalDurableCheckpointSource> {
         self.checkpoint.as_ref()
     }

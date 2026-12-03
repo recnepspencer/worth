@@ -16,7 +16,10 @@ pub use checkpoint_delta::DerivedIndexCheckpointArtifacts;
 
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use branch::indexes::data::DerivedIndexArtifacts;
-use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::admission::{require_generation_affinity, validate_checkpoint_generation};
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::admission::{
+    require_checkpoint_generation_frontier, require_generation_affinity,
+    require_unique_checkpoint_generation, validate_checkpoint_generation,
+};
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingSubsystem;
 
 pub fn restore_checkpoint_index_generations(
@@ -28,9 +31,7 @@ pub fn restore_checkpoint_index_generations(
     checkpoint: Option<&DerivedIndexCheckpointArtifacts>,
     generation_frontier: u64,
 ) -> Result<usize, contracts::durability::data::recovery_stop::RelationalRecoveryStop> {
-    if generation_frontier == 0 {
-        return Err(corrupt("checkpoint index generation frontier is zero").into());
-    }
+    require_checkpoint_generation_frontier(generation_frontier)?;
     let generations = if let Some(checkpoint) = checkpoint {
         if !legacy.is_empty() {
             return Err(corrupt("checkpoint mixes legacy and delta index artifacts").into());
@@ -39,7 +40,14 @@ pub fn restore_checkpoint_index_generations(
     } else {
         legacy.generations().to_vec()
     };
+    let mut seen = worth_execution::ExecutionOrderedMap::default();
     for generation in &generations {
+        execution.consult().map_err(|cause| {
+            contracts::durability::data::recovery_stop::RelationalRecoveryStop::Request(
+                cause.into(),
+            )
+        })?;
+        require_unique_checkpoint_generation(seen.get(&generation.generation_id).is_some())?;
         validate_checkpoint_generation(
             execution,
             lane,
@@ -48,6 +56,8 @@ pub fn restore_checkpoint_index_generations(
             history,
             generation_frontier,
         )?;
+        seen.insert_cloned_native_for_request(&generation.generation_id, &(), *execution)
+            .map_err(contracts::durability::data::recovery_stop::map_stop)?;
     }
     let readmitted = generations.len();
     for generation in generations {

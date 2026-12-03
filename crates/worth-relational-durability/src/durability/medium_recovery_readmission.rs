@@ -257,26 +257,3 @@ pub(crate) fn artifact_refusal_stop(
         .into(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn equal_coverage_cannot_reuse_preflight_for_a_different_checkpoint() {
-        use sha2::{Digest, Sha256};
-        let cached = CheckpointReadmissionKey {
-            digest: Sha256::digest(b"selected native bytes").into(),
-            covered: PatchStreamPosition(17),
-            transitions: BranchTransitionSequence(5),
-        };
-        let different_checkpoint = CheckpointReadmissionKey {
-            digest: Sha256::digest(b"different native bytes").into(),
-            ..cached
-        };
-
-        assert!(cached.matches(Some(&cached)));
-        assert!(!cached.matches(Some(&different_checkpoint)));
-        assert!(!cached.matches(None));
-    }
-}
