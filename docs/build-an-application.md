@@ -11,6 +11,9 @@ explain *why* the platform works the way it does
 ([How WORTH Works](how-it-works.md)). This one shows *which names you call, in
 which order*.
 
+Use [Features & Capabilities](../features.md) for a plain-language overview of what the
+platform provides before choosing which parts of this guide to follow.
+
 For a new feature, start with the **unified Target DX** (`worth_query_application_program!`,
 `#[derive(WorthQueryRow)]`, unified `#[derive(WorthQuery)]` with predicates and
 `live = whole_result`, `WorthQueryApplicationHome::open_directory`,

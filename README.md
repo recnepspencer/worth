@@ -22,6 +22,7 @@ major runtimes have their own workspaces, documentation, tests, and lifecycle.
 
 | If you want to... | Read |
 |---|---|
+| **See what WORTH can do in plain language** | [**Features & Capabilities**](features.md) |
 | Understand why WORTH exists and why it is shaped this way | [Philosophy](docs/philosophy.md) |
 | Understand how the platform works, from the substrate up to one request | [How WORTH Works](docs/how-it-works.md) |
 | Look up an exact term | [Glossary](docs/glossary.md) |
@@ -35,6 +36,8 @@ major runtimes have their own workspaces, documentation, tests, and lifecycle.
 
 **AI agents:** read [Philosophy](docs/philosophy.md), then
 [How WORTH Works](docs/how-it-works.md), before you write application code.
+Scan [Features & Capabilities](features.md) for the platform overview and the
+[Capability Index](docs/capability-index.md) for exact entry points.
 Then write it from [Build an Application](docs/build-an-application.md): the
 exact calls to declare features and a program, install the application graph,
 run it, author and run workflows, and adopt a new program on a branch.

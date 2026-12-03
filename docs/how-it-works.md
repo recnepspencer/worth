@@ -2320,6 +2320,7 @@ to see the two facades used end to end.
 
 ## Related documents
 
+- [Features & Capabilities](../features.md) gives a plain-language map of what WORTH can do.
 - [Philosophy](philosophy.md): why the platform is shaped this way
 - [Glossary](glossary.md): exact definitions of every term used here
 - [Build an Application](build-an-application.md): the application story, end to end, in real code
