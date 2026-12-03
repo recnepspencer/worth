@@ -49,7 +49,7 @@ impl Lane {
             ApplicationWorkflowDefinitionIdentity::new("reviewed-document").unwrap(),
         );
         self.on(branch, |session| {
-            let snapshot = session.snapshot().unwrap();
+            let snapshot = session.pin_snapshot().unwrap();
             let vocabulary = self
                 .home
                 .workflow_vocabulary::<GovernedDocumentWorkflow>()

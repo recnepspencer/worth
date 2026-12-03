@@ -84,12 +84,12 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
         )
         .unwrap()
         .unwrap();
-    let before = session.snapshot().unwrap().selected_commit().clone();
+    let before = session.pin_snapshot().unwrap().selected_commit().clone();
     assert!(matches!(
         authority.writeback_resource(&staged),
         BridgeAsyncWritebackCommitReport::Noop(_)
     ));
-    assert_eq!(session.snapshot().unwrap().selected_commit(), &before);
+    assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &before);
     drop(staged);
     resources.close(&mut noop).unwrap();
 
@@ -127,7 +127,7 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
     drop(preview_authority);
     drop(preview_session);
     preview.discard(&home).unwrap();
-    assert_eq!(session.snapshot().unwrap().selected_commit(), &before);
+    assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &before);
 
     let result = authority.writeback_resource(&staged);
     let committed = result.committed().expect("governed Query action committed");
@@ -145,13 +145,13 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
         })
         .unwrap();
     assert_eq!(rows[0].retention_days, 23);
-    let changed = session.snapshot().unwrap().selected_commit().clone();
+    let changed = session.pin_snapshot().unwrap().selected_commit().clone();
     assert_ne!(before, changed);
     assert!(matches!(
         authority.writeback_resource(&staged),
         BridgeAsyncWritebackCommitReport::Noop(_)
     ));
-    assert_eq!(session.snapshot().unwrap().selected_commit(), &changed);
+    assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &changed);
 
     home.session(&issuer)
         .run_with_key(
@@ -162,13 +162,13 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
             &9001,
         )
         .unwrap();
-    let revoked = session.snapshot().unwrap().selected_commit().clone();
+    let revoked = session.pin_snapshot().unwrap().selected_commit().clone();
     let denied = authority.writeback_resource(&staged);
     let refusal = denied.rejected().unwrap().authority_denial().unwrap();
     assert_eq!(refusal.kind(), BridgeWritebackErrorKind::AuthorityDenied);
     assert!(std::error::Error::source(refusal).is_some());
     assert!(refusal.authority_denial().is_some());
-    assert_eq!(session.snapshot().unwrap().selected_commit(), &revoked);
+    assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &revoked);
 
     drop(result);
     drop(staged);

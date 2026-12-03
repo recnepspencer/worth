@@ -5240,6 +5240,19 @@ are more than 256 of them. A reading that exceeds the 65,536-address footprint
 cap or uses an untracked accessor safely falls back to uncached recomputation
 (`reading_cache_hits == 0`). A refusal is never kept.
 
+To compose readings at one commit, use `session.snapshot(|snapshot| ...)` or
+`owned_session.snapshot(|snapshot| ...)` and call `snapshot.read::<R>(&root, &parameters)`
+for each reading. Use `session.pin_snapshot()?` when you need to hold the borrowed
+snapshot outside a callback. To pair a reading with a head token from undo or
+redo, acquire the snapshot with `snapshot_at_head`. Each reading admits its own
+operation and principal against the branch head and reads the pinned data for
+the same root entity.
+
+`summarize_exclusive_incoming` can supply both the sum and the source count to
+a memoized reading. The memo tracks the selected relation's incoming range and
+the index entry for that parent. Writes to another parent's contributions
+preserve the answer. A changed contribution or membership invalidates it.
+
 A reading over an operation whose policy depends on the principal must add
 `disclosure_scope_key = principal` to keep answers. Each principal then has its
 own. Installation refuses the reading otherwise.
@@ -8601,7 +8614,7 @@ local.request(&scope).mutate(authoring_intent).without_source().idempotency(&key
     .execute();
 
 // A snapshot pins one commit; workflow reads at it observe exactly that commit.
-let snapshot = reviewer.snapshot()?;
+let snapshot = reviewer.pin_snapshot()?;
 let read = snapshot.with_request(|at| {
     at.read_original_workflow::<Spec, SubjectRead, AuditRead>(
         home.workflow_vocabulary::<Spec>().expect("workflow registered"), &original, subject_input, audit_input)
@@ -8612,7 +8625,7 @@ let owned = reviewer.clone().into_owned();
 let pending = owned
     .spawn_with_session(move |session| {
         let vocabulary = session.workflow_vocabulary::<Spec>().expect("workflow registered");
-        let snapshot = session.snapshot()?;
+        let snapshot = session.pin_snapshot()?;
         snapshot.with_request(|at| at.read_workflow_history::<Spec, SubjectRead, AuditRead>(
             vocabulary, &target, subject_input, audit_input, 16,
             WorthQueryWorkflowIndexRead::PublishedOnly, None))
@@ -8624,7 +8637,7 @@ let pending = owned
 | Call | Contract |
 |---|---|
 | `home.session(&p)`, `home.local_session(local, &clock)` | The ordinary session (§5). Its `request(&scope)` accepts `home.workflow_vocabulary::<Spec>().expect("workflow registered")` for publication, start, proposal, advance, approval and every other §6.6 call |
-| `session.snapshot()?.with_request(\|at\| ..)` | A retained request at the pinned commit under the session's current proof and a fresh scope. Definition discovery, instance and history pages and original-start reads observe `snapshot.selected_commit()` and write nothing. Once newer commits land, an instance read at the pin reports `Historical { posture: RetainedBasis, .. }`: the same observation, but no command locator |
+| `session.pin_snapshot()?.with_request(\|at\| ..)` | A retained request at the pinned commit under the session's current proof and a fresh scope. Definition discovery, instance and history pages and original-start reads observe `snapshot.selected_commit()` and write nothing. Once newer commits land, an instance read at the pin reports `Historical { posture: RetainedBasis, .. }`: the same observation, but no command locator |
 | `home.on_commit(..)`, `home.committed_basis_version()` | Reports publication, start, proposal, assessment, approval and advance commits like any other commit (§4.3) |
 | `session.into_owned()` | A `WorthQueryOwnedSession` holding the Home runtime, including its registered workflow configuration |
 | `owned.with_session(\|session\| ..)`, `owned.spawn_with_session(..)` | Borrow `session.workflow_vocabulary::<Spec>()` inside the call. The spawned call completes a `WorthQueryPending` |

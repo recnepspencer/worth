@@ -1,7 +1,7 @@
 //! One installed reading, answered for this request's principal at its branch
 //! head.
 
-use super::WorthQueryApplicationRequest;
+use super::{super::WorthQueryApplicationReadObservation, WorthQueryApplicationRequest};
 use serde::Serialize;
 use std::sync::Arc;
 use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
@@ -16,17 +16,20 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
     pub fn read_installed_reading<R>(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
-        root: <R::Root as RecordSelection>::Value,
+        observation: Option<&WorthQueryApplicationReadObservation>,
+        root: &<R::Root as RecordSelection>::Value,
         parameters: &R::Parameters,
     ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
     where
         R: WorthQuerySessionReading<Schema>,
         R::Parameters: Serialize,
         R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
     {
         self.application.read_installed_reading::<R>(
             phase,
             self.branch,
+            observation.map(|observation| observation.retained.as_ref()),
             self.principal,
             self.scope,
             root,

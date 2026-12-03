@@ -66,7 +66,7 @@ fn a_snapshot_pinned_before_revocation_still_re_admits_each_page() {
     let clock = WorthQueryAdmissionClock::system();
     let home = open(&path, &clock);
     let carol = session(&home, &clock, "carol");
-    let pinned = carol.snapshot().expect("carol pins the site");
+    let pinned = carol.pin_snapshot().expect("carol pins the site");
     let first = pinned
         .query_page(site_documents(), two(), None)
         .expect("page 1 at the pin");

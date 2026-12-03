@@ -1,3 +1,6 @@
+-- proof-mirror: crates/worth-relational-contracts/src/indexes/data/incoming_relation_aggregate.rs:58-68 sha256:f8f3469c68673bb9990671384f149dfbe7e021ad21921ef8b6db8af35a8062a5
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/access/incoming_relation_aggregate.rs:39-47 sha256:d51671ba2f2c15b5405a767a9c93c0df672c62d5b4d3ce9f64bd94999dc4c1d4
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:68-78 sha256:a851352e58b15770006d7cd14e444f918e7fa86c0b7ffc2a98c7f3c700c25762
 -- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate.rs:138-156 sha256:8e23c4b31903c55c6abbc7c6c0f37f34b4495761b5f14a6566f8f10561aea018
 -- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/deltas.rs:202-237 sha256:943247629f119213068dfaa94375cda1e2d693c296f7bf795e42805438a06d69
 /-
@@ -91,5 +94,32 @@ theorem exclusive_pays_only_one_edge (edge only : Nat) (contribution : Summary)
     (unrelated : edge ≠ only) (qualifies : Bool) :
     (SourcePosture.exclusive only contribution).row edge qualifies = ⟨0, 0, 0, 0⟩ := by
   simp [SourcePosture.row, unrelated]
+
+/- An indexed read retains the immutable row it consulted. Row identities
+   model allocation identity while retained. An absent row has identity none.
+   Both the selected index and the target participate in the address. -/
+abbrev Address := Nat × Nat
+
+structure EntryObservation where
+  address : Address
+  row : Option Nat
+  answer : Int × Int
+
+def EntryObservation.matches (kept selected : EntryObservation) : Prop :=
+  kept.address = selected.address ∧ kept.answer = selected.answer ∧ kept.row = selected.row
+
+theorem reuse_preserves_selected_answer (kept selected : EntryObservation)
+    (reusable : kept.matches selected) : kept.answer = selected.answer :=
+  reusable.2.1
+
+theorem changed_entry_refuses_reuse (kept selected : EntryObservation)
+    (replaced : kept.row ≠ selected.row) : ¬ kept.matches selected :=
+  fun reusable => replaced reusable.2.2
+
+theorem other_scope_preserves_entry (entries : Address → EntryObservation)
+    (written selected : Address) (replacement : EntryObservation) (different : selected ≠ written) :
+    (entries selected).matches ((fun coordinate =>
+      if coordinate = written then replacement else entries coordinate) selected) := by
+  simp [different, EntryObservation.matches]
 
 end IncomingRelationAggregate

@@ -1,15 +1,20 @@
 //! The session door onto an installed reading: admit the caller on the branch
 //! head, then let the reading's owner answer.
-use crate::basis::{WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial};
+use super::WorthQuerySelectedProductOperation;
+use crate::basis::{
+    WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial,
+    WorthQueryProductBranchAdmissionRefusalKind,
+};
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use crate::domain_computation::primary_graph::ordinary_read::reading_execution::AdmittedReading;
 use crate::domain_computation::primary_graph::ordinary_read::{
     WorthQueryReadingDenial, WorthQueryReadingMeta, WorthQuerySessionReading,
 };
 use crate::domain_computation::primary_graph::{
-    WorthQueryAdvancementPhase, WorthQueryEntityResolutionDenial,
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionDenial,
-    WorthQueryPrincipalResolutionMode,
+    WorthQueryAdvancementPhase, WorthQueryApplicationReadObservation,
+    WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
+    WorthQueryEntityResolutionRefusalKind, WorthQueryPrimaryGraphApplicationRuntime,
+    WorthQueryPrincipalResolutionDenial, WorthQueryPrincipalResolutionMode,
 };
 use serde::Serialize;
 use std::sync::Arc;
@@ -67,7 +72,7 @@ worth_query_admission::query_denial_report!(
 );
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Answers reading `R` for `caller` at `branch`'s head.
+    /// Answers reading `R` for `caller` at the retained basis or branch head.
     ///
     /// The caller is admitted before anything kept is consulted, and no
     /// admission outlives the observation.
@@ -75,9 +80,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         branch: WorthQueryProductBranch,
+        observation: Option<&WorthQueryApplicationReadObservation>,
         caller: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request: &WorthQueryRequestScope,
-        root: RootValue<Schema, R>,
+        root: &RootValue<Schema, R>,
         parameters: &R::Parameters,
     ) -> Result<Arc<R::Value>, WorthQuerySessionReadingDenial<R::Stopped>>
     where
@@ -85,6 +91,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         R::Parameters: Serialize,
         R::Value: Send + Sync + 'static,
         ReadInput<Schema, R>: 'static,
+        RootValue<Schema, R>: Clone,
     {
         use WorthQuerySessionReadingDenial as Denial;
         let schema = self.installed_schema();
@@ -96,7 +103,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 ApplicationOperationRef::from_declaration(),
             )
             .map_err(Denial::Operation)?;
-        let admission = {
+        let (admission, retained) = {
             let selected = self
                 .on_branch(branch)
                 .select(phase)
@@ -114,12 +121,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .resolve_entity(
                     phase,
                     R::root(),
-                    root,
+                    root.clone(),
                     request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
                 .map_err(Denial::Root)?;
-            selected
+            let admission = selected
                 .authorize_operation(
                     phase,
                     &principal,
@@ -128,15 +135,79 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     TypedMutationPreconditions::default(),
                     request,
                 )
-                .map_err(Denial::Authorization)?
+                .map_err(Denial::Authorization)?;
+            let retained = observation
+                .map(|observation| {
+                    self.select_reading_observation::<R>(
+                        phase,
+                        &selected,
+                        observation,
+                        (root, scope.entity_id()),
+                        request,
+                    )
+                })
+                .transpose()?
+                .map(|selected| selected.into_parts().1);
+            (admission, retained)
         };
         self.mutation_projection
             .read_admitted_reading::<R, _>(AdmittedReading {
                 phase,
                 runtime: self.product_runtime(),
                 admission,
+                retained: retained.as_ref(),
                 parameters,
             })
             .map_err(Denial::Reading)
+    }
+
+    /// A current grant may disclose only the same entity in the retained basis.
+    fn select_reading_observation<R>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        current: &WorthQuerySelectedProductOperation<'_, Schema>,
+        observation: &WorthQueryApplicationReadObservation,
+        (root, authorized): (
+            &RootValue<Schema, R>,
+            worth_relational::facade::identity::EntityId,
+        ),
+        request: &WorthQueryRequestScope,
+    ) -> Result<
+        WorthQuerySelectedProductOperation<'_, Schema>,
+        WorthQuerySessionReadingDenial<R::Stopped>,
+    >
+    where
+        R: WorthQuerySessionReading<Schema>,
+        RootValue<Schema, R>: Clone,
+    {
+        use WorthQuerySessionReadingDenial as Denial;
+        if observation.branch_incarnation() != current.product().lifecycle_incarnation() {
+            return Err(Denial::Branch(
+                WorthQueryProductBranchAdmissionDenial::Refused(
+                    WorthQueryProductBranchAdmissionRefusalKind::IncarnationChanged,
+                ),
+            ));
+        }
+        let retained = self
+            .select_application_read_observation(phase, observation)
+            .map_err(Denial::Branch)?;
+        let pinned_root = retained
+            .resolve_entity(
+                phase,
+                R::root(),
+                root.clone(),
+                request,
+                WorthQueryPrincipalResolutionMode::Ordinary,
+            )
+            .map_err(Denial::Root)?;
+        if pinned_root.entity_id() != authorized {
+            return Err(Denial::Root(WorthQueryEntityResolutionDenial::new(
+                WorthQueryEntityResolutionDenialKind::Refused(
+                    WorthQueryEntityResolutionRefusalKind::UnknownEntity,
+                ),
+                R::root().field(),
+            )));
+        }
+        Ok(retained)
     }
 }

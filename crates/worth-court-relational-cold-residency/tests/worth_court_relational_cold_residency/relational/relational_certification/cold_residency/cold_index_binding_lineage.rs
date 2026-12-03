@@ -1,14 +1,19 @@
-//! A cold exact selection must join its retained index to the branch's lineage.
-use super::checkpoint_wire_fixture::{array, field, replace_field, rows, CHECKPOINT_MAGIC};
-use sha2::{Digest, Sha256};
+//! All checkpoint index recovery paths require the same fork and commit lineage.
+mod binding_fixture;
+mod recovery_fixture;
+mod seeded_recovery;
+use binding_fixture::rebind_checkpoint;
+use recovery_fixture::{assert_binding_rejected, assert_binding_survives_reclose};
 use std::sync::Arc;
-use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
-    durability::{RelationalDurableMemberLocator, RelationalNativeCheckpoint},
+    durability::{
+        RelationalCheckpointArtifactPolicy, RelationalNativeCheckpoint, RelationalRecoveryStop,
+    },
     history::BranchId,
     indexes::{
-        DerivedIndexBuildRequest, DerivedIndexDefinition, DerivedIndexGeneration,
-        DerivedIndexGenerationId, DerivedIndexId, DerivedIndexKind,
+        DerivedIndexBuildRequest, DerivedIndexDefinition, DerivedIndexGeneration, DerivedIndexId,
+        DerivedIndexKind,
     },
     mvcc::RelationalTransactionIntent,
     runtime::RelationalRuntime,
@@ -182,182 +187,4 @@ fn build_at_head(
     );
     assert!(built.failed_indexes.is_empty(), "{built:?}");
     built.generations.pop().unwrap()
-}
-
-fn assert_binding_survives_reclose(
-    execution: &ExecutionRequest<'_, '_>,
-    producer: &RelationalRuntime,
-    branch: &BranchId,
-    generation: &DerivedIndexGeneration,
-) {
-    let (checkpoint, source) = capture_external_checkpoint(execution, producer);
-    let runtime = reopen(execution, &checkpoint, source.clone());
-    let selection = read_selection(execution, &runtime, &source, branch, generation.index_id);
-    assert_eq!(selection.unwrap().as_deref(), Some(generation));
-
-    let cold_source = members_source(&checkpoint);
-    let cold = reopen(execution, &checkpoint, cold_source.clone());
-    let (carried, carry_source) = capture_external_carrying(execution, &cold, &cold_source);
-    let receiver = reopen(execution, &carried, carry_source.clone());
-    let selection = read_selection(
-        execution,
-        &receiver,
-        &carry_source,
-        branch,
-        generation.index_id,
-    );
-    assert_eq!(selection.unwrap().as_deref(), Some(generation));
-}
-
-fn assert_binding_rejected(
-    execution: &ExecutionRequest<'_, '_>,
-    producer: &RelationalRuntime,
-    lawful: &DerivedIndexGeneration,
-    foreign: &DerivedIndexGeneration,
-) {
-    assert_ne!(
-        foreign.applicability.branch_id,
-        lawful.applicability.branch_id
-    );
-    assert_eq!(foreign.index_id, lawful.index_id);
-    assert_eq!(
-        foreign.applicability.schema_version,
-        lawful.applicability.schema_version
-    );
-    assert!(foreign.applicability.version_id <= lawful.applicability.version_id);
-
-    let (checkpoint, source) = capture_external_checkpoint(execution, producer);
-    let runtime = reopen(execution, &checkpoint, source.clone());
-    let branch = &lawful.applicability.branch_id;
-    let admitted = read_selection(execution, &runtime, &source, branch, lawful.index_id).unwrap();
-    assert_eq!(admitted.as_deref(), Some(lawful));
-
-    let (malformed, source) = rebind_checkpoint(&checkpoint, lawful, foreign);
-    let runtime = reopen(execution, &malformed, source.clone());
-    let denial = read_selection(execution, &runtime, &source, branch, lawful.index_id).unwrap_err();
-    assert!(
-        matches!(
-            denial,
-            RelationalExecutionDenialCause::StorageUnavailable(failure)
-                if failure.cause == RelationalStorageUnavailableCause::Damaged
-        ),
-        "{denial:?}"
-    );
-}
-
-/// Change only the basis binding and its member locator. Generation bytes,
-/// including their individual digests, come from the original writer.
-fn rebind_checkpoint(
-    checkpoint: &RelationalNativeCheckpoint,
-    lawful: &DerivedIndexGeneration,
-    foreign: &DerivedIndexGeneration,
-) -> (
-    RelationalNativeCheckpoint,
-    Arc<ImmutableCheckpointMemberSource>,
-) {
-    let mut source = members_source(checkpoint);
-    let members = &mut Arc::get_mut(&mut source).unwrap().members;
-    let payload = checkpoint.bytes().strip_prefix(CHECKPOINT_MAGIC).unwrap();
-    let manifest = field(payload, "manifest");
-    let locator: RelationalDurableMemberLocator =
-        rmp_serde::from_slice(field(manifest, "derived_indexes")).unwrap();
-    const INDEX_MEMBER_HEADER: &[u8] = b"WORTH-REL-MBR1\n\x00\x01\x02";
-    let member = members[&locator].bytes();
-    let mut sections = rows(member.strip_prefix(INDEX_MEMBER_HEADER).unwrap());
-    let delta = sections[1];
-    let generations: Vec<DerivedIndexGenerationId> =
-        rmp_serde::from_slice(field(delta, "generation_ids")).unwrap();
-    assert!(generations.contains(&foreign.generation_id));
-
-    let mut bases = rows(field(delta, "bases"));
-    let basis = bases
-        .iter_mut()
-        .find(|basis| {
-            let branch: BranchId = rmp_serde::from_slice(field(basis, "branch")).unwrap();
-            let version: worth_relational::facade::identity::VersionId =
-                rmp_serde::from_slice(field(basis, "version")).unwrap();
-            branch == lawful.applicability.branch_id && version == lawful.applicability.version_id
-        })
-        .unwrap();
-    let changed = rebind_basis(basis, lawful, foreign.generation_id);
-    *basis = &changed;
-    let delta = replace_field(delta, "bases", &array(&bases));
-    sections[1] = &delta;
-    let member = [INDEX_MEMBER_HEADER, &array(&sections)].concat();
-    let locator = RelationalDurableMemberLocator {
-        sha256: Sha256::digest(&member).into(),
-        length: member.len() as u64,
-    };
-    members.insert(
-        locator,
-        ExecutionImmutableBytes::from_external_bytes(Arc::new(member.into_boxed_slice())),
-    );
-    let manifest = replace_field(
-        manifest,
-        "derived_indexes",
-        &rmp_serde::to_vec_named(&locator).unwrap(),
-    );
-    let payload = replace_field(payload, "manifest", &manifest);
-    (
-        RelationalNativeCheckpoint::from_untrusted_bytes([CHECKPOINT_MAGIC, &payload].concat()),
-        source,
-    )
-}
-
-fn rebind_basis(
-    basis: &[u8],
-    lawful: &DerivedIndexGeneration,
-    replacement: DerivedIndexGenerationId,
-) -> Vec<u8> {
-    let mut bindings: Vec<(DerivedIndexId, DerivedIndexGenerationId)> =
-        rmp_serde::from_slice(field(basis, "bindings")).unwrap();
-    let (_, generation) = bindings
-        .iter_mut()
-        .find(|(index, _)| *index == lawful.index_id)
-        .unwrap();
-    assert_eq!(*generation, lawful.generation_id);
-    *generation = replacement;
-    replace_field(basis, "bindings", &rmp_serde::to_vec(&bindings).unwrap())
-}
-
-fn reopen(
-    execution: &ExecutionRequest<'_, '_>,
-    checkpoint: &RelationalNativeCheckpoint,
-    source: Arc<ImmutableCheckpointMemberSource>,
-) -> RelationalRuntime {
-    let mut runtime = memory_runtime();
-    runtime
-        .durability_recovery()
-        .restore_native_checkpoint(execution, checkpoint, source.clone())
-        .unwrap();
-    let member = runtime.observe_carried_index_checkpoint_image().unwrap();
-    assert!(!source.member_reads.lock().unwrap().contains(&member));
-    runtime
-}
-
-fn read_selection(
-    execution: &ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    source: &ImmutableCheckpointMemberSource,
-    branch: &BranchId,
-    index: DerivedIndexId,
-) -> Result<Option<Arc<DerivedIndexGeneration>>, RelationalExecutionDenialCause> {
-    let member = runtime.observe_carried_index_checkpoint_image().unwrap();
-    let identity = runtime.branch_identity(branch).unwrap();
-    let (_, basis) = runtime.observe_branch(&identity).unwrap();
-    assert!(!source.member_reads.lock().unwrap().contains(&member));
-    let observed = runtime
-        .index_access()
-        .read_published_generation_for_observation(execution, index, &basis.observation());
-    let reads = source.member_reads.lock().unwrap();
-    assert!(reads.contains(&member));
-    assert!(
-        reads.iter().all(|locator| {
-            !source.members[locator]
-                .bytes()
-                .starts_with(b"WORTH-REL-REG10\n")
-        }),
-        "reopen and first index demand must leave region pages cold"
-    );
-    observed
 }

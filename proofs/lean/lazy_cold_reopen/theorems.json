@@ -188,6 +188,50 @@
     {
       "name": "LazyColdReopen.DirectoryTree.lazyRead_matches_directoryTree",
       "type": "∀ {rt : LazyColdReopen.LazyRuntime}, LazyColdReopen.WellFormed rt → ∀ (t : LazyColdReopen.DirectoryTree), t.Canonical → rt.disk.currentColdPages = t.allPages → ∀ (k : Nat), (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead rt k).2 = (LazyColdReopen.DirectoryTree.firstPointReadTimed rt.hotOverlay t k).val"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.binding_sound",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding), LazyColdReopen.CheckpointIndexAdmission.bindingAllowed b = true → LazyColdReopen.CheckpointIndexAdmission.BindingLineage b"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.HotColdCarryParity",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .cold).val = LazyColdReopen.CheckpointIndexAdmission.bindingAllowed b ∧ (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .carry).val = (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .cold).val ∧ (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .hot).val = ((LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .cold).val && contentOK) ∧ ((LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .cold).val = true → LazyColdReopen.CheckpointIndexAdmission.BindingLineage b)"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.ColdAndCarryReadNoRegionPages",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .cold).steps = 0 ∧ (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK .carry).steps = 0"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.foreign_scope_rejected",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding), b.branchScoped = true → b.scope ≠ b.branch → b.scope ≠ b.author → (¬ SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Reaches b.forks b.scope b.branch) → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.sibling_or_child_scope_rejected",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding) (parent : Nat), b.branchScoped = true → b.scope ≠ b.branch → b.scope ≠ b.author → b.scope ≠ parent → b.forks b.branch = some (some parent) → b.forks parent = some none → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.forged_retired_scope_rejected",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding), b.branchScoped = true → b.scope ≠ b.branch → b.scope ≠ b.author → b.forks b.scope = none → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.commit_outside_fork_rejected",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding), b.branch ≠ b.author → ∀ (source point : Nat), b.fork = some (source, point) → point < b.sourceCommit → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath) (contentOK : Bool), (LazyColdReopen.CheckpointIndexAdmission.admission b contentOK path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.retired_intermediate_binding_admitted",
+      "type": "∀ (b : LazyColdReopen.CheckpointIndexAdmission.Binding) (mid : Nat), b.forks b.branch = some (some mid) → b.forks mid = some (some b.scope) → b.forks b.scope = some (some b.author) → b.forks b.author = some none → b.branch ≠ b.scope → mid ≠ b.scope → mid ≠ b.author → b.scope ≠ b.author → b.fork = some (mid, b.sourceCommit) → b.fuel = 4 → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath), (LazyColdReopen.CheckpointIndexAdmission.admission b true path).val = true"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.readmission_requires_selected_key",
+      "type": "∀ (cached : LazyColdReopen.CheckpointIndexAdmission.ReadmissionKey) (selected : Option LazyColdReopen.CheckpointIndexAdmission.ReadmissionKey), LazyColdReopen.CheckpointIndexAdmission.reusePreflight cached selected = true ↔ selected = some cached"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.equal_cut_different_digest_misses",
+      "type": "∀ (cached selected : LazyColdReopen.CheckpointIndexAdmission.ReadmissionKey), cached.digest ≠ selected.digest → LazyColdReopen.CheckpointIndexAdmission.reusePreflight cached (some selected) = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.missing_admission_image_misses",
+      "type": "∀ (cached : LazyColdReopen.CheckpointIndexAdmission.ReadmissionKey), LazyColdReopen.CheckpointIndexAdmission.reusePreflight cached none = false"
     }
   ]
 }

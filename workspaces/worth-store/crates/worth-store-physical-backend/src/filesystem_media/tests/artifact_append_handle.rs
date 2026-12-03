@@ -1,9 +1,11 @@
 //! The append handle reuse slot: warm sequential appends and synchronizations
-//! of one artifact open it once; every other admitted mutation, a failed
-//! append, lost ownership and close drop it before their effect, so deletes and
-//! renames of the appended file succeed on every platform.
+//! of one artifact open it once; a mutation of a related path, a mutation
+//! without paths, a failed append, lost ownership and close drop it before
+//! their effect, so deletes and renames of the appended file succeed on every
+//! platform. Mutations of unrelated paths and synchronizations of other
+//! artifacts keep it.
 use super::super::*;
-use crate::filesystem_media::artifact_tree::ArtifactAppendHandleCache;
+use crate::filesystem_media::artifact_tree::{keys_related, ArtifactAppendHandleCache};
 use worth_proof::TransitionOutcome;
 
 fn qualified(root: &std::path::Path, schedule: MediaFaultSchedule) -> QualifiedFilesystemMedia {
@@ -114,7 +116,11 @@ fn removal_and_replacement_close_the_handle_before_their_effect() {
 
     let successor = wal.file("00000002.wal").unwrap();
     tree.write_new(&successor, b"next").unwrap();
-    assert_eq!(cached(&media), None, "creating a file closes the handle");
+    assert_eq!(
+        cached(&media).as_deref(),
+        Some("families/wal/00000001.wal"),
+        "creating another file keeps the handle"
+    );
     assert!(append(&media, &segment, 9));
     assert!(matches!(
         tree.replace_effect(&successor, &segment),
@@ -190,8 +196,9 @@ fn a_fault_schedule_opens_every_append_exactly_as_uncached() {
 }
 
 /// `specs/lean/wal_append_handle/WalAppendHandle.lean` decides this trace:
-/// `vectorTrace_opens` (3 file opens inside appends and syncs) and
-/// `vectorTrace_slot` (nothing cached after the removal).
+/// `vectorTrace_opens` (5 file opens inside appends and syncs),
+/// `vectorTrace_writes` (8 appends land) and `vectorTrace_slot` (nothing
+/// cached after the removal).
 #[test]
 fn append_handle_reproduces_the_lean_model_vectors() {
     let parent = tempfile::tempdir().unwrap();
@@ -199,8 +206,15 @@ fn append_handle_reproduces_the_lean_model_vectors() {
         &parent.path().join("vectors"),
         MediaFaultSchedule::default(),
     );
-    let (_, segment) = segment(&media);
+    let (wal, segment) = segment(&media);
     let tree = media.artifact_tree();
+    let data_directory = ArtifactTreeDirectory::families().child("data").unwrap();
+    tree.create_directory(&data_directory).unwrap();
+    let (sibling, data) = (
+        wal.file("00000002.wal").unwrap(),
+        data_directory.file("00000001.dat").unwrap(),
+    );
+    let mut landed = 0;
     let mut opened = 0;
     let mut counted = |effect: &dyn Fn() -> bool| {
         let before = media
@@ -213,21 +227,103 @@ fn append_handle_reproduces_the_lean_model_vectors() {
             - before;
         completed
     };
-    assert!(counted(&|| append(&media, &segment, 4)));
-    assert!(counted(&|| append(&media, &segment, 12)));
-    assert!(counted(&|| {
-        sync(&media, &segment);
+    let synced = |file: &ArtifactTreeFile| {
+        sync(&media, file);
         true
-    }));
-    assert!(counted(&|| append(&media, &segment, 20)));
+    };
+    for at in [4, 12] {
+        landed += u64::from(counted(&|| append(&media, &segment, at)));
+    }
+    assert!(counted(&|| synced(&segment)));
+    tree.write_new(&sibling, b"next").unwrap();
+    landed += u64::from(counted(&|| append(&media, &segment, 20)));
+    tree.write_new(&data, b"data").unwrap();
+    assert!(counted(&|| synced(&data)));
+    landed += u64::from(counted(&|| append(&media, &segment, 28)));
     tree.truncate_file_durably(&segment, 12).unwrap();
-    assert!(counted(&|| append(&media, &segment, 12)));
-    assert!(counted(&|| append(&media, &segment, 20)));
-    assert!(!counted(&|| append(&media, &segment, 99)));
-    assert!(counted(&|| append(&media, &segment, 28)));
+    for at in [12, 20, 99, 28] {
+        landed += u64::from(counted(&|| append(&media, &segment, at)));
+    }
+    tree.remove_file_durably(&sibling).unwrap();
+    landed += u64::from(counted(&|| append(&media, &segment, 36)));
+    assert!(counted(&|| synced(&data)));
     tree.remove_file_durably(&segment).unwrap();
-    assert_eq!(opened, 3);
+    assert_eq!((opened, landed), (5, 8));
     assert_eq!(cached(&media), None);
+}
+
+#[test]
+fn keys_related_matches_equal_ancestor_and_aliasable_keys_only() {
+    let segment = "families/wal/00000001.wal";
+    for related in [
+        segment,
+        "families/WAL/00000001.WAL",
+        "families/wal",
+        "families",
+        "families/wal/0000~1.wal",
+        "families/wäl",
+    ] {
+        assert!(keys_related(related, segment), "{related}");
+        assert!(keys_related(segment, related), "{related}");
+    }
+    for unrelated in [
+        "families/wal/00000002.wal",
+        "families/wal2",
+        "families/data/00000001.dat",
+        "staging/wal/00000001.wal",
+    ] {
+        assert!(!keys_related(unrelated, segment), "{unrelated}");
+    }
+}
+
+#[test]
+fn a_related_directory_mutation_closes_the_handle_and_an_unrelated_one_keeps_it() {
+    let parent = tempfile::tempdir().unwrap();
+    let media = qualified(&parent.path().join("scoped"), MediaFaultSchedule::default());
+    let (wal, segment) = segment(&media);
+    let tree = media.artifact_tree();
+    assert!(append(&media, &segment, 4));
+    let data = ArtifactTreeDirectory::families().child("data").unwrap();
+    tree.create_directory(&data).unwrap();
+    assert!(matches!(
+        tree.synchronize_directory_effect(&data),
+        ArtifactTreePublicationEffectOutcome::Completed(_)
+    ));
+    assert!(
+        cached(&media).is_some(),
+        "another directory keeps the handle"
+    );
+    assert!(matches!(
+        tree.synchronize_directory_effect(&wal),
+        ArtifactTreePublicationEffectOutcome::Completed(_)
+    ));
+    assert_eq!(
+        cached(&media),
+        None,
+        "the segment's directory closes it first"
+    );
+}
+
+#[test]
+fn a_related_mutation_voids_an_outstanding_lease() {
+    let parent = tempfile::tempdir().unwrap();
+    let media = qualified(&parent.path().join("leased"), MediaFaultSchedule::default());
+    let (_, segment) = segment(&media);
+    assert!(append(&media, &segment, 4));
+    let cache = media.artifact_tree_owner().append_handle().unwrap();
+    let key = segment.coordination_key();
+    for (path, kept) in [
+        ("families/data/00000001.dat", true),
+        ("families/wal", false),
+    ] {
+        let (lease, open) = cache.take(&key);
+        cache.invalidate_related(&[path.to_owned()]);
+        cache.restore(lease, open.expect("the segment handle is cached"));
+        assert_eq!(cached(&media).is_some(), kept, "{path}");
+        if !kept {
+            assert!(append(&media, &segment, 12), "the segment reopens");
+        }
+    }
 }
 
 #[test]

@@ -14,9 +14,8 @@ use worth_runtime_world::facade::{
     CompositeMergeBaseDenial, ProductBranchNavigationDenial, ProductBranchObservation,
     ProductNavigationPrincipal, RuntimeWorldServiceDenial, WorkspaceCustodyMode,
 };
-use worth_store_application::{HomeBranchAudit, HomeRedoTip};
+use worth_store_application::HomeRedoTip;
 
-use super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::decision::{operate, BranchOperation};
 use crate::program::InstallableProgram;
 use crate::session::WorthQueryHostSession;
@@ -25,6 +24,7 @@ use crate::session::{
     UndoRewindBarrier, WorkspaceUndoMode,
 };
 
+mod audit;
 mod cursor;
 pub(super) mod labels;
 pub(crate) use labels::{record_step_label, release_adopted_redo_tip, HomeUndoStepLabel};
@@ -36,13 +36,10 @@ pub(crate) enum StepWay {
     Redo,
 }
 
-impl StepWay {
-    const fn audited(self) -> BranchAuditOperation {
-        match self {
-            Self::Undo => BranchAuditOperation::Undo,
-            Self::Redo => BranchAuditOperation::Redo,
-        }
-    }
+pub(crate) fn admit_workspace_head_read<P: InstallableProgram>(
+    session: &WorthQueryHostSession<'_, P::Schema, P>,
+) -> Result<(), UndoDenial> {
+    operate(session, |operation| operation.admit_reading().map(drop)).map_err(denial::from_branch)
 }
 
 /// The session's branch as an undo cursor. Reading it releases a redo tip the
@@ -150,28 +147,15 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 "query.host.undo.stopped".to_owned(),
             ));
         };
-        let branch = moved.lifecycle_incarnation().ordinal();
         if way == StepWay::Redo && tip.is_some_and(|tip| tip.tip_commit == ordinal(&moved)) {
             // The tip serves again: its pin is released once the head is it.
-            let _ = self.custody().release_redo_tip(self.execution, branch);
+            let _ = self
+                .custody()
+                .release_redo_tip(self.execution, moved.lifecycle_incarnation().ordinal());
         }
         let current_head = UndoHeadToken::of(&moved);
         cursor.head = current_head;
-        let audit_refusal = self
-            .custody()
-            .record_navigation_audit(
-                self.execution,
-                branch,
-                HomeBranchAudit {
-                    principal: self.custody_principal(),
-                    operation: way.audited().code().to_owned(),
-                    branch: moved.branch_identity().name().as_str().to_owned(),
-                    revision: Some(current_head.generation()),
-                    refusal: None,
-                },
-            )
-            .err()
-            .map(|cause| cause.report_code().as_str().to_owned());
+        let audit_refusal = self.audit_moved_step(way, &moved);
         Ok(UndoMoveOutcome {
             previous_head: actual,
             current_head,
@@ -361,23 +345,6 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
 
     fn branch_name(&self, head: &ProductBranchObservation) -> Option<super::BranchName> {
         super::BranchName::new(head.branch_identity().name().as_str()).ok()
-    }
-
-    fn audit_refused_step(
-        &self,
-        way: StepWay,
-        refusal: &UndoDenial,
-    ) -> Result<(), worth_store_application::HomeBranchCustodyDenial> {
-        self.custody().record_audit(
-            self.execution,
-            HomeBranchAudit {
-                principal: self.custody_principal(),
-                operation: way.audited().code().to_owned(),
-                branch: self.label(BranchLabel::Branch(self.session.branch())),
-                revision: None,
-                refusal: Some(refusal.report_code().as_str().to_owned()),
-            },
-        )
     }
 }
 

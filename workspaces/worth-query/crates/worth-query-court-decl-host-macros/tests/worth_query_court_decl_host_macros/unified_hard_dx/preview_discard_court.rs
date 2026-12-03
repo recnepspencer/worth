@@ -168,7 +168,7 @@ fn retiring_preview_keeps_its_inactive_observer_during_cleanup_retry() {
     let branch = preview.branch().unwrap();
     let observer = preview.bridge_handle(&home).unwrap().liveness_observer();
     let session = home.session(&principal).on_branch(branch);
-    let pin = session.snapshot().unwrap();
+    let pin = session.pin_snapshot().unwrap();
 
     let failure = preview.discard(&home).unwrap_err();
     let (preview, denial) = failure.into_parts();
@@ -200,7 +200,7 @@ fn preview_modes_isolate_components_and_release_live_observation() {
     let home = open_memory(&clock);
     let session = home.session(owner(&home, &clock));
     let main = home.active_branch();
-    let original = session.snapshot().unwrap().selected_commit().clone();
+    let original = session.pin_snapshot().unwrap().selected_commit().clone();
     let read = ReadTaskDetails { task: 3 };
     let baseline = session.query(read.clone()).unwrap();
     let overlay = home
@@ -247,7 +247,7 @@ fn preview_modes_isolate_components_and_release_live_observation() {
                 })
                 .unwrap();
         }
-        let pinned_main = session.snapshot().unwrap();
+        let pinned_main = session.pin_snapshot().unwrap();
         assert_eq!(pinned_main.query(read.clone()).unwrap(), baseline);
         assert_eq!(pinned_main.selected_commit(), &original);
         drop(pinned_main);
@@ -284,7 +284,7 @@ fn preview_modes_isolate_components_and_release_live_observation() {
         );
         assert!(liveness.admit_active_session().is_none());
         assert_eq!(home.active_branch(), main);
-        assert_eq!(session.snapshot().unwrap().selected_commit(), &original);
+        assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &original);
         assert_eq!(session.query(read.clone()).unwrap(), baseline);
         if let Some(candidate) = candidate {
             assert!(session
@@ -304,13 +304,13 @@ fn directory_preview_rejects_signal_forks_before_creating_components() {
     let path = super::courts::temp_home_path("preview-authored-retirement");
     let home = super::courts::open_daymark(&path, &clock);
     let session = home.session(owner(&home, &clock));
-    let original = session.snapshot().unwrap().selected_commit().clone();
+    let original = session.pin_snapshot().unwrap().selected_commit().clone();
     for mode in [PreviewMode::SignalOnly, PreviewMode::Both] {
         assert!(matches!(
             session.fork_preview("durable", mode),
             Err(WorthQueryPreviewForkDenial::DurableSignalRetirementRequired { recovery: None })
         ));
-        assert_eq!(session.snapshot().unwrap().selected_commit(), &original);
+        assert_eq!(session.pin_snapshot().unwrap().selected_commit(), &original);
     }
     for mode in [PreviewMode::RelationalOnly, PreviewMode::ReadOverlay] {
         let preview = home.fork_preview("durable", mode).unwrap();

@@ -80,7 +80,7 @@ fn scope_and_revocation_move_eligibility_and_admission_together() {
     assert_eq!(verdict(&alice, "D2"), Verdict::Denied);
     assert!(!approves(&alice, "D2"));
     // A pinned snapshot keeps the verdict of its commit across revocation.
-    let pinned = alice.snapshot().expect("alice pins the current commit");
+    let pinned = alice.pin_snapshot().expect("alice pins the current commit");
     revoke(&session(&home, &clock, "admin"), "alice-approves-d1");
     assert_eq!(
         pinned
@@ -154,7 +154,9 @@ fn a_pin_reports_its_commit_but_never_widens_who_may_ask() {
     let clock = WorthQueryAdmissionClock::system();
     let home = open(&path, &clock);
     let alice = session(&home, &clock, "alice");
-    let pinned = alice.snapshot().expect("alice pins while she approves D1");
+    let pinned = alice
+        .pin_snapshot()
+        .expect("alice pins while she approves D1");
     let admin = session(&home, &clock, "admin");
     revoke(&admin, "alice-approves-d1");
     // The pinned verdict is still the pinned commit's...
@@ -219,7 +221,7 @@ fn a_refused_asker_cannot_tell_which_scopes_exist() {
     // An undisclosed roster asker cannot tell whether a document existed at
     // its pin: disclosure is decided at the head before the pin resolves.
     let carol = session(&home, &clock, "carol");
-    let pinned = carol.snapshot().expect("carol pins before D6 exists");
+    let pinned = carol.pin_snapshot().expect("carol pins before D6 exists");
     session(&home, &clock, "admin")
         .run(super::roles::PublishDocument {
             site: super::SITE.to_owned(),

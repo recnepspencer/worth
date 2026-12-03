@@ -72,7 +72,7 @@ impl SubjectReachCache {
         observe: impl FnOnce() -> Result<RelationalAuthorizationSubjectReach, E>,
     ) -> Result<ResolvedSubjectReach, E> {
         if let Some(kept) = self.answers.probe(&key) {
-            if kept.holds_at(execution, relational, commit_id) {
+            if kept.holds_at(execution, relational, commit_id, None) {
                 if kept.basis != commit_id {
                     self.answers.advance(&key, &kept, commit_id);
                 }

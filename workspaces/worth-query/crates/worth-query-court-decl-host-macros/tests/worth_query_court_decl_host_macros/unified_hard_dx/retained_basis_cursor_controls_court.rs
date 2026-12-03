@@ -113,7 +113,7 @@ fn retained_basis_cursor_open_in_advancement_respects_opening_controls_for_orpha
         let name = session
             .clone()
             .on_branch(preview.branch().unwrap())
-            .snapshot()
+            .pin_snapshot()
             .unwrap()
             .branch_identity()
             .name()

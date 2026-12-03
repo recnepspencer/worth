@@ -82,7 +82,10 @@ pub(super) fn validate_recovered_branch_cell(
                     )
                     .into());
                 }
-            } else if !history.retired_branch_names().contains(&source_branch_id) {
+            } else if !history
+                .recovered_lineage_contains(execution, &source_branch_id, &source_branch_id)
+                .map_err(RelationalHistoryRecoveryDenial::Source)?
+            {
                 // Retiring a fork source removes its live cell. Descendants
                 // still have to prove their immutable fork provenance.
                 return Err(format!(
@@ -92,7 +95,13 @@ pub(super) fn validate_recovered_branch_cell(
                 .into());
             }
             validate_branch_target_artifact(history, branch_id, provenance.target())?;
-            validate_target_authoring_lineage(history, &source_branch_id, provenance.target())?;
+            validate_target_authoring_lineage(
+                execution,
+                history,
+                &source_branch_id,
+                provenance.target(),
+            )
+            .map_err(RelationalHistoryRecoveryDenial::Source)?;
             Ok(())
         }
         (None, None) => Ok(()),

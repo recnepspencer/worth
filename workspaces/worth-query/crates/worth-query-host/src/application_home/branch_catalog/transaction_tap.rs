@@ -2,6 +2,7 @@
 //! taps as it is written.
 
 use worth_execution::report::Reportable;
+use worth_runtime_world::facade::ProductBranchObservation;
 use worth_store_application::HomeBranchAudit;
 
 use super::decision::BranchOperation;
@@ -49,10 +50,24 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
                 operation_id: audit.operation.clone(),
                 branch_name: audit.branch.clone(),
                 outcome,
+                resulting_head: None,
                 changed_record_count: 0,
                 emitted_effect_count: 0,
                 aftermath_correlation_family: None,
                 work_ledger,
             });
+    }
+}
+
+impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
+    /// Report only a completed native step, using the observation that settled it.
+    pub(super) fn tap_workspace_step(&self, operation: &str, moved: &ProductBranchObservation) {
+        if let Some(mark) = self.work_mark {
+            let work = self.session.take_work_since(&mut mark.borrow_mut());
+            self.session
+                .home
+                .transaction_taps()
+                .publish_workspace_movement(operation, moved, work);
+        }
     }
 }

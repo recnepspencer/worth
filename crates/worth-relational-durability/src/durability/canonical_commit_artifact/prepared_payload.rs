@@ -1,11 +1,16 @@
 //! Prepared DATA commitment retains the exact immutable producer envelope.
-use branch::history::commit::payload_commitment::writer::{in_context, write_commitment};
+use branch::history::commit::payload_commitment::writer::in_context;
 use branch::history::data::canonical_commit_envelope::authoritative_artifact_encoding::AuthoritativeArtifactEnvelopeRef;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
+use contracts::durability::artifact_payload_emission::funded::{
+    hash_polled, FundedBytes, FundedEmissionDenial, FundedWriter,
+};
+use contracts::durability::artifact_payload_emission::staged::StagedWrite;
 use contracts::durability::canonical_commit_artifact::payload_digest::{
     RelationalCanonicalCommitArtifactDigest as Digest,
     RelationalCanonicalCommitArtifactDigestOwnerPort as _,
 };
+use contracts::durability::data::recovery_errors::{DurabilityError, RecoveryFailureClass};
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use sha2::{Digest as _, Sha256};
@@ -20,39 +25,61 @@ pub struct PreparedOriginalCanonicalPayload {
     envelope: Arc<CanonicalCommitEnvelope>,
     canonical_leaf: CanonicalDigestId,
     inputs_leaf: CanonicalDigestId,
-    /// Exact encoded lengths of the two leaves' fields, counted as they were
-    /// committed, so a frame is sized without another serializer pass.
-    fields_len: usize,
+    /// The exact encoded `canonical` then `original_inputs` field values the
+    /// two leaves commit. Each frame splices these bytes instead of running
+    /// another serializer pass over the envelope.
+    fields: FundedBytes,
+    canonical_len: usize,
 }
 impl PreparedOriginalCanonicalPayload {
     pub fn capture(
         envelope: Arc<CanonicalCommitEnvelope>,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, RelationalRecoveryStop> {
-        let (canonical_leaf, inputs_leaf, fields_len) = in_context(request, |context| {
-            envelope.seal_recorded_original_inputs();
-            let mut fields_len = 0;
-            let canonical = write_commitment(Sha256::new(), context, |sink| {
-                sink.value(&AuthoritativeArtifactEnvelopeRef::new(&envelope))?;
-                fields_len += sink.written();
-                Ok(())
+        let (fields, canonical_len, canonical_leaf, inputs_leaf) =
+            in_context(request, |context| {
+                let memory = request
+                    .reserve_retained_memory_in_stage(context, 0)
+                    .map_err(|cause| RelationalRecoveryStop::Request(cause.into()))?;
+                envelope.seal_recorded_original_inputs();
+                let mut writer = FundedWriter::new(memory, context);
+                let canonical = write_value(
+                    &mut writer,
+                    &AuthoritativeArtifactEnvelopeRef::new(&envelope),
+                );
+                let canonical_len = writer.len();
+                let encoded = canonical
+                    .and_then(|()| write_value(&mut writer, &envelope.recorded_original_inputs()));
+                let fields = match encoded {
+                    Ok(()) => writer.finish_unshrunk().map_err(emission_stop)?,
+                    Err(()) => {
+                        return Err(match writer.into_refusal() {
+                            Some(cause) => emission_stop(cause),
+                            None => DurabilityError::new(
+                                RecoveryFailureClass::CorruptCanonicalArtifact,
+                                "canonical commitment serializer refused admitted DATA",
+                            )
+                            .into(),
+                        });
+                    }
+                };
+                let (canonical, inputs) = fields.bytes().split_at(canonical_len);
+                let canonical_leaf = CanonicalDigestId::new(
+                    hash_polled(canonical, context)
+                        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?,
+                );
+                let inputs_leaf = CanonicalDigestId::new(
+                    hash_polled(inputs, context)
+                        .map_err(|stop| RelationalRecoveryStop::Request(stop.into()))?,
+                );
+                Ok((fields, canonical_len, canonical_leaf, inputs_leaf))
             })?;
-            let inputs = write_commitment(Sha256::new(), context, |sink| {
-                sink.value(&envelope.recorded_original_inputs())?;
-                fields_len += sink.written();
-                Ok(())
-            })?;
-            Ok((
-                CanonicalDigestId::new(canonical.finalize().into()),
-                CanonicalDigestId::new(inputs.finalize().into()),
-                fields_len,
-            ))
-        })?;
         Ok(Self {
-            envelope,
             canonical_leaf,
             inputs_leaf,
-            fields_len: usize::try_from(fields_len).unwrap_or(usize::MAX),
+            envelope,
+            fields,
+            canonical_len,
         })
     }
     pub fn envelope(&self) -> &Arc<CanonicalCommitEnvelope> {
@@ -70,12 +97,56 @@ impl PreparedOriginalCanonicalPayload {
             *self.inputs_leaf.bytes(),
         )
     }
-    /// The exact logical payload length of this envelope's frame at
-    /// `position`. Emission still refuses any frame whose bytes disagree.
+    /// The exact logical payload length of this envelope's frame at `position`.
     pub(super) fn payload_len(&self, position: PatchStreamPosition) -> Option<usize> {
         super::payload_wire::FIELD_FRAMING_LEN
             .checked_add(encoded_position(position).1)?
-            .checked_add(self.fields_len)
+            .checked_add(self.fields.bytes().len())
+    }
+    /// The logical payload map at `position`, in order: the payload framing
+    /// around the encoded position and the committed field bytes.
+    pub(super) fn emit_payload<E>(
+        &self,
+        position: PatchStreamPosition,
+        sink: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let (bytes, length) = encoded_position(position);
+        let (canonical, inputs) = self.fields.bytes().split_at(self.canonical_len);
+        super::payload_wire::framed_payload(&bytes[..length], canonical, inputs)
+            .into_iter()
+            .try_for_each(sink)
+    }
+}
+
+fn write_value(
+    writer: &mut FundedWriter<'_, '_, '_>,
+    value: &impl serde::Serialize,
+) -> Result<(), ()> {
+    let mut staged = StagedWrite::new(writer);
+    match rmp_serde::encode::write_named(&mut staged, value) {
+        Ok(()) => staged.finish().map_err(drop),
+        Err(_) => Err(()),
+    }
+}
+
+fn emission_stop(cause: FundedEmissionDenial) -> RelationalRecoveryStop {
+    use contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
+    match cause {
+        FundedEmissionDenial::Request(stop) => RelationalRecoveryStop::Request(stop.into()),
+        FundedEmissionDenial::LayoutOverflow => {
+            RelationalRecoveryStop::Request(Cause::ChargedBytesOverflow)
+        }
+        FundedEmissionDenial::AllocationFailed => {
+            RelationalRecoveryStop::Request(Cause::AllocationFailed)
+        }
+        FundedEmissionDenial::Backing(cause) => match cause.classify() {
+            worth_execution::ExecutionAllocationDenialClass::Request(stop) => {
+                RelationalRecoveryStop::Request(stop.into())
+            }
+            worth_execution::ExecutionAllocationDenialClass::Physical(_) => {
+                RelationalRecoveryStop::Allocation(cause)
+            }
+        },
     }
 }
 

@@ -37,6 +37,34 @@ impl<'runtime> DurabilityRecoveryAuthority<'runtime> {
         )
     }
 
+    /// Materialize the exact external checkpoint for the lineage court. The
+    /// negative fixture drops the expanded fork edges before history admission.
+    #[doc(hidden)]
+    pub fn restore_expanded_checkpoint_for_test(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        native: &crate::durability::data::RelationalNativeCheckpoint,
+        source: std::sync::Arc<dyn crate::durability::medium::RelationalDurableColdSource>,
+        omit_retired_forks: bool,
+    ) -> Result<(), RelationalRecoveryStop> {
+        use worth_relational_durability::internal_port::durability::data::checkpoint_images::DurableCheckpointFieldsFixturePort as _;
+        let mut expanded =
+            crate::durability::log::native_checkpoint_codec::decode_expanded_checkpoint(
+                execution,
+                native.bytes(),
+                source,
+            )?;
+        if omit_retired_forks {
+            expanded.checkpoint.remove_retired_fork_edges_for_test();
+        }
+        self.restore_decoded_native_checkpoint_with_authority(
+            execution,
+            expanded.checkpoint,
+            native.bytes().len(),
+        )?;
+        Ok(())
+    }
+
     fn restored_runtime_authority(
         &self,
         recovered_roots: super::super::runtime_rebuild::root_inventory::RecoveredRootInventory,
@@ -144,11 +172,19 @@ pub(super) fn recovered_authority(
         .into_iter()
         .map(|cell| (cell.branch_id, (cell.observation, cell.truth_version)))
         .collect();
-    let home_readmission_phase = std::sync::Arc::new(crate::durability::authority::HomeReadmissionMetadataPhase::new(
-        runtime.runtime_instance_id(),
-        runtime.history().latest_commit().map(|receipt| receipt.commit_id),
-        runtime.schema_contract_runtime.home_readmission_metadata_kinds.clone(),
-    ));
+    let home_readmission_phase = std::sync::Arc::new(
+        crate::durability::authority::HomeReadmissionMetadataPhase::new(
+            runtime.runtime_instance_id(),
+            runtime
+                .history()
+                .latest_commit()
+                .map(|receipt| receipt.commit_id),
+            runtime
+                .schema_contract_runtime
+                .home_readmission_metadata_kinds
+                .clone(),
+        ),
+    );
     RecoveredRelationalRuntimeAuthority {
         home_readmission_phase,
         home_catalog_readmission: std::sync::Mutex::new(()),

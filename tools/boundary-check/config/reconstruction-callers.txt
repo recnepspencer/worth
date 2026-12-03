@@ -55,3 +55,4 @@ crates/worth-relational-branch/src/content/schema_transition.rs
 
 # D1638: closed residency-only symbol placement setup over actual resident leases.
 crates/worth-relational/src/runtime/cold_symbol_placement.rs
+crates/worth-relational-durability/src/durability/derived_index_artifacts/original_capture.rs

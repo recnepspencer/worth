@@ -84,6 +84,7 @@ pub struct MappingOwner;
 #[derive(WorthQueryRelation)]
 #[worth_query(
     to = Item, from = Movement, reference(StockSchema, Records),
+    deletion = ApplicationRelationDeletionPolicy::CascadeDeleteRelations,
     cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
 )]
 pub struct Moves;
@@ -323,6 +324,10 @@ pub enum Edit {
     Unpin(String),
     /// Record a movement of the item, keyed by the edit's `by`.
     Move(i64),
+    UpdateMovement(String, i64),
+    DeleteMovement(String),
+    UnlinkMovement(String),
+    RelinkMovement(String),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
@@ -343,12 +348,12 @@ pub enum Edit {
         writes: [
             ItemFacts::sku(), ItemFacts::barcode(), ItemFacts::title(), ItemFacts::shelf(),
             ItemFacts::on_hand(), ItemFacts::notes(), ItemFacts::balance(),
-            MovementFacts::movement_id(), MovementFacts::quantity()
+            MovementFacts::movement_id(), MovementRow::COL.quantity
         ];
         creates: [Item, Movement];
-        deletes: [Item];
+        deletes: [Item, Movement];
         links: [Labelled, Restricted, Pinned, Moves];
-        unlinks: [Labelled, Restricted, Pinned];
+        unlinks: [Labelled, Restricted, Pinned, Moves];
     )
 )]
 pub struct EditStock {

@@ -40,6 +40,8 @@ mod read_handle;
 mod resident_read;
 mod storage_allocator;
 
+#[cfg(test)]
+pub(in crate::filesystem_media) use append_handle::keys_related;
 pub(in crate::filesystem_media) use append_handle::ArtifactAppendHandleCache;
 pub(in crate::filesystem_media) use read_handle::{ArtifactHandleCaches, ArtifactReadHandleCache};
 pub use artifact_append_outcome::{

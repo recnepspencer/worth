@@ -39,8 +39,8 @@ use crate::session::{WorthQueryHostSession, WorthQueryOwnedSession};
 /// occurrence, its commit and its reference generation. The branch and the
 /// commit each name the World instance and the Home incarnation that issued
 /// them, so a token from another Home, or from before a reopen, never
-/// matches. Only a cursor or a move issues one, and any commit or step since
-/// makes it stale.
+/// matches. A cursor, a move or a serving-head snapshot supplies the token.
+/// Any commit or step since makes it stale.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct UndoHeadToken {
     branch: ProductBranchIncarnation,
@@ -55,6 +55,21 @@ impl UndoHeadToken {
             commit: *head.selected_commit(),
             generation: head.reference_generation().get(),
         }
+    }
+
+    pub(in crate::session) fn of_read(
+        read: &worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation,
+    ) -> Self {
+        Self {
+            branch: read.branch_incarnation(),
+            commit: *read.selected_commit(),
+            generation: read.reference_generation().get(),
+        }
+    }
+
+    /// The selected commit at this exact head.
+    pub const fn selected_commit(&self) -> &CompositeCommitIdentity {
+        &self.commit
     }
 
     /// The reference generation the token was read at. Every commit, undo

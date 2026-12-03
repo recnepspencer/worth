@@ -15,10 +15,15 @@ pub(super) fn scan<Schema>(
     reader: &mut WorthQueryApplicationInvariantProjectionReader<'_, Schema>,
     plan: &ValidatedAggregatePlan,
 ) -> Result<IncomingRelationAggregate, WorthQueryInvariantAggregateDenial> {
-    let view = reader
-        .native
-        .projection(reader.snapshot)
-        .ok_or_else(|| denial(Kind::InvalidScalar, plan.field_member()))?;
+    let Some(view) = reader.native.projection_recorded(reader.snapshot) else {
+        reader.native.untracked();
+        return Err(denial(Kind::InvalidScalar, plan.field_member()));
+    };
+    use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection as Direction;
+    let recorder = reader.native.footprint();
+    if let Some(recorder) = recorder {
+        recorder.adjacency(plan.target(), plan.relation_kind(), Direction::Incoming);
+    }
     let (result, work) = IncomingRelationSumScan {
         adjacency: &view,
         relation: plan.relation_kind(),
@@ -26,6 +31,9 @@ pub(super) fn scan<Schema>(
         maximum_work_units: reader.work_budget.remaining(),
     }
     .read(execution, |source| {
+        if let Some(recorder) = recorder {
+            recorder.adjacency(source, plan.relation_kind(), Direction::Outgoing);
+        }
         reader
             .native
             .observe_field(
@@ -42,6 +50,7 @@ pub(super) fn scan<Schema>(
             .map(|value| value.unwrap_or(IncomingRelationSumField::MissingRecord))
     });
     if !reader.work_budget.consume(work.units) {
+        reader.native.untracked();
         return Err(denial(Kind::WorkBudgetExceeded, plan.relation_member()));
     }
     reader
@@ -54,5 +63,8 @@ pub(super) fn scan<Schema>(
     if result == Err(Native::ProjectionWorkLimit) {
         reader.work_budget.mark_exceeded();
     }
-    result.map_err(|cause| native_denial(plan, cause))
+    result.map_err(|cause| {
+        reader.native.untracked();
+        native_denial(plan, cause)
+    })
 }

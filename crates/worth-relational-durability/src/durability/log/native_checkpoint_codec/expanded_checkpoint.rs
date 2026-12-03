@@ -256,6 +256,7 @@ pub(super) fn expand(
         branch_cells,
         branch_lifecycle,
         retired_branch_names,
+        retired_forks: manifest.naming.retired_forks,
         branch_roots,
         branch_root_schema_images: manifest.schemas.ordinary_owned_copy(),
         record_identity: super::identity_pages::load_identity(&manifest.record_identity, &source)?,

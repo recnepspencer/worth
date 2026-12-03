@@ -23,7 +23,7 @@ fn a_program_without_branch_authorization_refuses_every_inspection() {
     let key = LENGTH.to_string();
     let hood = session.inspect().neighborhood("Dimension", &key, limit);
     assert_eq!(hood, Err(InspectDenial::DisclosureDenied));
-    let snapshot = session.snapshot().expect("the owner pins its branch");
+    let snapshot = session.pin_snapshot().expect("the owner pins its branch");
     assert_eq!(
         snapshot.inspect().entities("Dimension", None, limit),
         refused

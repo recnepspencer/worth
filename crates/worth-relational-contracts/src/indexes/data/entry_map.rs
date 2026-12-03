@@ -69,6 +69,10 @@ impl<R> DerivedIndexRows<R> {
         self.0.get(index).map(Arc::as_ref)
     }
 
+    pub fn retain_row(&self, index: usize) -> Option<Arc<R>> {
+        self.0.get(index).cloned()
+    }
+
     pub fn iter(&self) -> impl ExactSizeIterator<Item = &R> + DoubleEndedIterator {
         self.0.iter().map(Arc::as_ref)
     }

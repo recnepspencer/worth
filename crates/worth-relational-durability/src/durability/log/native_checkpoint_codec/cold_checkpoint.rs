@@ -59,6 +59,7 @@ pub(super) fn readmit(
         mirror_schema_digest: manifest.mirror_schema,
         branch_cells, branch_lifecycle,
         retired_branch_names,
+        retired_forks: manifest.naming.retired_forks,
         branch_roots: Vec::new(), branch_root_schema_images: manifest.schemas.ordinary_owned_copy(),
         // Cold reopen faults the paged tables through the directory edge.
         record_identity: Default::default(),

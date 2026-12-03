@@ -17,7 +17,7 @@ fn observe(
     due_times: &[u64],
 ) -> u64 {
     let snapshot = session
-        .snapshot()
+        .pin_snapshot()
         .expect("pin the rule and linked tasks together");
     let [rule]: [RuleView; 1] = snapshot
         .query(ReadRules { hub: "hub".into() })

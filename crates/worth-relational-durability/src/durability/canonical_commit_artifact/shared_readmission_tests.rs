@@ -1,8 +1,11 @@
 //! Actual source readmission retains data funding through shared and weak owners.
 
 use crate::durability::canonical_commit_artifact::{
-    checkpoint_body::readmit_checkpoint_body, frame_encoding::encode_canonical_frame_for_request,
+    checkpoint_body::readmit_checkpoint_body,
+    frame_encoding::{encode_canonical_frame_for_request, encode_prepared_frame_for_request},
+    prepared_payload::PreparedOriginalCanonicalPayload,
     verified_frame::VerifiedCanonicalCommitFrame as Frame,
+    RelationalCanonicalCommitArtifact,
 };
 use branch::history::data::canonical_commit_envelope::control_allocation::CanonicalEnvelopeControlAllocation;
 use branch::history::data::canonical_commit_envelope::shared::{
@@ -273,4 +276,51 @@ fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
         frame.readmitted_body(&request),
         Err(Refusal::NonCanonicalPayload)
     ));
+}
+
+#[test]
+fn durable_and_memory_frames_splice_the_committed_fields_into_reference_bytes() {
+    let budget = SerialMemoryBudget::new(Some(16 * 1024 * 1024));
+    let stop = CancellationSource::new();
+    let host = SerialRequest::from_memory(budget.clone(), stop.token(), None);
+    let request = ExecutionRequest::serial(&host);
+    // Four positions cover one-, three-, five- and nine-byte MessagePack integers.
+    for position in [
+        PatchStreamPosition(1),
+        PatchStreamPosition(300),
+        PatchStreamPosition(70_000),
+        PatchStreamPosition(u64::MAX),
+    ] {
+        let positioned =
+            readmit_positioned_canonical_commit(position, Arc::new(canonical_source())).unwrap();
+        let reference = encode_canonical_frame_for_request(&positioned, &request).unwrap();
+        let prepared = PreparedOriginalCanonicalPayload::capture(
+            Arc::clone(positioned.canonical_arc()),
+            &request,
+        )
+        .unwrap();
+        assert!(budget.charged_memory_bytes() > 0);
+        let durable = encode_prepared_frame_for_request(position, &prepared, &request).unwrap();
+        assert_eq!(durable.as_bytes(), reference.as_bytes());
+        let memory = RelationalCanonicalCommitArtifact::from_memory_publication(
+            position, &prepared, &request,
+        )
+        .unwrap();
+        assert_eq!(memory.as_bytes(), reference.as_bytes());
+        drop((memory, durable, prepared, reference, positioned));
+        assert_eq!(budget.charged_memory_bytes(), 0);
+    }
+}
+
+#[test]
+fn prepared_payload_capture_refuses_cancelled_request_and_releases_memory() {
+    let budget = SerialMemoryBudget::new(Some(16 * 1024 * 1024));
+    let stop = CancellationSource::new();
+    stop.cancel();
+    let host = SerialRequest::from_memory(budget.clone(), stop.token(), None);
+    let request = ExecutionRequest::serial(&host);
+    let outcome =
+        PreparedOriginalCanonicalPayload::capture(Arc::new(canonical_source()), &request);
+    assert!(outcome.is_err());
+    assert_eq!(budget.charged_memory_bytes(), 0);
 }

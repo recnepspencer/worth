@@ -52,7 +52,7 @@ impl<P: InstallableProgram> SessionInspect<'_, '_, P> {
     ) -> Result<DynamicEntityPage, InspectDenial> {
         let snapshot = self
             .session
-            .snapshot()
+            .pin_snapshot()
             .map_err(|cause| observation(&cause))?;
         snapshot.inspect().entities(entity, after, limit)
     }
@@ -66,7 +66,7 @@ impl<P: InstallableProgram> SessionInspect<'_, '_, P> {
     ) -> Result<DynamicNeighborhood, InspectDenial> {
         let snapshot = self
             .session
-            .snapshot()
+            .pin_snapshot()
             .map_err(|cause| observation(&cause))?;
         snapshot.inspect().neighborhood(entity, key, limit)
     }

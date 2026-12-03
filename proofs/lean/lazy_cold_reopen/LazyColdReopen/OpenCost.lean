@@ -1,9 +1,17 @@
--- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:51-68 sha256:62dd46c7812c193fcf8aa06aa85fc6397313f58ddf2f2a75cae40582a046af71
--- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:138-226 sha256:c4f5c5732d7344b8d66422cd175ffa6fc377ae01011baeb2a9b6105736165704
+-- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:31-68 sha256:198ca3b1ed776edb8b62e5747b4aac30d1be9dcab174ee03e351b15711ea3bf3
+-- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:92-107 sha256:11360ec77170ae5081cb2f5f99f3a76718edd581a56cdfa437a0e2fdf69d8475
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:135-204 sha256:f87be35731f4246815f1e338a6cc6a8c903b34e137c3efa5d31665edcac1cb03
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/selected_source.rs:57-105 sha256:0428d97e4bf07caed7513307bc48b0efd14a74f884823397994784e872ea1716
+-- proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:22-68 sha256:5e384716fe1ba7318436e1a1ed1213e271a8dbf390288e1f7cc934f3be04c07d
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:259-287 sha256:99f38a59fdb903d2f2b9f0638e9cb3a1eff5b7174e811c4d2bbfe9c67b675502
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:31-84 sha256:71787af0f1eff45841a0a7196c177a530621036d583c0117ed342b209b2b2a51
+-- proof-mirror: crates/worth-relational-durability/src/durability/derived_index_artifacts/cold_checkpoint.rs:142-153 sha256:1592df34989deb5fafc041e66b5c51183ebeb760d44808ba711177b2f33e3f52
+-- proof-mirror: crates/worth-relational-indexes/src/runtime/state/subsystems/indexing/checkpoint_image/captured_inputs.rs:45-59 sha256:f3f51357ba7a3e0e41e5f77161b6ac6f15fd8ebb7b1075bb3a32549ae3f3a2d5
+-- proof-mirror: crates/worth-relational-durability/src/durability/derived_index_artifacts/original_capture.rs:40-49 sha256:b9f8076918f4298d968f8ca35ce3f66cdc624de4e04bb849aaa504b79b41664d
 import LazyColdReopen.TimeM
 import LazyColdReopen.Model
 import LazyColdReopen.Equivalence
+import SemanticGit.WorkspaceRefPreserved
 
 /-!
 # Honest Open-Path Cost Model (`TimeM`) (Issue #692)
@@ -281,3 +289,167 @@ theorem eagerOpen_steps_linear_in_cold_rows (disk : DiskHome)
   omega
 
 end LazyColdReopen
+
+namespace LazyColdReopen.CheckpointIndexAdmission
+
+open SemanticGit.WorkspaceRefPreserved
+open SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage
+
+structure Binding where
+  forks : Forks
+  firstParent : Nat → Option Nat
+  fuel : Nat
+  branch : Nat
+  author : Nat
+  scope : Nat
+  sourceCommit : Nat
+  fork : Option (Nat × Nat)
+  branchScoped : Bool
+
+def commitAllowed (b : Binding) : Bool :=
+  b.branch == b.author ||
+    match b.fork with
+    | none => false
+    | some (source, point) =>
+      (walk b.forks b.author b.fuel source).1 && forkReaches b.firstParent b.sourceCommit point
+
+def scopeAllowed (b : Binding) : Bool :=
+  !b.branchScoped || b.scope == b.branch || b.scope == b.author ||
+    (walk b.forks b.scope b.fuel b.branch).1
+
+def bindingAllowed (b : Binding) : Bool := commitAllowed b && scopeAllowed b
+
+/-- The checkpoint header has already bound the branch, commit, version, schema,
+    definition and generation before the lineage join. -/
+def BindingLineage (b : Binding) : Prop :=
+  (b.branch = b.author ∨ ∃ source point, b.fork = some (source, point) ∧
+      Reaches b.forks b.author source ∧ OnChain b.firstParent b.sourceCommit point) ∧
+  (b.branchScoped = false ∨ b.scope = b.branch ∨ b.scope = b.author ∨
+    Reaches b.forks b.scope b.branch)
+
+theorem binding_sound (b : Binding) (admitted : bindingAllowed b = true) : BindingLineage b := by
+  simp only [bindingAllowed, Bool.and_eq_true, commitAllowed, scopeAllowed,
+    Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true'] at admitted
+  refine ⟨?_, ?_⟩
+  · rcases admitted.1 with same | inherited
+    · exact Or.inl same
+    · cases edge : b.fork with
+      | none => simp [edge] at inherited
+      | some pair =>
+        obtain ⟨source, point⟩ := pair
+        simp only [edge, Bool.and_eq_true] at inherited
+        exact Or.inr ⟨source, point, rfl,
+          (walk_sound_and_bounded b.forks b.author b.fuel source).1 inherited.1,
+          forkReaches_onChain b.firstParent b.sourceCommit point inherited.2⟩
+  · rcases admitted.2 with ((unscoped | same) | author) | inherited
+    · exact Or.inl unscoped
+    · exact Or.inr (Or.inl same)
+    · exact Or.inr (Or.inr (Or.inl author))
+    · exact Or.inr (Or.inr (Or.inr
+        ((walk_sound_and_bounded b.forks b.scope b.fuel b.branch).1 inherited)))
+
+inductive AdmissionPath where
+  | hot | cold | carry
+
+/-- Eager checks region contents after binding. Cold and carry have authenticated
+    headers and defer region reads. -/
+def admission (b : Binding) (contentOK : Bool) (path : AdmissionPath) : TimeM Bool :=
+  if bindingAllowed b then
+    match path with
+    | .hot => TimeM.tick contentOK
+    | .cold | .carry => TimeM.pure true
+  else TimeM.pure false
+
+theorem HotColdCarryParity (b : Binding) (contentOK : Bool) :
+    (admission b contentOK .cold).val = bindingAllowed b ∧
+    (admission b contentOK .carry).val = (admission b contentOK .cold).val ∧
+    (admission b contentOK .hot).val = ((admission b contentOK .cold).val && contentOK) ∧
+    ((admission b contentOK .cold).val = true → BindingLineage b) := by
+  cases join : bindingAllowed b
+  · simp [admission, join, TimeM.pure]
+  · simp [admission, join, TimeM.pure, TimeM.tick, binding_sound b join]
+
+theorem ColdAndCarryReadNoRegionPages (b : Binding) (contentOK : Bool) :
+    (admission b contentOK .cold).steps = 0 ∧ (admission b contentOK .carry).steps = 0 := by
+  cases join : bindingAllowed b <;> simp [admission, join, TimeM.pure]
+
+theorem foreign_scope_rejected (b : Binding) (isScoped : b.branchScoped = true)
+    (otherBranch : b.scope ≠ b.branch) (otherAuthor : b.scope ≠ b.author)
+    (outside : ¬ Reaches b.forks b.scope b.branch) (path : AdmissionPath) (contentOK : Bool) :
+    (admission b contentOK path).val = false := by
+  have excluded := sibling_or_child_scope_refused b.forks b.scope b.fuel b.branch outside
+  simp [admission, bindingAllowed, scopeAllowed, isScoped, otherBranch, otherAuthor, excluded, TimeM.pure]
+
+/-- A sibling or child of a direct fork is outside the fork's two-node chain. -/
+theorem sibling_or_child_scope_rejected (b : Binding) (parent : Nat) (isScoped : b.branchScoped = true)
+    (otherBranch : b.scope ≠ b.branch) (otherAuthor : b.scope ≠ b.author) (otherParent : b.scope ≠ parent)
+    (branchEdge : b.forks b.branch = some (some parent)) (root : b.forks parent = some none)
+    (path : AdmissionPath) (contentOK : Bool) : (admission b contentOK path).val = false := by
+  apply foreign_scope_rejected b isScoped otherBranch otherAuthor _ path contentOK
+  exact direct_fork_cannot_reach_other_scope branchEdge root otherBranch otherParent
+
+theorem forged_retired_scope_rejected (b : Binding) (isScoped : b.branchScoped = true)
+    (otherBranch : b.scope ≠ b.branch) (otherAuthor : b.scope ≠ b.author)
+    (unlinked : b.forks b.scope = none) (path : AdmissionPath) (contentOK : Bool) :
+    (admission b contentOK path).val = false := by
+  apply foreign_scope_rejected b isScoped otherBranch otherAuthor _ path contentOK
+  exact unlinked_scope_unreachable unlinked
+
+theorem commit_outside_fork_rejected (b : Binding) (foreign : b.branch ≠ b.author)
+    (source point : Nat) (atFork : b.fork = some (source, point))
+    (later : point < b.sourceCommit) (path : AdmissionPath) (contentOK : Bool) :
+    (admission b contentOK path).val = false := by
+  have excluded := post_fork_commit_refused b.firstParent later
+  simp [admission, bindingAllowed, commitAllowed, foreign, atFork, excluded, TimeM.pure]
+
+/-- Both retired edges contribute to the author walk, and the scope walk
+    reaches the second retired branch through the first. -/
+theorem retired_intermediate_binding_admitted (b : Binding) (mid : Nat)
+    (leafEdge : b.forks b.branch = some (some mid))
+    (midEdge : b.forks mid = some (some b.scope))
+    (scopeEdge : b.forks b.scope = some (some b.author))
+    (authorRoot : b.forks b.author = some none)
+    (leafNe : b.branch ≠ b.scope) (midNeScope : mid ≠ b.scope)
+    (midNeAuthor : mid ≠ b.author) (scopeNeAuthor : b.scope ≠ b.author)
+    (atFork : b.fork = some (mid, b.sourceCommit)) (fuel : b.fuel = 4)
+    (path : AdmissionPath) :
+    (admission b true path).val = true := by
+  have authorReached : (walk b.forks b.author b.fuel mid).1 = true := by
+    simp [fuel, walk, midEdge, scopeEdge, authorRoot, midNeAuthor, scopeNeAuthor]
+  have scopeReached : (walk b.forks b.scope b.fuel b.branch).1 = true := by
+    simp [fuel, walk, leafEdge, midEdge, scopeEdge, leafNe, midNeScope]
+  have commitReached : forkReaches b.firstParent b.sourceCommit b.sourceCommit = true := by
+    rw [forkReaches]
+    simp
+  cases path <;> simp [admission, bindingAllowed, commitAllowed, scopeAllowed, atFork,
+    authorReached, scopeReached, commitReached, TimeM.tick, TimeM.pure]
+
+structure ReadmissionKey where
+  digest : Nat
+  position : Nat
+  transitions : Nat
+  deriving DecidableEq
+
+def reusePreflight (cached : ReadmissionKey) (selected : Option ReadmissionKey) : Bool :=
+  match selected with
+  | none => false
+  | some key => decide (key = cached)
+
+theorem readmission_requires_selected_key (cached : ReadmissionKey) (selected : Option ReadmissionKey) :
+    reusePreflight cached selected = true ↔ selected = some cached := by
+  cases selected <;> simp [reusePreflight]
+
+theorem equal_cut_different_digest_misses (cached selected : ReadmissionKey)
+    (different : cached.digest ≠ selected.digest) :
+    reusePreflight cached (some selected) = false := by
+  have differentKey : selected ≠ cached := fun equal =>
+    different (congrArg ReadmissionKey.digest equal.symm)
+  simp [reusePreflight, differentKey]
+
+theorem missing_admission_image_misses (cached : ReadmissionKey) :
+    reusePreflight cached none = false := by
+  cases hit : reusePreflight cached none
+  · rfl
+  · cases (readmission_requires_selected_key cached none).mp hit
+
+end LazyColdReopen.CheckpointIndexAdmission

@@ -1,5 +1,5 @@
 //! Closeable deferred index custody authenticates the exact original member.
-use super::{restore_checkpoint_derived_index_artifacts, DerivedIndexCheckpointArtifacts};
+use super::{restore_checkpoint_index_generations, DerivedIndexCheckpointArtifacts};
 use crate::durability::data::RelationalCheckpointDirectory;
 use contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal as Admission;
 use contracts::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexArtifacts;
 use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::CheckpointIndexProjections;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingState;
+use worth_relational_storage::internal_port::runtime::state::subsystems::services::symbol_table::RuntimeSymbolTable;
 use worth_relational_storage::internal_port::storage::data::member_frame;
 use worth_relational_storage::internal_port::storage::data::member_frame::MemberKind;
 use worth_relational_storage::internal_port::storage::residency::demand_failure::RelationalResidencyDemandFailure as Failure;
@@ -26,7 +26,7 @@ pub mod source_retirement;
 #[derive(Debug)]
 pub struct DeferredIndexImage {
     history: HistorySubsystem,
-    projections: CheckpointIndexProjections,
+    symbols: RuntimeSymbolTable,
     schemas: crate::durability::checkpoints::region_directory::ReadmittedSchemas,
     admitted: Mutex<DeferredIndexState>,
 }
@@ -62,6 +62,22 @@ impl DeferredIndexImage {
 
     pub fn history(&self) -> &HistorySubsystem {
         &self.history
+    }
+
+    pub(crate) fn readmit_basis_roots(
+        &self,
+        directory: Arc<RelationalCheckpointDirectory>,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        bases: &[contracts::indexes::data::basis_checkpoint::IndexBasisCheckpoint],
+    ) -> Result<(), Stop> {
+        super::basis_root_readmission::readmit_basis_roots(
+            self.symbols.clone(),
+            request,
+            bases,
+            directory,
+            &self.history,
+            self.schemas.clone(),
+        )
     }
 
     pub fn readmit(
@@ -114,7 +130,7 @@ impl DeferredIndexImage {
                         )
                         .map_err(|_| refusal(Cause::Damaged))?;
                     let map_stop = |stop| map_recovery_stop(stop, refusal);
-                    restore_checkpoint_derived_index_artifacts(
+                    restore_checkpoint_index_generations(
                         execution,
                         lane,
                         &mut state,
@@ -124,17 +140,16 @@ impl DeferredIndexImage {
                         directory.manifest.index_generation_frontier,
                     ).map_err(map_stop)?;
                     if let Some(checkpoint) = &checkpoint {
-                        super::projection_verification::verify_with_images(
-                                &self.projections,
-                                lane,
-                                execution,
-                                &state,
-                                checkpoint.bases(),
-                                directory.clone(),
-                                &self.history,
-                                self.schemas.clone(),
-                            )
-                            .map_err(map_stop)?;
+                        use worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::{
+                            require_checkpoint_index_basis_order, restore_authenticated_checkpoint_index_basis,
+                        };
+                        let bases = checkpoint.bases();
+                        require_checkpoint_index_basis_order(execution, bases).map_err(map_stop)?;
+                        self.readmit_basis_roots(directory.clone(), execution, bases).map_err(map_stop)?;
+                        for basis in bases {
+                            restore_authenticated_checkpoint_index_basis(execution, &self.history, &mut state, basis)
+                                .map_err(map_stop)?;
+                        }
                     }
                     contracts::execution::request_custody::check_request(execution)
                         .map_err(Failure::Request)?;
@@ -224,7 +239,7 @@ impl PreparedIndexImage {
     pub fn admit(
         self,
         history: HistorySubsystem,
-        projections: CheckpointIndexProjections,
+        symbols: RuntimeSymbolTable,
         schemas: crate::durability::checkpoints::region_directory::ReadmittedSchemas,
     ) -> (IndexingState, Arc<DeferredIndexImage>) {
         let Self {
@@ -246,7 +261,7 @@ impl PreparedIndexImage {
                     data: None,
                 }),
                 history,
-                projections,
+                symbols,
                 schemas,
             }),
         )

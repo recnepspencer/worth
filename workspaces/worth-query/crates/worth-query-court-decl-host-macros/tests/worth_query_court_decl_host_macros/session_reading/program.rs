@@ -30,12 +30,42 @@ worth_query_decl::facade::worth_query_principal_issuer!(BodyIssuer);
 
 pub const OWNERS: [u64; 2] = [1, 2];
 pub const DISABLED_OWNER: u64 = 3;
+pub const OUTSIDER: u64 = 4;
 pub const BODY_IDS: [u64; 3] = [1, 2, 3];
 pub const BODY_WITHOUT_FACES: u64 = 4;
 /// Each seeded body's size and each seeded face's area.
 pub const AREA: u64 = 10;
 
-fixture_owner_authorization!(GovernedAuthorization for BodySchema in Records, Owner; GovernedRead);
+pub struct GovernedAuthorization;
+impl OperationRequiresAbility<GovernedRead> for GovernedAuthorization {}
+impl Registration<BodySchema> for GovernedAuthorization {
+    fn register(
+        schema: ApplicationSchemaDeclarationBuilder<BodySchema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<BodySchema>, ApplicationSchemaDeclarationDenial>
+    {
+        let owner = Owner::reference();
+        let ability = ApplicationAbilityRef::<BodySchema, Self, Owner>::from_schema_identifiers(
+            "RunFixtureOperations",
+            owner.name(),
+        );
+        let policy =
+            ApplicationPolicyRef::<BodySchema, Self>::from_schema_identifier("FixtureOwnerPolicy");
+        let grants = OWNERS.map(|id| {
+            ApplicationAuthorizationPathBuilder::from_principal(owner)
+                .where_equal(
+                    OwnerRow::COL.id,
+                    ApplicationEncodedScalarValue::try_new(id).unwrap(),
+                )
+                .unwrap()
+                .allow(owner)
+        });
+        Ok(schema
+            .policy(policy)
+            .ability(ability)
+            .ability_policy(ability, policy, grants)
+            .operation_requires_ability(GovernedRead::reference(), ability))
+    }
+}
 
 pub struct OneBody;
 impl ApplicationLocalityScope for OneBody {
@@ -216,6 +246,7 @@ fn seed(
         (OWNERS[0], Enabled),
         (OWNERS[1], Enabled),
         (DISABLED_OWNER, Disabled),
+        (OUTSIDER, Enabled),
     ] {
         graph.bind_principal(
             &binding,

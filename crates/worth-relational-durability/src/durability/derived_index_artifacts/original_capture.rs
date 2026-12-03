@@ -12,6 +12,13 @@ use contracts::storage::substrate::maintenance::reconstruction::ReconstructionLa
 use worth_execution::ExecutionRequest;
 
 pub(crate) fn read(
+    image: &DeferredIndexImage,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<CapturedCheckpointGenerations, RelationalRecoveryStop> {
+    ReconstructionLane::enter_reconstruction(|lane| read_original(lane, image, request))
+}
+
+fn read_original(
     lane: &ReconstructionLane<'_>,
     image: &DeferredIndexImage,
     request: &ExecutionRequest<'_, '_>,
@@ -36,8 +43,8 @@ pub(crate) fn read(
         &directory.manifest.index_definitions,
         directory.manifest.index_generation_frontier,
         &captured,
-        &|branch| super::retired_fork_parent(&directory.manifest, branch),
         request,
     )?;
+    image.readmit_basis_roots(directory, request, &captured.bases)?;
     Ok(captured)
 }

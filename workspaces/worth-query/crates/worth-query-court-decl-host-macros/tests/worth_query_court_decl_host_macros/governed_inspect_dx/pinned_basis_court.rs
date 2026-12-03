@@ -41,7 +41,7 @@ fn a_snapshot_inspects_its_pinned_commit_while_its_branch_moves_and_the_serving_
     board.open_task(b1, PUBLIC_SPRINT, "T1", 1);
 
     let on_b1 = board.owner().on_branch(b1);
-    let snapshot = on_b1.snapshot().unwrap();
+    let snapshot = on_b1.pin_snapshot().unwrap();
     let pinned = snapshot
         .inspect()
         .entities("Task", None, limit(256))

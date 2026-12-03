@@ -113,7 +113,7 @@ pub(super) fn spawn_frontier(
         let vocabulary = session
             .workflow_vocabulary::<GovernedDocumentWorkflow>()
             .expect("workflow registered");
-        let snapshot = session.snapshot().unwrap();
+        let snapshot = session.pin_snapshot().unwrap();
         let pinned = snapshot.selected_commit().clone();
         (pinned, frontier_at(&snapshot, vocabulary, &original))
     })

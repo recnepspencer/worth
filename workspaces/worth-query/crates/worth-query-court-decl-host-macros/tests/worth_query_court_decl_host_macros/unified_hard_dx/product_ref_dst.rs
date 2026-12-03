@@ -117,7 +117,11 @@ impl DualMediumDriver {
         let retired = home.branches().close_branch(previous).unwrap();
         assert_eq!(retired.product_branch(), previous);
         assert!(retired.is_complete());
-        assert!(self.session(home).on_branch(previous).snapshot().is_err());
+        assert!(self
+            .session(home)
+            .on_branch(previous)
+            .pin_snapshot()
+            .is_err());
         witness.close_branch(selected(&active), previous_head, retired.is_complete())?;
         let repeated = home.branches().close_branch(previous);
         assert!(repeated.is_err());
@@ -222,7 +226,7 @@ fn state(session: &DaymarkSession<'_>, task: u64) -> String {
 }
 
 fn selected(session: &DaymarkSession<'_>) -> u64 {
-    session.snapshot().unwrap().selected_commit().ordinal()
+    session.pin_snapshot().unwrap().selected_commit().ordinal()
 }
 
 /// A memory-only close hands the adopted fork's published records back as

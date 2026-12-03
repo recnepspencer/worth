@@ -95,7 +95,7 @@ pub use schedule::{SessionSchedule, SessionScheduleDenial};
 mod scope_eligibility;
 mod settings;
 use settings::SessionSettings;
-mod snapshot;
+pub(crate) mod snapshot;
 mod truth_writeback;
 pub use truth_writeback::QueryTruthWritebackAuthority;
 mod transaction_tap;

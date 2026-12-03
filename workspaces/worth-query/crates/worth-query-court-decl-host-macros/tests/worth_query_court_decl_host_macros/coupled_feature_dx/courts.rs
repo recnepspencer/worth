@@ -157,3 +157,40 @@ fn a_derived_relation_reaches_the_projected_sides_of_its_entity() {
     sides.sort();
     assert_eq!(sides, ["Back", "Front"]);
 }
+
+#[test]
+fn a_cancelled_session_output_demand_keeps_its_report_on_both_media() {
+    use worth_query_host::facade::{
+        admission::authenticated_principal::WorthQueryCancellationSource,
+        application_entry::{
+            WorthQueryApplicationOutputDemandDenial, WorthQueryOutputDemandControls,
+        },
+        DiagnosticDetail, ReportProjection, WorthQueryRefusalCategory, WorthQueryUserFacingRefusal,
+    };
+
+    let directory = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("cancelled-sheet-demand-{}", std::process::id()));
+    for path in [None, Some(directory.as_path())] {
+        let workshop = Workshop::open_in(path);
+        let cancellation = WorthQueryCancellationSource::new();
+        let session = workshop.session().with_cancellation(cancellation.token());
+        cancellation.cancel();
+        let Err(refusal @ WorthQueryApplicationOutputDemandDenial::Demand(_)) =
+            session.compute().demand(
+                SheetDemand(PANEL),
+                WorthQueryOutputDemandControls::default(),
+            )
+        else {
+            panic!("the cancelled session must refuse to start the demand");
+        };
+        let summary = refusal.user_summary();
+        assert_eq!(summary.category(), WorthQueryRefusalCategory::Interrupted);
+        assert_eq!(summary.code(), Some("query.request.output_demand"));
+        assert_eq!(summary.retry_hint(), None);
+        assert_eq!(
+            summary.operator_report(),
+            Some(&refusal.to_operator_report(DiagnosticDetail::Redacted))
+        );
+    }
+    std::fs::remove_dir_all(directory).unwrap();
+}

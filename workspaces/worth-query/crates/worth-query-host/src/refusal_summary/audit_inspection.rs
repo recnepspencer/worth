@@ -14,6 +14,7 @@ use worth_query_execution::facade::application_inspection::{
 };
 
 use crate::audit::{WorthQueryReferencedByDenial, WorthQuerySourceProvenanceDenial};
+use crate::session::SessionAuditDenial;
 
 use super::inspection_owner::{owner, EVIDENCE_WITHHELD, SOURCE_UNAVAILABLE};
 use super::request::{BUSY, CANCELLED, CAPACITY, INTERNAL, TIMED_OUT};
@@ -39,6 +40,16 @@ impl WorthQueryUserFacingRefusal for WorthQuerySourceProvenanceDenial {
             Self::ForeignBranch => OTHER_VERSION,
             Self::Admission(cause) => cause.user_summary(),
             Self::Inspection(_) if self.is_unsupported_field_shape() => FIELD_DETAIL_UNSUPPORTED,
+            Self::Inspection(cause) => inspection(cause),
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for SessionAuditDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Execution(cause) => cause.user_summary(),
             Self::Inspection(cause) => inspection(cause),
         }
         .with_report(self)

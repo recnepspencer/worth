@@ -1,8 +1,9 @@
 //! Session actions, live views, managed-index watches, catch-up and sharing.
 use crate::session::{
-    SessionScheduleDenial, WorthQueryLocalSessionDenial, WorthQueryOwnedSessionDenial,
-    WorthQuerySessionRunDenial, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
-    WorthQueryTypedLiveRefreshDenial, WorthQueryTypedManagedIndexRefreshDenial,
+    snapshot::WorthQuerySnapshotAtHeadDenial, SessionScheduleDenial, WorthQueryLocalSessionDenial,
+    WorthQueryOwnedSessionDenial, WorthQuerySessionRunDenial, WorthQuerySessionSnapshotDenial,
+    WorthQueryTypedLiveCloseDenial, WorthQueryTypedLiveRefreshDenial,
+    WorthQueryTypedManagedIndexRefreshDenial,
 };
 use crate::shared_access::{
     AuthenticationRefusalReason, AuthorizationRefusalReason, ProtocolRefusalReason,
@@ -12,7 +13,7 @@ use crate::temporal_contribution::WorthQueryTemporalCatchUpDenial;
 
 use super::request::{
     ALREADY_DONE, BUSY, CANCELLED, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, SESSION_EXPIRED,
-    TIMED_OUT,
+    STALE, TIMED_OUT,
 };
 use super::stops::{authorization, projection, session};
 use super::summary::{
@@ -141,6 +142,16 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionSnapshotDenial {
             Self::ProductSelection(_) => BUSY,
         }
         .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for WorthQuerySnapshotAtHeadDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Disclosure(cause) => cause.user_summary().with_report(self),
+            Self::Snapshot(cause) => cause.user_summary().with_report(self),
+            Self::HeadMoved { .. } => STALE.with_report(self),
+        }
     }
 }
 

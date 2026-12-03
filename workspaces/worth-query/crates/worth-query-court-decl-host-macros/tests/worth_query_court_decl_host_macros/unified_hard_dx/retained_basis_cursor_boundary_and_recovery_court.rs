@@ -233,7 +233,7 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
     let me = owner(&home, &clock);
     let session = home.session(&me);
     let active_name = session
-        .snapshot()
+        .pin_snapshot()
         .unwrap()
         .branch_identity()
         .name()
@@ -323,7 +323,7 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
         let name = session
             .clone()
             .on_branch(preview.branch().unwrap())
-            .snapshot()
+            .pin_snapshot()
             .unwrap()
             .branch_identity()
             .name()

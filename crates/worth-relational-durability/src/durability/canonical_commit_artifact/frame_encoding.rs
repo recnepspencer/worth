@@ -36,19 +36,21 @@ pub(crate) fn encode_canonical_frame_for_request(
         digest: Digest::unsealed(),
     };
     in_stage(execution, |context| {
-        encode(&payload, header, None, execution, context)
+        encode(header, None, execution, context, |context, output| {
+            emit(&payload, context, output)
+        })
     })
 }
 
-/// Frame the prepared owner at its reserved position in one serializer pass:
-/// its counted field lengths size the frame and its leaves seal the header,
-/// and the frame is refused unless emission agrees with that count.
+/// Frame the prepared owner at its reserved position without serializing
+/// again: its committed field bytes are spliced into the payload framing, its
+/// counted length sizes the frame and its leaves seal the header. The frame is
+/// refused unless emission agrees with that count.
 pub(crate) fn encode_prepared_frame_for_request(
     position: PatchStreamPosition,
     prepared: &PreparedOriginalCanonicalPayload,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<VerifiedCanonicalCommitFrame, Denial> {
-    let payload = ArtifactPayloadRef::new(position, prepared.envelope());
     let header = CanonicalCommitArtifactHeader {
         position,
         commit_id: prepared.envelope().commit.commit_id,
@@ -58,7 +60,19 @@ pub(crate) fn encode_prepared_frame_for_request(
         .payload_len(position)
         .ok_or(Denial::FrameSizeOverflow)?;
     in_stage(execution, |context| {
-        encode(&payload, header, Some(length), execution, context)
+        encode(
+            header,
+            Some(length),
+            execution,
+            context,
+            |context, mut output| {
+                let mut count = 0;
+                prepared.emit_payload(position, |input| {
+                    append(&mut count, input, context, output.as_deref_mut())
+                })?;
+                Ok(count)
+            },
+        )
     })
 }
 
@@ -87,15 +101,18 @@ fn in_stage(
 /// `prepared_length` and a sealed `header` come from a prepared owner; an
 /// unsealed header with no length is counted and hashed here.
 fn encode(
-    payload: &ArtifactPayloadRef<'_>,
     header: CanonicalCommitArtifactHeader,
     prepared_length: Option<usize>,
     execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
+    mut emit: impl FnMut(
+        &mut MapKernelContext<'_, '_>,
+        Option<&mut ExecutionRequestArrayBuilder<'_, '_, u8>>,
+    ) -> Result<usize, Denial>,
 ) -> Result<VerifiedCanonicalCommitFrame, Denial> {
     let length = match prepared_length {
         Some(length) => length,
-        None => emit(payload, context, None)?,
+        None => emit(context, None)?,
     };
     let total = HEADER_LEN
         .checked_add(length)
@@ -112,7 +129,7 @@ fn encode(
     bytes
         .extend_from_slice(&header.emit(length as u64))
         .map_err(allocation)?;
-    let emitted = emit(payload, context, Some(&mut bytes))?;
+    let emitted = emit(context, Some(&mut bytes))?;
     if emitted != length || bytes.len() != total {
         return Err(Denial::CountEmissionMismatch {
             counted: length,
@@ -189,33 +206,40 @@ fn emit(
     let mut count = 0_usize;
     named_to(
         payload,
-        |input| {
-            count = count
-                .checked_add(input.len())
-                .ok_or(Denial::FrameSizeOverflow)?;
-            let total = count
-                .checked_add(HEADER_LEN)
-                .ok_or(Denial::FrameSizeOverflow)?;
-            if total > MAXIMUM_ARTIFACT_BYTES {
-                return Err(Denial::SizeLimit {
-                    observed: total,
-                    maximum: MAXIMUM_ARTIFACT_BYTES,
-                });
-            }
-            for chunk in input.chunks(4096) {
-                checkpoint(context, chunk.len() as u64)
-                    .map_err(|cause| Denial::Request(cause.into()))?;
-                if let Some(output) = &mut output {
-                    output.extend_from_slice(chunk).map_err(allocation)?;
-                }
-            }
-            Ok(())
-        },
+        |input| append(&mut count, input, context, output.as_deref_mut()),
         |error| Denial::PayloadEncoding {
             detail: error.to_string(),
         },
     )?;
     Ok(count)
+}
+
+/// Count `input` against the frame limit, charging and copying it in chunks.
+fn append(
+    count: &mut usize,
+    input: &[u8],
+    context: &mut MapKernelContext<'_, '_>,
+    mut output: Option<&mut ExecutionRequestArrayBuilder<'_, '_, u8>>,
+) -> Result<(), Denial> {
+    *count = count
+        .checked_add(input.len())
+        .ok_or(Denial::FrameSizeOverflow)?;
+    let total = count
+        .checked_add(HEADER_LEN)
+        .ok_or(Denial::FrameSizeOverflow)?;
+    if total > MAXIMUM_ARTIFACT_BYTES {
+        return Err(Denial::SizeLimit {
+            observed: total,
+            maximum: MAXIMUM_ARTIFACT_BYTES,
+        });
+    }
+    for chunk in input.chunks(4096) {
+        checkpoint(context, chunk.len() as u64).map_err(|cause| Denial::Request(cause.into()))?;
+        if let Some(output) = &mut output {
+            output.extend_from_slice(chunk).map_err(allocation)?;
+        }
+    }
+    Ok(())
 }
 
 fn allocation(cause: ExecutionRequestArrayDenial) -> Denial {

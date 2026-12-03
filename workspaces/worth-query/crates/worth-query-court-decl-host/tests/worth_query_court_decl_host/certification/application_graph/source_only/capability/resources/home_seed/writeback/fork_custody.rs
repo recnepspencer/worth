@@ -43,7 +43,7 @@ fn discard_waits_for_the_original_resource_and_fences_late_ingress() {
         let scope = request_scope();
         let owner = authenticate(home, 1, &scope);
         let session = home.session(&owner);
-        let before = *session.snapshot().unwrap().selected_commit();
+        let before = *session.pin_snapshot().unwrap().selected_commit();
         let fork = session
             .branches()
             .fork_environment(ForkSpec::sandbox("resource-fork"))
@@ -78,7 +78,7 @@ fn discard_waits_for_the_original_resource_and_fences_late_ingress() {
         fork.discard(&auth).map_err(|(_, cause)| cause).unwrap();
         assert!(contacts.resource.send(0, 99).is_err());
         assert_eq!(contacts.resource.counts(), (1, 0, 1));
-        assert_eq!(*session.snapshot().unwrap().selected_commit(), before);
+        assert_eq!(*session.pin_snapshot().unwrap().selected_commit(), before);
         assert_eq!(
             session
                 .query(ReadRetention {
@@ -185,10 +185,10 @@ fn merge_and_fast_forward_require_resources_to_settle_where_they_started() {
         assert_eq!(branches.fast_forward(next, at).unwrap(), main);
 
         let now = home.session(&owner);
-        let before = *now.snapshot().unwrap().selected_commit();
+        let before = *now.pin_snapshot().unwrap().selected_commit();
         let authority = now.truth_writeback_authority(mutation, |_| false).unwrap();
         assert!(authority.writeback_resource(&staged).rejected().is_some());
-        assert_eq!(*now.snapshot().unwrap().selected_commit(), before);
+        assert_eq!(*now.pin_snapshot().unwrap().selected_commit(), before);
         assert_eq!(
             now.query(ReadRetention {
                 identity: DOCUMENT_IDENTITY.to_owned()
