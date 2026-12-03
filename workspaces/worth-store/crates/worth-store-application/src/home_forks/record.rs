@@ -71,7 +71,19 @@ fn tagged(tag: u8, fork: HomeForkId, out: &mut Vec<u8>) {
     out.extend_from_slice(&fork.0.to_le_bytes());
 }
 
-fn encode_manifest(manifest: &HomeForkManifest, out: &mut Vec<u8>) {
+pub(super) fn manifest_len(manifest: &HomeForkManifest) -> usize {
+    // Four sized texts, domain, isolation/principal tags and three optional u64s.
+    4 * 4
+        + manifest.name.len()
+        + manifest.branch.len()
+        + manifest.forker.issuer().len()
+        + manifest.forker.subject().len()
+        + 32
+        + 2
+        + 3 * 9
+}
+
+pub(super) fn encode_manifest(manifest: &HomeForkManifest, out: &mut Vec<u8>) {
     for text in [
         manifest.name.as_str(),
         manifest.branch.as_str(),
@@ -150,7 +162,7 @@ fn decode_record(input: &mut Input<'_>) -> Result<HomeForkRecord, Denial> {
     })
 }
 
-fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest, Denial> {
+pub(super) fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest, Denial> {
     let [name, branch, issuer, subject] =
         [input.text()?, input.text()?, input.text()?, input.text()?];
     let domain = HomeIncarnationDomain::from_entropy(input.array()?).ok_or(Denial::Malformed)?;
@@ -172,10 +184,10 @@ fn decode_manifest(input: &mut Input<'_>) -> Result<HomeForkManifest, Denial> {
     })
 }
 
-struct Input<'a>(&'a [u8]);
+pub(super) struct Input<'a>(pub(super) &'a [u8]);
 
 impl<'a> Input<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8], Denial> {
+    pub(super) fn take(&mut self, count: usize) -> Result<&'a [u8], Denial> {
         if count > self.0.len() {
             return Err(Denial::Malformed);
         }
@@ -184,19 +196,19 @@ impl<'a> Input<'a> {
         Ok(taken)
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], Denial> {
+    pub(super) fn array<const N: usize>(&mut self) -> Result<[u8; N], Denial> {
         self.take(N)?.try_into().map_err(|_| Denial::Malformed)
     }
 
-    fn byte(&mut self) -> Result<u8, Denial> {
+    pub(super) fn byte(&mut self) -> Result<u8, Denial> {
         self.array::<1>().map(|[byte]| byte)
     }
 
-    fn u64(&mut self) -> Result<u64, Denial> {
+    pub(super) fn u64(&mut self) -> Result<u64, Denial> {
         self.array().map(u64::from_le_bytes)
     }
 
-    fn optional(&mut self) -> Result<Option<u64>, Denial> {
+    pub(super) fn optional(&mut self) -> Result<Option<u64>, Denial> {
         match (self.byte()?, self.u64()?) {
             (0, 0) => Ok(None),
             (1, value) => Ok(Some(value)),

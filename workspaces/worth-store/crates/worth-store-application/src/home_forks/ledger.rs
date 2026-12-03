@@ -2,8 +2,11 @@
 use super::candidate_checkpoint::{admit_candidate_record, CandidateRefusal, CandidateStep};
 use super::record::HomeForkRecord;
 use super::{HomeForkDenial as Denial, HomeForkManifest};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
+
+mod checkpoint;
 use worth_runtime_world::facade::PinId;
 
 /// A fork's identity inside its Home: the position that declared it.
@@ -37,13 +40,15 @@ pub struct HomeForkEntry {
     /// The program a dry run was prepared for. Whether it happened is decided
     /// by the program the fork's branch runs, never by this record.
     pub dry_run_target: Option<[u8; 32]>,
+    _memory: Option<Arc<ExecutionMemoryReservation>>,
 }
 
 #[derive(Default)]
 pub(super) struct HomeForkLedger {
     position: u64,
     digest: [u8; 32],
-    entries: HashMap<HomeForkId, HomeForkEntry>,
+    entries: BTreeMap<HomeForkId, HomeForkEntry>,
+    children: BTreeMap<HomeForkId, usize>,
     live_names: BTreeMap<String, HomeForkId>,
     unsettled: BTreeSet<HomeForkId>,
 }
@@ -58,9 +63,7 @@ impl HomeForkLedger {
     }
 
     pub(super) fn entries(&self) -> Vec<HomeForkEntry> {
-        let mut entries: Vec<_> = self.entries.values().cloned().collect();
-        entries.sort_unstable_by_key(|entry| entry.id);
-        entries
+        self.entries.values().cloned().collect()
     }
 
     pub(super) fn unsettled(&self) -> Vec<HomeForkId> {
@@ -68,7 +71,13 @@ impl HomeForkLedger {
     }
 
     pub(super) fn entry(&self, id: HomeForkId) -> Result<&HomeForkEntry, Denial> {
-        self.entries.get(&id).ok_or(Denial::ForkUnknown)
+        self.entries.get(&id).ok_or_else(|| {
+            if id.0 != 0 && id.0 <= self.position {
+                Denial::ForkExpired
+            } else {
+                Denial::ForkUnknown
+            }
+        })
     }
 
     /// The fork, not retired, that a caller knows by `name`.
@@ -143,6 +152,7 @@ impl HomeForkLedger {
         position: u64,
         digest: [u8; 32],
         record: HomeForkRecord,
+        memory: Option<Arc<ExecutionMemoryReservation>>,
     ) -> Result<(), Denial> {
         if self.position.checked_add(1) != Some(position) {
             return Err(Denial::Malformed);
@@ -151,6 +161,9 @@ impl HomeForkLedger {
         match record {
             HomeForkRecord::Declared(manifest) => {
                 let id = HomeForkId(position);
+                if let Some(parent) = manifest.parent {
+                    self.attach_child(parent)?;
+                }
                 self.live_names.insert(manifest.name.clone(), id);
                 self.unsettled.insert(id);
                 self.entries.insert(
@@ -162,6 +175,7 @@ impl HomeForkLedger {
                         clock_unix_nanos: manifest.clock_unix_nanos,
                         dry_run_target: None,
                         manifest: Arc::new(manifest),
+                        _memory: memory,
                     },
                 );
             }
@@ -186,11 +200,38 @@ impl HomeForkLedger {
                 self.live_names.remove(&manifest.name);
                 self.entry_mut(fork)?.phase = HomeForkPhase::Retired;
                 self.unsettled.remove(&fork);
+                self.release_retired(fork);
             }
         }
         self.position = position;
         self.digest = digest;
         Ok(())
+    }
+
+    fn attach_child(&mut self, parent: HomeForkId) -> Result<(), Denial> {
+        self.entry(parent)?;
+        *self.children.entry(parent).or_insert(0) += 1;
+        Ok(())
+    }
+
+    fn release_retired(&mut self, mut fork: HomeForkId) {
+        while self.entries.get(&fork).is_some_and(|entry| {
+            entry.phase == HomeForkPhase::Retired && !self.children.contains_key(&fork)
+        }) {
+            let entry = self.entries.remove(&fork).expect("retired fork exists");
+            let Some(parent) = entry.manifest.parent else {
+                break;
+            };
+            let count = self
+                .children
+                .get_mut(&parent)
+                .expect("parent has this child");
+            *count -= 1;
+            if *count == 0 {
+                self.children.remove(&parent);
+            }
+            fork = parent;
+        }
     }
 
     fn entry_mut(&mut self, id: HomeForkId) -> Result<&mut HomeForkEntry, Denial> {
@@ -216,4 +257,19 @@ impl HomeForkLedger {
             .range::<str, _>((after.map_or(Unbounded, Excluded), Unbounded))
             .map(|(_, id)| &self.entries[id])
     }
+}
+
+pub(super) fn reserve_entry(
+    execution: &ExecutionRequest<'_, '_>,
+    manifest: &HomeForkManifest,
+) -> Result<Option<Arc<ExecutionMemoryReservation>>, Denial> {
+    // The entry, immutable manifest and text, plus its three ordered indexes.
+    let fixed = std::mem::size_of::<HomeForkEntry>()
+        + std::mem::size_of::<HomeForkManifest>()
+        + 24 * std::mem::size_of::<usize>();
+    let bytes = fixed + super::record::manifest_len(manifest) + manifest.name.len();
+    execution
+        .reserve_retained_memory(bytes as u64)
+        .map(|held| held.map(Arc::new))
+        .map_err(Denial::Execution)
 }

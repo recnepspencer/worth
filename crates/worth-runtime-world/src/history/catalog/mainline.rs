@@ -1,0 +1,229 @@
+//! Derived first-parent navigation over the catalog's admitted commit records.
+use super::support::{effective_parent, is_retained};
+use super::{
+    CompositeHistoryCatalog, CompositeHistoryCatalogEntry, CompositeHistoryCatalogState,
+    CompositeMergeBaseDenial as Denial, CompositeRuntimeWorldCommit,
+};
+use crate::identity::CompositeCommitIdentity;
+
+/// A first-parent coordinate. Depth counts original first-parent edges,
+/// including ordinary positions spliced out by retirement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MainlinePoint {
+    pub(super) ordinal: u64,
+    pub(super) depth: u64,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct MainlineIndex {
+    pub(super) depth: u64,
+    jump: Option<MainlinePoint>,
+    pub(super) previous_provenance: Option<MainlinePoint>,
+    last_merge_depth: Option<u64>,
+}
+
+impl MainlineIndex {
+    pub(super) fn install(
+        state: &CompositeHistoryCatalogState,
+        entry: &CompositeHistoryCatalogEntry,
+        parent: Option<(&CompositeCommitIdentity, usize)>,
+    ) -> Self {
+        let (depth, jump, previous_provenance, inherited_merge) =
+            parent.map_or((0, None, None, None), |(identity, distance)| {
+                let parent = state.entries[identity].get().expect("installed parent");
+                let at = parent.mainline.point(identity.ordinal());
+                let depth = at.depth + distance as u64;
+                let jump = if distance == 1 {
+                    jump_from(state, at, &parent.mainline)
+                } else {
+                    // A horizon splice is one retained edge with the recorded
+                    // original distance. Later children can use it directly.
+                    at
+                };
+                let previous = if parent.commit().ancestry().takes_no_fold() {
+                    Some(at)
+                } else {
+                    parent.mainline.previous_provenance
+                };
+                (
+                    depth,
+                    Some(jump),
+                    previous,
+                    parent.mainline.last_merge_depth,
+                )
+            });
+        let last_merge_depth = if entry.commit().parent().merged_source().is_some() {
+            Some(depth)
+        } else {
+            inherited_merge
+        };
+        Self {
+            depth,
+            jump,
+            previous_provenance,
+            last_merge_depth,
+        }
+    }
+
+    fn point(&self, ordinal: u64) -> MainlinePoint {
+        MainlinePoint {
+            ordinal,
+            depth: self.depth,
+        }
+    }
+}
+
+/// Join two consecutive equal-length jumps and the new edge. On a dense
+/// chain jump sizes are 1, 3, 7, ... and the remaining suffix is a skew-binary
+/// decomposition. Insertion reads at most two predecessor indexes.
+fn jump_from(
+    state: &CompositeHistoryCatalogState,
+    parent: MainlinePoint,
+    index: &MainlineIndex,
+) -> MainlinePoint {
+    let Some(one) = index.jump else {
+        return parent;
+    };
+    let Some(two) = entry(state, one.ordinal).and_then(|entry| entry.mainline.jump) else {
+        return parent;
+    };
+    if crate::history::dag::joined_jump(parent.depth, one.depth, two.depth) {
+        two
+    } else {
+        parent
+    }
+}
+
+pub(super) fn entry(
+    state: &CompositeHistoryCatalogState,
+    ordinal: u64,
+) -> Option<&CompositeHistoryCatalogEntry> {
+    let identity = state.by_ordinal.get(&ordinal)?;
+    if !is_retained(state, identity) {
+        return None;
+    }
+    state.entries.get(identity)?.get()
+}
+
+/// The first-parent LCA suffices when neither arm adds a merge edge above it.
+/// Otherwise the full DAG owns the answer, including criss-cross bases.
+pub(super) fn merge_base(
+    state: &CompositeHistoryCatalogState,
+    left: u64,
+    right: u64,
+) -> Option<(u64, usize)> {
+    if left == right {
+        return Some((left, 0));
+    }
+    if !state.retiring.is_empty() {
+        return None;
+    }
+    let left_index = &entry(state, left)?.mainline;
+    let right_index = &entry(state, right)?.mainline;
+    let depth = left_index.depth.min(right_index.depth);
+    let (mut left, left_steps) = at_depth(state, left, depth)?;
+    let (mut right, right_steps) = at_depth(state, right, depth)?;
+    let mut steps = left_steps + right_steps;
+    while left != right {
+        let one = entry(state, left)?;
+        let other = entry(state, right)?;
+        match (one.mainline.jump, other.mainline.jump) {
+            (Some(a), Some(b)) if a.depth == b.depth && a.ordinal != b.ordinal => {
+                (left, right) = (a.ordinal, b.ordinal);
+            }
+            _ => {
+                let a = parent(state, one)?;
+                let b = parent(state, other)?;
+                if a.depth != b.depth {
+                    return None;
+                }
+                (left, right) = (a.ordinal, b.ordinal);
+            }
+        }
+        steps += 2;
+    }
+    let base = entry(state, left)?;
+    let next_merge = left_index
+        .last_merge_depth
+        .max(right_index.last_merge_depth);
+    if next_merge.is_some_and(|merge| merge > base.mainline.depth) {
+        return None;
+    }
+    Some((left, steps))
+}
+
+pub(super) fn position(
+    state: &CompositeHistoryCatalogState,
+    target: u64,
+    source: u64,
+) -> Option<(bool, usize)> {
+    if !state.retiring.is_empty() {
+        return None;
+    }
+    let target_depth = entry(state, target)?.mainline.depth;
+    let source_depth = entry(state, source)?.mainline.depth;
+    if target_depth > source_depth {
+        return Some((false, 0));
+    }
+    let (selected, steps) = at_depth(state, source, target_depth)?;
+    Some((selected == target, steps))
+}
+
+impl CompositeHistoryCatalog {
+    pub(crate) fn mainline_position(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        head: &CompositeCommitIdentity,
+        distance: u64,
+    ) -> Result<std::sync::Arc<CompositeRuntimeWorldCommit>, Denial> {
+        let state = self.admit_walk(execution, head, head)?;
+        if !state.retiring.is_empty() {
+            return Err(Denial::HistoryUnavailable);
+        }
+        let start = entry(&state, head.ordinal()).ok_or(Denial::HistoryUnavailable)?;
+        let depth = start
+            .mainline
+            .depth
+            .checked_sub(distance)
+            .ok_or(Denial::HistoryUnavailable)?;
+        let (node, visited) =
+            at_depth(&state, head.ordinal(), depth).ok_or(Denial::HistoryUnavailable)?;
+        super::graph_walk::charge(execution, visited)?;
+        Ok(entry(&state, node)
+            .ok_or(Denial::HistoryUnavailable)?
+            .shared_commit())
+    }
+}
+
+fn at_depth(state: &CompositeHistoryCatalogState, start: u64, depth: u64) -> Option<(u64, usize)> {
+    let mut current = start;
+    let mut steps = 0;
+    loop {
+        let entry = entry(state, current)?;
+        if entry.mainline.depth == depth {
+            return Some((current, steps));
+        }
+        let next = entry
+            .mainline
+            .jump
+            .filter(|jump| jump.depth >= depth)
+            .or_else(|| parent(state, entry))?;
+        if next.depth < depth {
+            return None;
+        }
+        current = next.ordinal;
+        steps += 1;
+    }
+}
+
+fn parent(
+    state: &CompositeHistoryCatalogState,
+    entry: &CompositeHistoryCatalogEntry,
+) -> Option<MainlinePoint> {
+    let (parent, _) = effective_parent(state, entry.commit())?;
+    let depth = self::entry(state, parent.ordinal())?.mainline.depth;
+    Some(MainlinePoint {
+        ordinal: parent.ordinal(),
+        depth,
+    })
+}

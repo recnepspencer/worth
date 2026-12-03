@@ -302,9 +302,11 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
   caller until a reversible arm projection exists.
 - **Durable change-stream resume.** `home.streams().performed_publication_page`
   carries a live World catalog cursor with owner, allocation and revision
-  affinity. `session.branches().open_change_stream(branch, after)` reads a
+  affinity. `session.branches().open_change_stream(branch, after.as_ref())` reads a
   bounded, exact page of first-parent publication coordinates under fresh
-  whole-product disclosure. A retained checkpoint can resume after Directory
+  whole-product disclosure. Advance with the returned checkpoint until
+  `page.caught_up()` reports that the selected head was reached.
+  A retained checkpoint can resume after Directory
   reopen and on a fast-forwarded serving branch. Typed effect-query cursors
   acknowledge within a live Bridge window, and their authored payloads need a
   durable Query effect owner before they can be resumed across reopen.

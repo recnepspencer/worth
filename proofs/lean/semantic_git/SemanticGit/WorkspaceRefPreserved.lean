@@ -304,7 +304,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_hom
 proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/branch_catalog/workspace_step.rs:314-346 sha256:8d49d9343b6523de1c491c6aca4d0dd4792cc2f70af80b77f3a0e403ed38dacc
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/undo.rs:174-206 sha256:408ca6252ce2e51419992f741cabd977d2ec11c77ef6c75949feb0b3fd53c98b
 proof-mirror: workspaces/worth-store/crates/worth-store-application/src/home_branch_custody/catalog.rs:239-274 sha256:59b7780895ea1680ced4cde14d6a2429fcf82e47206b229963fd49d276475912
-proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-62 sha256:002388819247fd81f6ebb4340b5ab6a19e661c4c3de91a4fd09063cc675e57c8
+proof-mirror: workspaces/worth-query/crates/worth-query-host/src/application_home/opening/redo_custody.rs:1-57 sha256:6ddd8e00f22a57860eb905138af2456e145cc86afbd7306c7aa55771b132e689
 -/
 
 structure Ref where

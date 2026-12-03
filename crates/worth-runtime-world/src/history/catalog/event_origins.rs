@@ -8,7 +8,9 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
-use super::merge_base::CatalogView;
+use worth_execution::ExecutionRequest;
+
+use super::graph_walk;
 use super::{CompositeHistoryCatalogState, CompositeMergeBaseDenial, CompositeRuntimeWorldCommit};
 use crate::history::{dag, DirectedPatch, PatchDirection};
 
@@ -27,18 +29,24 @@ pub(super) enum OriginStanding {
 
 /// Commits are named by their owner ordinals, which only grow. Nothing can carry
 /// a commit's events before that commit exists.
-pub(super) struct EventOrigins<'state> {
+pub(super) struct EventOrigins<'state, 'request, 'authority> {
     state: &'state CompositeHistoryCatalogState,
     budget: NonZeroUsize,
+    execution: ExecutionRequest<'request, 'authority>,
     found: RefCell<BTreeMap<(u64, u64), BTreeSet<u64>>>,
     applications: RefCell<BTreeMap<(u64, u64), i64>>,
 }
 
-impl<'state> EventOrigins<'state> {
-    pub(super) fn new(state: &'state CompositeHistoryCatalogState, budget: NonZeroUsize) -> Self {
+impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
+    pub(super) fn new(
+        state: &'state CompositeHistoryCatalogState,
+        execution: ExecutionRequest<'request, 'authority>,
+        budget: NonZeroUsize,
+    ) -> Self {
         Self {
             state,
             budget,
+            execution,
             found: RefCell::default(),
             applications: RefCell::default(),
         }
@@ -183,12 +191,24 @@ impl<'state> EventOrigins<'state> {
     }
 
     fn is_ancestor(&self, commit: u64, head: u64) -> Result<bool, Denial> {
-        Ok(commit == head || commit < head && self.exclusive(commit, head)?.is_empty())
+        if commit == head {
+            return Ok(true);
+        }
+        if commit > head {
+            return Ok(false);
+        }
+        if let Some((true, visits)) = super::mainline::position(self.state, commit, head) {
+            graph_walk::charge(&self.execution, visits)?;
+            return Ok(true);
+        }
+        Ok(self.exclusive(commit, head)?.is_empty())
     }
 
     fn exclusive(&self, head: u64, below: u64) -> Result<Vec<u64>, Denial> {
-        let view = CatalogView(self.state);
-        Ok(dag::exclusive_commits(&view, head, below, self.budget.get())?.commits)
+        let walked = graph_walk::read(&self.execution, self.state, |view| {
+            dag::exclusive_commits(view, head, below, self.budget.get())
+        })?;
+        Ok(walked.commits)
     }
 
     fn commit(&self, ordinal: u64) -> Result<&CompositeRuntimeWorldCommit, Denial> {

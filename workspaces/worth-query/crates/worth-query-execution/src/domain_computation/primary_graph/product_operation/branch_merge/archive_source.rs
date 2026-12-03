@@ -81,7 +81,7 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
     let epoch = *program.revision().as_bytes();
     let execution = phase.checked_execution_request_for(application.product_runtime())?;
     let port = home_world_ports(application).branch_port();
-    let itself = port.merge_bases(&execution, target, target, WALKED_COMMITS)?;
+    let itself = port.merge_bases(&execution, target, target)?;
     let below = itself.commits().next().ok_or(Denial::HistoryUnavailable)?;
     let range = port.exclusive_range(&execution, source, below, WALKED_COMMITS)?;
     let closure = Closure::of(&range)?;
@@ -94,7 +94,7 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
     let outside = closure
         .outside
         .iter()
-        .map(|parent| port.observe_ancestor(&execution, target, parent, WALKED_COMMITS))
+        .map(|parent| port.observe_ancestor(&execution, target, parent))
         .collect::<Result<Vec<_>, _>>()?;
     let provider = application.inner.runtime.primary_provider_ref();
     let graph = provider.graph_ref();
@@ -271,7 +271,7 @@ impl Portable<'_> {
                 let readmitted = artifact
                     .readmit_framed(execution)
                     .map_err(|_| Denial::HistoryUnavailable)?;
-                portable_change(execution, self.layout, self.elevation, &readmitted)?;
+                portable_change(runtime, execution, self.layout, self.elevation, &readmitted)?;
                 Ok((id, artifact))
             })
             .collect()

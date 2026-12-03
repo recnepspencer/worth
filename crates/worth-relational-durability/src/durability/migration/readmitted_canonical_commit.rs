@@ -96,6 +96,15 @@ impl ReadmittedCanonicalCommit {
         Ok(readmitted)
     }
 
+    /// The canonical body digest carried by a verified transport or journal.
+    pub fn verified_payload_digest(&self) -> Option<[u8; 32]> {
+        match self.journal.as_ref()? {
+            JournalReadmission::Verified(digest) | JournalReadmission::Placed { digest, .. } => {
+                Some(*digest)
+            }
+        }
+    }
+
     pub fn position(&self) -> PatchStreamPosition {
         self.positioned.position()
     }

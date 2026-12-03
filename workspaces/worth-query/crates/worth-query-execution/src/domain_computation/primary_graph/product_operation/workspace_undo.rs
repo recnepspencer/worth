@@ -25,7 +25,7 @@ use crate::domain_computation::primary_graph::{
 };
 
 /// Commits a step target lookup may walk: one step spans one modal group.
-const STEP_COMMITS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(65_536).unwrap();
+const STEP_COMMITS: std::num::NonZeroUsize = std::num::NonZeroUsize::MAX;
 
 /// Why a workspace step did not move. Every variant leaves the head as it was,
 /// except [`ProductBranchNavigationDenial::RecoveryRequired`] inside

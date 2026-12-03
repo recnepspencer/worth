@@ -2,21 +2,24 @@
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
     history::CommitId,
-    publication::{TouchedCommit, TouchedCommits},
+    publication::{MainlineTouchCursor, TouchedCommit, TouchedCommits},
 };
 
-use super::{
-    BridgeLiveResumeBasis, BridgeLiveTouchDenial, BridgeLiveTouchScope,
-    BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
-};
+use super::{BridgeLiveResumeBasis, BridgeLiveTouchDenial, BridgeLiveTouchScope};
 use crate::facade::RuntimeBridge;
 
-/// An exact, funded suffix under one selected native head. Install the new
-/// checkpoint only after consuming the page. Keeping the old checkpoint allows
-/// retry of the same suffix after an interrupted delivery.
+/// The acknowledged native frontier and its optional admitted forward route.
+#[derive(Clone)]
+pub struct BridgeChangeCheckpoint {
+    basis: BridgeLiveResumeBasis,
+    continuation: Option<MainlineTouchCursor>,
+}
+
+/// An exact, funded page under one selected native head. Install the new
+/// checkpoint only after consuming the page.
 pub struct BridgeChangeStreamPage {
     changes: TouchedCommits,
-    checkpoint: BridgeLiveResumeBasis,
+    checkpoint: BridgeChangeCheckpoint,
 }
 
 impl BridgeChangeStreamPage {
@@ -24,46 +27,56 @@ impl BridgeChangeStreamPage {
         self.changes.commits()
     }
 
-    pub fn checkpoint(&self) -> BridgeLiveResumeBasis {
-        self.checkpoint
+    pub fn checkpoint(&self) -> BridgeChangeCheckpoint {
+        self.checkpoint.clone()
+    }
+
+    pub fn caught_up(&self) -> bool {
+        self.changes.caught_up_to_latest
     }
 }
 
 impl RuntimeBridge {
-    /// Open a checkpointed native stream page against the selected head. The
-    /// caller supplies the head admitted by its truth owner. The checkpoint
-    /// describes a native position and carries no authority. Live coalesced
-    /// wakeups can signal which head to select for the next exact page.
+    /// Start at a selected native head, or page after an acknowledged cursor.
+    /// The caller supplies the head admitted by its truth owner. The cursor
+    /// describes a native position and carries no authority.
     pub fn open_change_stream(
         &self,
         execution: &ExecutionRequest<'_, '_>,
-        after: BridgeLiveResumeBasis,
+        after: Option<&BridgeChangeCheckpoint>,
         through: CommitId,
         scope: BridgeLiveTouchScope<'_>,
     ) -> Result<BridgeChangeStreamPage, BridgeLiveTouchDenial> {
         use BridgeLiveTouchDenial as Denial;
+        const PAGE_SIZE: std::num::NonZeroUsize = std::num::NonZeroUsize::new(256).unwrap();
         self.relational_source()
             .ok_or(Denial::RelationalSourceUnavailable)?
             .with_commit_touches(|feed| {
-                if feed.position_of(after.commit) != Some(after.position) {
-                    return Err(Denial::UnknownCommit);
+                let start = after.map_or(through, |after| after.basis.commit);
+                if let Some(after) = after {
+                    if feed.position_of(start) != Some(after.basis.position) {
+                        return Err(Denial::UnknownCommit);
+                    }
                 }
-                let position = feed.position_of(through).ok_or(Denial::UnknownCommit)?;
-                let changes = feed
+                let page = feed
                     .touched_mainline_after(
                         execution,
-                        after.commit,
-                        through,
-                        BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
+                        (start, through),
+                        PAGE_SIZE,
                         scope.native(),
+                        after.and_then(|after| after.continuation.as_ref()),
                     )
                     .map_err(Denial::Native)?
                     .ok_or(Denial::CheckpointUnavailable)?;
+                let position = page.changes.next_cursor.ok_or(Denial::UnknownCommit)?;
                 Ok(BridgeChangeStreamPage {
-                    changes,
-                    checkpoint: BridgeLiveResumeBasis {
-                        commit: through,
-                        position,
+                    changes: page.changes,
+                    checkpoint: BridgeChangeCheckpoint {
+                        basis: BridgeLiveResumeBasis {
+                            commit: page.checkpoint,
+                            position,
+                        },
+                        continuation: page.continuation,
                     },
                 })
             })

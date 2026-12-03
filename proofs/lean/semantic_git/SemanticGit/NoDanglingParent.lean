@@ -13,7 +13,7 @@ compacting history never removes a parent of an installed commit: the
 promoted head stays locally reachable from the destination.
 
 proof-mirror: crates/worth-runtime-world/src/history/catalog/admission.rs:175-180 sha256:8707b9440df42599ad818da9fe339acd8eaf17cc49bf2c501aa06a907792b53b
-proof-mirror: crates/worth-runtime-world/src/history/catalog.rs:370-380 sha256:64f18a058b56b32235ab02db59dca0e9fb602ffabdb8c4736ada3dc0240a1e4c
+proof-mirror: crates/worth-runtime-world/src/history/catalog.rs:374-384 sha256:64f18a058b56b32235ab02db59dca0e9fb602ffabdb8c4736ada3dc0240a1e4c
 proof-mirror: crates/worth-runtime-world/src/history/catalog/support.rs:183-194 sha256:d70c48c74046591dcb50294968f046af370e11ffec795ae9f56da64fffb107c7
 proof-mirror: crates/worth-runtime-world/src/history/catalog/support.rs:219-231 sha256:687d10cf0f9618aa429de763481d62f38faa4b68fbc1c7d166d13030ff76e00a
 proof-mirror: crates/worth-runtime-world/src/history/catalog/history_retirement/interior.rs:48-63 sha256:af583d463c6b559a0167014f610718211a242413846ff1bd13244c8911a46c3d

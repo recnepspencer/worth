@@ -153,7 +153,7 @@ impl CompositeHistoryCatalog {
             .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
         let range = RetainedCommitRange::retain(
             self,
-            &state,
+            (&state, execution),
             home,
             (commit.ordinal(), parent.ordinal()),
             budget,
@@ -177,7 +177,7 @@ impl CompositeHistoryCatalog {
         budget: NonZeroUsize,
     ) -> Result<PatchStandingReport, CompositeMergeBaseDenial> {
         let state = self.admit_walk(execution, target, commit)?;
-        let events = EventOrigins::new(&state, budget);
+        let events = EventOrigins::new(&state, *execution, budget);
         let head = target.ordinal();
         let edge = DirectedPatch {
             commit: *commit,

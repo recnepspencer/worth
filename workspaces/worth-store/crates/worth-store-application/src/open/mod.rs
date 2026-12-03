@@ -218,7 +218,12 @@ pub fn admit_home(
             descriptor.identity,
             descriptor.incarnation,
             *descriptor.binding.selected().revision().bytes(),
+            selected_source.clone(),
         ));
+        checkpoint
+            .forks
+            .set(Arc::downgrade(&forks))
+            .expect("the new checkpoint owner binds its fork catalog once");
         let branch_custody = Arc::new(crate::home_branch_custody::HomeBranchCustody::directory(
             &recovered.serving,
             descriptor.identity,

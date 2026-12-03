@@ -14,7 +14,9 @@ pub use directed_patch::{
 mod entry;
 mod event_origins;
 mod exact_position;
+mod graph_walk;
 mod history_retirement;
+mod mainline;
 mod merge_base;
 pub use merge_base::{
     CompositeMergeBaseDenial, FastForwardRelation, RetainedFastForward, RetainedMergeBases,
@@ -22,6 +24,8 @@ pub use merge_base::{
 mod memory_original;
 pub(crate) use memory_original::{MemoryOriginalRegistration, MemoryOriginalSlot};
 mod metadata;
+mod provenance;
+pub use provenance::{RetainedCommitProvenance, RetainedProvenanceKind};
 mod publication;
 mod publication_page;
 mod publication_protection;

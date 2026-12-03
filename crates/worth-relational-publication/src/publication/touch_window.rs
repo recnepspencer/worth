@@ -16,6 +16,7 @@ use contracts::storage::data::storage_unavailable::{
 };
 pub(crate) use live::CommitTouchListeners;
 pub use live::CommitTouchPublication;
+pub use mainline::{MainlineTouchCursor, MainlineTouchPage};
 use matching::{select_touches, CommitMatch};
 pub use span_touches::{CommitSpanRead, CommitTouchRange, CommitTouchRangeOutcome};
 use std::collections::BTreeSet;

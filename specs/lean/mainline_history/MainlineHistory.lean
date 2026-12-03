@@ -1,0 +1,90 @@
+-- proof-mirror: crates/worth-runtime-world/src/history/dag/mainline_jump.rs:5-22 sha256:35d94ec7da726cc800186763691b22902d92654db2bb4c2ae4109c0428a4ce79
+-- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:79-95 sha256:47ab2a5ee82c54346a1dd185dc91c26f28bcdddeac82a0f7d848147f837d2361
+-- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:110-153 sha256:6cff5e414f3aa6482847cd0bdf0d6848bb8ef1f7821a06f2ff3470b5e5c25d61
+import Std
+
+namespace MainlineHistory
+
+def parentAt (parent : Nat → Nat) : Nat → Nat → Nat
+  | 0, commit => commit
+  | n + 1, commit => parentAt parent n (parent commit)
+
+theorem parentAt_add (parent : Nat → Nat) (a b commit : Nat) :
+    parentAt parent (a + b) commit = parentAt parent b (parentAt parent a commit) := by
+  induction a generalizing commit with
+  | zero => simp [parentAt]
+  | succ a ih =>
+    rw [Nat.succ_add]
+    simp only [parentAt]
+    exact ih (parent commit)
+
+-- The new edge and the two equal prior intervals cover precisely 2s + 1
+-- first-parent positions. No alternate parent participates in this equality.
+theorem joined_jump_reaches (parent : Nat → Nat) (child span : Nat) :
+    parentAt parent span (parentAt parent span (parent child)) =
+      parentAt parent (2 * span + 1) child := by
+  have sum : 2 * span + 1 = (span + span) + 1 := by omega
+  rw [sum, parentAt, parentAt_add]
+
+-- On aligned lines a pair of different jump endpoints certifies that no
+-- common ancestor can be skipped in the interval before either endpoint.
+theorem distinct_jump_cannot_skip_common {parent : Nat → Nat} {one other jump : Nat}
+    (different : parentAt parent jump one ≠ parentAt parent jump other) :
+    ∀ distance, distance ≤ jump →
+      parentAt parent distance one ≠ parentAt parent distance other := by
+  intro distance within shared
+  apply different
+  have split : jump = distance + (jump - distance) := by omega
+  rw [split, parentAt_add, parentAt_add, shared]
+
+def span : Nat → Nat
+  | 0 => 1
+  | level + 1 => 2 * span level + 1
+
+-- The number of parent/jump moves to find any exact offset inside one
+-- skew block. After the single parent edge, at most one complete sub-block
+-- is crossed and search continues in at most one sub-block.
+def moves : Nat → Nat → Nat
+  | 0, offset => if offset = 0 then 0 else 1
+  | level + 1, offset =>
+    if offset = 0 then 0
+    else if offset = span (level + 1) then 1
+    else if offset - 1 ≤ span level then 1 + moves level (offset - 1)
+    else 2 + moves level (offset - 1 - span level)
+
+theorem block_moves_bounded (level offset : Nat) (within : offset ≤ span level) :
+    moves level offset ≤ 2 * level + 1 := by
+  induction level generalizing offset with
+  | zero =>
+    simp only [moves]
+    split <;> omega
+  | succ level ih =>
+    simp only [moves]
+    split
+    · omega
+    split
+    · omega
+    split
+    · have prior := ih (offset - 1) (by omega)
+      omega
+    · have shape : span (level + 1) = 2 * span level + 1 := rfl
+      have prior := ih (offset - 1 - span level) (by omega)
+      omega
+
+theorem span_at_least_pow (level : Nat) : 2 ^ level ≤ span level := by
+  induction level with
+  | zero => decide
+  | succ level ih =>
+    rw [Nat.pow_succ, span]
+    omega
+
+theorem block_moves_logarithmic (level offset : Nat) (within : offset ≤ span level) :
+    moves level offset ≤ 2 * (span level).log2 + 1 := by
+  have positive : 0 < span level := by
+    cases level <;> simp [span]
+  have ranked : level ≤ (span level).log2 :=
+    (Nat.le_log2 (Nat.ne_of_gt positive)).2 (span_at_least_pow level)
+  have bounded := block_moves_bounded level offset within
+  omega
+
+end MainlineHistory

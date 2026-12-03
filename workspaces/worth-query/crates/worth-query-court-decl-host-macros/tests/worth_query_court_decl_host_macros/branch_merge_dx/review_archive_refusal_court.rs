@@ -198,3 +198,49 @@ fn an_archive_from_a_home_with_no_shared_history_is_refused_whole() {
         );
     }
 }
+
+#[test]
+fn an_unfunded_archive_leaves_no_imported_branch() {
+    use std::num::NonZeroUsize;
+    use worth_foundational::facade::ExecutionBudget;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Execution;
+
+    let (room, archive) = importer(false, "archive-memory");
+    let before = head(&room, room.main());
+    let session = room.session();
+    let work = session
+        .policy()
+        .accounting()
+        .and_then(|budget| budget.work_ceiling());
+    let session = session.with_budget(ExecutionBudget::new(
+        NonZeroUsize::MIN,
+        Some(archive.bytes().len() as u64),
+        work,
+    ));
+    let refusal = session
+        .branches()
+        .import_review_archive(archive.bytes(), archive.digest())
+        .err()
+        .expect("the expanded archive cannot fit its wire-sized budget");
+    assert!(
+        matches!(
+            refusal,
+            BranchDenial::Merge(MergeDenial::Read(
+                Execution::DeclaredMemoryExhausted { .. }
+                    | Execution::PolicyMemoryExhausted { .. }
+                    | Execution::ProcessMemoryExhausted { .. }
+            ))
+        ),
+        "{refusal:?}"
+    );
+    assert_eq!(head(&room, room.main()), before);
+    assert!(room
+        .session()
+        .branches()
+        .list_branches(None, NonZeroUsize::new(16).unwrap())
+        .unwrap()
+        .branches()
+        .iter()
+        .all(|entry| !entry.name().starts_with("import-")));
+    assert!(import(&room, archive.bytes(), archive.digest()).is_ok());
+}

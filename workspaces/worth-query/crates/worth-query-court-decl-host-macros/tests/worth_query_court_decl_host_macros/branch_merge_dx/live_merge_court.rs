@@ -24,20 +24,22 @@ fn a_checkpoint_reads_the_first_parent_delta_through_merge_and_fast_forward() {
         let merge_checkpoint = {
             let session = room.session();
             let branches = session.branches();
-            let page = branches.open_change_stream(main, Some(checkpoint)).unwrap();
+            let page = branches
+                .open_change_stream(main, Some(&checkpoint))
+                .unwrap();
             assert_eq!(
                 page.commits().len(),
                 1,
                 "the incoming commit is represented by the merge"
             );
             assert!(matches!(
-                branches.open_change_stream(main, Some(side_checkpoint)),
+                branches.open_change_stream(main, Some(&side_checkpoint)),
                 Err(BranchDenial::ChangeStream(worth_query_host::facade::branches::WorthQueryChangeStreamDenial::CheckpointUnavailable))
             ));
             assert!(matches!(
                 room.session_of("counsel")
                     .branches()
-                    .open_change_stream(main, Some(checkpoint)),
+                    .open_change_stream(main, Some(&checkpoint)),
                 Err(BranchDenial::AbilityDenied(
                     worth_query_host::facade::branches::BranchAbility::ReadBranches
                 ))
@@ -56,16 +58,18 @@ fn a_checkpoint_reads_the_first_parent_delta_through_merge_and_fast_forward() {
         let session = room.session();
         let branches = session.branches();
         let main = session.branch();
-        let all = branches.open_change_stream(main, Some(checkpoint)).unwrap();
+        let all = branches
+            .open_change_stream(main, Some(&checkpoint))
+            .unwrap();
         let suffix = branches
-            .open_change_stream(main, Some(merge_checkpoint))
+            .open_change_stream(main, Some(&merge_checkpoint))
             .unwrap();
         assert_eq!(all.commits().len(), 2);
         assert_eq!(suffix.commits().len(), 1);
         assert_eq!(all.commits().last(), suffix.commits().next());
         assert_eq!(
             branches
-                .open_change_stream(main, Some(all.checkpoint()))
+                .open_change_stream(main, Some(&all.checkpoint()))
                 .unwrap()
                 .commits()
                 .len(),

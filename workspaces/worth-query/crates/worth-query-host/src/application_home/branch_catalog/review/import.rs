@@ -35,7 +35,7 @@ use worth_store_application::{
 use super::super::audit_trail::{BranchAuditOperation, BranchLabel};
 use super::super::decision::{operate, BranchOperation};
 use super::super::{BranchAbility, BranchDenial, ProductRevision};
-use super::archive::ReviewArchiveDigest;
+use super::archive::{archive_memory_denial, ReviewArchiveDigest};
 use super::import_authoring::{ImportedCommit, ImportedHistory};
 use super::pinned::{review_heads, PinnedHeads};
 use super::proposal::MergeProposal;
@@ -124,8 +124,18 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             };
         }
         let forged = || merge(MergeDenial::ReviewArchiveForged);
-        let packet = archive.sections().review_packet;
-        let packet = WorthQueryTransportedReview::decode(packet).ok_or_else(forged)?;
+        let sections = archive.sections();
+        // The wire sections are borrowed. Reserve the expanded packet and
+        // delta tables before reading either one into owned records.
+        let backing =
+            worth_query_package_archive::facade::review_archive_decode_backing(sections, limits)
+                .map_err(BranchDenial::ReviewArchive)?;
+        let _archive_memory = self
+            .execution
+            .reserve_retained_memory(backing)
+            .map_err(archive_memory_denial)?;
+        let packet =
+            WorthQueryTransportedReview::decode(sections.review_packet).ok_or_else(forged)?;
         let into = home_product_branch(self.occurrence_of(packet.target_branch())?);
         self.refuse_fork_branch(into)?;
         let target = self.observe(into)?;

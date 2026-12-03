@@ -5,7 +5,7 @@ use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 
 use super::event_origins::EventOrigins;
-use super::merge_base::CatalogView;
+use super::graph_walk;
 use super::support::{effective_parent, is_retained};
 use super::traversal::protect_installed;
 use super::{
@@ -86,14 +86,16 @@ impl RetainedCommitRange {
     /// Protect the commits of a range, and of its events' origins.
     pub(super) fn retain(
         catalog: &CompositeHistoryCatalog,
-        state: &CompositeHistoryCatalogState,
+        (state, execution): (&CompositeHistoryCatalogState, &ExecutionRequest<'_, '_>),
         home: HomeIncarnationDomain,
         (head, below): (u64, u64),
         budget: NonZeroUsize,
     ) -> Result<Self, CompositeMergeBaseDenial> {
-        let range = dag::exclusive_commits(&CatalogView(state), head, below, budget.get())?;
-        let origins =
-            EventOrigins::new(state, budget).among(range.commits.clone(), (head, below))?;
+        let range = graph_walk::read(execution, state, |view| {
+            dag::exclusive_commits(view, head, below, budget.get())
+        })?;
+        let origins = EventOrigins::new(state, *execution, budget)
+            .among(range.commits.clone(), (head, below))?;
         let mut retaining = Retaining {
             state,
             home,
@@ -172,7 +174,7 @@ impl CompositeHistoryCatalog {
         let state = self.admit_walk(execution, head, below)?;
         RetainedCommitRange::retain(
             self,
-            &state,
+            (&state, execution),
             home,
             (head.ordinal(), below.ordinal()),
             budget,

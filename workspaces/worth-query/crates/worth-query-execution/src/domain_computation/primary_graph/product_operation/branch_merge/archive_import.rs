@@ -13,7 +13,8 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::content::RelationalContentRecord;
 use worth_relational::facade::durability::{
-    admit_canonical_commit_content, RelationalAuthoredRecord, RelationalCanonicalCommitArtifact,
+    admit_canonical_commit_content, RelationalAuthoredChange, RelationalCanonicalCommitArtifact,
+    RelationalCanonicalCommitArtifactRefusal,
 };
 use worth_relational::facade::history::CommitId;
 use worth_runtime_bridge::facade::BridgeLivePublicationWakes;
@@ -26,7 +27,6 @@ use super::decision::judge_change;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
 use super::records::CommitRecords;
-use super::regions::WALKED_COMMITS;
 use super::settlement::ChangeContent;
 use super::{merging_head, publish_decided, Denial};
 use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
@@ -51,7 +51,7 @@ pub struct WorthQueryTransportedCommit<'a> {
 
 /// An archived source whose bodies and content this Home admitted as data.
 pub struct WorthQueryAdmittedArchiveSource {
-    changes: Vec<Vec<Vec<RelationalAuthoredRecord>>>,
+    changes: Vec<Vec<RelationalAuthoredChange>>,
     content: Vec<RelationalContentRecord>,
     root: [u8; 32],
 }
@@ -86,17 +86,28 @@ pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
     for commit in commits {
         let mut authored = Vec::with_capacity(commit.bodies.len());
         for body in commit.bodies {
-            let artifact = RelationalCanonicalCommitArtifact::from_untrusted_bytes(*body)
-                .map_err(|_| Denial::ReviewArchiveForged)?;
-            let sealed = *artifact.payload_digest().as_bytes();
+            let readmitted =
+                RelationalCanonicalCommitArtifact::readmit(body, execution).map_err(|cause| {
+                    match cause {
+                        RelationalCanonicalCommitArtifactRefusal::Request(cause) => {
+                            Denial::Read(cause)
+                        }
+                        RelationalCanonicalCommitArtifactRefusal::Content(cause) => {
+                            Denial::Content(cause)
+                        }
+                        _ => Denial::ReviewArchiveForged,
+                    }
+                })?;
+            let sealed = readmitted
+                .verified_payload_digest()
+                .ok_or(Denial::ReviewArchiveForged)?;
             root.get_or_insert(sealed);
             if holds(application, execution, commit.origin, &sealed)? {
                 return Err(Denial::ReviewArchiveHeld);
             }
-            let readmitted = artifact
-                .readmit_framed(execution)
-                .map_err(|_| Denial::ReviewArchiveForged)?;
-            let change = portable_change(execution, &layout, &elevation, &readmitted)?;
+            let change = graph.with_runtime(execution, |runtime| {
+                portable_change(runtime, execution, &layout, &elevation, &readmitted)
+            })?;
             authored.push(change);
             native.push(readmitted);
         }
@@ -121,7 +132,7 @@ fn holds<Schema: ApplicationSchema>(
 ) -> Result<bool, Denial> {
     let port = home_world_ports(application).branch_port();
     let origin = (origin.home, origin.commit);
-    let retained = port.archived_commit(execution, origin, WALKED_COMMITS)?;
+    let retained = port.archived_commit(execution, origin)?;
     let Some(identity) = retained
         .as_ref()
         .and_then(|retained| retained.commits().next())
@@ -153,7 +164,7 @@ pub fn author_archived_commit<Schema: ApplicationSchema>(
     records: &mut Records,
     admitted: &AdmittedReferenceMove,
 ) -> Result<Option<(CommitId, BridgeLivePublicationWakes)>, Denial> {
-    let change = &source.changes[index][body];
+    let change = source.changes[index][body].records();
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
     let provider = application.inner.runtime.primary_provider_ref();
     let batch = provider.graph_ref().with_runtime(execution, |runtime| {
@@ -163,7 +174,12 @@ pub fn author_archived_commit<Schema: ApplicationSchema>(
             CommitRecords::open(runtime, execution, &Projection::Whole, &none, basis)
         };
         let (held, merged) = (open(head)?, merged.map(open).transpose()?);
-        author(records, &held, merged.as_ref(), change)
+        author(
+            records,
+            (&held, merged.as_ref()),
+            &provider.graph_ref().layout_ref(),
+            change,
+        )
     })?;
     if batch.is_none() && merged.is_none() {
         return Ok(None);

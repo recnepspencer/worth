@@ -3,7 +3,9 @@
 //! The change is data. It names records by the identities their authoring
 //! runtime issued, so a receiver maps them to its own before it stages them.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+mod backing;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectKey, AspectValue, FieldKey};
@@ -13,6 +15,12 @@ use worth_relational_contracts::internal_port::publication::patch::data::publish
     PublishedAuthoritativePatchValue as Value,
 };
 
+use worth_relational_contracts::internal_port::schema::data::current_publication_storage::{
+    CurrentPublicationStorage, CurrentPublicationStorageOwnerPort as _,
+};
+use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
+
+use crate::capabilities::SchemaSource as _;
 use crate::execution::denial_cause::RelationalExecutionDenialCause;
 use crate::facade::durability::ReadmittedCanonicalCommit;
 use crate::facade::history::RelationalDescriptiveTouch as Touch;
@@ -20,6 +28,7 @@ use crate::facade::identity::{EntityId, KindId};
 use crate::facade::publication::RecordStructuralChange as Structural;
 use crate::facade::transactions::RecordRef;
 use crate::history::data::{CanonicalCommitAuthorityKind, CanonicalCommitEnvelope};
+use crate::runtime::RelationalRuntime;
 
 /// What a commit made of one aspect of one record.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -59,8 +68,6 @@ pub enum RelationalAuthoredChangeRefusal {
     /// A schema transition, a selection of retained records, or a movement that
     /// authors no version.
     NotAuthored,
-    /// A producer derived some of the commit.
-    Derived,
     /// The record's aspects, kind or materialization cannot be carried as values.
     RecordOpaque(RelationalAuthoredOpacity),
     /// A text value names a symbol the commit's dictionary does not carry.
@@ -75,16 +82,30 @@ pub enum RelationalAuthoredOpacity {
     Scalar,
 }
 
+/// Detached authored records. Their residency follows the original execution
+/// reservation until the projection is consumed.
+pub struct RelationalAuthoredChange {
+    records: Vec<RelationalAuthoredRecord>,
+    _memory: Option<worth_execution::ExecutionMemoryReservation>,
+}
+
+impl RelationalAuthoredChange {
+    pub fn records(&self) -> &[RelationalAuthoredRecord] {
+        &self.records
+    }
+}
+
 /// Read what `commit` authored of the kinds `carries` names, each text value
 /// resolved through the dictionary the commit itself carries. Records of other
 /// kinds are not read.
 ///
 /// Complexity: O(touches + patch operations) of the one commit.
 pub fn canonical_commit_authored_change(
+    runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     commit: &ReadmittedCanonicalCommit,
     mut carries: impl FnMut(&RecordRef, KindId) -> bool,
-) -> Result<Vec<RelationalAuthoredRecord>, RelationalAuthoredChangeRefusal> {
+) -> Result<RelationalAuthoredChange, RelationalAuthoredChangeRefusal> {
     use RelationalAuthoredChangeRefusal as Refusal;
     let envelope = commit.envelope();
     if !matches!(
@@ -94,17 +115,31 @@ pub fn canonical_commit_authored_change(
     {
         return Err(Refusal::NotAuthored);
     }
+    let _lookups = backing::lookup_backing(execution, envelope)?;
     let touched = Touched::of(envelope).ok_or(Refusal::NotAuthored)?;
     let texts = Texts::of(envelope);
+    let memory = backing::projection_backing(execution, envelope, &texts)?;
+    let derived = derived_records(envelope);
+    let ownership = runtime
+        .schema_registry()
+        .owner_current_publication_storage();
     let mut records = Vec::new();
     for patch in &envelope.patch.authoritative_record_patches {
         crate::execution::request_custody::check_request(execution).map_err(Refusal::Request)?;
+        if derived.contains(&patch.target) {
+            continue;
+        }
         let opaque = |cause| Err(Refusal::RecordOpaque(cause));
         let birth = patch.relation_birth.as_ref();
         let kind = birth
             .map(|birth| birth.kind)
             .or_else(|| touched.kinds.get(&patch.target).copied());
-        if kind.is_some_and(|kind| !carries(&patch.target, kind)) {
+        let operations = patch.authoritative_patch.full_grammar_operations();
+        if ownership
+            .as_ref()
+            .is_some_and(|storage| ownership_metadata(storage, kind, operations))
+            || kind.is_some_and(|kind| !carries(&patch.target, kind))
+        {
             continue;
         }
         let fate = match patch.structural_change {
@@ -118,7 +153,7 @@ pub fn canonical_commit_authored_change(
         }
         let aspects = match fate {
             RelationalAuthoredFate::Removed => Vec::new(),
-            _ => authored_aspects(&texts, patch.authoritative_patch.full_grammar_operations())?,
+            _ => authored_aspects(&texts, operations)?,
         };
         let endpoints = match birth {
             Some(birth) => vec![(birth.source, birth.target)],
@@ -140,10 +175,62 @@ pub fn canonical_commit_authored_change(
             endpoints,
         });
     }
-    if envelope.publishes_derived_output() && !records.is_empty() {
-        return Err(Refusal::Derived);
+    Ok(RelationalAuthoredChange {
+        records,
+        _memory: memory,
+    })
+}
+
+/// Late native ownership writes do not enter the authored touch graph.
+/// The installed storage owns their kinds and exact aspect identities.
+fn ownership_metadata(
+    storage: &CurrentPublicationStorage,
+    kind: Option<KindId>,
+    operations: &[Operation],
+) -> bool {
+    if let Some(kind) = kind {
+        return storage.metadata_kinds().contains(&kind);
     }
-    Ok(records)
+    let aspects = [
+        storage.catalog_aspect,
+        storage.publication_aspect,
+        storage.edge_aspect,
+        storage.position_aspect,
+        storage.link_aspect,
+    ];
+    !operations.is_empty()
+        && operations.iter().all(|operation| {
+            let identity = match operation {
+                Operation::WholeAspectSet {
+                    aspect_identity, ..
+                }
+                | Operation::WholeAspectClear {
+                    aspect_identity, ..
+                }
+                | Operation::FieldLevelPatch {
+                    aspect_identity, ..
+                } => aspect_identity,
+            };
+            aspects.contains(identity)
+        })
+}
+
+fn derived_records(envelope: &CanonicalCommitEnvelope) -> BTreeSet<RecordRef> {
+    envelope
+        .output_origins()
+        .flat_map(|origin| {
+            origin
+                .members
+                .iter()
+                .map(|member| RecordRef::Entity(member.id))
+                .chain(
+                    origin
+                        .relations
+                        .iter()
+                        .map(|relation| RecordRef::Relation(relation.id)),
+                )
+        })
+        .collect()
 }
 
 fn authored_aspects(

@@ -11,11 +11,11 @@ pub(crate) use catalog::{AncestorSelectionPath, HistoryTraversalControl};
 pub use catalog::{
     CompositeAncestorSelectionDenial, CompositeHistoryCatalogDenial, CompositeHistoryTraversal,
     CompositeMergeBaseDenial, DirectedPatchDenial, FastForwardRelation, PatchStanding,
-    PatchStandingReport, RetainedCommitRange, RetainedCompositeAncestor, RetainedDirectedPatch,
-    RetainedFastForward, RetainedMergeBases, RetainedRangeCommit,
-    RuntimeWorldFundedPublicationPage, RuntimeWorldPerformedPublicationProtection,
-    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
-    RuntimeWorldPublicationRow,
+    PatchStandingReport, RetainedCommitProvenance, RetainedCommitRange, RetainedCompositeAncestor,
+    RetainedDirectedPatch, RetainedFastForward, RetainedMergeBases, RetainedProvenanceKind,
+    RetainedRangeCommit, RuntimeWorldFundedPublicationPage,
+    RuntimeWorldPerformedPublicationProtection, RuntimeWorldPublicationCursor,
+    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
 };
 pub(crate) use catalog::{
     CompositeHistoryCatalog, PendingDurableHistoryRetirement, ReservedCompositeCommitCapacity,

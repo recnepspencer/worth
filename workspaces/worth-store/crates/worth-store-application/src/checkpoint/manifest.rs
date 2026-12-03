@@ -10,15 +10,15 @@ use worth_store::physical_runtime::{AnchoredRecordMembership, AnchoredRecordRead
 
 pub const HOME_CHECKPOINT_PROTOCOL: BoundaryProtocolIdentity =
     BoundaryProtocolIdentity::new("worth.application.home.checkpoint");
-pub const HOME_CHECKPOINT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(3);
+pub const HOME_CHECKPOINT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(4);
 const MAGIC: &[u8; 8] = b"WAPHCKP1";
-pub(super) const HEADER_BYTES: usize = 44;
+pub(super) const HEADER_BYTES: usize = 54;
 /// Sealed D14 marker prefix published on `home.checkpoint` with zero members and
 /// an 8-byte monotonic attempt nonce when derived material is discarded. `decode()`
 /// still refuses count == 0 as malformed so no owner ever reads bytes from a
 /// discarded checkpoint.
 const DERIVED_DISCARDED_PREFIX: [u8; 14] = [
-    b'W', b'A', b'P', b'H', b'C', b'K', b'P', b'1', 3, 0, 0, 0, 0, 0,
+    b'W', b'A', b'P', b'H', b'C', b'K', b'P', b'1', 4, 0, 0, 0, 0, 0,
 ];
 pub(super) const DERIVED_DISCARDED_BYTES: usize = 22;
 
@@ -50,6 +50,7 @@ pub(crate) struct SelectedHomeManifest {
     relational: std::ops::Range<usize>,
     world: std::ops::Range<usize>,
     signal: std::ops::Range<usize>,
+    forks: std::ops::Range<usize>,
 }
 
 impl DurableArtifactRetention for SelectedHomeManifest {
@@ -74,6 +75,7 @@ impl SelectedHomeManifest {
             .checked_add(sections.signal.len())
             .ok_or(HomeManifestDenial::SizeLimit)?;
         let signal = world_end..signal_end;
+        let forks = signal_end..bytes.len();
         bytes
             .get(relational.clone())
             .ok_or(HomeManifestDenial::Malformed)?;
@@ -86,6 +88,7 @@ impl SelectedHomeManifest {
             relational,
             world,
             signal,
+            forks,
         })
     }
 
@@ -123,6 +126,11 @@ impl SelectedHomeManifest {
     ) {
         (self.bytes.clone(), self.world.clone())
     }
+    pub(crate) fn forks(&self) -> &[u8] {
+        self.bytes
+            .get(self.forks.clone())
+            .expect("admitted fork section")
+    }
     pub(crate) fn signal_region(
         &self,
     ) -> (
@@ -145,15 +153,22 @@ impl SelectedHomeManifest {
 
 /// `native` is the Relational section in order, possibly in several parts, so
 /// the frame is the one copy of a section its owner keeps unassembled.
-pub(super) fn emit(native: &[&[u8]], world: &[u8], signal: &[u8], bytes: &mut Vec<u8>) {
+pub(super) fn emit(
+    native: &[&[u8]],
+    world: &[u8],
+    signal: &[u8],
+    forks: &[u8],
+    bytes: &mut Vec<u8>,
+) {
     let native_len: usize = native.iter().map(|part| part.len()).sum();
     bytes.extend_from_slice(MAGIC);
     bytes.extend_from_slice(&HOME_CHECKPOINT_VERSION.get().to_le_bytes());
-    bytes.extend_from_slice(&3_u16.to_le_bytes());
+    bytes.extend_from_slice(&4_u16.to_le_bytes());
     for (family, length) in [
         (DurableOwnerFamily::Relational, native_len),
         (DurableOwnerFamily::World, world.len()),
         (DurableOwnerFamily::Signal, signal.len()),
+        (DurableOwnerFamily::Query, forks.len()),
     ] {
         bytes.extend_from_slice(&family.tag().to_le_bytes());
         bytes.extend_from_slice(&(length as u64).to_le_bytes());
@@ -163,12 +178,14 @@ pub(super) fn emit(native: &[&[u8]], world: &[u8], signal: &[u8], bytes: &mut Ve
     }
     bytes.extend_from_slice(world);
     bytes.extend_from_slice(signal);
+    bytes.extend_from_slice(forks);
 }
 
 pub(crate) struct HomeManifestSections<'a> {
     pub(crate) relational: &'a [u8],
     pub(crate) world: &'a [u8],
     pub(crate) signal: &'a [u8],
+    pub(crate) forks: &'a [u8],
 }
 pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManifestDenial> {
     use HomeManifestDenial as Denial;
@@ -186,28 +203,33 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<HomeManifestSections<'_>, HomeManif
     .admit(version)
     .map_err(Denial::UnsupportedVersion)?;
     let (count, rest) = rest.split_first_chunk::<2>().ok_or(Denial::Malformed)?;
-    if u16::from_le_bytes(*count) != 3 {
+    if u16::from_le_bytes(*count) != 4 {
         return Err(Denial::Malformed);
     }
     let (native, rest) = length(rest, DurableOwnerFamily::Relational)?;
     let (world, rest) = length(rest, DurableOwnerFamily::World)?;
-    let (signal, payload) = length(rest, DurableOwnerFamily::Signal)?;
+    let (signal, rest) = length(rest, DurableOwnerFamily::Signal)?;
+    let (forks, payload) = length(rest, DurableOwnerFamily::Query)?;
     if native == 0
         || world == 0
         || signal == 0
+        || forks == 0
         || native
             .checked_add(world)
             .and_then(|size| size.checked_add(signal))
+            .and_then(|size| size.checked_add(forks))
             != Some(payload.len())
     {
         return Err(Denial::Malformed);
     }
     let (relational, rest) = payload.split_at_checked(native).ok_or(Denial::Malformed)?;
-    let (world, signal) = rest.split_at_checked(world).ok_or(Denial::Malformed)?;
+    let (world, rest) = rest.split_at_checked(world).ok_or(Denial::Malformed)?;
+    let (signal, forks) = rest.split_at_checked(signal).ok_or(Denial::Malformed)?;
     Ok(HomeManifestSections {
         relational,
         world,
         signal,
+        forks,
     })
 }
 fn length(
@@ -222,9 +244,9 @@ fn length(
         return Err(match family {
             DurableOwnerFamily::Relational
             | DurableOwnerFamily::World
-            | DurableOwnerFamily::Signal => Denial::Malformed,
+            | DurableOwnerFamily::Signal
+            | DurableOwnerFamily::Query => Denial::Malformed,
             family @ (DurableOwnerFamily::Bridge
-            | DurableOwnerFamily::Query
             | DurableOwnerFamily::Dispatch
             | DurableOwnerFamily::Correction) => Denial::UnsupportedOwner(family),
         });

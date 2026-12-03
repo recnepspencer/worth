@@ -41,12 +41,7 @@ pub(super) fn reconcile(
                 .custody_mode()
                 == WorkspaceCustodyMode::Personal
         {
-            match branches.observe_recorded_step(
-                request,
-                head,
-                tip.tip_commit,
-                NonZeroUsize::new(65_536).unwrap(),
-            ) {
+            match branches.observe_recorded_step(request, head, tip.tip_commit, NonZeroUsize::MAX) {
                 Ok(_) => continue,
                 Err(RuntimeWorldServiceDenial::Denied(
                     CompositeMergeBaseDenial::EmptyIntersection,
