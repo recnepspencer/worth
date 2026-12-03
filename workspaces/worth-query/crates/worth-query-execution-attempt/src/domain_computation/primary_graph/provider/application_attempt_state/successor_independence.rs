@@ -94,29 +94,26 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                     let uncovered_entity = record.is_some() && !covered;
                     let overlaid = uncovered_entity
                         || matches!(observed, ObservedFact::IndexedEntitySelection { .. });
-                    // A served relation list (#277) already excludes the
-                    // chain's own links and unlinks, and the relations a
-                    // chain delete retires are recorded too. A delete is
-                    // judged on what Native did not record (below). Every
-                    // other touch that could have changed the served list
-                    // still gates by the raw comparison.
+                    // The overlay retracts certified relation writes. Entity
+                    // deletes and replacements can also retire uncertified
+                    // incident edges, so compare their remaining residue below.
                     let relation_served = touch_key::relation_served(observed);
                     let touched = prior.iter().any(|touch| {
                         // Even a whole-aspect mutation changes single-entity reads
                         // only on records in the exclusive set. Keep the fallback
-                        // for selections and relations (replacement can cascade).
+                        // for multi-record reads the overlay does not serve.
                         let entity_served = match touch {
                             Touch::UnrepresentableEntityMutation { .. } => uncovered_entity,
                             _ => overlaid && entity_local(touch),
                         };
                         !entity_served
-                            && !(relation_served && (relation_link(touch) || deletes(touch)))
+                            && !(relation_served && (relation_link(touch) || may_cascade_relation_delete(touch)))
                             && touch_key::touch_changes(touch, observed)
                     });
                     // A read that is the same before the chain as now cannot
                     // have observed the chain's effect: the whole read when a
                     // touch could change it, or the uncovered part of a served
-                    // relation list when the chain only deleted.
+                    // relation list when an entity touch can cascade.
                     let compared = if touched {
                         if matches!(observed,
                             ObservedFact::SourceAdjacencyRevision { .. }
@@ -132,7 +129,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                                 execution, runtime, &snapshot, own.head_pre_pin(), current,
                             )
                         }
-                    } else if relation_served && prior.iter().any(deletes) {
+                    } else if relation_served && prior.iter().any(may_cascade_relation_delete) {
                         relation_residue::uncovered_residue_equal(own, runtime, execution, &snapshot, current, observed)
                     } else {
                         continue;
@@ -189,9 +186,13 @@ fn relation_link(touch: &Touch) -> bool {
     )
 }
 
-/// A touch that deletes an entity, and with it that entity's relations.
-fn deletes(touch: &Touch) -> bool {
-    matches!(touch, Touch::DeleteEntity { .. })
+/// Replacement shares the unrepresentable touch with entity-only writes,
+/// but can cascade in the same way as an explicit delete.
+fn may_cascade_relation_delete(touch: &Touch) -> bool {
+    matches!(
+        touch,
+        Touch::DeleteEntity { .. } | Touch::UnrepresentableEntityMutation { .. }
+    )
 }
 
 /// A touch that writes only the entity it creates, changes or deletes.
