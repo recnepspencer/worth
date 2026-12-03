@@ -18,18 +18,18 @@ fn an_adopted_group_is_one_step_and_a_cancelled_group_is_none() {
             open.undo_blocked,
             Some(UndoRewindBarrier::ActiveGroupInFlight)
         );
-        assert!(matches!(
-            studio.undo().undo(open.head),
-            Err(UndoDenial::RewindBlocked(
-                UndoRewindBarrier::ActiveGroupInFlight
-            ))
-        ));
         sketch
             .run(stock_edit("bolt", Edit::Receive(10)))
             .expect("a sketch edit");
         sketch
             .run(stock_edit("bolt", Edit::Retitle("sketched".to_owned())))
             .expect("another sketch edit");
+        assert!(matches!(
+            studio.undo().undo(open.head),
+            Err(UndoDenial::RewindBlocked(
+                UndoRewindBarrier::ActiveGroupInFlight
+            ))
+        ));
         sketch
             .adopt()
             .map_err(|(_, denial)| denial)
@@ -145,5 +145,49 @@ fn an_unlabelled_preview_keeps_its_whole_undo_boundary() {
         let undone = desk.undone();
         assert_eq!(desk.on_hand("bolt"), 101);
         assert_eq!(label(&undone.cursor), Some("Base"));
+    }
+}
+
+#[test]
+fn adopted_group_redoes_after_reopen_at_and_before_its_fork_point() {
+    for rewind_to_zero in [false, true] {
+        let name = if rewind_to_zero {
+            "group-zero"
+        } else {
+            "group-base"
+        };
+        on_each_medium(name, |desk| {
+            desk.labelled("Add base", "bolt", Edit::Receive(1));
+            let studio = desk.session().into_owned();
+            let sketch = studio.undo().begin_group("Edit Sketch").unwrap();
+            sketch.run(stock_edit("bolt", Edit::Receive(10))).unwrap();
+            sketch.adopt().map_err(|(_, denial)| denial).unwrap();
+            drop(studio);
+
+            assert_eq!(desk.on_hand("bolt"), 111);
+            assert_eq!(label(&desk.cursor()), Some("Edit Sketch"));
+            desk.undone();
+            if rewind_to_zero {
+                desk.undone();
+            }
+
+            let desk = desk.reopened();
+            if rewind_to_zero {
+                assert_eq!(desk.on_hand("bolt"), 100);
+                assert_eq!(label(&desk.cursor()), None);
+                assert_eq!(desk.cursor().next_redo_label.as_deref(), Some("Add base"));
+                desk.redone();
+            }
+            assert_eq!(desk.on_hand("bolt"), 101);
+            assert_eq!(label(&desk.cursor()), Some("Add base"));
+            assert_eq!(
+                desk.cursor().next_redo_label.as_deref(),
+                Some("Edit Sketch")
+            );
+            let redone = desk.redone();
+            assert_eq!(desk.on_hand("bolt"), 111);
+            assert_eq!(label(&redone.cursor), Some("Edit Sketch"));
+            assert!(!redone.cursor.can_redo);
+        });
     }
 }

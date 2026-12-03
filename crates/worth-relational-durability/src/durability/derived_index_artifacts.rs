@@ -34,20 +34,20 @@ where
 }
 
 pub fn restore_checkpoint_derived_index_artifacts(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
     indexes: &mut worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingState,
     history: &branch::runtime::state::subsystems::history::HistorySubsystem,
     legacy: &DerivedIndexArtifacts,
     checkpoint: Option<&DerivedIndexCheckpointArtifacts>,
     generation_frontier: u64,
-    work: &mut crate::durability::data::CheckpointRestoreWork,
-) -> Result<(), contracts::durability::data::recovery_errors::DurabilityError> {
+) -> Result<usize, contracts::durability::data::recovery_stop::RelationalRecoveryStop> {
     if generation_frontier == 0 {
-        return Err(corrupt("checkpoint index generation frontier is zero"));
+        return Err(corrupt("checkpoint index generation frontier is zero").into());
     }
     let generations = if let Some(checkpoint) = checkpoint {
         if !legacy.is_empty() {
-            return Err(corrupt("checkpoint mixes legacy and delta index artifacts"));
+            return Err(corrupt("checkpoint mixes legacy and delta index artifacts").into());
         }
         checkpoint.readmit(lane)?
     } else {
@@ -55,6 +55,7 @@ pub fn restore_checkpoint_derived_index_artifacts(
     };
     for generation in &generations {
         validate_checkpoint_generation(
+            execution,
             lane,
             generation,
             indexes.definition(generation.index_id).map(AsRef::as_ref),
@@ -62,26 +63,25 @@ pub fn restore_checkpoint_derived_index_artifacts(
             generation_frontier,
         )?;
     }
+    let readmitted = generations.len();
     for generation in generations {
         indexes.restore_generation(generation);
-        work.index_generations_readmitted += 1;
     }
     if let Some(checkpoint) = checkpoint {
         for basis in checkpoint.bases() {
-            history
-                .validate_recovered_scoped_index_basis(
-                    &basis.branch,
-                    basis.commit,
-                    basis.version,
-                    basis.schema,
-                )
-                .map_err(|detail| corrupt(&detail))?;
+            history.validate_recovered_scoped_index_basis(
+                execution,
+                &basis.branch,
+                basis.commit,
+                basis.version,
+                basis.schema,
+            )?;
             indexes
                 .restore_basis_selection(lane, basis)
                 .map_err(corrupt)?;
         }
     }
-    Ok(())
+    Ok(readmitted)
 }
 
 fn corrupt(detail: &str) -> contracts::durability::data::recovery_errors::DurabilityError {

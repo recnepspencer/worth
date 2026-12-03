@@ -151,15 +151,14 @@ pub fn prepare(
         },
         registry,
     )?;
-    history
-        .restore_branch_cells(
-            &checkpoint.branch_cells,
-            &checkpoint.branch_lifecycle,
-            &checkpoint.retired_branch_names,
-            &roots,
-            registry,
-        )
-        .map_err(corrupt)?;
+    history.restore_branch_cells(
+        execution,
+        &checkpoint.branch_cells,
+        &checkpoint.branch_lifecycle,
+        &checkpoint.retired_branch_names,
+        &roots,
+        registry,
+    )?;
     work.branch_cells_readmitted += checkpoint.branch_cells.len();
     let mirror = match directory.manifest.mirror_schema {
         Some(schema) => regions

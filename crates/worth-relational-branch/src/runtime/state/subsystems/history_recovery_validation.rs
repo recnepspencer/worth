@@ -6,7 +6,7 @@ use worth_foundational::FoundationalBranchTarget;
 use super::history_recovery_lineage::{
     validate_branch_target_lineage, validate_target_authoring_lineage,
 };
-use super::HistorySubsystem;
+use super::{history_recovery_denial::RelationalHistoryRecoveryDenial, HistorySubsystem};
 
 /// Replay may reacquire a retention lease while reconstructing a commit. That
 /// lease is not branch currentness; the owner truth axes must still match the
@@ -52,43 +52,44 @@ pub(super) fn empty_bootstrap_cells_are_equivalent(
 /// fork-provenance court as the complete checkpoint restore; structural
 /// deserialization alone is not an operational admission.
 pub(super) fn validate_recovered_branch_cell(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     history: &HistorySubsystem,
     cell: &RelationalBranchReferenceCell,
-) -> Result<(), String> {
+) -> Result<(), RelationalHistoryRecoveryDenial> {
     let branch_id = cell.identity().branch_id();
     let observation = cell.observation();
     let fork_source_branch_id = cell.fork_source_branch_id();
     let fork_provenance = cell.fork_provenance();
     validate_branch_target_artifact(history, branch_id, observation.target())?;
     validate_branch_target_lineage(
+        execution,
         history,
         branch_id,
         observation.target(),
         fork_source_branch_id.as_ref(),
         fork_provenance.as_ref(),
-    )?;
+    )
+    .map_err(RelationalHistoryRecoveryDenial::Source)?;
     match (fork_source_branch_id, fork_provenance) {
         (Some(source_branch_id), Some(provenance)) => {
-            let Some(source_cell) = history.branch_cell(&source_branch_id) else {
-                // Deleting a fork source retires only its own name and root;
-                // the sibling keeps its immutable provenance evidence.
-                if !history.retired_branch_names().contains(&source_branch_id) {
+            if let Some(source_cell) = history.branch_cell(&source_branch_id) {
+                if provenance.branch_id() != source_cell.observation().branch_id()
+                    || provenance.generation().get() > source_cell.observation().generation().get()
+                {
                     return Err(format!(
-                        "branch cell `{}` names missing fork source `{}`",
+                        "branch cell `{}` fork provenance disagrees with source `{}`",
                         branch_id.0, source_branch_id.0
-                    ));
+                    )
+                    .into());
                 }
-                validate_branch_target_artifact(history, branch_id, provenance.target())?;
-                validate_target_authoring_lineage(history, &source_branch_id, provenance.target())?;
-                return Ok(());
-            };
-            if provenance.branch_id() != source_cell.observation().branch_id()
-                || provenance.generation().get() > source_cell.observation().generation().get()
-            {
+            } else if !history.retired_branch_names().contains(&source_branch_id) {
+                // Retiring a fork source removes its live cell. Descendants
+                // still have to prove their immutable fork provenance.
                 return Err(format!(
-                    "branch cell `{}` fork provenance disagrees with source `{}`",
+                    "branch cell `{}` names missing fork source `{}`",
                     branch_id.0, source_branch_id.0
-                ));
+                )
+                .into());
             }
             validate_branch_target_artifact(history, branch_id, provenance.target())?;
             validate_target_authoring_lineage(history, &source_branch_id, provenance.target())?;
@@ -98,11 +99,13 @@ pub(super) fn validate_recovered_branch_cell(
         (Some(source_branch_id), None) => Err(format!(
             "branch cell `{}` names source `{}` without fork provenance",
             branch_id.0, source_branch_id.0
-        )),
+        )
+        .into()),
         (None, Some(_)) => Err(format!(
             "branch cell `{}` carries provenance without a fork source",
             branch_id.0
-        )),
+        )
+        .into()),
     }
 }
 

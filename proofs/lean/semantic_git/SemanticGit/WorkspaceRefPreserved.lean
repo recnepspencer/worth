@@ -61,6 +61,37 @@ theorem reaches_onChain (firstParent : Nat → Option Nat) (target fuel commit :
         exact .parent edge (ih parent further)
       · cases further
 
+/-!
+The native checkpoint reader admits an inherited commit by following
+strictly decreasing first-parent edges from the immutable fork point.
+
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:68-93 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
+-/
+
+def forkReaches (firstParent : Nat → Option Nat) (target current : Nat) : Bool :=
+  if target < current then
+    match firstParent current with
+    | some parent => if parent < current then forkReaches firstParent target parent else false
+    | none => false
+  else current == target
+termination_by current
+
+theorem forkReaches_onChain (firstParent : Nat → Option Nat) (target current : Nat)
+    (found : forkReaches firstParent target current = true) :
+    OnChain firstParent target current := by
+  rw [forkReaches] at found
+  split at found
+  · split at found
+    · rename_i parent edge
+      split at found
+      · exact .parent edge (forkReaches_onChain firstParent target parent found)
+      · simp at found
+    · simp at found
+  · have same : current = target := by simpa using found
+    subst same
+    exact .here
+termination_by current
+
 /-- `FastForwardRelation`. -/
 inductive Relation where
   | alreadyCurrent | fastForward | notFirstParent

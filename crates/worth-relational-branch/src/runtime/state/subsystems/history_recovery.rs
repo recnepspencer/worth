@@ -7,6 +7,7 @@ use crate::durability::data::branch_lifecycle_images::DurableBranchLifecycleImag
 use crate::history::data::CommitId;
 use worth_foundational::FoundationalBranchTarget;
 
+use super::history_recovery_denial::RelationalHistoryRecoveryDenial;
 use super::history_recovery_validation::{
     validate_branch_target_artifact, validate_branch_target_envelope,
     validate_recovered_branch_cell,
@@ -19,14 +20,17 @@ impl HistorySubsystem {
     /// deletion or a retired name survives recovery (D8).
     pub fn restore_branch_cells(
         &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         checkpoints: &[RelationalBranchCellCheckpoint],
         lifecycle: &[DurableBranchLifecycleImage],
         retired_names: &[crate::history::data::BranchId],
         roots: &std::collections::BTreeMap<CommitId, Arc<RelationalBranchRoot>>,
         schema_registry: &crate::schema::data::RelationalSchemaRegistry,
-    ) -> Result<(), String> {
+    ) -> Result<(), RelationalHistoryRecoveryDenial> {
         if checkpoints.is_empty() {
-            return Err("durable checkpoint omitted exact branch-cell state".to_owned());
+            return Err("durable checkpoint omitted exact branch-cell state"
+                .to_owned()
+                .into());
         }
         let postures = recorded_postures(checkpoints, lifecycle)?;
         let mut cells = std::collections::BTreeMap::new();
@@ -75,7 +79,8 @@ impl HistorySubsystem {
                         return Err(format!(
                             "durable branch-root directory does not match target `{}`",
                             commit_id.0
-                        ));
+                        )
+                        .into());
                     }
                     self.root_identity_issuer.observe_root(root);
                     Some(Arc::clone(root))
@@ -93,14 +98,15 @@ impl HistorySubsystem {
                 cell.restore_lifecycle_posture(*posture);
             }
             if cells.insert(branch_id.clone(), cell).is_some() {
-                return Err(format!(
-                    "duplicate durable branch-cell state for `{}`",
-                    branch_id.0
-                ));
+                return Err(
+                    format!("duplicate durable branch-cell state for `{}`", branch_id.0).into(),
+                );
             }
         }
         if !cells.contains_key(&self.main_branch) {
-            return Err("durable checkpoint omitted the configured main branch cell".to_owned());
+            return Err("durable checkpoint omitted the configured main branch cell"
+                .to_owned()
+                .into());
         }
         self.branch_cells.restore_all(cells);
         self.restore_retired_branch_names(retired_names)?;
@@ -112,7 +118,7 @@ impl HistorySubsystem {
                 )
             })?;
         for cell in self.branch_cells.values() {
-            validate_recovered_branch_cell(self, &cell)?;
+            validate_recovered_branch_cell(execution, self, &cell)?;
         }
         Ok(())
     }

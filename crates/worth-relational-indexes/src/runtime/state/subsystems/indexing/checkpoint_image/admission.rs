@@ -4,7 +4,10 @@ use crate::contracts::durability::data::recovery_errors::{
     DurabilityError, DurabilityErrorOwnerPort as _,
 };
 
+use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
+
 pub fn validate_checkpoint_generation(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     lane: &crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<
         '_,
     >,
@@ -12,7 +15,7 @@ pub fn validate_checkpoint_generation(
     definition: Option<&crate::contracts::indexes::data::definition::DerivedIndexDefinition>,
     history: &crate::branch::runtime::state::subsystems::history::HistorySubsystem,
     generation_frontier: u64,
-) -> Result<(), DurabilityError> {
+) -> Result<(), RelationalRecoveryStop> {
     require_generation_affinity(generation)?;
     require_generation_below_frontier(generation.generation_id, generation_frontier)?;
     let definition = definition.ok_or_else(|| {
@@ -36,21 +39,24 @@ pub fn validate_checkpoint_generation(
     if !matching_kind {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint index generation kind mismatches definition",
-        ));
+        )
+        .into());
     }
     if let Entries::RelationJoin(index) = &generation.entries
         && !index.consistent_legs(lane)
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint join leg state is missing or inconsistent",
-        ));
+        )
+        .into());
     }
     if let Entries::IncomingRelationFieldAggregate(index) = &generation.entries
         && !index.outgoing.consistent(lane)
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint aggregate source membership is inconsistent",
-        ));
+        )
+        .into());
     }
     let source = history
         .commit_artifact(generation.source_commit_id)
@@ -62,17 +68,17 @@ pub fn validate_checkpoint_generation(
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint index generation basis mismatches commit",
-        ));
+        )
+        .into());
     }
     if definition.branch_scoped {
-        history
-            .validate_recovered_scoped_index_basis(
-                &generation.source_branch_id,
-                generation.source_commit_id,
-                generation.applicability.version_id,
-                generation.applicability.schema_version,
-            )
-            .map_err(DurabilityError::corrupt_checkpoint)?;
+        history.validate_recovered_scoped_index_basis(
+            execution,
+            &generation.source_branch_id,
+            generation.source_commit_id,
+            generation.applicability.version_id,
+            generation.applicability.schema_version,
+        )?;
     }
     Ok(())
 }

@@ -1,10 +1,15 @@
 //! Closeable deferred index custody authenticates the exact original member.
+use super::{restore_checkpoint_derived_index_artifacts, DerivedIndexCheckpointArtifacts};
 use crate::durability::data::RelationalCheckpointDirectory;
+use contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal as Admission;
+use contracts::durability::data::recovery_stop::RelationalRecoveryStop as Stop;
+use contracts::execution::denial_cause::RelationalExecutionDenialCause;
 use contracts::storage::data::storage_unavailable::{
     RelationalStorageSubject, RelationalStorageUnavailable,
     RelationalStorageUnavailableCause as Cause, RelationalStorageUnavailableCauseOwnerPort as _,
 };
 use std::sync::{Arc, Mutex};
+use worth_relational_branch::internal_port::indexes::data::DerivedIndexArtifacts;
 use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::CheckpointIndexProjections;
@@ -93,12 +98,13 @@ impl DeferredIndexImage {
                     let payload = member_frame::decode(&bytes, key, MemberKind::DerivedIndex)
                         .map_err(refusal)?;
                     let (legacy, checkpoint, format): (
-                worth_relational_branch::internal_port::indexes::data::DerivedIndexArtifacts,
-                Option<crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts>, u16,
-            ) = rmp_serde::from_slice(payload).map_err(|_| refusal(Cause::Damaged))?;
-                    if !crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts::supports_outer_format(format, checkpoint.is_some()) {
-                return Err(refusal(Cause::Damaged).into());
-            }
+                        DerivedIndexArtifacts,
+                        Option<DerivedIndexCheckpointArtifacts>,
+                        u16,
+                    ) = rmp_serde::from_slice(payload).map_err(|_| refusal(Cause::Damaged))?;
+                    if !DerivedIndexCheckpointArtifacts::supports_outer_format(format, checkpoint.is_some()) {
+                        return Err(refusal(Cause::Damaged).into());
+                    }
                     let mut state = IndexingState::default();
                     state.restore_generation_frontier(directory.manifest.index_generation_frontier);
                     state
@@ -107,10 +113,16 @@ impl DeferredIndexImage {
                             directory.manifest.index_definition_frontier,
                         )
                         .map_err(|_| refusal(Cause::Damaged))?;
-                    crate::durability::derived_index_artifacts::restore_checkpoint_derived_index_artifacts(
-                lane, &mut state, &self.history, &legacy, checkpoint.as_ref(),
-                directory.manifest.index_generation_frontier, &mut Default::default(),
-            ).map_err(|_| refusal(Cause::Damaged))?;
+                    let map_stop = |stop| map_recovery_stop(stop, refusal);
+                    restore_checkpoint_derived_index_artifacts(
+                        execution,
+                        lane,
+                        &mut state,
+                        &self.history,
+                        &legacy,
+                        checkpoint.as_ref(),
+                        directory.manifest.index_generation_frontier,
+                    ).map_err(map_stop)?;
                     if let Some(checkpoint) = &checkpoint {
                         super::projection_verification::verify_with_images(
                                 &self.projections,
@@ -122,33 +134,7 @@ impl DeferredIndexImage {
                                 &self.history,
                                 self.schemas.clone(),
                             )
-                            .map_err(|stop| match stop {
-                                contracts::durability::data::recovery_stop::RelationalRecoveryStop::Request(cause) => {
-                                    Failure::Request(cause)
-                                }
-                                contracts::durability::data::recovery_stop::RelationalRecoveryStop::Content(cause) => {
-                                    Failure::Content(cause)
-                                }
-                                contracts::durability::data::recovery_stop::RelationalRecoveryStop::Durability(
-                                    error,
-                                ) => error
-                                    .storage_unavailable
-                                    .map(Failure::StorageUnavailable)
-                                    .unwrap_or_else(|| {
-                                        Failure::StorageUnavailable(refusal(Cause::Damaged))
-                                    }),
-                                contracts::durability::data::recovery_stop::RelationalRecoveryStop::AdmissionImage(
-                                    contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal::OwnerUnavailable
-                                    | contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal::MissingArtifact
-                                    | contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal::MissingCaptureOrigin
-                                ) => Failure::StorageUnavailable(refusal(Cause::SourceUnavailable)),
-                                contracts::durability::data::recovery_stop::RelationalRecoveryStop::Allocation(cause) => match cause.classify() {
-                                    worth_execution::ExecutionAllocationDenialClass::Request(cause) => Failure::Request(cause.into()),
-                                    worth_execution::ExecutionAllocationDenialClass::Physical(_) => Failure::Request(
-                                        contracts::execution::denial_cause::RelationalExecutionDenialCause::AllocationFailed),
-                                },
-                                _ => Failure::StorageUnavailable(refusal(Cause::Damaged)),
-                            })?;
+                            .map_err(map_stop)?;
                     }
                     contracts::execution::request_custody::check_request(execution)
                         .map_err(Failure::Request)?;
@@ -166,6 +152,35 @@ impl DeferredIndexImage {
             | Err(Failure::Request(_) | Failure::Content(_)) => {}
         }
         result
+    }
+}
+
+fn map_recovery_stop(
+    stop: Stop,
+    refusal: impl Fn(Cause) -> RelationalStorageUnavailable,
+) -> Failure {
+    match stop {
+        Stop::Request(cause) => Failure::Request(cause),
+        Stop::Content(cause) => Failure::Content(cause),
+        Stop::Durability(error) => Failure::StorageUnavailable(
+            error
+                .storage_unavailable
+                .unwrap_or_else(|| refusal(Cause::Damaged)),
+        ),
+        Stop::AdmissionImage(
+            Admission::OwnerUnavailable
+            | Admission::MissingArtifact
+            | Admission::MissingCaptureOrigin,
+        ) => Failure::StorageUnavailable(refusal(Cause::SourceUnavailable)),
+        Stop::Allocation(cause) => match cause.classify() {
+            worth_execution::ExecutionAllocationDenialClass::Request(cause) => {
+                Failure::Request(cause.into())
+            }
+            worth_execution::ExecutionAllocationDenialClass::Physical(_) => {
+                Failure::Request(RelationalExecutionDenialCause::AllocationFailed)
+            }
+        },
+        Stop::AdmissionImage(_) => Failure::StorageUnavailable(refusal(Cause::Damaged)),
     }
 }
 
