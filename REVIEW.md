@@ -65,10 +65,10 @@ or complex code is not itself a defect; explain what is unnecessary and why.
 
 - **Blocker allowlist:** Landing blockers are strictly:
   1. Production defects (correctness, soundness, authority, concurrency/deadlock, durability/data loss, resource bounds, public contract).
-  2. Architectural ownership violations (`GAP`, wrong owner crate, forbidden tokens/paths, or a parallel mechanism duplicating one that already exists in a sibling module or dependency).
-  3. Tests that genuinely cannot fail if the defect returns or fail flakily under ordinary repo/CI runs.
+  2. Architectural ownership violations (`GAP`, wrong owner crate, forbidden tokens/paths, a parallel mechanism duplicating one that already exists in a sibling module or dependency, or an unrequested backwards-compat shim, `#[deprecated]` alias, legacy format decoder, or additive dual wrapper surface kept instead of deleting the old path cleanly in the same PR).
+  3. Tests that genuinely cannot fail if the defect returns (tautological or mocked-out oracle, missing red→green verification against the real production boundary), a claimed production subsystem (persisted, cached, pruned, indexed, compacted, or recovered) that has no live production caller and is only exercised by tests, or a test that fails flakily under ordinary repo/CI runs.
   4. Test files, modules, or test functions named after review rounds, ticket numbers, or process artifacts (`_r2`, `_r15`, `round_3`, `hardening_r4`, `fix_468`, `misc`) instead of the property or behavior tested (applies on every round, including Round 3+).
-  5. Unpinned or disconnected formal models: a Lean 4 / Verus proof file lacking passing `proof-mirror:` SHA-256 pins to its modeled production Rust lines (or not inline on the compiled Rust file) or lacking mechanical Rust ↔ model conformance.
+  5. Unpinned, disconnected, or tautological formal models: a Lean 4 / Verus / Quint proof lacking passing `proof-mirror:` SHA-256 pins to its modeled production Rust lines (or not inline on the compiled Rust file), lacking mechanical Rust ↔ model conformance, or abstracting away the actual production failure axis instead of modeling the real defect and killing a concrete mutant.
   Toolchain limitations (`rustdoc` ignoring `compile_fail,EXXXX` when a positive control and `compile_fail` share a fixture), synthetic test-env nits (e.g., punctuation in `CARGO_TARGET_DIR`, hand-mutated `.rlib` mtimes), and requests requiring custom compiler drivers, parsers, allocator models, or >50-line bespoke test harnesses belong in non-blocking `Notes / Advisories`.
 - **Round 3+ production-freeze rule:** Rounds 1–2 perform full adversarial review. Round 3+ re-checks verify prior production blockers and production regression safety only — do not introduce new test-harness or coverage-expansion blockers.
 
@@ -105,6 +105,15 @@ not accidentally depend on replay, reconstruction or certification machinery.
 Check refusals and partial effects at the owning boundary. Public tests
 establish public guarantees with credible fixtures and independent observations;
 consumers should not have to certify these guarantees again.
+
+Delete superseded paths directly in the same PR: never keep backwards-compat
+shims, `#[deprecated]` aliases, legacy format decoders, or additive dual
+wrapper surfaces (`Labeled*`/`Owned*`/`try_*`) unless explicitly mandated by a
+shipped migration spec. Actively challenge every green test and formal proof:
+verify red→green failure on the unpatched production boundary, verify that any
+claimed persisted/cached/pruned/indexed/compacted/recovered subsystem has live
+production callers (never test-only dead modules), and verify formal models
+capture the real production failure axis and kill a concrete mutant.
 
 ## Evidence and iteration
 
