@@ -111,3 +111,51 @@ impl worth_relational_storage::internal_port::storage::overlay::current_access::
         self.state.relation_slot_is_touched(partition_id, slot)
     }
 }
+
+pub(super) struct ResidentNoWorldEnumeration {
+    pub(super) partitions: BTreeMap<PartitionId, PartitionState>,
+    pub(super) touched_list: Vec<PartitionId>,
+}
+
+impl worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess
+    for ResidentNoWorldEnumeration
+{
+    fn get_current_partition(
+        &self,
+        id: PartitionId,
+    ) -> Option<
+        worth_relational_storage::internal_port::storage::residency::views::RelationalRegionHeadView<
+            '_,
+        >,
+    > {
+        self.partitions
+            .get(&id)
+            .map(worth_relational_storage::internal_port::storage::residency::views::RelationalRegionHeadView::from_owned_partition)
+    }
+
+    fn partition_ids(&self) -> Vec<PartitionId> {
+        panic!("touched sidecar scan must not enumerate all world partitions")
+    }
+
+    fn partition_ids_with_memory(
+        &self,
+        _: &mut dyn worth_relational_storage::internal_port::storage::overlay::access::memory::PartitionIdMemory,
+    ) -> Result<
+        Vec<PartitionId>,
+        worth_relational_storage::internal_port::storage::overlay::access::memory::PartitionIdsDenial,
+    > {
+        panic!("touched sidecar scan must not enumerate all world partitions")
+    }
+
+    fn touched_partition_ids(&self) -> Option<Vec<PartitionId>> {
+        Some(self.touched_list.clone())
+    }
+
+    fn has_touched_entity_slots(&self, id: PartitionId) -> bool {
+        self.partitions.contains_key(&id)
+    }
+
+    fn touched_entity_slots(&self, id: PartitionId) -> Option<Vec<usize>> {
+        self.partitions.contains_key(&id).then(|| vec![0])
+    }
+}

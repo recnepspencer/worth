@@ -305,3 +305,79 @@ fn entity_extra_with_aspect_state(
         Some(authoritative_aspect_state),
     )
 }
+
+#[test]
+fn touched_sidecar_rule_reports_lowest_partition_violation_without_enumerating_world() {
+    use crate::contracts::{
+        diagnostics::data::artifacts::DiagnosticCode,
+        storage::data::read_records::RecordLifecycleState,
+        validation::data::{
+            execution::InvariantClass, results::InvariantViolationFields, rules::RecordKindTag,
+        },
+    };
+    use crate::validation::engine::{
+        context::InvariantExecutionContext,
+        evaluator::record_surface_rules::live_record_sidecars::evaluate_live_record_sidecar_rule,
+        observation::InvariantObservation,
+    };
+    use std::sync::OnceLock;
+
+    let make = |partition_id: PartitionId| {
+        let mut p = PartitionState {
+            partition_id,
+            adjacency_policy: AdjacencyPolicy {
+                backend: AdjacencyBackend::InlineSmallDegreeAdjacency,
+                small_degree_inline_capacity: 4,
+            },
+            relation_overlay_is_sparse: false,
+            entity_arena: EntityArena::with_capacity(1),
+            relation_arena: RelationArena::with_capacity(0),
+            adjacency: Default::default(),
+            reverse_adjacency: Default::default(),
+        };
+        let (slot, _, _) = p.entity_arena.push_slot_for_test(SlotInit {
+            partition_id,
+            kind_id: KindId(1),
+            version_id: VersionId(1),
+            extra: EntityRecordKind::empty_extra(),
+        });
+        assert_eq!(p.entity_arena.reset_slot(slot), Some(()));
+        assert!(p
+            .entity_arena
+            .set_lifecycle_for_slot(slot, RecordLifecycleState::Live));
+        p
+    };
+    let source = access_fixtures::ResidentNoWorldEnumeration {
+        partitions: BTreeMap::from([
+            (PartitionId(2), make(PartitionId(2))),
+            (PartitionId(9), make(PartitionId(9))),
+        ]),
+        touched_list: vec![PartitionId(9), PartitionId(2), PartitionId(9)],
+    };
+    let inst = worth_relational_branch::internal_port::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation::default();
+    let view = crate::validation::engine::test_view::empty_invariant_view(&inst);
+    let ctx = InvariantExecutionContext::new(
+        &view,
+        InvariantObservation::committed_branch(&source),
+        view.current_version_id(),
+        view.current_version_id(),
+        None,
+        None,
+        Arc::new(OnceLock::new()),
+    );
+    let v = evaluate_live_record_sidecar_rule(
+        &ctx,
+        InvariantClass::CommitBoundary,
+        &RecordKindTag::Entity,
+    )
+    .expect("live slot missing kind_id must report sidecar violation");
+    assert_eq!(v.code, DiagnosticCode::SidecarConsistencyFailure);
+    assert_eq!(
+        v.fields,
+        InvariantViolationFields::SidecarConsistency {
+            partition_id: PartitionId(2),
+            slot: 0,
+            missing_label: "kind id".to_string(),
+        }
+    );
+}
