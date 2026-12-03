@@ -11,6 +11,7 @@ pub enum WorthQueryHomeRetirementDenial {
     ConditionalClock(worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind),
     ConditionalBinding(worth_runtime_bridge::facade::BridgeConditionalDenialKind),
     CorrectionMaterial(crate::facade::correction_material::QueryCorrectionMaterialDenial),
+    CoupledOutputRetention(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial),
     Busy(WorthQueryHomeRetirementOwner),
     Unsupported(WorthQueryHomeRetirementOwner),
     Handler {
@@ -69,6 +70,7 @@ worth_query_admission::query_denial_report!(
         Self::Publication(cause) => (from cause),
         Self::Busy(_) | Self::NativeAlias(_) | Self::NativeObservation(_) | Self::CanonicalSubscription(_) | Self::BridgeBasis(_) | Self::Bridge(_) => (Unavailable, Retry(RetryHint::AfterBackoff)),
         Self::Unsupported(_) => (InvalidInput),
+        Self::CoupledOutputRetention(_) => (Unavailable),
         Self::ManagedCleanup(_) | Self::RecoveryCustody(_) | Self::CorrectionRetention(_) | Self::Resource(_) | Self::ConditionalClock(_) | Self::ConditionalBinding(_) | Self::CorrectionMaterial(_) | Self::DispatchCustody(_) => (Unavailable),
         Self::Handler{..} => (Defect),
     }

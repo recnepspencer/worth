@@ -1,5 +1,7 @@
 //! Phase-isolated helpers keeping home-retirement frames bounded.
 use super::*;
+mod coupled_output;
+use coupled_output::coupled_output_retirement_denial;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     #[inline(never)]
@@ -65,15 +67,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if !self.inner.installed_producers.is_empty() {
             self.inner
                 .flush_pending_coupled_outputs(request)
-                .map_err(|_| {
-                    request
-                        .consult()
-                        .map_err(WorthQueryHomeRetirementDenial::Execution)
-                        .err()
-                        .unwrap_or(WorthQueryHomeRetirementDenial::Busy(
-                            WorthQueryHomeRetirementOwner::InstalledProducers,
-                        ))
-                })?;
+                .map_err(|denial| coupled_output_retirement_denial(denial, || request.consult()))?;
             let history = self
                 .installed_program_support()
                 .map(|support| support.obligation_history());
