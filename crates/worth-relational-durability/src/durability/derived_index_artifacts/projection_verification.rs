@@ -65,9 +65,11 @@ pub(crate) fn verify_with_images(
         let projection = projections.context().project(lane, selection);
         worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::verify_basis_headers(
             execution,
+            history,
             indexes,
             basis,
             projection.view(),
+            &|branch| super::retired_fork_parent(&directory.manifest, branch),
         )?;
     }
     Ok(())

@@ -71,6 +71,7 @@ mod index_build_reads;
 mod inspection_read_limits;
 mod pin_read_refusal;
 
+mod cold_index_binding_lineage;
 mod index_checkpoint_reads;
 mod index_selection_reads;
 mod index_source;

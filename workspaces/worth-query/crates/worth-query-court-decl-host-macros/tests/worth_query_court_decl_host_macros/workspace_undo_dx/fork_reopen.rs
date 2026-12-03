@@ -73,3 +73,27 @@ fn adopted_group_redoes_after_reopen_at_and_before_its_fork_point() {
         });
     }
 }
+
+#[test]
+fn principal_commits_after_directory_reopen_before_the_adopted_fork_point() {
+    let desk = Desk::open(Some(home_path("principal-before-adopted-fork")));
+    desk.labelled("Base", "bolt", Edit::Receive(1));
+    let studio = desk.session().into_owned();
+    let gesture = studio.undo().begin_group("Gesture").unwrap();
+    gesture.run(stock_edit("bolt", Edit::Receive(10))).unwrap();
+    gesture.run(stock_edit("bolt", Edit::Receive(20))).unwrap();
+    gesture.adopt().map_err(|(_, denial)| denial).unwrap();
+    drop(studio);
+    desk.labelled("Finish", "bolt", Edit::Receive(40));
+
+    desk.undone();
+    desk.undone();
+    let initial = desk.undone().cursor;
+    assert!(!initial.can_undo);
+    assert_eq!(initial.next_redo_label.as_deref(), Some("Base"));
+
+    let desk = desk.reopened();
+    desk.labelled("Diverge", "bolt", Edit::Receive(2));
+    assert_eq!(desk.on_hand("bolt"), 102);
+    assert!(!desk.cursor().can_redo);
+}

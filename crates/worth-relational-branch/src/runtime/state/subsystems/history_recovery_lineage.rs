@@ -1,3 +1,4 @@
+use std::ops::ControlFlow::{self, Break, Continue};
 use worth_execution::ExecutionRequest;
 use worth_foundational::FoundationalBranchTarget;
 
@@ -126,11 +127,49 @@ fn branch_lineage_contains(
     branch_id: &BranchId,
     candidate: &BranchId,
 ) -> bool {
-    use std::ops::ControlFlow::{Break, Continue};
-    let Ok(result) = crate::history::access::ancestry_walk::walk_acyclic_chain(
+    walk_fork_source_lineage(
+        history,
+        branch_id,
+        candidate,
+        || Ok::<_, std::convert::Infallible>(()),
+        // Branch-target recovery also checks immutable commit provenance.
+        |missing| Break(history.retired_branch_names().contains(missing)),
+    )
+    .unwrap_or(false)
+}
+
+impl HistorySubsystem {
+    /// Check the exact fork-source lineage of a recovered index basis.
+    /// For a missing cell, use the authenticated checkpoint's retired edge.
+    /// This visits only branch metadata and charges each hop to the request.
+    pub fn recovered_index_basis_inherits_scope(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        branch: &BranchId,
+        scope: &BranchId,
+        retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
+    ) -> Result<bool, RelationalRecoveryStop> {
+        walk_fork_source_lineage(
+            self,
+            branch,
+            scope,
+            || account_work(execution, 1),
+            |missing| retired_fork_parent(missing).map_or(Break(false), Continue),
+        )
+    }
+}
+
+fn walk_fork_source_lineage<E>(
+    history: &HistorySubsystem,
+    branch_id: &BranchId,
+    candidate: &BranchId,
+    charge_visit: impl FnMut() -> Result<(), E>,
+    missing_link: impl Fn(&BranchId) -> ControlFlow<bool, BranchId>,
+) -> Result<bool, E> {
+    let result = crate::history::access::ancestry_walk::walk_acyclic_chain(
         branch_id.clone(),
         &mut std::collections::BTreeSet::new(),
-        || Ok::<_, std::convert::Infallible>(()),
+        charge_visit,
         |current| {
             if &current == candidate {
                 return Ok(Break(true));
@@ -140,11 +179,9 @@ fn branch_lineage_contains(
                     Some(parent) => Continue(parent),
                     None => Break(false),
                 },
-                // The retired ancestor's live cell is gone. The immutable
-                // artifact and chronology fold still guard its provenance.
-                None => Break(history.retired_branch_names().contains(&current)),
+                None => missing_link(&current),
             })
         },
-    );
-    result.unwrap_or(false)
+    )?;
+    Ok(result.unwrap_or(false))
 }

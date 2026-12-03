@@ -36,6 +36,7 @@ pub(crate) fn read(
         &directory.manifest.index_definitions,
         directory.manifest.index_generation_frontier,
         &captured,
+        &|branch| super::retired_fork_parent(&directory.manifest, branch),
         request,
     )?;
     Ok(captured)

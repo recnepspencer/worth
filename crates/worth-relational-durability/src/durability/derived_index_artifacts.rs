@@ -14,12 +14,24 @@ pub mod projection_verification;
 pub(crate) use checkpoint_delta::CompleteIndexCheckpointView;
 pub use checkpoint_delta::DerivedIndexCheckpointArtifacts;
 
+use contracts::history::data::coordinates::BranchId;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use branch::indexes::data::DerivedIndexArtifacts;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::admission::{require_generation_affinity, validate_checkpoint_generation};
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingSubsystem;
 use branch::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext;
 use branch::visibility::materialization::read_records::projection::creation::ProjectionInputs;
+
+fn retired_fork_parent(
+    manifest: &crate::durability::data::RelationalCheckpointManifest,
+    branch: &BranchId,
+) -> Option<BranchId> {
+    let edges = &manifest.naming.retired_forks;
+    let slot = edges
+        .binary_search_by(|edge| edge.branch.cmp(branch))
+        .ok()?;
+    Some(edges[slot].parent.clone())
+}
 
 pub fn checkpoint_index_projections<'a, Source>(
     lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
