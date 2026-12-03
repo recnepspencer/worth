@@ -122,6 +122,7 @@ fn wal_state(lsn_start: u64, lsn_end: u64) -> PhysicalWalRuntimeState {
             .unwrap(),
         copy_obligations: Vec::new(),
         reopened_checkpoint_cutoff: 0,
+        last_checkpoint_boundary_lsn: 0,
         retained_maintenance: Vec::new(),
         frontier: WalAppendFrontier::observed(
             segment,

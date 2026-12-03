@@ -13,8 +13,17 @@ pub(in crate::internal_port::indexes) fn exact_entity_field_matches(
     locator: &AspectFieldLocator,
     expected: &worth_foundational::facade::AspectValue,
 ) -> Result<Option<(KindId, bool)>, RelationalExecutionDenialCause> {
-    basis.demand_regions_head(execution, [entity_id.partition_id])?;
-    let Some(partition) = basis.head_region(entity_id.partition_id) else {
+    let Some(lease) = basis.demand_record_lazy(
+        execution,
+        entity_id.partition_id,
+        worth_relational_storage::internal_port::storage::residency::slot_lease::RegionRecordLocus::entity(
+            entity_id,
+        ),
+    )?
+    else {
+        return Ok(None);
+    };
+    let Some(partition) = lease.head_view() else {
         return Ok(None);
     };
     let Some(slot) = partition.entity_arena().get_slot(entity_id.slot_index()) else {

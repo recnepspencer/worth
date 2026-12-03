@@ -33,10 +33,22 @@ impl VisibilityProjectionView {
                 self.entity_aspect_plan(record.kind.kind_id),
             ));
         };
-        self.demand_regions_head(execution, [entity.partition_id])?;
+        let Some(lease) = self.demand_exact_record_lazy(
+            execution,
+            entity.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(entity),
+        )?
+        else {
+            self.mark_coupled_entity_unavailable(entity);
+            return Ok(None);
+        };
+        let Some(partition) = lease.head_view() else {
+            self.mark_coupled_entity_unavailable(entity);
+            return Ok(None);
+        };
         let resolved = super::super::read_work::point(
             execution,
-            || self.selected_entity_projection(entity),
+            || self.selected_entity_projection_from_head(partition, entity),
             |_| 0,
         )?;
         let Some(selected) = resolved else {
@@ -66,11 +78,19 @@ impl VisibilityProjectionView {
                 .entity_record_with_projection_scope(execution, entity, scope, project)
                 .map(Ok);
         }
-        self.demand_regions_head(execution, [entity.partition_id])?;
+        let lease = self.demand_exact_record_lazy(
+            execution,
+            entity.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(entity),
+        )?;
         if let Err(stop) = admit_work(super::super::read_prices::KEYED_RECORD) {
             return Ok(Err(stop));
         }
-        let Some(selected) = self.selected_entity_projection(entity) else {
+        let Some(partition) = lease.as_ref().and_then(|l| l.head_view()) else {
+            self.mark_coupled_entity_unavailable(entity);
+            return Ok(Ok(None));
+        };
+        let Some(selected) = self.selected_entity_projection_from_head(partition, entity) else {
             self.mark_coupled_entity_unavailable(entity);
             return Ok(Ok(None));
         };
@@ -80,9 +100,12 @@ impl VisibilityProjectionView {
         ))
     }
 
-    fn selected_entity_projection(&self, entity: EntityId) -> Option<SelectedEntityProjection<'_>> {
+    fn selected_entity_projection_from_head<'a>(
+        &'a self,
+        partition: crate::storage::residency::RelationalRegionHeadView<'a>,
+        entity: EntityId,
+    ) -> Option<SelectedEntityProjection<'a>> {
         let root = self.basis.root()?;
-        let partition = self.admitted_head_region(entity.partition_id)?;
         let slot = partition.entity_arena().get_slot(entity.slot_index())?;
         if !slot.is_live()
             || (!entity.generation.is_zero() && slot.generation() != entity.generation_value())

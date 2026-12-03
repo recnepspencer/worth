@@ -81,6 +81,86 @@ impl RelationalRegionResidency {
         }
     }
 
+    /// Lazy single-record custody for point and small-kind reads on cold paged
+    /// regions (`proofs/lean/lazy_cold_reopen/`).
+    ///
+    /// Serves from an already-resident `Head`/`Full` lease without I/O; when
+    /// still `Cold` with paged head pages, faults ONLY the single `RegionHeadPage`
+    /// containing `locus` instead of hydrating the whole partition.
+    pub fn demand_record_lazy(
+        self: &Arc<Self>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        locus: RegionRecordLocus,
+        limit: u64,
+        authority: Option<&super::super::RelationalRegionKindAuthority>,
+    ) -> Result<RegionRecordLease, Failure> {
+        self.admit_cold_demand(execution, authority)?;
+        let Some((source, cold)) = self.cold_paged_slot_source() else {
+            return self
+                .demand_head(execution, limit, authority)
+                .map(RegionRecordLease::Region);
+        };
+        let is_unbound = self.working_set.get().is_none();
+        if is_unbound {
+            if let Some(cached) = self.slot_cache.get(locus) {
+                return Ok(RegionRecordLease::Slot(cached));
+            }
+            // Competitive promotion: once distinct cold-slot misses reach half
+            // the partition's page count, one whole `demand_head` is cheaper
+            // than repeatedly re-decoding the same 32-slot pages.
+            let promote_at = (cold.head_pages.pages.len() / 2).max(1);
+            if self.slot_cache.len() >= promote_at {
+                return self
+                    .demand_head(execution, limit, authority)
+                    .map(RegionRecordLease::Region);
+            }
+        }
+        let Some(page) = cold.head_pages.page_for(locus.domain, locus.slot) else {
+            return Ok(RegionRecordLease::Absent(self.partition_id));
+        };
+        let read = if is_unbound {
+            cold.read_slot(&source, page, locus.slot, execution, limit)
+                .map(|slot| slot.map(|resident| RelationalRegionSlotLease::charged(resident, None)))
+        } else {
+            self.read_charged_slot(cold, &source, page, locus.slot, execution, limit)
+        };
+        match read {
+            Ok(Some(lease)) => {
+                if is_unbound {
+                    self.slot_cache.insert(locus, lease.clone());
+                }
+                Ok(RegionRecordLease::Slot(lease))
+            }
+            Ok(None) => Ok(RegionRecordLease::Absent(self.partition_id)),
+            Err(failure) => Err(self.latch_damage(failure)),
+        }
+    }
+
+    /// Returns the physical source and cold descriptor only when this cell is
+    /// still `Cold` and backed by at least two `REG10` head pages (bound or
+    /// unbound). Single-page partitions hydrate in one page read via `demand_head`.
+    fn cold_paged_slot_source(
+        &self,
+    ) -> Option<(Arc<dyn RelationalDurableColdSource>, &RelationalColdRegion)> {
+        let cold = self.backing.as_ref()?;
+        if cold.head_pages.pages.len() <= 1 {
+            return None;
+        }
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !matches!(**state, ResidencyState::Cold) {
+            return None;
+        }
+        let source = state
+            .physical
+            .as_ref()
+            .and_then(|physical| physical.source())
+            .cloned()?;
+        Some((source, cold))
+    }
+
     /// Admits a cold demand: a live request, a cell `authority` admits and
     /// no latched damage.
     fn admit_cold_demand(

@@ -74,6 +74,23 @@ impl<'view> ExactProjectionReader<'view> {
         Ok(lease)
     }
 
+    pub(in crate::internal_port::visibility::materialization::read_records) fn borrow_record_lazy(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        partition: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<
+        crate::storage::residency::RegionRecordLease,
+        crate::execution::denial_cause::RelationalExecutionDenialCause,
+    > {
+        let lease = self
+            .root
+            .borrow_region_record_lazy(execution, partition, locus)?
+            .ok_or_else(|| self.membership_failure(partition))?;
+        lease.admit_symbols(execution, &self.view.symbols)?;
+        Ok(lease)
+    }
+
     pub(in crate::internal_port::visibility::materialization::read_records) fn membership_failure(
         &self,
         partition: PartitionId,

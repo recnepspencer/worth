@@ -109,6 +109,7 @@ fn bound_cold_cell(
         head_readmission: None,
         raw_head: std::sync::Mutex::new(None),
         raw_full: std::sync::Mutex::new(None),
+        slot_cache: super::super::slot_cache::BoundedSlotCache::default(),
         state: std::sync::Mutex::new(super::super::RegionState::new(
             super::super::ResidencyState::Cold,
             None,

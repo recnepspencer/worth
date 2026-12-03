@@ -71,7 +71,16 @@ impl VisibilityProjectionView {
             return Err(AdjacencyStructuralRevisionDenial::BasisUnavailable);
         };
         let revision = if self.is_exact_basis() {
-            self.admitted_head_region(anchor.partition_id)
+            let lease = self
+                .demand_exact_record_lazy(
+                    execution,
+                    anchor.partition_id,
+                    crate::storage::residency::RegionRecordLocus::entity(anchor),
+                )
+                .map_err(AdjacencyStructuralRevisionDenial::Execution)?;
+            lease
+                .as_ref()
+                .and_then(|l| l.head_view())
                 .and_then(|partition| partition.adjacency(direction).get(anchor.slot_index()))
                 .and_then(|adjacency| adjacency.structural_revision(relation_kind))
         } else {

@@ -22,7 +22,8 @@ depends = []
 physical = true
 crate = "worth-relational-storage"
 layer = 1
-cap = 58000
+# +250 for #692 lazy cold reopen read-handle cache (`ArtifactHandleCaches`) and residency helpers.
+cap = 58250
 floor = 25400
 depends = ["contracts"]
 

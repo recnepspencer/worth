@@ -63,8 +63,7 @@ pub(crate) fn verify_with_images(
         };
         let selection = root.admit_checkpoint_projection(lane, execution, &basis.branch)?;
         let projection = projections.context().project(lane, selection);
-        worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::verify_basis(
-            lane,
+        worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::verify_basis_headers(
             execution,
             indexes,
             basis,

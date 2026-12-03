@@ -1,3 +1,6 @@
+-- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:51-68 sha256:62dd46c7812c193fcf8aa06aa85fc6397313f58ddf2f2a75cae40582a046af71
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:136-178 sha256:202bd4ee29b6d9c4abab95c44231f7f46b6794bfa4e57a8efc836c109873a3f0
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/selected_source.rs:57-105 sha256:0428d97e4bf07caed7513307bc48b0efd14a74f884823397994784e872ea1716
 import LazyColdReopen.TimeM
 import LazyColdReopen.Model
 import LazyColdReopen.Equivalence

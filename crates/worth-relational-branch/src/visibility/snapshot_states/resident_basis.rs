@@ -63,6 +63,27 @@ impl ResidentVisibilitySnapshotBasis {
             .then(|| self.projection_root().accepted_full_region(id))
             .flatten()
     }
+    pub fn demand_record_lazy(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<
+        Option<crate::storage::residency::RegionRecordLease>,
+        crate::storage::residency::RelationalResidencyDemandFailure,
+    > {
+        use crate::storage::residency::RelationalResidencyDemandFailure as Failure;
+        crate::execution::request_custody::check_request(request).map_err(Failure::Request)?;
+        let Some(lease) = self
+            .projection_root()
+            .borrow_region_record_lazy(request, id, locus)?
+        else {
+            return Ok(None);
+        };
+        lease.admit_symbols(request, self.symbols())?;
+        Ok(Some(lease))
+    }
+
     pub fn demand_regions_head(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,

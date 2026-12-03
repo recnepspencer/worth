@@ -37,6 +37,14 @@ impl PhysicalWalCheckpointCutover<'_> {
             .expect("an admitted checkpoint cutover has a nonempty WAL inventory")
     }
 
+    pub(in crate::physical_runtime::durability) fn note_checkpoint_boundary(
+        &mut self,
+        boundary_lsn: u64,
+    ) {
+        self.state.last_checkpoint_boundary_lsn =
+            self.state.last_checkpoint_boundary_lsn.max(boundary_lsn);
+    }
+
     pub(in crate::physical_runtime::durability) fn reclamation_plan(
         &self,
         publication: &crate::physical_runtime::durability::NamespaceDurableCheckpointPublication,

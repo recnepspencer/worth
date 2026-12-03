@@ -24,6 +24,7 @@ impl RelationalPinnedRead {
                     self,
                     self.pinned_current_version(),
                     state_access,
+                    Some(basis),
                     registry,
                     version_id,
                     &plan.packet,

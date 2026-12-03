@@ -1,3 +1,5 @@
+-- proof-mirror: crates/worth-relational-storage/src/storage/residency/cell/slot_demand.rs:90-137 sha256:0fd22c6901147d27528213e66872daad0a64c0678210c021e4b8475ca84a1160
+-- proof-mirror: crates/worth-relational-storage/src/storage/residency/cell/slot_cache.rs:1-52 sha256:bfaa9581f7faee624e37035e409e1cf5a0e91c77876c7e67888837b457bbc245
 import LazyColdReopen.Model
 
 /-!

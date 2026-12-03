@@ -26,6 +26,36 @@ impl VisibilityProjectionView {
         Ok(())
     }
 
+    /// Lazy single-record demand for exact-basis point reads: if the region is
+    /// already Head/Full resident, returns its Head lease with zero I/O; if
+    /// cold and backed by `REG10` head pages, faults only the single page
+    /// containing `locus` and admits its symbols.
+    pub(crate) fn demand_exact_record_lazy(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        partition: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, RelationalExecutionDenialCause>
+    {
+        crate::execution::request_custody::check_request(execution)?;
+        if let Some(resident) = &self.resident {
+            let root = resident.basis().projection_root();
+            let Some(lease) = root.borrow_region_record_lazy(execution, partition, locus)? else {
+                return Ok(None);
+            };
+            lease.admit_symbols(execution, &self.symbols)?;
+            return Ok(Some(lease));
+        }
+        let Some(root) = self.basis.root() else {
+            return Ok(None);
+        };
+        let Some(lease) = root.borrow_region_record_lazy(execution, partition, locus)? else {
+            return Ok(None);
+        };
+        lease.admit_symbols(execution, &self.symbols)?;
+        Ok(Some(lease))
+    }
+
     pub(super) fn demand_selected_scan(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

@@ -56,8 +56,15 @@ impl VisibilityProjectionView {
         if !self.is_exact_basis() {
             return Ok(None);
         }
-        self.demand_regions_head(execution, [relation.partition_id])?;
-        let Some(partition) = self.admitted_head_region(relation.partition_id) else {
+        let Some(lease) = self.demand_exact_record_lazy(
+            execution,
+            relation.partition_id,
+            crate::storage::residency::RegionRecordLocus::relation(relation),
+        )?
+        else {
+            return Ok(None);
+        };
+        let Some(partition) = lease.head_view() else {
             return Ok(None);
         };
         super::super::read_work::metered(

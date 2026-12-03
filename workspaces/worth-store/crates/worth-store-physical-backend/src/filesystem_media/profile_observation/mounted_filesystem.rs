@@ -12,7 +12,9 @@ mod tests;
 pub(super) fn observe(file: &File) -> Result<FilesystemBackendProfile, ErrorKind> {
     let metadata = file.metadata().map_err(|error| error.kind())?;
     let target = FilesystemObservation::read(file, metadata.dev())?;
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
+        sysinfo::DiskRefreshKind::nothing(),
+    );
     let material = select_material(
         disks
             .list()

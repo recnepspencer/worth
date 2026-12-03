@@ -45,7 +45,7 @@ pub struct FilesystemMediaOwner {
     next_operation_identity: AtomicU64,
     file_mutation_sequences: super::file_mutation_sequence::FileMutationSequences,
     artifact_mutations: Arc<super::artifact_mutation_coordinator::ArtifactMutationCoordinator>,
-    append_handle: super::artifact_tree::ArtifactAppendHandleCache,
+    append_handle: super::artifact_tree::ArtifactHandleCaches,
     store_root_publication_required: AtomicBool,
     root_parent_publication_required: AtomicBool,
     mutation_lease: MutationOwnershipLease,
@@ -393,5 +393,8 @@ impl FilesystemMediaOwner {
             NamespaceParent::Families => Some(self.families().handle()),
             NamespaceParent::Staging => Some(self.staging().handle()),
         }
+    }
+    pub(super) fn read_handles(&self) -> Option<&super::artifact_tree::ArtifactReadHandleCache> {
+        (!self.boundary.schedules_faults()).then_some(self.append_handle.read())
     }
 }

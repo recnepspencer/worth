@@ -35,11 +35,13 @@ mod range_read;
 mod range_write;
 mod range_write_outcome;
 mod read_allocator;
+mod read_handle;
 #[cfg(feature = "recovery-runtime-owner")]
 mod resident_read;
 mod storage_allocator;
 
 pub(in crate::filesystem_media) use append_handle::ArtifactAppendHandleCache;
+pub(in crate::filesystem_media) use read_handle::{ArtifactHandleCaches, ArtifactReadHandleCache};
 pub use artifact_append_outcome::{
     ArtifactAppendOutcome, ArtifactAppendRange, CompletedArtifactAppend,
     CompletedScheduledArtifactAppend, IndeterminateArtifactAppend, ScheduledArtifactAppendOutcome,

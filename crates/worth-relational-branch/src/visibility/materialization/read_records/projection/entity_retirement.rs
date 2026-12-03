@@ -42,15 +42,22 @@ impl VisibilityProjectionView {
         if !self.is_exact_basis() || entity.generation.is_zero() {
             return Ok(None);
         }
-        self.demand_regions_head(execution, [entity.partition_id])?;
-        Ok(self.selected_entity_retirement(entity))
-    }
-    fn selected_entity_retirement(&self, entity: EntityId) -> Option<RelationalEntityRetirement> {
-        RelationalEntityRetirement::from_head(
-            self.admitted_head_region(entity.partition_id)?,
+        let Some(lease) = self.demand_exact_record_lazy(
+            execution,
+            entity.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(entity),
+        )?
+        else {
+            return Ok(None);
+        };
+        let Some(partition) = lease.head_view() else {
+            return Ok(None);
+        };
+        Ok(RelationalEntityRetirement::from_head(
+            partition,
             entity,
             self.version_id(),
-        )
+        ))
     }
 }
 impl RelationalEntityRetirement {

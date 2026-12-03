@@ -49,6 +49,7 @@ impl RelationalRegionResidency {
             head_readmission: None,
             raw_head: Mutex::new(None),
             raw_full: Mutex::new(None),
+            slot_cache: super::slot_cache::BoundedSlotCache::default(),
             state: Mutex::new(RegionState::new(ResidencyState::Cold, Some(physical))),
             damage: OnceLock::new(),
             symbol_aliases: OnceLock::new(),

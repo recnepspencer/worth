@@ -13,6 +13,7 @@ use crate::storage::substrate::{EntityRecordKind, RecordArena, RecordKind, Relat
 pub(in crate::internal_port::visibility::materialization::read_records) trait RecordClassOps {
     type Kind: RecordKind;
     type Record;
+    const SLOT_DOMAIN: crate::storage::residency::chunked::slot_range::SlotDomain;
 
     fn head_arena<'a>(
         head: RelationalRegionHeadView<'a>,
@@ -69,6 +70,8 @@ pub(in crate::internal_port::visibility::materialization::read_records) struct E
 impl RecordClassOps for Entity {
     type Kind = EntityRecordKind;
     type Record = EntityReadRecord;
+    const SLOT_DOMAIN: crate::storage::residency::chunked::slot_range::SlotDomain =
+        crate::storage::residency::chunked::slot_range::SlotDomain::Entity;
 
     fn head_arena<'a>(
         head: RelationalRegionHeadView<'a>,
@@ -142,6 +145,8 @@ pub(in crate::internal_port::visibility::materialization::read_records) struct R
 impl RecordClassOps for Relation {
     type Kind = RelationRecordKind;
     type Record = RelationReadRecord;
+    const SLOT_DOMAIN: crate::storage::residency::chunked::slot_range::SlotDomain =
+        crate::storage::residency::chunked::slot_range::SlotDomain::Relation;
 
     fn head_arena<'a>(
         head: RelationalRegionHeadView<'a>,

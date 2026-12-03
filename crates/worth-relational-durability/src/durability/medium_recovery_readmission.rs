@@ -48,9 +48,23 @@ pub fn readmit_medium_recovery(
         .as_ref()
         .and_then(|source| source.complete_artifact())
         .cloned();
+    let preflighted = parts
+        .preflighted_checkpoint
+        .and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
     let checkpoint = parts
         .checkpoint
-        .map(|source| readmit_covered_checkpoint(execution, source, parts.cold_source.clone()))
+        .map(|source| {
+            if let Some(checkpoint) = preflighted {
+                let covered =
+                    crate::durability::checkpoint_coverage::checkpoint_coverage(&checkpoint);
+                if covered == source.covered()
+                    && checkpoint.coverage.up_to_branch_transition == source.covered_transitions()
+                {
+                    return Ok((checkpoint, covered));
+                }
+            }
+            readmit_covered_checkpoint(execution, source, parts.cold_source.clone())
+        })
         .transpose()?;
     let covered = checkpoint
         .as_ref()

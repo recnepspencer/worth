@@ -49,6 +49,7 @@ impl RelationalDurableRecoverySource {
         );
         input.initial_inputs = self.initial_inputs.clone();
         input.readmitted_originals = self.readmitted_originals.clone();
+        input.preflighted_checkpoint = self.preflighted_checkpoint.clone();
         input.source_memory = memory;
         Ok(input)
     }
@@ -173,6 +174,7 @@ impl RelationalDurableRecoverySource {
             world_selection,
             request,
         )?));
+        self.preflighted_checkpoint = checkpoint.map(|cp| Arc::new(std::sync::Mutex::new(Some(cp))));
         Ok(())
     }
 }
