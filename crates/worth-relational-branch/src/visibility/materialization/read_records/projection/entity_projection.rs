@@ -92,7 +92,7 @@ impl VisibilityProjectionView {
         let kind = root
             .schema_authority()
             .registry()
-            .resolve_entity(slot.kind_id()?)
+            .entity_registration(slot.kind_id()?)
             .ok()?;
         let actual = EntityId::new(
             entity.partition_id,
@@ -124,7 +124,7 @@ impl VisibilityProjectionView {
 struct SelectedEntityProjection<'a> {
     actual: EntityId,
     slot: crate::storage::substrate::SlotView<'a, crate::storage::substrate::EntityRecordKind>,
-    kind: crate::schema::data::KindResolution,
+    kind: &'a crate::schema::data::EntityKindRegistration,
     created: crate::identity::data::VersionId,
     aspect_plan: Option<&'a crate::schema::data::LoweredAspectContractPlan>,
     revisions: SelectedEntityRevisions<'a>,
@@ -145,7 +145,7 @@ impl SelectedEntityProjection<'_> {
             self.actual,
             self.slot.lifecycle(),
             self.slot.extra().authoritative_aspect_state(),
-            &self.kind,
+            self.kind,
             self.created,
             scope,
             self.aspect_plan,

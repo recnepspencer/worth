@@ -137,7 +137,7 @@ impl RecoveredRootInventory {
         Some(RelationalBranchBasisDescriptor::with_recorded_posture(
             RelationalLiveBranchBasisDescriptorAxes {
                 runtime_instance_id: prior.runtime_instance_id(),
-                branch_id: prior.branch_id().clone(),
+                branch_id: std::sync::Arc::clone(prior.shared_branch_id()),
                 reference,
                 truth_version: RelationalBranchVersion::new(truth),
                 root_identity: selected.root_identity(),

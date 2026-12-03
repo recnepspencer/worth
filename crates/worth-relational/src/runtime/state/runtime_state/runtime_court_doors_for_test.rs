@@ -39,7 +39,7 @@ impl RelationalRuntime {
         });
         let Some(root) = root else { return false };
         let basis = crate::history::retention::VisibilitySnapshotBasis::from_applied_root(
-            binding.branch_id,
+            (*binding.branch_id).clone(),
             binding.version_id,
             root,
         );

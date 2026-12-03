@@ -42,7 +42,7 @@ impl SnapshotObservationInputs<'_> {
         let binding = active_binding
             .or(published_binding)
             .ok_or(RelationalSnapshotReleaseDenial::UnknownSnapshot)?;
-        if binding.branch_id != *handle.branch_id()
+        if *binding.branch_id != *handle.branch_id()
             || binding.version_id != handle.version_id()
             || binding.read_policy != handle.read_policy()
         {

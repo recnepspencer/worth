@@ -52,10 +52,29 @@ fn aspect_field_patch_canonical_bytes_use_shared_aspect_value_bodies() {
         let target_bytes = encode_aspect_field_locator(target);
         encode_u32(&mut expected_bytes, target_bytes.len() as u32);
         expected_bytes.extend_from_slice(&target_bytes);
-        encode_length_prefixed_aspect_value(&mut expected_bytes, value);
+        let value_bytes = encode_aspect_value(value);
+        encode_u32(&mut expected_bytes, value_bytes.len() as u32);
+        expected_bytes.extend_from_slice(&value_bytes);
     }
 
-    assert_eq!(patch.to_canonical_bytes().unwrap(), expected_bytes);
+    let encoded = patch.to_canonical_bytes().unwrap();
+    assert_eq!(encoded, expected_bytes);
+    assert_eq!(
+        encoded.capacity(),
+        encoded.len(),
+        "a patch is written once into an exactly sized buffer"
+    );
+    let mut prefixed = Vec::new();
+    for value in canonical_aspect_value_samples() {
+        let start = prefixed.len();
+        encode_length_prefixed_aspect_value(&mut prefixed, &value);
+        let body = encode_aspect_value(&value);
+        assert_eq!(
+            prefixed[start..start + 4],
+            (body.len() as u32).to_le_bytes()
+        );
+        assert_eq!(prefixed[start + 4..], body[..]);
+    }
     assert_eq!(
         AspectFieldPatch::from_canonical_bytes(&expected_bytes).unwrap(),
         patch

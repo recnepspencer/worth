@@ -53,6 +53,10 @@ impl VisibilitySnapshotBasis {
         self.key.branch_id()
     }
 
+    pub fn shared_branch_id(&self) -> &Arc<BranchId> {
+        self.key.shared_branch_id()
+    }
+
     pub const fn version_id(&self) -> VersionId {
         self.key.version_id()
     }

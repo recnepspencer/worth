@@ -19,7 +19,7 @@ pub fn read_view_from_snapshot_state(
     debug_assert_eq!(
         /* Proof: The handle binding and state key originate from one admitted snapshot observation. The private cache lookup requires that exact key before this read view is constructed; neither field has a facade mutation door. */
         state.basis.branch_id(),
-        &handle.branch_id
+        handle.branch_id()
     );
     debug_assert_eq!(
         /* Proof: The handle binding and state key originate from one admitted snapshot observation. The private cache lookup requires that exact key before this read view is constructed; neither field has a facade mutation door. */

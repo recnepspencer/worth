@@ -284,7 +284,7 @@ pub(crate) fn latest_published_snapshot(
     Some(
         worth_relational_branch::internal_port::snapshots::data::assemble_snapshot_handle(
             runtime.runtime_instance_id(),
-            binding.branch_id,
+            (*binding.branch_id).clone(),
             snapshot,
             version,
             binding.read_policy,

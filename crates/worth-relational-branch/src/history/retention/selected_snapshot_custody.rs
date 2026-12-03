@@ -39,7 +39,7 @@ impl VisibilitySnapshotBasis {
     ) -> Self {
         Self {
             key: VisibilitySnapshotStateKey::for_selection(
-                branch_id,
+                Arc::new(branch_id),
                 version_id,
                 root.id(),
                 root.schema_authority().authority_digest(),
@@ -57,7 +57,7 @@ impl VisibilitySnapshotBasis {
         let root = Arc::clone(observation.selected_root());
         Self {
             key: VisibilitySnapshotStateKey::for_selection(
-                observation.identity().branch_id().clone(),
+                Arc::clone(observation.identity().shared_branch_id()),
                 version_id,
                 root.id(),
                 root.schema_authority().authority_digest(),

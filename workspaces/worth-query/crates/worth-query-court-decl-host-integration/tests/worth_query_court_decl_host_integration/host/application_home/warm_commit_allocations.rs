@@ -6,7 +6,10 @@
 //! of copying them, and reuse their thread's kernel state cells. Aspect and
 //! field keys, field paths and mask paths share their text when cloned, and a
 //! commit's request lane borrows an idle Signal state instead of building a
-//! runtime and declaring a per-attempt node.
+//! runtime and declaring a per-attempt node. Relational encodes each canonical
+//! patch into one exactly sized buffer, shares branch names across identities,
+//! snapshot keys, handles and basis descriptors, and reads projected kind
+//! registrations by reference.
 use super::commit_media_cost::open;
 use super::pending_support::{scope, set};
 use super::*;
@@ -15,13 +18,17 @@ use worth_query_host::facade::{
 };
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
-/// A warm commit measures ~6,500 allocations here. Copying key text on every
-/// key, path or mask clone (~1,400), building a Signal runtime and declaring a
-/// per-attempt node for each request lane (~440), copying each scope's lease
-/// lineage and cancellation tokens again (~2,500), allocating a kernel state
-/// cell per scope (~400) or rebuilding the mutation binding descriptor and
-/// principal binding on each lookup (~250) exceeds this ceiling.
-const WARM_COMMIT_ALLOCATIONS: u64 = 6_650;
+/// A warm commit measures ~4,450 allocations here. Growing a fresh buffer per
+/// locator, value and patch for each canonical patch encoding (~210), copying
+/// the branch name with each snapshot key, handle, binding, identity or basis
+/// descriptor clone (~390), cloning kind registrations per projected entity
+/// (~75), copying key text on every key, path or mask clone (~1,400), building
+/// a Signal runtime and declaring a per-attempt node for each request lane
+/// (~440), copying each scope's lease lineage and cancellation tokens again
+/// (~2,500), allocating a kernel state cell per scope (~400) or rebuilding the
+/// mutation binding descriptor and principal binding on each lookup (~250)
+/// exceeds this ceiling.
+const WARM_COMMIT_ALLOCATIONS: u64 = 4_600;
 
 #[test]
 fn warm_local_mutation_stays_under_its_allocation_ceiling() {

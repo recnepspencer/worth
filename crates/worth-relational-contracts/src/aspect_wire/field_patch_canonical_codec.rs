@@ -2,9 +2,13 @@ use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 pub mod borrowed_allocation;
 pub use borrowed_allocation::decoded_bytes as field_patch_decoded_bytes;
 
+use super::aspect_locator_canonical_codec::writing::{
+    aspect_field_locator_len, encode_length_prefixed_aspect_field_locator,
+};
+use super::aspect_value_canonical_codec::writing::aspect_value_len;
 use super::{
-    decode_aspect_field_locator, decode_aspect_value, encode_aspect_field_locator,
-    encode_length_prefixed_aspect_value, encode_u32, AspectValueCanonicalCodecError,
+    decode_aspect_field_locator, decode_aspect_value, encode_length_prefixed_aspect_value,
+    encode_u32, AspectValueCanonicalCodecError,
 };
 use crate::transactions::data::aspect_field_patch::{
     validate_planned_aspect_field_locator, AspectFieldPatch,
@@ -44,7 +48,14 @@ impl From<AspectValueCanonicalCodecError> for AspectFieldPatchCodecError {
 pub fn encode_aspect_field_patch_canonical_bytes(
     patch: &AspectFieldPatch,
 ) -> Result<Vec<u8>, AspectFieldPatchCodecError> {
-    let mut bytes = Vec::new();
+    // Count, then write once: each entry is two `u32` prefixes and its bytes.
+    let length = patch.iter().fold(4_usize, |length, (locator, value)| {
+        length
+            .saturating_add(8)
+            .saturating_add(aspect_field_locator_len(locator))
+            .saturating_add(aspect_value_len(value))
+    });
+    let mut bytes = Vec::with_capacity(length);
     encode_u32(&mut bytes, patch.len() as u32);
     for (locator, value) in patch.iter() {
         encode_length_prefixed_aspect_field_locator(&mut bytes, locator);
@@ -82,12 +93,6 @@ pub fn decode_aspect_field_patch_canonical_bytes(
         .map(|(locator, value, _)| (locator, value))
         .collect();
     Ok(AspectFieldPatch::from_sorted_owned_entries(locators))
-}
-
-fn encode_length_prefixed_aspect_field_locator(bytes: &mut Vec<u8>, locator: &AspectFieldLocator) {
-    let locator_bytes = encode_aspect_field_locator(locator);
-    encode_u32(bytes, locator_bytes.len() as u32);
-    bytes.extend_from_slice(&locator_bytes);
 }
 
 fn decode_planned_aspect_field_locator(
