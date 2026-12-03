@@ -237,16 +237,20 @@ impl ApplicationFieldBindingRecipe {
             {
                 return false;
             }
-            return aspect.fields.iter().any(|field| {
-                self.locus.field() == field.field
-                    && self.matches_contract(FieldBindingContract {
+            return aspect
+                .fields
+                .binary_search_by(|field| field.field.as_str().cmp(self.locus.field()))
+                .ok()
+                .is_some_and(|index| {
+                    let field = &aspect.fields[index];
+                    self.matches_contract(FieldBindingContract {
                         scalar_family: field.scalar_family,
                         value_type: &field.value_type,
                         unit: field.unit.as_deref(),
                         frame: field.frame.as_deref(),
                         canonical: field.canonical.as_ref(),
                     })
-            });
+                });
         }
         let ApplicationSchemaMember::Field {
             entity,

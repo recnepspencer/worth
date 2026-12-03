@@ -286,6 +286,7 @@ fn install_aspect_contract(
         record.binding().clone(),
         prepared.basis,
         prepared.material,
+        prepared.commitment,
     ))
 }
 

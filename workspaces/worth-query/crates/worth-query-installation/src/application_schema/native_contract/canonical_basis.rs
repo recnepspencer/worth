@@ -3,6 +3,7 @@ use worth_foundational::facade::{
     CanonicalBasisReadyArtifact, CanonicalizationRuleVersion,
 };
 
+use super::CanonicalAspectContractCommitment;
 use crate::canonical_work::WorthQueryCanonicalWorkEvidence;
 
 use super::denial::{
@@ -53,7 +54,14 @@ impl CatalogCanonicalBudget {
             .map_err(|_| canonical_denial(subject))?;
         let material = canonical_basis_sequence_material(basis.payload());
         self.admit(subject, basis.payload().entries().len(), material.len())?;
-        Ok(PreparedCatalogContractBasis { basis, material })
+        let (commitment, work) = CanonicalAspectContractCommitment::derive(&basis)
+            .map_err(|_| canonical_denial(subject))?;
+        self.work = self.work.combine(work);
+        Ok(PreparedCatalogContractBasis {
+            basis,
+            material,
+            commitment,
+        })
     }
 
     fn admit(
@@ -93,6 +101,7 @@ impl CatalogCanonicalBudget {
 pub(super) struct PreparedCatalogContractBasis {
     pub(super) basis: CanonicalBasisReadyArtifact,
     pub(super) material: String,
+    pub(super) commitment: CanonicalAspectContractCommitment,
 }
 
 fn canonical_denial(subject: &str) -> WorthQueryApplicationSchemaContractCatalogDenial {

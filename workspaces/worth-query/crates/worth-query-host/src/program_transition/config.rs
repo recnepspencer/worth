@@ -31,7 +31,7 @@ pub struct WorthQueryProgramTransitionOpenConfig {
     resources: DerivedIndexMaintenanceBudget,
     max_entities_per_kind: usize,
     workflow_dispositions: Option<WorthQueryWorkflowDispositions>,
-    merge_policies: Option<crate::program::MergePolicyCheck>,
+    merge_policies: Option<fn() -> Result<(), MergeDenial>>,
 }
 
 impl WorthQueryProgramTransitionOpenConfig {
@@ -48,7 +48,7 @@ impl WorthQueryProgramTransitionOpenConfig {
     /// Refuses the merge policies of the program opened, before the Home is touched,
     /// where its schema cannot hold them.
     pub fn checking_merge_policies<Program: crate::InstallableProgram>(mut self) -> Self {
-        self.merge_policies = Some(crate::program::check_merge_policies::<Program>);
+        self.merge_policies = Some(crate::program::check_transition_merge_policies::<Program>);
         self
     }
 

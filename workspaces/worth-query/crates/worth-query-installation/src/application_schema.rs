@@ -24,6 +24,7 @@ pub use inbound_occurrence::InstalledInboundOccurrenceContract;
 pub(crate) use inbound_occurrence::{
     install_inbound_occurrence, InboundOccurrenceInstallationDenial,
 };
+pub(crate) use installed::InstalledBindingMembers;
 #[doc(hidden)]
 pub use installed::InstalledSchemaView;
 pub use installed::WorthQueryInstalledApplicationSchema;
@@ -31,6 +32,7 @@ pub use invariant::{
     WorthQueryInstalledApplicationInvariant, WorthQueryInstalledApplicationInvariantCatalog,
     WorthQueryInstalledApplicationInvariantDescriptor,
 };
+pub(crate) use native_contract::CanonicalAspectContractCommitment;
 pub use native_contract::{
     declared_application_aspect, WorthQueryApplicationSchemaContractCatalogDenial,
     WorthQueryApplicationSchemaContractCatalogDenialKind,

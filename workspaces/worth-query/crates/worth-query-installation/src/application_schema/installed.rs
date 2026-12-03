@@ -1,7 +1,9 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+mod binding_members;
 mod codec_correspondence;
+pub(crate) use binding_members::InstalledBindingMembers;
 mod construction;
 mod inbound;
 mod view;
@@ -59,6 +61,7 @@ pub struct WorthQueryInstalledApplicationSchema<Schema> {
     pub(crate) schema_name: String,
     pub(crate) schema_identity: CanonicalDigestId,
     pub(crate) schema: ErasedApplicationSchemaDeclaration,
+    owner_declared: bool,
     pub(crate) member_provenance: ApplicationSchemaMemberProvenance,
     pub(crate) capability_registry: ApplicationCapabilityRegistry,
     authorization_policy_registry: ApplicationAuthorizationPolicyRegistry,
@@ -209,12 +212,6 @@ where
         &self,
     ) -> &[WorthQueryPortableNativeAspectContractRecord] {
         self.portable_native_contracts.as_ref()
-    }
-
-    pub(crate) fn portable_operation_contracts(
-        &self,
-    ) -> &[WorthQueryPortableApplicationOperationContractRecord] {
-        self.portable_operation_contracts.as_ref()
     }
 
     /// Every installed ability policy on `scope_entity`, in ability order.

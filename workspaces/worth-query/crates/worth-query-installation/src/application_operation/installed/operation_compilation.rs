@@ -18,8 +18,10 @@ use crate::application_aftermath::{
     install_application_aftermath, InstalledExternalEffectContract,
     WorthQueryInstalledAftermathContract,
 };
-use crate::application_schema::WorthQueryInstalledApplicationInvariantDescriptor;
-use crate::application_schema::WorthQueryInstalledApplicationSchemaContractCatalog;
+use crate::application_schema::{
+    WorthQueryInstalledApplicationInvariantDescriptor,
+    WorthQueryInstalledApplicationSchemaContractCatalog,
+};
 use crate::domain_operation::{
     WorthQueryOperationGraphReadContract, WorthQueryOperationTouchContract,
 };
@@ -95,15 +97,11 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
         operation: &str,
         input_type: &str,
     ) -> Result<Self, WorthQueryApplicationOperationInstallationDenial> {
-        if !members.iter().any(|member| {
-            matches!(
-                member,
-                ApplicationSchemaMember::Operation {
-                    operation: candidate,
-                    input_type: candidate_input,
-                } if candidate == operation && candidate_input.as_str() == input_type
-            )
-        }) {
+        if !super::super::operation_declaration_resolution::declared_operation_input(
+            members, operation,
+        )
+        .is_some_and(|installed| installed.as_str() == input_type)
+        {
             return Err(operation_denial(
                 WorthQueryApplicationOperationInstallationDenialKind::OperationNotInstalled,
                 operation,
@@ -190,12 +188,11 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
             &self.operation,
             ability_requirements.len(),
             operation_capability_count(self.members, &self.operation, &self.input_type),
-            self.members.iter().any(|member| {
-                matches!(
-                    member, ApplicationSchemaMember::OperationPrincipalOnly { operation }
-                        if operation == &self.operation
-                )
-            }),
+            self.members
+                .binary_search(&ApplicationSchemaMember::OperationPrincipalOnly {
+                    operation: self.operation.clone(),
+                })
+                .is_ok(),
         )?;
         let additional_authorization_fact_count =
             progression_support_fact_count(self.members, &self.operation, &self.input_type);
@@ -265,16 +262,41 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
             })
             .collect();
         let sealed = WorthQuerySealedOperationContractCompilation {
-            managed_index_reads: self.members.iter()
+            managed_index_reads: self
+                .members
+                .iter()
                 .filter_map(|member| match member {
-                    ApplicationSchemaMember::OperationDecisionRead { operation, target: ApplicationOperationDecisionReadTarget::ManagedIndex { parent } } if operation == &self.operation => Some(parent.clone()), _ => None,
-                }).collect(),
-            shared_owner_managed_index_reads: self.members.iter()
-                .filter_map(|member| match member {
-                    ApplicationSchemaMember::OperationDecisionRead { operation, target: ApplicationOperationDecisionReadTarget::SharedOwnerManagedIndex { parent, relation, owner, member } } if operation == &self.operation =>
-                        Some(crate::application_operation::WorthQuerySharedOwnerManagedIndexRead::new(parent.clone(), relation.clone(), owner.clone(), member.clone())),
+                    ApplicationSchemaMember::OperationDecisionRead {
+                        operation,
+                        target: ApplicationOperationDecisionReadTarget::ManagedIndex { parent },
+                    } if operation == &self.operation => Some(parent.clone()),
                     _ => None,
-                }).collect(),
+                })
+                .collect(),
+            shared_owner_managed_index_reads: self
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    ApplicationSchemaMember::OperationDecisionRead {
+                        operation,
+                        target:
+                            ApplicationOperationDecisionReadTarget::SharedOwnerManagedIndex {
+                                parent,
+                                relation,
+                                owner,
+                                member,
+                            },
+                    } if operation == &self.operation => Some(
+                        crate::application_operation::WorthQuerySharedOwnerManagedIndexRead::new(
+                            parent.clone(),
+                            relation.clone(),
+                            owner.clone(),
+                            member.clone(),
+                        ),
+                    ),
+                    _ => None,
+                })
+                .collect(),
             body: self.portable_contract.body().cloned(),
             authorization,
             ability_requirements,

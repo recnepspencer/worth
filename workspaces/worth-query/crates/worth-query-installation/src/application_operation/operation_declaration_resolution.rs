@@ -9,6 +9,31 @@ use super::{
     WorthQueryApplicationOperationInstallationDenialKind,
 };
 use crate::application_schema::WorthQueryInstalledApplicationSchema;
+use worth_query_declaration::facade::portable_identity::WorthQueryPortableTypeIdentity;
+
+/// Finds the operation in an installed declaration's canonically sorted members.
+pub(super) fn declared_operation_input<'a>(
+    members: &'a [ApplicationSchemaMember],
+    operation: &str,
+) -> Option<&'a WorthQueryPortableTypeIdentity> {
+    const OPERATION_VARIANT: ApplicationSchemaMember = ApplicationSchemaMember::Operation {
+        operation: String::new(),
+        input_type: WorthQueryPortableTypeIdentity::declared(""),
+    };
+    let index = members
+        .binary_search_by(|member| match member {
+            ApplicationSchemaMember::Operation {
+                operation: candidate,
+                ..
+            } => candidate.as_str().cmp(operation),
+            _ => member.cmp(&OPERATION_VARIANT),
+        })
+        .ok()?;
+    match &members[index] {
+        ApplicationSchemaMember::Operation { input_type, .. } => Some(input_type),
+        _ => None,
+    }
+}
 
 /// The exact installed declaration named by a typed operation reference.
 ///
@@ -49,20 +74,9 @@ where
             operation,
         ));
     }
-    let installed = schema
-        .installed_declaration()
-        .members()
-        .iter()
-        .any(|member| {
-            matches!(
-                member,
-                ApplicationSchemaMember::Operation {
-                    operation: installed,
-                    input_type: installed_input,
-                } if installed == operation && installed_input.as_str() == input_type
-            )
-        });
-    if !installed {
+    if !declared_operation_input(schema.installed_declaration().members(), operation)
+        .is_some_and(|installed| installed.as_str() == input_type)
+    {
         return Err(operation_denial(
             WorthQueryApplicationOperationInstallationDenialKind::OperationNotInstalled,
             operation,

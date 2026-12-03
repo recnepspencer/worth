@@ -5,7 +5,7 @@ use worth_foundational::facade::{
     AspectBinding, AspectContract, CanonicalBasisReadyArtifact, FieldKey,
 };
 
-use super::WorthQueryInstalledApplicationAspectLocus;
+use super::{CanonicalAspectContractCommitment, WorthQueryInstalledApplicationAspectLocus};
 
 /// Installed, immutable native contract for one application entity/aspect locus.
 #[derive(Clone)]
@@ -16,6 +16,7 @@ pub struct WorthQueryInstalledApplicationAspectContract {
     binding: AspectBinding,
     canonical_contract_basis: Arc<CanonicalBasisReadyArtifact>,
     canonical_contract_material: Arc<str>,
+    canonical_contract_commitment: CanonicalAspectContractCommitment,
 }
 
 impl WorthQueryInstalledApplicationAspectContract {
@@ -26,6 +27,7 @@ impl WorthQueryInstalledApplicationAspectContract {
         binding: AspectBinding,
         canonical_contract_basis: CanonicalBasisReadyArtifact,
         canonical_contract_material: String,
+        canonical_contract_commitment: CanonicalAspectContractCommitment,
     ) -> Self {
         Self {
             locus,
@@ -34,6 +36,7 @@ impl WorthQueryInstalledApplicationAspectContract {
             binding,
             canonical_contract_basis: Arc::new(canonical_contract_basis),
             canonical_contract_material: Arc::from(canonical_contract_material),
+            canonical_contract_commitment,
         }
     }
 
@@ -89,6 +92,10 @@ impl WorthQueryInstalledApplicationAspectContract {
 
     pub(crate) fn retain_canonical_contract_basis(&self) -> Arc<CanonicalBasisReadyArtifact> {
         Arc::clone(&self.canonical_contract_basis)
+    }
+
+    pub(crate) const fn canonical_contract_commitment(&self) -> &CanonicalAspectContractCommitment {
+        &self.canonical_contract_commitment
     }
 
     pub fn canonical_contract_material(&self) -> &str {

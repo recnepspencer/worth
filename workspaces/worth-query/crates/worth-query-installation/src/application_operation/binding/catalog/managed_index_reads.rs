@@ -9,10 +9,10 @@ use worth_query_declaration::facade::{
 
 pub(super) fn validate<S: ApplicationSchema>(
     schema: &WorthQueryInstalledApplicationSchema<S>,
+    members: &InstalledBindingMembers<'_>,
     mutation: &ApplicationMutationBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationOperationInstallationDenial> {
-    for target in worth_query_declaration::facade::application_schema::application_operation_decision_read_targets(
-        schema.installed_declaration().members(), mutation.operation_name()) {
+    for target in members.decision_read_targets(mutation.operation_name()) {
         let (parent, peer_member) = match target {
             Read::ManagedIndex { parent } => (parent, None),
             Read::SharedOwnerManagedIndex { parent, member, .. } => (parent, Some(member)),

@@ -7,11 +7,11 @@ use crate::domain_operation::{
 };
 use worth_foundational::facade::CanonicalDigestDerivationDenial;
 
-pub(super) fn encode_touch<'a>(
+pub(super) fn encode_touch(
     basis: &mut InstallationCanonicalIdentityBasis,
-    table: &mut AspectContractTable<'a>,
+    table: &mut AspectContractTable,
     prefix: &str,
-    contract: &'a WorthQueryOperationTouchContract,
+    contract: &WorthQueryOperationTouchContract,
 ) -> Result<(), CanonicalDigestDerivationDenial> {
     let WorthQueryOperationTouchContract::Declared {
         graph_roles,
@@ -31,11 +31,11 @@ pub(super) fn encode_touch<'a>(
     Ok(())
 }
 
-pub(super) fn encode_read_scope<'a>(
+pub(super) fn encode_read_scope(
     basis: &mut InstallationCanonicalIdentityBasis,
-    table: &mut AspectContractTable<'a>,
+    table: &mut AspectContractTable,
     prefix: &str,
-    scope: &'a WorthQueryOperationGraphReadScope,
+    scope: &WorthQueryOperationGraphReadScope,
 ) -> Result<(), CanonicalDigestDerivationDenial> {
     match scope {
         WorthQueryOperationGraphReadScope::DerivedSource(scope) => {
@@ -67,7 +67,7 @@ pub(super) fn encode_read_scope<'a>(
             table.encode_reference(
                 basis,
                 &format!("{prefix}.contract"),
-                projection.projection().canonical_contract_basis(),
+                projection.projection().canonical_contract_commitment(),
             )?;
             super::mask_encoding::encode_mask(basis, prefix, projection.projection())?;
         }
@@ -82,11 +82,11 @@ pub(super) fn encode_read_scope<'a>(
     Ok(())
 }
 
-fn encode_touch_scope<'a>(
+fn encode_touch_scope(
     basis: &mut InstallationCanonicalIdentityBasis,
-    table: &mut AspectContractTable<'a>,
+    table: &mut AspectContractTable,
     prefix: &str,
-    scope: &'a WorthQueryOperationTouchScope,
+    scope: &WorthQueryOperationTouchScope,
 ) -> Result<(), CanonicalDigestDerivationDenial> {
     match scope {
         WorthQueryOperationTouchScope::RemoveAspect(scope) => {
@@ -96,7 +96,7 @@ fn encode_touch_scope<'a>(
             table.encode_reference(
                 basis,
                 &format!("{prefix}.contract"),
-                scope.canonical_contract_basis(),
+                scope.canonical_contract_commitment(),
             )?;
         }
         WorthQueryOperationTouchScope::InitializeRelationField(field)
@@ -120,7 +120,7 @@ fn encode_touch_scope<'a>(
             table.encode_reference(
                 basis,
                 &format!("{prefix}.contract"),
-                field.canonical_contract_basis(),
+                field.canonical_contract_commitment(),
             )?;
             for (index, part) in field.field_path().fields().iter().enumerate() {
                 basis.text(format!("{prefix}.field[{index}]"), part.as_str())?;
@@ -144,7 +144,7 @@ fn encode_touch_scope<'a>(
             table.encode_reference(
                 basis,
                 &format!("{prefix}.contract"),
-                field.canonical_contract_basis(),
+                field.canonical_contract_commitment(),
             )?;
             for (index, part) in field.field_path().fields().iter().enumerate() {
                 basis.text(format!("{prefix}.field[{index}]"), part.as_str())?;

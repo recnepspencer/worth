@@ -8,7 +8,7 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationSchema, ApplicationSchemaMember},
 };
 
-use crate::application_schema::WorthQueryInstalledApplicationSchema;
+use crate::application_schema::{InstalledBindingMembers, WorthQueryInstalledApplicationSchema};
 
 use super::WorthQueryCompiledApplicationMutationBinding;
 mod managed_index_reads;
@@ -60,6 +60,7 @@ impl WorthQueryInstalledApplicationMutationCatalog {
 
 pub(crate) fn compile_application_mutation_catalog<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
 ) -> Result<
     WorthQueryInstalledApplicationMutationCatalog,
     WorthQueryApplicationOperationInstallationDenial,
@@ -75,24 +76,21 @@ where
         if !schema
             .installed_declaration()
             .members()
-            .iter()
-            .any(|member| {
-                matches!(
-                    member, ApplicationSchemaMember::ApplicationMutation { description }
-                        if description == descriptor.description()
-                )
+            .binary_search(&ApplicationSchemaMember::ApplicationMutation {
+                description: descriptor.description().clone(),
             })
+            .is_ok()
         {
             return Err(denial(
                 DenialKind::MutationBindingMeaningChanged,
                 descriptor.identity(),
             ));
         }
-        validate_scope(schema, descriptor)?;
-        validate_principal(schema, descriptor)?;
+        validate_scope(schema, members, descriptor)?;
+        validate_principal(schema, members, descriptor)?;
         validate_outputs(schema, descriptor)?;
-        source_query::validate(schema, descriptor)?;
-        managed_index_reads::validate(schema, descriptor)?;
+        source_query::validate(schema, members, descriptor)?;
+        managed_index_reads::validate(schema, members, descriptor)?;
         if let Some(existing) = descriptors.insert(descriptor.identity().to_owned(), descriptor) {
             let kind = if existing == descriptor {
                 DenialKind::MutationBindingIdentityCollision
@@ -163,30 +161,23 @@ fn validate_operation<Schema>(
 where
     Schema: ApplicationSchema,
 {
-    let matching_name = schema
-        .installed_declaration()
-        .members()
-        .iter()
-        .find_map(|member| match member {
-            ApplicationSchemaMember::Operation {
-                operation,
-                input_type,
-            } if operation == descriptor.operation_name() => Some(input_type),
-            _ => None,
-        });
-    let Some(input_type) = matching_name else {
+    let Some(input_type) =
+        crate::application_operation::operation_declaration_resolution::declared_operation_input(
+            schema.installed_declaration().members(),
+            descriptor.operation_name(),
+        )
+    else {
         return Err(denial(
             DenialKind::MutationBindingOperationNotInstalled,
             descriptor.identity(),
         ));
     };
     let portable_contract_exists = schema
-        .portable_operation_contracts()
-        .iter()
-        .any(|contract| {
-            contract.operation() == descriptor.operation_name()
-                && contract.input_type() == descriptor.input_identity()
-        });
+        .portable_operation_contract(
+            descriptor.operation_name(),
+            descriptor.input_identity().as_str(),
+        )
+        .is_some();
     if input_type != descriptor.input_identity()
         || !schema
             .member_provenance
@@ -203,15 +194,19 @@ where
 
 fn validate_scope<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
     descriptor: &ApplicationMutationBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationOperationInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
     let recipe = descriptor.scope().field();
-    let exact_member = schema
-        .installed_declaration()
-        .members()
+    let exact_member = members
+        .fields(
+            recipe.locus().entity(),
+            recipe.locus().aspect(),
+            recipe.locus().field(),
+        )
         .iter()
         .any(|member| match member {
             ApplicationSchemaMember::Field {
@@ -260,13 +255,14 @@ where
 
 fn validate_principal<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
     descriptor: &ApplicationMutationBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationOperationInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
     let contract = descriptor.principal();
-    let exact_member = schema.installed_declaration().members().iter().any(|member| matches!(
+    let exact_member = members.principals(contract.name()).iter().any(|member| matches!(
         member,
         ApplicationSchemaMember::PrincipalBinding {
             binding, mapping_entity, identity_aspect, identity_field, status_aspect,
@@ -328,8 +324,10 @@ where
         let entity_exists = schema
             .installed_declaration()
             .members()
-            .iter()
-            .any(|member| matches!(member, ApplicationSchemaMember::Entity { entity } if entity == role.entity()));
+            .binary_search(&ApplicationSchemaMember::Entity {
+                entity: role.entity().to_owned(),
+            })
+            .is_ok();
         if !entity_exists {
             return Err(denial(
                 DenialKind::MutationOutputEntityNotInstalled,
@@ -354,8 +352,10 @@ where
         let entity_exists = schema
             .installed_declaration()
             .members()
-            .iter()
-            .any(|member| matches!(member, ApplicationSchemaMember::Entity { entity } if entity == family.entity()));
+            .binary_search(&ApplicationSchemaMember::Entity {
+                entity: family.entity().to_owned(),
+            })
+            .is_ok();
         if !entity_exists {
             return Err(denial(
                 DenialKind::MutationOutputEntityNotInstalled,

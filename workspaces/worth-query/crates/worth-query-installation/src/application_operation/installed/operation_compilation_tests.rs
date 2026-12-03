@@ -226,6 +226,7 @@ fn compile_with_portable_members(
             paths: vec![path],
         },
     ]);
+    members.sort();
     WorthQueryApplicationOperationCompilation::resolve(
         binding,
         &members,

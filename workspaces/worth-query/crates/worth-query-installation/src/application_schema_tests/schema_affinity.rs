@@ -61,3 +61,35 @@ fn installed_schema_binding_rejects_package_and_admission_identity_drift() {
         WorthQueryInstalledApplicationSchemaDenialKind::AdmissionIdentityChanged
     );
 }
+
+#[test]
+fn bootstrap_target_refuses_stale_generation_and_changed_package() {
+    let runtime = WorthQueryInstallationRuntimeIdentity::fresh();
+    let equivalent_runtime = runtime.retained();
+    let drifted_runtime = runtime.retained();
+    let index = installed_index_with(runtime, false, "support");
+    let declaration = ApplicationSchemaDeclaration::<TestSchema>::from_schema_owner().unwrap();
+    let schema = index.bind_application_schema(declaration).unwrap();
+    let binding = schema.binding_identity();
+
+    index
+        .validate_bootstrap_target::<TestSchema>(&binding, &index)
+        .unwrap();
+    installed_index_with(equivalent_runtime, false, "support")
+        .validate_bootstrap_target::<TestSchema>(&binding, &index)
+        .unwrap();
+
+    for stale in [
+        installed_index(),
+        index.successor_generation(),
+        installed_index_with(drifted_runtime, true, "support"),
+    ] {
+        let denial = stale
+            .validate_bootstrap_target::<TestSchema>(&binding, &index)
+            .unwrap_err();
+        assert_eq!(
+            denial.kind(),
+            WorthQueryInstalledApplicationSchemaDenialKind::SchemaMeaningChanged
+        );
+    }
+}

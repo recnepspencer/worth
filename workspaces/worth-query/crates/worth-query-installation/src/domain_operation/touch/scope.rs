@@ -1,7 +1,8 @@
+use crate::application_schema::CanonicalAspectContractCommitment;
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use worth_foundational::facade::{AspectContract, CanonicalBasisReadyArtifact, CanonicalFieldPath};
+use worth_foundational::facade::{AspectContract, CanonicalFieldPath};
 use worth_query_declaration::facade::application_schema::ApplicationSchemaBindingIdentity;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -129,7 +130,7 @@ pub struct WorthQueryOperationFieldTouchScope {
     schema: ApplicationSchemaBindingIdentity,
     entity: String,
     contract: AspectContract,
-    canonical_contract_basis: Arc<CanonicalBasisReadyArtifact>,
+    canonical_contract_commitment: CanonicalAspectContractCommitment,
     canonical_contract_material: Arc<str>,
     field_path: CanonicalFieldPath,
 }
@@ -145,7 +146,7 @@ impl WorthQueryOperationFieldTouchScope {
             schema,
             entity,
             contract: installed.contract().clone(),
-            canonical_contract_basis: installed.retain_canonical_contract_basis(),
+            canonical_contract_commitment: installed.canonical_contract_commitment().clone(),
             canonical_contract_material: installed.retain_canonical_contract_material(),
             field_path,
         }
@@ -163,10 +164,9 @@ impl WorthQueryOperationFieldTouchScope {
         &self.contract
     }
 
-    pub(crate) fn canonical_contract_basis(&self) -> &CanonicalBasisReadyArtifact {
-        self.canonical_contract_basis.as_ref()
+    pub(crate) const fn canonical_contract_commitment(&self) -> &CanonicalAspectContractCommitment {
+        &self.canonical_contract_commitment
     }
-
     pub(crate) fn canonical_contract_material(&self) -> &str {
         self.canonical_contract_material.as_ref()
     }

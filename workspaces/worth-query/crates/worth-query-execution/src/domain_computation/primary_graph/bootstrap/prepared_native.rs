@@ -168,6 +168,7 @@ impl PreparedPrimaryGraphMeaning {
             installed_operations: installed.installed_view().retain_operation_catalog(),
             value_bindings: installed.value_bindings().clone(),
             runtime_authority: runtime.authority_identity(),
+            owner_declared_schema: installed.is_owner_declared(),
             installed_packages: runtime.retain_installed_packages(),
             graph,
             resource_support: self.resource_support,

@@ -10,7 +10,9 @@ use worth_query_admission::facade::authenticated_principal::{
 };
 use worth_query_declaration::facade::{
     application_program::{ApplicationProgramDefinition, ApplicationProgramOutputsShape},
-    application_schema::{ApplicationSchema as _, ApplicationSchemaComposition},
+    application_schema::{
+        ApplicationSchema as _, ApplicationSchemaComposition, ApplicationSchemaDeclaration,
+    },
 };
 use worth_query_execution::facade::{
     application_contribution::WorthQueryApplicationContributionTuple,
@@ -99,11 +101,18 @@ where
 }
 
 /// Refuses merge policies a program's schema cannot hold.
-pub(crate) type MergePolicyCheck = fn() -> Result<(), MergeDenial>;
+pub(crate) type MergePolicyCheck<Schema> =
+    fn(&ApplicationSchemaDeclaration<Schema>) -> Result<(), MergeDenial>;
 
-pub(crate) fn check_merge_policies<P: InstallableProgram>() -> Result<(), MergeDenial> {
+pub(crate) fn check_merge_policies<P: InstallableProgram>(
+    schema: &ApplicationSchemaDeclaration<P::Schema>,
+) -> Result<(), MergeDenial> {
+    P::merge_policies().check(schema)
+}
+
+pub(crate) fn check_transition_merge_policies<P: InstallableProgram>() -> Result<(), MergeDenial> {
     match P::Schema::declaration() {
-        Ok(schema) => P::merge_policies().check(&schema),
+        Ok(schema) => check_merge_policies::<P>(&schema),
         // Opening refuses the schema itself.
         Err(_) => Ok(()),
     }

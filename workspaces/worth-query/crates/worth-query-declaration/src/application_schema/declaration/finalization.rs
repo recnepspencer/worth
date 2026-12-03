@@ -89,6 +89,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
                 contributions,
             },
             member_provenance: self.member_provenance,
+            owner_declared: false,
             _schema: PhantomData,
         })
     }

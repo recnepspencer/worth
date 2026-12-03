@@ -217,11 +217,7 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
         let abilities = ability_requirements(schema, operation)?;
         let binding_identity = schema.binding_identity();
         let portable_contract = schema
-            .portable_operation_contracts()
-            .iter()
-            .find(|record| {
-                record.operation() == operation && record.input_type().as_str() == input_type
-            })
+            .portable_operation_contract(operation, input_type)
             .ok_or_else(|| {
                 super::installed_contract_support::operation_denial(
                     super::WorthQueryApplicationOperationInstallationDenialKind::InvalidGraphObligationContract,

@@ -44,6 +44,8 @@ fn maximum_admitted_package_installs_and_one_more_byte_refuses_at_the_door() {
         .unwrap()
         .installed_operation(model::operation())
         .expect("largest admitted package installs");
+    // Even fixed-width aspect commitments leave this operation above the
+    // former entry ceiling because each distinct scope is still bound.
     assert!(
         operation
             .graph_obligations()
