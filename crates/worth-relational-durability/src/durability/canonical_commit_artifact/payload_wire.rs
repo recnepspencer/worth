@@ -2,9 +2,9 @@
 //! authoritative envelope projection. Emission borrows the live envelope;
 //! decoding borrows the payload bytes and grants nothing until readmission.
 
-use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 use serde::Serialize;
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeOwnerPort as _;
 pub mod seed;
 pub(super) use seed::decode_payload;
 
@@ -20,6 +20,11 @@ pub(super) struct ArtifactPayloadRef<'a> {
     original_inputs:
         Option<&'a branch::history::data::canonical_commit_envelope::recorded_inputs::RecordedCanonicalInputs>,
 }
+
+/// Bytes of [`ArtifactPayloadRef`]'s named MessagePack map around its field
+/// values: the three-entry map marker and each field name's string key.
+pub(super) const FIELD_FRAMING_LEN: usize =
+    1 + (1 + "position".len()) + (1 + "canonical".len()) + (1 + "original_inputs".len());
 
 impl<'a> ArtifactPayloadRef<'a> {
     pub(super) fn new(

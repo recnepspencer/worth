@@ -8,6 +8,7 @@ use std::{
     sync::Arc,
 };
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, MapKernelContext};
+use worth_relational_contracts::internal_port::durability::artifact_payload_emission::staged::StagedWrite;
 
 #[derive(Debug)]
 pub struct RelationalOriginalRootCommitEvidence {
@@ -50,9 +51,12 @@ impl RelationalOriginalRootCommitEvidence {
                 context,
                 refusal: None,
             };
-            let encoded = envelope
-                .write_authoritative_payload(&mut writer)
-                .map(|()| writer.retain_exact());
+            let mut staged = StagedWrite::new(&mut writer);
+            let encoded = match envelope.write_authoritative_payload(&mut staged) {
+                Ok(()) => staged.finish().map_err(drop),
+                Err(_) => Err(()),
+            }
+            .map(|()| writer.retain_exact());
             answer = Some(match (encoded, writer.refusal.take()) {
                 (_, Some(cause)) => Err(cause),
                 (Err(_), None) => Err(Denial::CanonicalEnvelopeMismatch),
