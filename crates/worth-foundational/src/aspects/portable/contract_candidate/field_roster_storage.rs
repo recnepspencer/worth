@@ -45,8 +45,9 @@ mod tests {
         );
         let mut candidate = PortableAspectContract::from_contract(&scalar);
         assert_eq!(candidate.struct_field_count(), 0);
-        let mut name = String::with_capacity(512);
-        name.push_str("wide_key");
+        // A key whose own text backing is wide, so including nested key
+        // storage would visibly change the roster quote.
+        let name = "wide_key".repeat(64);
         let mut fields = Vec::with_capacity(8);
         fields.push(PortableFieldDeclaration {
             key: FieldKey::new(name).unwrap(),

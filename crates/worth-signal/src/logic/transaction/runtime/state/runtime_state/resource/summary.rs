@@ -1,8 +1,8 @@
 use crate::data::resource::{
     DeniedResourcePolicyRestoreCompatibility, LoweredResourceDescriptor,
-    ResourceBranchRestoreReport, ResourceNodeDeclaration, ResourceNodeId,
+    ResourceBranchRestoreReport, ResourceLifecycleClass, ResourceNodeDeclaration, ResourceNodeId,
     ResourcePolicyCompatibilityReport, ResourcePolicyRestoreCompatibilityProof,
-    ResourceRuntimeSummary, ResourceRuntimeSummaryReadReport,
+    ResourceRequestHandle, ResourceRuntimeSummary, ResourceRuntimeSummaryReadReport,
 };
 
 use super::super::SignalRuntime;
@@ -25,6 +25,26 @@ where
         );
         self.resource
             .summary_read_report_optional(capture_telemetry.then_some(&mut self.telemetry.resource))
+    }
+
+    /// The lifecycle class of the latest request on a resource node;
+    /// `Unrequested` before its first request.
+    pub fn resource_node_lifecycle_class(&self, node: ResourceNodeId) -> ResourceLifecycleClass {
+        self.assert_construction_state_access();
+        self.resource
+            .lifecycle_summary_for_node(node)
+            .map_or(ResourceLifecycleClass::Unrequested, |summary| {
+                summary.lifecycle()
+            })
+    }
+
+    /// The request live on a resource node, if any.
+    pub fn active_resource_request_for_node(
+        &self,
+        node: ResourceNodeId,
+    ) -> Option<ResourceRequestHandle> {
+        self.assert_construction_state_access();
+        self.resource.active_request_handle_for_node(node)
     }
 
     pub fn resource_descriptor_for_node(

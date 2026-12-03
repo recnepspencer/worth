@@ -68,12 +68,14 @@ impl ResourcePolicyVersion {
     }
 }
 
+/// Immutable once resolved and cloned into every lowered descriptor and
+/// request, so clones share one text allocation.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ResourcePolicyDigest(String);
+pub struct ResourcePolicyDigest(std::sync::Arc<str>);
 
 impl ResourcePolicyDigest {
     pub(crate) fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(std::sync::Arc::from(value.into()))
     }
 
     pub fn as_str(&self) -> &str {

@@ -4,6 +4,7 @@ mod contracts;
 mod evolution;
 mod front_doors;
 mod identity;
+mod key_text;
 mod keys;
 mod masks;
 mod patches;

@@ -77,6 +77,12 @@ where
         self.assert_construction_state_access();
     }
 
+    /// Whether owner services are sealed, after which construction-state
+    /// reads such as the resource runtime summary are unavailable.
+    pub fn owner_services_sealed(&self) -> bool {
+        self.owner_services.is_sealed()
+    }
+
     pub(in crate::logic::transaction::runtime::state) fn assert_construction_state_access(&self) {
         assert!(
             !self.owner_services.is_sealed(),

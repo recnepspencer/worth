@@ -54,7 +54,8 @@ impl ContractValidatedAspectValue {
     /// Newly admitted cell, cloned key and reachable immutable contract backing.
     /// Payload storage is described separately by its concrete value owner.
     pub fn admission_storage_bytes(contract: &AspectContract) -> Option<usize> {
-        Self::admission_cell_storage_bytes()?.checked_add(contract.key().as_str().len())
+        Self::admission_cell_storage_bytes()?
+            .checked_add(contract.key().owned_allocation_capacity_bytes())
     }
 
     /// Actual admitted-value Arc cell, excluding its separately owned key and payload.
@@ -233,10 +234,16 @@ impl ContractValidatedAspectValue {
         if !visitor.visit(observation) {
             return;
         }
-        self.value
-            .key
-            .visit_allocations(unique, self.value.birth_seq, visitor);
-        if !self.value.contract.shares_definition(&previous.value.contract) {
+        if !self.value.key.shares_text_allocation(&previous.value.key) {
+            self.value
+                .key
+                .visit_allocations(unique, self.value.birth_seq, visitor);
+        }
+        if !self
+            .value
+            .contract
+            .shares_definition(&previous.value.contract)
+        {
             self.value.contract.visit_allocations(unique, visitor);
         }
         match (&self.value.kind, &previous.value.kind) {

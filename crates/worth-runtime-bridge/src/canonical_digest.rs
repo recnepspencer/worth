@@ -30,20 +30,29 @@ impl CanonicalDigest {
         self.0.into()
     }
 
+    /// `{domain}:sha256:{lowercase hex}`, written into one exactly sized buffer.
     pub(crate) fn for_domain(&self, domain: &str) -> String {
-        let digest = &self.0;
-        format!("{domain}:sha256:{digest:x}")
+        const TAG: &str = ":sha256:";
+        let mut labelled = String::with_capacity(domain.len() + TAG.len() + 2 * self.0.len());
+        labelled.push_str(domain);
+        labelled.push_str(TAG);
+        push_hex(&mut labelled, &self.0);
+        labelled
     }
 }
 
 pub(crate) fn hex_bytes(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut encoded = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        encoded.push(char::from(HEX[usize::from(byte >> 4)]));
-        encoded.push(char::from(HEX[usize::from(byte & 0xf)]));
-    }
+    push_hex(&mut encoded, bytes);
     encoded
+}
+
+fn push_hex(text: &mut String, bytes: &[u8]) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for &byte in bytes {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 0xf)]));
+    }
 }
 
 #[cfg(test)]

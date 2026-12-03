@@ -82,22 +82,50 @@ impl AspectContract {
         std::sync::Arc::ptr_eq(&self.definition, &other.definition)
     }
 
+    /// Reports the definition allocation, then each key text it names as its
+    /// own allocation: key texts are shared with the states, values and
+    /// masks that clone those keys, so a visitor union counts each once.
     pub(crate) fn visit_allocations(
         &self,
         ancestor_unique: bool,
         visitor: &mut dyn crate::aspects::FoundationalAllocationVisitor,
     ) {
         let strong_count = std::sync::Arc::strong_count(&self.definition);
-        visitor.visit(crate::aspects::FoundationalAllocationObservation {
+        let unique = ancestor_unique && strong_count == 1;
+        let key_texts = self.key_text_allocation_bytes();
+        let descend = visitor.visit(crate::aspects::FoundationalAllocationObservation {
             id: crate::aspects::allocation_visitor::arc_id(&self.definition),
-            bytes: self.definition.allocation_bytes as u64,
-            unique: ancestor_unique && strong_count == 1,
+            bytes: (self.definition.allocation_bytes - key_texts) as u64,
+            unique,
             strong_count,
             birth_seq: None,
             kind: crate::aspects::FoundationalAllocationKind::SchemaContract,
         });
+        if !descend {
+            return;
+        }
+        self.key().visit_allocations(unique, None, visitor);
+        if let crate::aspects::AspectShape::Struct(shape) = self.shape() {
+            for field in shape.fields() {
+                field.key().visit_allocations(unique, None, visitor);
+            }
+        }
+    }
+
+    /// The key texts included in the definition's reachable allocation.
+    fn key_text_allocation_bytes(&self) -> usize {
+        let fields = match self.shape() {
+            crate::aspects::AspectShape::Struct(shape) => shape
+                .fields()
+                .iter()
+                .map(|field| field.key().owned_allocation_capacity_bytes())
+                .sum(),
+            _ => 0,
+        };
+        self.key().owned_allocation_capacity_bytes() + fields
     }
 }
+
 impl std::fmt::Debug for AspectContract {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AspectContract")

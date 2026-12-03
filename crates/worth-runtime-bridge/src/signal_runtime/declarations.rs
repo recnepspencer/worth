@@ -1,10 +1,24 @@
 use std::collections::HashMap;
+use std::sync::{Arc, LazyLock};
 
-use worth_signal::facade::{ResourceNodeDeclaration, ResourceNodeId, SignalError};
+use worth_signal::facade::{
+    ResourceLifecycleClass, ResourceNodeDeclaration, ResourceNodeId, SignalError,
+};
 
 use crate::source::{LoweredBridgeAsyncSourceDeclaration, OriginalLoweringStorage};
 
+use super::idle_lanes::LaneIdleFacts;
 use super::{new_signal_runtime, BridgeSignalRuntime};
+
+/// The lane-level identity of atomic domain execution. A lane serves its
+/// atomic requests one at a time, so they share one declared Signal node;
+/// per-attempt correlation stays in the request's managed intent.
+pub(crate) const ATOMIC_EXECUTION_IDENTITY: &str = "bridge-domain-execution:atomic:None";
+
+pub(crate) fn atomic_execution_identity() -> Arc<str> {
+    static IDENTITY: LazyLock<Arc<str>> = LazyLock::new(|| Arc::from(ATOMIC_EXECUTION_IDENTITY));
+    Arc::clone(&IDENTITY)
+}
 
 #[derive(Default)]
 pub(crate) struct BridgeSignalState {
@@ -60,6 +74,62 @@ impl BridgeSignalState {
         self.declarations
             .get(declaration.declaration_identity().as_str())
             == Some(&declaration.live_node())
+    }
+
+    /// Whether `identity` is undeclared or its node carries no live request.
+    pub(crate) fn declared_resource_is_idle(&mut self, identity: &str) -> bool {
+        let Some(node) = self.declarations.get(identity).copied() else {
+            return true;
+        };
+        self.runtime()
+            .active_resource_request_for_node(node)
+            .is_none()
+    }
+
+    /// What this lane state holds once its custody has ended.
+    pub(crate) fn idle_facts(&self, poisoned: bool, pending_observations: bool) -> LaneIdleFacts {
+        let mut facts = LaneIdleFacts {
+            poisoned,
+            runtime_present: self.runtime.is_some(),
+            owner_services_sealed: false,
+            pending_observations,
+            in_flight_requests: 0,
+            unsettled_request: false,
+            foreign_state: false,
+            retained_history: 0,
+        };
+        let Some(runtime) = self.runtime.as_deref() else {
+            return facts;
+        };
+        facts.owner_services_sealed = runtime.owner_services_sealed();
+        if facts.owner_services_sealed {
+            return facts;
+        }
+        let summary = runtime.resource_runtime_summary();
+        facts.in_flight_requests = summary.active_in_flight_node_count();
+        // The shared node serves one request at a time, so its latest
+        // lifecycle is how the lease's last request ended.
+        facts.unsettled_request = self
+            .declarations
+            .get(ATOMIC_EXECUTION_IDENTITY)
+            .is_some_and(|node| {
+                !matches!(
+                    runtime.resource_node_lifecycle_class(*node),
+                    ResourceLifecycleClass::Unrequested | ResourceLifecycleClass::Fulfilled
+                )
+            });
+        facts.retained_history = summary
+            .in_flight_request_count()
+            .saturating_add(summary.retained_lifecycle_history_count())
+            .saturating_add(summary.denied_completion_count())
+            .saturating_add(summary.retained_retry_lineage_count());
+        facts.foreign_state = self
+            .declarations
+            .keys()
+            .any(|identity| identity.as_str() != ATOMIC_EXECUTION_IDENTITY)
+            || runtime.graph().active_node_count() != self.declarations.len()
+            || !runtime.observations().is_empty();
+        facts
     }
 
     #[cfg(test)]

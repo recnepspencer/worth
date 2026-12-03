@@ -41,12 +41,14 @@ pub use timeout::{
     ResourceTimeoutDecisionClass, ResourceTimeoutDecisionPlan, ResourceTimeoutOutcomeClass,
 };
 
+/// Immutable once declared and cloned into every lowered descriptor, so
+/// clones share one text allocation.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ResourcePolicyName(String);
+pub struct ResourcePolicyName(std::sync::Arc<str>);
 
 impl ResourcePolicyName {
     pub fn new(value: impl Into<String>) -> Self {
-        Self(value.into())
+        Self(std::sync::Arc::from(value.into()))
     }
 
     pub fn as_str(&self) -> &str {

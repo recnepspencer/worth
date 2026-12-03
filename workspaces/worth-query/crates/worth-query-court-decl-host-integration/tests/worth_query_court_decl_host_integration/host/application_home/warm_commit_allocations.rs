@@ -3,7 +3,10 @@
 //! and its validated mutation binding are reused by their installed schema,
 //! and Signal's built-in resource policy registry is frozen once per process.
 //! Execution scopes share their lease lineage and cancellation sources instead
-//! of copying them, and reuse their thread's kernel state cells.
+//! of copying them, and reuse their thread's kernel state cells. Aspect and
+//! field keys, field paths and mask paths share their text when cloned, and a
+//! commit's request lane borrows an idle Signal state instead of building a
+//! runtime and declaring a per-attempt node.
 use super::commit_media_cost::open;
 use super::pending_support::{scope, set};
 use super::*;
@@ -12,11 +15,13 @@ use worth_query_host::facade::{
 };
 use worth_query_testkit_host::facade::host::commit_cost::measure_allocations;
 
-/// A warm commit measures ~8,700 allocations here. Copying each scope's lease
+/// A warm commit measures ~6,500 allocations here. Copying key text on every
+/// key, path or mask clone (~1,400), building a Signal runtime and declaring a
+/// per-attempt node for each request lane (~440), copying each scope's lease
 /// lineage and cancellation tokens again (~2,500), allocating a kernel state
 /// cell per scope (~400) or rebuilding the mutation binding descriptor and
 /// principal binding on each lookup (~250) exceeds this ceiling.
-const WARM_COMMIT_ALLOCATIONS: u64 = 8_900;
+const WARM_COMMIT_ALLOCATIONS: u64 = 6_650;
 
 #[test]
 fn warm_local_mutation_stays_under_its_allocation_ceiling() {

@@ -18,11 +18,32 @@ pub(super) fn execution_declaration(
     storage: OriginalLoweringStorage,
 ) -> Result<LoweredBridgeAsyncSourceDeclaration, BridgeAsyncSourceDeclarationRejection> {
     let deadline = posture.and_then(|contract| contract.deadline_nanos());
+    let identity = match posture {
+        None => atomic_declaration_identity(runtime, instance_identity),
+        Some(_) => execution_source_identity(instance_identity, posture),
+    };
     runtime.lower_local_async_resource(
-        execution_source_identity(instance_identity, posture),
+        identity,
         |node| signal_declaration(node, deadline),
         Some(storage),
     )
+}
+
+/// Atomic requests share the lane's atomic execution node while it carries
+/// no live request. A concurrent atomic request on the same runtime keeps its
+/// own per-attempt node, exactly as every atomic request once did.
+fn atomic_declaration_identity(runtime: &RuntimeBridge, instance_identity: &str) -> Arc<str> {
+    let shared_is_idle = runtime
+        .signal_runtime_custody
+        .with_local_state(|state| {
+            state.declared_resource_is_idle(crate::signal_runtime::ATOMIC_EXECUTION_IDENTITY)
+        })
+        .unwrap_or(false);
+    if shared_is_idle {
+        crate::signal_runtime::atomic_execution_identity()
+    } else {
+        execution_source_identity(instance_identity, None)
+    }
 }
 
 pub(super) fn reissue_execution_declaration(
