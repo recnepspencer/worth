@@ -21,10 +21,32 @@ pub(super) struct ArtifactPayloadRef<'a> {
         Option<&'a branch::history::data::canonical_commit_envelope::recorded_inputs::RecordedCanonicalInputs>,
 }
 
-/// Bytes of [`ArtifactPayloadRef`]'s named MessagePack map around its field
-/// values: the three-entry map marker and each field name's string key.
+/// [`ArtifactPayloadRef`]'s named MessagePack map around its field values:
+/// the three-entry map marker, then each field name as a fixstr key.
+const MAP_MARKER: &[u8] = &[0x83];
+const POSITION_KEY: &[u8] = b"\xa8position";
+const CANONICAL_KEY: &[u8] = b"\xa9canonical";
+const INPUTS_KEY: &[u8] = b"\xaforiginal_inputs";
 pub(super) const FIELD_FRAMING_LEN: usize =
-    1 + (1 + "position".len()) + (1 + "canonical".len()) + (1 + "original_inputs".len());
+    MAP_MARKER.len() + POSITION_KEY.len() + CANONICAL_KEY.len() + INPUTS_KEY.len();
+
+/// The logical payload [`ArtifactPayloadRef`] serializes, assembled from
+/// its separately encoded field values.
+pub(super) fn framed_payload<'a>(
+    position: &'a [u8],
+    canonical: &'a [u8],
+    original_inputs: &'a [u8],
+) -> [&'a [u8]; 7] {
+    [
+        MAP_MARKER,
+        POSITION_KEY,
+        position,
+        CANONICAL_KEY,
+        canonical,
+        INPUTS_KEY,
+        original_inputs,
+    ]
+}
 
 impl<'a> ArtifactPayloadRef<'a> {
     pub(super) fn new(

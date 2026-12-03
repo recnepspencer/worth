@@ -1,8 +1,6 @@
 //! Issue one original frame from genuine producer data, before performed admission.
-use super::payload_wire::ArtifactPayloadRef;
 use super::PreparedOriginalCanonicalPayload;
 use super::RelationalCanonicalCommitArtifact as Artifact;
-use contracts::durability::artifact_payload_emission::request::named_to;
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
     CanonicalCommitArtifactHeader, HEADER_LEN,
@@ -23,7 +21,6 @@ impl Artifact {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<Self, MemoryFramePreparationDenial> {
         let envelope = prepared.envelope();
-        let payload = ArtifactPayloadRef::new(position, envelope);
         let payload_len = prepared
             .payload_len(position)
             .ok_or(Denial::FrameSizeOverflow)?;
@@ -43,11 +40,9 @@ impl Artifact {
                 &header.emit(u64::try_from(payload_len).map_err(|_| Denial::FrameSizeOverflow)?),
             )
             .map_err(denial::allocation)?;
-        named_to(
-            &payload,
-            |bytes| buffer.extend_from_slice(bytes).map_err(denial::allocation),
-            encoding_failure,
-        )?;
+        prepared.emit_payload(position, |bytes| {
+            buffer.extend_from_slice(bytes).map_err(denial::allocation)
+        })?;
         if buffer.len() != frame_len {
             return Err(Denial::CountEmissionMismatch {
                 counted: payload_len,
@@ -119,13 +114,6 @@ fn code(
         .consult()
         .map_err(MemoryFramePreparationDenial::Request)?;
     coded.seal_immutable_bytes().map_err(denial::allocation)
-}
-
-fn encoding_failure(cause: rmp_serde::encode::Error) -> MemoryFramePreparationDenial {
-    Denial::PayloadEncoding {
-        detail: cause.to_string(),
-    }
-    .into()
 }
 
 fn bounded_frame_len(payload: usize) -> Result<usize, Denial> {
