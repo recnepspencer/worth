@@ -72,3 +72,5 @@ pub use crate::domain_computation::primary_graph::WorthQueryMemberExecution;
 
 // Typed immutable content shared by the public reader doors.
 pub use crate::domain_computation::primary_graph::{AdmittedContent, ContentReadDenial};
+
+pub use worth_query_execution_query::facade::primary_graph::ErasedProducerFragmentReader;

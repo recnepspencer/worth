@@ -41,18 +41,19 @@ where
     B::ScopeBinding: ApplicationMutationScopeBinding<SketchSchema, Scope = Sketch>,
 {
     let sketch = reader.scope().for_fragment();
+    let mut fragments = reader.erased_fragment_reader();
     match probe::take(Armed::is_capture) {
         Some(Armed::AbsentFragment) => {
-            let opened = reader.fragment(probe::Elsewhere).map(drop);
+            let opened = fragments.fragment(probe::Elsewhere).map(drop);
             probe::note(&opened.expect_err("the fragment is not installed"));
         }
         Some(Armed::Capture(fault)) => {
-            let mut view = reader.fragment(Records).map_err(denied)?;
+            let mut view = fragments.fragment(Records).map_err(denied)?;
             probe::note(&probe::meet(&mut view, &sketch, fault));
         }
         _ => {}
     }
-    let mut view = reader.fragment(Records).map_err(denied)?;
+    let mut view = fragments.fragment(Records).map_err(denied)?;
     let described = elements(&mut view, &sketch).map_err(denied)?;
     probe::keep(sketch);
     reader.finish(Captured {

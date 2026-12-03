@@ -5,6 +5,8 @@ pub mod access;
 mod declaration_contract;
 pub mod denial;
 pub mod entity;
+pub(crate) mod erased_reader;
+pub use erased_reader::{ErasedDecisionFragmentReader, ErasedProducerFragmentReader};
 pub mod group_read;
 pub mod owned;
 pub mod read;

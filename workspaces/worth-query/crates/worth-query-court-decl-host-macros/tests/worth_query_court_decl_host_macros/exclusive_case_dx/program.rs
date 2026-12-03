@@ -21,6 +21,7 @@ use super::kind::*;
 use super::note::*;
 use super::retirement::*;
 use super::schema::*;
+use super::style_delta::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(SketchMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(SketchAudience);
@@ -78,6 +79,9 @@ worth_query_application_program! {
         action replace_case_twice(
             ReplaceCaseTwiceBinding, CaseReplacedTwice, ExclusivityHandler
         ) as ReplaceCaseTwiceAction {};
+        action change_style(ChangeStyleBinding, StyleChanged, StyleDeltaHandler) as ChangeStyleAction {};
+        action remove_style_only(RemoveStyleOnlyBinding, StyleRemovedOnly, StyleDeltaHandler) as RemoveStyleOnlyAction {};
+        action write_bold_only(WriteBoldOnlyBinding, BoldWrittenOnly, StyleDeltaHandler) as WriteBoldOnlyAction {};
         action set_style(SetStyleBinding, StyleSet, RetirementHandler) as SetStyleAction {};
         action remove_plain_style(
             RemovePlainStyleBinding, PlainStyleRemoved, RetirementHandler
@@ -205,6 +209,9 @@ fn config<'a>(
         ExclusivityHandler,
         ExclusivityHandler,
         ExclusivityHandler,
+        StyleDeltaHandler,
+        StyleDeltaHandler,
+        StyleDeltaHandler,
         RetirementHandler,
         RetirementHandler,
         RetirementHandler,

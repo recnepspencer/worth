@@ -26,9 +26,16 @@ pub(crate) struct RecordAccess {
     fragment: TypeId,
     entity: TypeId,
     marker: TypeId,
-    write: bool,
+    kind: RecordAccessKind,
     path: String,
     optional_record: Option<(&'static str, TypeId)>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum RecordAccessKind {
+    Read,
+    Write,
+    RemoveGroup,
 }
 
 impl<S> Builder<S> {
@@ -99,7 +106,11 @@ impl RecordAccess {
             fragment: TypeId::of::<F>(),
             entity: TypeId::of::<E>(),
             marker: TypeId::of::<A>(),
-            write,
+            kind: if write {
+                RecordAccessKind::Write
+            } else {
+                RecordAccessKind::Read
+            },
             path: format!("{}.{}.{}", F::NAME, E::NAME, std::any::type_name::<A>()),
             optional_record: None,
         }
@@ -159,7 +170,18 @@ pub(in crate::application_schema) fn expand_record_access(
             let fields =
                 optional_record_fields(aspect, path, record_type).map_err(|_| request.refusal())?;
             columns(&mut expansion, request, fields);
-        } else if request.write {
+        } else if request.kind == RecordAccessKind::RemoveGroup {
+            let group = group
+                .filter(|group| group.marker() == request.marker)
+                .ok_or_else(|| request.refusal())?;
+            for case in group.cases() {
+                let aspect = fragment
+                    .aspects
+                    .get(&(request.entity, case.marker()))
+                    .ok_or_else(|| request.refusal())?;
+                insert_removal(&mut expansion, request, aspect);
+            }
+        } else if request.kind == RecordAccessKind::Write {
             // A whole one-of grants every case; one case grants only its own
             // columns. Both clear the cases a transition leaves behind.
             let whole_group = group.is_some_and(|group| group.marker() == request.marker);
@@ -180,16 +202,7 @@ pub(in crate::application_schema) fn expand_record_access(
                     if whole_group {
                         columns(&mut expansion, request, &sibling.fields);
                     }
-                    insert(
-                        &mut expansion,
-                        Member::OperationProgram {
-                            operation: request.operation.clone(),
-                            target: WriteTarget::RemoveAspect {
-                                entity: sibling.entity.clone(),
-                                aspect: sibling.name.clone(),
-                            },
-                        },
-                    );
+                    insert_removal(&mut expansion, request, sibling);
                 }
             }
         } else if let Some(group) = group {
@@ -290,6 +303,23 @@ pub(in crate::application_schema) fn expand_record_access(
     Ok(())
 }
 
+fn insert_removal(
+    members: &mut BTreeMap<membership::MemberKey, Member>,
+    request: &RecordAccess,
+    aspect: &super::AspectDefinition,
+) {
+    insert(
+        members,
+        Member::OperationProgram {
+            operation: request.operation.clone(),
+            target: WriteTarget::RemoveAspect {
+                entity: aspect.entity.clone(),
+                aspect: aspect.name.clone(),
+            },
+        },
+    );
+}
+
 fn columns<'a>(
     members: &mut BTreeMap<membership::MemberKey, Member>,
     request: &RecordAccess,
@@ -297,7 +327,7 @@ fn columns<'a>(
 ) {
     for field in fields {
         let locus = field.recipe.locus();
-        let member = if request.write {
+        let member = if request.kind == RecordAccessKind::Write {
             Member::OperationProgram {
                 operation: request.operation.clone(),
                 target: WriteTarget::Write {

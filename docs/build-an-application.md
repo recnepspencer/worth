@@ -1052,7 +1052,9 @@ the macro does not inspect handler bodies. Effect/aftermath policy and mutation
 binding installation remain explicit at their existing owners.
 
 Use `reads_records`, `writes_records`, and `removes` with declared aspect
-markers, and `reads_one_of` and `writes_one_of` with declared group markers.
+markers, and `reads_one_of`, `writes_one_of`, and `removes_one_of` with declared group markers.
+Use `removes_one_of` to grant removal of any active case in the group, including
+when an action retracts an optional group through `write_one_of_delta`.
 In a fragment view, `View<Reading>::observe` records the entity observation.
 `View<Writing>::delete`, `unlink`, and `remove_aspect` stage the corresponding
 effects under the operation's installed access.

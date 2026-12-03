@@ -1,5 +1,5 @@
 //! Access grants that name only a declared aspect or one-of group.
-use super::RecordAccess;
+use super::{RecordAccess, RecordAccessKind};
 use crate::application_schema::fragment::{
     declared_aspect, DeclaredAspect, DeclaredOneOf, Fragment, In, Record,
 };
@@ -81,6 +81,20 @@ impl<S> Builder<S> {
             operation.name(),
             true,
         ))
+    }
+
+    /// Grants removal of every case in a declared one-of group.
+    pub fn operation_remove_one_of<O, I, G, EP, GP>(
+        self,
+        operation: ApplicationOperationRef<S, O, I>,
+    ) -> Self
+    where
+        G: DeclaredOneOf
+            + In<<G::Fragment as Fragment>::Members, (EP, GP), (G::Fragment, G::Entity)>,
+    {
+        let mut access = RecordAccess::of::<G::Fragment, G::Entity, G>(operation.name(), false);
+        access.kind = RecordAccessKind::RemoveGroup;
+        self.record_access(access)
     }
 
     fn record_access(mut self, access: RecordAccess) -> Self {

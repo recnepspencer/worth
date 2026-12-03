@@ -109,6 +109,72 @@ fn two_parent_publication_folds_both_sides_and_reopens_the_same_summary() {
     }
 }
 
+#[test]
+fn owned_index_folds_match_borrowed_folds_and_refuse_after_retirement() {
+    use worth_query_host::facade::{
+        WorthQueryHomeRetirement, WorthQueryOwnedSessionDenial, DEFAULT_HOST_EXECUTION_POLICY,
+    };
+
+    let path = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("owned-index-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&path);
+    let clock = WorthQueryAdmissionClock::system();
+    for (directory, seed) in [
+        (None, true),
+        (Some(path.as_path()), true),
+        (Some(path.as_path()), false),
+    ] {
+        let rows = if seed {
+            (1..=12).map(row).collect()
+        } else {
+            Vec::new()
+        };
+        let home = open_raw(directory, rows, &Arc::default(), &clock);
+        let session = home.local_session(local_owner(), &clock).unwrap();
+        session.ensure_index_ready(survey::everywhere()).unwrap();
+        let owned = session.clone().into_owned();
+        let owned_index = owned.index::<EdgeBoxes>();
+        let borrowed = session.index::<EdgeBoxes>();
+        let root = owned_index
+            .root_summary(survey::everywhere())
+            .unwrap()
+            .into_summary();
+        let range = owned_index
+            .range_summary(survey::everywhere(), 3..=7)
+            .unwrap()
+            .into_summary();
+        assert_eq!(
+            root,
+            borrowed
+                .root_summary(survey::everywhere())
+                .unwrap()
+                .into_summary()
+        );
+        assert_eq!(
+            range,
+            borrowed
+                .range_summary(survey::everywhere(), 3..=7)
+                .unwrap()
+                .into_summary()
+        );
+        assert_eq!(root, expected((1..=12).map(row), &[]));
+        assert_eq!(range, expected((3..=7).map(row), &[]));
+        drop(session);
+        WorthQueryHomeRetirement::new(home)
+            .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+            .unwrap_or_else(|(_, stop)| panic!("Home retires: {stop:?}"));
+        assert!(matches!(
+            owned_index.root_summary(survey::everywhere()),
+            Err(WorthQueryOwnedSessionDenial::HomeClosed)
+        ));
+        assert!(matches!(
+            owned_index.range_summary(survey::everywhere(), 3..=7),
+            Err(WorthQueryOwnedSessionDenial::HomeClosed)
+        ));
+    }
+    std::fs::remove_dir_all(path).unwrap();
+}
+
 fn row(id: u64) -> (u64, [f64; 3], [f64; 3]) {
     let at = id as f64;
     (id, [at, -at, 0.0], [at + 1.0, 0.0, 2.0])

@@ -9,7 +9,7 @@
 ///
 /// Input: `name { clauses }`, where each clause is one of the `access` kinds
 /// `worth_query_operation!` accepts, such as `read_entities`, `read_fields`,
-/// `writes`, `reads_one_of` or `writes_one_of`, each written `kind: [..];`, or
+/// `writes`, `reads_one_of`, `writes_one_of` or `removes_one_of`, each written `kind: [..];`, or
 /// `include: [other_fragment, ..];`. Attributes such as doc comments apply to
 /// the generated macro. It generates a declarative macro `name` that an
 /// `access { include: [name]; .. }` block (or `#[derive(WorthQueryAction)]`'s
