@@ -85,7 +85,7 @@ fn deadline_row(
     original: &Original,
 ) -> std::io::Result<()> {
     let frontier = frontier_at(
-        &reader.snapshot().unwrap(),
+        &reader.pin_snapshot().unwrap(),
         reader
             .workflow_vocabulary::<GovernedDocumentWorkflow>()
             .unwrap(),

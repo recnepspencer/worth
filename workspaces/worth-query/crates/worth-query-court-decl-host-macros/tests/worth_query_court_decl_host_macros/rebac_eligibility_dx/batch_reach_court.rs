@@ -200,7 +200,7 @@ fn accessible_scopes_paginates_by_keyset_prunes_outsiders_and_honors_snapshots()
     assert!(erin_page.short_circuited_empty());
 
     // Pinned snapshot keeps carol's 5 reachable scopes even after her reader role is revoked.
-    let pinned = carol.snapshot().expect("carol pins snapshot");
+    let pinned = carol.pin_snapshot().expect("carol pins snapshot");
     revoke(&session(&home, &clock, "admin"), "carol-reads-site");
     let head_after = carol
         .accessible_scopes(&review_scopes(), width, None)

@@ -21,7 +21,7 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
     let reader = authenticate_operator(home.runtime().installed_schema(), &scope);
     let admin = authenticate_reviewer(home.runtime().installed_schema(), &scope);
     let session = home.session(&reader);
-    let pin = session.snapshot().unwrap();
+    let pin = session.pin_snapshot().unwrap();
     let subjects = lineage()
         .resolve_at::<TaskLineage, _>(&pin)
         .unwrap()

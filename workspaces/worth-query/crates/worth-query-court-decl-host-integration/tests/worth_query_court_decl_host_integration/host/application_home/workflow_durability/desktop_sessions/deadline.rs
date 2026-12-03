@@ -50,7 +50,7 @@ fn back_latches_the_deadline_across_a_wall_clock_rollback_and_directory_reopen()
     let (_, reviewer) = principals(&reopened);
     let session = reopened.session(&reviewer);
     let after = frontier_at(
-        &session.snapshot().unwrap(),
+        &session.pin_snapshot().unwrap(),
         reopened.workflow_vocabulary::<GovernedDocumentWorkflow>().unwrap(),
         &discovery,
     );

@@ -20,7 +20,7 @@ where
         &self,
         body: impl FnOnce(&WorthQuerySessionSnapshot<'_, '_, S, P>) -> R,
     ) -> Result<R, WorthQueryOwnedSessionDenial<WorthQuerySessionSnapshotDenial>> {
-        self.try_with_session(|session| session.snapshot().map(|snapshot| body(&snapshot)))
+        self.try_with_session(|session| session.snapshot(body))
     }
 
     /// Lends a snapshot only when its pinned head matches `expected`.

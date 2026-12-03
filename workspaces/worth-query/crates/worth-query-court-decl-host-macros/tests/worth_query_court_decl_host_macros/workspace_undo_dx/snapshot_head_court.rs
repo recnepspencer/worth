@@ -73,7 +73,7 @@ fn head_tokens_require_branch_disclosure_and_owned_calls_refuse_after_close() {
     on_each_medium("snapshot-head-disclosure", |desk| {
         let expected = desk.cursor().head;
         let counsel = desk.session_of("counsel");
-        let snapshot = counsel.snapshot().unwrap();
+        let snapshot = counsel.pin_snapshot().unwrap();
         assert!(matches!(
             snapshot.head_token(),
             Err(UndoDenial::Unauthorized)

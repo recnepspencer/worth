@@ -46,11 +46,11 @@ fn as_of_snapshots_read_the_change_log_and_values_of_their_pinned_commit() {
     let session = home.session(&operator);
     // Each retained snapshot keeps custody of the product parent the World
     // walk steps through.
-    let before = session.snapshot().unwrap();
+    let before = session.pin_snapshot().unwrap();
     let first = set_retention(&home, &session, 3, 4101);
-    let after_first = session.snapshot().unwrap();
+    let after_first = session.pin_snapshot().unwrap();
     let second = set_retention(&home, &session, 6, 4102);
-    let head = session.snapshot().unwrap();
+    let head = session.pin_snapshot().unwrap();
 
     let at_first = session.snapshot_at_commit(&first, HISTORY_WORK).unwrap();
     assert_eq!(at_first.selected_commit(), after_first.selected_commit());
@@ -122,9 +122,9 @@ fn record_history_fails_closed_without_each_disclosure_authority() {
     let (home, _authentication) = open(&Location::MemoryOnly, &trusted);
     let (operator, reviewer) = principals(&home);
     let session = home.session(&operator);
-    let _custody = session.snapshot().unwrap();
+    let _custody = session.pin_snapshot().unwrap();
     set_retention(&home, &session, 4, 4301);
-    let _head = session.snapshot().unwrap();
+    let _head = session.pin_snapshot().unwrap();
     assert!(session
         .record_history::<GovernedChanges>(change_log())
         .is_ok());
@@ -169,7 +169,7 @@ fn record_history_continuations_keep_the_original_basis_and_readmit_each_request
     let (home, _authentication) = open(&Location::MemoryOnly, &trusted);
     let (operator, reviewer) = principals(&home);
     let session = home.session(&operator);
-    let _root = session.snapshot().unwrap();
+    let _root = session.pin_snapshot().unwrap();
     let first = set_retention(&home, &session, 4, 4401);
     let retained_commit = commit_of(&first);
     let mut registry = session

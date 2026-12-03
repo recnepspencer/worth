@@ -1,6 +1,6 @@
 //! Pinned-snapshot managed-index queries and summary folds (`Issue #610`).
 //!
-//! Verifies that `session.snapshot()` serves both managed-index queries and
+//! Verifies that `session.pin_snapshot()` serves both managed-index queries and
 //! `snapshot.index::<I>().root_summary(..)` / `range_summary(..)` from the
 //! snapshot's immutable committed basis after later commits advance branch head.
 use super::fold_court::{expected, row};
@@ -15,7 +15,7 @@ fn pinned_snapshot_reads_historical_managed_index_and_summary_folds() {
     let expected_pinned_range = expected((3..=7).map(row), &[]);
 
     // Pin commit N before mutating edge 5 into a curved edge (universal box).
-    let pinned = session.snapshot().expect("pin committed snapshot");
+    let pinned = session.pin_snapshot().expect("pin committed snapshot");
 
     // Advance branch head to commit N+1 with a curved edge AND a new edge 99
     // inside [0, 1]^3 so both summary folds and spatial queries diverge from commit N.

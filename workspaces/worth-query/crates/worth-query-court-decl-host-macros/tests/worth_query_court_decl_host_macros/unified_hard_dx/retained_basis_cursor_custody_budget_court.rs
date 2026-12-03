@@ -26,7 +26,7 @@ fn active_branch_name(
     >,
 ) -> String {
     session
-        .snapshot()
+        .pin_snapshot()
         .unwrap()
         .branch_identity()
         .name()
@@ -312,7 +312,7 @@ fn retained_basis_cursor_fences_active_retain_against_concurrent_reconciliation(
     let branch_name = session
         .clone()
         .on_branch(preview.branch().unwrap())
-        .snapshot()
+        .pin_snapshot()
         .unwrap()
         .branch_identity()
         .name()
@@ -323,7 +323,7 @@ fn retained_basis_cursor_fences_active_retain_against_concurrent_reconciliation(
     assert!(session
         .clone()
         .on_branch(preview.branch().unwrap())
-        .snapshot()
+        .pin_snapshot()
         .is_ok());
     assert!(store.inflight_retain_branches().contains(&branch_name));
     store.abandon_inflight_retain_intent(&branch_name).unwrap();

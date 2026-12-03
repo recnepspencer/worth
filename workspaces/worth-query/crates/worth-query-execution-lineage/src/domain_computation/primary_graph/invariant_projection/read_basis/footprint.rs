@@ -6,13 +6,19 @@ use super::super::super::component_selection::ComponentSelection;
 use super::super::super::output_lineage::invalidation::{
     fact_key::FactPostingKey as Key, fact_keys, touch_keys,
 };
-use std::{cell::RefCell, collections::BTreeSet};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
+
+mod aggregate;
+use aggregate::AggregateEntries;
 use worth_foundational::facade::{AspectFieldLocator, AspectKey, AspectValue};
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_relational::facade::{
     history::RelationalDescriptiveTouch,
     identity::{EntityId, KindId, RelationId},
-    indexes::DerivedIndexId,
+    indexes::{DerivedIndexId, IncomingRelationAggregateObservation},
     storage::AuthoritativeFieldComparisonKey,
 };
 
@@ -23,12 +29,14 @@ const MAXIMUM_ADDRESSES: usize = 1 << 16;
 /// footprint untracked, and nothing is ever concluded from it.
 pub struct ReadFootprintRecorder {
     addresses: RefCell<Option<BTreeSet<Key>>>,
+    aggregates: RefCell<AggregateEntries>,
 }
 
 impl Default for ReadFootprintRecorder {
     fn default() -> Self {
         Self {
             addresses: RefCell::new(Some(BTreeSet::new())),
+            aggregates: RefCell::new(BTreeMap::new()),
         }
     }
 }
@@ -37,6 +45,7 @@ impl ReadFootprintRecorder {
     /// Some answer depended on more than addresses can say.
     pub fn untracked(&self) {
         *self.addresses.borrow_mut() = None;
+        self.aggregates.borrow_mut().clear();
     }
 
     /// Complexity: O(log addresses).
@@ -53,6 +62,18 @@ impl ReadFootprintRecorder {
 
     pub fn entity(&self, entity: EntityId) {
         self.record(Key::EntityLifecycle(entity));
+    }
+
+    /// The aggregate's incoming range and its maintained index entry.
+    pub fn incoming_aggregate(&self, kind: KindId, observed: IncomingRelationAggregateObservation) {
+        let (index, target) = observed.address();
+        self.adjacency(target, kind, Direction::Incoming);
+        self.record(Key::IndexDefinition(index));
+        if self.addresses.borrow().is_some() {
+            self.aggregates
+                .borrow_mut()
+                .insert((index, target), observed);
+        }
     }
 
     pub fn relation(&self, relation: RelationId) {
@@ -170,7 +191,10 @@ impl ReadFootprintRecorder {
     pub fn finish(self) -> Option<CapturedReadFootprint> {
         self.addresses
             .into_inner()
-            .map(|addresses| CapturedReadFootprint { addresses })
+            .map(|addresses| CapturedReadFootprint {
+                addresses,
+                aggregates: self.aggregates.into_inner(),
+            })
     }
 }
 
@@ -181,12 +205,22 @@ pub fn direction(relation: RelationDirection) -> Direction {
     }
 }
 
-/// Every address one read depended on. Holds no row values.
+/// The addresses and immutable aggregate entries one read depended on.
 pub struct CapturedReadFootprint {
     addresses: BTreeSet<Key>,
+    aggregates: AggregateEntries,
 }
 
 impl CapturedReadFootprint {
+    pub(super) fn aggregate_entries_hold(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        basis: Option<&worth_relational::facade::branch::AdmittedRelationalBranchBasis>,
+    ) -> bool {
+        aggregate::entries_hold(&self.aggregates, execution, runtime, basis)
+    }
+
     /// Whether one committed change can move what the read observed.
     ///
     /// Complexity: O(log addresses) for each address the touch lowers to.

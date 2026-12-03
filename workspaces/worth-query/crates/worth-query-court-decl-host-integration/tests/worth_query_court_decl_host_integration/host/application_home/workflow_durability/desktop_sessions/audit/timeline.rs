@@ -17,7 +17,7 @@ fn workflow_audit_pages_every_recorded_transition_and_a_timeline_refuses_whole()
     let (original, reached) = publish_start_propose_and_assess(&home);
 
     let reviewer = home.session(&reviewer);
-    let pinned = reviewer.snapshot().unwrap();
+    let pinned = reviewer.pin_snapshot().unwrap();
     let paged = audit_trail(&home, &pinned, &original, 1, 64);
     assert_eq!(
         paged.completeness(),
@@ -65,15 +65,15 @@ fn causal_timeline_reads_both_streams_at_one_pinned_commit() {
         .unwrap();
     let operator = home.session(&operator);
     // Retain each product parent the record walk steps through.
-    let mut custody = vec![operator.snapshot().unwrap()];
+    let mut custody = vec![operator.pin_snapshot().unwrap()];
     let (definition, target) = session_requests::publish(&home, &local, 4601);
-    custody.push(operator.snapshot().unwrap());
+    custody.push(operator.pin_snapshot().unwrap());
     let (instance, original) = session_requests::start(&home, &operator, definition, 4602);
-    custody.push(operator.snapshot().unwrap());
+    custody.push(operator.pin_snapshot().unwrap());
     session_requests::propose(&home, &operator, instance, &target, 4603);
-    custody.push(operator.snapshot().unwrap());
+    custody.push(operator.pin_snapshot().unwrap());
     set_retention(&home, &operator, 5, 4604);
-    custody.push(operator.snapshot().unwrap());
+    custody.push(operator.pin_snapshot().unwrap());
 
     let timeline = causal_timeline(&home, &operator, &original).unwrap();
     let pinned = custody.last().unwrap();
@@ -138,7 +138,7 @@ fn causal_timeline(
     session: &Session<'_>,
     original: &Original,
 ) -> Result<WorthQueryCausalTimeline, WorthQueryCausalTimelineDenial> {
-    let snapshot = session.snapshot().unwrap();
+    let snapshot = session.pin_snapshot().unwrap();
     snapshot.with_request(|at| {
         let observation = observed(at, home, original);
         snapshot.causal_timeline::<GovernedChanges, _, SubjectRead, AuditRead>(

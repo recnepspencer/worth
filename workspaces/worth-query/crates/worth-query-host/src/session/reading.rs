@@ -19,7 +19,12 @@ use worth_query_execution::facade::{
     primary_graph::{WorthQuerySessionReading, WorthQuerySessionReadingDenial},
 };
 
-use super::{WorthQueryHostSession, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
+use worth_query_publication::facade::application_entry::WorthQueryApplicationReadObservation;
+
+use super::{
+    WorthQueryHostSession, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
+    WorthQuerySessionSnapshot,
+};
 
 /// Why a reading was not answered. Nothing was kept or written.
 #[derive(Debug)]
@@ -55,14 +60,48 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         R::Value: Send + Sync + 'static,
         <R::Root as RecordSelection>::Value: Clone,
     {
+        self.read_on::<R>(None, root, parameters)
+    }
+
+    fn read_on<R>(
+        &self,
+        observation: Option<&WorthQueryApplicationReadObservation>,
+        root: &<R::Root as RecordSelection>::Value,
+        parameters: &R::Parameters,
+    ) -> Result<Arc<R::Value>, WorthQueryReadDenial<R::Stopped>>
+    where
+        R: WorthQuerySessionReading<Schema>,
+        R::Parameters: Serialize,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
         self.with_funded_advancement(&scope, |phase| {
-            request.read_installed_reading::<R>(&phase, root.clone(), parameters)
+            request.read_installed_reading::<R>(&phase, observation, root, parameters)
         })
         .map_err(WorthQueryReadDenial::ExecutionRequest)?
         .map_err(WorthQueryReadDenial::Reading)
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> WorthQuerySessionSnapshot<'_, '_, Schema, Program> {
+    /// Answers reading `R` at [the pinned commit](Self::selected_commit).
+    /// Each call authorizes its own reading at the branch head.
+    pub fn read<R>(
+        &self,
+        root: &<R::Root as RecordSelection>::Value,
+        parameters: &R::Parameters,
+    ) -> Result<Arc<R::Value>, WorthQueryReadDenial<R::Stopped>>
+    where
+        R: WorthQuerySessionReading<Schema>,
+        R::Parameters: Serialize,
+        R::Value: Send + Sync + 'static,
+        <R::Root as RecordSelection>::Value: Clone,
+    {
+        self.session
+            .read_on::<R>(Some(&self.observation), root, parameters)
     }
 }
 

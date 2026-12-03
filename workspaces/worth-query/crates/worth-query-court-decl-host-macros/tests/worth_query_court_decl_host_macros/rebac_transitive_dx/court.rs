@@ -161,7 +161,7 @@ fn through_all_mid_chain_cache_invalidation_pin_after_head_and_branch_isolation(
             head.revision(),
         )
         .expect("create branch alt");
-    let pinned_main = alice.snapshot().expect("pin main before mutations");
+    let pinned_main = alice.pin_snapshot().expect("pin main before mutations");
 
     // 4. Mid-chain transitive unlink F1 -> F2 on `main` MUST immediately invalidate alice's folder cache!
     admin

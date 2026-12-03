@@ -27,7 +27,7 @@ fn registered_workflow_home_keeps_what_if_previews_available() {
     discarded.discard(&home).unwrap();
     assert_eq!(home.active_branch(), original_branch);
     assert_eq!(
-        retention_at(&home.session(&operator).snapshot().unwrap()),
+        retention_at(&home.session(&operator).pin_snapshot().unwrap()),
         2
     );
 
@@ -38,14 +38,14 @@ fn registered_workflow_home_keeps_what_if_previews_available() {
     let what_if = home.session(&operator).on_branch(branch);
     set_retention(&home, &what_if, 7, 4503);
     assert_eq!(
-        retention_at(&home.session(&operator).snapshot().unwrap()),
+        retention_at(&home.session(&operator).pin_snapshot().unwrap()),
         2
     );
     drop(what_if);
     assert_eq!(home.adopt_preview(adopted).unwrap(), original_branch);
     assert_eq!(home.active_branch(), branch);
     assert_eq!(
-        retention_at(&home.session(&operator).snapshot().unwrap()),
+        retention_at(&home.session(&operator).pin_snapshot().unwrap()),
         7
     );
     assert!(matches!(

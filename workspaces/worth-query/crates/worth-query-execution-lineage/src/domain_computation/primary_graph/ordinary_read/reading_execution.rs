@@ -78,6 +78,7 @@ pub struct AdmittedReading<'a, A, Parameters> {
     pub phase: &'a WorthQueryAdvancementPhase<'a>,
     pub runtime: &'a WorthQueryProductRuntime,
     pub admission: A,
+    pub retained: Option<&'a WorthQueryProductBranchLease>,
     pub parameters: &'a Parameters,
 }
 
@@ -113,6 +114,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             phase,
             runtime,
             admission,
+            retained,
             parameters,
         } = request;
         admission
@@ -125,17 +127,18 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let execution = phase
             .request_for_source(self.graph.relational_runtime_instance_id())
             .map_err(|_| Denial::Projection(foreign_phase(admission.operation())))?;
-        let product = admission
-            .mutation_product()
-            .expect("admitted operation retains its selected mutation lease")
-            .retained_clone();
+        let product = retained.unwrap_or_else(|| {
+            admission
+                .mutation_product()
+                .expect("admitted operation retains its selected mutation lease")
+        });
         let key = memo
             .map(|memo| {
                 ReadingMemoKey {
                     installation: self.graph.installation_contract_digest(),
                     memo: memo.declaration(),
                     admission: &admission,
-                    product: &product,
+                    product,
                     parameters,
                 }
                 .address::<Schema, R>()
@@ -144,19 +147,18 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             .transpose()
             .map_err(Denial::Parameters)?;
         if let Some((memo, key)) = &key {
-            if let Some(value) = self.kept_answer::<R::Value>(&execution, memo, key, &product) {
+            if let Some(value) = self.kept_answer::<R::Value>(&execution, memo, key, product) {
                 execution.record_work(WorkLedgerEvent::ReadingCacheHit, R::IDENTITY);
                 return Ok(value);
             }
         }
         let observed = self
-            .observe_admitted(&execution, &admission, &product, |reader, root| {
+            .observe_admitted(&execution, &admission, product, |reader, root| {
                 reading.observe(reader, root, parameters)
             })
             .map_err(Denial::Projection)?;
-        // The loan ended above; nothing of the basis outlives the admission.
+        // Release the admission after the graph loan and before computing.
         drop(admission);
-        drop(product);
         let Observed {
             observation,
             footprint,
@@ -196,7 +198,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
         let basis = product.relational_basis().observation().commit_id();
         if kept.basis != basis {
             let holds = self.graph.with_runtime(execution, |runtime| {
-                kept.holds_at(execution, runtime, basis)
+                kept.holds_at(execution, runtime, basis, Some(product.relational_basis()))
             });
             if !holds {
                 return None;

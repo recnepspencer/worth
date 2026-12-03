@@ -38,7 +38,7 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
     let home = open(clock.clone(), Some(&path));
     let session = undo_owner(&home);
     let definition = publish(&home, &session);
-    let parent = session.snapshot().unwrap().selected_commit().ordinal();
+    let parent = session.pin_snapshot().unwrap().selected_commit().ordinal();
     let intent = OpenRequest {
         company: COMPANY.to_owned(),
         request: 701,
@@ -55,7 +55,7 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
     let born = birth.instance().entity_id();
     let published = birth.commit().receipt().committed_product_publication();
     assert_eq!(
-        session.snapshot().unwrap().selected_commit(),
+        session.pin_snapshot().unwrap().selected_commit(),
         published.composite_commit()
     );
     let birth_commit = published.composite_commit().ordinal();
@@ -100,7 +100,7 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
         "{missing:?}",
     );
     assert_eq!(
-        session.snapshot().unwrap().selected_commit().ordinal(),
+        session.pin_snapshot().unwrap().selected_commit().ordinal(),
         parent
     );
     drop(session);
@@ -120,13 +120,13 @@ fn labeled_birth_redoes_after_a_cold_reopen_without_ghost_instances() {
     let rewound = session.undo().cursor().unwrap();
     assert_eq!(rewound.next_redo_label.as_deref(), Some("Create PO"));
     assert_eq!(
-        session.snapshot().unwrap().selected_commit().ordinal(),
+        session.pin_snapshot().unwrap().selected_commit().ordinal(),
         parent
     );
     let redone = session.undo().redo(rewound.head).unwrap();
     assert_eq!(redone.cursor.current_label.as_deref(), Some("Create PO"));
     assert_eq!(
-        session.snapshot().unwrap().selected_commit().ordinal(),
+        session.pin_snapshot().unwrap().selected_commit().ordinal(),
         birth_commit
     );
     assert_eq!(session.query(read).unwrap()[0].id, 701);

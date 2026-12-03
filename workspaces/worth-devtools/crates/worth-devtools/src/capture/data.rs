@@ -69,7 +69,7 @@ pub(crate) fn capture<P: InstallableProgram>(
             },
             None => view.basis = Some(Err("A Memory Home's commits are not recorded durably".into())),
         },
-        None => match session.snapshot() {
+        None => match session.pin_snapshot() {
             Ok(snapshot) => read(&snapshot.inspect(), *snapshot.selected_commit(), schema, selection, &mut view),
             Err(denial) => view.basis = Some(Err(format!("{denial:?}"))),
         },

@@ -147,7 +147,7 @@ fn memory_preview_reports_structural_sharing_and_governed_entity_divergence() {
             >= before.unique_current_root_authoritative_bytes
     );
     let writer = home.session(&admin).on_branch(preview.branch().unwrap());
-    let pin = main.snapshot().unwrap();
+    let pin = main.pin_snapshot().unwrap();
     let original = lineage().resolve_at::<TaskLineage, _>(&pin).unwrap();
     assert!(original
         .subjects

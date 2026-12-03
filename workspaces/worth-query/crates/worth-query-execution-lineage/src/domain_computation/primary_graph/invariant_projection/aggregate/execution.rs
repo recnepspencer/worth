@@ -20,22 +20,26 @@ where
     Binding: ApplicationSignedAggregateValueBinding,
 {
     if !reader.work_budget.consume(1) {
+        reader.native.untracked();
         return Err(denial(Kind::WorkBudgetExceeded, plan.relation_member()));
     }
-    let selected = match (reader.native.committed_runtime(), plan.index()) {
-        (Some(runtime), Some(index)) => runtime.index_access().incoming_relation_aggregate(
+    let selected = plan.index().map_or(Err(Native::IndexUnavailable), |index| {
+        reader.native.incoming_aggregate(
             execution,
             reader.snapshot,
             index,
+            plan.relation_kind(),
             plan.target(),
-        ),
-        _ => Err(Native::IndexUnavailable),
-    };
+        )
+    });
     let aggregate = match selected {
         Err(Native::IndexUnavailable) => overlay::scan(execution, reader, &plan)?,
         result => {
             reader.work.record_aggregate_lookup(true, 0);
-            result.map_err(|cause| native_denial(&plan, cause))?
+            result.map_err(|cause| {
+                reader.native.untracked();
+                native_denial(&plan, cause)
+            })?
         }
     };
     let value = Binding::decode_aggregate(aggregate.value)
