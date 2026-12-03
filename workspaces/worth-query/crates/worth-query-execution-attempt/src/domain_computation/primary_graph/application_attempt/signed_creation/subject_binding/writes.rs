@@ -15,7 +15,7 @@ pub fn require_unchanged<S: ApplicationSchema, B: ApplicationMutationBinding<S>>
     field: &AspectFieldLocator,
     context: &mut worth_execution::MapKernelContext<'_, '_>,
 ) -> Result<(), Denial> {
-    for effect in &candidate.effects {
+    for effect in &candidate.core.effects {
         identity::check_interruption(context)?;
         let same_field = |candidate: &AspectFieldLocator| {
             candidate.aspect().aspect_key() == field.aspect().aspect_key()

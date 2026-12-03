@@ -1,5 +1,8 @@
 //! Consume completed capture custody without rebinding its original admission.
 use super::*;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::read_set::CompletedReadScopes;
+use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::authorization::WorthQueryAdmittedOperation;
 use crate::domain_computation::authorization::WorthQueryInstalledAuthorizationRegistry;
 use crate::domain_computation::primary_graph::SourceReadAuthorizationRuntimeExt;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
@@ -32,37 +35,16 @@ impl<S, O, I, E> ReadSetCapturedInputTransferExt
         registry: &Arc<WorthQueryInstalledAuthorizationRegistry>,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        let mismatch = || {
-            denial(
-                WorthQueryApplicationAttemptDenialKind::ProjectionAdmissionMismatch,
-                self.admission().operation(),
-            )
-        };
-        self.admission()
-            .validate_current_authority()
-            .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
-        captured
-            .admission()
-            .validate_current_authority()
-            .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
-        let contract = self.admission().retain_graph_contract();
-        if self.admission().runtime_authority() != captured.admission().runtime_authority()
-            || self.admission().binding_identity() != captured.admission().binding_identity()
-            || self.admission().operation_authority_identity_bytes()
-                != captured.admission().operation_authority_identity_bytes()
-            || self.admission().operation_definition_identity()
-                != captured.admission().operation_definition_identity()
-            || self.admission().scope_entity_id() != captured.admission().scope_entity_id()
-            || self.admission().graph_work_principal_entity_id()
-                != captured.admission().graph_work_principal_entity_id()
-            || self.lease().product().observation() != captured.lease().product().observation()
-            || !captured.installed_read_scopes().same_contract(&contract)
-            || captured.computation_facts().is_some()
-            || !captured.computation_fact_ordinals().is_empty()
-            || captured.original_read().is_some()
-        {
-            return Err(mismatch());
-        }
+        let mismatch = || mismatch(self.admission().operation());
+        validate_capture_transfer(
+            self.admission().reentry_parts().0,
+            captured.admission().reentry_parts().0,
+            self.lease().product().observation() == captured.lease().product().observation(),
+            captured.installed_read_scopes(),
+            captured.computation_facts().is_none()
+                && captured.computation_fact_ordinals().is_empty()
+                && captured.original_read().is_none(),
+        )?;
         let pin = self.lease().applied_projection().ok_or_else(mismatch)?;
         if !captured.captured_inputs_remain_equal(execution, pin)? {
             return Err(denial(
@@ -76,54 +58,15 @@ impl<S, O, I, E> ReadSetCapturedInputTransferExt
         ).map_err(|stop| WorthQueryApplicationAttemptDenial::output_observation(
             crate::domain_computation::primary_graph::invariant_projection::consumed_output::map_admission_stop(stop),
         ))?;
-        // Existing chunks keep their original native observations. Neither keys,
-        // admission IDs nor projection qualifications are rewritten for the write.
-        let request = self.admission().publication_request();
-        let permission = super::admit_completed_facts(
-            1,
-            [WorthQueryApplicationObservedFact::SourceReadAuthorization {
+        let (joined, routes, boundary, count) = join_capture_facts(
+            self.admission().reentry_parts().0,
+            self.facts(),
+            captured_parts.facts,
+            WorthQueryApplicationObservedFact::SourceReadAuthorization {
                 observation: permission,
-            }],
-            policy,
-            request,
-            self.admission().operation(),
-            || {
-                self.admission()
-                    .validate_current_authority()
-                    .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)
             },
+            policy,
         )?;
-        let captured_facts = captured_parts
-            .facts
-            .append_completed(
-                permission,
-                super::super::retained_decision_facts::StorageControl::new(policy, Some(request)),
-            )
-            .map_err(|cause| cause.into_attempt_denial(self.admission().operation()))?;
-        // A normal input cutoff replaces ONLY the producer-source suffix.
-        // Capture data remains part of the handler input prefix across reuse.
-        let boundary = self
-            .admission()
-            .completed_input_prefix()
-            .ok_or_else(mismatch)?;
-        let prefix = self
-            .facts()
-            .checked_slice(0..boundary)
-            .ok_or_else(mismatch)?;
-        let suffix = self
-            .facts()
-            .checked_slice(boundary..self.facts().len())
-            .ok_or_else(mismatch)?;
-        let count = captured_facts.len();
-        boundary.checked_add(count).ok_or_else(mismatch)?;
-        let control =
-            super::super::retained_decision_facts::StorageControl::new(policy, Some(request));
-        let joined = prefix
-            .append_completed(captured_facts, control)
-            .and_then(|facts| facts.append_completed(suffix, control))
-            .map_err(|cause| cause.into_attempt_denial(self.admission().operation()))?;
-        let routes = super::super::CompletedFactRoutes::from_facts(joined.clone(), control)
-            .map_err(|cause| cause.into_attempt_denial(self.admission().operation()))?;
         self.admission()
             .validate_current_authority()
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
@@ -138,4 +81,92 @@ impl<S, O, I, E> ReadSetCapturedInputTransferExt
             .extend(captured_parts.consumed_outputs);
         Ok(())
     }
+}
+
+fn mismatch(operation: &str) -> WorthQueryApplicationAttemptDenial {
+    denial(
+        WorthQueryApplicationAttemptDenialKind::ProjectionAdmissionMismatch,
+        operation,
+    )
+}
+
+fn validate_capture_transfer(
+    destination: &WorthQueryAdmittedOperation,
+    source: &WorthQueryAdmittedOperation,
+    same_product: bool,
+    scopes: &CompletedReadScopes,
+    plain_capture: bool,
+) -> Result<(), WorthQueryApplicationAttemptDenial> {
+    destination
+        .validate_current_authority()
+        .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
+    source
+        .validate_current_authority()
+        .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
+    let contract = destination.retain_graph_contract();
+    if destination.runtime_authority() != source.runtime_authority()
+        || destination.binding_identity() != source.binding_identity()
+        || destination.operation_authority_identity_bytes()
+            != source.operation_authority_identity_bytes()
+        || destination.operation_definition_identity() != source.operation_definition_identity()
+        || destination.scope_entity_id() != source.scope_entity_id()
+        || destination.graph_work_principal_entity_id() != source.graph_work_principal_entity_id()
+        || !same_product
+        || !scopes.same_contract(&contract)
+        || !plain_capture
+    {
+        return Err(mismatch(destination.operation()));
+    }
+    Ok(())
+}
+
+fn join_capture_facts(
+    admission: &WorthQueryAdmittedOperation,
+    facts: &FactPayload,
+    captured_facts: FactPayload,
+    permission: WorthQueryApplicationObservedFact,
+    policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+) -> Result<
+    (FactPayload, super::super::CompletedFactRoutes, usize, usize),
+    WorthQueryApplicationAttemptDenial,
+> {
+    // Existing chunks keep their original native observations. Neither keys,
+    // admission IDs nor projection qualifications are rewritten for the write.
+    let request = admission.publication_request();
+    let mismatch = || mismatch(admission.operation());
+    let permission = super::admit_completed_facts(
+        1,
+        [permission],
+        policy,
+        request,
+        admission.operation(),
+        || {
+            admission
+                .validate_current_authority()
+                .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)
+        },
+    )?;
+    let captured_facts = captured_facts
+        .append_completed(
+            permission,
+            super::super::retained_decision_facts::StorageControl::new(policy, Some(request)),
+        )
+        .map_err(|cause| cause.into_attempt_denial(admission.operation()))?;
+    // A normal input cutoff replaces ONLY the producer-source suffix.
+    // Capture data remains part of the handler input prefix across reuse.
+    let boundary = admission.completed_input_prefix().ok_or_else(mismatch)?;
+    let prefix = facts.checked_slice(0..boundary).ok_or_else(mismatch)?;
+    let suffix = facts
+        .checked_slice(boundary..facts.len())
+        .ok_or_else(mismatch)?;
+    let count = captured_facts.len();
+    boundary.checked_add(count).ok_or_else(mismatch)?;
+    let control = super::super::retained_decision_facts::StorageControl::new(policy, Some(request));
+    let joined = prefix
+        .append_completed(captured_facts, control)
+        .and_then(|facts| facts.append_completed(suffix, control))
+        .map_err(|cause| cause.into_attempt_denial(admission.operation()))?;
+    let routes = super::super::CompletedFactRoutes::from_facts(joined.clone(), control)
+        .map_err(|cause| cause.into_attempt_denial(admission.operation()))?;
+    Ok((joined, routes, boundary, count))
 }

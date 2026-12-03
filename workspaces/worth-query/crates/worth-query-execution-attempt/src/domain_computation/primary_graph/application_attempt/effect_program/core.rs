@@ -68,21 +68,21 @@ pub(super) struct EffectCore<'a> {
 impl<S, O, I, Scope> WorthQueryApplicationEffectProgramBuilder<S, O, I, Scope> {
     #[inline(always)]
     pub(crate) fn native_effects(&mut self) -> EffectCore<'_> {
-        self.savepoints.body_changed();
+        self.authoring.savepoints.body_changed();
         EffectCore {
-            layout: &self.layout,
-            program: &self.program,
+            layout: &self.authoring.layout,
+            program: &self.authoring.program,
             request: self.read_set.admission.publication_request(),
             contracts: self.read_set.admission.allowed_graph_contract(),
             operation: self.read_set.admission.operation(),
-            case_transitions: &mut self.case_transitions,
-            facts: &self.read_set.facts,
-            routes: &self.read_set.effect_routes,
-            effects: &mut self.effects,
-            savepoints: &mut self.savepoints,
-            field_write_positions: &mut self.field_write_positions,
-            keys: &mut self.keys,
-            creation_partition: &mut self.creation_partition,
+            case_transitions: &mut self.authoring.case_transitions,
+            facts: &self.read_set.core.facts,
+            routes: &self.read_set.core.effect_routes,
+            effects: &mut self.authoring.effects,
+            savepoints: &mut self.authoring.savepoints,
+            field_write_positions: &mut self.authoring.field_write_positions,
+            keys: &mut self.authoring.keys,
+            creation_partition: &mut self.authoring.creation_partition,
             principal: self
                 .read_set
                 .admission

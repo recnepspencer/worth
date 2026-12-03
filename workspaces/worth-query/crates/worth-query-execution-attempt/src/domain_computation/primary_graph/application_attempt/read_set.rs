@@ -137,36 +137,7 @@ pub struct WorthQueryCompleteApplicationReadSet<
     pub(crate) admission:
         Box<WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>>,
     pub(crate) lease: WorthQueryApplicationSnapshotLease,
-    /// The projection namespace of the decision's identities: an effect may
-    /// name only an identity issued there. None for an ordinary read.
-    pub(crate) projection_authority: Option<u64>,
-    pub(crate) application_projection: Option<Arc<CompletedFactProjection>>,
-    pub(crate) original_read: Option<Arc<CompletedOriginalRead>>,
-    pub(crate) installed_read_scopes: CompletedReadScopes,
-    pub(crate) facts: FactPayload,
-    pub(crate) content: Option<super::FactContent>,
-    pub(crate) effect_routes: super::CompletedFactRoutes,
-    pub(crate) postcondition_carry: Option<
-        crate::domain_computation::primary_graph::output_lineage::invalidation::PostconditionCarry,
-    >,
-    pub(crate) consumed_outputs: Vec<super::super::invariant_projection::ConsumedOutputEvidence>,
-    /// The facts the owner calls read, when the handler ran one partitioned
-    /// computation.
-    pub(crate) computation_facts: Option<SealedComputationFacts>,
-    /// The ordinals in `facts`, ascending, of the facts an owner call read.
-    pub(crate) computation_fact_ordinals: Arc<[usize]>,
-    pub(crate) workflow_authority_binding: Option<WorkflowOperationBindingProof>,
-    pub(crate) workflow_birth_binding:
-        Option<super::workflow_instance_program::WorkflowBirthBindingProof>,
-    pub(crate) workflow_succession_binding:
-        Option<super::workflow_instance_program::WorkflowSuccessionBindingProof>,
-    pub(crate) mutation_handler_binding: Option<MutationHandlerBindingProof>,
-    pub(crate) local_action_settlement:
-        Option<super::workflow_transition_program::LocalActionSettlementProof>,
-    /// Earned optional-effect guard disposition from the same sealed decision.
-    /// It cannot be supplied by a caller or inferred from an absent payload.
-    pub(crate) body_external_emission:
-        Option<super::super::operation_body::emission::BodyExternalEffectSelection>,
+    pub(crate) core: complete_read_set_core::CompleteReadSetCore,
     pub(crate) signed_creation: Option<super::signed_creation::SignedCreationState<Schema>>,
     /// The Unix-epoch millisecond the workflow instance this attempt steps
     /// must commit before; the provider checks it again at commit.

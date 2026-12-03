@@ -1,9 +1,9 @@
 //! Fresh authority for a completed native chain, not a birth or revived instance.
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use super::super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::{
     domain_computation::{
         authorization::WorthQueryOperationScopeBinding,
@@ -201,7 +201,7 @@ where
             identity,
             instance_identity: instance_identity.clone(),
             capability,
-            facts: reads.facts.iter().cloned().collect(),
+            facts: reads.core.facts.iter().cloned().collect(),
             compiled: compiled.clone(),
             carry,
             refusal: reads.new_commit_refusal,

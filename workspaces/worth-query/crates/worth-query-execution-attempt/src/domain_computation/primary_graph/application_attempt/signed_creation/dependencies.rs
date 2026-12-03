@@ -20,6 +20,7 @@ pub fn capture<Schema, Operation, Input, Scope>(
 > {
     let (count, bytes) = candidate
         .read_set
+        .core
         .facts
         .iter()
         .filter_map(source)
@@ -49,7 +50,7 @@ pub fn capture<Schema, Operation, Input, Scope>(
                         .project_snapshot(candidate.read_set.lease.snapshot())
                         .ok_or(Denial::CandidateMismatch)?;
                     for (entity_id, locator, absent) in
-                        candidate.read_set.facts.iter().filter_map(source)
+                        candidate.read_set.core.facts.iter().filter_map(source)
                     {
                         context.checkpoint(1).map_err(stopped)?;
                         // Body decision locators describe planned reads. Native

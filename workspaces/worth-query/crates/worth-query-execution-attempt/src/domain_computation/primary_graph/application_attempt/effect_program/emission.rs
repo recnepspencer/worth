@@ -36,7 +36,8 @@ impl<Schema, Operation, Input, Scope>
         self.reserve_effects(1)?;
         let emission =
             WorthQueryApplicationEmission::new::<Effect::PayloadBinding>(effect.name(), payload);
-        self.effects
+        self.authoring
+            .effects
             .push(WorthQueryApplicationRealizedEffect::Emit(emission));
         Ok(())
     }
@@ -66,7 +67,8 @@ impl<Schema, Operation, Input, Scope>
             payload,
         )
         .map_err(|()| external_payload_denial(effect.name()))?;
-        self.effects
+        self.authoring
+            .effects
             .push(WorthQueryApplicationRealizedEffect::Emit(emission));
         Ok(())
     }
@@ -91,9 +93,11 @@ impl<Schema, Operation, Input, Scope>
             .derive(input)
             .map_err(|_| invalid_payload_denial(effect))?;
         self.reserve_effects(1)?;
-        self.effects.push(WorthQueryApplicationRealizedEffect::Emit(
-            WorthQueryApplicationEmission::from_body_payload(payload),
-        ));
+        self.authoring
+            .effects
+            .push(WorthQueryApplicationRealizedEffect::Emit(
+                WorthQueryApplicationEmission::from_body_payload(payload),
+            ));
         Ok(())
     }
 }

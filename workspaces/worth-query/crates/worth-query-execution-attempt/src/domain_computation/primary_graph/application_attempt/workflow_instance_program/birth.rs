@@ -1,10 +1,10 @@
 //! Sealed authority for creating a subject and enrolling it in one publication.
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use super::super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationObservedFact,
 };
 use crate::domain_computation::authorization::WorthQueryOperationScopeBinding;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
 use crate::domain_computation::primary_graph::workflow::{
     definition::CompiledWorkflowDefinition, instance::WorkflowLineageCarry,
 };
@@ -206,7 +206,7 @@ where
         identity,
         instance_identity: instance_identity.clone(),
         capability,
-        facts: reads.facts.iter().cloned().collect(),
+        facts: reads.core.facts.iter().cloned().collect(),
         compiled: compiled.clone(),
         carry,
         refusal: reads.new_commit_refusal,

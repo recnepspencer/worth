@@ -1,11 +1,16 @@
 //! Seals the actual prepared native body once, at its retained occurrence snapshot.
 use super::super::{WorthQueryApplicationAttemptDenial, WorthQueryApplicationEffectProgram};
+use super::subject_binding::CapturedSubject;
 use super::{identity, SealedSigningContext};
+use crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload;
+use crate::domain_computation::primary_graph::application_contribution::QueryRequestExecution;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_query_admission::facade::authentication_event::{
     WorthQueryAuthenticationEventDenial, WorthQueryAuthenticationEventIntent,
 };
@@ -20,6 +25,8 @@ use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
+use worth_relational::facade::identity::EntityId;
 
 pub type BodyCandidate<Schema, Binding> = WorthQueryApplicationEffectProgram<Schema, <Binding as ApplicationMutationBinding<Schema>>::Operation, <Binding as ApplicationMutationBinding<Schema>>::Input, <<Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope>;
 
@@ -111,41 +118,15 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
             super::subject_binding::capture::<Schema, Binding>(&candidate, &request, context)
         })
         .map_err(|cause| Denial::Execution(cause.into()))??;
-    let (coverage, coverage_work) = execution
-        .decision_stage(|context| {
-            context.checkpoint(1).map_err(stopped)?;
-            use super::subject_binding::CapturedSubject;
-            match &subject_binding {
-                CapturedSubject::Scope(dependencies) => {
-                    identity::certified_subject(fields, subject, dependencies, &request, context)
-                }
-                CapturedSubject::Graph {
-                    dependencies,
-                    selections,
-                } => identity::certified_graph_subject(
-                    fields,
-                    subject,
-                    dependencies,
-                    selections,
-                    &request,
-                    context,
-                ),
-                CapturedSubject::Authentication => identity::subject(
-                    fields,
-                    subject,
-                    candidate.read_set().facts(),
-                    &request,
-                    context,
-                ),
-            }
-        })
-        .map_err(|cause| Denial::Execution(cause.into()))??;
-    let (effect_identity, candidate_work) = execution
-        .decision_stage(|context| {
-            context.checkpoint(1).map_err(stopped)?;
-            identity::candidate(&candidate.effects(), &request, context)
-        })
-        .map_err(|cause| Denial::Execution(cause.into()))??;
+    let ((coverage, coverage_work), (effect_identity, candidate_work)) = seal_body_identities(
+        execution,
+        &request,
+        &subject_binding,
+        fields,
+        subject,
+        candidate.read_set().facts(),
+        candidate.effects(),
+    )?;
     let operation_meaning = *candidate
         .read_set()
         .admission()
@@ -154,16 +135,12 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
         subject_binding,
         super::subject_binding::CapturedSubject::Authentication
     ) {
-        let (digest, work) = execution
-            .decision_stage(|context| {
-                super::super::dependency_identity::authentication_observation_identity(
-                    operation_meaning,
-                    candidate.read_set().facts(),
-                    &request,
-                    context,
-                )
-            })
-            .map_err(|cause| Denial::Execution(cause.into()))??;
+        let (digest, work) = seal_observation(
+            execution,
+            &request,
+            operation_meaning,
+            candidate.read_set().facts(),
+        )?;
         candidate
             .read_set_mut()
             .admission_mut()
@@ -179,46 +156,24 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
         .slot
         .spec
         .purpose();
-    let (signing, signing_work) = execution
-        .decision_stage(|context| {
-            context.checkpoint(0).map_err(stopped)?;
-            let mut signing = identity::IdentityEntries::new();
-            signing.text("program", revision.to_string());
-            signing.text("binding", Binding::IDENTITY);
-            signing.text("purpose", purpose);
-            signing.digest("operation", operation_meaning);
-            signing.digest("logical-request", *identities.key_identity());
-            signing.digest("input", *identities.input_identity());
-            signing.digest("subject", coverage);
-            signing.digest("candidate", effect_identity);
-            if let Some(observation) = observation {
-                signing.digest("observation", observation);
-            }
-            signing.entity("signer", signer);
-            signing.text("external-issuer", principal.issuer());
-            signing.text("external-subject", principal.subject());
-            signing.derive(
-                if matches!(
-                    subject_binding,
-                    super::subject_binding::CapturedSubject::Graph { .. }
-                ) {
-                    "worth-query-signed-certified-creation-intent-v3"
-                } else if observation.is_some() {
-                    "worth-query-signed-certified-creation-intent-v2"
-                } else {
-                    "worth-query-signed-creation-intent-v1"
-                },
-                &request,
-                context,
-            )
-        })
-        .map_err(|cause| Denial::Execution(cause.into()))??;
-    let intent = WorthQueryAuthenticationEventIntent::new(
-        purpose,
-        CanonicalDigestId::new(signing),
-        CanonicalDigestId::new(coverage),
-    )
-    .map_err(|_| Denial::CandidateMismatch)?;
+    let (intent, signing_work) = seal_intent(
+        execution,
+        &request,
+        SigningIntentInputs {
+            revision,
+            binding: Binding::IDENTITY,
+            purpose,
+            operation_meaning,
+            logical_request: *identities.key_identity(),
+            input: *identities.input_identity(),
+            coverage,
+            effect_identity,
+            observation,
+            signer,
+            metadata: &metadata,
+            subject_binding: &subject_binding,
+        },
+    )?;
     for work in [coverage_work, candidate_work, signing_work] {
         candidate
             .read_set_mut()
@@ -245,6 +200,134 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
         signer,
     });
     Ok(candidate)
+}
+
+type SealedDigest = ([u8; 32], WorthQueryCanonicalWorkEvidence);
+
+fn seal_body_identities(
+    execution: &QueryRequestExecution<'_>,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
+    subject_binding: &CapturedSubject,
+    fields: &BTreeMap<AspectFieldLocator, AspectValue>,
+    subject: EntityId,
+    facts: &FactPayload,
+    effects: &[super::super::WorthQueryApplicationRealizedEffect],
+) -> Result<(SealedDigest, SealedDigest), Denial> {
+    let (coverage, coverage_work) = execution
+        .decision_stage(|context| {
+            context.checkpoint(1).map_err(stopped)?;
+            match subject_binding {
+                CapturedSubject::Scope(dependencies) => {
+                    identity::certified_subject(fields, subject, dependencies, request, context)
+                }
+                CapturedSubject::Graph {
+                    dependencies,
+                    selections,
+                } => identity::certified_graph_subject(
+                    fields,
+                    subject,
+                    dependencies,
+                    selections,
+                    request,
+                    context,
+                ),
+                CapturedSubject::Authentication => {
+                    identity::subject(fields, subject, facts, request, context)
+                }
+            }
+        })
+        .map_err(|cause| Denial::Execution(cause.into()))??;
+    let (effect_identity, candidate_work) = execution
+        .decision_stage(|context| {
+            context.checkpoint(1).map_err(stopped)?;
+            identity::candidate(effects, request, context)
+        })
+        .map_err(|cause| Denial::Execution(cause.into()))??;
+    Ok(((coverage, coverage_work), (effect_identity, candidate_work)))
+}
+
+fn seal_observation(
+    execution: &QueryRequestExecution<'_>,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
+    operation_meaning: [u8; 32],
+    facts: &FactPayload,
+) -> Result<SealedDigest, Denial> {
+    execution
+        .decision_stage(|context| {
+            super::super::dependency_identity::authentication_observation_identity(
+                operation_meaning,
+                facts,
+                request,
+                context,
+            )
+        })
+        .map_err(|cause| Denial::Execution(cause.into()))?
+}
+
+struct SigningIntentInputs<'a> {
+    revision: worth_query_declaration::facade::application_program::ApplicationProgramRevision,
+    binding: &'static str,
+    purpose: &'a str,
+    operation_meaning: [u8; 32],
+    logical_request: [u8; 32],
+    input: [u8; 32],
+    coverage: [u8; 32],
+    effect_identity: [u8; 32],
+    observation: Option<[u8; 32]>,
+    signer: EntityId,
+    metadata: &'a ApplicationSigningProvenanceMetadata,
+    subject_binding: &'a CapturedSubject,
+}
+
+fn seal_intent(
+    execution: &QueryRequestExecution<'_>,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
+    inputs: SigningIntentInputs<'_>,
+) -> Result<
+    (
+        WorthQueryAuthenticationEventIntent,
+        WorthQueryCanonicalWorkEvidence,
+    ),
+    Denial,
+> {
+    let (signing, signing_work) = execution
+        .decision_stage(|context| {
+            context.checkpoint(0).map_err(stopped)?;
+            let mut signing = identity::IdentityEntries::new();
+            signing.text("program", inputs.revision.to_string());
+            signing.text("binding", inputs.binding);
+            signing.text("purpose", inputs.purpose);
+            signing.digest("operation", inputs.operation_meaning);
+            signing.digest("logical-request", inputs.logical_request);
+            signing.digest("input", inputs.input);
+            signing.digest("subject", inputs.coverage);
+            signing.digest("candidate", inputs.effect_identity);
+            if let Some(observation) = inputs.observation {
+                signing.digest("observation", observation);
+            }
+            signing.entity("signer", inputs.signer);
+            signing.text("external-issuer", inputs.metadata.signer_issuer.as_str());
+            signing.text("external-subject", inputs.metadata.signer_subject.as_str());
+            signing.derive(
+                if matches!(inputs.subject_binding, CapturedSubject::Graph { .. }) {
+                    "worth-query-signed-certified-creation-intent-v3"
+                } else if inputs.observation.is_some() {
+                    "worth-query-signed-certified-creation-intent-v2"
+                } else {
+                    "worth-query-signed-creation-intent-v1"
+                },
+                request,
+                context,
+            )
+        })
+        .map_err(|cause| Denial::Execution(cause.into()))??;
+    let intent = WorthQueryAuthenticationEventIntent::new(
+        inputs.purpose,
+        CanonicalDigestId::new(signing),
+        CanonicalDigestId::new(inputs.coverage),
+    )
+    .map_err(|_| Denial::CandidateMismatch)?;
+    Ok((intent, signing_work))
 }
 
 fn stopped(cause: worth_execution::MapKernelStop) -> Denial {

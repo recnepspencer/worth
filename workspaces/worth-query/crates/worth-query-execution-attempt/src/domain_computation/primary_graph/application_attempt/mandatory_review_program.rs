@@ -52,7 +52,7 @@ impl<Schema, Operation, Input, Scope>
             .mandatory_review_binding()
             .ok_or_else(|| transition_required(self.admission.operation()))?;
         validate_installed_contract(binding, &self)?;
-        validate_lifecycle_facts(binding, &self.facts)?;
+        validate_lifecycle_facts(binding, &self.core.facts)?;
         let mut effects = review_effects(binding)?;
         append_lifecycle_emission(
             &mut effects,
@@ -74,9 +74,14 @@ pub fn validate_mandatory_review_program<Schema, Operation, Input, Scope>(
         .mandatory_review_binding()
         .ok_or_else(|| transition_required(program.read_set.admission.operation()))?;
     validate_installed_contract(binding, &program.read_set)?;
-    validate_lifecycle_facts(binding, &program.read_set.facts)?;
+    validate_lifecycle_facts(binding, &program.read_set.core.facts)?;
     let expected = review_effects(binding)?;
-    if lifecycle_effects_are_exact(&program.effects, &expected, 2, binding.lifecycle_effect()) {
+    if lifecycle_effects_are_exact(
+        &program.core.effects,
+        &expected,
+        2,
+        binding.lifecycle_effect(),
+    ) {
         Ok(())
     } else {
         Err(program_mismatch(program.read_set.admission.operation()))

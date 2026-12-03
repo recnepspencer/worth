@@ -1,3 +1,5 @@
+use model::EffectProgramCore;
+use std::collections::BTreeSet;
 pub mod aspect_removal;
 pub mod body_external_emission;
 pub mod case_transition;
@@ -34,7 +36,6 @@ mod external_payload_tests;
 #[cfg(test)]
 mod outbox_persistence_tests;
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_foundational::facade::AspectFieldLocator;
@@ -86,19 +87,7 @@ impl<Schema, Operation, Input, Scope>
         let layout = Arc::clone(&self.lease.layout);
         WorthQueryApplicationEffectProgramBuilder {
             read_set: self,
-            savepoints: Default::default(),
-            layout,
-            program: Arc::new(()),
-            effects: Vec::new(),
-            field_write_positions: FieldWriteIndex::default(),
-            case_transitions: Default::default(),
-            keys: BTreeSet::new(),
-            conditional_definition: None,
-            output_correspondence: Default::default(),
-            persistent_names: Default::default(),
-            creation_partition: None,
-            content_attachments: Default::default(),
-            content_denial: None,
+            authoring: model::EffectAuthoringCore::new(layout),
         }
     }
 }
@@ -183,8 +172,8 @@ impl<Schema, Operation, Input, Scope>
         WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
     > {
-        self.savepoints.ensure_settled()?;
-        if let Some(cause) = self.content_denial {
+        self.authoring.savepoints.ensure_settled()?;
+        if let Some(cause) = self.authoring.content_denial {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ValueDecode(cause),
                 "content authoring",
@@ -194,25 +183,30 @@ impl<Schema, Operation, Input, Scope>
             .admission
             .validate_current_authority()
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
-        self.output_correspondence.validate_effects(&self.effects)?;
+        self.authoring
+            .output_correspondence
+            .validate_effects(&self.authoring.effects)?;
         self.validate_body_external_emission()?;
         Ok(WorthQueryApplicationEffectProgram {
             synchronous_outputs: Vec::new(),
             authored_stages: Vec::new(),
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            savepoint_transaction: self.savepoints.transaction,
+            savepoint_transaction: self.authoring.savepoints.transaction,
             read_set: self.read_set,
-            effects: self.effects,
-            content_attachments: self.content_attachments,
-            conditional_definition: self.conditional_definition,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: self.persistent_names,
-            output_correspondence: self.output_correspondence,
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
             inbound_completion: None,
-            output_currentness_facts: None,
+
+            core: EffectProgramCore {
+                effects: self.authoring.effects,
+                content_attachments: self.authoring.content_attachments,
+                conditional_definition: self.authoring.conditional_definition,
+                effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
+                persistent_names: self.authoring.persistent_names,
+                output_correspondence: self.authoring.output_correspondence,
+                retain_output_demand_observation: false,
+                retain_client_observation: false,
+                producer_required_invariants: &[],
+                output_currentness_facts: None,
+            },
         })
     }
 
@@ -226,7 +220,9 @@ impl<Schema, Operation, Input, Scope>
         let target = target.borrowed();
         let grant = target
             .created_effect
-            .map_or(&self.program, |position| self.creation_grant(position));
+            .map_or(&self.authoring.program, |position| {
+                self.creation_grant(position)
+            });
         core::validate_target(grant, target, entity)
     }
 
@@ -247,7 +243,7 @@ impl<Schema, Operation, Input, Scope>
         aspect: &str,
         field: &str,
     ) -> Result<AspectFieldLocator, WorthQueryApplicationAttemptDenial> {
-        core::field_locator(&self.layout, entity, aspect, field)
+        core::field_locator(&self.authoring.layout, entity, aspect, field)
     }
 }
 #[cfg(test)]

@@ -19,7 +19,7 @@ impl<Schema, Operation, Input, Scope>
             .allowed_graph_contract()
             .body()
             .and_then(|body| body.external_emission());
-        if self.read_set.body_external_emission.is_some()
+        if self.read_set.core.body_external_emission.is_some()
             || !declared.is_some_and(|meaning| selection.matches(meaning))
         {
             return Err(denial(
@@ -40,10 +40,11 @@ impl<Schema, Operation, Input, Scope>
                 selection.values(),
             );
             self.reserve_effects(1)?;
-            self.effects
+            self.authoring
+                .effects
                 .push(WorthQueryApplicationRealizedEffect::Emit(emission));
         }
-        self.read_set.body_external_emission = Some(selection);
+        self.read_set.core.body_external_emission = Some(selection);
         Ok(())
     }
     pub(super) fn validate_body_external_emission(
@@ -55,10 +56,10 @@ impl<Schema, Operation, Input, Scope>
             .allowed_graph_contract()
             .body()
             .and_then(|body| body.external_emission());
-        match (expected, &self.read_set.body_external_emission) {
+        match (expected, &self.read_set.core.body_external_emission) {
             (None, None) => Ok(()),
             (Some(expected), Some(selected)) if selected.matches(expected) => {
-                let count = self.effects.iter().filter(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::Emit(emission) if emission.effect_name() == expected.effect)).count();
+                let count = self.authoring.effects.iter().filter(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::Emit(emission) if emission.effect_name() == expected.effect)).count();
                 if count == usize::from(selected.emits()) {
                     Ok(())
                 } else {

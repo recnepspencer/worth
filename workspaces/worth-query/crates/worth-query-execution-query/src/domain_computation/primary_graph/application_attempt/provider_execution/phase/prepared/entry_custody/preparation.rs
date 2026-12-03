@@ -1,4 +1,6 @@
+mod candidate_validation;
 use super::*;
+use candidate_validation::{validate_candidate, validate_fresh_candidate};
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
@@ -116,25 +118,16 @@ where
     let preimage_demand = installed_preimage_demand(admission.allowed_graph_contract().aftermath());
     let idempotency =
         bind_commit_idempotency(&admission, conditional_definition.as_ref(), idempotency);
-    if let Some(denial) = read_set.local_action_settlement.as_ref().and_then(|proof| {
-        proof.refusal(
-            &idempotency,
-            effect_posture,
-            mutation_proof.is_some() || workflow_settlement.is_some(),
-        )
-    }) {
-        return terminal(WorthQueryApplicationCommitOutcome::Denied(denial));
-    }
-    if let Some(denial) = mutation_proof
-        .as_ref()
-        .and_then(|proof| proof.refusal(&idempotency))
-    {
-        return terminal(WorthQueryApplicationCommitOutcome::Denied(denial));
-    }
-    if !read_set.effect_routes.matches_body(&read_set.facts) {
-        return terminal(denied(DenialStage::DecisionReadSet));
-    }
-    if let Err(outcome) = validate_operation_currentness(&admission) {
+    if let Err(outcome) = validate_candidate(
+        admission.reentry_parts().0,
+        read_set.local_action_settlement.as_ref(),
+        mutation_proof.as_ref(),
+        workflow_settlement.is_some(),
+        &idempotency,
+        effect_posture,
+        &read_set.effect_routes,
+        &read_set.facts,
+    ) {
         return terminal(outcome);
     }
     let current_product = match select_current_product(application, read_set.lease.product()) {
@@ -154,39 +147,24 @@ where
     {
         return terminal(outcome);
     }
-    // Only a fresh key reaches the Bridge basis of its conditional definition.
-    let conditional_definition = match conditional_definition
-        .map(crate::domain_computation::primary_graph::WorthQueryAdmittedApplicationConditionalDefinition::check)
-        .transpose()
-    {
-        Ok(checked) => checked,
-        Err(cause) => {
-            return terminal(WorthQueryApplicationCommitOutcome::Denied(
-                WorthQueryApplicationCommitDenial::conditional_definition_basis(&cause),
-            ))
-        }
-    };
-    if let Some(denial) = new_commit_refusal {
-        return terminal(WorthQueryApplicationCommitOutcome::Denied(
-            WorthQueryApplicationCommitDenial::workflow_settlement_denied(&denial),
-        ));
-    }
-    // Ordinary and advanced publication require native birth proof. Migration
-    // rejects enrollment separately; recorded outcomes resolved above.
-    if let Err(denial) = crate::domain_computation::primary_graph::application_attempt::workflow_instance_program::guard_birth(
-        admission.allowed_graph_contract().body().and_then(|body| body.creation()).and_then(|creation| creation.enrollment()),
-        read_set.workflow_birth_binding.as_ref(), mutation_proof.as_ref(), &idempotency,
+    let conditional_definition = match validate_fresh_candidate(
+        admission.reentry_parts().0,
+        conditional_definition,
+        new_commit_refusal,
+        read_set.workflow_birth_binding.as_ref(),
+        read_set.workflow_succession_binding.as_ref(),
+        mutation_proof.as_ref(),
+        &idempotency,
     ) {
-        return terminal(WorthQueryApplicationCommitOutcome::Denied(denial));
-    }
-    if let Err(denial) = crate::domain_computation::primary_graph::application_attempt::workflow_instance_program::guard_succession(
-        admission.allowed_graph_contract().body().and_then(|body| body.succession()),
-        read_set.workflow_succession_binding.as_ref(), mutation_proof.as_ref(), &idempotency,
-    ) { return terminal(WorthQueryApplicationCommitOutcome::Denied(denial)); }
+        Ok(definition) => definition,
+        Err(outcome) => return terminal(outcome),
+    };
     let ordinary_basis = conditional_definition.is_none()
         && aftermath_causality.is_none()
         && elevation_currentness.is_none();
-    if let Err(outcome) = validate_elevation_currentness(admission.admitted_at(), elevation_currentness) {
+    if let Err(outcome) =
+        validate_elevation_currentness(admission.admitted_at(), elevation_currentness)
+    {
         return terminal(outcome);
     }
     if let Err(outcome) = validate_workflow_deadline(workflow_deadline) {
@@ -332,8 +310,7 @@ where
         effects,
         lease.product().relational_basis(),
         &content_attachments,
-        aftermath_causality
-            .map(|causality| causality.prepared_correction().content()),
+        aftermath_causality.map(|causality| causality.prepared_correction().content()),
     )
     .map_err(WorthQueryApplicationCommitOutcome::Denied)?;
     let lease = readmit_current_basis(

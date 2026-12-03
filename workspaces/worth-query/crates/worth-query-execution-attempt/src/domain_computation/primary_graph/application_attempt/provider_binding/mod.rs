@@ -48,22 +48,29 @@ impl WorthQueryPreparedApplicationProviderAttempt {
     pub fn with_inbound_completion(
         mut self,
         provider: &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
-        accepted: Option<&crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>,
+        accepted: Option<
+            &crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence,
+        >,
     ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
         if let Some(accepted) = accepted {
-            let marker = provider.authenticated_completion_intent(accepted).map_err(|_| {
-                WorthQueryApplicationAttemptDenial::new(
-                    WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
-                    "accepted inbound completion has no exact original outbox entity",
-                )
-            })?;
+            let marker = provider
+                .authenticated_completion_intent(accepted)
+                .map_err(|_| {
+                    WorthQueryApplicationAttemptDenial::new(
+                        WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
+                        "accepted inbound completion has no exact original outbox entity",
+                    )
+                })?;
             self.effects.append_inbound_completion(marker);
         }
         Ok(self)
     }
 
     #[doc(hidden)]
-    pub fn with_savepoint_transaction(mut self, transaction: Option<Box<crate::ports::SavepointTransaction>>) -> Self {
+    pub fn with_savepoint_transaction(
+        mut self,
+        transaction: Option<Box<crate::ports::SavepointTransaction>>,
+    ) -> Self {
         self.effects.bind_savepoint_transaction(transaction);
         self
     }
@@ -137,7 +144,7 @@ impl WorthQueryPreparedApplicationProviderAttempt {
             staged,
             authorization,
             attempt_basis,
-            context,
+            context.into_registration_core(),
             allocation_policy,
         )
     }
@@ -233,10 +240,18 @@ pub(super) fn prepare_savepoint_batch<'layout>(
     contracts: &'layout effect_lowering::AspectContracts<'layout>,
     completed: &super::CompletedFactRoutes,
     effects: &[WorthQueryApplicationRealizedEffect],
-) -> Result<worth_relational::facade::transactions::WorkerIntentBatch, WorthQueryApplicationAttemptDenial> {
+) -> Result<
+    worth_relational::facade::transactions::WorkerIntentBatch,
+    WorthQueryApplicationAttemptDenial,
+> {
     let (facts, routes) = completed.clone().into_parts();
     let mut accumulator = WorthQueryProviderEffectAccumulator::new(
-        &facts, contracts, effects, partition, effects.len(), routes,
+        &facts,
+        contracts,
+        effects,
+        partition,
+        effects.len(),
+        routes,
     );
     for effect in effects {
         accumulator.add_effect(effect.clone())?;

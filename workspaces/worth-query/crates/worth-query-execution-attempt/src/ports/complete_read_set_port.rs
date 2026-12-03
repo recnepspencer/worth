@@ -2,6 +2,7 @@
 //! internals strictly to upper execution split crates. Never exported on
 //! `worth-query-execution::facade` or Host.
 
+use crate::domain_computation::primary_graph::application_attempt::read_set::complete_read_set_core::CompleteReadSetCore;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowDeadline;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -134,23 +135,25 @@ impl<Schema, Operation, Input, Scope, Phase>
         Self {
             admission: parts.admission,
             lease: parts.lease,
-            projection_authority: parts.projection_authority,
-            application_projection: parts.application_projection,
-            original_read: parts.original_read,
-            installed_read_scopes: parts.installed_read_scopes,
-            facts: parts.facts,
-            content: parts.content,
-            effect_routes: parts.effect_routes,
-            postcondition_carry: parts.postcondition_carry,
-            consumed_outputs: parts.consumed_outputs,
-            computation_facts: parts.computation_facts,
-            computation_fact_ordinals: parts.computation_fact_ordinals,
-            workflow_authority_binding: parts.workflow_authority_binding,
-            workflow_birth_binding: parts.workflow_birth_binding,
-            workflow_succession_binding: parts.workflow_succession_binding,
-            mutation_handler_binding: parts.mutation_handler_binding,
-            local_action_settlement: parts.local_action_settlement,
-            body_external_emission: parts.body_external_emission,
+            core: CompleteReadSetCore {
+                projection_authority: parts.projection_authority,
+                application_projection: parts.application_projection,
+                original_read: parts.original_read,
+                installed_read_scopes: parts.installed_read_scopes,
+                facts: parts.facts,
+                content: parts.content,
+                effect_routes: parts.effect_routes,
+                postcondition_carry: parts.postcondition_carry,
+                consumed_outputs: parts.consumed_outputs,
+                computation_facts: parts.computation_facts,
+                computation_fact_ordinals: parts.computation_fact_ordinals,
+                workflow_authority_binding: parts.workflow_authority_binding,
+                workflow_birth_binding: parts.workflow_birth_binding,
+                workflow_succession_binding: parts.workflow_succession_binding,
+                mutation_handler_binding: parts.mutation_handler_binding,
+                local_action_settlement: parts.local_action_settlement,
+                body_external_emission: parts.body_external_emission,
+            },
             signed_creation: parts.signed_creation,
             workflow_deadline: parts.workflow_deadline,
             new_commit_refusal: parts.new_commit_refusal,
@@ -163,23 +166,23 @@ impl<Schema, Operation, Input, Scope, Phase>
         CompleteReadSetParts {
             admission: self.admission,
             lease: self.lease,
-            projection_authority: self.projection_authority,
-            application_projection: self.application_projection,
-            original_read: self.original_read,
-            installed_read_scopes: self.installed_read_scopes,
-            facts: self.facts,
-            content: self.content,
-            effect_routes: self.effect_routes,
-            postcondition_carry: self.postcondition_carry,
-            consumed_outputs: self.consumed_outputs,
-            computation_facts: self.computation_facts,
-            computation_fact_ordinals: self.computation_fact_ordinals,
-            workflow_authority_binding: self.workflow_authority_binding,
-            workflow_birth_binding: self.workflow_birth_binding,
-            workflow_succession_binding: self.workflow_succession_binding,
-            mutation_handler_binding: self.mutation_handler_binding,
-            local_action_settlement: self.local_action_settlement,
-            body_external_emission: self.body_external_emission,
+            projection_authority: self.core.projection_authority,
+            application_projection: self.core.application_projection,
+            original_read: self.core.original_read,
+            installed_read_scopes: self.core.installed_read_scopes,
+            facts: self.core.facts,
+            content: self.core.content,
+            effect_routes: self.core.effect_routes,
+            postcondition_carry: self.core.postcondition_carry,
+            consumed_outputs: self.core.consumed_outputs,
+            computation_facts: self.core.computation_facts,
+            computation_fact_ordinals: self.core.computation_fact_ordinals,
+            workflow_authority_binding: self.core.workflow_authority_binding,
+            workflow_birth_binding: self.core.workflow_birth_binding,
+            workflow_succession_binding: self.core.workflow_succession_binding,
+            mutation_handler_binding: self.core.mutation_handler_binding,
+            local_action_settlement: self.core.local_action_settlement,
+            body_external_emission: self.core.body_external_emission,
             signed_creation: self.signed_creation,
             workflow_deadline: self.workflow_deadline,
             new_commit_refusal: self.new_commit_refusal,
@@ -209,76 +212,76 @@ impl<Schema, Operation, Input, Scope, Phase>
     }
 
     fn installed_read_scopes(&self) -> &CompletedReadScopes {
-        &self.installed_read_scopes
+        &self.core.installed_read_scopes
     }
 
     fn original_read(&self) -> Option<&Arc<CompletedOriginalRead>> {
-        self.original_read.as_ref()
+        self.core.original_read.as_ref()
     }
 
     fn facts(&self) -> &FactPayload {
-        &self.facts
+        &self.core.facts
     }
 
     fn replace_facts_and_routes(&mut self, facts: FactPayload, routes: CompletedFactRoutes) {
-        self.facts = facts;
-        self.effect_routes = routes;
+        self.core.facts = facts;
+        self.core.effect_routes = routes;
     }
 
     fn content(&self) -> Option<&FactContent> {
-        self.content.as_ref()
+        self.core.content.as_ref()
     }
 
     fn effect_routes(&self) -> &CompletedFactRoutes {
-        &self.effect_routes
+        &self.core.effect_routes
     }
 
     fn postcondition_carry(&self) -> Option<&PostconditionCarry> {
-        self.postcondition_carry.as_ref()
+        self.core.postcondition_carry.as_ref()
     }
 
     fn consumed_outputs(&self) -> &[ConsumedOutputEvidence] {
-        &self.consumed_outputs
+        &self.core.consumed_outputs
     }
 
     fn consumed_outputs_mut(&mut self) -> &mut Vec<ConsumedOutputEvidence> {
-        &mut self.consumed_outputs
+        &mut self.core.consumed_outputs
     }
 
     fn computation_facts(&self) -> Option<&SealedComputationFacts> {
-        self.computation_facts.as_ref()
+        self.core.computation_facts.as_ref()
     }
 
     fn computation_fact_ordinals(&self) -> &Arc<[usize]> {
-        &self.computation_fact_ordinals
+        &self.core.computation_fact_ordinals
     }
 
     fn workflow_authority_binding(&self) -> Option<&WorkflowOperationBindingProof> {
-        self.workflow_authority_binding.as_ref()
+        self.core.workflow_authority_binding.as_ref()
     }
 
     fn workflow_birth_binding(&self) -> Option<&WorkflowBirthBindingProof> {
-        self.workflow_birth_binding.as_ref()
+        self.core.workflow_birth_binding.as_ref()
     }
 
     fn workflow_succession_binding(&self) -> Option<&WorkflowSuccessionBindingProof> {
-        self.workflow_succession_binding.as_ref()
+        self.core.workflow_succession_binding.as_ref()
     }
 
     fn mutation_handler_binding(&self) -> Option<&MutationHandlerBindingProof> {
-        self.mutation_handler_binding.as_ref()
+        self.core.mutation_handler_binding.as_ref()
     }
 
     fn mutation_handler_binding_mut(&mut self) -> &mut Option<MutationHandlerBindingProof> {
-        &mut self.mutation_handler_binding
+        &mut self.core.mutation_handler_binding
     }
 
     fn local_action_settlement(&self) -> Option<&LocalActionSettlementProof> {
-        self.local_action_settlement.as_ref()
+        self.core.local_action_settlement.as_ref()
     }
 
     fn body_external_emission(&self) -> Option<&BodyExternalEffectSelection> {
-        self.body_external_emission.as_ref()
+        self.core.body_external_emission.as_ref()
     }
 
     fn signed_creation(&self) -> Option<&SignedCreationState<Schema>> {
@@ -306,14 +309,14 @@ impl<Schema, Operation, Input, Scope, Phase>
     }
 
     fn set_local_action_settlement(&mut self, proof: Option<LocalActionSettlementProof>) {
-        self.local_action_settlement = proof;
+        self.core.local_action_settlement = proof;
     }
 
     fn set_workflow_authority_binding(&mut self, proof: Option<WorkflowOperationBindingProof>) {
-        self.workflow_authority_binding = proof;
+        self.core.workflow_authority_binding = proof;
     }
 
     fn set_body_external_emission(&mut self, selection: Option<BodyExternalEffectSelection>) {
-        self.body_external_emission = selection;
+        self.core.body_external_emission = selection;
     }
 }

@@ -91,24 +91,24 @@ impl<Schema, Operation, Input, Scope>
         control
             .check_live()
             .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?;
-        let (original_content, cold_work) = match &self.read_set.content {
-            Some(content) if content.same_body(&self.read_set.facts) => (
+        let (original_content, cold_work) = match &self.read_set.core.content {
+            Some(content) if content.same_body(&self.read_set.core.facts) => (
                 content.clone(),
                 worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero(),
             ),
-            _ => FactContent::build(self.read_set.facts.clone(), control)
+            _ => FactContent::build(self.read_set.core.facts.clone(), control)
                 .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?,
         };
         let performed_inputs =
             crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload::copy_performed_field_reads(
-                &self.read_set.facts,
+                &self.read_set.core.facts,
                 control,
             )
             .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?;
         let (dependency_facts, content, moved, normalization_work) = original_content
             .postcondition(
-                &self.effects,
-                &self.read_set.computation_fact_ordinals,
+                &self.core.effects,
+                &self.read_set.core.computation_fact_ordinals,
                 control,
             )
             .map_err(WorthQueryProducerIdentityDenial::DependencyStorage)?;
@@ -129,9 +129,9 @@ impl<Schema, Operation, Input, Scope>
                 WorthQueryProducerIdentityDenial::DependencyCanonicalizationRejected
             })?;
         let work = fact_work.combine(implementation_work);
-        self.output_currentness_facts = Some(
+        self.core.output_currentness_facts = Some(
             complete_content_currentness_facts(dependency_facts, moved, content.reusable())
-                .with_rebase_carry(self.read_set.postcondition_carry.clone())
+                .with_rebase_carry(self.read_set.core.postcondition_carry.clone())
                 .with_performed_inputs(performed_inputs)
                 .retaining_output_field_evidence(retain_output_field_evidence),
         );

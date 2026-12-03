@@ -40,7 +40,7 @@ impl<Schema, Operation, Input, Scope>
             Ok(())
         })?;
         let mut locators = std::collections::BTreeMap::new();
-        for (index, fact) in self.facts.iter().enumerate() {
+        for (index, fact) in self.core.facts.iter().enumerate() {
             check_request_live(
                 self.admission.publication_request(),
                 "workflow operation authority",
@@ -53,7 +53,7 @@ impl<Schema, Operation, Input, Scope>
                 ));
             }
         }
-        let original_count = self.facts.len();
+        let original_count = self.core.facts.len();
         let mut additions = Vec::new();
         for fact in incoming {
             check_request_live(
@@ -68,7 +68,7 @@ impl<Schema, Operation, Input, Scope>
                 }
                 std::collections::btree_map::Entry::Occupied(entry)
                     if (if *entry.get() < original_count {
-                        &self.facts[*entry.get()]
+                        &self.core.facts[*entry.get()]
                     } else {
                         additions[*entry.get() - original_count]
                     }) != fact =>

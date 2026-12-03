@@ -38,7 +38,7 @@ impl<Schema, Operation, Input, Scope>
             )
         })?;
         let Some(super::WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. }) =
-            self.effects.get(effect)
+            self.authoring.effects.get(effect)
         else {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget,

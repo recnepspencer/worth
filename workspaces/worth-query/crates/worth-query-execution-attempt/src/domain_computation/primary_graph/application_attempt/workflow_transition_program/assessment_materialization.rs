@@ -1,5 +1,5 @@
-use super::*;
 use super::transition_publication::{self, TransitionEvidence, TransitionSettlement};
+use super::*;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 
 impl<Schema, Operation, Input, Scope>
@@ -270,8 +270,15 @@ where
             None,
         )?;
         Ok(transition_publication::finish(
-            admitted, layout, program_revision, effects, Some(currentness),
-            TransitionSettlement::Continue { progress: progress_update, evidence: TransitionEvidence::None },
+            admitted,
+            layout,
+            program_revision,
+            effects,
+            Some(currentness),
+            TransitionSettlement::Continue {
+                progress: progress_update,
+                evidence: TransitionEvidence::None,
+            },
         ))
     }
 }

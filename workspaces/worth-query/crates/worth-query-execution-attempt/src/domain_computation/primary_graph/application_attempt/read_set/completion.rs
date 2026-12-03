@@ -1,6 +1,6 @@
 //! Full read completion over the original borrowed admission and read state.
 use super::complete_read_set_core::{
-    CompleteReadSetCore, CompletedReadFacts, PreparedReadCompletion,
+    CompletedReadFacts, PreparedReadCompletion, RoutedReadCompletion,
 };
 use super::mutation_read_attempt_core::MutationReadAttemptCore;
 use super::{
@@ -311,7 +311,7 @@ impl MutationReadAttemptCore<'_, '_, '_> {
             )
             .map_err(|cause| cause.into_attempt_denial(self.admission.operation()))?,
         };
-        Ok(PreparedReadCompletion::Full(CompleteReadSetCore {
+        Ok(PreparedReadCompletion::Full(RoutedReadCompletion {
             effect_routes,
             read: CompletedReadFacts {
                 postcondition_carry: None,
@@ -334,11 +334,11 @@ impl<Schema, Operation, Input, Scope, Phase>
     /// handler ran one partitioned computation.
     // Retention takes its own copy at seal; tests read this one.
     pub fn computation_facts(&self) -> Option<&SealedComputationFacts> {
-        self.computation_facts.as_ref()
+        self.core.computation_facts.as_ref()
     }
 
     /// The facts the decision read, for tests outside the attempt.
     pub fn decision_facts(&self) -> Vec<super::WorthQueryApplicationObservedFact> {
-        self.facts.iter().cloned().collect()
+        self.core.facts.iter().cloned().collect()
     }
 }

@@ -29,7 +29,7 @@ impl<Schema, Operation, Input, Scope, Phase>
 {
     #[doc(hidden)]
     pub fn facts_for_test(&self) -> &FactPayload {
-        &self.facts
+        &self.core.facts
     }
 }
 
@@ -56,7 +56,7 @@ impl<Schema, Operation, Input, Scope, Phase>
 {
     #[doc(hidden)]
     pub fn effect_routes_for_test(&self) -> &super::super::CompletedFactRoutes {
-        &self.effect_routes
+        &self.core.effect_routes
     }
 }
 
@@ -65,7 +65,7 @@ impl<Schema, Operation, Input, Scope, Phase>
 {
     #[doc(hidden)]
     pub fn effect_routes_mut_for_test(&mut self) -> &mut super::super::CompletedFactRoutes {
-        &mut self.effect_routes
+        &mut self.core.effect_routes
     }
 }
 
@@ -74,6 +74,6 @@ impl<Schema, Operation, Input, Scope, Phase>
 {
     #[doc(hidden)]
     pub fn effect_routes_into_for_test(self) -> super::super::CompletedFactRoutes {
-        self.effect_routes
+        self.core.effect_routes
     }
 }

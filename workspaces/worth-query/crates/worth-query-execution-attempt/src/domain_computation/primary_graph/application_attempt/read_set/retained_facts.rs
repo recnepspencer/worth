@@ -55,6 +55,7 @@ impl<Schema, Operation, Input, Scope, Phase>
         let request = self.admission.publication_request();
         check_request_live(request, operation)?;
         let joined = self
+            .core
             .facts
             .append_completed(tail, StorageControl::new(policy, Some(request)))
             .map_err(|cause| cause.into_attempt_denial(operation))?;
@@ -66,8 +67,8 @@ impl<Schema, Operation, Input, Scope, Phase>
         self.admission
             .validate_current_authority()
             .map_err(WorthQueryApplicationAttemptDenial::request_authority_lost)?;
-        self.effect_routes = routes;
-        self.facts = joined;
+        self.core.effect_routes = routes;
+        self.core.facts = joined;
         Ok(())
     }
 }

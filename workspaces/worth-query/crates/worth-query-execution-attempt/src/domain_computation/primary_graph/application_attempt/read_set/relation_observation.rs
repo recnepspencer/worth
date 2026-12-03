@@ -41,7 +41,7 @@ impl<Schema, Operation, Input, Scope, Phase>
         WorthQueryObservedApplicationRelation<Schema, Relation, From, To>,
         WorthQueryApplicationAttemptDenial,
     > {
-        let matching_relations = matching_relations(&self.facts, name, kind, from, to)?;
+        let matching_relations = matching_relations(&self.core.facts, name, kind, from, to)?;
         Ok(WorthQueryObservedApplicationRelation {
             count: matching_relations.len(),
             matching_relations,

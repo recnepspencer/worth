@@ -43,7 +43,7 @@ impl<Schema, Operation, Input, Scope>
         // The installed scalar body has no partitioned computation completion.
         // Do not silently discard a future compute-producing extension here.
         if !matches!(computations, ObservedComputationInputs::None)
-            || !self.computation_fact_ordinals.is_empty()
+            || !self.core.computation_fact_ordinals.is_empty()
         {
             return Err(denial(
                 WorthQueryApplicationAttemptDenialKind::DecisionDependencyMismatch,
@@ -114,7 +114,8 @@ impl<Schema, Operation, Input, Scope>
         // positions describe only the completed projection prefix; every
         // appended fact was admitted against its installed scope just above.
         self.append_completed_facts(facts, allocation)?;
-        self.consumed_outputs
+        self.core
+            .consumed_outputs
             .extend(projection.consumed_outputs.into_values());
         let retained = retained
             .seal_at(None, self.lease.snapshot())
@@ -125,7 +126,7 @@ impl<Schema, Operation, Input, Scope>
                 )
             })?;
         self.admission.record_completed_handler_facts(
-            CompletedHandlerFactBoundary::from_completed_read(self.facts.len()),
+            CompletedHandlerFactBoundary::from_completed_read(self.core.facts.len()),
             retained,
         );
         Ok(())

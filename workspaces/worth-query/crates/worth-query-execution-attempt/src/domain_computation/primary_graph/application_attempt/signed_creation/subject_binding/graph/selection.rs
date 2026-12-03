@@ -38,7 +38,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
         };
         let mut selected = None;
         let mut observed = None;
-        for fact in candidate.read_set.facts.iter() {
+        for fact in candidate.read_set.core.facts.iter() {
             identity::check_interruption(context)?;
             if let Fact::Adjacency {
                 relation_kind,
@@ -67,7 +67,7 @@ pub fn capture<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Sc
         }
         let next = selected.ok_or(Denial::CandidateMismatch)?;
         let preserves = crate::domain_computation::primary_graph::application_attempt::signed_selection::preserves_endpoint(
-            observed.ok_or(Denial::CandidateMismatch)?, &candidate.effects, current, relation.kind, hop.direction(), next, context,
+            observed.ok_or(Denial::CandidateMismatch)?, &candidate.core.effects, current, relation.kind, hop.direction(), next, context,
         ).map_err(|cause| Denial::Execution(crate::domain_computation::primary_graph::application_contribution::advancement_denial(worth_execution::WorkCeilingDenial::Stopped(cause))))?;
         if !preserves {
             return Err(Denial::CandidateMismatch);

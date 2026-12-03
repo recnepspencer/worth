@@ -1,8 +1,9 @@
-use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
-    WorkflowDeadlineAdmission, WorkflowPreparationTime, deadline_elapsed,
-};
 use super::workflow_transition_program::{advance::timeout, publication::PreparedWorkflowDeadline};
+use crate::domain_computation::primary_graph::application_attempt::check_request_live;
+use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
+    deadline_elapsed, WorkflowDeadlineAdmission, WorkflowPreparationTime,
+};
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding},
@@ -105,13 +106,22 @@ where
         )
     })?;
     match reads.bind_workflow_deadline(
-        execution, time, &layout, instance.entity_id(), observed.live_membership.is_some(),
+        execution,
+        time,
+        &layout,
+        instance.entity_id(),
+        observed.live_membership.is_some(),
     )? {
         WorkflowDeadlineAdmission::Open => {}
         WorkflowDeadlineAdmission::Latched => return Err(deadline_elapsed()),
         WorkflowDeadlineAdmission::Elapsed => {
             let deadline = timeout::prepare(
-                &mut reads, execution, (&layout, &compiled), instance.entity_id(), &mut observed, facts,
+                &mut reads,
+                execution,
+                (&layout, &compiled),
+                instance.entity_id(),
+                &mut observed,
+                facts,
             )?;
             return Ok(WorkflowProposalPreparation::Deadline { reads, deadline });
         }
@@ -241,17 +251,20 @@ where
         authored_stages: Vec::new(),
         producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
             read_set: admitted.into_read_set(),
-            effects,
-            conditional_definition: None,
-        effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
             inbound_completion: None,
-            output_currentness_facts: None,
-        content_attachments: Default::default(),
+
+            core: EffectProgramCore {
+                effects,
+                conditional_definition: None,
+            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
+                persistent_names: Default::default(),
+                output_correspondence: Default::default(),
+                retain_output_demand_observation: false,
+                retain_client_observation: false,
+                producer_required_invariants: &[],
+                output_currentness_facts: None,
+            content_attachments: Default::default(),
+            },
         },
         program_revision: *compiled.program_revision(),
         transition_identity_locator: layout.transition.identity.clone(),
@@ -318,11 +331,16 @@ pub use publication::PreparedWorkflowProposal;
 
 pub use publication::observe_read_only_proposal;
 
-
 pub enum WorkflowProposalPreparation<Schema, Operation, Input, Scope> {
     Proposal(PreparedWorkflowProposal<Schema, Operation, Input, Scope>),
     Deadline {
-        reads: WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, WorthQueryProjectedApplicationMutation>,
+        reads: WorthQueryCompleteApplicationReadSet<
+            Schema,
+            Operation,
+            Input,
+            Scope,
+            WorthQueryProjectedApplicationMutation,
+        >,
         deadline: PreparedWorkflowDeadline,
     },
 }
