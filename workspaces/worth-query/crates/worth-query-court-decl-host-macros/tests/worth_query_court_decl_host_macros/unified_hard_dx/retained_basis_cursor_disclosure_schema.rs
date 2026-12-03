@@ -187,7 +187,6 @@ impl Record<GrantRow> for VaultBindings {
             .read_only()
             .and("GDisc", |r: &GrantRow| r.8)
             .equality_queryable(true)
-            .read_only()
             .build(
                 |a, b, c, d, e, f, g, h, i, _: &mut ValueDecodeAdmission<'_>| {
                     Ok::<_, std::convert::Infallible>((a, b, c, d, e, f, g, h, i))

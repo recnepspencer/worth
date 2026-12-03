@@ -26,8 +26,18 @@ pub(super) struct ScopedRegion {
 
 #[derive(Debug)]
 pub struct OperationResidency {
+    occupied: OnceLock<Box<OccupiedRegions>>,
+}
+
+type RegionSegments = [OnceLock<Box<[ScopedRegion]>>; SEGMENTS];
+
+/// Allocated only on an actual residency demand. A single cell needs no map
+/// or segment directory, and a consultation that takes no lease needs neither.
+#[derive(Debug)]
+struct OccupiedRegions {
+    first: ScopedRegion,
     positions: Mutex<BTreeMap<usize, usize>>,
-    segments: [OnceLock<Box<[ScopedRegion]>>; SEGMENTS],
+    segments: OnceLock<Box<RegionSegments>>,
 }
 
 impl Default for OperationResidency {
@@ -45,31 +55,19 @@ fn locate(position: usize) -> (usize, usize) {
 impl OperationResidency {
     pub fn new() -> Self {
         Self {
-            positions: Mutex::new(BTreeMap::new()),
-            segments: std::array::from_fn(|_| OnceLock::new()),
+            occupied: OnceLock::new(),
         }
     }
 
     /// Distinct cells this operation has touched.
     pub fn len(&self) -> usize {
-        self.positions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .len()
+        self.occupied
+            .get()
+            .map_or(0, |regions| 1 + regions.positions().len())
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    fn at(&self, position: usize) -> &ScopedRegion {
-        let (segment, offset) = locate(position);
-        let slots = self.segments[segment].get_or_init(|| {
-            (0..FIRST_SEGMENT << segment)
-                .map(|_| ScopedRegion::default())
-                .collect()
-        });
-        &slots[offset]
+        self.occupied.get().is_none()
     }
 
     fn cell_key(cell: &Arc<RelationalRegionResidency>) -> usize {
@@ -83,29 +81,65 @@ impl OperationResidency {
 
     /// The slot already holding custody for `cell`, if this operation has one.
     pub(super) fn existing(&self, cell: &Arc<RelationalRegionResidency>) -> Option<&ScopedRegion> {
-        let key = Self::cell_key(cell);
-        let position = *self
-            .positions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .get(&key)?;
-        Some(self.at(position))
+        let regions = self.occupied.get()?;
+        if regions.is_first(cell) {
+            return Some(&regions.first);
+        }
+        let position = *regions.positions().get(&Self::cell_key(cell))?;
+        Some(regions.at(position))
     }
 
     /// The slot for `cell`, allocated on first use. The slot pins the cell, so
     /// its address key cannot be reused while this scope lives.
     pub(super) fn slot(&self, cell: &Arc<RelationalRegionResidency>) -> &ScopedRegion {
-        let key = Self::cell_key(cell);
-        let mut positions = self
-            .positions
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let regions = self.occupied.get_or_init(|| {
+            Box::new(OccupiedRegions {
+                first: ScopedRegion {
+                    cell: OnceLock::from(cell.clone()),
+                    ..ScopedRegion::default()
+                },
+                positions: Mutex::new(BTreeMap::new()),
+                segments: OnceLock::new(),
+            })
+        });
+        if regions.is_first(cell) {
+            return &regions.first;
+        }
+        let mut positions = regions.positions();
         let next = positions.len();
-        let position = *positions.entry(key).or_insert(next);
-        let slot = self.at(position);
+        let position = *positions.entry(Self::cell_key(cell)).or_insert(next);
+        let slot = regions.at(position);
         let _ = slot.cell.set(cell.clone());
         drop(positions);
         slot
+    }
+}
+
+impl OccupiedRegions {
+    fn is_first(&self, cell: &Arc<RelationalRegionResidency>) -> bool {
+        Arc::ptr_eq(
+            self.first.cell.get().expect("first cell is installed"),
+            cell,
+        )
+    }
+
+    fn positions(&self) -> std::sync::MutexGuard<'_, BTreeMap<usize, usize>> {
+        self.positions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn at(&self, position: usize) -> &ScopedRegion {
+        let segments = self
+            .segments
+            .get_or_init(|| Box::new(std::array::from_fn(|_| OnceLock::new())));
+        let (segment, offset) = locate(position);
+        let slots = segments[segment].get_or_init(|| {
+            (0..FIRST_SEGMENT << segment)
+                .map(|_| ScopedRegion::default())
+                .collect()
+        });
+        &slots[offset]
     }
 }
 

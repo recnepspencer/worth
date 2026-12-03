@@ -61,22 +61,14 @@ pub struct WorthQueryPublishedApplicationResult<Query, QueryResult> {
 /// let diagnostic = AspectMask::<DiagnosticMask>::whole_aspect();
 /// let _ = publish_application_result::<(), ()>(diagnostic);
 /// ```
-pub fn publish_application_result<Query: 'static, QueryResult>(
+pub fn publish_application_result<Query, QueryResult>(
     admitted: WorthQueryAdmittedDisclosedApplicationResult<Query, QueryResult>,
 ) -> WorthQueryPublishedApplicationResult<Query, QueryResult> {
     let source = admitted.into_output_demand_source();
-    let receipt = match source.standing_receipt_summary() {
-        Some((summary, deferred_observation)) => {
-            WorthQueryApplicationQueryPublicationReceipt::from_standing_point_read(
-                summary,
-                deferred_observation,
-            )
-        }
-        None => WorthQueryApplicationQueryPublicationReceipt::from_terminal(
-            source.receipt(),
-            source.retain_inspection_observation(),
-        ),
-    };
+    let receipt = WorthQueryApplicationQueryPublicationReceipt::from_terminal(
+        source.receipt(),
+        source.retain_inspection_observation(),
+    );
     WorthQueryPublishedApplicationResult { source, receipt }
 }
 

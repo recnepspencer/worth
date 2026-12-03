@@ -88,32 +88,6 @@ impl WorthQueryProductRuntime {
         gate.with_admission(|| self.lease_from_observation(observation.clone()))
     }
 
-    /// Observes a live product branch occurrence inside its activation gate
-    /// without eagerly allocating a bridge retention lease.
-    pub fn with_admitted_product_occurrence<Output>(
-        &self,
-        occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
-        run: impl FnOnce(&worth_runtime_world::facade::ProductBranchObservation) -> Output,
-    ) -> Result<Output, WorthQueryProductBranchAdmissionDenial> {
-        self.admit_owner_incarnation(occurrence.owner_identity())?;
-        if occurrence.owner_identity() != self.fields().owner.owner_identity() {
-            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
-                AdmissionRefusal::ForeignOwner,
-            ));
-        }
-        let observation = self
-            .fields()
-            .owner
-            .observation_port()
-            .observe_product_branch_occurrence(occurrence)
-            .map_err(map_world_denial)?;
-        let gate = self
-            .fields()
-            .activations
-            .gate(observation.branch_identity())?;
-        gate.with_admission(|| Ok(run(&observation)))
-    }
-
     /// Admit the original occurrence's lifecycle without treating its retained
     /// data as current. The observed live head is not replacement source truth.
     pub(crate) fn require_live_product_occurrence(

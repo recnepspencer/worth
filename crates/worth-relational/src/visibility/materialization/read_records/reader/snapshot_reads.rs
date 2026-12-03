@@ -135,8 +135,19 @@ impl<'runtime> VisibilityReadContext<'runtime> {
     }
 
     pub fn query_plan_context(&self, handle: &SnapshotHandle) -> Option<QueryPlanContextId> {
-        let snapshot = self.resolved_snapshot_handle(handle)?;
-        let basis = resolve_snapshot_basis(self.runtime, &snapshot)?;
+        let (snapshot, basis) =
+            crate::visibility::snapshot_states::resolution::resolve_snapshot_binding(
+                self.runtime,
+                handle,
+            )?;
+        self.query_plan_context_at_basis(&snapshot, &basis)
+    }
+
+    pub(super) fn query_plan_context_at_basis(
+        &self,
+        snapshot: &SnapshotHandle,
+        basis: &crate::history::retention::VisibilitySnapshotBasis,
+    ) -> Option<QueryPlanContextId> {
         if basis.projection_root().has_materialization_unavailable() {
             return None;
         }

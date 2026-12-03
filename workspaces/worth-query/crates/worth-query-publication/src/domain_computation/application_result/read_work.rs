@@ -60,28 +60,6 @@ impl WorthQueryPublishedApplicationReadWork {
         }
     }
 
-    pub(super) fn standing_point_read(projected_field_count: usize) -> Self {
-        let mut reads = WorthQueryInvariantProjectionWork::default();
-        reads.record_endpoint();
-        reads.record_fields(projected_field_count);
-        Self {
-            predicate_work_units: 1,
-            adjacency_work_units: 0,
-            ordering_work_units: 0,
-            continuation_seek_work_units: 0,
-            projection_work_units: 0,
-            total_work_units: 1,
-            examined_candidate_count: 1,
-            projected_record_count: 1,
-            projected_field_count,
-            reads,
-            ordering_comparison_count: 0,
-            per_result_neighbor_lookup_count: 0,
-            fallback_count: 0,
-            truncation_count: 0,
-        }
-    }
-
     pub const fn predicate_work_units(self) -> usize {
         self.predicate_work_units
     }

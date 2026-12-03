@@ -39,6 +39,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             Scope,
         >,
     ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
+        self.validate_retained_occurrence(retained, query.name())?;
         let Some(graph) = self.application().runtime.primary_graph() else {
             return Ok(());
         };
@@ -64,9 +65,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         ),
         WorthQueryApplicationQueryAdmissionDenial,
     > {
-        if self.product().branch_identity() != retained.product().branch_identity() {
-            return Err(foreign_basis(query_name));
-        }
+        self.validate_retained_occurrence(&retained, query_name)?;
         let security = self
             .application()
             .runtime
@@ -75,10 +74,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             .map_err(|stop| super::selection_denial(stop, query_name))?;
         let (application, _current_security, _) = self.into_parts();
         let producer = retained.original_settled_producer().cloned();
-        let (retained_application, product, application_basis) = retained.into_parts();
-        if !std::ptr::eq(application, retained_application) {
-            return Err(foreign_basis(query_name));
-        }
+        let (_, product, application_basis) = retained.into_parts();
         Ok((
             application,
             WorthQueryApplicationQueryControls::retained_product_one_shot(
@@ -90,6 +86,23 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             )
             .with_original_settled_producer(producer),
         ))
+    }
+
+    /// Admit the same application and World occurrence for scalar and batch reads.
+    pub fn validate_retained_occurrence(
+        &self,
+        retained: &Self,
+        query_name: &str,
+    ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
+        let current = self.product().observation();
+        let original = retained.product().observation();
+        if !std::ptr::eq(self.application(), retained.application())
+            || current.branch_identity() != original.branch_identity()
+            || current.lifecycle_incarnation() != original.lifecycle_incarnation()
+        {
+            return Err(foreign_basis(query_name));
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

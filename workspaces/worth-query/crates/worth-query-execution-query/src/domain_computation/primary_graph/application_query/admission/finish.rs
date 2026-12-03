@@ -247,7 +247,7 @@ where
                     lane,
                     max_results,
                     parameters.identity(),
-                    crate::domain_computation::primary_graph::application_query::warm_point_read::CachedReviewedQueryWork {
+                    crate::domain_computation::primary_graph::application_query::reviewed_work_reuse::CachedReviewedQueryWork {
                         work: reviewed.work.clone(),
                         obligation_identity: reviewed.obligation_identity.clone(),
                         continuation_index_id: id,

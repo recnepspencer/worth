@@ -1,5 +1,5 @@
-use super::ApplicationCommitMode;
 use self::session_admission::admit_provider_session;
+use super::ApplicationCommitMode;
 use super::WorthQueryRunningApplicationCommit;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::outcome::WorthQueryProviderProgressionOutcome;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::WorthQueryApplicationAttemptBasis;
@@ -132,6 +132,31 @@ pub struct WorthQueryApplicationCommitProgressionAuthority<
 impl<'a, 'provider, Schema, Operation, Input, Scope>
     WorthQueryApplicationCommitProgressionAuthority<'a, 'provider, Schema, Operation, Input, Scope>
 {
+    pub(super) fn admit_commit_authorization(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        crate::domain_computation::authorization::WorthQueryApplicationCommitAuthorization<
+            'a,
+            'a,
+            Schema,
+            Operation,
+            Input,
+            Scope,
+        >,
+        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    >
+    where
+        Schema: worth_query_installation::facade::ApplicationSchema,
+    {
+        self.authorization.authorize_application_commit(
+            execution,
+            self.application(),
+            self.admission(),
+            self.coordination(),
+        )
+    }
+
     pub fn application(
         &self,
     ) -> &'a crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
