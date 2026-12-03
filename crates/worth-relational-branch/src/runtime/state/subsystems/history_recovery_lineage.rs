@@ -1,4 +1,7 @@
-use std::ops::ControlFlow::{self, Break, Continue};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use crate::branch::reference::RelationalBranchReferenceCell;
 use worth_execution::ExecutionRequest;
 use worth_foundational::FoundationalBranchTarget;
 
@@ -11,6 +14,10 @@ use crate::storage::data::storage_unavailable::{
 };
 
 use super::HistorySubsystem;
+
+#[path = "history_recovery_lineage/fork_walk_step.rs"]
+mod fork_walk_step;
+use fork_walk_step::ForkWalkStep;
 
 pub(super) fn validate_branch_target_lineage(
     execution: &ExecutionRequest<'_, '_>,
@@ -35,15 +42,13 @@ pub(super) fn validate_branch_target_lineage(
     if artifact.identity().authoring_branch() == branch_id {
         return Ok(());
     }
-    let inherited_author = fork_source_branch_id.is_some_and(|source_branch_id| {
-        branch_lineage_contains(
-            history,
-            source_branch_id,
-            artifact.identity().authoring_branch(),
-        )
-    });
-    if inherited_author
+    if let Some(source) = fork_source_branch_id
         && let Some(fork) = fork_provenance.and_then(|provenance| provenance.target().as_basis())
+        && history.recovered_lineage_contains(
+            execution,
+            source,
+            artifact.identity().authoring_branch(),
+        )?
         && inherits_fork_commit(
             execution,
             history,
@@ -94,94 +99,105 @@ fn inherits_fork_commit(
 }
 
 pub(super) fn validate_target_authoring_lineage(
+    execution: &ExecutionRequest<'_, '_>,
     history: &HistorySubsystem,
     source_branch_id: &BranchId,
     target: &FoundationalBranchTarget<crate::branch::target::RelationalBranchTarget>,
-) -> Result<(), String> {
+) -> Result<(), RelationalRecoveryStop> {
     let FoundationalBranchTarget::Basis(target) = target else {
         return Ok(());
     };
     let commit_id = CommitId(target.selected_commit_id());
     let artifact = history.commit_artifact(commit_id).ok_or_else(|| {
-        format!(
+        DurabilityError::corrupt_checkpoint(format!(
             "branch cell `{}` references missing commit artifact `{}`",
             source_branch_id.0, commit_id.0
-        )
+        ))
     })?;
-    if branch_lineage_contains(
-        history,
+    if history.recovered_lineage_contains(
+        execution,
         source_branch_id,
         artifact.identity().authoring_branch(),
-    ) {
+    )? {
         return Ok(());
     }
-    Err(format!(
+    Err(DurabilityError::corrupt_checkpoint(format!(
         "fork provenance for `{}` selects foreign branch stream `{}`",
         source_branch_id.0,
         artifact.identity().authoring_branch().0
     ))
+    .into())
 }
 
-fn branch_lineage_contains(
-    history: &HistorySubsystem,
-    branch_id: &BranchId,
-    candidate: &BranchId,
-) -> bool {
-    walk_fork_source_lineage(
-        history,
-        branch_id,
-        candidate,
-        || Ok::<_, std::convert::Infallible>(()),
-        // Branch-target recovery also checks immutable commit provenance.
-        |missing| Break(history.retired_branch_names().contains(missing)),
-    )
-    .unwrap_or(false)
-}
+/// The checkpoint's exact fork graph, shared by detached recovery observers.
+/// Tail-only branches are read from their live owner cells.
+#[derive(Debug, Default, Clone)]
+pub(super) struct RecoveredBranchLineage(Arc<HashMap<BranchId, Option<BranchId>>>);
 
-impl HistorySubsystem {
-    /// Check the exact fork-source lineage of a recovered index basis.
-    /// For a missing cell, use the authenticated checkpoint's retired edge.
-    /// This visits only branch metadata and charges each hop to the request.
-    pub fn recovered_index_basis_inherits_scope(
-        &self,
+impl RecoveredBranchLineage {
+    pub(super) fn readmit<'a>(
         execution: &ExecutionRequest<'_, '_>,
-        branch: &BranchId,
-        scope: &BranchId,
-        retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
-    ) -> Result<bool, RelationalRecoveryStop> {
-        walk_fork_source_lineage(
-            self,
-            branch,
-            scope,
-            || account_work(execution, 1),
-            |missing| retired_fork_parent(missing).map_or(Break(false), Continue),
-        )
+        cells: &BTreeMap<BranchId, RelationalBranchReferenceCell>,
+        retired_edges: impl Iterator<Item = (&'a BranchId, &'a BranchId)>,
+    ) -> Result<Self, RelationalRecoveryStop> {
+        let mut parents = HashMap::new();
+        for (branch, cell) in cells {
+            account_work(execution, 1)?;
+            parents.insert(branch.clone(), cell.fork_source_branch_id());
+        }
+        for (branch, parent) in retired_edges {
+            account_work(execution, 1)?;
+            if parents
+                .insert(branch.clone(), Some(parent.clone()))
+                .is_some()
+            {
+                return Err(DurabilityError::corrupt_checkpoint(
+                    "checkpoint fork edge duplicates a branch",
+                )
+                .into());
+            }
+        }
+        Ok(Self(Arc::new(parents)))
     }
 }
 
-fn walk_fork_source_lineage<E>(
-    history: &HistorySubsystem,
-    branch_id: &BranchId,
-    candidate: &BranchId,
-    charge_visit: impl FnMut() -> Result<(), E>,
-    missing_link: impl Fn(&BranchId) -> ControlFlow<bool, BranchId>,
-) -> Result<bool, E> {
-    let result = crate::history::access::ancestry_walk::walk_acyclic_chain(
-        branch_id.clone(),
-        &mut std::collections::BTreeSet::new(),
-        charge_visit,
-        |current| {
-            if &current == candidate {
-                return Ok(Break(true));
-            }
-            Ok(match history.branch_cell(&current) {
-                Some(cell) => match cell.fork_source_branch_id() {
-                    Some(parent) => Continue(parent),
-                    None => Break(false),
-                },
-                None => missing_link(&current),
+impl HistorySubsystem {
+    fn recovered_lineage_parent(&self, branch: &BranchId) -> Option<Option<BranchId>> {
+        self.recovered_branch_lineage
+            .0
+            .get(branch)
+            .cloned()
+            .or_else(|| {
+                self.branch_cell(branch)
+                    .map(|cell| cell.fork_source_branch_id())
             })
-        },
-    )?;
-    Ok(result.unwrap_or(false))
+    }
+
+    /// Follow only known checkpoint edges and live tail cells. Charge each
+    /// examined node, including the terminal node. The graph size caps work
+    /// even if a malformed chain is cyclic.
+    pub fn recovered_lineage_contains(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        branch: &BranchId,
+        candidate: &BranchId,
+    ) -> Result<bool, RelationalRecoveryStop> {
+        let mut current = branch.clone();
+        let fuel = self
+            .recovered_branch_lineage
+            .0
+            .len()
+            .saturating_add(self.branch_cells.len());
+        for _ in 0..fuel {
+            account_work(execution, 1)?;
+            match fork_walk_step::step(
+                self.recovered_lineage_parent(&current),
+                &current == candidate,
+            ) {
+                ForkWalkStep::Stop(found) => return Ok(found),
+                ForkWalkStep::Parent(parent) => current = parent,
+            }
+        }
+        Ok(false)
+    }
 }

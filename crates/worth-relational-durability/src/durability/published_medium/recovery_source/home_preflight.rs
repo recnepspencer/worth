@@ -151,6 +151,7 @@ impl RelationalDurableRecoverySource {
                         worth_relational_contracts::internal_port::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal::MissingArtifact,
                     ),
                 ))?;
+                let digest = *image.cut().checkpoint_digest();
                 let checkpoint = crate::durability::log::native_checkpoint_codec::decode_checkpoint_with_image(
                     request, source.checkpoint().bytes(), self.cold_source.clone(), image,
                 ).map_err(Refusal::Native)?.checkpoint;
@@ -159,7 +160,7 @@ impl RelationalDurableRecoverySource {
                 {
                     return Err(Refusal::Malformed);
                 }
-                Ok(checkpoint)
+                Ok(crate::durability::medium_recovery_readmission::PreflightedCheckpoint::new(digest, checkpoint))
             })
             .transpose()?;
         let initial = self
@@ -170,11 +171,12 @@ impl RelationalDurableRecoverySource {
         self.readmitted_originals = Some(Arc::new(source_admission::readmit(
             initial,
             complete,
-            checkpoint.as_ref(),
+            checkpoint.as_ref().map(|readmitted| &readmitted.checkpoint),
             world_selection,
             request,
         )?));
-        self.preflighted_checkpoint = checkpoint.map(|cp| Arc::new(std::sync::Mutex::new(Some(cp))));
+        self.preflighted_checkpoint =
+            checkpoint.map(|cp| Arc::new(std::sync::Mutex::new(Some(cp))));
         Ok(())
     }
 }

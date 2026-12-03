@@ -88,6 +88,7 @@ pub struct HistorySubsystem {
     pub main_branch: BranchId,
     pub branch_cells: RelationalBranchReferenceRegistry,
     pub phase4_costs: RelationalPhase4ReferenceCostOwner,
+    recovered_branch_lineage: history_recovery_lineage::RecoveredBranchLineage,
     pub root_identity_issuer: RelationalBranchRootIdentityIssuer,
     /// Population-wide reference traversal is deliberately hidden behind
     /// named diagnostics/checkpoint methods.  Keeping the counter separate
@@ -127,6 +128,7 @@ impl HistorySubsystem {
             main_branch: main_branch.clone(),
             branch_cells: RelationalBranchReferenceRegistry::from_main(main_cell),
             phase4_costs: RelationalPhase4ReferenceCostOwner::default(),
+            recovered_branch_lineage: Default::default(),
             root_identity_issuer: RelationalBranchRootIdentityIssuer::default(),
             branch_population_scans: Arc::new(AtomicU64::new(0)),
             branch_head_versions: Default::default(),

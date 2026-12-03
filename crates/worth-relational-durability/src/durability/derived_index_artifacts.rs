@@ -6,46 +6,20 @@ pub mod decode_budget;
 pub mod frozen_checkpoint;
 pub mod funding;
 pub use frozen_checkpoint::FrozenIndexCheckpoint;
+pub mod basis_root_readmission;
 pub mod cold_checkpoint;
 pub mod generation_decode_quote;
 pub mod original_capture;
-pub mod projection_verification;
 
 pub(crate) use checkpoint_delta::CompleteIndexCheckpointView;
 pub use checkpoint_delta::DerivedIndexCheckpointArtifacts;
 
-use contracts::history::data::coordinates::BranchId;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use branch::indexes::data::DerivedIndexArtifacts;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::checkpoint_image::admission::{require_generation_affinity, validate_checkpoint_generation};
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingSubsystem;
-use branch::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext;
-use branch::visibility::materialization::read_records::projection::creation::ProjectionInputs;
 
-fn retired_fork_parent(
-    manifest: &crate::durability::data::RelationalCheckpointManifest,
-    branch: &BranchId,
-) -> Option<BranchId> {
-    let edges = &manifest.naming.retired_forks;
-    let slot = edges
-        .binary_search_by(|edge| edge.branch.cmp(branch))
-        .ok()?;
-    Some(edges[slot].parent.clone())
-}
-
-pub fn checkpoint_index_projections<'a, Source>(
-    lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
-    source: &'a Source,
-) -> worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::CheckpointIndexProjections
-where
-    &'a Source: Into<ProjectionInputs<'a>>,
-{
-    worth_relational_indexes::internal_port::indexes::authority::checkpoint_admission::CheckpointIndexProjections::from_context(
-        CheckpointProjectionContext::from_inputs(lane, source.into()),
-    )
-}
-
-pub fn restore_checkpoint_derived_index_artifacts(
+pub fn restore_checkpoint_index_generations(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
     indexes: &mut worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexingState,
@@ -78,20 +52,6 @@ pub fn restore_checkpoint_derived_index_artifacts(
     let readmitted = generations.len();
     for generation in generations {
         indexes.restore_generation(generation);
-    }
-    if let Some(checkpoint) = checkpoint {
-        for basis in checkpoint.bases() {
-            history.validate_recovered_scoped_index_basis(
-                execution,
-                &basis.branch,
-                basis.commit,
-                basis.version,
-                basis.schema,
-            )?;
-            indexes
-                .restore_basis_selection(lane, basis)
-                .map_err(corrupt)?;
-        }
     }
     Ok(readmitted)
 }

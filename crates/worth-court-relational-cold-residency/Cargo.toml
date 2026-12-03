@@ -19,6 +19,9 @@ rmp-serde = "1.3"
 "worth-testkit-relational" = { "path" = "../worth-testkit-relational" }
 "tracking-allocator" = { "version" = "0.4", "default-features" = false }
 
+[dev-dependencies]
+"worth-dst" = { "path" = "../worth-dst" }
+
 [[test]]
 name = "worth_court_relational_cold_residency"
 path = "tests/worth_court_relational_cold_residency.rs"

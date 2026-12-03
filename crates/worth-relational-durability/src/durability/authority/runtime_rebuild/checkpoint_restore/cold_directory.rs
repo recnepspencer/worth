@@ -156,6 +156,10 @@ pub fn prepare(
         &checkpoint.branch_cells,
         &checkpoint.branch_lifecycle,
         &checkpoint.retired_branch_names,
+        checkpoint
+            .retired_forks
+            .iter()
+            .map(|edge| (&edge.branch, &edge.parent)),
         &roots,
         registry,
     )?;

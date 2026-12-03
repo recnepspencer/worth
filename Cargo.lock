@@ -1038,6 +1038,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tracking-allocator",
+ "worth-dst",
  "worth-execution",
  "worth-foundational",
  "worth-proof",

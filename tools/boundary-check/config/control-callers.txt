@@ -4445,3 +4445,6 @@ crates/worth-runtime-world/ workspaces/worth-query/crates/worth-query-court-decl
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/workspace_undo_dx/crash_court.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/workspace_undo_dx/group_court.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/workspace_undo_dx/signal_court.rs
+crates/worth-relational-durability/ crates/worth-relational/src/durability/authority/recovery/runtime_installation.rs
+crates/worth-relational/ crates/worth-court-relational-cold-residency/tests/worth_court_relational_cold_residency/relational/relational_certification/cold_residency/cold_index_binding_lineage/seeded_recovery.rs
+crates/worth-relational/ crates/worth-court-relational-cold-residency/tests/worth_court_relational_cold_residency/relational/relational_certification/cold_residency/cold_index_binding_lineage/recovery_fixture.rs

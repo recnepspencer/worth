@@ -5,16 +5,13 @@ use crate::durability::data::RelationalCheckpointDirectory;
 use crate::durability::derived_index_artifacts::cold_checkpoint::{
     storage_subject, PreparedIndexImage,
 };
-use crate::indexes::authority::CheckpointIndexProjections;
 use crate::runtime::state::subsystems::indexing::IndexingState;
 use crate::storage::data::{RelationalStorageUnavailable, RelationalStorageUnavailableCause};
-use crate::storage::substrate::maintenance::ReconstructionLane;
 use std::sync::Arc;
 
 impl RuntimeIndexingSubsystem {
     pub(crate) fn install_cold_checkpoint(
         &self,
-        lane: &ReconstructionLane<'_>,
         directory: Arc<RelationalCheckpointDirectory>,
         runtime: &super::super::RelationalRuntime,
         schemas: ReadmittedSchemas,
@@ -28,10 +25,8 @@ impl RuntimeIndexingSubsystem {
                 subject,
                 cause: RelationalStorageUnavailableCause::Damaged,
             })?;
-        let projections =
-            CheckpointIndexProjections::from_context(runtime.checkpoint_projection_context(lane));
         let (history, history_routes) = history.into_parts();
-        let (state, image) = prepared.admit(history, projections, schemas);
+        let (state, image) = prepared.admit(history, runtime.services.symbols.clone(), schemas);
         self.replace(
             state,
             Some(InstalledIndexImage {

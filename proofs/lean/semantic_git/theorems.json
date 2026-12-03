@@ -1037,6 +1037,30 @@
     {
       "name": "SemanticGit.DryRunAtomic.openDryRun_cases",
       "type": "∀ (owned successor : Nat) (state : SemanticGit.DryRunAtomic.Durable), SemanticGit.DryRunAtomic.openDryRun owned successor state = (Decidable.decide (state.target = Option.some successor) && Decidable.decide (state.selected = successor))"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk_sound_and_bounded",
+      "type": "∀ (forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks) (target fuel current : Nat), ((SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks target fuel current).1 = true → SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Reaches forks target current) ∧ (SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks target fuel current).2 ≤ fuel"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.work_le_fork_depth",
+      "type": "∀ {forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks} {target current depth : Nat}, SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.ForkDepth forks target current depth → ∀ fuel : Nat, (SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks target fuel current).2 ≤ depth"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.missing_name_refused",
+      "type": "∀ (forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks) (target fuel current : Nat), forks current = none → (SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks target fuel current).1 = false"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.retired_intermediates_reached",
+      "type": "∀ (forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks) {leaf mid grandmid main : Nat}, forks leaf = some (some mid) → forks mid = some (some grandmid) → forks grandmid = some (some main) → forks main = some none → leaf ≠ main → mid ≠ main → grandmid ≠ main → SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks main 4 leaf = (true, 4)"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.sibling_or_child_scope_refused",
+      "type": "∀ (forks : SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Forks) (target fuel branch : Nat), (¬ SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.Reaches forks target branch) → (SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.walk forks target fuel branch).1 = false"
+    },
+    {
+      "name": "SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage.post_fork_commit_refused",
+      "type": "∀ (firstParent : Nat → Option Nat) {fork target : Nat}, fork < target → SemanticGit.WorkspaceRefPreserved.forkReaches firstParent target fork = false"
     }
   ]
 }

@@ -1,5 +1,6 @@
--- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:51-68 sha256:62dd46c7812c193fcf8aa06aa85fc6397313f58ddf2f2a75cae40582a046af71
--- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:138-226 sha256:c4f5c5732d7344b8d66422cd175ffa6fc377ae01011baeb2a9b6105736165704
+-- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:31-68 sha256:198ca3b1ed776edb8b62e5747b4aac30d1be9dcab174ee03e351b15711ea3bf3
+-- proof-mirror: crates/worth-relational-durability/src/durability/medium_recovery_readmission.rs:92-107 sha256:11360ec77170ae5081cb2f5f99f3a76718edd581a56cdfa437a0e2fdf69d8475
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/authority/checkpoint_admission.rs:135-204 sha256:f87be35731f4246815f1e338a6cc6a8c903b34e137c3efa5d31665edcac1cb03
 -- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/checkpoint/selected_source.rs:57-105 sha256:0428d97e4bf07caed7513307bc48b0efd14a74f884823397994784e872ea1716
 import LazyColdReopen.TimeM
 import LazyColdReopen.Model
@@ -281,3 +282,56 @@ theorem eagerOpen_steps_linear_in_cold_rows (disk : DiskHome)
   omega
 
 end LazyColdReopen
+
+namespace LazyColdReopen.CheckpointIndexAdmission
+
+structure BasisFacts where
+  selectedRoot : Bool
+  definition : Bool
+  affinity : Bool
+  inheritedCommit : Bool
+  inheritedScope : Bool
+  deriving DecidableEq
+
+def accepted (facts : BasisFacts) : Bool :=
+  facts.selectedRoot && facts.definition && facts.affinity &&
+    facts.inheritedCommit && facts.inheritedScope
+
+inductive AdmissionPath where
+  | hot | cold | carry
+
+/-- All three paths decide the binding before any eager content verification. -/
+def admission (facts : BasisFacts) (path : AdmissionPath) : TimeM Bool :=
+  match path with
+  | .hot => TimeM.tick (accepted facts)
+  | .cold | .carry => TimeM.pure (accepted facts)
+
+theorem HotColdCarryParity (facts : BasisFacts) :
+    (admission facts .hot).val = (admission facts .cold).val ∧
+    (admission facts .cold).val = (admission facts .carry).val := ⟨rfl, rfl⟩
+
+theorem ColdAndCarryReadNoRegionPages (facts : BasisFacts) :
+    (admission facts .cold).steps = 0 ∧ (admission facts .carry).steps = 0 := ⟨rfl, rfl⟩
+
+theorem foreign_scope_rejected (facts : BasisFacts) (outside : facts.inheritedScope = false)
+    (path : AdmissionPath) : (admission facts path).val = false := by
+  cases path <;> simp [admission, accepted, outside, TimeM.tick, TimeM.pure]
+
+theorem commit_outside_fork_rejected (facts : BasisFacts) (outside : facts.inheritedCommit = false)
+    (path : AdmissionPath) : (admission facts path).val = false := by
+  cases path <;> simp [admission, accepted, outside, TimeM.tick, TimeM.pure]
+
+structure ReadmissionKey where
+  digest : Nat
+  position : Nat
+  transitions : Nat
+  deriving DecidableEq
+
+theorem equal_cut_different_digest_misses (cached selected : ReadmissionKey)
+    (different : cached.digest ≠ selected.digest) :
+    (cached == selected) = false := by
+  have keysDiffer : cached ≠ selected := fun equal =>
+    different (congrArg ReadmissionKey.digest equal)
+  simp [keysDiffer]
+
+end LazyColdReopen.CheckpointIndexAdmission

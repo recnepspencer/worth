@@ -188,6 +188,26 @@
     {
       "name": "LazyColdReopen.DirectoryTree.lazyRead_matches_directoryTree",
       "type": "∀ {rt : LazyColdReopen.LazyRuntime}, LazyColdReopen.WellFormed rt → ∀ (t : LazyColdReopen.DirectoryTree), t.Canonical → rt.disk.currentColdPages = t.allPages → ∀ (k : Nat), (LazyColdReopen.lazyRead rt k).2 = LazyColdReopen.ReadResult.budgetRefused ∨ (LazyColdReopen.lazyRead rt k).2 = (LazyColdReopen.DirectoryTree.firstPointReadTimed rt.hotOverlay t k).val"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.HotColdCarryParity",
+      "type": "∀ (facts : LazyColdReopen.CheckpointIndexAdmission.BasisFacts), (LazyColdReopen.CheckpointIndexAdmission.admission facts .hot).val = (LazyColdReopen.CheckpointIndexAdmission.admission facts .cold).val ∧ (LazyColdReopen.CheckpointIndexAdmission.admission facts .cold).val = (LazyColdReopen.CheckpointIndexAdmission.admission facts .carry).val"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.ColdAndCarryReadNoRegionPages",
+      "type": "∀ (facts : LazyColdReopen.CheckpointIndexAdmission.BasisFacts), (LazyColdReopen.CheckpointIndexAdmission.admission facts .cold).steps = 0 ∧ (LazyColdReopen.CheckpointIndexAdmission.admission facts .carry).steps = 0"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.foreign_scope_rejected",
+      "type": "∀ (facts : LazyColdReopen.CheckpointIndexAdmission.BasisFacts), facts.inheritedScope = false → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath), (LazyColdReopen.CheckpointIndexAdmission.admission facts path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.commit_outside_fork_rejected",
+      "type": "∀ (facts : LazyColdReopen.CheckpointIndexAdmission.BasisFacts), facts.inheritedCommit = false → ∀ (path : LazyColdReopen.CheckpointIndexAdmission.AdmissionPath), (LazyColdReopen.CheckpointIndexAdmission.admission facts path).val = false"
+    },
+    {
+      "name": "LazyColdReopen.CheckpointIndexAdmission.equal_cut_different_digest_misses",
+      "type": "∀ (cached selected : LazyColdReopen.CheckpointIndexAdmission.ReadmissionKey), cached.digest ≠ selected.digest → (cached == selected) = false"
     }
   ]
 }

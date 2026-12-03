@@ -112,6 +112,7 @@ pub struct DurableCheckpoint {
     pub(crate) branch_lifecycle: Vec<worth_relational_branch::internal_port::durability::data::branch_lifecycle_images::DurableBranchLifecycleImage>,
     /// Every retired branch name, sorted; none may be reused.
     pub(crate) retired_branch_names: Vec<worth_relational_contracts::internal_port::history::data::coordinates::BranchId>,
+    pub(crate) retired_forks: Vec<worth_relational_lineage::internal_port::lineage::naming_pages::RetiredBranchFork>,
     /// Immutable root images selected by the checkpoint's branch cells.
     pub(crate) branch_roots: Vec<DurableBranchRootImage>,
     pub(crate) branch_root_schema_images: Vec<super::DurableBranchRootSchemaImage>,

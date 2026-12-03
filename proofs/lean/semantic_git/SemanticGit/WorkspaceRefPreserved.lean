@@ -65,7 +65,9 @@ theorem reaches_onChain (firstParent : Nat → Option Nat) (target fuel commit :
 The native checkpoint reader admits an inherited commit by following
 strictly decreasing first-parent edges from the immutable fork point.
 
-proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:69-94 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:74-99 sha256:fc6b249baef474bb95bbb0283c6ee6cdb89bf8909271f64c5412e9b0303e717b
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage.rs:132-203 sha256:9b8b58be1a6c6e6b07e9f4f77371f4d189d586b32b82216f709b78e12ce42e09
+proof-mirror: crates/worth-relational-branch/src/runtime/state/subsystems/history_recovery_lineage/fork_walk_step.rs:5-25 sha256:f311600bde60c1a0dbcf17ffe7e842c12641c4f479c463d273f536bc0abb9a88
 -/
 
 def forkReaches (firstParent : Nat → Option Nat) (target current : Nat) : Bool :=
@@ -438,3 +440,104 @@ theorem WorkspaceRefPreserved (r : Ref) (ops : List Step) :
   | cons op rest ih => exact Nat.le_trans (step_generation r op) (ih (r.step op))
 
 end SemanticGit.WorkspaceRefPreserved.Personal
+
+namespace SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage
+
+/-- Missing branch, known root, or known branch with an exact parent. -/
+abbrev Forks := Nat → Option (Option Nat)
+
+inductive Reaches (forks : Forks) (target : Nat) : Nat → Prop where
+  | here {parent} : forks target = some parent → Reaches forks target target
+  | hop {current parent} : forks current = some (some parent) →
+      Reaches forks target parent → Reaches forks target current
+
+/-- One unit per examined node. A name without a known node ends the walk. -/
+def walk (forks : Forks) (target : Nat) : Nat → Nat → Bool × Nat
+  | 0, _ => (false, 0)
+  | fuel + 1, current =>
+    match forks current with
+    | none => (false, 1)
+    | some parent =>
+      if current = target then (true, 1)
+      else match parent with
+        | none => (false, 1)
+        | some next =>
+          let result := walk forks target fuel next
+          (result.1, result.2 + 1)
+
+theorem walk_sound_and_bounded (forks : Forks) (target fuel current : Nat) :
+    ((walk forks target fuel current).1 = true → Reaches forks target current) ∧
+      (walk forks target fuel current).2 ≤ fuel := by
+  induction fuel generalizing current with
+  | zero => simp [walk]
+  | succ fuel ih =>
+    cases edge : forks current with
+    | none => simp [walk, edge]
+    | some parent =>
+      by_cases same : current = target
+      · subst current
+        simp [walk, edge, Reaches.here edge]
+      · cases parent with
+        | none => simp [walk, edge, same]
+        | some next =>
+          have nextResult := ih next
+          simpa [walk, edge, same] using
+            And.intro (fun accepted => Reaches.hop edge (nextResult.1 accepted)) nextResult.2
+
+/-- A bound on the number of nodes examined along a terminating fork path. -/
+inductive ForkDepth (forks : Forks) (target : Nat) : Nat → Nat → Prop where
+  | missing {current} : forks current = none → ForkDepth forks target current 1
+  | reached {parent} : forks target = some parent → ForkDepth forks target target 1
+  | root {current} : forks current = some none → ForkDepth forks target current 1
+  | hop {current parent depth} :
+      forks current = some (some parent) → ForkDepth forks target parent depth →
+        ForkDepth forks target current (depth + 1)
+
+theorem work_le_fork_depth {forks : Forks} {target current depth : Nat}
+    (path : ForkDepth forks target current depth) (fuel : Nat) :
+    (walk forks target fuel current).2 ≤ depth := by
+  induction path generalizing fuel with
+  | missing absent => cases fuel <;> simp [walk, absent]
+  | reached known => cases fuel <;> simp [walk, known]
+  | root known =>
+    cases fuel with
+    | zero => simp [walk]
+    | succ fuel =>
+      simp only [walk, known]
+      split <;> decide
+  | hop edge suffix ih =>
+    cases fuel with
+    | zero => simp [walk]
+    | succ fuel =>
+      rename_i current parent depth
+      by_cases same : current = target
+      · simpa only [walk, edge, ite_eq_left same] using (show 1 ≤ depth + 1 by omega)
+      · simpa [walk, edge, same] using Nat.add_le_add_right (ih fuel) 1
+
+theorem missing_name_refused (forks : Forks) (target fuel current : Nat)
+    (missing : forks current = none) :
+    (walk forks target fuel current).1 = false := by
+  cases fuel <;> simp [walk, missing]
+
+theorem retired_intermediates_reached (forks : Forks) {leaf mid grandmid main : Nat}
+    (leafEdge : forks leaf = some (some mid))
+    (midEdge : forks mid = some (some grandmid))
+    (grandmidEdge : forks grandmid = some (some main))
+    (root : forks main = some none)
+    (leafNe : leaf ≠ main) (midNe : mid ≠ main) (grandmidNe : grandmid ≠ main) :
+    walk forks main 4 leaf = (true, 4) := by
+  simp [walk, leafEdge, midEdge, grandmidEdge, root, leafNe, midNe, grandmidNe]
+
+theorem sibling_or_child_scope_refused (forks : Forks) (target fuel branch : Nat)
+    (outside : ¬ Reaches forks target branch) :
+    (walk forks target fuel branch).1 = false := by
+  cases verdict : (walk forks target fuel branch).1
+  · rfl
+  · exact False.elim (outside ((walk_sound_and_bounded forks target fuel branch).1 verdict))
+
+theorem post_fork_commit_refused (firstParent : Nat → Option Nat) {fork target : Nat}
+    (later : fork < target) : forkReaches firstParent target fork = false := by
+  rw [forkReaches]
+  simp [Nat.not_lt_of_ge (Nat.le_of_lt later), Nat.ne_of_lt later]
+
+end SemanticGit.WorkspaceRefPreserved.RecoveredBranchLineage
