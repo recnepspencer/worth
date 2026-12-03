@@ -51,3 +51,27 @@ fn a_successor_reads_the_outline_case_from_before_its_own_write() {
     assert_eq!(outline.captured, "1/a#1=approximate 7, 1/b#2=approximate 9");
     assert_eq!(outline.runs, 3);
 }
+
+#[test]
+fn a_successor_reads_a_new_edge_outside_the_outlines_writes() {
+    let sketches = sketches();
+    sketches.draw(&["a"]);
+
+    assert_committed(sketches.edit(|edit| {
+        edit.push_stage::<OutlineTree, _>(SolveElement {
+            sketch: SKETCH,
+            key: "a".to_owned(),
+            solved: Solved::Approximate(7),
+            expected_outline_runs: None,
+        });
+        edit.push_stage::<OutlineTree, _>(Draw {
+            sketch: SKETCH,
+            keys: vec!["b".to_owned()],
+        });
+    }));
+
+    let outline = sketches.outline().unwrap();
+    assert_eq!(outline.captured, "1/a#1=approximate 7, 1/b#1=unsolved");
+    // The successor replaces the first publication in this envelope.
+    assert_eq!(outline.runs, 2);
+}

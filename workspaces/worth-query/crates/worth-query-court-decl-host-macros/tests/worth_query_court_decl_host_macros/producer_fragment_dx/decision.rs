@@ -178,17 +178,25 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, LaterProducer, Capture>
                     .prior_output::<FirstOutlineBinding, CreatedOutline>()
                     .map_err(denied)?,
             };
-            let mut view = reader.fragment(Records).map_err(denied)?;
             if self.read_elements_in_decision {
-                // Record the case reads in the writer's decision as well as its input capture.
-                for element in view
-                    .owned_children(&sketch.for_fragment(), ElementOf)
+                // Record the incoming adjacency and its elements' cases in
+                // the writer's decision as well as in its input capture.
+                for relation in reader
+                    .relations_to(ElementOf::reference(), &sketch)
                     .map_err(denied)?
                 {
-                    view.read(&element, SolveCases, &mut |_, _| Ok(()))
+                    reader
+                        .fragment(Records)
+                        .map_err(denied)?
+                        .read(
+                            &relation.into_from().for_fragment(),
+                            SolveCases,
+                            &mut |_, _| Ok(()),
+                        )
                         .map_err(denied)?;
                 }
             }
+            let mut view = reader.fragment(Records).map_err(denied)?;
             let entity = outline.for_fragment();
             let runs = view
                 .read(&entity, OutlineFacts, &mut |_, _| Ok(()))

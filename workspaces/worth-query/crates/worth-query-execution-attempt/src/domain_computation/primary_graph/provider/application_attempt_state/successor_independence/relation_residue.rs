@@ -1,5 +1,7 @@
 //! Compare uncertified relation effects across the two raw applied images.
 use super::{Denial, ObservedFact as Fact};
+use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedRelation;
+use worth_relational::facade::identity::{EntityId, RelationId};
 
 pub(super) fn uncovered_residue_equal(
     overlay: &worth_relational::facade::mvcc::RelationalCoupledChainOverlay,
@@ -39,31 +41,79 @@ pub(super) fn uncovered_residue_equal(
             maximum_work_units,
             ..
         } => {
-            let anchored = overlay.covers(*anchor);
-            let residue = |image: &FactReadImage<'_>| -> Result<Option<Vec<_>>, Denial> {
-                let list = image.adjacency(
+            let read = |image: &FactReadImage<'_>| {
+                image.adjacency(
                     execution,
                     *relation_kind,
                     *anchor,
                     *direction,
                     *maximum_work_units,
-                )?;
-                Ok(list.map(|mut list| {
-                    list.retain(|relation| {
-                        !overlay.covers_relation(relation.relation_id)
-                            && (anchored
-                                || overlay.covers(relation.from)
-                                || overlay.covers(relation.to))
-                    });
-                    list
-                }))
+                )
             };
-            match (residue(&current)?, residue(&head)?) {
-                (Some(current), Some(head)) => current == head,
-                _ => false,
-            }
+            adjacency_residue_equal(
+                read(&current)?,
+                read(&head)?,
+                overlay.covers(*anchor),
+                |id| overlay.covers(id),
+                |id| overlay.covers_relation(id),
+            )
         }
         // No chain record on the list: nothing a chain delete could reach.
         _ => true,
     })
+}
+
+fn adjacency_residue_equal(
+    current: Option<Vec<WorthQueryApplicationObservedRelation>>,
+    head: Option<Vec<WorthQueryApplicationObservedRelation>>,
+    anchored: bool,
+    covers_entity: impl Fn(EntityId) -> bool,
+    covers_relation: impl Fn(RelationId) -> bool,
+) -> bool {
+    let (Some(mut current), Some(mut head)) = (current, head) else {
+        return false;
+    };
+    let in_residue = |edge: &WorthQueryApplicationObservedRelation| {
+        !covers_relation(edge.relation_id)
+            && (anchored || covers_entity(edge.from) || covers_entity(edge.to))
+    };
+    current.retain(in_residue);
+    head.retain(in_residue);
+    current == head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_relational::facade::identity::PartitionId;
+
+    #[test]
+    fn a_missing_incident_edge_requires_certification_by_the_overlay() {
+        let partition = PartitionId::main();
+        let written = EntityId::new(partition, 1, 1);
+        let anchor = EntityId::new(partition, 2, 1);
+        let unrelated = EntityId::new(partition, 3, 1);
+        let retired = WorthQueryApplicationObservedRelation {
+            relation_id: RelationId::new(partition, 1, 1),
+            from: written,
+            to: anchor,
+        };
+        let added = WorthQueryApplicationObservedRelation {
+            relation_id: RelationId::new(partition, 2, 1),
+            from: unrelated,
+            to: anchor,
+        };
+
+        let equal = |certified| {
+            adjacency_residue_equal(
+                Some(vec![added.clone()]),
+                Some(vec![retired.clone()]),
+                false,
+                |id| id == written,
+                |id| certified && id == retired.relation_id,
+            )
+        };
+        assert!(!equal(false), "an uncertified cascade must be detected");
+        assert!(equal(true), "the overlay restores a certified retirement");
+    }
 }
