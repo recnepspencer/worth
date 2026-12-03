@@ -20,7 +20,7 @@ struct ArtifactPathReservation {
 #[derive(Debug)]
 pub(super) struct CoordinatedArtifactMutation<'owner> {
     _ownership: MutationAuthority<'owner>,
-    _paths: ArtifactPathReservation,
+    paths: ArtifactPathReservation,
 }
 
 #[derive(Debug)]
@@ -96,7 +96,7 @@ impl ArtifactMutationCoordinator {
     ) -> CoordinatedArtifactMutation<'owner> {
         CoordinatedArtifactMutation {
             _ownership: ownership,
-            _paths: self.reserve(paths),
+            paths: self.reserve(paths),
         }
     }
 
@@ -112,12 +112,24 @@ impl ArtifactMutationCoordinator {
     }
 }
 
+impl CoordinatedArtifactMutation<'_> {
+    /// The reserved coordination keys, sorted and deduplicated.
+    pub(super) fn paths(&self) -> &[String] {
+        &self.paths.paths
+    }
+}
+
 impl<'owner> CoordinatedArtifactNamespaceMutation<'owner> {
+    /// The reserved coordination keys, sorted and deduplicated.
+    pub(super) fn paths(&self) -> &[String] {
+        &self.paths.paths
+    }
+
     pub(super) fn release_namespace(self) -> CoordinatedArtifactMutation<'owner> {
         let Self { namespace, paths } = self;
         CoordinatedArtifactMutation {
             _ownership: namespace.into_ownership(),
-            _paths: paths,
+            paths,
         }
     }
 }

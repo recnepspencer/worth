@@ -51,17 +51,19 @@ impl ArtifactTreeMedia<'_> {
             let (lease, cached) = cache.take(&key);
             (Some(lease), cached)
         });
-        let open = match cached {
-            Some(cached) => cached,
+        // Only appends cache a handle: a miss opens one for this
+        // synchronization alone and leaves the cached handle in place.
+        let (open, hit) = match cached {
+            Some(cached) => (cached, true),
             None => match self.open_appendable(artifact, key) {
-                Ok(open) => open,
+                Ok(open) => (open, false),
                 Err(failure) => {
                     return ArtifactTreePublicationEffectOutcome::DeniedBeforeEffect(failure);
                 }
             },
         };
         let outcome = self.synchronize_open(&open, artifact, strength);
-        if let (Some(cache), Some(lease)) = (cache, lease)
+        if let (true, Some(cache), Some(lease)) = (hit, cache, lease)
             && matches!(outcome, ArtifactTreePublicationEffectOutcome::Completed(_))
         {
             cache.restore(lease, open);
