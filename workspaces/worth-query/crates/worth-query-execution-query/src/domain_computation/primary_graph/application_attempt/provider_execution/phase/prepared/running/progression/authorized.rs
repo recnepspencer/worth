@@ -10,71 +10,42 @@ use graph::application_attempt::{
 use graph::provider::WorthQueryProviderIdempotencyResolution;
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+mod held;
+
+pub use held::{authorize_held_commit, readmit_if_basis_can_move, HeldCommitAuthorization};
+
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::SessionPrepareOutcomeInternalPort as _;
 
-pub struct WorthQueryAuthorizedProviderCommit<'run, 'a, 'provider, Schema, Operation, Input, Scope>
-{
-    candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'run>,
-    authority: &'a super::WorthQueryApplicationCommitProgressionAuthority<
+fn resolve_authorized_provider_commit<'a, Schema, Operation, Input, Scope>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'_>,
+    authority: &super::WorthQueryApplicationCommitProgressionAuthority<
         'a,
-        'provider,
+        '_,
         Schema,
         Operation,
         Input,
         Scope,
     >,
-    dispatch_outbox:
-        Option<crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord>,
-}
-
-fn authorize_provider_commit<'run, 'a, 'provider, Schema, Operation, Input, Scope>(
-    candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'run>,
-    authority: &'a super::WorthQueryApplicationCommitProgressionAuthority<
-        'a,
-        'provider,
-        Schema,
-        Operation,
-        Input,
-        Scope,
-    >,
+    held: HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
     dispatch_outbox: Option<
         crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord,
     >,
-) -> WorthQueryAuthorizedProviderCommit<'run, 'a, 'provider, Schema, Operation, Input, Scope> {
-    WorthQueryAuthorizedProviderCommit {
-        candidate,
-        authority,
-        dispatch_outbox,
-    }
-}
-
-fn resolve_authorized_provider_commit<Schema, Operation, Input, Scope>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    authorized: WorthQueryAuthorizedProviderCommit<'_, '_, '_, Schema, Operation, Input, Scope>,
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> WorthQueryProviderProgressionOutcome
 where
     Schema: worth_query_installation::facade::ApplicationSchema,
     Input: Clone + Send + Sync + 'static,
 {
-    let WorthQueryAuthorizedProviderCommit {
-        candidate,
-        authority,
-        dispatch_outbox,
-    } = authorized;
-    let proof = match authority.authorization.authorize_application_commit(
-        execution,
-        authority.application(),
-        authority.admission(),
-        authority.coordination(),
-    ) {
-        Ok(proof) => proof,
-        Err(denial) => {
+    let proof = match readmit_if_basis_can_move(execution, authority, &held) {
+        None => held,
+        Some(Ok(readmitted)) => readmitted,
+        Some(Err(outcome)) => {
             candidate.discard();
-            return progression_from_authorization_denial(denial, DenialStage::DecisionReadSet);
+            return outcome;
         }
     };
     match proof.govern(candidate, |candidate| {
@@ -94,17 +65,18 @@ where
     }
 }
 
-pub fn authorize_and_resolve_provider_commit<Schema, Operation, Input, Scope>(
+pub fn authorize_and_resolve_provider_commit<'a, Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'_>,
     authority: &super::WorthQueryApplicationCommitProgressionAuthority<
-        '_,
+        'a,
         '_,
         Schema,
         Operation,
         Input,
         Scope,
     >,
+    held: HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
     dispatch_outbox: Option<
         crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord,
     >,
@@ -116,7 +88,10 @@ where
 {
     resolve_authorized_provider_commit(
         execution,
-        authorize_provider_commit(candidate, authority, dispatch_outbox),
+        candidate,
+        authority,
+        held,
+        dispatch_outbox,
         allocation_policy,
     )
 }

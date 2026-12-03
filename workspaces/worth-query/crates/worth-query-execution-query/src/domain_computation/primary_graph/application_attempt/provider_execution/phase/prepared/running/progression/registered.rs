@@ -125,10 +125,18 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
     {
         let (staged, steps, dispatch_outbox) = self.into_parts();
         let root_session = staged.provider_session_terminal_binding();
+        let held = match super::authorized::authorize_held_commit(execution, authority) {
+            Ok(held) => held,
+            Err(outcome) => {
+                let _ = staged.abort();
+                return outcome;
+            }
+        };
         let read_set = super::fresh::compare_provider_read_set(
             execution,
             staged,
             authority,
+            &held,
             allocation_policy,
         );
         let fresh = match read_set {
@@ -189,6 +197,7 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
             execution,
             candidate,
             authority,
+            held,
             dispatch_outbox,
             allocation_policy,
         );

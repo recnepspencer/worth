@@ -59,6 +59,21 @@ impl<'serialization, 'admission, Schema, Operation, Input, Scope>
         }
         Ok(transition(subject))
     }
+
+    /// Runs a read-only inspection under this authorization without spending
+    /// it, behind the same current-authority check as [`Self::govern`]. A
+    /// recorded idempotency outcome is inspected this way before the one
+    /// governed commit transition of the same held coordination.
+    pub fn inspect<Outcome>(
+        &self,
+        inspection: impl FnOnce() -> Outcome,
+    ) -> Result<
+        Outcome,
+        crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial,
+    > {
+        self.admission.validate_current_authority()?;
+        Ok(inspection())
+    }
 }
 
 pub mod court_doors_for_test;
