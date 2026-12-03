@@ -1,4 +1,3 @@
-use worth_relational_contracts::internal_port::execution::monotonic_time::RelationalCutoverDeadline;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -6,6 +5,7 @@ use worth_relational_branch::internal_port::history::data::canonical_commit_enve
     CanonicalCommitEnvelope, CanonicalCommitEnvelopeBodyFieldsPort as _,
 };
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_contracts::internal_port::execution::monotonic_time::RelationalCutoverDeadline;
 
 use arc_swap::ArcSwapOption;
 
@@ -143,16 +143,11 @@ impl PerformedPublicationStream {
                     execution,
                 )
             })?;
-        let positioned = Arc::new(PositionedCanonicalCommit::admit(
-            worth_relational_branch::internal_port::runtime::state::subsystems::history::canonical_publication_routes::position_admission::CanonicalPositionAdmission::performed(
-                PatchStreamPosition(next_position),
-                original_payload.envelope().clone(),
-            ),
-        ));
         // Durable before live: the position is assigned only once the medium
         // holds it, and the cutover below runs only after that.
         let publication = RelationalCommitPublication::publish(
-            positioned,
+            PatchStreamPosition(next_position),
+            original_payload,
             &route.roots,
             medium,
             execution,

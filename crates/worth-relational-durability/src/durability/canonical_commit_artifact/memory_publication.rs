@@ -2,7 +2,7 @@
 use super::payload_wire::ArtifactPayloadRef;
 use super::PreparedOriginalCanonicalPayload;
 use super::RelationalCanonicalCommitArtifact as Artifact;
-use contracts::durability::artifact_payload_emission::request::{extend_length, named_to};
+use contracts::durability::artifact_payload_emission::request::named_to;
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
     CanonicalCommitArtifactHeader, HEADER_LEN,
@@ -24,23 +24,13 @@ impl Artifact {
     ) -> Result<Self, MemoryFramePreparationDenial> {
         let envelope = prepared.envelope();
         let payload = ArtifactPayloadRef::new(position, envelope);
-        let mut payload_len = 0;
-        named_to(
-            &payload,
-            |bytes| {
-                let next = extend_length(payload_len, bytes).ok_or(Denial::FrameSizeOverflow)?;
-                bounded_frame_len(next)?;
-                for _ in bytes.chunks(64 * 1024) {
-                    request
-                        .consult()
-                        .map_err(MemoryFramePreparationDenial::Request)?;
-                }
-                payload_len = next;
-                Ok(())
-            },
-            encoding_failure,
-        )?;
+        let payload_len = prepared
+            .payload_len(position)
+            .ok_or(Denial::FrameSizeOverflow)?;
         let frame_len = bounded_frame_len(payload_len)?;
+        request
+            .consult()
+            .map_err(MemoryFramePreparationDenial::Request)?;
         let header = CanonicalCommitArtifactHeader {
             position,
             commit_id: envelope.commit.commit_id,
@@ -71,7 +61,8 @@ impl Artifact {
             request,
         )?;
         // These bytes were deterministically emitted from the exact immutable
-        // owner whose two leaves were prepared, with count/emission agreement.
+        // owner whose two leaves and field lengths were prepared, and their
+        // emitted length agrees with that prepared count.
         // External bytes still pass the full frame verification door.
         let artifact = Self::from_verified(super::verified_frame::VerifiedCanonicalCommitFrame {
             bytes,

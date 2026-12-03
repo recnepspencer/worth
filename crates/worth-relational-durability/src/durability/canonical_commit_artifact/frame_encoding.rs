@@ -1,8 +1,10 @@
-//! Durable cutover retains the genuine request through count, emit and hash.
+//! Frame encoding retains the genuine request: a prepared owner is framed in
+//! one serializer pass; a bare positioned commit is counted, emitted and hashed.
 use super::coded_frame::{emit_coded_payload, plan_seal};
 use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
 use super::payload_wire::ArtifactPayloadRef;
 use super::verified_frame::VerifiedCanonicalCommitFrame;
+use super::PreparedOriginalCanonicalPayload;
 use contracts::durability::artifact_payload_emission::request::named_to;
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
 use contracts::durability::canonical_commit_artifact::frame::{
@@ -14,6 +16,7 @@ use contracts::durability::canonical_commit_artifact::payload_digest::{
     RelationalCanonicalCommitArtifactDigestOwnerPort as _,
 };
 use contracts::execution::request_stage::{checkpoint, optional_stage};
+use contracts::publication::patch::data::patch_position::PatchStreamPosition;
 use worth_execution::{
     ExecutionImmutableBytes, ExecutionRequest, ExecutionRequestArrayBuilder,
     ExecutionRequestArrayDenial, MapKernelContext,
@@ -21,15 +24,54 @@ use worth_execution::{
 use worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
 use worth_relational_contracts::internal_port as contracts;
 
+/// Frame a positioned commit with no prepared owner: count, emit and hash.
 pub(crate) fn encode_canonical_frame_for_request(
     commit: &PositionedCanonicalCommit,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<VerifiedCanonicalCommitFrame, Denial> {
+    let payload = ArtifactPayloadRef::new(commit.position(), commit.envelope());
+    let header = CanonicalCommitArtifactHeader {
+        position: commit.position(),
+        commit_id: commit.commit.commit_id,
+        digest: Digest::unsealed(),
+    };
+    in_stage(execution, |context| {
+        encode(&payload, header, None, execution, context)
+    })
+}
+
+/// Frame the prepared owner at its reserved position in one serializer pass:
+/// its counted field lengths size the frame and its leaves seal the header,
+/// and the frame is refused unless emission agrees with that count.
+pub(crate) fn encode_prepared_frame_for_request(
+    position: PatchStreamPosition,
+    prepared: &PreparedOriginalCanonicalPayload,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<VerifiedCanonicalCommitFrame, Denial> {
+    let payload = ArtifactPayloadRef::new(position, prepared.envelope());
+    let header = CanonicalCommitArtifactHeader {
+        position,
+        commit_id: prepared.envelope().commit.commit_id,
+        digest: prepared.at_position(position),
+    };
+    let length = prepared
+        .payload_len(position)
+        .ok_or(Denial::FrameSizeOverflow)?;
+    in_stage(execution, |context| {
+        encode(&payload, header, Some(length), execution, context)
+    })
+}
+
+fn in_stage(
+    execution: &ExecutionRequest<'_, '_>,
+    run: impl FnOnce(&mut MapKernelContext<'_, '_>) -> Result<VerifiedCanonicalCommitFrame, Denial>,
+) -> Result<VerifiedCanonicalCommitFrame, Denial> {
+    let mut run = Some(run);
     let mut answer = None;
     let handoff = optional_stage(
         execution,
         |context, _| {
-            answer = Some(encode(commit, execution, context));
+            answer = run.take().map(|run| run(context));
         },
         |_| 0,
     );
@@ -42,13 +84,19 @@ pub(crate) fn encode_canonical_frame_for_request(
     }
 }
 
+/// `prepared_length` and a sealed `header` come from a prepared owner; an
+/// unsealed header with no length is counted and hashed here.
 fn encode(
-    commit: &PositionedCanonicalCommit,
+    payload: &ArtifactPayloadRef<'_>,
+    header: CanonicalCommitArtifactHeader,
+    prepared_length: Option<usize>,
     execution: &ExecutionRequest<'_, '_>,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<VerifiedCanonicalCommitFrame, Denial> {
-    let payload = ArtifactPayloadRef::new(commit.position(), commit.envelope());
-    let length = emit(&payload, context, None)?;
+    let length = match prepared_length {
+        Some(length) => length,
+        None => emit(payload, context, None)?,
+    };
     let total = HEADER_LEN
         .checked_add(length)
         .ok_or(Denial::FrameSizeOverflow)?;
@@ -58,38 +106,38 @@ fn encode(
             maximum: MAXIMUM_ARTIFACT_BYTES,
         });
     }
-    let header = CanonicalCommitArtifactHeader {
-        position: commit.position(),
-        commit_id: commit.commit.commit_id,
-        digest: Digest::unsealed(),
-    };
     let mut bytes =
         ExecutionRequestArrayBuilder::<u8>::allocate(*execution, total).map_err(allocation)?;
     checkpoint(context, HEADER_LEN as u64).map_err(|cause| Denial::Request(cause.into()))?;
     bytes
         .extend_from_slice(&header.emit(length as u64))
         .map_err(allocation)?;
-    let emitted = emit(&payload, context, Some(&mut bytes))?;
+    let emitted = emit(payload, context, Some(&mut bytes))?;
     if emitted != length || bytes.len() != total {
         return Err(Denial::CountEmissionMismatch {
             counted: length,
             emitted,
         });
     }
-    let digest = Digest::of_payload_for_request(
-        header.position.0,
-        header.commit_id.0,
-        &bytes.elements()[HEADER_LEN..],
-        context,
-    )
-    .map_err(encode_digest)?;
-    for (index, byte) in digest.as_bytes().iter().enumerate() {
-        bytes
-            .replace_initialized(DIGEST_OFFSET + index, *byte)
-            .map_err(allocation)?;
-    }
+    let header = match prepared_length {
+        Some(_) => header,
+        None => {
+            let digest = Digest::of_payload_for_request(
+                header.position.0,
+                header.commit_id.0,
+                &bytes.elements()[HEADER_LEN..],
+                context,
+            )
+            .map_err(encode_digest)?;
+            for (index, byte) in digest.as_bytes().iter().enumerate() {
+                bytes
+                    .replace_initialized(DIGEST_OFFSET + index, *byte)
+                    .map_err(allocation)?;
+            }
+            CanonicalCommitArtifactHeader { digest, ..header }
+        }
+    };
     checkpoint(context, 0).map_err(|cause| Denial::Request(cause.into()))?;
-    let header = CanonicalCommitArtifactHeader { digest, ..header };
     let logical = bytes.seal().map_err(allocation)?.into_immutable_bytes();
     Ok(VerifiedCanonicalCommitFrame {
         bytes: code(logical, &header, execution, context)?,

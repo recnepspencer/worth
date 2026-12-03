@@ -38,6 +38,11 @@ impl<'a, E> MeteredSha256Sink<'a, E> {
         self.failure.as_ref()
     }
 
+    /// Bytes metered and hashed so far.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
     pub fn into_parts(self) -> (Sha256, u64, Option<E>) {
         (self.hash.0, self.bytes, self.failure)
     }

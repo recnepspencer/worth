@@ -75,7 +75,11 @@ fn serialize_to<E>(
         write,
         failure: None,
     };
-    let encoded = serialize(&mut writer);
+    let mut staged = super::staged::StagedWrite::new(&mut writer);
+    let encoded = serialize(&mut staged);
+    // `PayloadWriter` refuses only by recording its cause, so a tail that
+    // cannot be written is reported through `failure` below.
+    let _tail = encoded.is_ok().then(|| staged.finish());
     match writer.failure {
         Some(cause) => Err(cause),
         None => encoded.map_err(refused),
