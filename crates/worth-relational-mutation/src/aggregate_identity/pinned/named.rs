@@ -119,7 +119,7 @@ fn edges(
         work.checkpoint(1)?;
         let (kind, from, to) = match event {
             Event::SplitFrom { source, fragment } => {
-                (AggregateLineageKind::SplitFrom, source, fragment)
+                (AggregateLineageKind::SplitFrom, fragment, source)
             }
             Event::MergedInto { absorbed, keeper } => {
                 (AggregateLineageKind::MergedInto, absorbed, keeper)
@@ -135,4 +135,64 @@ fn edges(
         });
     }
     Ok(edges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worth_execution::ExecutionRequest;
+    use worth_harness::facade::execution_fixture::serial_request;
+
+    #[test]
+    fn split_points_to_source_and_merge_points_to_keeper() {
+        let source = AggregateIdentity::from_bytes([1; 32]);
+        let fragment = AggregateIdentity::from_bytes([2; 32]);
+        let absorbed = AggregateIdentity::from_bytes([3; 32]);
+        let split_at = CommitId(10);
+        let merge_at = CommitId(11);
+        let host = serial_request();
+        let execution = ExecutionRequest::serial(&host);
+        let (value, _retention) = funding::run(&execution, None, |work| {
+            lineage(
+                AggregateDefinitionIdentity::from_bytes([4; 32]),
+                fragment,
+                |identity| {
+                    assert_eq!(identity, fragment);
+                    Ok(AggregateGroupHistory {
+                        retired: None,
+                        events: vec![
+                            (split_at, Event::SplitFrom { source, fragment }),
+                            (
+                                merge_at,
+                                Event::MergedInto {
+                                    absorbed,
+                                    keeper: fragment,
+                                },
+                            ),
+                        ],
+                    })
+                },
+                work,
+            )
+        })
+        .unwrap();
+
+        assert_eq!(
+            value.incident,
+            BTreeSet::from([
+                AggregateLineageEvent {
+                    occurrence: split_at,
+                    kind: AggregateLineageKind::SplitFrom,
+                    from: fragment,
+                    to: source,
+                },
+                AggregateLineageEvent {
+                    occurrence: merge_at,
+                    kind: AggregateLineageKind::MergedInto,
+                    from: absorbed,
+                    to: fragment,
+                },
+            ])
+        );
+    }
 }
