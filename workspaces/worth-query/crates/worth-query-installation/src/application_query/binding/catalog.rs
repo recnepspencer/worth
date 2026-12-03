@@ -10,7 +10,7 @@ use crate::{
         WorthQueryApplicationQueryInstallationDenial,
         WorthQueryApplicationQueryInstallationDenialKind as DenialKind,
     },
-    application_schema::WorthQueryInstalledApplicationSchema,
+    application_schema::{InstalledBindingMembers, WorthQueryInstalledApplicationSchema},
 };
 
 use super::{
@@ -135,6 +135,7 @@ impl WorthQueryInstalledApplicationQueryCatalog {
 
 pub(crate) fn compile_application_query_catalog<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
 ) -> Result<WorthQueryInstalledApplicationQueryCatalog, WorthQueryApplicationQueryInstallationDenial>
 where
     Schema: ApplicationSchema,
@@ -144,8 +145,8 @@ where
     for descriptor in schema.member_provenance.query_bindings() {
         validate_binding_identity(descriptor)?;
         let query = require_exact_query(descriptor, &queries, &queries_by_name)?;
-        validate_scope_field(schema, descriptor)?;
-        validate_principal_binding(schema, descriptor)?;
+        validate_scope_field(schema, members, descriptor)?;
+        validate_principal_binding(schema, members, descriptor)?;
         let limits = install_limits(descriptor)?;
         let compiled = Arc::new(WorthQueryCompiledApplicationQueryBinding::new(
             descriptor.clone(),
@@ -215,15 +216,19 @@ fn validate_binding_identity(
 
 fn validate_scope_field<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
     descriptor: &ApplicationQueryBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationQueryInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
     let recipe = descriptor.scope().field();
-    let exact_member = schema
-        .installed_declaration()
-        .members()
+    let exact_member = members
+        .fields(
+            recipe.locus().entity(),
+            recipe.locus().aspect(),
+            recipe.locus().field(),
+        )
         .iter()
         .any(|member| {
             let ApplicationSchemaMember::Field {
@@ -273,32 +278,35 @@ where
 
 fn validate_principal_binding<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    members: &InstalledBindingMembers<'_>,
     descriptor: &ApplicationQueryBindingDescriptor,
 ) -> Result<(), WorthQueryApplicationQueryInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
     let contract = descriptor.principal();
-    let exact = schema.installed_declaration().members().iter().any(|member| matches!(
-        member,
-        ApplicationSchemaMember::PrincipalBinding {
-            binding, mapping_entity, identity_aspect, identity_field, status_aspect,
-            status_field, target_relation, principal_entity, principal_identity_aspect,
-            principal_identity_field, principal_identity_scalar_family,
-            principal_identity_value_type,
-        } if binding == contract.name()
-            && mapping_entity == contract.mapping_entity()
-            && identity_aspect == contract.identity_aspect()
-            && identity_field == contract.identity_field()
-            && status_aspect == contract.status_aspect()
-            && status_field == contract.status_field()
-            && target_relation == contract.target_relation()
-            && principal_entity == contract.principal_entity()
-            && principal_identity_aspect == contract.principal_identity_aspect()
-            && principal_identity_field == contract.principal_identity_field()
-            && *principal_identity_scalar_family == contract.principal_identity_scalar_family()
-            && principal_identity_value_type == contract.principal_identity_value_type()
-    ));
+    let exact = members.principals(contract.name()).iter().any(|member| {
+        matches!(
+            member,
+            ApplicationSchemaMember::PrincipalBinding {
+                binding, mapping_entity, identity_aspect, identity_field, status_aspect,
+                status_field, target_relation, principal_entity, principal_identity_aspect,
+                principal_identity_field, principal_identity_scalar_family,
+                principal_identity_value_type,
+            } if binding == contract.name()
+                && mapping_entity == contract.mapping_entity()
+                && identity_aspect == contract.identity_aspect()
+                && identity_field == contract.identity_field()
+                && status_aspect == contract.status_aspect()
+                && status_field == contract.status_field()
+                && target_relation == contract.target_relation()
+                && principal_entity == contract.principal_entity()
+                && principal_identity_aspect == contract.principal_identity_aspect()
+                && principal_identity_field == contract.principal_identity_field()
+                && *principal_identity_scalar_family == contract.principal_identity_scalar_family()
+                && principal_identity_value_type == contract.principal_identity_value_type()
+        )
+    });
     let recipe = contract.principal_identity_binding();
     let exact_value_binding = schema
         .value_bindings()

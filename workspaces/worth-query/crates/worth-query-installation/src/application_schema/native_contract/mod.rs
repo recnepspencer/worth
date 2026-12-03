@@ -1,7 +1,10 @@
 mod aspect_contract;
 mod canonical_basis;
 mod catalog;
+mod commitment;
 mod compilation;
+
+pub(crate) use commitment::CanonicalAspectContractCommitment;
 mod denial;
 mod locus;
 mod projection;

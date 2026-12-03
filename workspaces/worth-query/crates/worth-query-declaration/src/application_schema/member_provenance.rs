@@ -195,8 +195,6 @@ impl ApplicationSchemaMemberProvenance {
         self.resources.push(descriptor);
     }
 
-
-
     pub fn resource_bindings(
         &self,
     ) -> &[crate::application_resource::ApplicationResourceBindingDescriptor] {
@@ -276,9 +274,43 @@ impl ApplicationSchemaMemberProvenance {
     }
 
     pub(super) fn field_bindings_match(&self, members: &[super::ApplicationSchemaMember]) -> bool {
-        self.field_bindings
-            .iter()
-            .all(|recipe| members.iter().any(|member| recipe.matches_member(member)))
+        if self.field_bindings.is_empty() {
+            return true;
+        }
+        use super::ApplicationSchemaMember as Member;
+        let mut fields = std::collections::BTreeMap::<_, Vec<_>>::new();
+        let mut relation_aspects = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for member in members {
+            match member {
+                Member::Field {
+                    entity,
+                    aspect,
+                    field,
+                    ..
+                } => fields
+                    .entry((entity.as_str(), aspect.as_str(), field.as_str()))
+                    .or_default()
+                    .push(member),
+                Member::RelationAspect { definition } => {
+                    let aspect = definition.parts();
+                    relation_aspects
+                        .entry((aspect.relation.as_str(), aspect.aspect.as_str()))
+                        .or_default()
+                        .push(member);
+                }
+                _ => {}
+            }
+        }
+        self.field_bindings.iter().all(|recipe| {
+            let locus = recipe.locus();
+            let candidates = if locus.owner_kind().is_entity() {
+                fields.get(&(locus.record_name(), locus.aspect(), locus.field()))
+            } else {
+                relation_aspects.get(&(locus.record_name(), locus.aspect()))
+            };
+            candidates
+                .is_some_and(|members| members.iter().any(|member| recipe.matches_member(member)))
+        })
     }
 
     pub fn field_bindings(&self) -> &[ApplicationFieldBindingRecipe] {

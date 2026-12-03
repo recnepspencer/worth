@@ -64,7 +64,7 @@ where
             dyn worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
         >,
     >,
-    pub(super) merge_policies: Option<crate::program::MergePolicyCheck>,
+    pub(super) merge_policies: Option<crate::program::MergePolicyCheck<Schema>>,
     pub(super) external_effect_transport:
         Option<std::sync::Arc<dyn WorthQueryExternalEffectTransport>>,
     pub(super) branch_authorization: Option<super::branch_catalog::BranchAuthorization<Schema>>,

@@ -11,7 +11,10 @@ use worth_query_declaration::facade::{
         ApplicationProgramAuthoring, ApplicationProgramDefinition, ApplicationProgramOutputsShape,
         ApplicationProgramValidationDenial,
     },
-    application_schema::{ApplicationSchemaComposition, ApplicationSchemaDeclarationDenial},
+    application_schema::{
+        ApplicationSchemaComposition, ApplicationSchemaDeclaration,
+        ApplicationSchemaDeclarationDenial,
+    },
 };
 use worth_query_execution::facade::{
     application_contribution::{
@@ -145,10 +148,11 @@ where
         mut config: WorthQueryHomeConfig<'authoring, Schema, Program>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<Schema, Program>> {
         use WorthQueryDirectoryOpenDenial as Denial;
+        let declaration =
+            ApplicationSchemaDeclaration::from_schema_owner().map_err(Denial::SchemaDeclaration)?;
         if let Some(check) = config.merge_policies {
-            check().map_err(Denial::MergePolicies)?;
+            check(&declaration).map_err(Denial::MergePolicies)?;
         }
-        let declaration = Schema::declaration().map_err(Denial::SchemaDeclaration)?;
         let program = ApplicationProgramAuthoring::<Schema, Program>::begin()
             .with_schema(&declaration)
             .validated_program()

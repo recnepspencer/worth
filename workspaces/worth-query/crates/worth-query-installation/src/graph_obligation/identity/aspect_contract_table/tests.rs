@@ -6,7 +6,7 @@ use worth_foundational::facade::{
     FieldRequirement, ScalarAspectType, StructAspectShape,
 };
 
-fn contract(revision: u64) -> CanonicalBasisReadyArtifact {
+fn contract(revision: u64) -> CanonicalAspectContractCommitment {
     let fields = ["a", "a|b", "b"].map(|name| {
         FieldDeclaration::new(
             FieldKey::new(name).unwrap(),
@@ -17,7 +17,7 @@ fn contract(revision: u64) -> CanonicalBasisReadyArtifact {
         )
         .unwrap()
     });
-    prepare_aspect_contract_for_canonical_basis(
+    let basis = prepare_aspect_contract_for_canonical_basis(
         CanonicalizationRuleVersion::new("worth-query-native-contract-v1").unwrap(),
         AspectContract::struct_aspect(
             AspectKey::new("Facts").unwrap(),
@@ -27,7 +27,8 @@ fn contract(revision: u64) -> CanonicalBasisReadyArtifact {
         ),
     )
     .into_result()
-    .unwrap()
+    .unwrap();
+    CanonicalAspectContractCommitment::derive(&basis).unwrap().0
 }
 
 fn basis() -> InstallationCanonicalIdentityBasis {
@@ -39,34 +40,11 @@ fn basis() -> InstallationCanonicalIdentityBasis {
 }
 
 #[test]
-fn tampered_contract_reference_refuses_instead_of_minting_an_identity() {
-    let first = contract(1);
-    let second = contract(2);
-    for tampered_slot in [1, usize::MAX] {
-        let mut table = AspectContractTable::default();
-        let mut basis = basis();
-        table
-            .encode_reference(&mut basis, "projection[0].contract", &first)
-            .unwrap();
-        table
-            .encode_reference(&mut basis, "projection[1].contract", &second)
-            .unwrap();
-        table
-            .sources
-            .insert(std::ptr::from_ref(&first), tampered_slot);
-        assert_eq!(
-            table.encode_reference(&mut basis, "projection[2].contract", &first),
-            Err(CanonicalDigestDerivationDenial::InputShapeMismatch),
-        );
-    }
-}
-
-#[test]
 fn references_bind_each_occurrence_even_when_first_use_ordinals_are_equal() {
     let first = contract(1);
     let second = contract(2);
     let equal_allocation = contract(1);
-    let encode = |contracts: [&CanonicalBasisReadyArtifact; 3]| {
+    let encode = |contracts: [&CanonicalAspectContractCommitment; 3]| {
         let mut table = AspectContractTable::default();
         let mut basis = basis();
         for (index, contract) in contracts.into_iter().enumerate() {
@@ -95,7 +73,7 @@ mod cost {
     use super::*;
 
     #[test]
-    fn repeated_projections_pay_references_while_distinct_contracts_pay_their_facts() {
+    fn repeated_projections_pay_references_and_distinct_contracts_pay_fixed_width_commitments() {
         let contracts: Vec<_> = (1..=64).map(contract).collect();
         let measure = |projections: usize, distinct: usize| {
             let mut table = AspectContractTable::default();
@@ -121,7 +99,11 @@ mod cost {
         let repeated = measure(256, 1);
         let distinct = measure(64, 64);
         assert!(repeated < shared * 4);
-        assert!(distinct > shared * 8);
+        assert!(distinct > shared);
+        assert!(
+            distinct < shared * 3,
+            "distinct contracts carry fixed-width commitments"
+        );
         assert!(
             repeated - shared <= 256,
             "extra projections cannot re-embed contract facts"

@@ -12,11 +12,11 @@ use super::super::{
 use super::aspect_contract_table::AspectContractTable;
 use super::scope_encoding::{encode_read_scope, encode_touch};
 
-pub(super) fn encode_contract<'a>(
+pub(super) fn encode_contract(
     basis: &mut InstallationCanonicalIdentityBasis,
-    table: &mut AspectContractTable<'a>,
+    table: &mut AspectContractTable,
     index: usize,
-    contract: &'a WorthQueryInstalledGraphObligationContract,
+    contract: &WorthQueryInstalledGraphObligationContract,
 ) -> Result<(), CanonicalDigestDerivationDenial> {
     let prefix = format!("obligation[{index}]");
     match contract {

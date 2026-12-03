@@ -14,6 +14,7 @@ use super::schema_member::ApplicationSchemaMember;
 mod authorization;
 mod components;
 mod finalization;
+mod owner;
 mod selected_aspect;
 
 pub trait ApplicationSchema: Sized + 'static {
@@ -99,6 +100,7 @@ impl ErasedApplicationSchemaDeclaration {
 pub struct ApplicationSchemaDeclaration<Schema> {
     erased: ErasedApplicationSchemaDeclaration,
     pub(super) member_provenance: ApplicationSchemaMemberProvenance,
+    owner_declared: bool,
     _schema: PhantomData<fn() -> Schema>,
 }
 
@@ -107,6 +109,7 @@ impl<Schema> Clone for ApplicationSchemaDeclaration<Schema> {
         Self {
             erased: self.erased.clone(),
             member_provenance: self.member_provenance.clone(),
+            owner_declared: self.owner_declared,
             _schema: PhantomData,
         }
     }

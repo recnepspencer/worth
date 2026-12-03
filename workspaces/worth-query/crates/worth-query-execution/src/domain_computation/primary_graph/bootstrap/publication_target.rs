@@ -41,6 +41,22 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphBootstrap<Schema> {
                 "initial invariant installation receipt no longer matches the primary graph",
             ));
         }
+        if self.owner_declared_schema {
+            return runtime
+                .installed_packages()
+                .validate_bootstrap_target::<Schema>(
+                    self.graph.binding_identity(),
+                    &self.installed_packages,
+                )
+                .map_err(|denial| {
+                    primary_graph_denial(
+                        WorthQueryPrimaryGraphInstallationDenialKind::StaleInstalledSchema,
+                        denial.subject(),
+                    )
+                });
+        }
+        // Builder-authored schemas still need the schema owner's declaration
+        // checked against the installed index before publication.
         let declaration = Schema::declaration().map_err(|denial| {
             primary_graph_denial(
                 WorthQueryPrimaryGraphInstallationDenialKind::StaleInstalledSchema,

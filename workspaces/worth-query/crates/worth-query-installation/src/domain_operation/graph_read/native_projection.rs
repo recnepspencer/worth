@@ -11,6 +11,7 @@ use worth_foundational::facade::{
     ProjectionMask,
 };
 
+use crate::application_schema::CanonicalAspectContractCommitment;
 use worth_query_declaration::facade::application_schema::ApplicationSchemaBindingIdentity;
 
 #[derive(Clone)]
@@ -18,6 +19,7 @@ pub struct WorthQueryOperationNativeProjectionContract {
     contract: AspectContract,
     canonical_contract_basis: Arc<CanonicalBasisReadyArtifact>,
     canonical_mask_basis: CanonicalBasisReadyArtifact,
+    canonical_contract_commitment: CanonicalAspectContractCommitment,
     canonical_export: Arc<CanonicalExportReadyArtifact>,
     canonical_contract_material: Arc<str>,
     mask: AspectMask<ProjectionMask>,
@@ -61,8 +63,12 @@ impl WorthQueryOperationNativeProjectionContract {
         .expect("the coherent native projection bundle is export-ready");
         let canonical_contract_material =
             canonical_basis_sequence_material(canonical_contract_basis.payload());
+        let (canonical_contract_commitment, _) =
+            CanonicalAspectContractCommitment::derive(&canonical_contract_basis)
+                .expect("a constructed Foundational aspect contract has a canonical digest");
         Ok(Self {
             contract,
+            canonical_contract_commitment,
             canonical_contract_basis: Arc::new(canonical_contract_basis),
             canonical_mask_basis,
             canonical_export: Arc::new(canonical_export),
@@ -104,6 +110,7 @@ impl WorthQueryOperationNativeProjectionContract {
         .expect("the coherent native projection bundle is export-ready");
         Ok(Self {
             contract: installed.contract().clone(),
+            canonical_contract_commitment: installed.canonical_contract_commitment().clone(),
             canonical_contract_basis: installed.retain_canonical_contract_basis(),
             canonical_mask_basis,
             canonical_export: Arc::new(canonical_export),
@@ -122,6 +129,10 @@ impl WorthQueryOperationNativeProjectionContract {
 
     pub(crate) fn canonical_contract_basis(&self) -> &CanonicalBasisReadyArtifact {
         self.canonical_contract_basis.as_ref()
+    }
+
+    pub(crate) const fn canonical_contract_commitment(&self) -> &CanonicalAspectContractCommitment {
+        &self.canonical_contract_commitment
     }
 
     pub(crate) fn canonical_mask_basis(&self) -> &CanonicalBasisReadyArtifact {

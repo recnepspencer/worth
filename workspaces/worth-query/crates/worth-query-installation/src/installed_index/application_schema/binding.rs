@@ -23,7 +23,8 @@ impl WorthQueryInstalledPackageIndex {
         Schema: ApplicationSchema,
     {
         let schema = declaration.erased();
-        if !declaration.member_provenance().is_empty() {
+        let owner_declared = declaration.is_owner_declared();
+        if !owner_declared && !declaration.member_provenance().is_empty() {
             let owner_declaration = Schema::declaration().map_err(|_| {
                 WorthQueryInstalledApplicationSchemaDenial::new(
                     WorthQueryInstalledApplicationSchemaDenialKind::SchemaMeaningChanged,
@@ -67,7 +68,7 @@ impl WorthQueryInstalledPackageIndex {
             upstream_installation_work: self.installation_canonical_work(),
         })
         .map_err(|denial| map_compilation_denial(schema.name(), denial))?;
-        WorthQueryInstalledApplicationSchema::from_compilation(compiled)
+        WorthQueryInstalledApplicationSchema::from_compilation(compiled, owner_declared)
             .map_err(|denial| map_compilation_denial(schema.name(), denial))
     }
 
