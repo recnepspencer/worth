@@ -192,10 +192,12 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
 - `export_review_archive(review_id)` exports a proposed review, every commit its
   source has that the target does not, and the content those commits name,
   under whole-product disclosure. It answers the bytes and the digest to send
-  by a path the importer trusts, and records an audit entry. A source whose
-  history picks, reverts, was imported, touches workflow or persistently named
-  records, rewrites an existing relation's fields, or derives output refuses
-  `ReviewSourceNotPortable`.
+  by a path the importer trusts, and records an audit entry. Existing relation
+  payload edits travel as authored data. The importing Home recomputes
+  producer-owned outputs according to its installed merge policy. Encoding
+  and admission charge the request's memory budget. A source whose history
+  picks, reverts, was imported, or touches workflow or persistently named
+  records refuses `ReviewSourceNotPortable`.
 - `import_review_archive(bytes, digest)` admits an archive only under a digest
   the caller trusts and the target's own program epoch. The Home must retain
   the exact history it stands on, at the reviewed target head: an unrelated
