@@ -87,14 +87,14 @@ impl WorthQueryGraphWorkIntent {
 /// use worth_query_admission::facade::graph_obligation::WorthQuerySelectedGraphObligations;
 /// let forged = WorthQuerySelectedGraphObligations { installed: todo!(), intent: todo!(), counters: todo!() };
 /// ```
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct WorthQuerySelectedGraphObligations {
     installed: SelectedInstalledGraphObligations,
     intent: WorthQueryGraphWorkIntent,
     counters: WorthQueryGraphObligationSelectionCounters,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) enum SelectedInstalledGraphObligations {
     Owned(WorthQueryInstalledGraphObligationSet),
     Shared(WorthQueryRetainedApplicationQueryGraphObligations),

@@ -188,6 +188,8 @@ where
                 program_support: None,
                 installed_conditionals: Default::default(),
                 managed_indexes: Default::default(),
+                reviewed_query_work: Default::default(),
+                warm_point_reads: Default::default(),
                 signing_owners: Default::default(),
                 runtime: {
                     use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;

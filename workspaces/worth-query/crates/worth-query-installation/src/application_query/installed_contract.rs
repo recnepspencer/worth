@@ -40,6 +40,7 @@ pub struct WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryR
 /// One retained view of the exact installed Query's immutable obligation set.
 /// The already installed compiled Arc owns the rows; sharing it makes no row
 /// copies and cannot select obligations from a different Query.
+#[derive(Clone)]
 pub struct WorthQueryRetainedApplicationQueryGraphObligations {
     compiled: Arc<WorthQueryCompiledApplicationQuery>,
 }

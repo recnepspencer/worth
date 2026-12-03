@@ -121,6 +121,7 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationLiveUpdate, WorthQueryApplicationManagedCleanupFailure,
     WorthQueryApplicationOmission, WorthQueryApplicationOneShotDenial,
     WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationOneShotResult,
+    DeferredStandingObservation, StandingPointReadReceiptSummary, WarmPointReadFallback,
     WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryApplicationOperationInvariantProjectionSnapshot,
     WorthQueryApplicationOutputDemandDisclosure, WorthQueryApplicationOutputDemandSource,

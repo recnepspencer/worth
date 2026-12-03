@@ -39,6 +39,7 @@ mod retained_projection;
 pub use retained_projection::WorthQueryApplicationProjectionRetentionRequest;
 mod managed_index;
 mod projected;
+mod warm_point_read;
 pub use projected::{
     WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding, WorthQueryProjectedValue,
 };
@@ -210,8 +211,6 @@ where
                 <Intent::Binding as ApplicationQueryBinding<Schema>>::Query,
             >,
 {
-        self.with_admitted_query(phase, |application, binding, external, plan| {
-            admitted::execute_admitted_query(phase, application, binding, external, plan)
-        })
+        self.execute_ordinary_in_advancement(phase)
     }
 }

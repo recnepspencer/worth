@@ -116,6 +116,10 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
         super::application_contribution::WorthQueryInstalledApplicationConditionalRegistry<Schema>,
     pub managed_indexes:
         super::application_query::managed_index::ManagedIndexProviderCatalog<Schema>,
+    pub reviewed_query_work:
+        super::application_query::warm_point_read::ReviewedQueryGraphWorkReuse,
+    pub warm_point_reads:
+        super::application_query::warm_point_read::WarmPointReadStandingCache,
     pub workflow_teardown: teardown::ApplicationWorkflowTeardown,
     #[doc(hidden)]
     pub conditional_admission_port:

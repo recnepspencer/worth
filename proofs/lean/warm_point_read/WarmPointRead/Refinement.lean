@@ -1,3 +1,4 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/warm_point_read/finalize.rs:35-118 sha256:414713295f09fb802d87b59854ba4491bad67c981feb4612c0c7bdc9a2798d59
 import WarmPointRead.Model
 
 /-!

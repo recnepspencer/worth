@@ -115,6 +115,7 @@ pub use super::application_query::{
     WorthQueryApplicationLiveOverflow, WorthQueryApplicationLiveUpdate,
     WorthQueryApplicationOmission, WorthQueryApplicationOneShotDenial,
     WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationOneShotResult,
+    DeferredStandingObservation, StandingPointReadReceiptSummary, WarmPointReadFallback,
     WorthQueryApplicationOutputDemandDisclosure, WorthQueryApplicationOutputDemandSource,
     WorthQueryApplicationProjection, WorthQueryApplicationProjectionDenial,
     WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationProjectionRow,

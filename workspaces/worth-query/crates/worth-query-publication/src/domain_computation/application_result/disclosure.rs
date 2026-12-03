@@ -71,6 +71,24 @@ impl WorthQueryPublishedApplicationDisclosure {
         }
     }
 
+    pub(super) const fn public_standing() -> Self {
+        let identity = WorthQueryPublishedApplicationDisclosureIdentity {
+            posture: WorthQueryPublishedApplicationDisclosurePosture::Public,
+            disclosure_decision_count: 0,
+            disclosed_value_count: 0,
+            omitted_value_count: 0,
+            authorization_decision_fact_count: 0,
+        };
+        Self {
+            identity,
+            posture: WorthQueryPublishedApplicationDisclosurePosture::Public,
+            disclosure_decision_count: 0,
+            disclosed_value_count: 0,
+            omitted_value_count: 0,
+            authorization_decision_fact_count: 0,
+        }
+    }
+
     pub const fn identity(&self) -> WorthQueryPublishedApplicationDisclosureIdentity {
         self.identity
     }
