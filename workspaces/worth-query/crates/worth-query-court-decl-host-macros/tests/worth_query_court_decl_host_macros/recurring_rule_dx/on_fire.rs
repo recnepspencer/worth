@@ -15,8 +15,9 @@ use worth_query_host::{
         primary_graph::*,
         program_transition::worth_query_default_build_id,
         temporal_contribution::{
-            WorthQueryRecurringConfig, WorthQueryRecurringFire, WorthQueryRecurringGate,
-            WorthQueryRecurringLifecycle, WorthQueryRecurringOccurrence, WorthQueryRecurringRule,
+            WorthQueryRecurringConfig, WorthQueryRecurringFire, WorthQueryRecurringFireDenial,
+            WorthQueryRecurringGate, WorthQueryRecurringLifecycle, WorthQueryRecurringOccurrence,
+            WorthQueryRecurringRule,
         },
         worth_query_application_program, WorthQueryDomainRefusal, WorthQueryHomeConfig,
     },
@@ -210,12 +211,16 @@ fn __worth_reader(
     _: WorthQueryRecurringFire<'_>,
     rule: &WorthQueryInvariantEntityIdentity<Schema, Rule>,
     reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, FireRule>,
-) -> Result<ProjectDecision, &'static str> {
+) -> Result<ProjectDecision, WorthQueryRecurringFireDenial> {
     let links = reader
         .decision_relations_from(RuleProject::reference(), rule)
         .unwrap();
     let [link] = links.as_slice() else {
-        return Err("expected one project");
+        return Err(
+            WorthQueryDomainRefusal::new("project_missing", "Missing project alpha.")
+                .unwrap()
+                .into(),
+        );
     };
     let project = link.to();
     reader
@@ -238,7 +243,7 @@ fn __worth_effects(
         WorthQueryRecurringOccurrence,
         Rule,
     >,
-) -> Result<(), WorthQueryDomainRefusal> {
+) -> Result<(), WorthQueryRecurringFireDenial> {
     let project = effects.projected_entity(&project).unwrap();
     let task = effects
         .create_entity_in_context(&project, Task::reference(), fire.entity_key().unwrap())
@@ -260,7 +265,8 @@ fn __worth_effects(
             "project_closed",
             "This project does not accept tasks.",
         )
-        .unwrap());
+        .unwrap()
+        .into());
     }
     Ok(())
 }
@@ -287,7 +293,7 @@ impl InstallableProgram for Program {
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
-    accepts_tasks: bool,
+    accepts_tasks: Option<bool>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     graph.bind_principal(
         &schema.principal_binding(OwnerBinding::reference()).unwrap(),
@@ -312,8 +318,14 @@ fn seed(
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Project::reference(), project_key())
             .field(ProjectRecord::COL.id, "project".to_owned())
-            .field(ProjectRecord::COL.accepts_tasks, accepts_tasks),
+            .field(
+                ProjectRecord::COL.accepts_tasks,
+                accepts_tasks.unwrap_or_default(),
+            ),
     )?;
+    if accepts_tasks.is_none() {
+        return Ok(());
+    }
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         RuleProject::reference(),
         "standup-project",
@@ -324,7 +336,7 @@ fn seed(
 
 fn config(
     clock: &WorthQueryAdmissionClock,
-    accepts_tasks: bool,
+    accepts_tasks: Option<bool>,
 ) -> WorthQueryHomeConfig<'static, Schema, Program> {
     let authoring = Config {
         feature: Runtime::new(),

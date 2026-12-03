@@ -1,11 +1,13 @@
 //! The `on_fire` hook of a stock recurring rule: a typed domain action that
 //! runs atomically inside each fire commit, after the rule's `fired_count`
 //! advances, optionally in a target entity the fire resolves by a unique key.
-use super::recurring::WorthQueryRecurringOccurrence;
+use super::recurring::{recurring_invocation_failure, WorthQueryRecurringOccurrence};
+use worth_query_execution::facade::domain_refusal::WorthQueryDomainRefusal;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationEffectEntity,
     WorthQueryApplicationEffectProgramBuilder, WorthQueryApplicationEntityKey,
-    WorthQueryApplicationEntityKeyDenial,
+    WorthQueryApplicationEntityKeyDenial, WorthQueryTemporalInvocationFailure,
+    WorthQueryTemporalInvocationFailureKind,
 };
 
 /// One fire of a recurring rule, as its `on_fire` hook sees it.
@@ -54,7 +56,7 @@ impl<'fire> WorthQueryRecurringFire<'fire> {
     }
 }
 
-/// Why an `on_fire` hook refused; the whole fire, including its
+/// Why a `prepare_fire` or `on_fire` callback refused; the whole fire, including its
 /// `fired_count` advance, commits nothing.
 #[derive(Debug)]
 pub enum WorthQueryRecurringFireDenial {
@@ -62,11 +64,32 @@ pub enum WorthQueryRecurringFireDenial {
     EntityKey(WorthQueryApplicationEntityKeyDenial),
     /// An effect the hook authored was refused.
     Effect(WorthQueryApplicationAttemptDenial),
+    /// The application's operator-facing reason for refusing the fire.
+    DomainRefused(WorthQueryDomainRefusal),
 }
 
 impl From<WorthQueryApplicationAttemptDenial> for WorthQueryRecurringFireDenial {
     fn from(denial: WorthQueryApplicationAttemptDenial) -> Self {
         Self::Effect(denial)
+    }
+}
+
+impl From<WorthQueryDomainRefusal> for WorthQueryRecurringFireDenial {
+    fn from(refusal: WorthQueryDomainRefusal) -> Self {
+        Self::DomainRefused(refusal)
+    }
+}
+
+#[doc(hidden)]
+pub fn recurring_fire_invocation_failure(
+    kind: WorthQueryTemporalInvocationFailureKind,
+    cause: WorthQueryRecurringFireDenial,
+) -> WorthQueryTemporalInvocationFailure {
+    match cause {
+        WorthQueryRecurringFireDenial::DomainRefused(refusal) => {
+            WorthQueryTemporalInvocationFailure::domain_refused(kind, refusal)
+        }
+        cause => recurring_invocation_failure(kind, cause),
     }
 }
 
@@ -123,6 +146,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryRecurringFireDenial, "query.host.temporal.recurring_fire", "The recurring rule could not fire.",
     match {
         Self::Effect(cause) => (from cause),
+        Self::DomainRefused(cause) => (from cause),
         Self::EntityKey(_) => (InvalidInput),
     }
 );

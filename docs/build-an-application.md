@@ -10354,9 +10354,9 @@ the rule's schedule advance. The function takes a `WorthQueryRecurringFire<'_>`
 with the due time, fire number and a deterministic `entity_key()`, the typed
 firing rule effect entity by reference, and the mutable
 `WorthQueryApplicationEffectProgramBuilder<Schema, FireOperation,
-WorthQueryRecurringOccurrence, RuleEntity>`. It returns `Result<(), E>` with
-`E: Debug`. If it returns `Err`, catch-up reports an effect refusal and the
-occurrence stays due without any of its writes.
+WorthQueryRecurringOccurrence, RuleEntity>`. It returns
+`Result<(), WorthQueryRecurringFireDenial>`. If it returns `Err`, catch-up
+reports an effect refusal. The occurrence stays due without any of its writes.
 
 Use `access(creates: [Task]; writes: [TaskRecord::COL.title]; links: [ProjectTasks];)`
 to add the hook's requirements to the generated fire operation. Use
@@ -10368,11 +10368,17 @@ relation or read a field first, declare it with
 preparation function takes the same fire metadata, a reference to the resolved
 rule identity and the mutable operation projection reader. Use
 `decision_relations_from` and `decision_field` to capture the dependencies. Return
-`Result<ProjectDecision, E>` with `E: Debug`. Pass reader-issued mutation
+`Result<ProjectDecision, WorthQueryRecurringFireDenial>`. Pass reader-issued mutation
 targets in that decision. The derive passes it by value to `on_fire` just
 before the effects builder, which uses `projected_entity` to access those
 targets. See the [task creation court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/recurring_rule_dx/on_fire.rs)
 for the full Rule-to-Project example.
+
+Either callback can return a validated `WorthQueryDomainRefusal` converted with
+`.into()`. For instance, preparation can refuse with code `project_missing`
+and message `Missing project alpha.` Catch-up stops with `OperationRefused`.
+Read the structured code and message through
+`report.refusal().and_then(|refusal| refusal.invocation_failure()).and_then(|failure| failure.domain_refusal())`.
 
 Other timed intents use the parts directly:
 

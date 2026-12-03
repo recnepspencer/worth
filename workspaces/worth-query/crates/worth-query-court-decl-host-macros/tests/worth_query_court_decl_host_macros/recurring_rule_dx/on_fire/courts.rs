@@ -4,7 +4,7 @@ use crate::test_directory::TestDirectory;
 use worth_query_host::facade::{
     temporal_contribution::{
         WorthQueryTemporalCatchUpPolicy, WorthQueryTemporalCatchUpStatus,
-        WorthQueryTemporalOccurrenceRefusalKind,
+        WorthQueryTemporalInvocationFailureKind, WorthQueryTemporalOccurrenceRefusalKind,
     },
     DEFAULT_HOST_EXECUTION_POLICY,
 };
@@ -46,7 +46,7 @@ fn observe(
 #[test]
 fn unqualified_callbacks_resolve_despite_generated_locals_with_the_same_names() {
     let clock = WorthQueryAdmissionClock::system();
-    let home = Home::<Program>::open_memory(config(&clock, true)).unwrap();
+    let home = Home::<Program>::open_memory(config(&clock, Some(true))).unwrap();
     let session = home.local_session(owner(), &clock).unwrap();
     let report = session
         .schedule()
@@ -74,8 +74,10 @@ fn catch_up_commits_one_linked_task_with_each_rule_advance_on_both_media() {
     let directory = TestDirectory::new("recurring-fire");
     for path in [None, Some(directory.path())] {
         let open = || match path {
-            Some(path) => Home::<Program>::open_directory(path, config(&clock, true)).unwrap(),
-            None => Home::<Program>::open_memory(config(&clock, true)).unwrap(),
+            Some(path) => {
+                Home::<Program>::open_directory(path, config(&clock, Some(true))).unwrap()
+            }
+            None => Home::<Program>::open_memory(config(&clock, Some(true))).unwrap(),
         };
         let mut home = open();
         {
@@ -126,40 +128,70 @@ fn catch_up_commits_one_linked_task_with_each_rule_advance_on_both_media() {
 }
 
 #[test]
-fn a_domain_refusal_discards_the_task_link_and_rule_advance_on_both_media() {
+fn callback_refusals_preserve_the_domain_reason_and_commit_nothing_on_both_media() {
     use WorthQueryRecurringLifecycle::Active;
     use WorthQueryTemporalCatchUpStatus::OperationRefused;
+    use WorthQueryTemporalInvocationFailureKind::{InvocationRejected, ProjectionRejected};
+    use WorthQueryTemporalOccurrenceRefusalKind::{ContextUnresolved, EffectRefused};
+
     let clock = WorthQueryAdmissionClock::system();
-    let directory = TestDirectory::new("recurring-fire-refused");
-    for home in [
-        Home::<Program>::open_memory(config(&clock, false)).unwrap(),
-        Home::<Program>::open_directory(directory.path(), config(&clock, false)).unwrap(),
+    for (project, refusal_kind, invocation_kind, code, message) in [
+        (
+            None,
+            ContextUnresolved,
+            ProjectionRejected,
+            "project_missing",
+            "Missing project alpha.",
+        ),
+        (
+            Some(false),
+            EffectRefused,
+            InvocationRejected,
+            "project_closed",
+            "This project does not accept tasks.",
+        ),
     ] {
+        let directory = TestDirectory::new(code);
+        let open_directory =
+            || Home::<Program>::open_directory(directory.path(), config(&clock, project)).unwrap();
+        let mut original_commit = None;
+        for home in [
+            Home::<Program>::open_memory(config(&clock, project)).unwrap(),
+            open_directory(),
+        ] {
+            let session = home.local_session(owner(), &clock).unwrap();
+            let before = observe(&session, (1, 10, 0, Active), &[]);
+            let report = session
+                .schedule()
+                .catch_up_until::<Recurrence>(
+                    WorthQueryClockCoordinate::from_nanoseconds(25),
+                    WorthQueryTemporalCatchUpPolicy::bounded(4).unwrap(),
+                )
+                .unwrap();
+            assert_eq!(
+                (report.status(), report.fired(), report.failed()),
+                (&OperationRefused, 0, 1)
+            );
+            let refusal = report.refusal().unwrap();
+            assert_eq!(refusal.kind(), refusal_kind);
+            let failure = refusal.invocation_failure().unwrap();
+            assert_eq!(failure.kind(), invocation_kind);
+            assert_eq!(failure.detail(), message);
+            let domain = failure.domain_refusal().unwrap();
+            assert_eq!((domain.code(), domain.message()), (code, message));
+            drop(report);
+            assert_eq!(observe(&session, (1, 10, 0, Active), &[]), before);
+            original_commit = Some(before);
+            drop(session);
+            home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+        }
+        let home = open_directory();
         let session = home.local_session(owner(), &clock).unwrap();
-        let before = observe(&session, (1, 10, 0, Active), &[]);
-        let report = session
-            .schedule()
-            .catch_up_until::<Recurrence>(
-                WorthQueryClockCoordinate::from_nanoseconds(25),
-                WorthQueryTemporalCatchUpPolicy::bounded(4).unwrap(),
-            )
-            .unwrap();
         assert_eq!(
-            (report.status(), report.fired(), report.failed()),
-            (&OperationRefused, 0, 1)
+            Some(observe(&session, (1, 10, 0, Active), &[])),
+            original_commit
         );
-        assert_eq!(
-            report.refusal().unwrap().kind(),
-            WorthQueryTemporalOccurrenceRefusalKind::EffectRefused
-        );
-        drop(report);
-        assert_eq!(observe(&session, (1, 10, 0, Active), &[]), before);
         drop(session);
         home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
     }
-    let home = Home::<Program>::open_directory(directory.path(), config(&clock, false)).unwrap();
-    let session = home.local_session(owner(), &clock).unwrap();
-    observe(&session, (1, 10, 0, Active), &[]);
-    drop(session);
-    home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
 }

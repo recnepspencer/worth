@@ -80,7 +80,7 @@ pub(super) fn emit(
         projection = quote!((#target_type, #decision));
         prepare = quote! {
             let #decision_local = #handler(#temporal::WorthQueryRecurringFire::new(#input), &#firing, #reader)
-                .map_err(|cause| #temporal::recurring_invocation_failure(
+                .map_err(|cause| #temporal::recurring_fire_invocation_failure(
                     #kind::ProjectionRejected, cause,
                 ))?;
             let #target = #reader.mutation_target(&#firing).map_err(#refused)?;
@@ -100,7 +100,7 @@ pub(super) fn emit(
     let apply = if let Some(handler) = &rule.on_fire {
         quote! {
             #handler(#temporal::WorthQueryRecurringFire::new(&#input), &#firing, #decision_arg #effects)
-                .map_err(|cause| #temporal::recurring_invocation_failure(
+                .map_err(|cause| #temporal::recurring_fire_invocation_failure(
                     #kind::InvocationRejected, cause,
                 ))?;
             #advance

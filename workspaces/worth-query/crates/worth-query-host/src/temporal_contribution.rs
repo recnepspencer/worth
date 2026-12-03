@@ -56,8 +56,8 @@ pub use recurring::{
     WorthQueryRecurringRuleIdentity, WorthQueryRecurringScheduleDecision,
 };
 pub use recurring_fire::{
-    WorthQueryRecurringFire, WorthQueryRecurringFireDenial, WorthQueryRecurringFireHook,
-    WorthQueryRecurringTargetedFireHook,
+    recurring_fire_invocation_failure, WorthQueryRecurringFire, WorthQueryRecurringFireDenial,
+    WorthQueryRecurringFireHook, WorthQueryRecurringTargetedFireHook,
 };
 pub use recurring_vocabulary::{
     recurring_installation_denial, WorthQueryRecurringGate, WorthQueryRecurringGateBinding,

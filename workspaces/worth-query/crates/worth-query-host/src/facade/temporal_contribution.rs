@@ -20,7 +20,7 @@ pub use crate::temporal_contribution::{
 };
 #[doc(hidden)]
 pub use crate::temporal_contribution::{
-    recurring_installation_denial, recurring_invocation_failure,
+    recurring_fire_invocation_failure, recurring_installation_denial, recurring_invocation_failure,
     recurring_next_occurrence_with_schedule,
 };
 pub use crate::temporal_contribution::{
@@ -34,6 +34,9 @@ pub use crate::temporal_contribution::{
     WorthQueryRecurringTargetedFireHook,
 };
 
+pub use worth_query_execution::facade::primary_graph::{
+    WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
+};
 pub use worth_query_macros::WorthQueryRecurringRule;
 
 pub use worth_query_declaration::facade::conditional::*;
