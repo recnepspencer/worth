@@ -60,6 +60,7 @@ impl WorthQueryPreviewForkDenial {
 #[derive(Debug)]
 pub enum WorthQueryPreviewAdoptDenial {
     ReadOverlay,
+    Authorization(crate::session::workspace::SessionWorkspaceDenial),
     Advancement(WorthQueryAdvancementDenial),
     Adoption(WorthQueryExpectedProductBranchAdoptionDenial),
 }
@@ -181,6 +182,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryPreviewAdoptDenial, "query.host.preview.adopt", "The preview could not be adopted.",
     match {
         Self::Advancement(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
         Self::ReadOverlay => (Authorization),
         Self::Adoption(_) => (Conflict),
     }

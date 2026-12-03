@@ -56,6 +56,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
             Self::Advancement(cause) => cause.user_summary(),
             Self::Adoption(AdoptionDenial::Merge(cause)) => return cause.user_summary(),
             Self::Adoption(_) => BUSY,
+            Self::Authorization(cause) => cause.user_summary(),
             Self::ReadOverlay => {
                 Summary::with_message(Category::Validation, "A read overlay cannot be adopted.")
             }
@@ -83,6 +84,7 @@ impl WorthQueryUserFacingRefusal for WorkspaceGestureAdoptDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::ParentBranchAdvanced { .. } => STALE,
+            Self::AuthenticationExpired => SESSION_EXPIRED,
             Self::Adoption(cause) => cause.user_summary(),
             Self::Fork(cause) => cause.user_summary(),
         }

@@ -98,8 +98,16 @@ pub(super) fn publish(
             })
             .collect(),
     ));
+    let proof = owner.admit_branch_settlement(worth_proof::BranchSettlementTarget {
+        runtime_instance: basis.identity().runtime_instance_id(),
+        root: basis.descriptor().root_identity(),
+        truth_version: basis.truth_version().as_u64(),
+    });
+    let admitted_at = worth_foundational::facade::CanonicalTimestamp {
+        micros_since_unix_epoch: 0,
+    };
     let mut tx = runtime
-        .begin_branch_transaction(&basis, RelationalTransactionIntent::carrying_identities())
+        .begin_branch_settlement_transaction(&basis, installed, proof, admitted_at)
         .unwrap();
     for entity in carried {
         tx.push_batch(

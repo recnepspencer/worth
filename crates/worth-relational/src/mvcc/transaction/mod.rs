@@ -34,6 +34,7 @@ mod savepoint;
 pub(crate) use worth_relational_contracts::internal_port::mvcc::transaction::staging;
 
 pub use admission::RelationalBranchTransactionAdmissionDenial;
+pub(crate) use admission::settlement_target;
 pub use bound::BranchBoundRelationalTransaction;
 pub(crate) use bound::TransactionSchemaOrigin;
 pub use footprint::{

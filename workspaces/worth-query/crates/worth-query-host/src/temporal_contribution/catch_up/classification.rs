@@ -233,13 +233,6 @@ impl<Clock> CatchUpAccumulator<Clock> {
     }
 }
 
-pub(super) fn empty_report<Clock>(
-    status: WorthQueryTemporalCatchUpStatus,
-    work_remaining: bool,
-) -> WorthQueryTemporalCatchUpReport<Clock> {
-    CatchUpAccumulator::new().finish(status, work_remaining)
-}
-
 fn is_backpressure_cause(cause: Option<&WorthQueryConditionalExecutionCause>) -> bool {
     matches!(
         cause,

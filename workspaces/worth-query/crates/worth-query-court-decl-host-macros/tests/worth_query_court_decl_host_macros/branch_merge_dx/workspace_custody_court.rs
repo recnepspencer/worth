@@ -8,10 +8,6 @@ use super::*;
 #[test]
 fn active_gesture_fences_merge_and_fast_forward_until_cancelled() {
     on_each_medium("active-gesture", |room| {
-        assert!(matches!(
-            BranchName::new("query-gesture-.1.ff"),
-            Err(BranchDenial::ReservedName)
-        ));
         let main = room.main();
         let side = room.cut(main, "side");
         room.edit(side, "bolt", retitle("side bolt"));

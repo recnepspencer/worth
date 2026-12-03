@@ -46,7 +46,7 @@ fn a_multi_step_gesture_adopts_and_cancel_or_drop_adds_no_commit() {
     dropped.run(set(2, "LATER")).unwrap();
     drop(dropped);
     assert_eq!(borrowed(&home, &clock).branch(), adopted.branch);
-    assert!(session.workspace().unsettled_gestures().unwrap().is_empty());
+    assert_eq!(session.workspace().unsettled_gestures().unwrap().len(), 1);
     assert_eq!(task_state(&session, 2), "OPEN");
 
     drop(session);

@@ -77,6 +77,7 @@ impl ProductBranchRegistry {
             head_commit: snapshot.selected_commit().clone(),
             served_as_root: self.served_as_root(snapshot.lifecycle_incarnation()),
             archived,
+            purpose: cell.purpose(),
         })
     }
 

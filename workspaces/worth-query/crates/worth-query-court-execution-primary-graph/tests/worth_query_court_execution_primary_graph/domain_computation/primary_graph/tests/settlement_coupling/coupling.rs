@@ -165,12 +165,20 @@ impl Settled {
                 fields: string_aspect_field_patch([(aspect_key("name"), field_key("name"), name)]),
             })));
         }
+        let basis = self.basis();
+        let proof = self
+            .owner
+            .admit_branch_settlement(worth_proof::BranchSettlementTarget {
+                runtime_instance: basis.identity().runtime_instance_id(),
+                root: basis.descriptor().root_identity(),
+                truth_version: basis.truth_version().as_u64(),
+            });
+        let admitted_at = worth_foundational::facade::CanonicalTimestamp {
+            micros_since_unix_epoch: 0,
+        };
         let mut transaction = self
             .runtime
-            .begin_branch_transaction(
-                &self.basis(),
-                RelationalTransactionIntent::carrying_identities(),
-            )
+            .begin_branch_settlement_transaction(&basis, &self.installed, proof, admitted_at)
             .unwrap();
         transaction
             .push_batch(batch, execution.allocation_policy())

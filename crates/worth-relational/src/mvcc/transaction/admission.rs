@@ -1,5 +1,6 @@
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisOwnerPort as _;
+use worth_relational_contracts::internal_port::runtime::operation_control::RelationalOperationControlOwnerPort as _;
 use worth_relational_mutation::internal_port::mvcc::transaction::footprint::RelationalTransactionFootprintOwnerPort as _;
 use worth_relational_mutation::internal_port::mvcc::transaction::intent::RelationalTransactionIntentOwnerPort as _;
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,6 +14,7 @@ pub enum RelationalBranchTransactionAdmissionDenial {
         actual_runtime_instance_id: u64,
     },
     BasisIdentityMismatch,
+    SettlementAuthorityRequired,
     UnknownBranch,
     Archived,
     Deleting,
@@ -48,7 +50,45 @@ impl crate::runtime::RelationalRuntime {
         control: crate::mvcc::RelationalOperationControl,
     ) -> Result<super::BranchBoundRelationalTransaction, RelationalBranchTransactionAdmissionDenial>
     {
+        if control.branch_settlement().is_some() {
+            return Err(RelationalBranchTransactionAdmissionDenial::SettlementAuthorityRequired);
+        }
         self.begin_branch_transaction_with_scope(basis, intent, control, None, None)
+    }
+
+    /// Open one identity-carrying settlement under this installation's owner.
+    ///
+    /// ```compile_fail,E0308
+    /// use worth_relational::facade::mvcc::RelationalCommitOrigin;
+    /// let forged: RelationalCommitOrigin = RelationalCommitOrigin::BranchSettlement;
+    /// ```
+    pub fn begin_branch_settlement_transaction(
+        &self,
+        basis: &crate::branch::AdmittedRelationalBranchBasis,
+        installed: &crate::mvcc::RelationalInstalledApplicationPublicationAuthority,
+        proof: worth_proof::AdmittedBranchSettlement,
+        admitted_at: worth_foundational::facade::CanonicalTimestamp,
+    ) -> Result<super::BranchBoundRelationalTransaction, RelationalBranchTransactionAdmissionDenial>
+    {
+        use worth_relational_publication::internal_port::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthorityFieldsPort as _;
+
+        if installed.runtime_instance_id() != self.runtime_instance_id()
+            || !installed
+                .authority()
+                .admits_branch_settlement(&proof, settlement_target(basis))
+        {
+            return Err(RelationalBranchTransactionAdmissionDenial::SettlementAuthorityRequired);
+        }
+        let control = crate::mvcc::RelationalOperationControl::uninterrupted()
+            .with_admission_time(admitted_at)
+            .with_branch_settlement(proof);
+        self.begin_branch_transaction_with_scope(
+            basis,
+            super::RelationalTransactionIntent::carrying_identities(),
+            control,
+            None,
+            None,
+        )
     }
 
     pub(crate) fn begin_branch_transaction_with_scope(
@@ -280,5 +320,15 @@ impl crate::runtime::RelationalRuntime {
         )?;
         owner_inputs.apply_owner_inputs_to(&mut transaction);
         Ok(transaction)
+    }
+}
+
+pub(crate) fn settlement_target(
+    basis: &crate::branch::AdmittedRelationalBranchBasis,
+) -> worth_proof::BranchSettlementTarget {
+    worth_proof::BranchSettlementTarget {
+        runtime_instance: basis.identity().runtime_instance_id(),
+        root: basis.descriptor().root_identity(),
+        truth_version: basis.truth_version().as_u64(),
     }
 }

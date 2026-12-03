@@ -86,6 +86,7 @@ pub(crate) struct ProductBranchReferenceCell {
     state: ReferenceCellState,
     initial_generation: ProductBranchReferenceGeneration,
     policy: policy::ReferencePolicy,
+    purpose: super::ProductBranchPurpose,
 }
 
 /// Why a reference movement could not replace the selected product head.
@@ -146,6 +147,15 @@ impl ProductBranchReferenceMovement {
 }
 
 impl ProductBranchReferenceCell {
+    pub(crate) fn with_purpose(mut self, purpose: super::ProductBranchPurpose) -> Self {
+        self.purpose = purpose;
+        self
+    }
+
+    pub(crate) const fn purpose(&self) -> super::ProductBranchPurpose {
+        self.purpose
+    }
+
     pub(crate) fn new(
         protection: ProductBranchHeadProtection,
     ) -> Result<Self, ProductBranchHeadProtectionAdmissionFailure> {
@@ -162,6 +172,7 @@ impl ProductBranchReferenceCell {
             Ok(()) => Ok(Self {
                 initial_generation,
                 policy: Default::default(),
+                purpose: super::ProductBranchPurpose::Ordinary,
                 state: ReferenceCellState::new(ProductBranchReferenceImage {
                     movement: ProductMovementPhase::Idle,
                     snapshot: initial,

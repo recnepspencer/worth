@@ -6,7 +6,7 @@ use worth_query_execution::facade::{
     product::{
         WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
         WorthQueryProductBranchInventoryDenial, WorthQueryProductBranchReadIdentity,
-        WorthQueryWorkspaceBranchName,
+        WorthQueryWorkspaceGestureFork,
     },
 };
 
@@ -18,6 +18,7 @@ use crate::application_home::{
 };
 
 use super::WorthQueryHostSession;
+use crate::program::InstallableProgram;
 
 pub struct SessionWorkspace<'call, 'home, S: ApplicationSchema, P> {
     session: &'call WorthQueryHostSession<'home, S, P>,
@@ -30,6 +31,9 @@ pub enum SessionWorkspaceDenial {
     /// A gesture must start on the serving branch.
     ActiveBranchRequired,
     AuthenticationExpired,
+    SharedBranch,
+    Branch(crate::application_home::branch_catalog::BranchDenial),
+    Fork(crate::application_home::environment_fork::ForkDenial),
     /// Labels must be nonblank and use at most 64 ASCII letters, digits, spaces, `_` or `-`.
     InvalidLabel,
     Preview(WorthQueryPreviewForkDenial),
@@ -43,12 +47,21 @@ worth_query_admission::query_denial_report!(
         Self::HomeClosed => (NotFound),
         Self::ActiveBranchRequired => (Conflict),
         Self::AuthenticationExpired => (Authorization),
+        Self::SharedBranch => (Conflict),
+        Self::Branch(cause) => (from cause),
+        Self::Fork(cause) => (from cause),
         Self::InvalidLabel => (InvalidInput),
         Self::Preview(cause) => (from cause),
         Self::Advancement(cause) => (from cause),
         Self::Inventory(_) => (Unavailable),
     }
 );
+
+impl From<WorthQueryPreviewForkDenial> for SessionWorkspaceDenial {
+    fn from(cause: WorthQueryPreviewForkDenial) -> Self {
+        Self::Preview(cause)
+    }
+}
 
 /// The original preview fork for one gesture, carrying its Session and Home.
 #[must_use = "complete or cancel the workspace gesture"]
@@ -86,7 +99,10 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
     pub fn begin_gesture(
         &self,
         label: impl Into<String>,
-    ) -> Result<PersonalWorkspacePermit<'call, 'home, S, P>, SessionWorkspaceDenial> {
+    ) -> Result<PersonalWorkspacePermit<'call, 'home, S, P>, SessionWorkspaceDenial>
+    where
+        P: InstallableProgram<Schema = S>,
+    {
         use SessionWorkspaceDenial as Denial;
         let session = self.session;
         let home = session.home().ok_or(Denial::ActiveBranchRequired)?;
@@ -94,20 +110,28 @@ impl<'call, 'home, S: ApplicationSchema, P> SessionWorkspace<'call, 'home, S, P>
         if branch != home.active_branch() {
             return Err(Denial::ActiveBranchRequired);
         }
-        if session.call_principal().is_expired() {
+        let principal = session.call_principal();
+        if principal.is_expired() {
             return Err(Denial::AuthenticationExpired);
         }
         let label = label.into();
-        if !WorthQueryWorkspaceBranchName::valid_label(&label) {
+        if !WorthQueryWorkspaceGestureFork::valid_label(&label) {
             return Err(Denial::InvalidLabel);
         }
-        let scope = with_default_preview_deadline(session.fresh_scope());
+        let scope = with_default_preview_deadline(session.fresh_scope())
+            .bounded_by(principal.valid_until());
         let lease = session
             .open_lease(&scope)
             .map_err(|cause| Denial::Preview(WorthQueryPreviewForkDenial::Advancement(cause)))?;
-        let preview = home
-            .fork_workspace_gesture(label, branch, &scope, &lease)
-            .map_err(Denial::Preview)?;
+        let preview = home.fork_workspace_gesture(label, branch, &scope, &lease, |phase| {
+            crate::application_home::gesture_authorization::authorize(
+                session,
+                &principal,
+                &scope,
+                phase,
+                crate::application_home::gesture_authorization::GestureAction::Begin,
+            )
+        })?;
         Ok(PersonalWorkspacePermit {
             session,
             home,

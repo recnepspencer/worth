@@ -37,6 +37,7 @@ pub(super) struct HorizonContext {
         (
             DurableCompositeCommitIdentity,
             worth_foundational::facade::DurableProductReferenceGeneration,
+            crate::branch::ProductBranchPurpose,
         ),
     >,
     /// Maps each commit (surviving or disposed) to its nearest surviving
@@ -58,6 +59,7 @@ impl HorizonContext {
             (
                 created.intent.source.commit,
                 created.intent.destination.generation,
+                created.intent.purpose,
             ),
         );
     }
@@ -338,11 +340,14 @@ impl HorizonContext {
             .ancestors
             .get(&open.expected.commit)
             .map(|(obs, dist)| (obs.selected_commit().clone(), dist.saturating_add(1)));
-        let (retirement_boundary, initial_generation) = match self.creation_heads.get(&key.0) {
-            Some(&(source, generation)) => (Some(source), generation.get()),
-            None if self.root_incarnation == Some(key.0) => (None, 0),
-            None => return Err(Denial::MissingPredecessor),
-        };
+        let (retirement_boundary, initial_generation, purpose) =
+            match self.creation_heads.get(&key.0) {
+                Some(&(source, generation, purpose)) => (Some(source), generation.get(), purpose),
+                None if self.root_incarnation == Some(key.0) => {
+                    (None, 0, crate::branch::ProductBranchPurpose::Ordinary)
+                }
+                None => return Err(Denial::MissingPredecessor),
+            };
         let (observed, origin) = root.install_readmitted_horizon_commit(
             ReadmittedHorizonInstall {
                 branch_name: open.expected.branch.name(),
@@ -350,6 +355,7 @@ impl HorizonContext {
                 generation: key.1,
                 commit: open.commit,
                 is_root_branch: self.root_incarnation == Some(key.0),
+                purpose,
                 initial_generation: crate::identity::ProductBranchReferenceGeneration::readmitted(
                     initial_generation,
                 ),

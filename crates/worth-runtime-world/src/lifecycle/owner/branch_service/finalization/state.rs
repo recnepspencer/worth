@@ -21,6 +21,7 @@ pub(super) struct ForkedBranchFinalization {
     pub(super) reservation: ProductBranchRegistryReservation,
     pub(super) custody: ActiveAttemptCustody,
     commit: Arc<CompositeRuntimeWorldCommit>,
+    purpose: crate::branch::ProductBranchPurpose,
 }
 
 pub(super) struct PublicationBoundForkedBranch(ForkedBranchFinalization);
@@ -57,6 +58,7 @@ impl ForkedBranchFinalization {
             reservation,
             custody,
             commit,
+            purpose: parts.plan.purpose(),
         }
     }
 
@@ -112,7 +114,7 @@ impl PublicationBoundForkedBranch {
         {
             return Err(state.retain(cause, None));
         }
-        state.custody.prepare_creation_cell(snapshot);
+        state.custody.prepare_creation_cell(snapshot, state.purpose);
         Ok(ObservedForkedBranch { state })
     }
 }

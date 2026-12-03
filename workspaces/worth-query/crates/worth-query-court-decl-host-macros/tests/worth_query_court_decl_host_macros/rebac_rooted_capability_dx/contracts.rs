@@ -10,6 +10,10 @@ use super::schema::*;
 
 fn rooted_resource() -> ApplicationCapabilityResourcePath {
     ApplicationCapabilityResourcePath::root(GrantFolder::reference(), FolderSlot::reference())
+        .transitive_forward(
+            FolderChild::reference(),
+            ApplicationAuthorizationTransitiveDepth::new(2).unwrap(),
+        )
         .forward(FolderDoc::reference())
         .finish()
         .expect("rooted folder->doc path is finite")
@@ -19,6 +23,10 @@ fn rooted_allow() -> ApplicationCapabilityGraphClause {
     let path = ApplicationAuthorizationPathBuilder::from_principal(User::reference())
         .forward(GrantHolder::reference())
         .forward(GrantFolder::reference())
+        .transitive_forward(
+            FolderChild::reference(),
+            ApplicationAuthorizationTransitiveDepth::new(2).unwrap(),
+        )
         .forward(FolderDoc::reference())
         .allow(Document::reference());
     ApplicationCapabilityGraphClause::new(path).anchored([

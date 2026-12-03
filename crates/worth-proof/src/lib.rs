@@ -82,11 +82,12 @@ mod release;
 pub use relational_publication_readmission::RelationalPublicationReadmitted;
 mod source_observation;
 pub use application_publication::{
-    AdmittedAuthoredOutputRetirement, AdmittedCheckpointProgramActivation,
-    AdmittedHistoricalOutputSelection, AdmittedProducerOutputRetirement,
-    AdmittedRequiredOutputPublication, AdmittedRequiredOutputSuccession,
-    AdmittedSettlementCoupling, InstalledApplicationPublicationAuthority,
-    InstalledApplicationPublicationOwner, RequiredOutputPublicationAuthority,
+    AdmittedAuthoredOutputRetirement, AdmittedBranchSettlement,
+    AdmittedCheckpointProgramActivation, AdmittedHistoricalOutputSelection,
+    AdmittedProducerOutputRetirement, AdmittedRequiredOutputPublication,
+    AdmittedRequiredOutputSuccession, AdmittedSettlementCoupling, BranchSettlementTarget,
+    InstalledApplicationPublicationAuthority, InstalledApplicationPublicationOwner,
+    RequiredOutputPublicationAuthority,
 };
 pub use managed_source::{
     AdmittedManagedIndexSourceAudience, AdmittedManagedIndexSourceCorrespondence,

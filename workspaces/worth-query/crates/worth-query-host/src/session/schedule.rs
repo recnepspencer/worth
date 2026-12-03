@@ -21,12 +21,12 @@ use worth_query_installation::facade::{WorthQueryClockCoordinate, WorthQueryName
 
 use super::WorthQueryHostSession;
 use crate::temporal_contribution::{
-    pump_temporal_catch_up_until, WorthQueryDesktopTemporalHomeBinding,
+    pump_until, WorthQueryDesktopClockHandle, WorthQueryDesktopTemporalHomeBinding,
     WorthQueryTemporalCatchUpDenial, WorthQueryTemporalCatchUpPolicy,
     WorthQueryTemporalCatchUpReport,
 };
 
-type BindingClock<Schema, Binding> =
+pub(crate) type BindingClock<Schema, Binding> =
     <<Binding as WorthQueryApplicationConditionalBinding<Schema>>::Installed as WorthQueryDesktopTemporalHomeBinding<Schema>>::Clock;
 
 pub struct SessionSchedule<'call, 'home, Schema: ApplicationSchema, Program> {
@@ -106,8 +106,8 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
             .map_err(SessionScheduleDenial::Execution)?
     }
 
-    /// Advances the Home-wide desktop clock for `Binding` to `now`, which a
-    /// Session in a fork may not. Due
+    /// Advances the Home-wide desktop clock for `Binding` to `now` under
+    /// the caller-owned handle paired with that Home's installed clock. Due
     /// occurrences fire on `session.branch()` under the Session's execution
     /// policy, deadline, and cancellation token. The Session must have a
     /// current sign-in proof for this Home. The installed rule admits its
@@ -117,6 +117,7 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
     /// Drop the report or drain its invalidation batches before retiring the Home.
     pub fn catch_up_until<Binding>(
         &self,
+        clock_authority: &WorthQueryDesktopClockHandle<BindingClock<Schema, Binding>>,
         now: WorthQueryClockCoordinate<BindingClock<Schema, Binding>>,
         policy: WorthQueryTemporalCatchUpPolicy,
     ) -> Result<WorthQueryTemporalCatchUpReport<BindingClock<Schema, Binding>>, SessionScheduleDenial>
@@ -131,22 +132,32 @@ impl<Schema: ApplicationSchema, Program> SessionSchedule<'_, '_, Schema, Program
         let installed = graph
             .conditional::<Binding>()
             .ok_or(SessionScheduleDenial::TemporalBindingNotInstalled)?;
-        // The pump opens each advancement under this one lease.
+        // Resource funding is shared. Principal validity is checked at each step.
         let lease = session
             .open_lease(&scope)
             .map_err(SessionScheduleDenial::Execution)?;
-        pump_temporal_catch_up_until(
+        pump_until(
             graph,
             session.branch(),
             installed.as_ref(),
-            installed.desktop_clock(),
+            clock_authority,
             now,
             &ExecutionRequest::leased(&lease),
             policy,
+            || {
+                if session.call_principal().is_expired() {
+                    return Err(WorthQueryTemporalCatchUpDenial::AuthenticationExpired);
+                }
+                Ok(())
+            },
+            None::<&mut fn(_)>,
         )
         .map_err(|cause| match cause {
             WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis => {
                 SessionScheduleDenial::ForkBranch
+            }
+            WorthQueryTemporalCatchUpDenial::AuthenticationExpired => {
+                SessionScheduleDenial::AuthenticationExpired
             }
             cause => SessionScheduleDenial::CatchUp(cause),
         })

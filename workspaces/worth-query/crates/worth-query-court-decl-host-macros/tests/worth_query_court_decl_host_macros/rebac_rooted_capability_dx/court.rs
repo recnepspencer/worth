@@ -11,7 +11,7 @@ use worth_query_host::facade::{
 };
 
 use super::inputs::*;
-use super::program::{open_memory, principal, RootedHome};
+use super::program::{open_memory, open_with_siblings, principal, RootedHome};
 use super::schema::*;
 
 fn scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
@@ -29,6 +29,16 @@ fn admit_edit(
     doc: &str,
     folder: &str,
 ) -> bool {
+    edit_evidence(home, clock, who, doc, folder).is_some()
+}
+
+fn edit_evidence(
+    home: &RootedHome,
+    clock: &WorthQueryAdmissionClock,
+    who: &str,
+    doc: &str,
+    folder: &str,
+) -> Option<impl std::fmt::Debug + PartialEq> {
     let app = home.primary_graph();
     let auth = principal(home, clock, who);
     let sc = scope(clock);
@@ -61,7 +71,8 @@ fn admit_edit(
                 },
                 &sc,
             )
-            .is_ok()
+            .ok()
+            .map(|admitted| admitted.relational_counters())
     })
     .unwrap()
 }
@@ -217,6 +228,33 @@ fn run_revoke(
 }
 
 #[test]
+fn a_rooted_capability_reaches_its_descendants_and_refuses_a_sibling_root() {
+    let time = Arc::new(ControlledTime::at_unix_secs(100));
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_memory(time);
+    for document in ["D4", "D5"] {
+        assert!(admit_edit(&home, &clock, "alice", document, "F1"));
+        assert!(!admit_edit(&home, &clock, "alice", document, "F2"));
+    }
+    assert!(!admit_edit(&home, &clock, "alice", "D6", "F1"));
+}
+
+#[test]
+fn unrelated_siblings_do_not_change_the_rooted_capability_evidence() {
+    let time = || Arc::new(ControlledTime::at_unix_secs(100));
+    let clock = WorthQueryAdmissionClock::system();
+    let sparse = open_memory(time());
+    let populated = open_with_siblings(time(), 8);
+    for document in ["D4", "D5"] {
+        let evidence = edit_evidence(&sparse, &clock, "alice", document, "F1").unwrap();
+        assert_eq!(
+            edit_evidence(&populated, &clock, "alice", document, "F1"),
+            Some(evidence),
+        );
+    }
+}
+
+#[test]
 fn rooted_delegation_activation_narrowing_and_revocation_enforce_folder_root() {
     let time = Arc::new(ControlledTime::at_unix_secs(100));
     let clock = WorthQueryAdmissionClock::system();
@@ -298,4 +336,29 @@ fn rooted_delegation_activation_narrowing_and_revocation_enforce_folder_root() {
     assert!(!admit_edit(&home, &clock, "bob", "D1", "F1"));
     assert!(!admit_edit(&home, &clock, "bob", "D2", "F1"));
     assert!(admit_edit(&home, &clock, "alice", "D1", "F1"));
+}
+
+#[test]
+fn seeded_resource_admission_respects_its_root_and_depth() {
+    use crate::auth_trace::{seeds, Row};
+    let home = open_memory(Arc::new(ControlledTime::at_unix_secs(100)));
+    let clock = WorthQueryAdmissionClock::system();
+    seeds("resource", |_, choice| {
+        let (root, resource, depth, folder, document, expected) = [
+            (0, 4, 2, "F1", "D4", true),
+            (0, 6, 3, "F1", "D5", true),
+            (1, 6, 3, "F2", "D5", false),
+            (0, 5, 2, "F1", "D6", false),
+        ][choice];
+        let accepted = admit_edit(&home, &clock, "alice", document, folder);
+        assert_eq!(accepted, expected);
+        vec![Row {
+            took: "Capability",
+            accepted,
+            root,
+            resource,
+            depth,
+            ..Row::default()
+        }]
+    });
 }

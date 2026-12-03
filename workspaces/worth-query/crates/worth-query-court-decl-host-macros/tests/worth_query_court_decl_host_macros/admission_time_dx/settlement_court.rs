@@ -245,11 +245,21 @@ fn a_home_whose_clock_cannot_be_read_refuses_a_merge_rather_than_read_another() 
     on_each_medium("merge-unavailable", |ledger| {
         let (main, side) = (ledger.main(), ledger.cut(ledger.main(), "side"));
         ledger.stamp(side, 1, date(2999, 12, 31));
-        ledger.time.set_wall_available(false);
-        let MergeOutcome::Conflicted(preview) = ledger.merge(main, side) else {
-            panic!("a settlement without trusted time conflicts");
+        use worth_query_host::facade::branches::{BranchDenial, MergeDenial};
+        let session = ledger.session();
+        let branches = session.branches();
+        let before = branches.observe(main).unwrap().revision();
+        let PreviewOutcome::Preview(preview) = branches.preview_merge(main, side).unwrap() else {
+            panic!("the branches differ");
         };
-        refused_by_the_rule(preview.conflicts());
+        let review = preview.review().expect("a whole preview");
+        ledger.time.set_wall_available(false);
+        let denied = branches.merge(main, side, review).unwrap_err();
+        assert!(
+            matches!(denied, BranchDenial::Merge(MergeDenial::TrustedTime(_))),
+            "{denied:?}"
+        );
+        assert_eq!(branches.observe(main).unwrap().revision(), before);
         ledger.time.set_wall_available(true);
         let merged = ledger.merge(main, side);
         assert!(matches!(merged, MergeOutcome::Merged { .. }), "{merged:?}");

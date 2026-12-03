@@ -15,7 +15,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::product::{
     WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
-    WorthQueryProductBranchReadIdentity, WorthQueryWorkspaceBranchName,
+    WorthQueryProductBranchReadIdentity, WorthQueryWorkspaceGestureFork,
 };
 
 use super::owned_session::OwnedRuntime;
@@ -25,12 +25,14 @@ use super::{
     WorthQueryOwnedSession, WorthQuerySessionCommit, WorthQuerySessionRunDenial,
 };
 use crate::application_home::diagnostics::WorkLedgerSummary;
+use crate::application_home::gesture_authorization::{authorize, GestureAction};
 use crate::application_home::owned_holds::OwnedRuntimeHolds;
 use crate::application_home::{
     fresh_preview_scope, with_default_preview_deadline, DetachedPreviewFork, HomeInner,
     WorthQueryApplicationHome, WorthQueryPreviewAdoptDenial, WorthQueryPreviewDiscardDenial,
     WorthQueryPreviewForkDenial,
 };
+use crate::program::InstallableProgram;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 mod preview;
@@ -46,8 +48,8 @@ type MutationDenial<Schema, Intent> =
     >>::Denial;
 
 /// One modal gesture. Settle it with [`Self::adopt`] or [`Self::cancel`];
-/// dropping it attempts to discard the fork. A preview opened on another
-/// thread can defer discard until the Home next reopens.
+/// dropping it releases previews. Use cancel to retire the fork immediately.
+/// A Directory Home retires abandoned forks when it next opens.
 #[must_use = "adopt or cancel the workspace gesture"]
 pub struct OwnedWorkspaceGesture<Schema: ApplicationSchema, Program> {
     home: Arc<HomeInner<Schema, Program>>,
@@ -75,6 +77,7 @@ pub enum WorkspaceGestureAdoptDenial {
     ParentBranchAdvanced {
         actual: Option<WorkspaceHeadReceipt>,
     },
+    AuthenticationExpired,
     Adoption(WorthQueryPreviewAdoptDenial),
     Fork(WorthQueryPreviewForkDenial),
 }
@@ -83,6 +86,7 @@ worth_query_admission::query_denial_report!(
     WorkspaceGestureAdoptDenial, "query.host.workspace.gesture", "The workspace gesture did not adopt.",
     match {
         Self::ParentBranchAdvanced { .. } => (Conflict),
+        Self::AuthenticationExpired => (Authorization),
         Self::Adoption(cause) => (from cause),
         Self::Fork(cause) => (from cause),
     }
@@ -98,7 +102,10 @@ where
     pub fn begin_gesture(
         &self,
         label: impl Into<String>,
-    ) -> Result<OwnedWorkspaceGesture<Schema, Program>, SessionWorkspaceDenial> {
+    ) -> Result<OwnedWorkspaceGesture<Schema, Program>, SessionWorkspaceDenial>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
         use SessionWorkspaceDenial as Denial;
         let home = self.custody().attached().ok_or(Denial::HomeClosed)?;
         let settings = self.call_settings(&home);
@@ -109,21 +116,24 @@ where
             home: SessionHome::of_home(&home),
             settings,
         };
-        if session.call_principal().is_expired() {
+        let principal = session.call_principal();
+        if principal.is_expired() {
             return Err(Denial::AuthenticationExpired);
         }
         let label = label.into();
-        if !WorthQueryWorkspaceBranchName::valid_label(&label) {
+        if !WorthQueryWorkspaceGestureFork::valid_label(&label) {
             return Err(Denial::InvalidLabel);
         }
         let parent = session.branch();
-        let scope = with_default_preview_deadline(session.fresh_scope());
+        let scope = with_default_preview_deadline(session.fresh_scope())
+            .bounded_by(principal.valid_until());
         let lease = session
             .open_lease(&scope)
             .map_err(|cause| Denial::Preview(WorthQueryPreviewForkDenial::Advancement(cause)))?;
         let preview = home
-            .fork_workspace_gesture(label, parent, &scope, &lease)
-            .map_err(Denial::Preview)?
+            .fork_workspace_gesture(label, parent, &scope, &lease, |phase| {
+                authorize(&session, &principal, &scope, phase, GestureAction::Begin)
+            })?
             .detach();
         let settings = session.on_branch(preview.branch()).settings;
         drop(lease);
@@ -189,35 +199,61 @@ where
     /// fork base. Returns the exact adopted commit and attempts to close the
     /// superseded branch. A close refusal leaves the adoption committed. A
     /// refused adoption leaves the fork's live previews open.
-    pub fn adopt(mut self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)> {
+    pub fn adopt(mut self) -> Result<WorkspaceHeadReceipt, (Self, WorkspaceGestureAdoptDenial)>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
         use WorkspaceGestureAdoptDenial as Denial;
         let home = WorthQueryApplicationHome::lend(Arc::clone(&self.home));
-        if home.active_branch() != self.parent {
-            drop(home);
-            let actual = self.observe_head();
-            return Err((self, Denial::ParentBranchAdvanced { actual }));
+        let session = WorthQueryHostSession {
+            home: SessionHome::of_home(&home),
+            settings: self.settings.clone(),
         }
+        .on_branch(self.parent);
+        let principal = session.call_principal();
+        if principal.is_expired() {
+            return Err((self, Denial::AuthenticationExpired));
+        }
+        if home.active_branch() != self.parent {
+            return Err((self, Denial::ParentBranchAdvanced { actual: None }));
+        }
+        let scope = fresh_preview_scope(home.graph_runtime().runtime_clock().admission_clock())
+            .bounded_by(principal.valid_until());
+        let lease = match session.open_lease(&scope) {
+            Ok(lease) => lease,
+            Err(cause) => {
+                return Err((
+                    self,
+                    Denial::Adoption(WorthQueryPreviewAdoptDenial::Advancement(cause)),
+                ))
+            }
+        };
         let preview = match self.take_preview().resume(&home) {
             Ok(preview) => preview,
             Err(preview) => {
                 self.preview = Some(preview);
-                drop(home);
                 return Err((self, Denial::Fork(WorthQueryPreviewForkDenial::ForeignHome)));
             }
         };
         let branch = preview.selected_branch();
         let taps = &home.transaction_taps;
-        let failure = match home.adopt_preview_with_head(preview, |head| {
-            if taps.is_active() {
-                // Adoption selects a settled fork. Its edits already reported their
-                // own work; the root switch runs no declared work from the ledger.
-                taps.publish_workspace_movement(
-                    "adopt_gesture",
-                    head,
-                    WorkLedgerSummary::default(),
-                );
-            }
-        }) {
+        let failure = match home.adopt_preview_with_head(
+            preview,
+            &scope,
+            worth_execution::ExecutionAllocationPolicy::Execution(&lease),
+            |phase| authorize(&session, &principal, &scope, phase, GestureAction::Adopt),
+            |head| {
+                if taps.is_active() {
+                    // Adoption selects a settled fork. Its edits already reported their
+                    // own work; the root switch runs no declared work from the ledger.
+                    taps.publish_workspace_movement(
+                        "adopt_gesture",
+                        head,
+                        WorkLedgerSummary::default(),
+                    );
+                }
+            },
+        ) {
             Ok((previous, commit)) => {
                 let _ = home.close_branch(previous);
                 return Ok(WorkspaceHeadReceipt { branch, commit });
@@ -226,7 +262,18 @@ where
         };
         let (preview, denial) = failure.into_parts();
         self.preview = Some(preview.detach());
+        drop(lease);
+        drop(principal);
+        drop(session);
         drop(home);
+        if matches!(
+            &denial,
+            WorthQueryPreviewAdoptDenial::Authorization(
+                SessionWorkspaceDenial::AuthenticationExpired
+            )
+        ) {
+            return Err((self, Denial::AuthenticationExpired));
+        }
         if denial.is_stale_head() {
             let actual = self.observe_head();
             return Err((self, Denial::ParentBranchAdvanced { actual }));
@@ -280,6 +327,9 @@ where
             .with_application_completion(&scope, |phase| {
                 let _root_change = home.lock_root_change();
                 let branch = home.active_branch();
+                if branch != self.parent || self.settings.call_principal().is_expired() {
+                    return None;
+                }
                 let selected = graph.on_branch(branch).select(&phase).ok()?;
                 Some(WorkspaceHeadReceipt {
                     branch,
@@ -294,11 +344,5 @@ where
 impl<Schema: ApplicationSchema, Program> Drop for OwnedWorkspaceGesture<Schema, Program> {
     fn drop(&mut self) {
         self.previews.release_all();
-        if let Some(preview) = self.preview.take() {
-            let home = WorthQueryApplicationHome::lend(Arc::clone(&self.home));
-            if let Ok(preview) = preview.resume(&home) {
-                let _ = preview.discard(&home);
-            }
-        }
     }
 }

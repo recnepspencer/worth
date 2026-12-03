@@ -2,8 +2,10 @@ use std::sync::Arc;
 mod historical_selection;
 pub use historical_selection::AdmittedHistoricalOutputSelection;
 mod settlement_coupling;
+mod settlement_origin;
 mod source_scope_retirement;
 pub use settlement_coupling::AdmittedSettlementCoupling;
+pub use settlement_origin::{AdmittedBranchSettlement, BranchSettlementTarget};
 pub use source_scope_retirement::AdmittedProducerOutputRetirement;
 
 /// The installed application owner retained by the runtime that selects producers.

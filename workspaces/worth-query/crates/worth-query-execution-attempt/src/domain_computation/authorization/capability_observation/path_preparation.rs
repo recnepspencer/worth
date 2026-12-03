@@ -39,8 +39,8 @@ pub(super) fn prepare_exact_policy_paths(
             } else {
                 template.plan.clone()
             };
-            let plan =
-                plan.with_entity_anchors(exact_anchors(installed, request, template, exact_grant)?);
+            let plan = pin_resource_path(installed, request, plan)
+                .with_entity_anchors(exact_anchors(installed, request, template, exact_grant)?);
             Ok(bind_exact_elevation_resource(
                 installed, request, template, plan,
             ))
@@ -103,7 +103,14 @@ pub(super) fn prepare_upper_bound_policy_paths(
             } else {
                 template.plan.clone()
             };
-            Ok(plan.with_entity_anchors(exact_anchors(installed, request, template, exact_grant)?))
+            Ok(
+                pin_resource_path(installed, request, plan).with_entity_anchors(exact_anchors(
+                    installed,
+                    request,
+                    template,
+                    exact_grant,
+                )?),
+            )
         })
         .collect()
 }
@@ -115,7 +122,6 @@ fn exact_anchors(
     exact_grant: worth_relational::facade::identity::EntityId,
 ) -> Result<Vec<RelationalAuthorizationEntityAnchor>, WorthQueryOperationAuthorizationDenial> {
     let mut anchors = context_anchors(request, template)?;
-    anchors.extend(resource_anchor(installed, request, template));
     if let Some(ordinal) = template.grant_ordinal {
         anchors.push(RelationalAuthorizationEntityAnchor::new(
             ordinal,
@@ -138,26 +144,20 @@ fn exact_anchors(
     Ok(anchors)
 }
 
-/// Every path ends at the requested resource, so its last hop is resolved
-/// from the resource's own adjacency. A resource the contract reaches below
-/// its grant's root is one member of that root: resolving the hop from the
-/// root's side would rest the decision on every sibling member too, and an
-/// unrelated sibling would move it. The witness is unchanged, since it must
-/// end at the resource either way. A resource that is the grant's own root
-/// keeps the root-side read, which is the narrow side for a container.
-pub(super) fn resource_anchor(
+/// Rooted contracts pin every hop of their resource extent to the requested
+/// resource. Direct grants already look up their exact resource in the index.
+pub(super) fn pin_resource_path(
     installed: &WorthQueryInstalledCapabilityPlan,
     request: &WorthQueryRetainedCapabilityRequest,
-    template: &WorthQueryCapabilityPathTemplate,
-) -> Option<RelationalAuthorizationEntityAnchor> {
-    let terminal = template.plan.traversals().len();
-    (terminal > 0 && !installed.contract().target().resource_path().is_direct()).then(|| {
-        RelationalAuthorizationEntityAnchor::new(
-            terminal,
-            installed.scope_kind(),
-            request.resource(),
-        )
-    })
+    plan: worth_relational::facade::authorization::RelationalAuthorizationPathPlan,
+) -> worth_relational::facade::authorization::RelationalAuthorizationPathPlan {
+    let extent = installed
+        .contract()
+        .target()
+        .resource_path()
+        .traversals()
+        .len();
+    plan.pin_resource_path(extent, request.resource())
 }
 
 pub(super) fn context_anchors(
