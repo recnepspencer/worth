@@ -1,11 +1,13 @@
 //! Validate the authenticated checkpoint roster without publishing a generation.
 use super::{admission::validate_checkpoint_generation, CapturedCheckpointGenerations};
+use crate::branch::indexes::data::DerivedIndexGeneration;
 use crate::contracts::durability::data::recovery_errors::{
     DurabilityError, DurabilityErrorOwnerPort as _,
 };
 use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use crate::contracts::indexes::data::definition::DerivedIndexGenerationId;
 use crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane;
+use crate::indexes::authority::checkpoint_admission::validate_checkpoint_binding_lineage;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
 use worth_relational_branch::internal_port::indexes::retained_definition::RetainedDerivedIndexDefinition;
 use worth_relational_branch::internal_port::runtime::state::subsystems::history::HistorySubsystem;
@@ -19,15 +21,13 @@ pub fn validate(
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), RelationalRecoveryStop> {
     let mut seen = worth_execution::ExecutionOrderedMap::default();
-    for (position, generation) in captured.generations.iter().enumerate() {
+    for generation in captured.generations.iter().map(AsRef::as_ref) {
         consult(request)?;
         if seen.get(&generation.generation_id).is_some() {
             return Err(
                 DurabilityError::corrupt_checkpoint("duplicate original index generation").into(),
             );
         }
-        seen.insert_cloned_native_for_request(&generation.generation_id, &position, *request)
-            .map_err(crate::contracts::durability::data::recovery_stop::map_stop)?;
         let definition = definitions
             .iter()
             .find(|definition| definition.index_id == generation.index_id);
@@ -39,6 +39,13 @@ pub fn validate(
             history,
             frontier,
         )?;
+        let branch_scoped = definition.is_some_and(|definition| definition.branch_scoped);
+        seen.insert_cloned_native_for_request(
+            &generation.generation_id,
+            &(generation, branch_scoped),
+            *request,
+        )
+        .map_err(crate::contracts::durability::data::recovery_stop::map_stop)?;
     }
     validate_carried_bases(history, definitions, captured, &seen, request)
 }
@@ -48,7 +55,7 @@ fn validate_carried_bases(
     history: &HistorySubsystem,
     definitions: &[RetainedDerivedIndexDefinition],
     captured: &CapturedCheckpointGenerations,
-    seen: &ExecutionOrderedMap<DerivedIndexGenerationId, usize>,
+    seen: &ExecutionOrderedMap<DerivedIndexGenerationId, (&DerivedIndexGeneration, bool)>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), RelationalRecoveryStop> {
     let mut prior = None;
@@ -71,14 +78,11 @@ fn validate_carried_bases(
         let mut bound = None;
         for (index, generation) in &basis.bindings {
             consult(request)?;
-            let generation = seen
-                .get(generation)
-                .and_then(|position| captured.generations.get(*position))
-                .ok_or_else(|| {
-                    DurabilityError::corrupt_checkpoint(
-                        "original index basis generation is unavailable",
-                    )
-                })?;
+            let (generation, branch_scoped) = seen.get(generation).ok_or_else(|| {
+                DurabilityError::corrupt_checkpoint(
+                    "original index basis generation is unavailable",
+                )
+            })?;
             if generation.index_id != *index
                 || generation.applicability.schema_version != basis.schema
                 || generation.applicability.version_id > basis.version
@@ -89,6 +93,13 @@ fn validate_carried_bases(
                 )
                 .into());
             }
+            validate_checkpoint_binding_lineage(
+                request,
+                history,
+                &basis.branch,
+                *branch_scoped,
+                generation,
+            )?;
             bound = Some(*index);
         }
         let mut empty = None;

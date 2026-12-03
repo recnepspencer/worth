@@ -126,11 +126,48 @@ fn branch_lineage_contains(
     branch_id: &BranchId,
     candidate: &BranchId,
 ) -> bool {
+    walk_fork_source_lineage(
+        history,
+        branch_id,
+        candidate,
+        || Ok::<_, std::convert::Infallible>(()),
+        |missing| history.retired_branch_names().contains(missing),
+    )
+    .unwrap_or(false)
+}
+
+impl HistorySubsystem {
+    /// Check the exact fork-source lineage of a recovered index basis. A
+    /// retired source whose cell is missing cannot prove any earlier link.
+    /// This visits only branch metadata and charges each hop to the request.
+    pub fn recovered_index_basis_inherits_scope(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        branch: &BranchId,
+        scope: &BranchId,
+    ) -> Result<bool, RelationalRecoveryStop> {
+        walk_fork_source_lineage(
+            self,
+            branch,
+            scope,
+            || account_work(execution, 1),
+            |_| false,
+        )
+    }
+}
+
+fn walk_fork_source_lineage<E>(
+    history: &HistorySubsystem,
+    branch_id: &BranchId,
+    candidate: &BranchId,
+    charge_visit: impl FnMut() -> Result<(), E>,
+    accepts_missing_link: impl Fn(&BranchId) -> bool,
+) -> Result<bool, E> {
     use std::ops::ControlFlow::{Break, Continue};
-    let Ok(result) = crate::history::access::ancestry_walk::walk_acyclic_chain(
+    let result = crate::history::access::ancestry_walk::walk_acyclic_chain(
         branch_id.clone(),
         &mut std::collections::BTreeSet::new(),
-        || Ok::<_, std::convert::Infallible>(()),
+        charge_visit,
         |current| {
             if &current == candidate {
                 return Ok(Break(true));
@@ -140,11 +177,11 @@ fn branch_lineage_contains(
                     Some(parent) => Continue(parent),
                     None => Break(false),
                 },
-                // The retired ancestor's live cell is gone. The immutable
-                // artifact and chronology fold still guard its provenance.
-                None => Break(history.retired_branch_names().contains(&current)),
+                // Branch-target recovery can use its separate immutable
+                // commit provenance check at a retired fork source.
+                None => Break(accepts_missing_link(&current)),
             })
         },
-    );
-    result.unwrap_or(false)
+    )?;
+    Ok(result.unwrap_or(false))
 }

@@ -3,6 +3,9 @@ use super::super::projected_field_values::*;
 use crate::contracts::durability::data::recovery_errors::{DurabilityError, DurabilityErrorOwnerPort as _};
 use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 use crate::contracts::indexes::data::basis_checkpoint::IndexBasisCheckpoint;
+use crate::contracts::history::data::coordinates::BranchId;
+use crate::branch::indexes::data::DerivedIndexGeneration;
+use crate::branch::runtime::state::subsystems::history::HistorySubsystem;
 use crate::runtime::state::subsystems::indexing::IndexingState;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 use std::collections::BTreeMap;
@@ -134,6 +137,7 @@ pub fn verify_basis(
 /// (`proofs/lean/lazy_cold_reopen/`). This reads no cold region pages.
 pub fn verify_basis_headers(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
+    history: &HistorySubsystem,
     indexes: &IndexingState,
     basis: &IndexBasisCheckpoint,
     projection: &VisibilityProjectionView,
@@ -149,17 +153,14 @@ pub fn verify_basis_headers(
     }
     for (index, generation_id) in &basis.bindings {
         crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
-        if indexes.definition(*index).is_none() {
-            return Err(corrupt("index basis definition is unavailable").into());
-        }
+        let definition = indexes
+            .definition(*index)
+            .ok_or_else(|| corrupt("index basis definition is unavailable"))?;
         let Some(generation) = indexes.checkpoint_generation(*generation_id) else {
             return Err(
                 corrupt("checkpoint index selection differs from its authoritative root").into(),
             );
         };
-        // The writer can carry a source branch's immutable generation into
-        // a fork's exact selection. Recovery admits each generation's source
-        // and the selecting branch's root separately before this check.
         if generation.index_id != *index
             || generation.applicability.version_id > basis.version
             || generation.applicability.schema_version != basis.schema
@@ -168,6 +169,13 @@ pub fn verify_basis_headers(
                 corrupt("checkpoint index selection differs from its authoritative root").into(),
             );
         }
+        validate_checkpoint_binding_lineage(
+            execution,
+            history,
+            &basis.branch,
+            definition.branch_scoped,
+            &generation,
+        )?;
     }
     for index in &basis.empty {
         crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
@@ -177,6 +185,37 @@ pub fn verify_basis_headers(
     }
     Ok(())
 }
+
+/// A carried binding joins two independently admitted checkpoint headers.
+pub(crate) fn validate_checkpoint_binding_lineage(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    history: &HistorySubsystem,
+    branch: &BranchId,
+    branch_scoped: bool,
+    generation: &DerivedIndexGeneration,
+) -> Result<(), RelationalRecoveryStop> {
+    let applies = &generation.applicability;
+    history.validate_recovered_scoped_index_basis(
+        execution,
+        branch,
+        generation.source_commit_id,
+        applies.version_id,
+        applies.schema_version,
+    )?;
+    // A scoped generation can be built by a child at a commit authored by
+    // its parent. Its scope must independently flow from source to fork.
+    if branch_scoped
+        && &applies.branch_id != branch
+        && !history.recovered_index_basis_inherits_scope(execution, branch, &applies.branch_id)?
+    {
+        return Err(corrupt(
+            "checkpoint index binding is outside the branch's fork-source lineage",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn corrupt(detail: &str) -> DurabilityError {
     DurabilityError::corrupt_checkpoint(detail)
 }

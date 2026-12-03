@@ -3,6 +3,7 @@ use super::record_allocation_recovery::replay_owned_output;
 use crate::durability::data::RecoveryFailureClass;
 use crate::tests::support::{expect_durability_failure, replay_resealed_owned_output_retirement};
 use std::sync::Arc;
+use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyFieldsPort as _;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::CanonicalCommitEnvelopeBodyOwnerPort as _;
 
 #[test]
