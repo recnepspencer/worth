@@ -89,3 +89,68 @@ fn a_copy_continued_on_a_branch_merges_as_the_one_that_runs() {
         lane.close();
     });
 }
+
+#[test]
+fn a_workflow_only_merge_reports_impact_on_reads_of_its_subject() {
+    use document::record_history::query::Input as ReadDocument;
+    use worth_query_host::facade::branches::MergeImpactQuery;
+
+    on_each_medium(|lane| {
+        let main = lane.main();
+        let side = lane.cut("workflow-only");
+        lane.enroll(side, 4160);
+        lane.on(main, |session| {
+            let branches = session.branches();
+            let PreviewOutcome::Preview(preview) = branches.preview_merge(main, side).unwrap()
+            else {
+                panic!("the source has new workflow history");
+            };
+            assert!(matches!(
+                preview.changes(),
+                [SemanticChange::Workflow { .. }]
+            ));
+            let impact = branches
+                .preview_merge_impact(
+                    None,
+                    &RefSpec::Head(main),
+                    &RefSpec::Head(side),
+                    &[MergeImpactQuery::of::<ReadDocument>()],
+                )
+                .unwrap();
+            assert!(!impact.scope_filtered());
+            let [read] = impact.impacted() else {
+                panic!("expected the workflow subject to be affected: {impact:?}");
+            };
+            assert_eq!(read.changes(), [0]);
+            let medium = if lane.home.is_directory() {
+                "directory"
+            } else {
+                "memory"
+            };
+            let scope = worth_query_host::facade::branches::DisclosureScope::new();
+            let queries = [MergeImpactQuery::of::<ReadDocument>()];
+            seeded_impact_trace(
+                &format!("workflow_{medium}"),
+                "Workflow",
+                |changed, whole| {
+                    let from = if changed { side } else { main };
+                    let impact = branches
+                        .preview_merge_impact(
+                            (!whole).then_some(&scope),
+                            &RefSpec::Head(main),
+                            &RefSpec::Head(from),
+                            &queries,
+                        )
+                        .unwrap();
+                    assert_eq!(impact.scope_filtered(), !whole);
+                    !impact.impacted().is_empty()
+                },
+            );
+        });
+        lane.close();
+    });
+}
+
+#[path = "../../../../../../../../../../../specs/quint/merge_impact/trace_rows.rs"]
+mod trace_rows;
+use trace_rows::seeded_impact_trace;

@@ -408,10 +408,12 @@ caller in branch merge yet.
 `preview_merge_impact(&scope, &into, &from, &[MergeImpactQuery::of::<Query>()])`
 names the declared queries and the declared recomputed output families that a
 merge can change. Each entry lists the preview changes it reads and the changed
-output families it consumes. The answer depends only on what
-`preview_merge_within(..)` shows of `scope` and on installed declarations, so
-an edit outside the scope or beyond the principal's reach changes nothing of
-it. It compares declared read contracts, not query results: it reports what can
+output families it consumes. With `&scope`, it uses the same disclosure as
+`preview_merge_within(..)`. Pass `None` with branch-read authority to use
+full-product disclosure, which includes naming and workflow changes. A query
+that projects persistent names can be affected by a naming change even when
+its record fields are unchanged. Workflow changes can affect reads of their
+subject. A workflow definition without a subject overlaps conservatively. It compares declared read contracts, not query results: it reports what can
 change, not the new rows. A query whose reads extend past its declared graph
 counts every shown change as one it reads.
 
