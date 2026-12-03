@@ -1,0 +1,41 @@
+name: Store inline retirement
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retirement-dst:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        offset: [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000]
+    env:
+      CARGO_BUILD_JOBS: '8'
+      WORTH_STORE_RETIREMENT_SEEDS: '1000'
+      WORTH_STORE_RETIREMENT_SEED_OFFSET: ${{ matrix.offset }}
+      WORTH_STORE_RETIREMENT_ITF_DIR: ${{ runner.temp }}/store-retirement-itf
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: taiki-e/install-action@v2.87.32
+        with:
+          tool: cargo-nextest
+      - name: Run seeded retirement cuts
+        working-directory: workspaces/worth-store
+        run: >-
+          cargo nextest run -j 4 --profile nightly --cargo-profile ci-test
+          -p worth-store-court-recovery-runtime-replication-production-entry-accumulator-only-pending-wal
+          --no-tests=fail
+          -E 'test(superseded_inline_generations_settle_after_power_loss_cuts)'
+      - name: Replay Directory observations against Quint
+        run: |
+          npm install --global @informalsystems/quint@0.35.0
+          python3 specs/quint/store/replay_retirement_itf.py "$WORTH_STORE_RETIREMENT_ITF_DIR"

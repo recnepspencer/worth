@@ -36,6 +36,7 @@ fn repinned_legal_head_is_removed_before_forced_eviction() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::ResidentBytes,
                 scope: READ_SCOPE,
                 requested: 32,

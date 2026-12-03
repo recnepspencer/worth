@@ -23,6 +23,7 @@ fn maintenance_scope_window_uses_protected_headroom_and_preserves_native_pressur
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::RecoveryProfileCeiling,
                 dimension: PhysicalResidencyDimension::OperationScope(Recovery),
                 scope: Recovery,
                 requested: basis,
@@ -55,6 +56,7 @@ fn maintenance_scope_window_uses_protected_headroom_and_preserves_native_pressur
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationScope(Maintenance),
                 scope: Maintenance,
                 requested: basis,
@@ -147,6 +149,7 @@ fn total_window_counts_metadata_resident_and_recovery_before_exact_pressure() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::TotalBytes,
                 scope: Maintenance,
                 requested: basis,

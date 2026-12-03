@@ -33,7 +33,7 @@ pub use physical_residency::{
     PhysicalResidencyLimitsBuilder, PhysicalResidencyPool, PhysicalResidencyPoolOwner,
     PhysicalResidencyPressureDenial, PhysicalResidencyShutdown, PhysicalResidentFrameGeneration,
     PhysicalSpeculativeWorkKind, PhysicalWritebackClaim, PhysicalWritebackRangePosture,
-    PrefetchResidencyGrant, ReadAheadFrameGrant, ReadAheadResidencyGrant,
+    PrefetchResidencyGrant, ReadAheadFrameGrant, ReadAheadResidencyGrant, ResidencyLimitAuthority,
     WriteBehindResidencyGrant, WritebackFenceDrainDenial,
 };
 pub use physical_residency::{

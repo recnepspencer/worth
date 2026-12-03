@@ -39,21 +39,21 @@ fn a_released_inline_tail_leaves_the_store_writable_across_a_crash() {
 }
 
 /// A sealed generation with nothing live is repacked while the tail page
-/// holds a slot an anchored replacement released: the repack relocates the
-/// tail record instead of copying that page, and the store recovers.
+/// holds a slot an anchored replacement released. The repack publishes
+/// membership removals and leaves the tail file untouched.
 #[test]
 fn an_empty_sealed_generation_repacks_beside_a_released_tail_page_slot() {
     let world = PhysicalResidencyStoreWorld::initialize_for_recovery("empty-generation-repack")
         .expect("store");
     let serving = world.serving();
     let payload = empty_generation_beside_released_tail_slot(serving, world.placement());
+    let before = inline_generation_files(world.root());
     let pass = repack(serving, world.placement());
     assert!(
         pass.repacked_generations >= 1 && pass.end != PhysicalSealedPageRepackPassEnd::Refused,
         "the empty generation repacks: {pass:?}"
     );
-    // The tail record moved alone, so its old generation left with the step
-    // and nothing remains to carry again.
+    assert_eq!(inline_generation_files(world.root()), before);
     let next = repack(serving, world.placement());
     assert_eq!(
         (next.repacked_generations, next.end),
@@ -72,6 +72,13 @@ fn an_empty_sealed_generation_repacks_beside_a_released_tail_page_slot() {
     assert_journal(&recovered, 1);
     publish_journal_entry(&recovered, placement(), 2);
     recovered.close();
+}
+
+fn inline_generation_files(root: &Path) -> std::collections::BTreeSet<std::ffi::OsString> {
+    std::fs::read_dir(root.join("families/records/segments"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect()
 }
 
 /// Killed after the repack member's WAL append, before its root: recovery
@@ -124,3 +131,7 @@ fn repack_parks_at_seam_child() {
         std::thread::park();
     }
 }
+
+mod sealed_generation_sizes;
+
+mod inline_retirement;

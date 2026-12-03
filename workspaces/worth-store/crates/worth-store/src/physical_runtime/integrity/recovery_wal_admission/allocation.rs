@@ -31,8 +31,6 @@ use RecoveryWalAllocationDenial as Denial;
 #[derive(Debug)]
 pub struct PhysicalRecoveryWalInventoryBacking {
     grant: OperationAllocationGrant,
-    original: PhysicalRecoveryAllocationAdmission,
-    progress_headroom_bytes: u64,
     generation: LifecycleGeneration,
 }
 
@@ -46,8 +44,6 @@ impl PhysicalRecoveryCoordination {
         let allocation = WalAllocation::from_coordination(self)?;
         Ok(PhysicalRecoveryWalInventoryBacking {
             grant: allocation.reserve(bytes.get())?,
-            original: allocation.original,
-            progress_headroom_bytes: allocation.progress_headroom_bytes(),
             generation: allocation.generation,
         })
     }
@@ -85,18 +81,13 @@ impl PhysicalRecoveryWalInventoryBacking {
             .try_resize(requested)
             .map_err(|cause| Denial::Backing {
                 requested,
-                cause: self.original.classify_denial(
-                    cause,
-                    self.progress_headroom_bytes,
-                    self.generation,
-                ),
+                cause: PhysicalRecoveryAllocationAdmission::classify_denial(cause, self.generation),
             })
     }
 }
 
 pub(super) struct WalAllocation<'coordination> {
     owner: &'coordination PhysicalResidencyOwner,
-    original: PhysicalRecoveryAllocationAdmission,
     generation: LifecycleGeneration,
 }
 
@@ -104,14 +95,10 @@ impl<'coordination> WalAllocation<'coordination> {
     pub(super) fn from_coordination(
         coordination: &'coordination PhysicalRecoveryCoordination,
     ) -> Result<Self, Denial> {
-        let (owner, original, generation) = coordination
+        let (owner, _, generation) = coordination
             .sampling_allocation_basis()
             .map_err(Denial::Ownership)?;
-        Ok(Self {
-            owner,
-            original,
-            generation,
-        })
+        Ok(Self { owner, generation })
     }
 
     pub(super) fn reserve(&self, requested: u64) -> Result<OperationAllocationGrant, Denial> {
@@ -138,16 +125,8 @@ impl<'coordination> WalAllocation<'coordination> {
             })
     }
 
-    fn progress_headroom_bytes(&self) -> u64 {
-        self.owner
-            .admitted_policy()
-            .limits()
-            .progress_headroom_bytes()
-    }
-
     fn map_denial(&self, denial: PhysicalResidencyDenial) -> PhysicalRecoveryRejoinResidentDenial {
-        self.original
-            .classify_denial(denial, self.progress_headroom_bytes(), self.generation)
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, self.generation)
     }
 
     pub(super) fn owns(&self, grant: &OperationAllocationGrant) -> bool {

@@ -115,7 +115,7 @@ fn page_lsn_and_operation_fate_make_one_fixed_apply_or_skip_decision() {
         1,
     )
     .unwrap();
-    let promoted = reconcile_materialized_operation_fates(fates, &skipped);
+    let promoted = reconcile_materialized_operation_fates(fates, &skipped, None);
     assert_eq!(promoted.durable_unacknowledged(), 1);
     assert_eq!(promoted.indeterminate(), 0);
     assert_eq!(

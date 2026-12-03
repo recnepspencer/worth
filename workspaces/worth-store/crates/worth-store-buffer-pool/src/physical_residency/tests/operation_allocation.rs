@@ -38,6 +38,7 @@ fn candidate_dirty_posture_and_operation_allocations_are_exact() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope: READ_SCOPE,
                 requested: 1,
@@ -154,6 +155,7 @@ fn undersized_grant_denies_before_candidate_metadata_or_publication_activity() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope: WRITE_SCOPE,
                 requested: demand,
@@ -209,6 +211,7 @@ fn independent_batches_cannot_double_spend_one_grant_and_release_exactly() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope: WRITE_SCOPE,
                 requested: one_batch,

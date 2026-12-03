@@ -84,6 +84,7 @@ impl PoolInner {
             self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                     scope: PhysicalOperationAllocationScope::ForegroundWrite,
                     requested: u64::from(count),
@@ -97,6 +98,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(kind),
                     scope: PhysicalOperationAllocationScope::ForegroundWrite,
                     requested: u64::from(count),

@@ -1,4 +1,4 @@
-//! Retirement of WAL-bound bindings rebuilt at reopen.
+//! Retirement of bindings rebuilt at reopen.
 //!
 //! A recovered WAL-bound binding has no live owner to terminalize it. Once the
 //! checkpoint covers its member, its lease has expired, and no retained drop
@@ -20,12 +20,18 @@ use super::super::registry::{
 use super::manifest_pin;
 use crate::physical_runtime::PhysicalMutationIdempotencyKeyIdentity;
 
-pub(super) struct RecoveredWalRetirement {
+pub(super) struct RecoveredBindingRetirement {
     /// Ascending, because the registry iterates its bindings in key order.
-    keys: Vec<PhysicalMutationIdempotencyKeyIdentity>,
+    keys: Vec<(PhysicalMutationIdempotencyKeyIdentity, RecoveredBindingKind)>,
 }
 
-impl RecoveredWalRetirement {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecoveredBindingKind {
+    Unsealed,
+    WalBound,
+}
+
+impl RecoveredBindingRetirement {
     pub(super) fn decide(
         registry: &PhysicalMutationIdempotencyRegistry,
         generation: PhysicalNamespaceDurableCheckpointGeneration,
@@ -63,7 +69,17 @@ impl RecoveredWalRetirement {
                 PhysicalMutationIdempotencyBindingState::WalBound { persisted, .. }
                     if groups.get(&persisted.group().group_identity().bytes()) == Some(&true) =>
                 {
-                    Some(*key)
+                    Some((*key, RecoveredBindingKind::WalBound))
+                }
+                // An unsealed binding has no WAL member to cover. Its
+                // recovered state comes from the selected checkpoint.
+                PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
+                    basis,
+                    prior: RebuiltPhysicalMutationBindingState::Unsealed,
+                } if basis.key().lease().is_expired_at(generation)
+                    && !manifest_pin::pins_terminal_fate(basis, retained_drop_materials) =>
+                {
+                    Some((*key, RecoveredBindingKind::Unsealed))
                 }
                 _ => None,
             })
@@ -71,19 +87,24 @@ impl RecoveredWalRetirement {
         Self { keys }
     }
 
-    /// Only a binding still in its decided recovered WAL-bound state retires;
-    /// one terminalized since preparation keeps its terminal fate.
+    /// A binding terminalized since preparation keeps its terminal fate.
     pub(super) fn retires(
         &self,
         key: &PhysicalMutationIdempotencyKeyIdentity,
         state: &PhysicalMutationIdempotencyBindingState,
     ) -> bool {
-        matches!(
-            state,
+        let Ok(index) = self.keys.binary_search_by_key(key, |(key, _)| *key) else {
+            return false;
+        };
+        match state {
             PhysicalMutationIdempotencyBindingState::WalBound {
-                recovered: true,
+                recovered: true, ..
+            } => self.keys[index].1 == RecoveredBindingKind::WalBound,
+            PhysicalMutationIdempotencyBindingState::RebuiltUnresolved {
+                prior: RebuiltPhysicalMutationBindingState::Unsealed,
                 ..
-            }
-        ) && self.keys.binary_search(key).is_ok()
+            } => self.keys[index].1 == RecoveredBindingKind::Unsealed,
+            _ => false,
+        }
     }
 }

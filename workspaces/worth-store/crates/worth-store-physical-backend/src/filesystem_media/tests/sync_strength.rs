@@ -47,7 +47,7 @@ fn file_sync_counters_partition_completed_flushes_by_strength() {
 }
 
 #[test]
-fn production_qualification_claims_barrier_fsync_only_where_it_is_weaker_than_full() {
+fn production_qualification_declines_a_distinct_ordering_barrier() {
     let parent = tempfile::tempdir().unwrap();
     let request = FilesystemQualificationRequest::production(
         &parent.path().join("store"),
@@ -58,61 +58,17 @@ fn production_qualification_claims_barrier_fsync_only_where_it_is_weaker_than_fu
         panic!("production root qualification succeeds on a local temporary directory");
     };
     let capability = media.execution_capability();
-    let barrier = capability
+    assert_eq!(
+        capability
+            .support()
+            .posture(BackendCapabilityKind::BarrierFsync),
+        BackendCapabilitySupportPosture::Unsupported
+    );
+    assert!(capability
         .require(
             BackendCapabilityKind::BarrierFsync,
             CapabilityEvidenceClass::EstablishedByFilesystemAdmission,
         )
-        .map(|claim| claim.kind());
-    let expects_barrier = cfg!(target_os = "macos")
-        && media
-            .profile()
-            .filesystem_type()
-            .eq_ignore_ascii_case("apfs");
-    if expects_barrier {
-        assert_eq!(
-            capability
-                .support()
-                .posture(BackendCapabilityKind::BarrierFsync),
-            BackendCapabilitySupportPosture::Supported
-        );
-        assert_eq!(barrier.ok(), Some(BackendCapabilityKind::BarrierFsync));
-    } else {
-        assert_eq!(
-            capability
-                .support()
-                .posture(BackendCapabilityKind::BarrierFsync),
-            BackendCapabilitySupportPosture::Unsupported
-        );
-        assert!(
-            barrier.is_err(),
-            "barrier fsync is not a distinct claim here"
-        );
-    }
+        .is_err());
     media.close();
-}
-
-#[test]
-fn barrier_fsync_posture_requires_apple_apfs_mount() {
-    use super::super::capability_qualification::barrier_fsync_posture;
-    assert_eq!(
-        barrier_fsync_posture(true, "apfs", BackendCapabilitySupportPosture::Supported),
-        BackendCapabilitySupportPosture::Supported
-    );
-    assert_eq!(
-        barrier_fsync_posture(true, "APFS", BackendCapabilitySupportPosture::Supported),
-        BackendCapabilitySupportPosture::Supported
-    );
-    assert_eq!(
-        barrier_fsync_posture(true, "hfs", BackendCapabilitySupportPosture::Supported),
-        BackendCapabilitySupportPosture::Unsupported
-    );
-    assert_eq!(
-        barrier_fsync_posture(true, "exfat", BackendCapabilitySupportPosture::Supported),
-        BackendCapabilitySupportPosture::Unsupported
-    );
-    assert_eq!(
-        barrier_fsync_posture(false, "apfs", BackendCapabilitySupportPosture::Supported),
-        BackendCapabilitySupportPosture::Unsupported
-    );
 }

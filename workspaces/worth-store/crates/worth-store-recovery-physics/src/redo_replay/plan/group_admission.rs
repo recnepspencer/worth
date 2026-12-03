@@ -75,6 +75,16 @@ pub(super) fn applied_group_allocation(
                 .map(|projection| projection.group().group_identity())
         })
         .chain(
+            projections
+                .iter()
+                .filter(|projection| {
+                    projection.fate() == RecoveryOperationFate::Indeterminate
+                        && projection.materialization().operation()
+                            == &worth_store_physical_format::PersistedPhysicalRecoveryOperation::SealedPagesVacated
+                })
+                .map(|projection| projection.group().group_identity()),
+        )
+        .chain(
             copies
                 .iter()
                 .filter(|copy| copy.fate() == RecoveryOperationFate::Indeterminate)

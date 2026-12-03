@@ -6,9 +6,9 @@ use crate::physical_runtime::durability::{
     DataDispatchedPhysicalMutation, DataSettledPhysicalMutation, PageWalBasis,
 };
 use crate::physical_runtime::{
+    record_serving::{CandidateFrameEffectSettlement, CandidateFrameEffectSource},
     PhysicalEffectIdentity, PhysicalWorkEffectFate, PhysicalWorkIdentity,
     PhysicalWorkRecoveryDisposition,
-    record_serving::{CandidateFrameEffectSettlement, CandidateFrameEffectSource},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,7 +153,7 @@ fn validate(
     dispatched: &DataDispatchedPhysicalMutation,
 ) -> Result<(), PhysicalDataSettlementFailureCause> {
     let Some(expected) = dispatched.durable().data_frames() else {
-        if let Some(publication) = dispatched.durable().terminal_head_retirement() {
+        if let Some(publication) = dispatched.durable().root_only() {
             return if dispatched.effects().is_empty()
                 && publication == dispatched.durable().member_basis().lsn_range()
             {

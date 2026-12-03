@@ -131,3 +131,39 @@ fn composed_home_manual_and_automatic_checkpoint_share_actual_complete_attempt()
     // retirement or physical Closed. Dispose these real fixture owners explicitly.
     drop((home, medium));
 }
+
+#[cfg(feature = "certification-test-authority")]
+#[test]
+fn checkpoint_preserves_its_completion_when_retirement_delete_is_denied() {
+    use crate::{ApplicationHomeCheckpointDenial, ApplicationHomeReclamationFailure};
+    use worth_store::physical_runtime::PhysicalRetirementDenial;
+
+    let directory = tempfile::tempdir().unwrap();
+    let policy = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(Some(16 << 20)),
+        worth_execution::CancellationToken::new(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&policy);
+    let home = open_attached_home(&directory, &execution);
+    let first = home.checkpoint(&execution).unwrap();
+    for value in ["before-retirement", "after-supersession"] {
+        crate::tests::native_schema::commit(home.relational().runtime(), &execution, value);
+    }
+
+    let serving = &home.home.context.serving;
+    serving.certification_stop_before_retirement_delete();
+    let outcome = home.checkpoint(&execution);
+    let Err(ApplicationHomeCheckpointDenial::Reclamation {
+        completed,
+        cause: ApplicationHomeReclamationFailure::Retirement(PhysicalRetirementDenial::Delete),
+    }) = outcome
+    else {
+        panic!("expected a completed checkpoint with a retirement delete denial, got {outcome:?}");
+    };
+    assert_eq!(completed.generation(), first.generation() + 1);
+    assert!(completed.covered().0 > first.covered().0);
+    let (selected, _) =
+        crate::checkpoint::read_with_anchor_generation(serving, &execution).unwrap();
+    assert_eq!(selected.unwrap().generation(), completed.generation());
+}

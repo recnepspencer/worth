@@ -92,7 +92,7 @@ impl RecordPublicationDirector {
                 rewrite_anchor: None,
             },
         )
-        .attach_plans(PreparedPhysicalDataPlan::TerminalHeadRetirement, root);
+        .attach_plans(PreparedPhysicalDataPlan::RootOnly, root);
         if !authority
             .attempt()
             .register_terminal_head_retirement(prepared.mutation_identity())

@@ -64,6 +64,7 @@ fn less_than_one_basis_headroom_reports_native_operation_pressure_without_admiss
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope: PhysicalOperationAllocationScope::Maintenance,
                 requested: basis,

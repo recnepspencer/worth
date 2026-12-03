@@ -228,9 +228,7 @@ fn plan_member(
             targets,
             &projection,
         ),
-        None if data.terminal_head_retirement().is_some() => {
-            CanonicalRedoRecords::without_records(&projection)
-        }
+        None if data.root_only().is_some() => CanonicalRedoRecords::without_records(&projection),
         None => CanonicalRedoRecords::from_source_copy(lsn_range, &projection),
     };
     let redo = match data.rewrite() {

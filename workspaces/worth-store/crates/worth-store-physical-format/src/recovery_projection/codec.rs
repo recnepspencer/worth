@@ -204,10 +204,9 @@ impl PersistedPhysicalRecoveryProjection {
                     segment_updates,
                     manifests,
                     operation,
+                    segment_removals,
                     storage,
-                )?
-                .with_segment_removals(segment_removals)
-                .ok_or_else(|| PhysicalRecoveryProjectionDenial::Malformed.into())
+                )
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 if operation != PersistedPhysicalRecoveryOperation::None {

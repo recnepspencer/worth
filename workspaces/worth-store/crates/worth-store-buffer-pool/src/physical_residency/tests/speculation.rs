@@ -51,6 +51,7 @@ fn speculative_work_uses_live_pool_limits_and_dirty_posture() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::SpeculativeFrames(
                     PhysicalSpeculativeWorkKind::Prefetch,
                 ),
@@ -129,6 +130,7 @@ fn read_ahead_authority_binds_exact_frames_and_reconciles_every_terminal() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::SpeculativeFrames(
                     PhysicalSpeculativeWorkKind::ReadAhead,
                 ),
@@ -189,6 +191,7 @@ fn read_ahead_authority_binds_exact_frames_and_reconciles_every_terminal() {
                 identity,
                 pool.incarnation(),
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::SpeculativeFrames(
                         PhysicalSpeculativeWorkKind::ReadAhead,
                     ),
@@ -260,6 +263,7 @@ fn speculative_read_kinds_cannot_oversubscribe_the_shared_foreground_read_scope(
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationScope(READ_SCOPE),
                 scope: READ_SCOPE,
                 requested: 1,
