@@ -58,7 +58,7 @@ pub enum WalArtifactStoreDenial {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WalFrameAppendPlan {
     relative_path: PathBuf,
-    encoded_frame: Vec<u8>,
+    frame: worth_store_physical_format::wal_frame::EncodedWalFrameV1,
     valid_prefix_bytes: u64,
     observed_file_bytes: u64,
     prefix_bytes_scanned: u64,
@@ -134,7 +134,7 @@ fn encode_append(
     .map_err(map_wal_frame_denial)?;
     Ok(WalFrameAppendPlan {
         relative_path: segment_inventory::wal_segment_relative_path(segment_id, generation)?,
-        encoded_frame: worth_store_physical_format::wal_frame::encode_wal_frame_v1(request),
+        frame: worth_store_physical_format::wal_frame::encode_admitted_wal_frame_v1(request),
         valid_prefix_bytes: prefix.valid_prefix_bytes,
         observed_file_bytes: prefix.observed_file_bytes,
         prefix_bytes_scanned: prefix.bytes_scanned,
@@ -165,7 +165,19 @@ impl WalFrameAppendPlan {
     }
 
     pub fn encoded_frame(&self) -> &[u8] {
-        &self.encoded_frame
+        self.frame.bytes()
+    }
+
+    /// The header the encoder wrote into `encoded_frame`.
+    pub const fn admitted_header(
+        &self,
+    ) -> worth_store_physical_format::wal_frame::WalFrameV1Header {
+        self.frame.header()
+    }
+
+    /// SHA-256 of `encoded_frame`, computed while encoding it.
+    pub const fn frame_digest(&self) -> [u8; 32] {
+        self.frame.frame_digest()
     }
 
     pub const fn valid_prefix_bytes(&self) -> u64 {

@@ -25,6 +25,7 @@ use crate::physical_runtime::{
 
 mod frame;
 mod growth;
+mod head_memo;
 pub use growth::OrderedJournalGrowth;
 mod lookup;
 mod payload_stream;
@@ -327,6 +328,7 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     /// Owners publish each entry as its own WAL member.
     coalescing_disabled: bool,
     growth: growth::JournalGrowthTally,
+    heads: head_memo::JournalHeadMemo,
 }
 
 impl std::fmt::Debug for OrderedJournalState {

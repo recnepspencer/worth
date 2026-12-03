@@ -1,4 +1,3 @@
-use sha2::Digest;
 use worth_proof::NonEmpty;
 use worth_store_physical_backend::{ArtifactAppendRange, ArtifactTreeDirectory, ArtifactTreeFile};
 use worth_store_physical_format::{
@@ -271,7 +270,7 @@ fn plan_member(
         frontier.generation(),
         lsn_range,
         artifact_range,
-        sha2::Sha256::digest(frame.frame().encoded_frame()).into(),
+        frame.frame().frame_digest(),
         disposition,
     );
     Ok(WalBarrierMember::new(
