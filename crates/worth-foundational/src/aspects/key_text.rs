@@ -49,11 +49,14 @@ impl KeyText {
     }
 
     /// Reports the shared text allocation; it is unique only when this owner
-    /// is unique and no other key shares the text.
+    /// is unique and no other key shares the text. `owner_birth_seq` applies
+    /// only when `strong_count == 1` so a shared `Arc<str>` created before a
+    /// watermark is never falsely marked newly born by a later container.
     pub(crate) fn visit_allocation(
         &self,
         unique: bool,
         owner_birth_seq: Option<u64>,
+        kind: FoundationalAllocationKind,
         visitor: &mut dyn FoundationalAllocationVisitor,
     ) {
         let strong_count = Arc::strong_count(&self.0);
@@ -62,8 +65,8 @@ impl KeyText {
             bytes: self.allocation_bytes() as u64,
             unique: unique && strong_count == 1,
             strong_count,
-            birth_seq: owner_birth_seq,
-            kind: FoundationalAllocationKind::ValueBacking,
+            birth_seq: (strong_count == 1).then_some(owner_birth_seq).flatten(),
+            kind,
         });
     }
 }

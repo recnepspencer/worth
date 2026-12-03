@@ -110,9 +110,13 @@ impl LaneLease {
     }
 
     /// Returns a finished lane's state when `release_decision` retains it;
-    /// otherwise the state is dropped here.
+    /// otherwise the state is dropped here, outside the pool lock.
     pub(crate) fn release(self, state: BridgeSignalState, facts: LaneIdleFacts) -> LaneRelease {
         let served_leases = self.served_leases.saturating_add(1);
+        let precheck = release_decision(facts, served_leases, 0);
+        if precheck != LaneRelease::Retained {
+            return precheck;
+        }
         let mut idle = self
             .lanes
             .idle
@@ -125,6 +129,7 @@ impl LaneLease {
                 served_leases,
             });
         }
+        drop(idle);
         decision
     }
 }

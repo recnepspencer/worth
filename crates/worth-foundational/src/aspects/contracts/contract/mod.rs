@@ -95,7 +95,7 @@ impl AspectContract {
         let key_texts = self.key_text_allocation_bytes();
         let descend = visitor.visit(crate::aspects::FoundationalAllocationObservation {
             id: crate::aspects::allocation_visitor::arc_id(&self.definition),
-            bytes: (self.definition.allocation_bytes - key_texts) as u64,
+            bytes: self.definition.allocation_bytes.saturating_sub(key_texts) as u64,
             unique,
             strong_count,
             birth_seq: None,
@@ -104,10 +104,14 @@ impl AspectContract {
         if !descend {
             return;
         }
-        self.key().visit_allocations(unique, None, visitor);
+        let schema_kind = crate::aspects::FoundationalAllocationKind::SchemaContract;
+        self.key()
+            .visit_allocations(unique, None, schema_kind, visitor);
         if let crate::aspects::AspectShape::Struct(shape) = self.shape() {
             for field in shape.fields() {
-                field.key().visit_allocations(unique, None, visitor);
+                field
+                    .key()
+                    .visit_allocations(unique, None, schema_kind, visitor);
             }
         }
     }

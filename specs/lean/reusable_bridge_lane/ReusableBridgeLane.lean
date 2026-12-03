@@ -44,7 +44,8 @@ Under `AllClean` (every pooled state is idle, settled and within bounds):
     and `lanes_that_are_not_verifiably_idle_are_never_pooled` replay.
 -/
 
--- proof-mirror: crates/worth-runtime-bridge/src/signal_runtime/idle_lanes.rs:83-163 sha256:83b5f5d116f13e9a97b97a5e09828219b83a93c8fc700a95d052364db99e4d94
+-- proof-mirror: crates/worth-runtime-bridge/src/signal_runtime/idle_lanes.rs:15-24 sha256:56f74310e2c77b41f5cf41d0ba96f25fcf709c872843081526df76262cd67602
+-- proof-mirror: crates/worth-runtime-bridge/src/signal_runtime/idle_lanes.rs:83-168 sha256:bb1dba803d15fabb1c51ec0bb6f9a6e0097385ce667b35abf2e28d221ecdbbcc
 -- proof-mirror: crates/worth-runtime-bridge/src/signal_runtime/declarations.rs:80-133 sha256:115ef971ead59430084b95867c10c19eacc1bfb1e09e8c0bcbc5c238de1c8abb
 -- proof-mirror: crates/worth-runtime-bridge/src/execution_basis/managed_declaration.rs:14-47 sha256:ace909371af0bcb8e675fda4b339685d490dc42846c1f599084d9c915eece4b0
 -- proof-mirror: crates/worth-runtime-bridge/src/signal_runtime.rs:43-46 sha256:7bf4a5c53e05c1b54c88f8a50972512582818740e7e02bbb7741a3bfa8e36ab9

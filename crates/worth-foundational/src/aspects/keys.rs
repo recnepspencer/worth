@@ -27,8 +27,10 @@ impl AspectKey {
         &self,
         unique: bool,
         owner_birth_seq: Option<u64>,
+        kind: crate::aspects::FoundationalAllocationKind,
         visitor: &mut dyn crate::aspects::FoundationalAllocationVisitor,
     ) {
-        self.0.visit_allocation(unique, owner_birth_seq, visitor);
+        self.0
+            .visit_allocation(unique, owner_birth_seq, kind, visitor);
     }
 }

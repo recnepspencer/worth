@@ -21,9 +21,11 @@ fn path_identity_matches_its_component_text_sequence() {
     for left in PATHS {
         let encoded = serde_json::to_string(&path(left)).unwrap();
         assert_eq!(encoded, serde_json::to_string(&text(left)).unwrap());
+        let rmp = rmp_serde::to_vec(&path(left)).unwrap();
+        assert_eq!(rmp, rmp_serde::to_vec(&text(left)).unwrap());
         assert_eq!(
-            rmp_serde::to_vec(&path(left)).unwrap(),
-            rmp_serde::to_vec(&text(left)).unwrap()
+            rmp_serde::from_slice::<CanonicalFieldPath>(&rmp).unwrap(),
+            path(left)
         );
         assert_eq!(
             serde_json::from_str::<CanonicalFieldPath>(&encoded).unwrap(),
