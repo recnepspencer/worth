@@ -18,6 +18,7 @@ mod graph_walk;
 mod history_retirement;
 mod mainline;
 mod merge_base;
+mod merge_reach;
 pub use merge_base::{
     CompositeMergeBaseDenial, FastForwardRelation, RetainedFastForward, RetainedMergeBases,
 };

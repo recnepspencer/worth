@@ -19,7 +19,7 @@ pub(super) struct MainlineIndex {
     pub(super) depth: u64,
     jump: Option<MainlinePoint>,
     pub(super) previous_provenance: Option<MainlinePoint>,
-    last_merge_depth: Option<u64>,
+    pub(super) last_merge: Option<MainlinePoint>,
 }
 
 impl MainlineIndex {
@@ -45,15 +45,13 @@ impl MainlineIndex {
                 } else {
                     parent.mainline.previous_provenance
                 };
-                (
-                    depth,
-                    Some(jump),
-                    previous,
-                    parent.mainline.last_merge_depth,
-                )
+                (depth, Some(jump), previous, parent.mainline.last_merge)
             });
-        let last_merge_depth = if entry.commit().parent().merged_source().is_some() {
-            Some(depth)
+        let last_merge = if entry.commit().parent().merged_source().is_some() {
+            Some(MainlinePoint {
+                ordinal: entry.identity().ordinal(),
+                depth,
+            })
         } else {
             inherited_merge
         };
@@ -61,7 +59,7 @@ impl MainlineIndex {
             depth,
             jump,
             previous_provenance,
-            last_merge_depth,
+            last_merge,
         }
     }
 
@@ -143,10 +141,11 @@ pub(super) fn merge_base(
         steps += 2;
     }
     let base = entry(state, left)?;
-    let next_merge = left_index
-        .last_merge_depth
-        .max(right_index.last_merge_depth);
-    if next_merge.is_some_and(|merge| merge > base.mainline.depth) {
+    let contains_merge = [left_index, right_index]
+        .iter()
+        .filter_map(|index| index.last_merge)
+        .any(|merge| merge.depth > base.mainline.depth);
+    if contains_merge {
         return None;
     }
     Some((left, steps))

@@ -36,3 +36,6 @@ mod branch_release;
 mod branch_release_custody;
 #[path = "catalog_tests/undo_window.rs"]
 mod undo_window;
+
+#[path = "catalog_tests/merge_reach.rs"]
+mod merge_reach;

@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:31-59 sha256:38062da4f4c2fe52ff5bf4775677fd6fd498069d96eba348e8816cb388cbe2da
+-- proof-mirror: crates/worth-runtime-world/src/history/catalog/mainline.rs:26-70 sha256:47ad969d5d4d4a23adbf018ff00c7b1a9a37f169090f958c301dc728d71095e3
 -- proof-mirror: crates/worth-runtime-world/src/history/catalog/provenance.rs:67-106 sha256:c3d7c00e29523c60ebbc551f1433f21a38a7052ed6dcf4d7ff6d41c3e3e7101c
 import Std
 

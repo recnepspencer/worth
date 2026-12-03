@@ -161,9 +161,27 @@ impl CompositeHistoryCatalog {
                     visited,
                 }
             }
-            None => super::graph_walk::read(execution, &state, |view| {
-                dag::maximal_common_ancestors(view, target.ordinal(), source.ordinal(), usize::MAX)
-            })?,
+            None => {
+                let (older, newer) = if target.ordinal() < source.ordinal() {
+                    (target.ordinal(), source.ordinal())
+                } else {
+                    (source.ordinal(), target.ordinal())
+                };
+                match super::merge_reach::contains(execution, &state, older, newer, usize::MAX)? {
+                    Some((true, visited)) => dag::MergeBases {
+                        commits: vec![older],
+                        visited,
+                    },
+                    _ => super::graph_walk::read(execution, &state, |view| {
+                        dag::maximal_common_ancestors(
+                            view,
+                            target.ordinal(),
+                            source.ordinal(),
+                            usize::MAX,
+                        )
+                    })?,
+                }
+            }
         };
         let mut commits = Vec::with_capacity(bases.commits.len());
         let mut protections = Vec::with_capacity(bases.commits.len());

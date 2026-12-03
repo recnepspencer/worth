@@ -197,9 +197,14 @@ impl<'state, 'request, 'authority> EventOrigins<'state, 'request, 'authority> {
         if commit > head {
             return Ok(false);
         }
-        if let Some((true, visits)) = super::mainline::position(self.state, commit, head) {
-            graph_walk::charge(&self.execution, visits)?;
-            return Ok(true);
+        if let Some((contains, _)) = super::merge_reach::contains(
+            &self.execution,
+            self.state,
+            commit,
+            head,
+            self.budget.get(),
+        )? {
+            return Ok(contains);
         }
         Ok(self.exclusive(commit, head)?.is_empty())
     }
