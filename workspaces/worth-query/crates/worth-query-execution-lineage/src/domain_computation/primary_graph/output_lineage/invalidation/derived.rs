@@ -117,26 +117,33 @@ impl SourceInvalidationOwner {
         selected: &PositionedRelationalSnapshot,
         identity: &RecordedSettlementIdentity,
     ) -> Result<SourceSettlementCurrentness, CompanionPreflightStop> {
+        Ok(match self.align_currentness(selected)? {
+            Ok(aligned) => copy_currentness(aligned.currentness(identity)),
+            Err(reason) => copy_currentness(reason),
+        })
+    }
+
+    /// Select the native mark image once for a roster of retained settlements.
+    /// An unavailable image cannot establish that any member was untouched.
+    pub fn align_currentness<'selected>(
+        &self,
+        selected: &'selected PositionedRelationalSnapshot,
+    ) -> Result<
+        Result<SnapshotAlignedMarkState<'selected>, SettlementCurrentness<'static>>,
+        CompanionPreflightStop,
+    > {
         if selected.runtime_instance_id() != self.runtime_instance_id {
-            return Ok(SourceSettlementCurrentness::Foreign);
+            return Ok(Err(SettlementCurrentness::Foreign));
         }
         let Some(cell) = self.cell_for_read(selected)? else {
-            return Ok(SourceSettlementCurrentness::FullVerificationRequired(
+            return Ok(Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::MissingSettlement,
-            ));
+            )));
         };
-        let image = cell.read_image();
-
-        let aligned = match SnapshotAlignedMarkState::select_image(image, selected) {
-            Ok(aligned) => aligned,
-            Err(reason) => {
-                return Ok(SourceSettlementCurrentness::FullVerificationRequired(
-                    reason,
-                ))
-            }
-        };
-
-        Ok(copy_currentness(aligned.currentness(identity)))
+        Ok(
+            SnapshotAlignedMarkState::select_image(cell.read_image(), selected)
+                .map_err(SettlementCurrentness::FullVerificationRequired),
+        )
     }
 
     pub fn consumed_output_currentness(

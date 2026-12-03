@@ -3,14 +3,18 @@
 //! The answer is a function of the preview's changes and of installed
 //! declarations alone. A preview of a scope shows nothing outside it, so neither
 //! does what is derived from it.
-use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
+use worth_merge_algebra::causal_recompute::selected_in_order;
+use worth_query_declaration::facade::{
+    application_query::ApplicationQueryBinding,
+    application_schema::ApplicationStructuredValueBinding,
+};
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledGraphReadContract};
 
 use super::change::WorthQuerySemanticChange;
 use super::outcome::WorthQueryMergePreview;
-use super::recompute::selected_in_order;
 use super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::facade::primary_graph::WorthQueryApplicationProjection;
 
 /// One installed query: a declared query, or the source of an output family.
 #[derive(Clone, Debug)]
@@ -18,6 +22,7 @@ pub struct WorthQueryImpactReads {
     name: String,
     scope: String,
     reads: WorthQueryInstalledGraphReadContract,
+    projects_names: bool,
     /// The entity the reads are the source of, for an output family.
     output: Option<String>,
 }
@@ -26,7 +31,11 @@ impl WorthQueryImpactReads {
     /// The installed reads of the query `Binding` declares.
     pub fn query<Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>(
         application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<Self, Denial> {
+    ) -> Result<Self, Denial>
+    where
+        <Binding::ResultBinding as ApplicationStructuredValueBinding>::Value:
+            WorthQueryApplicationProjection<Schema, Binding::Query>,
+    {
         let installed = application.installed_schema();
         let binding = installed
             .installed_query_binding::<Binding>()
@@ -38,6 +47,8 @@ impl WorthQueryImpactReads {
             name: query.name().to_owned(),
             scope: query.scope_entity().to_owned(),
             reads: query.read_graph().clone(),
+            projects_names: <<Binding::ResultBinding as ApplicationStructuredValueBinding>::Value
+                as WorthQueryApplicationProjection<Schema, Binding::Query>>::PROJECTS_PERSISTENT_NAMES,
             output: None,
         })
     }
@@ -54,6 +65,9 @@ impl WorthQueryImpactReads {
     fn see(&self, change: &WorthQuerySemanticChange) -> bool {
         use WorthQuerySemanticChange as Change;
         let reads = &self.reads;
+        if reads.has_extended_read_scope() {
+            return true;
+        }
         let entity = |kind: &str| {
             [self.scope.as_str(), reads.root_entity()]
                 .into_iter()
@@ -76,8 +90,18 @@ impl WorthQueryImpactReads {
                 || reads.ordering().iter().any(|read| at(read.field()))
         };
         match change {
-            Change::Workflow { .. } | Change::Naming { .. } => false,
-            _ if reads.has_extended_read_scope() => true,
+            // Names identify lineage, and do not disclose a record kind. The
+            // producer can also read names through its operation's graph scope.
+            Change::Naming { .. } => self.projects_names || self.output.is_some(),
+            // A workflow definition has no subject to narrow to. A producer's
+            // operation can observe more than its source query's graph.
+            Change::Workflow { subject, .. } => {
+                self.output.is_some()
+                    || subject
+                        .as_ref()
+                        .and_then(|held| held.kind())
+                        .is_none_or(entity)
+            }
             Change::Entity { entity: held, .. } => held.kind().is_some_and(entity),
             Change::Field {
                 entity: held,
@@ -236,8 +260,11 @@ fn affected_in_order<I: Iterator<Item = usize>>(
     consumed: &impl Fn(usize) -> I,
 ) -> Vec<bool> {
     let changed: Vec<bool> = direct.iter().map(|seen| !seen.is_empty()).collect();
+    let parents: Vec<Vec<_>> = (0..changed.len())
+        .map(|at| consumed(at).collect())
+        .collect();
     let mut affected = vec![false; direct.len()];
-    for at in selected_in_order(&changed, consumed) {
+    for at in selected_in_order(&changed, &parents) {
         affected[at] = true;
     }
     affected

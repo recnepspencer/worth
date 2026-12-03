@@ -1,6 +1,7 @@
 //! A Home whose parts carry stable names and whose owner governs its branches.
 mod actions;
 mod groups;
+mod history_refusal;
 mod index_loss;
 mod patch_lineage;
 mod promotion;

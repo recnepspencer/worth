@@ -170,6 +170,7 @@ fn source_reads<S, Demand>(
 where
     S: ApplicationSchema,
     Demand: WorthQueryApplicationOutputDemand<S>,
+    SourceValue<S, Demand>: WorthQueryApplicationProjection<S, SourceQuery<S, Demand>>,
 {
     type Entity<S, D> = <Family<S, D> as WorthQueryProducerOutputFamily<S>>::Entity;
     let reads = WorthQueryImpactReads::query::<S, Source<S, Demand>>(application)?;
@@ -179,7 +180,7 @@ where
     ))
 }
 
-/// One output of one record.
+/// A recomputed output.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RecomputedOutput {
     family: &'static str,

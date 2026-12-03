@@ -78,3 +78,51 @@ fn a_group_only_source_commit_preserves_its_held_group_name_on_the_target() {
         }
     }
 }
+
+#[test]
+fn a_group_name_only_merge_impacts_the_query_that_projects_the_group() {
+    use worth_query_host::facade::branches::{
+        MergeImpactQuery, PreviewOutcome, RefSpec, SemanticChange,
+    };
+
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(None, &clock);
+    let agent = home.session(authenticated(&home, &clock));
+    let main = agent.branch();
+    birth(&agent, main, "carrier", "carrier");
+    let side = cut(&agent, main, "names");
+    edit(&agent, side, "carrier", Change::Group);
+    let branches = agent.branches();
+    let PreviewOutcome::Preview(preview) = branches.preview_merge(main, side).unwrap() else {
+        panic!("the source added a group name");
+    };
+    assert!(matches!(preview.changes(), [SemanticChange::Naming { .. }]));
+    let queries = [MergeImpactQuery::of::<ReadPart>()];
+    let into = RefSpec::Head(main);
+    let from = RefSpec::Head(side);
+    let impact = branches
+        .preview_merge_impact(None, &into, &from, &queries)
+        .unwrap();
+    assert!(!impact.scope_filtered());
+    let [read] = impact.impacted() else {
+        panic!("expected the group projection to be affected: {impact:?}");
+    };
+    assert_eq!(read.name(), "read_part");
+    assert_eq!(read.changes(), [0]);
+
+    let scope = numbered();
+    seeded_impact_trace("naming", "Naming", |changed, whole| {
+        let from = if changed { &from } else { &into };
+        let asked = (!whole).then_some(&scope);
+        let impact = branches
+            .preview_merge_impact(asked, &into, from, &queries)
+            .unwrap();
+        assert_eq!(impact.scope_filtered(), !whole);
+        !impact.impacted().is_empty()
+    });
+}
+
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../../specs/quint/merge_impact/trace_rows.rs"
+));

@@ -33,13 +33,16 @@ fn a_family_that_reads_no_changed_family_is_not_affected() {
 
 #[test]
 fn families_that_read_each_other_are_all_affected_once_one_is() {
-    let consumes = [vec![1], vec![0], vec![]];
+    let consumes = [vec![1], vec![0], vec![0], vec![], vec![3], vec![5]];
     assert_eq!(
-        affected(&[vec![], vec![2], vec![]], &consumes),
-        [true, true, true]
+        affected(
+            &[vec![], vec![2], vec![], vec![], vec![], vec![]],
+            &consumes
+        ),
+        [true, true, true, false, false, false]
     );
     assert_eq!(
-        affected(&[vec![], vec![], vec![]], &consumes),
-        [false, false, false]
+        affected(&[vec![], vec![], vec![], vec![], vec![], vec![]], &consumes),
+        [false, false, false, false, false, false]
     );
 }

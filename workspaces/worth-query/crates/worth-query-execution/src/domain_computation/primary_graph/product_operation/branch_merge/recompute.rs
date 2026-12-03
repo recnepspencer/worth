@@ -3,12 +3,12 @@
 //! The target's retained outputs say what each of them read. A merge commit marks
 //! those reads as any commit does, so an output whose reads it left alone is not
 //! among the answers.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::AspectValue;
-use worth_merge_algebra::causal_recompute::select_affected_outputs;
+use worth_merge_algebra::causal_recompute::selected_in_order;
 use worth_query_declaration::facade::application_schema::fragment::{
     ColumnIdentity, RecordSelection,
 };
@@ -26,7 +26,6 @@ use super::emergency_elevation::ElevationKinds;
 use super::records::CommitRecords;
 use super::subject_reach::reach_column;
 use super::WorthQueryBranchMergeDenial as Denial;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::SourceSettlementCurrentness;
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
@@ -88,7 +87,8 @@ struct Retained {
 /// record the merged records hold, found by its key. A retained output comes after
 /// those it consumed; one only a side derived comes in its family's declared order.
 ///
-/// Complexity: O(outputs the families retain + their consumed outputs).
+/// In addition to lineage and record access, O((retained + owed) log(retained
+/// + owed) + dependency edges * log(retained)).
 pub fn affected_outputs<Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
@@ -117,10 +117,10 @@ pub fn affected_outputs<Schema: ApplicationSchema>(
         )?;
         // Retained outputs in consumed-first order, then those only a side derived.
         let mut answers: Vec<WorthQueryAffectedOutput> = Vec::new();
+        let mut seen = BTreeSet::new();
         let mut push = |family: usize, key: AspectValue| {
-            let one = WorthQueryAffectedOutput { family, key };
-            if !answers.contains(&one) {
-                answers.push(one);
+            if seen.insert((family, key.clone())) {
+                answers.push(WorthQueryAffectedOutput { family, key });
             }
         };
         for at in affected(&retained) {
@@ -135,15 +135,20 @@ pub fn affected_outputs<Schema: ApplicationSchema>(
         // Those only a side derived have no lineage on the target to order them
         // by, so they follow their families' declared order: a family is
         // declared after those its producers consume.
-        let mut owed: Vec<_> = (derived.iter())
-            .filter_map(|output| {
-                let named = |family: &WorthQueryRecomputedFamily| family.family == output.family();
-                Some((families.iter().position(named)?, output.key()?.clone()))
-            })
-            .collect();
-        owed.sort_by_key(|(family, _)| *family);
-        for (family, key) in owed {
-            push(family, key);
+        let mut positions = BTreeMap::new();
+        for (position, family) in families.iter().enumerate() {
+            positions.entry(family.family).or_insert(position);
+        }
+        let mut owed = BTreeMap::<_, Vec<_>>::new();
+        for output in derived {
+            if let (Some(&family), Some(key)) = (positions.get(output.family()), output.key()) {
+                owed.entry(family).or_default().push(key);
+            }
+        }
+        for (family, keys) in owed {
+            for key in keys {
+                push(family, key.clone());
+            }
         }
         Ok(answers)
     })
@@ -170,6 +175,10 @@ fn retained<Schema: ApplicationSchema>(
     let owner = &graph.source_owner_ref().invalidation_owner;
     let mut retained = Vec::new();
     let read = (|| {
+        let marks = match &selected {
+            Some(selected) => owner.align_currentness(selected)?.ok(),
+            None => None,
+        };
         let lineage = graph
             .output_lineage_ref()
             .lock()
@@ -186,6 +195,9 @@ fn retained<Schema: ApplicationSchema>(
                     target.reference_generation().get(),
                 )?;
                 for candidate in current.candidates {
+                    let moved = marks.as_ref().is_none_or(|marks| {
+                        marks.may_need_recomputation(&candidate.settlement_identity)
+                    });
                     retained.push(Retained {
                         family,
                         source: EntityId::new(
@@ -197,17 +209,9 @@ fn retained<Schema: ApplicationSchema>(
                         consumed: (candidate.consumed_outputs.iter())
                             .map(|consumed| Arc::clone(consumed.identity()))
                             .collect(),
-                        moved: true,
+                        moved,
                     });
                 }
-            }
-        }
-        drop(lineage);
-        for output in &mut retained {
-            // Nothing known of an output's reads is no reason to keep it.
-            if let Some(selected) = &selected {
-                let current = owner.currentness(selected, &output.settlement)?;
-                output.moved = !matches!(current, SourceSettlementCurrentness::Clean);
             }
         }
         Ok::<_, worth_relational::facade::mvcc::CompanionPreflightStop>(())
@@ -224,53 +228,16 @@ fn affected(retained: &[Retained]) -> Vec<usize> {
         .enumerate()
         .map(|(at, output)| (&output.settlement, at))
         .collect();
-    let consumed = |at: usize| {
-        (retained[at].consumed.iter()).filter_map(|parent| positions.get(parent).copied())
-    };
-    let moved: Vec<bool> = retained.iter().map(|output| output.moved).collect();
-    selected_in_order(&moved, &consumed)
-}
-
-/// The positions selected, each after the ones it consumed: those that
-/// `changed`, and those that consume a selected one. Positions that consume each
-/// other have no order to select in, so then all are selected once any changed.
-pub(super) fn selected_in_order<I: Iterator<Item = usize>>(
-    changed: &[bool],
-    consumed: &impl Fn(usize) -> I,
-) -> Vec<usize> {
-    let order = consumed_first(changed.len(), consumed);
-    let mut ranks = vec![0; order.len()];
-    for (rank, at) in order.iter().enumerate() {
-        ranks[*at] = rank;
-    }
-    let ranked: Vec<bool> = order.iter().map(|at| changed[*at]).collect();
-    let parents: Vec<Vec<usize>> = (order.iter())
-        .map(|at| consumed(*at).map(|parent| ranks[parent]).collect())
+    let parents: Vec<Vec<_>> = retained
+        .iter()
+        .map(|output| {
+            output
+                .consumed
+                .iter()
+                .filter_map(|parent| positions.get(parent).copied())
+                .collect()
+        })
         .collect();
-    let any = ranked.contains(&true);
-    let selected =
-        select_affected_outputs(&ranked, &parents).unwrap_or_else(|| vec![any; ranked.len()]);
-    (order.into_iter().zip(selected))
-        .filter_map(|(at, selected)| selected.then_some(at))
-        .collect()
-}
-
-/// Every position, each after the ones it consumed.
-fn consumed_first<I: Iterator<Item = usize>>(
-    count: usize,
-    consumed: &impl Fn(usize) -> I,
-) -> Vec<usize> {
-    let (mut order, mut seen) = (Vec::with_capacity(count), vec![false; count]);
-    for root in 0..count {
-        let mut waiting = vec![(root, false)];
-        while let Some((at, settled)) = waiting.pop() {
-            if settled {
-                order.push(at);
-            } else if !std::mem::replace(&mut seen[at], true) {
-                waiting.push((at, true));
-                waiting.extend(consumed(at).map(|parent| (parent, false)));
-            }
-        }
-    }
-    order
+    let moved: Vec<bool> = retained.iter().map(|output| output.moved).collect();
+    selected_in_order(&moved, &parents)
 }
