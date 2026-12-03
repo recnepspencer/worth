@@ -189,12 +189,25 @@ where
     const PREDECESSOR_READS: Option<WorthQueryProducerObservationReadContract<Schema>> = None;
     /// Declared readonly observations of the admitted original C, not old consumed inputs.
     const ORIGINAL_READS: Option<WorthQueryProducerObservationReadContract<Schema>> = None;
-    const INPUT_REUSE: Option<WorthQueryProducerInputReuseContract> = None;
+    /// A settlement-only producer already promises a deterministic evaluation
+    /// from authored inputs. Its exact result is eligible for the ordinary
+    /// input cutoff without declaring a second determinism contract.
+    const INPUT_REUSE: Option<WorthQueryProducerInputReuseContract> = if Self::MERGE_ONLY {
+        Some(WorthQueryProducerInputReuseContract::canonical_bitwise(
+            WorthQueryDecisionContextDependencies::NONE,
+        ))
+    } else {
+        None
+    };
 
     /// The producer's semantic result is a deterministic function of its
     /// authored inputs. A producer whose result depends on previous output
     /// state must carry that state as an authored input to make this promise.
     const FRESH_EVALUATION: bool = false;
+
+    /// Install this fresh operation for atomic branch settlement only.
+    /// Ordinary edits still select the ordinary binding for this applicability.
+    const MERGE_ONLY: bool = false;
 
     /// The pure input preparation owned by this family. Configuration installs
     /// its original handler through `producer_with_input_capture`.

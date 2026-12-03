@@ -11,9 +11,9 @@ use worth_relational::facade::runtime::{
     BoundedFrontierFieldEqualityTruthRead, PinnedStructuralWalkDenialKind,
 };
 type Error = WorthQueryApplicationReadExecutionDenial;
-pub fn read_guard(
+pub fn read_guard<Phase>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    runtime: &worth_relational::facade::runtime::RelationalPinnedRead,
+    runtime: &worth_relational::facade::runtime::RelationalPinnedRead<Phase>,
     graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
     plan: &ReadPlan<'_>,
     guard: &WorthQueryInstalledRootPathGuard,

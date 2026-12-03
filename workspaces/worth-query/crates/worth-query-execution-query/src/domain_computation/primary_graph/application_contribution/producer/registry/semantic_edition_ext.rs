@@ -216,7 +216,11 @@ impl InstalledProducerEditionExt for InstalledProducerEdition {
                 ApplicationValueIdentityDomain::ProducerImplementationEdition,
                 &declaration.identity,
                 &(
-                    "producer-fresh-evaluation.v1",
+                    if declaration.merge_only {
+                        "producer-settlement-only-evaluation.v1"
+                    } else {
+                        "producer-fresh-evaluation.v1"
+                    },
                     digest,
                     declaration.handler_identity.as_str(),
                 ),

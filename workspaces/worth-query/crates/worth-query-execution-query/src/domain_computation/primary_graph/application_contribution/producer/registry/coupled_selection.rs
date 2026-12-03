@@ -24,11 +24,17 @@ impl<Schema: ApplicationSchema> WorthQueryInstalledApplicationProducerRegistry<S
         demand: &DeclaredCoupledOutputDemand,
         profile: &str,
         lifecycle: super::super::WorthQueryProducerLifecyclePosture,
+        settlement: bool,
     ) -> Result<&Arc<InstalledProducerProvider<Schema>>, WorthQueryOutputDemandDenial> {
         self.select_matching_entry(
             |entry| {
                 entry.declaration.output_family_type == demand.family_type
                     && entry.declaration.source_type == demand.source_binding_type
+                    && if settlement {
+                        entry.declaration.fresh_evaluation
+                    } else {
+                        !entry.declaration.merge_only
+                    }
                     && entry.declaration.applicability.iter().any(|applies| {
                         applies.lifecycle() == lifecycle && applies.profile_kind() == profile
                     })

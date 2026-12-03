@@ -1,4 +1,5 @@
 //! Parts an owner sizes, and the footprint derived from each.
+use super::frame_dependency::{ChildFrame, Frame, FrameRowBinding, PlacedOn, PlacementFrame};
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
     application_schema::{fragment::*, *},
@@ -24,7 +25,7 @@ pub struct PartSchema;
 #[derive(Clone, Copy, WorthQuerySchema)]
 #[worth_query(
     fragment, name = "causal_merge_dx", bindings = Codecs,
-    members(Owner, Mapping, Part, Footprint)
+    members(Owner, Mapping, Part, Footprint, Frame)
 )]
 pub struct Records;
 
@@ -54,7 +55,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(PartFacts),
-    relations(PartFootprint),
+    relations(PartFootprint, ChildFrame, PlacedOn),
     reference(PartSchema, Records)
 )]
 pub struct Part;
@@ -150,6 +151,19 @@ pub struct PartView {
     pub width: u64,
     #[worth_query(field = PartRow::COL.depth)]
     pub depth: u64,
+    #[worth_query(relation = PlacedOn, nested = FrameRowBinding)]
+    pub frames: Vec<PlacementFrame>,
+}
+
+impl PartView {
+    pub fn area(&self) -> u64 {
+        self.width * self.depth
+            + self
+                .frames
+                .iter()
+                .map(|frame| frame.owner.width)
+                .sum::<u64>()
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]

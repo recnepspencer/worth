@@ -90,7 +90,7 @@ where
     {
         let declared = self
             .declared
-            .get_mut(Binding::IDENTITY)
+            .get(Binding::IDENTITY)
             .ok_or_else(|| denial(DenialKind::ForeignProducerBinding, Binding::IDENTITY))?;
         if declared.owner != owner {
             return Err(denial(
@@ -137,7 +137,26 @@ where
         {
             contract.validate(installed, Binding::OWNERSHIP)?;
         }
-        super::fresh_evaluation::check_operation::<Schema, Binding>(&mutation, &source_query)?;
+        super::fresh_evaluation::check_operation::<Schema, Binding>(
+            &mutation,
+            &source_query,
+            |entity| {
+                self.declared.values().any(|producer| {
+                    producer
+                        .output_role_descriptors
+                        .iter()
+                        .any(|role| role.entity() == entity)
+                        || producer
+                            .output_role_families
+                            .iter()
+                            .any(|family| family.entity() == entity)
+                })
+            },
+        )?;
+        let declared = self
+            .declared
+            .get_mut(Binding::IDENTITY)
+            .expect("declared producer");
         declared.owned_scope_entity =
             super::scope_ownership::validate::<Schema, Binding>(&mutation, &source_query)?;
         declared.installed_output_equivalence = declared

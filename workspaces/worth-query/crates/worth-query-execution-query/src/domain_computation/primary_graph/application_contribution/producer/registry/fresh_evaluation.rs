@@ -8,22 +8,28 @@ use worth_query_declaration::facade::application_operation::{
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationMutationBinding,
     WorthQueryInstalledApplicationQueryBinding, WorthQueryOperationGraphReadScope as Read,
+    WorthQueryReadGraphPlanningContract,
 };
 
 impl<Schema> super::WorthQueryInstalledApplicationProducerRegistry<Schema> {
-    /// Each output family whose every producer declares fresh evaluation, with
+    /// Each output family with fresh evaluation for every supported case, with
     /// the column its source query is scoped by.
-    ///
-    /// Complexity: O(installed producers squared).
     pub fn fresh_output_families(
         &self,
     ) -> std::collections::BTreeMap<String, (String, String, String)> {
+        let mut fresh_cases = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
         let declared = || self.entries.values().map(|entry| &entry.declaration);
+        for producer in declared().filter(|producer| producer.fresh_evaluation) {
+            fresh_cases
+                .entry(&producer.output_family)
+                .or_default()
+                .extend(producer.applicability.iter().copied());
+        }
         declared()
             .filter(|producer| {
-                declared()
-                    .filter(|other| other.output_family == producer.output_family)
-                    .all(|other| other.fresh_evaluation)
+                fresh_cases
+                    .get(&producer.output_family)
+                    .is_some_and(|cases| producer.supported.iter().all(|case| cases.contains(case)))
             })
             .map(|producer| {
                 (
@@ -38,15 +44,21 @@ impl<Schema> super::WorthQueryInstalledApplicationProducerRegistry<Schema> {
 pub(super) fn check_observation_contract(
     declared: &DeclaredProducerBinding,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    if declared.fresh_evaluation
-        && (declared
-            .predecessor_reads
-            .as_ref()
-            .is_some_and(|reads| !reads.is_empty())
-            || declared
-                .original_reads
+    if (declared.merge_only
+        && (!declared.fresh_evaluation
+            || !declared.input_reuse.is_some_and(|reuse| {
+                reuse.determinism()
+                    == worth_foundational::facade::DeterminismContract::CanonicalBitwise
+            })))
+        || (declared.fresh_evaluation
+            && (declared
+                .predecessor_reads
                 .as_ref()
-                .is_some_and(|reads| !reads.is_empty()))
+                .is_some_and(|reads| !reads.is_empty())
+                || declared
+                    .original_reads
+                    .as_ref()
+                    .is_some_and(|reads| !reads.is_empty())))
     {
         return Err(denial(
             DenialKind::ProducerBindingMeaningMismatch,
@@ -106,6 +118,7 @@ pub(super) fn check_operation<S, B>(
         S,
         super::super::ProducerSourceBinding<S, B>,
     >,
+    output_kinds: impl Fn(&str) -> bool,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
 where
     S: ApplicationSchema,
@@ -120,9 +133,10 @@ where
             S,
         >>::Output;
     let is_output = |entity: &str| {
-        Output::<S, B>::ROLES
-            .iter()
-            .any(|role| role.entity() == entity)
+        (B::MERGE_ONLY && output_kinds(entity))
+            || Output::<S, B>::ROLES
+                .iter()
+                .any(|role| role.entity() == entity)
             || Output::<S, B>::ROLE_FAMILIES
                 .iter()
                 .any(|family| family.entity() == entity)
@@ -138,7 +152,17 @@ where
     });
     let external = operation.external_effect().is_declared();
     let operation_admitted = admits_operation(reads, external);
-    let source_reads_output = is_output(source.scope_entity())
+    let expanded_source = B::MERGE_ONLY
+        && (query.managed_index_selection().is_some()
+            || query.component_selection().is_some()
+            || query.orbit().is_some()
+            || !query.root_paths().is_empty()
+            || query
+                .related_predicates()
+                .iter()
+                .any(|edge| is_output(edge.from()) || is_output(edge.to())));
+    let source_reads_output = expanded_source
+        || is_output(source.scope_entity())
         || is_output(query.root_entity())
         || query
             .projections()

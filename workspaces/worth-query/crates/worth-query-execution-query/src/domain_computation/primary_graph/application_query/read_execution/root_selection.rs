@@ -11,6 +11,7 @@ use crate::domain_computation::primary_graph::application_query::read_execution:
 
 mod aggregate;
 mod components;
+pub(super) mod discovery;
 mod evidence;
 mod managed_index;
 mod narrowing;

@@ -59,6 +59,7 @@ pub struct DeclaredProducerBinding
         Vec<WorthQueryProducerInvariantRequirement>,
     pub reuse_policy: String,
     pub fresh_evaluation: bool,
+    pub merge_only: bool,
     /// The column the source query is scoped by: entity, aspect and field.
     pub source_scope: (String, String, String),
     pub ownership:
@@ -279,12 +280,15 @@ where
 
                 retained_idempotency_key: None,
                 retained_output_binding: None,
-                reuses_live_output_only: !selected.declaration.applicability.iter().any(
-                    |applicability| {
-                        applicability.lifecycle()
-                            == super::WorthQueryProducerLifecyclePosture::Preserve
-                    },
-                ),
+                reuses_live_output_only: selected.declaration.merge_only
+                    || !selected
+                        .declaration
+                        .applicability
+                        .iter()
+                        .any(|applicability| {
+                            applicability.lifecycle()
+                                == super::WorthQueryProducerLifecyclePosture::Preserve
+                        }),
             },
             selected,
         ))

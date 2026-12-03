@@ -49,8 +49,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         let execution::CoupledSourceRead::Source(source) = selected.read else {
             return Ok(Some(PreparedCoupledInputs::Ready(selected)));
         };
-        let producer =
-            registry.declared_coupled_producer(demand, source.profile, source.lifecycle)?;
+        let producer = self.select_producer(demand, &source)?;
         // A reopened route's capture reads its own chain's records as before
         // the chain (§1.5), like the round it captures for.
         let chain = self.continued_chain(
@@ -66,21 +65,23 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 demand.family,
             )
         })?;
-        let inputs = producer.coupled_executor().capture_coupled_inputs(
-            self.phase,
-            self.application,
-            principal,
-            self.request,
-            self.before,
-            before,
-            &selected.pin,
-            source,
-            producer.edition,
-            component,
-            chain.as_ref().map(|chain| &chain.own),
-        )
-        // The capture reads through the same own-output view (#277).
-        .map_err(|stop| self.successor_prepare_stop(candidate, chain.as_ref(), stop))?;
+        let inputs = producer
+            .coupled_executor()
+            .capture_coupled_inputs(
+                self.phase,
+                self.application,
+                principal,
+                self.request,
+                self.before,
+                before,
+                &selected.pin,
+                source,
+                producer.edition,
+                component,
+                chain.as_ref().map(|chain| &chain.own),
+            )
+            // The capture reads through the same own-output view (#277).
+            .map_err(|stop| self.successor_prepare_stop(candidate, chain.as_ref(), stop))?;
         Ok(Some(PreparedCoupledInputs::Captured(inputs)))
     }
     pub fn prepare_planned_one(
@@ -131,10 +132,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                     {
                         return Ok(PlannedOutput::Recapture);
                     }
-                    let producer = self
-                        .application
-                        .installed_producers
-                        .declared_coupled_producer(demand, source.profile, source.lifecycle)?;
+                    let producer = self.select_producer(demand, source)?;
                     if producer.declaration.identity != inputs.producer() {
                         return Ok(PlannedOutput::Recapture);
                     }

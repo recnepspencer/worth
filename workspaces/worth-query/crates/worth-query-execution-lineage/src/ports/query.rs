@@ -84,6 +84,10 @@ pub struct AppliedOutputsSelection {
 
 /// Lower lineage-side port for source-query reader access inside operation projection.
 pub trait SourceQueryReaderPort {
+    /// Refuse a handler's value read of derived output during fresh settlement.
+    /// Write preimages are recorded separately and never exposed to the handler.
+    fn refuses_output_value(&self, entity: &str) -> bool;
+
     fn applied_outputs(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

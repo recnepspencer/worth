@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{fragment::*, *},
-    WorthQueryAction, WorthQueryProducer,
+    worth_query_operation, WorthQueryAction, WorthQueryProducer,
 };
 use worth_query_host::facade::{application_contribution::*, primary_graph::*};
 
+use super::fresh_measure::{FreshRemeasureBinding, FreshlyKeptFootprint};
 use super::schema::*;
 use super::{execution, Failure};
 
@@ -49,6 +50,7 @@ impl ApplicationOperationAuthorization<PartSchema> for FirstMeasureOp {
     access(
         read_entities: [Part, Footprint];
         read_fields: [PartRow::COL.id, FootprintRow::COL.area];
+        read_relations: [PartFootprint];
         writes: [FootprintRow::COL.area];
     )
 )]
@@ -135,11 +137,22 @@ pub struct FirstMeasureProducer;
         PROFILE, WorthQueryProducerLifecyclePosture::Preserve,
     )],
     ownership = ProducerPublicationOwnership::SourceScopeCascade,
-    fresh_evaluation = true,
+    predecessor_reads = WorthQueryProducerObservationReadContract::new(&[
+        WorthQueryProducerObservationReadOperation::new(ReadOldPart::reference()),
+    ]),
 )]
 pub struct RemeasureProducer;
 
-fn publication_key(identity: &[u8; 32]) -> u64 {
+worth_query_operation!(pub ReadOldPart for PartSchema, input RemeasureInput; access {
+    read_entities: [Part];
+    read_fields: [PartRow::COL.id, PartRow::COL.width];
+    principal_only: [];
+});
+impl ApplicationOperationAuthorization<PartSchema> for ReadOldPart {
+    type Mode = PrincipalOnly;
+}
+
+pub(super) fn publication_key(identity: &[u8; 32]) -> u64 {
     let (key, _) = identity.split_first_chunk().expect("32 bytes");
     u64::from_le_bytes(*key)
 }
@@ -147,6 +160,23 @@ fn publication_key(identity: &[u8; 32]) -> u64 {
 #[derive(Clone)]
 pub struct Measurer {
     pub material_probes: usize,
+    pub trace: Option<std::sync::Arc<std::sync::Mutex<Vec<MeasureEvent>>>>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum MeasureEvent {
+    Initial(u64),
+    Preserved(u64),
+    PreviousWidth(u64),
+    Fresh(u64),
+}
+
+impl Measurer {
+    pub fn record(&self, event: MeasureEvent) {
+        if let Some(trace) = &self.trace {
+            trace.lock().unwrap().push(event);
+        }
+    }
 }
 
 pub(super) const MATERIAL_PROBE_BYTES: usize = 57 * 1024;
@@ -155,7 +185,7 @@ impl WorthQueryApplicationProducerProvider<PartSchema, FirstMeasureProducer> for
     type DenialValue = WorthQueryUndeclaredProducerDenial;
     const SEMANTIC_IDENTITY: &'static str = INITIAL;
     fn operation_input(&self, part: &PartView) -> FirstMeasure {
-        let area = part.width * part.depth;
+        let area = part.area();
         FirstMeasure {
             part: part.id,
             area,
@@ -170,7 +200,7 @@ impl WorthQueryApplicationProducerProvider<PartSchema, RemeasureProducer> for Me
     type DenialValue = WorthQueryUndeclaredProducerDenial;
     const SEMANTIC_IDENTITY: &'static str = PRESERVE;
     fn operation_input(&self, part: &PartView) -> Remeasure {
-        let area = part.width * part.depth;
+        let area = part.area();
         Remeasure {
             part: part.id,
             area,
@@ -194,14 +224,14 @@ pub fn refusing_to_measure<T>(act: impl FnOnce() -> T) -> T {
     done
 }
 
-fn measuring() -> Result<(), Failure> {
+pub(super) fn measuring() -> Result<(), Failure> {
     match REFUSING.get() {
         true => Err(execution(std::io::Error::other("measuring was cut short"))),
         false => Ok(()),
     }
 }
 
-const RELATIONAL: Option<&[WorthQueryOperationDurableCapability]> =
+pub(super) const RELATIONAL: Option<&[WorthQueryOperationDurableCapability]> =
     Some(&[WorthQueryOperationDurableCapability::RelationalMutation]);
 
 impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
@@ -214,6 +244,7 @@ impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
         reader: &mut DecisionReader<'_, '_, '_, PartSchema, FirstMeasureBinding>,
     ) -> Result<Target<Part>, Failure> {
         measuring()?;
+        self.record(MeasureEvent::Initial(input.part));
         let part = reader
             .resolve_entity(PartRow::COL.id, input.part)
             .map_err(execution)?;
@@ -255,25 +286,58 @@ impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
     }
 }
 
+pub(super) fn footprint_target<B: ApplicationMutationBinding<PartSchema>>(
+    reader: &mut DecisionReader<'_, '_, '_, PartSchema, B>,
+) -> Result<WorthQueryInvariantEntityIdentity<PartSchema, Footprint>, Failure>
+where
+    Footprint: OperationReads<B::Operation>,
+{
+    if let Some(output) = reader
+        .prior_output_if_present::<RemeasureBinding, KeptFootprint>()
+        .map_err(execution)?
+    {
+        return Ok(output);
+    }
+    reader.prior_output_preserved_or_created::<
+        FreshRemeasureBinding, FreshlyKeptFootprint, FirstMeasureBinding, CreatedFootprint,
+    >().map_err(execution)
+}
+
 impl OperationHandler<PartSchema, RemeasureBinding> for Measurer {
     fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
         RELATIONAL
     }
     fn decide(
         &self,
-        _: &Remeasure,
+        input: &Remeasure,
         reader: &mut DecisionReader<'_, '_, '_, PartSchema, RemeasureBinding>,
     ) -> Result<Target<Footprint>, Failure> {
         measuring()?;
-        let kept = reader
-            .prior_output_if_present::<RemeasureBinding, KeptFootprint>()
-            .map_err(execution)?;
-        let footprint = match kept {
-            Some(footprint) => footprint,
-            None => reader
-                .prior_output::<FirstMeasureBinding, CreatedFootprint>()
-                .map_err(execution)?,
-        };
+        self.record(MeasureEvent::Preserved(input.part));
+        if self.trace.is_some() {
+            let part = reader
+                .resolve_entity(PartRow::COL.id, input.part)
+                .map_err(execution)?;
+            match reader.predecessor_observation(ReadOldPart::reference(), |old| {
+                let part = old.entity(Part::reference(), &part).map_err(execution)?;
+                old.field(&part, PartRow::COL.width)
+                    .map_err(execution)
+                    .map(|width| width.expect("every part has a width"))
+            }) {
+                Ok(width) => self.record(MeasureEvent::PreviousWidth(width?)),
+                Err(WorthQueryProducerObservationReadDenial::PredecessorBasisUnavailable) => {}
+                Err(denial) => return Err(execution(denial)),
+            }
+        }
+        let footprint = footprint_target(reader)?;
+        // Ordinary measurement reconciles this output's existing link.
+        assert_eq!(
+            reader
+                .relations_to(PartFootprint::reference(), &footprint)
+                .map_err(execution)?
+                .len(),
+            1
+        );
         // Observes the area it writes again, without reading it.
         reader.write_target(&footprint).map_err(execution)
     }

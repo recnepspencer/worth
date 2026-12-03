@@ -230,6 +230,7 @@ where
             |entry| {
                 entry.declaration.output_family == Family::IDENTITY
                     && entry.declaration.output_family_type == TypeId::of::<Family>()
+                    && !entry.declaration.merge_only
                     && entry.declaration.applicability.contains(&applicability)
             },
             WorthQueryOutputDemandDenialKind::MissingApplicableProducer,

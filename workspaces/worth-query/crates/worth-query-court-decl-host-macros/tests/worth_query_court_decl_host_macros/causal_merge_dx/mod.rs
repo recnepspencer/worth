@@ -2,6 +2,10 @@
 //! reads it moved, on Memory and Directory Homes.
 mod atomic_merge_court;
 mod creation;
+mod footprint_feature;
+mod frame_dependency;
+mod fresh_measure;
+mod fresh_merge_court;
 mod impact_court;
 mod keyed_court;
 mod large_coupled_output_court;
@@ -9,6 +13,7 @@ mod measure;
 mod merge_court;
 mod merge_visibility_court;
 mod patch_court;
+mod prerequisite_court;
 mod program;
 mod recovery_court;
 mod schema;

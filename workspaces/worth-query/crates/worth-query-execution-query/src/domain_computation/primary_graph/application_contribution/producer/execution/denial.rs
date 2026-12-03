@@ -53,7 +53,9 @@ impl ProducerExecutionStop {
     ) -> WorthQueryOutputDemandDenial {
         WorthQueryOutputDemandDenial::new(
             WorthQueryOutputDemandDenialKind::MissingApplicableProducer,
-            format!("{producer}: the exact producer declares no Preserve posture and cannot reuse its live output: {reason}"),
+            format!(
+                "{producer}: the exact producer could only deliver its retained output: {reason}"
+            ),
         )
     }
 }

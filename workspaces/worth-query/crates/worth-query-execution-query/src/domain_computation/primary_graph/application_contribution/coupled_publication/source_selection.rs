@@ -13,6 +13,22 @@ pub struct SelectedCoupledSource {
 }
 
 impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
+    pub(super) fn select_producer(
+        &self,
+        demand: &DeclaredCoupledOutputDemand,
+        source: &execution::ErasedAppliedProducerSource,
+    ) -> Result<&std::sync::Arc<registry::InstalledProducerProvider<S>>, WorthQueryOutputDemandDenial>
+    {
+        self.application
+            .installed_producers
+            .declared_coupled_producer(
+                demand,
+                source.profile,
+                source.lifecycle,
+                self.root.settlement_root().is_some(),
+            )
+    }
+
     pub fn select_one(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

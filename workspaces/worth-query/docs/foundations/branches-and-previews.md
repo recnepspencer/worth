@@ -338,6 +338,27 @@ fn merge_recomputation() -> MergeRecomputation<Self> {
 }
 ```
 
+For a family that reconciles identity during ordinary edits, register a
+separate producer and operation for each applicability that needs a fresh
+implementation. Give the separate producer the same family, output role and
+applicability, and declare both `fresh_evaluation = true` and
+`merge_only = true` (`MERGE_ONLY` on a handwritten binding). Register its normal
+readiness contract if its retained output is delivered through a readiness
+node. The settlement selects the fresh producer for the actual profile and
+Initial or Preserve posture. An ordinary demand can reuse the resulting
+publication through verified input reuse. The merge-only binding defaults to
+canonical bitwise input reuse with no decision-context dependencies. A
+subsequent edit uses the ordinary producer, which can include the fresh binding's preserved role in its
+prior-output lookup.
+
+The merge-only operation uses an authored source query and can identify the
+output it preserves with `write_target`. Installation refuses its history
+observation contracts, external effects, output relation reads, and output
+fields the operation does not overwrite. Declare the fields needed for
+`write_target` to seal their preimages. The settled operation cannot read
+their values. An attempted predecessor observation or output field read
+refuses the settlement even when the handler discards the error.
+
 Merge, cherry-pick, revert, and merge approval publish affected
 settlement-coupled outputs with the authored changes in one composite commit.
 A coupled producer refusal leaves the branch head unchanged. Recovery can
