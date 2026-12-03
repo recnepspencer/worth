@@ -78,12 +78,18 @@ pub(crate) fn arc_allocation_bytes<T>() -> Option<usize> {
 /// Bytes of one `Arc<[T]>` (or `Arc<str>` for `u8`) allocation holding
 /// `len` elements, reference counts and padding included.
 pub(crate) fn arc_slice_allocation_bytes<T>(len: usize) -> usize {
-    Layout::new::<[usize; 2]>()
-        .extend(Layout::array::<T>(len).expect("a live slice has a valid layout"))
-        .expect("a live Arc slice has a valid layout")
-        .0
-        .pad_to_align()
-        .size()
+    checked_arc_slice_allocation_bytes::<T>(len).expect("a live Arc slice has a valid layout")
+}
+
+pub(crate) fn checked_arc_slice_allocation_bytes<T>(len: usize) -> Option<usize> {
+    Some(
+        Layout::new::<[usize; 2]>()
+            .extend(Layout::array::<T>(len).ok()?)
+            .ok()?
+            .0
+            .pad_to_align()
+            .size(),
+    )
 }
 
 pub(crate) fn arc_id<T>(arc: &Arc<T>) -> u64 {

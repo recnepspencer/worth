@@ -80,7 +80,12 @@ pub enum PortableAspectPatchOperation {
 
 impl PortableAspectPatchOperation {
     fn clone_storage_bytes(&self, retain_shared: bool) -> Option<usize> {
-        let basis = self.basis().key().as_str().len();
+        let key = self.basis().key();
+        let basis = if retain_shared {
+            key.owned_allocation_capacity_bytes()
+        } else {
+            key.as_str().len()
+        };
         match self {
             Self::SetWhole { value, .. } => basis.checked_add(if retain_shared {
                 value.clone_retained_storage_bytes()?
@@ -110,11 +115,18 @@ impl PortableAspectPatchOperation {
                             .ok()?
                             .size(),
                     )?;
+                let key_bytes = |key: &FieldKey| {
+                    if retain_shared {
+                        key.owned_allocation_capacity_bytes()
+                    } else {
+                        key.as_str().len()
+                    }
+                };
                 for key in selected_fields.iter().chain(field_clears) {
-                    bytes = bytes.checked_add(key.as_str().len())?;
+                    bytes = bytes.checked_add(key_bytes(key))?;
                 }
                 for field in field_sets {
-                    bytes = bytes.checked_add(field.field.as_str().len())?.checked_add(
+                    bytes = bytes.checked_add(key_bytes(&field.field))?.checked_add(
                         if retain_shared {
                             field.value.clone_retained_storage_bytes()?
                         } else {
@@ -200,5 +212,39 @@ impl PortableAspectFieldSet {
 
     pub(crate) fn into_parts(self) -> (FieldKey, AspectValue) {
         (self.field, self.value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::aspects::{AspectContractRevision, AspectIdentity, AspectKey};
+
+    #[test]
+    fn retained_clone_funds_shared_keys_and_copied_rosters() {
+        let basis = PortableAspectContractBasis::new(
+            AspectKey::new("settings").unwrap(),
+            AspectIdentity(1),
+            AspectContractRevision(1),
+        );
+        let set = FieldKey::new("set").unwrap();
+        let clear = FieldKey::new("clear").unwrap();
+        for operation in [
+            PortableAspectPatchOperation::ClearWhole {
+                basis: basis.clone(),
+            },
+            PortableAspectPatchOperation::PatchFields {
+                basis,
+                selected_fields: vec![set.clone(), clear.clone()],
+                field_sets: vec![PortableAspectFieldSet::new(set, AspectValue::Bool(true))],
+                field_clears: vec![clear],
+            },
+        ] {
+            let patch = PortableRecordAspectPatch::new([operation]);
+            assert!(
+                patch.clone_retained_storage_bytes().unwrap()
+                    >= patch.clone().owned_allocation_capacity_bytes()
+            );
+        }
     }
 }

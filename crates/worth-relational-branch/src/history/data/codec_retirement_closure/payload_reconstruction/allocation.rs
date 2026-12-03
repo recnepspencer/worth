@@ -71,10 +71,13 @@ pub(super) fn admission(
                         key.owned_allocation_capacity_bytes(),
                     )?;
                 }
-                // The first mask consumes these owned keys; the admitted
-                // mask clones them. Its typed backing is already quoted above.
+                // The admitted mask shares the Arc slice already quoted above.
+                // Independently fund the key backing reachable through it.
                 for key in selected_fields {
-                    add(&mut bounds.retained_bytes, key.as_str().len())?;
+                    add(
+                        &mut bounds.retained_bytes,
+                        key.owned_allocation_capacity_bytes(),
+                    )?;
                 }
             }
         }

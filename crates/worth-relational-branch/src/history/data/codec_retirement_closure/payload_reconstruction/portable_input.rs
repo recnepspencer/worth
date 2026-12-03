@@ -44,7 +44,10 @@ pub(super) fn quote(
         if metadata_binding(binding(op)) {
             continue;
         }
-        add(&mut quote.retained_bytes, op.aspect_key().as_str().len())?;
+        add(
+            &mut quote.retained_bytes,
+            op.aspect_key().owned_allocation_capacity_bytes(),
+        )?;
         match op {
             Op::WholeAspectSet { value, .. } => add(
                 &mut quote.retained_bytes,

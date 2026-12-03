@@ -332,3 +332,48 @@ fn controlled_field_lowering_releases_scratch_before_retaining_small_patch() {
     drop(copied);
     assert_eq!(budget.charged_memory_bytes(), 0);
 }
+
+#[test]
+fn portable_entity_intent_copy_funds_patch_and_clear_key_backing() {
+    use crate::contracts::transactions::data::intents::ApplyEntityAspectPatchIntent;
+
+    let budget = SerialMemoryBudget::new(Some(64 * 1024));
+    let host = host(&budget);
+    let request = ExecutionRequest::serial(&host);
+    let basis = PortableAspectContractBasis::new(
+        key("a.struct"),
+        AspectIdentity(2),
+        AspectContractRevision(1),
+    );
+    let title = field("title");
+    for operation in [
+        PortableAspectPatchOperation::ClearWhole {
+            basis: basis.clone(),
+        },
+        PortableAspectPatchOperation::PatchFields {
+            basis,
+            selected_fields: vec![title.clone()],
+            field_sets: vec![PortableAspectFieldSet::new(title, text("replacement"))],
+            field_clears: vec![],
+        },
+    ] {
+        let intent = ApplyEntityAspectPatchIntent::new(
+            EntityId::new(PartitionId::main(), 0, 1),
+            PortableRecordAspectPatch::new([operation]),
+        );
+        let copied = FieldCandidate::copy_portable(&request, &intent.aspect_patch).unwrap();
+        assert_eq!(copied.operations(), intent.aspect_patch.operations());
+        let FieldCandidate {
+            operations,
+            funding,
+        } = copied;
+        let retained_patch = PortableRecordAspectPatch::new(operations);
+        assert!(
+            budget.charged_memory_bytes() as usize
+                >= retained_patch.owned_allocation_capacity_bytes()
+        );
+        drop(retained_patch);
+        drop(funding);
+        assert_eq!(budget.charged_memory_bytes(), 0);
+    }
+}
