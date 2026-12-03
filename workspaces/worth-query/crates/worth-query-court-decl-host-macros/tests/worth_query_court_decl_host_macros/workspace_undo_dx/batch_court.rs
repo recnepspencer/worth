@@ -113,3 +113,104 @@ fn refused_and_empty_labeled_batches_preserve_the_prior_step_on_both_media() {
         assert_eq!((desk.on_hand("bolt"), desk.on_hand("nut")), (101, 100));
     });
 }
+
+#[derive(Debug, PartialEq, Eq)]
+enum MyRefusal {
+    BadAnchor,
+}
+
+#[test]
+fn fallible_ordered_batch_discards_partial_draft_and_retries_on_both_media() {
+    on_each_medium("fallible-ordered", |desk| {
+        desk.labelled("Prior Wall", "bolt", Edit::Receive(1));
+        let prior = desk.cursor();
+        let before = desk.home.committed_basis_version();
+        let owned = desk.session().into_owned();
+        let mut watch = owned.undo().watch().unwrap();
+        let stage = stock_edit(
+            "stud",
+            Edit::Stock {
+                title: "Stud".into(),
+                on_hand: 3,
+            },
+        );
+        let key = 1_u64;
+
+        let refused = owned
+            .with_step_label("Bad Wall")
+            .unwrap()
+            .batch()
+            .try_ordered_runtime_stages(key, |draft| {
+                draft.push_stage::<ApplicationNoOutputGraph, _>(stage.clone());
+                Err(MyRefusal::BadAnchor)
+            })
+            .expect("the Home lends the batch");
+        assert!(matches!(refused, Err(MyRefusal::BadAnchor)), "{refused:?}");
+        assert_eq!(owned.undo().cursor().unwrap(), prior);
+        assert_eq!(watch.try_recv(), None);
+        assert_eq!(desk.home.committed_basis_version(), before);
+        assert_stud_absent(&desk);
+        drop(watch);
+        drop(owned);
+
+        let desk = desk.reopened();
+        let reopened = desk.cursor();
+        assert_eq!(reopened.head.generation(), prior.head.generation());
+        assert_eq!(label(&reopened), Some("Prior Wall"));
+        assert!(!reopened.can_redo);
+        assert_stud_absent(&desk);
+        let before = desk.home.committed_basis_version();
+        let owned = desk.session().into_owned();
+        let mut watch = owned.undo().watch().unwrap();
+        let committed = owned
+            .with_step_label("Add Stud Wall")
+            .unwrap()
+            .batch()
+            .try_ordered_runtime_stages(key, |draft| {
+                draft.push_stage::<ApplicationNoOutputGraph, _>(stage);
+                draft.push_stage::<ApplicationNoOutputGraph, _>(stock_edit(
+                    "bolt",
+                    Edit::Receive(2),
+                ));
+                Ok::<(), MyRefusal>(())
+            })
+            .expect("the batch executes")
+            .expect("the author accepts");
+        let Outcome::Committed(receipt) = committed else {
+            panic!("both stages commit: {committed:?}");
+        };
+        assert_eq!(receipt.stage_count(), 2);
+        drop(receipt);
+        assert_ne!(desk.home.committed_basis_version(), before);
+        let current = desk.cursor();
+        assert_eq!(current.head.generation(), prior.head.generation() + 1);
+        assert_eq!(label(&current), Some("Add Stud Wall"));
+        assert_eq!(
+            watch.try_recv(),
+            Some(UndoWatchEvent::CursorChanged(current))
+        );
+        assert_eq!(watch.try_recv(), None);
+        drop(watch);
+        drop(owned);
+
+        let desk = desk.reopened();
+        assert_eq!(label(&desk.cursor()), Some("Add Stud Wall"));
+        assert_eq!((desk.on_hand("stud"), desk.on_hand("bolt")), (3, 103));
+        assert_eq!(label(&desk.undone().cursor), Some("Prior Wall"));
+        assert_stud_absent(&desk);
+        assert_eq!(desk.on_hand("bolt"), 101);
+        assert_eq!(label(&desk.redone().cursor), Some("Add Stud Wall"));
+        assert_eq!((desk.on_hand("stud"), desk.on_hand("bolt")), (3, 103));
+    });
+}
+
+fn assert_stud_absent(desk: &Desk) {
+    let read = desk.session().query(ReadItem { sku: "stud".into() });
+    match read {
+        Ok(rows) => assert!(rows.is_empty(), "the stud must be absent"),
+        Err(denial) => assert!(
+            format!("{denial:?}").contains("UnknownEntity"),
+            "the stud is absent: {denial:?}"
+        ),
+    }
+}
