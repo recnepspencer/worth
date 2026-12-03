@@ -34,6 +34,31 @@ pub struct MainlineTouchPage {
 }
 
 impl CommitTouchFeed<'_> {
+    /// Admit commit coordinates only, in first-parent publication order.
+    /// Export checks the canonical body separately as it takes each coordinate.
+    pub fn first_parent_commits(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        after: CommitId,
+        through: CommitId,
+    ) -> Result<Option<impl AsRef<[CommitId]>>, Denial> {
+        if after == through {
+            return Ok(Some(FundedRows::new()));
+        }
+        let mut admitted = None;
+        let stage = execution.run_native_with_checkpoint(|context| {
+            admitted = Some(self.admit_mainline(execution, context, after, through));
+        });
+        match (stage, admitted) {
+            (Ok(_), Some(result)) => result,
+            (Err(WorkCeilingDenial::Stopped(MapKernelStop::NestedStopped)), Some(Err(cause))) => {
+                Err(cause)
+            }
+            (Err(cause), _) => Err(cause.into()),
+            (Ok(_), None) => unreachable!("completed mainline admission"),
+        }
+    }
+
     /// Read a page in `(after, through]`. Route admission visits the selected
     /// first-parent suffix once, retaining only coordinates. Continuations
     /// for the same head visit at most one page of envelopes. A new head
@@ -205,5 +230,11 @@ impl CommitTouchFeed<'_> {
             Err(Denial::StorageUnavailable(_)) => Ok(None),
             Err(cause) => Err(cause),
         }
+    }
+}
+
+impl AsRef<[CommitId]> for FundedRows<CommitId> {
+    fn as_ref(&self) -> &[CommitId] {
+        &self.rows
     }
 }

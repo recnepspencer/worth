@@ -217,3 +217,22 @@ pub(super) fn archive_memory_denial(cause: worth_execution::WorkCeilingDenial) -
     use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial;
     BranchDenial::Merge(WorthQueryBranchMergeDenial::Read(cause.into()))
 }
+
+pub(super) fn archive_array_denial(
+    cause: worth_execution::ExecutionRequestArrayDenial,
+) -> BranchDenial {
+    use worth_execution::{
+        ExecutionAllocationDenialClass as Class, ExecutionRequestArrayDenial as Array,
+    };
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as Denial;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+    match cause {
+        Array::Request(cause) => archive_memory_denial(cause),
+        Array::Allocation(cause) => match cause.classify() {
+            Class::Request(cause) => archive_memory_denial(cause),
+            _ => BranchDenial::Merge(Denial::Read(
+                RelationalExecutionDenialCause::AllocationFailed,
+            )),
+        },
+    }
+}

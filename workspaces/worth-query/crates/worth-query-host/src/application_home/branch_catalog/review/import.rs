@@ -223,22 +223,26 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         delta: &WorthQueryArchiveBranchDelta<'_>,
         imports: &[HomeImportedReview],
     ) -> Result<WorthQueryAdmittedArchiveSource, BranchDenial> {
-        let commits = delta
-            .commits
-            .iter()
-            .map(|commit| {
-                Ok(WorthQueryTransportedCommit {
+        use worth_execution::ExecutionRequestArrayBuilder;
+        let mut transported =
+            ExecutionRequestArrayBuilder::allocate(*self.execution, delta.commits.len())
+                .map_err(super::archive::archive_array_denial)?;
+        for commit in &delta.commits {
+            transported
+                .push(WorthQueryTransportedCommit {
                     origin: archived(commit.origin)?,
                     bodies: &commit.authored_bodies,
                 })
-            })
-            .collect::<Result<Vec<_>, BranchDenial>>()?;
-        let content = delta.content.iter();
+                .map_err(super::archive::archive_array_denial)?;
+        }
         let source = admit_review_archive_source(
             self.graph,
             self.phase,
-            commits.into_iter(),
-            content.map(|content| (content.identity, content.frame)),
+            transported.elements(),
+            delta
+                .content
+                .iter()
+                .map(|content| (content.identity, content.frame)),
         )
         .map_err(merge)?;
         // Two archives that begin at one commit carry it twice. Its events are

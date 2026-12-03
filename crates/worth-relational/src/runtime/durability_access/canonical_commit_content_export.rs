@@ -1,7 +1,9 @@
 //! The content referenced by an exact authored change, read at its result root.
 
-use std::collections::BTreeSet;
-use worth_execution::ExecutionRequest;
+use worth_execution::{
+    ExecutionAllocationDenialClass, ExecutionArray, ExecutionOrderedMap, ExecutionOrderedMapDenial,
+    ExecutionRequest, ExecutionRequestArrayBuilder, ExecutionRequestArrayDenial,
+};
 use worth_foundational::facade::{AspectValue, ContentRefId};
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasisFieldsPort as _;
 use worth_relational_contracts::internal_port::publication::patch::data::published_authoritative_patch::{
@@ -25,7 +27,7 @@ impl DurabilityAccess<'_> {
         execution: &ExecutionRequest<'_, '_>,
         commit: CommitId,
         basis: &AdmittedRelationalBranchBasis,
-    ) -> Result<Vec<RelationalContentFrame>, Denial> {
+    ) -> Result<ExecutionArray<RelationalContentFrame>, Denial> {
         if basis.identity().runtime_instance_id() != self.runtime.runtime_instance_id() {
             return Err(Denial::EncodingInconsistency);
         }
@@ -36,25 +38,36 @@ impl DurabilityAccess<'_> {
             .map_err(Denial::Execution)?
             .ok_or(Denial::HistoryNotResident)?;
         let directory = basis.owner_inner().root.retained_content();
-        referenced_content(execution, &envelope)?
-            .into_iter()
-            .map(|id| directory.find(execution, id)?.ok_or(Denial::MissingContent))
-            .collect()
+        let mut references = ExecutionOrderedMap::default();
+        collect_content_references(execution, &envelope, &mut references)?;
+        let mut frames = ExecutionRequestArrayBuilder::allocate(*execution, references.len())
+            .map_err(array_denial)?;
+        for &id in references.keys() {
+            let frame = directory
+                .find(execution, id)?
+                .ok_or(Denial::MissingContent)?;
+            frames.push(frame).map_err(array_denial)?;
+        }
+        frames.seal().map_err(array_denial)
     }
 }
 
 /// The canonical patch grammar supplies actual retained values, including
 /// whole-aspect births and individual field changes.
-fn referenced_content(
+fn collect_content_references(
     execution: &ExecutionRequest<'_, '_>,
     envelope: &CanonicalCommitEnvelope,
-) -> Result<BTreeSet<ContentRefId>, Denial> {
-    let mut identities = BTreeSet::new();
+    identities: &mut ExecutionOrderedMap<ContentRefId, ()>,
+) -> Result<(), Denial> {
     crate::content::control::run(execution, |control| {
         let mut visit = |value: &AspectValue| -> Result<(), Denial> {
             control.checkpoint(1)?;
             if let AspectValue::ContentRef(id) = value {
-                identities.insert(*id);
+                if !identities.contains_key(id) {
+                    identities
+                        .insert_cloned_native_for_request(id, &(), *execution)
+                        .map_err(map_denial)?;
+                }
             }
             Ok(())
         };
@@ -83,14 +96,37 @@ fn referenced_content(
             }
         }
         Ok(())
-    })?;
-    Ok(identities)
+    })
 }
 
-/// Read the content references of a checked Native archive frame.
-pub fn canonical_commit_content_references(
+pub(super) fn extend_content_references(
     execution: &ExecutionRequest<'_, '_>,
     commit: &ReadmittedCanonicalCommit,
-) -> Result<BTreeSet<ContentRefId>, Denial> {
-    referenced_content(execution, commit.envelope())
+    references: &mut ExecutionOrderedMap<ContentRefId, ()>,
+) -> Result<(), Denial> {
+    collect_content_references(execution, commit.envelope(), references)
+}
+
+pub(super) fn array_denial(cause: ExecutionRequestArrayDenial) -> Denial {
+    match cause {
+        ExecutionRequestArrayDenial::Request(cause) => Denial::Execution(cause.into()),
+        ExecutionRequestArrayDenial::Allocation(cause) => allocation_denial(cause),
+    }
+}
+
+pub(super) fn map_denial(cause: ExecutionOrderedMapDenial) -> Denial {
+    match cause {
+        ExecutionOrderedMapDenial::Request(cause) => Denial::Execution(cause.into()),
+        ExecutionOrderedMapDenial::Allocation(cause) => allocation_denial(cause),
+        ExecutionOrderedMapDenial::CapacityOverflow => Denial::ArithmeticOverflow,
+    }
+}
+
+fn allocation_denial(cause: worth_execution::ExecutionAllocationDenial) -> Denial {
+    match cause.classify() {
+        ExecutionAllocationDenialClass::Request(cause) => Denial::Execution(cause.into()),
+        _ => Denial::Execution(
+            crate::facade::transactions::RelationalExecutionDenialCause::AllocationFailed,
+        ),
+    }
 }

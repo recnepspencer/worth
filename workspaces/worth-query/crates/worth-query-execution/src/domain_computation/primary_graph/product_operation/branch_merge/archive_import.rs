@@ -4,6 +4,7 @@
 //! Nothing archived is ever installed: each commit's values are staged,
 //! validated and published as a change the importing principal makes.
 
+use worth_execution::{ExecutionArray, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -23,6 +24,7 @@ use worth_runtime_world::facade::{CompositeRuntimeWorldCommit, ProductBranchObse
 pub use super::archive_authoring::WorthQueryImportedRecords;
 use super::archive_authoring::{author, WorthQueryImportedRecords as Records};
 use super::archive_change::portable_change;
+use super::archive_source::array_denial;
 use super::decision::judge_change;
 use super::disclosure::Projection;
 use super::emergency_elevation::ElevationKinds;
@@ -51,8 +53,8 @@ pub struct WorthQueryTransportedCommit<'a> {
 
 /// An archived source whose bodies and content this Home admitted as data.
 pub struct WorthQueryAdmittedArchiveSource {
-    changes: Vec<Vec<RelationalAuthoredChange>>,
-    content: Vec<RelationalContentRecord>,
+    changes: ExecutionArray<ExecutionArray<RelationalAuthoredChange>>,
+    content: ExecutionArray<RelationalContentRecord>,
     root: [u8; 32],
 }
 
@@ -75,16 +77,26 @@ impl WorthQueryAdmittedArchiveSource {
 pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     phase: &WorthQueryAdvancementPhase<'_>,
-    commits: impl Iterator<Item = WorthQueryTransportedCommit<'a>>,
+    commits: &[WorthQueryTransportedCommit<'a>],
     frames: impl Iterator<Item = (ContentRefId, &'a [u8])>,
 ) -> Result<WorthQueryAdmittedArchiveSource, Denial> {
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
     let graph = application.inner.runtime.primary_provider_ref().graph_ref();
     let layout = graph.layout_ref();
     let elevation = ElevationKinds::installed(application);
-    let (mut native, mut changes, mut root) = (Vec::new(), Vec::new(), None);
+    let bodies = commits.iter().try_fold(0_usize, |count, commit| {
+        count
+            .checked_add(commit.bodies.len())
+            .ok_or(Denial::ReviewArchiveForged)
+    })?;
+    let mut native =
+        ExecutionRequestArrayBuilder::allocate(*execution, bodies).map_err(array_denial)?;
+    let mut changes =
+        ExecutionRequestArrayBuilder::allocate(*execution, commits.len()).map_err(array_denial)?;
+    let mut root = None;
     for commit in commits {
-        let mut authored = Vec::with_capacity(commit.bodies.len());
+        let mut authored = ExecutionRequestArrayBuilder::allocate(*execution, commit.bodies.len())
+            .map_err(array_denial)?;
         for body in commit.bodies {
             let readmitted =
                 RelationalCanonicalCommitArtifact::readmit(body, execution).map_err(|cause| {
@@ -108,15 +120,17 @@ pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
             let change = graph.with_runtime(execution, |runtime| {
                 portable_change(runtime, execution, &layout, &elevation, &readmitted)
             })?;
-            authored.push(change);
-            native.push(readmitted);
+            authored.push(change).map_err(array_denial)?;
+            native.push(readmitted).map_err(array_denial)?;
         }
-        changes.push(authored);
+        changes
+            .push(authored.seal().map_err(array_denial)?)
+            .map_err(array_denial)?;
     }
-    let content =
-        admit_canonical_commit_content(execution, &native, frames).map_err(Denial::Content)?;
+    let content = admit_canonical_commit_content(execution, native.elements(), frames)
+        .map_err(Denial::Content)?;
     Ok(WorthQueryAdmittedArchiveSource {
-        changes,
+        changes: changes.seal().map_err(array_denial)?,
         content,
         root: root.ok_or(Denial::ReviewArchiveForged)?,
     })

@@ -1,8 +1,13 @@
 //! Exact performed native artifacts for the retained source of a merge review.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+use std::mem::size_of;
 
-use worth_execution::ExecutionRequest;
+use worth_execution::{
+    ExecutionAllocationDenialClass, ExecutionArray, ExecutionMemoryReservation,
+    ExecutionOrderedMap, ExecutionOrderedMapDenial, ExecutionRequest, ExecutionRequestArrayBuilder,
+    ExecutionRequestArrayDenial,
+};
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
@@ -13,9 +18,11 @@ use worth_query_installation::facade::{
 use worth_relational::facade::content::{
     RelationalContentDenial, RelationalContentFrame, MAXIMUM_STAGED_CONTENT_BYTES,
 };
-use worth_relational::facade::durability::RelationalCanonicalCommitArtifact;
+use worth_relational::facade::durability::{
+    RelationalCanonicalCommitArtifact, RelationalCanonicalCommitArtifactEncodeDenial,
+    RelationalCanonicalCommitArtifactRefusal,
+};
 use worth_relational::facade::history::CommitId;
-use worth_relational::facade::publication::{CommitTouchRange, CommitTouchRangeOutcome};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 use worth_runtime_world::facade::{
@@ -47,9 +54,9 @@ pub struct WorthQueryReviewArchiveSource {
     /// The head the review merges into.
     pub target: WorthQueryReviewArchiveFrontier,
     /// The parents the source's commits stand on, which the target holds.
-    pub frontiers: Vec<WorthQueryReviewArchiveFrontier>,
-    pub commits: Vec<WorthQueryReviewArchiveCommit>,
-    pub content: BTreeMap<ContentRefId, RelationalContentFrame>,
+    pub frontiers: ExecutionArray<WorthQueryReviewArchiveFrontier>,
+    pub commits: ExecutionArray<WorthQueryReviewArchiveCommit>,
+    pub content: ExecutionOrderedMap<ContentRefId, RelationalContentFrame>,
 }
 
 pub struct WorthQueryReviewArchiveCommit {
@@ -57,7 +64,7 @@ pub struct WorthQueryReviewArchiveCommit {
     pub mainline: u64,
     pub merged_source: Option<u64>,
     /// The sealed bodies it authored, oldest first. A branch's creation has none.
-    pub artifacts: Vec<RelationalCanonicalCommitArtifact>,
+    pub artifacts: ExecutionArray<RelationalCanonicalCommitArtifact>,
 }
 
 /// Capture every commit the source has and the target does not. Callers must
@@ -84,18 +91,13 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
     let itself = port.merge_bases(&execution, target, target)?;
     let below = itself.commits().next().ok_or(Denial::HistoryUnavailable)?;
     let range = port.exclusive_range(&execution, source, below, WALKED_COMMITS)?;
-    let closure = Closure::of(&range)?;
+    let closure = Closure::of(&range, &execution)?;
     let home = range
         .commits()
         .first()
         .ok_or(Denial::HistoryUnavailable)?
         .event(0)
         .origin_home;
-    let outside = closure
-        .outside
-        .iter()
-        .map(|parent| port.observe_ancestor(&execution, target, parent))
-        .collect::<Result<Vec<_>, _>>()?;
     let provider = application.inner.runtime.primary_provider_ref();
     let graph = provider.graph_ref();
     let portable = Portable {
@@ -110,63 +112,76 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
                 fingerprint: retained_fingerprint(runtime, &execution, observed)?,
             })
         };
+        let mut frontiers =
+            ExecutionRequestArrayBuilder::allocate(execution, closure.outside.len())
+                .map_err(array_denial)?;
+        for parent in closure.outside.keys() {
+            let observed = port.observe_ancestor(&execution, target, parent)?;
+            frontiers.push(frontier(&observed)?).map_err(array_denial)?;
+        }
         let (commits, content) = portable.capture(runtime, &execution, &closure)?;
         Ok(WorthQueryReviewArchiveSource {
             epoch,
             home,
             target: frontier(target)?,
-            frontiers: outside.iter().map(frontier).collect::<Result<_, _>>()?,
+            frontiers: frontiers.seal().map_err(array_denial)?,
             commits,
             content: content.frames,
         })
     })
 }
 
-/// The source's own commits, parents before children, and the parents they name
-/// outside themselves, ascending.
+/// The source's own commits, parents before children, and its external parents.
 struct Closure<'range> {
-    /// Each commit and the retained commit its mainline continues.
     commits: Vec<(
+        usize,
         &'range CompositeRuntimeWorldCommit,
         &'range CompositeRuntimeWorldCommit,
     )>,
-    outside: BTreeSet<CompositeCommitIdentity>,
+    outside: ExecutionOrderedMap<CompositeCommitIdentity, ()>,
+    _memory: Option<ExecutionMemoryReservation>,
 }
 
 impl<'range> Closure<'range> {
-    fn of(range: &'range RetainedCommitRange) -> Result<Self, Denial> {
-        let mut entries = range.commits().iter().collect::<Vec<_>>();
-        entries.sort_unstable_by_key(|entry| entry.commit().generation());
-        let mut depths = BTreeMap::<CompositeCommitIdentity, u32>::new();
-        let mut outside = BTreeSet::new();
-        let mut commits = Vec::with_capacity(entries.len());
-        let within = entries
-            .iter()
-            .map(|entry| *entry.commit().identity())
-            .collect::<BTreeSet<_>>();
-        for entry in entries {
+    fn of(
+        range: &'range RetainedCommitRange,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<Self, Denial> {
+        let mut commits = Vec::new();
+        let count = range.commits().len();
+        let memory = reserve_vec(execution, &mut commits, count)?;
+        let mut depths = ExecutionOrderedMap::<CompositeCommitIdentity, usize>::default();
+        let mut outside = ExecutionOrderedMap::default();
+        for entry in range.commits().iter().rev() {
             let commit = entry.commit();
             if entry.patch().is_some() {
                 return Err(unportable(Unportable::Patch));
             }
-            let mainline = Some(entry.mainline().identity());
+            let mainline = entry.mainline();
             let mut depth = 0;
-            for parent in [mainline, commit.parent().merged_source()]
+            for parent in [Some(mainline.identity()), commit.parent().merged_source()]
                 .into_iter()
                 .flatten()
             {
-                if !within.contains(parent) {
-                    outside.insert(*parent);
+                match depths.get(parent) {
+                    Some(prior) => depth = depth.max(*prior),
+                    None if !outside.contains_key(parent) => outside
+                        .insert_cloned_native_for_request(parent, &(), *execution)
+                        .map_err(map_denial)?,
+                    None => {}
                 }
-                depth = depth.max(depths.get(parent).copied().unwrap_or(0) + 1);
             }
-            depths.insert(*commit.identity(), depth);
-            commits.push((depth, (commit, entry.mainline())));
+            let depth = depth.checked_add(1).ok_or(Denial::HistoryUnavailable)?;
+            depths
+                .insert_cloned_native_for_request(commit.identity(), &depth, *execution)
+                .map_err(map_denial)?;
+            commits.push((depth, commit, mainline));
         }
-        commits.sort_unstable_by_key(|(depth, (commit, _))| (*depth, commit.identity().ordinal()));
+        commits.sort_unstable_by_key(|(depth, commit, _)| (*depth, commit.identity().ordinal()));
         Ok(Self {
-            commits: commits.into_iter().map(|(_, commit)| commit).collect(),
+            commits,
             outside,
+            _memory: memory,
         })
     }
 }
@@ -184,103 +199,125 @@ impl Portable<'_> {
         runtime: &RelationalRuntime,
         execution: &ExecutionRequest<'_, '_>,
         closure: &Closure<'_>,
-    ) -> Result<(Vec<WorthQueryReviewArchiveCommit>, ArchiveContent), Denial> {
-        let mut commits = Vec::with_capacity(closure.commits.len());
+    ) -> Result<
+        (
+            ExecutionArray<WorthQueryReviewArchiveCommit>,
+            ArchiveContent,
+        ),
+        Denial,
+    > {
+        let mut commits = ExecutionRequestArrayBuilder::allocate(*execution, closure.commits.len())
+            .map_err(array_denial)?;
         let mut content = ArchiveContent::default();
         let mut authored_bytes = 0_u64;
-        for (commit, mainline) in &closure.commits {
-            let artifacts = self.span(runtime, execution, (commit, mainline))?;
-            for (id, artifact) in &artifacts {
-                authored_bytes += artifact.as_bytes().len() as u64;
-                if authored_bytes > WORTH_QUERY_PORTABLE_PACKAGE_MAX_LOGICAL_EXPORT_BYTES {
-                    return Err(Denial::Read(RelationalExecutionDenialCause::WorkExhausted));
-                }
-                let basis = commit.basis().relational_basis();
-                let frames = runtime
-                    .durability()
-                    .canonical_commit_content(execution, *id, basis)
-                    .map_err(Denial::Content)?;
-                content.add(execution, frames).map_err(Denial::Content)?;
-            }
-            commits.push(WorthQueryReviewArchiveCommit {
-                ordinal: commit.identity().ordinal(),
-                mainline: mainline.identity().ordinal(),
-                merged_source: commit
-                    .parent()
-                    .merged_source()
-                    .map(CompositeCommitIdentity::ordinal),
-                artifacts: artifacts
-                    .into_iter()
-                    .map(|(_, artifact)| artifact)
-                    .collect(),
-            });
+        for (_, commit, mainline) in &closure.commits {
+            let artifacts = self.span(
+                runtime,
+                execution,
+                (commit, mainline),
+                &mut content,
+                &mut authored_bytes,
+            )?;
+            commits
+                .push(WorthQueryReviewArchiveCommit {
+                    ordinal: commit.identity().ordinal(),
+                    mainline: mainline.identity().ordinal(),
+                    merged_source: commit
+                        .parent()
+                        .merged_source()
+                        .map(CompositeCommitIdentity::ordinal),
+                    artifacts,
+                })
+                .map_err(array_denial)?;
         }
-        Ok((commits, content))
+        Ok((commits.seal().map_err(array_denial)?, content))
     }
 
-    /// The sealed bodies `commit` spans since `mainline`, oldest first, once
-    /// another Home can author each again. Retirement may have spliced out the
-    /// commits between them, behind an authored commit or a branch's creation;
-    /// their bodies are the commit's change too.
+    /// Recover the complete native span even when World has spliced an ordinary
+    /// commit out. Branch creation alone has an empty native span.
     fn span(
         &self,
         runtime: &RelationalRuntime,
         execution: &ExecutionRequest<'_, '_>,
         (commit, mainline): (&CompositeRuntimeWorldCommit, &CompositeRuntimeWorldCommit),
-    ) -> Result<Vec<(CommitId, RelationalCanonicalCommitArtifact)>, Denial> {
-        let authored = commit.relational_publication_identity().is_some();
-        if !authored && commit.relational_fork_target_identity().is_none() {
+        content: &mut ArchiveContent,
+        authored_bytes: &mut u64,
+    ) -> Result<ExecutionArray<RelationalCanonicalCommitArtifact>, Denial> {
+        if commit.relational_publication_identity().is_none()
+            && commit.relational_fork_target_identity().is_none()
+        {
             return Err(Denial::HistoryUnavailable);
         }
-        let native = |held: &CompositeRuntimeWorldCommit| {
-            held.basis().relational_basis().observation().commit_id()
-        };
-        let (Some(after), Some(through)) = (native(mainline), native(commit)) else {
+        let basis = commit.basis().relational_basis();
+        let after = mainline
+            .basis()
+            .relational_basis()
+            .observation()
+            .commit_id();
+        let through = basis.observation().commit_id();
+        let (Some(after), Some(through)) = (after, through) else {
             return Err(Denial::HistoryUnavailable);
         };
-        // A branch's creation authors nothing, but retirement may have spliced
-        // its parent's commits in behind it: those it spans all the same.
-        if after == through {
-            return Ok(Vec::new());
-        }
-        let range = CommitTouchRange {
-            after,
-            through,
-            maximum_commits: WALKED_COMMITS.get(),
-        };
-        let mut spanned = Vec::new();
         let feed = runtime.publication().commit_touches();
-        let read = feed.read_span(execution, range, &mut |read| spanned.push(read.commit))?;
-        if read != CommitTouchRangeOutcome::Whole {
-            return Err(Denial::HistoryUnavailable);
+        let route = feed
+            .first_parent_commits(execution, after, through)?
+            .ok_or(Denial::HistoryUnavailable)?;
+        let mut artifacts =
+            ExecutionRequestArrayBuilder::allocate(*execution, route.as_ref().len())
+                .map_err(array_denial)?;
+        for &id in route.as_ref() {
+            let artifact = self.checked_body(runtime, execution, id)?;
+            *authored_bytes = authored_bytes
+                .checked_add(artifact.as_bytes().len() as u64)
+                .filter(|&bytes| bytes <= WORTH_QUERY_PORTABLE_PACKAGE_MAX_LOGICAL_EXPORT_BYTES)
+                .ok_or(Denial::Read(RelationalExecutionDenialCause::WorkExhausted))?;
+            let frames = runtime
+                .durability()
+                .canonical_commit_content(execution, id, basis)
+                .map_err(Denial::Content)?;
+            content.add(execution, frames)?;
+            artifacts.push(artifact).map_err(array_denial)?;
         }
-        // Retirement splices out the World commits of a span, never its Native
-        // commits: every commit an import authored is read here.
-        if spanned.iter().any(|id| self.imported.contains(&id.0)) {
+        artifacts.seal().map_err(array_denial)
+    }
+
+    fn checked_body(
+        &self,
+        runtime: &RelationalRuntime,
+        execution: &ExecutionRequest<'_, '_>,
+        id: CommitId,
+    ) -> Result<RelationalCanonicalCommitArtifact, Denial> {
+        if self.imported.contains(&id.0) {
             return Err(unportable(Unportable::Imported));
         }
-        spanned.reverse();
-        spanned
-            .into_iter()
-            .map(|id| {
-                let artifact = runtime
-                    .durability()
-                    .canonical_commit_artifact_of(execution, id)
-                    .ok_or(Denial::HistoryUnavailable)?
-                    .map_err(|_| Denial::HistoryUnavailable)?;
-                let readmitted = artifact
-                    .readmit_framed(execution)
-                    .map_err(|_| Denial::HistoryUnavailable)?;
-                portable_change(runtime, execution, self.layout, self.elevation, &readmitted)?;
-                Ok((id, artifact))
-            })
-            .collect()
+        let artifact = runtime
+            .durability()
+            .canonical_commit_artifact_of(execution, id)
+            .ok_or(Denial::HistoryUnavailable)?
+            .map_err(|cause| match cause {
+                RelationalCanonicalCommitArtifactEncodeDenial::Request(cause) => {
+                    Denial::Read(cause)
+                }
+                RelationalCanonicalCommitArtifactEncodeDenial::Allocation(cause) => {
+                    allocation_denial(cause)
+                }
+                _ => Denial::HistoryUnavailable,
+            })?;
+        let readmitted = artifact
+            .readmit_framed(execution)
+            .map_err(|cause| match cause {
+                RelationalCanonicalCommitArtifactRefusal::Request(cause) => Denial::Read(cause),
+                RelationalCanonicalCommitArtifactRefusal::Content(cause) => Denial::Content(cause),
+                _ => Denial::HistoryUnavailable,
+            })?;
+        portable_change(runtime, execution, self.layout, self.elevation, &readmitted)?;
+        Ok(artifact)
     }
 }
 
 #[derive(Default)]
 struct ArchiveContent {
-    frames: BTreeMap<ContentRefId, RelationalContentFrame>,
+    frames: ExecutionOrderedMap<ContentRefId, RelationalContentFrame>,
     bytes: usize,
 }
 
@@ -288,24 +325,74 @@ impl ArchiveContent {
     fn add(
         &mut self,
         execution: &ExecutionRequest<'_, '_>,
-        frames: Vec<RelationalContentFrame>,
-    ) -> Result<(), RelationalContentDenial> {
+        frames: ExecutionArray<RelationalContentFrame>,
+    ) -> Result<(), Denial> {
         for frame in frames {
-            if let Some(prior) = self.frames.get(&frame.identity()) {
-                if !prior.same_content(execution, &frame)? {
-                    return Err(RelationalContentDenial::IntegrityMismatch);
+            let id = frame.identity();
+            if let Some(prior) = self.frames.get(&id) {
+                if !prior
+                    .same_content(execution, &frame)
+                    .map_err(Denial::Content)?
+                {
+                    return Err(Denial::Content(RelationalContentDenial::IntegrityMismatch));
                 }
                 continue;
             }
-            self.bytes += frame.bytes().len();
-            if self.bytes > MAXIMUM_STAGED_CONTENT_BYTES {
-                return Err(RelationalContentDenial::SizeLimit {
-                    observed: self.bytes,
+            let bytes = self
+                .bytes
+                .checked_add(frame.bytes().len())
+                .ok_or(Denial::Read(RelationalExecutionDenialCause::MemoryOverflow))?;
+            if bytes > MAXIMUM_STAGED_CONTENT_BYTES {
+                return Err(Denial::Content(RelationalContentDenial::SizeLimit {
+                    observed: bytes,
                     maximum: MAXIMUM_STAGED_CONTENT_BYTES,
-                });
+                }));
             }
-            self.frames.insert(frame.identity(), frame);
+            self.frames
+                .insert_cloned_native_for_request(&id, &frame, *execution)
+                .map_err(map_denial)?;
+            self.bytes = bytes;
         }
         Ok(())
+    }
+}
+
+fn reserve_vec<T>(
+    execution: &ExecutionRequest<'_, '_>,
+    rows: &mut Vec<T>,
+    count: usize,
+) -> Result<Option<ExecutionMemoryReservation>, Denial> {
+    let bytes = count
+        .checked_mul(size_of::<T>())
+        .ok_or(Denial::Read(RelationalExecutionDenialCause::MemoryOverflow))?;
+    let memory = execution
+        .reserve_retained_memory(bytes as u64)
+        .map_err(|cause| Denial::Read(cause.into()))?;
+    rows.try_reserve_exact(count)
+        .map_err(|_| Denial::Read(RelationalExecutionDenialCause::AllocationFailed))?;
+    Ok(memory)
+}
+
+pub(super) fn array_denial(cause: ExecutionRequestArrayDenial) -> Denial {
+    match cause {
+        ExecutionRequestArrayDenial::Request(cause) => Denial::Read(cause.into()),
+        ExecutionRequestArrayDenial::Allocation(cause) => allocation_denial(cause),
+    }
+}
+
+fn map_denial(cause: ExecutionOrderedMapDenial) -> Denial {
+    match cause {
+        ExecutionOrderedMapDenial::Request(cause) => Denial::Read(cause.into()),
+        ExecutionOrderedMapDenial::Allocation(cause) => allocation_denial(cause),
+        ExecutionOrderedMapDenial::CapacityOverflow => {
+            Denial::Read(RelationalExecutionDenialCause::MemoryOverflow)
+        }
+    }
+}
+
+fn allocation_denial(cause: worth_execution::ExecutionAllocationDenial) -> Denial {
+    match cause.classify() {
+        ExecutionAllocationDenialClass::Request(cause) => Denial::Read(cause.into()),
+        _ => Denial::Read(RelationalExecutionDenialCause::AllocationFailed),
     }
 }
