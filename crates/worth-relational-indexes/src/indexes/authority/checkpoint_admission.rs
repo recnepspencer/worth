@@ -129,10 +129,9 @@ pub fn verify_basis(
     Ok(())
 }
 
-/// O(1) basis, definition, and generation-affinity verification for a
-/// cryptographically authenticated cold `derived_indexes` checkpoint member
-/// (`proofs/lean/lazy_cold_reopen/`). Verifies exact root/schema/version
-/// correspondence without hydrating every cold region page.
+/// Verify the selected root and index bindings of an authenticated cold
+/// `derived_indexes` checkpoint member using headers and catalog lookups
+/// (`proofs/lean/lazy_cold_reopen/`). This reads no cold region pages.
 pub fn verify_basis_headers(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     indexes: &IndexingState,
@@ -158,8 +157,10 @@ pub fn verify_basis_headers(
                 corrupt("checkpoint index selection differs from its authoritative root").into(),
             );
         };
+        // The writer can carry a source branch's immutable generation into
+        // a fork's exact selection. Recovery admits each generation's source
+        // and the selecting branch's root separately before this check.
         if generation.index_id != *index
-            || generation.applicability.branch_id != basis.branch
             || generation.applicability.version_id > basis.version
             || generation.applicability.schema_version != basis.schema
         {
