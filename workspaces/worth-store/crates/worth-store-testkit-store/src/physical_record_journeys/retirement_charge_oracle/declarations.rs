@@ -187,7 +187,7 @@ pub fn canonical_source_root(mut body: &[u8]) -> u64 {
 
 pub fn projection_source_root(projection: &[u8]) -> u64 {
     let (domain, body) = field(projection).expect("projection domain");
-    assert_eq!(domain, b"store.physical.recovery-projection.v17");
+    assert_eq!(domain, b"store.physical.recovery-projection.v18");
     let (source, _) = take_u64(body);
     assert_ne!(source, 0);
     source

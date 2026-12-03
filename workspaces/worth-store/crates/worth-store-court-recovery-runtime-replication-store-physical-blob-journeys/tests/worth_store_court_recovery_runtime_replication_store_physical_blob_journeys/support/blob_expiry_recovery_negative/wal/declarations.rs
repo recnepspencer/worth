@@ -112,20 +112,27 @@ pub(crate) fn rewrite_expiry_frame(
     if !cursor.is_empty() {
         return None;
     }
-    let projection =
-        worth_store_physical_format::PersistedPhysicalRecoveryProjection::decode_frames(
-            encoded_projection,
-            PhysicalRecoveryProjectionDecodeLimits {
-                frames: 16,
-                record_identities: 16,
-                placements: 16,
-                segment_updates: 16,
-                manifests: 16,
-                total_entries: 64,
-                inline_allocations: 16,
-            },
-        )
-        .ok()?;
+    let limits = PhysicalRecoveryProjectionDecodeLimits {
+        frames: 16,
+        record_identities: 16,
+        placements: 16,
+        segment_updates: 16,
+        manifests: 16,
+        total_entries: 64,
+        inline_allocations: 16,
+    };
+    let member_lsn = number(record_header, 4);
+    let (_, projection) = worth_store_physical_format::decode_canonical_redo_v3(
+        redo,
+        member_lsn,
+        member_lsn.checked_add(1)?,
+        16,
+        None,
+        limits,
+        format,
+    )
+    .ok()?;
+    let _ = encoded_projection;
     let worth_store_physical_format::PersistedPhysicalRecoveryOperation::SessionAbandoned(semantic) =
         projection.operation()
     else {
@@ -224,7 +231,11 @@ pub(crate) fn rewrite_expiry_frame(
     write_field(&mut changed_redo, target);
     changed_redo.extend_from_slice(&sha2::Sha256::digest(&frame_bytes));
     write_field(&mut changed_redo, &new_control);
-    write_field(&mut changed_redo, &replacement_projection.encode());
+    let member_records = |index: usize| (index == 0).then_some(new_control.as_slice());
+    let encoded_replacement = replacement_projection.encode_in_redo_member(
+        worth_store_physical_format::RedoMemberRecords::new(&member_records),
+    );
+    write_field(&mut changed_redo, &encoded_replacement);
     assert_eq!(changed_redo.len(), redo.len());
     let lsn = number(record_header, 4);
     assert_eq!(lsn, number(frame, 28), "one WAL member binds its redo LSN");
@@ -235,22 +246,17 @@ pub(crate) fn rewrite_expiry_frame(
     .unwrap();
     decode_physical_redo_records(&changed_redo, range, 16, format)
         .expect("production canonical redo decoder admits the resealed terminal");
-    assert_eq!(
-        worth_store_physical_format::PersistedPhysicalRecoveryProjection::decode_frames(
-            &replacement_projection.encode(),
-            PhysicalRecoveryProjectionDecodeLimits {
-                frames: 16,
-                record_identities: 16,
-                placements: 16,
-                segment_updates: 16,
-                manifests: 16,
-                total_entries: 64,
-                inline_allocations: 16,
-            },
-        )
-        .unwrap(),
-        replacement_projection
-    );
+    let (_, decoded_projection) = worth_store_physical_format::decode_canonical_redo_v3(
+        &changed_redo,
+        lsn,
+        lsn.checked_add(1).unwrap(),
+        16,
+        None,
+        limits,
+        format,
+    )
+    .expect("canonical redo v3 decoder restores the resealed terminal projection");
+    assert_eq!(decoded_projection, replacement_projection);
     let mut changed_binding = binding.to_vec();
     let digest_offset = changed_binding.len().checked_sub(40)?;
     assert_eq!(number(&changed_binding, digest_offset), 32);

@@ -1,13 +1,30 @@
 use super::*;
 
+const INLINE_PAGE: u8 = 1;
+const EXTENT_CHUNK: u8 = 2;
+/// An extent chunk frame written as its chunk header, its payload being the
+/// slice of its own record that the enclosing redo member carries.
+const EXTENT_CHUNK_RECORD_SLICE: u8 = 3;
+
+/// What follows a frame's subject and coordinate on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FrameBytes {
+    /// The frame's complete bytes.
+    Literal,
+    /// Only an extent chunk's header; its payload is its record's slice.
+    ChunkRecordSlice,
+}
+
 pub(super) fn write_subject_coordinate(
     target: &mut Vec<u8>,
     subject: PersistedPhysicalDataFrameSubject,
     coordinate: RecordFrameCoordinate,
+    bytes: FrameBytes,
 ) {
     match subject {
         PersistedPhysicalDataFrameSubject::InlinePage(page) => {
-            target.push(1);
+            debug_assert_eq!(bytes, FrameBytes::Literal);
+            target.push(INLINE_PAGE);
             target.extend_from_slice(&page.segment_id().get().to_le_bytes());
             target.extend_from_slice(&page.page_id().get().to_le_bytes());
             target.extend_from_slice(&page.generation().get().to_le_bytes());
@@ -22,7 +39,10 @@ pub(super) fn write_subject_coordinate(
             target.extend_from_slice(&generation.to_le_bytes());
         }
         PersistedPhysicalDataFrameSubject::ExtentChunk(chunk) => {
-            target.push(2);
+            target.push(match bytes {
+                FrameBytes::Literal => EXTENT_CHUNK,
+                FrameBytes::ChunkRecordSlice => EXTENT_CHUNK_RECORD_SLICE,
+            });
             write_record(target, chunk.record());
             target.extend_from_slice(&chunk.extent_cell().extent_id().get().to_le_bytes());
             target.extend_from_slice(&chunk.extent_cell().generation().get().to_le_bytes());
@@ -42,13 +62,21 @@ pub(super) fn write_subject_coordinate(
 pub(super) fn read_subject_coordinate(
     cursor: &mut Cursor<'_>,
 ) -> Result<
-    (PersistedPhysicalDataFrameSubject, RecordFrameCoordinate),
+    (
+        PersistedPhysicalDataFrameSubject,
+        RecordFrameCoordinate,
+        FrameBytes,
+    ),
     PhysicalRecoveryProjectionDenial,
 > {
     let kind = cursor.byte()?;
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
+    let bytes = match kind {
+        EXTENT_CHUNK_RECORD_SLICE => FrameBytes::ChunkRecordSlice,
+        _ => FrameBytes::Literal,
+    };
     let (subject, artifact) = match kind {
-        1 => {
+        INLINE_PAGE => {
             let segment = PhysicalSegmentId::from_raw(cursor.u64()?)
                 .map_err(|_| PhysicalRecoveryProjectionDenial::InvalidFrame)?;
             let page = PhysicalPageId::from_raw(cursor.u64()?)
@@ -67,7 +95,7 @@ pub(super) fn read_subject_coordinate(
                 },
             )
         }
-        2 => {
+        EXTENT_CHUNK | EXTENT_CHUNK_RECORD_SLICE => {
             let record = read_record(cursor)?;
             let extent = PhysicalExtentId::from_raw(cursor.u64()?)
                 .map_err(|_| PhysicalRecoveryProjectionDenial::InvalidFrame)?;
@@ -91,5 +119,5 @@ pub(super) fn read_subject_coordinate(
     };
     let coordinate = RecordFrameCoordinate::new(artifact, cursor.u64()?, cursor.u32()?)
         .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
-    Ok((subject, coordinate))
+    Ok((subject, coordinate, bytes))
 }

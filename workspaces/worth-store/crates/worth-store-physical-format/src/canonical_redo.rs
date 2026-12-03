@@ -246,10 +246,12 @@ fn decode_in_storage<S: PhysicalRecoveryDecodeStorage>(
             bytes: copy_box(record_bytes, storage)?,
         });
     }
-    let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
+    let record_bytes = |index: usize| records.get(index).map(|record| &*record.bytes);
+    let projection = PersistedPhysicalRecoveryProjection::decode_in_redo_member_with_storage(
         cursor.field()?,
         projection_limits,
         format,
+        crate::RedoMemberRecords::new(&record_bytes),
         storage,
     )?;
     cursor.require_end()?;

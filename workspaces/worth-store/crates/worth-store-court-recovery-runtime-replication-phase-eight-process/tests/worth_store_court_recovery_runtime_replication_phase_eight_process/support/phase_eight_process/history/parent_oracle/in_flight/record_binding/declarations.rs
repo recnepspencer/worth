@@ -6,7 +6,7 @@ pub(crate) use crate::phase_eight_process::history::parent_oracle::canonical_mem
 pub(crate) use crate::phase_eight_process::history::parent_oracle::canonical_membership_placement::RecordIdentity;
 
 pub(crate) const REDO_DOMAIN: &[u8] = b"store.physical.wal.canonical-redo.v3";
-pub(crate) const CURRENT_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v17";
+pub(crate) const CURRENT_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v18";
 
 pub(crate) use {crate::phase_eight_process::history::parent_oracle::in_flight::record_binding::operation::inspect_operation};
 

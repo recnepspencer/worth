@@ -7,6 +7,7 @@ use crate::{
 };
 
 mod codec;
+pub use codec::RedoMemberRecords;
 pub(crate) mod decode_storage;
 mod frame;
 mod head_effect;
@@ -31,7 +32,7 @@ pub use root_state::{PersistedInlineSegmentAllocation, PersistedPhysicalRecovery
 pub use source_copy::PersistedExtentCopyRecipe;
 
 const PROJECTION_DOMAIN_PREFIX: &[u8] = b"store.physical.recovery-projection.v";
-const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v17";
+const CURRENT_RECOVERY_PROJECTION_DOMAIN: &[u8] = b"store.physical.recovery-projection.v18";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PersistedDerivedDirectoryRetirement {
