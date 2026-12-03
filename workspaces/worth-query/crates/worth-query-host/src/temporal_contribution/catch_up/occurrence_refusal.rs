@@ -2,7 +2,7 @@
 use worth_query_execution::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind as CommitDenial, WorthQueryConditionalExecutionCause,
     WorthQueryConditionalExecutionTerminal, WorthQueryConditionalReentryFailure as Reentry,
-    WorthQueryTemporalInvocationFailureKind as Invocation,
+    WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind as Invocation,
 };
 
 /// What refused an occurrence's operation, classified from its typed cause.
@@ -46,6 +46,16 @@ impl WorthQueryTemporalOccurrenceRefusal {
     /// The exact execution cause, when one was recorded.
     pub const fn cause(&self) -> Option<&WorthQueryConditionalExecutionCause> {
         self.cause.as_ref()
+    }
+
+    /// The invocation failure, including any application-authored refusal.
+    pub fn invocation_failure(&self) -> Option<&WorthQueryTemporalInvocationFailure> {
+        match self.cause() {
+            Some(WorthQueryConditionalExecutionCause::Reentry(Reentry::Invocation(failure))) => {
+                Some(failure)
+            }
+            _ => None,
+        }
     }
 
     /// The closed classification of [`Self::cause`].

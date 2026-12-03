@@ -116,6 +116,14 @@ fn a_hook_uses_the_fire_operation_and_extends_its_access_set() {
     }
     assert_eq!(expanded.matches("creates : [Task]").count(), 1);
     assert_eq!(
+        expanded
+            .matches("recurring_fire_invocation_failure")
+            .count(),
+        2
+    );
+    let (_, advance) = expanded.rsplit_once("write_field").unwrap();
+    assert!(advance.contains("recurring_invocation_failure"));
+    assert_eq!(
         expanded.matches("column_member (\"fired_count\")").count(),
         1
     );

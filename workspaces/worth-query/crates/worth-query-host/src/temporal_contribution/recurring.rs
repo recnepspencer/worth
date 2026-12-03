@@ -304,7 +304,10 @@ fn occurrence_input_identity(
 
 #[cfg(test)]
 mod tests {
-    use super::{WorthQueryRecurringNode, WorthQueryRecurringRuleIdentity};
+    use super::{
+        recurring_invocation_failure, WorthQueryRecurringNode, WorthQueryRecurringRuleIdentity,
+        WorthQueryTemporalInvocationFailureKind,
+    };
 
     struct InvalidRule;
 
@@ -325,5 +328,15 @@ mod tests {
             denial.detail(),
             "invalid-conditional-node-location-identity"
         );
+    }
+
+    #[test]
+    fn recurring_framework_failure_redacts_its_cause() {
+        let kind = WorthQueryTemporalInvocationFailureKind::InvocationRejected;
+        let failure = recurring_invocation_failure(kind, "private storage diagnostic");
+
+        assert_eq!(failure.kind(), kind);
+        assert_eq!(failure.detail(), "Recurring operation refused.");
+        assert_eq!(failure.domain_refusal(), None);
     }
 }
