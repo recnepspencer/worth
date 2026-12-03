@@ -1,5 +1,9 @@
 # Capability Index
 
+Use [Features & Capabilities](../features.md) for a plain-language map of the platform and
+this index for exact API entry points. When you add a public capability, update
+both documents in the same change.
+
 Start with the capability you need. Use `worth_query_decl::facade` to declare
 your model and `worth_query_host` to open and run it. The Host's public
 `facade` modules supply the types used by its handles.
@@ -155,8 +159,8 @@ and [retained capability commands](build-an-application.md#68-retain-capability-
 
 ### Atomic derived settlement
 
-Merge, cherry-pick, revert, and merge approval publish authored changes and
-settlement-coupled producer outputs in one composite commit. A producer refusal
+Merge, merge approval, cherry-pick, revert, reapply, and fork promotion publish
+authored changes and settlement-coupled producer outputs in one composite commit. A producer refusal
 leaves the branch head unchanged and the settlement can be retried. Recovery
 finishes an interrupted publication once. Subscriber callbacks run after branch
 coordination is released.

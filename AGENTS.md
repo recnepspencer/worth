@@ -20,8 +20,9 @@ report deferred checks; never describe a focused pass as a full gate pass.
 
 ## Consumers And Contributors
 
-If you are consuming WORTH (building an application), read
-`docs/build-an-application.md` and `docs/capability-index.md`. An application
+If you are consuming WORTH (building an application), start with
+[Features & Capabilities](features.md), then use [Build an Application](docs/build-an-application.md)
+and the [Capability Index](docs/capability-index.md). An application
 imports only `worth-query-decl` and `worth-query-host`. Before concluding that a
 capability is missing, follow the capability index's procedure; never build a
 second way to do something the platform already does. The coding guidelines
@@ -34,7 +35,8 @@ there is fixed in public WORTH, never rebuilt in a consumer.
 
 Platform contributors adding a capability first check the capability index and
 its known gaps, so the platform never gains a second way to do the same thing.
-Add each new consumer capability to the index in the same change.
+Add each new consumer capability to the index and [Features & Capabilities](features.md)
+in the same change.
 
 ## Engineering Constitution
 

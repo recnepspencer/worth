@@ -10,6 +10,7 @@ for code you write against the platform.
 It is also the platform's argument: the bets WORTH makes, the ideas that make
 it possible, and the engineering mentality that produced it.
 
+- For a plain-language map of what WORTH can do, read [Features & Capabilities](../features.md).
 - For **how** the machinery works, read [How WORTH Works](how-it-works.md).
 - For exact term definitions, read the [Glossary](glossary.md).
 - For which crate to import, read the [API Map](api.md).

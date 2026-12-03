@@ -14,18 +14,20 @@ Read these in order the first time. Keep the Glossary open as a reference while 
 | # | Document | Answers |
 |---|---|---|
 | 1 | [Platform README](../README.md) | What is WORTH? Which crates exist, and what does each one do? |
-| 2 | [Philosophy](philosophy.md) | Why is the platform shaped this way? Why are truth, state, and authority kept apart? |
-| 3 | [How WORTH Works](how-it-works.md) | What happens to a request, from declaration to publication? What do the runtimes guarantee? |
-| 4 | [Glossary](glossary.md) | What exactly does a term such as *basis*, *admission*, *performed*, or *settled* mean? |
-| 5 | [Build an Application](build-an-application.md) | What exactly do I call to declare features and a program, install the application graph, author and run workflows, and adopt a new program? |
-| 6 | [API Map](api.md) | Which crate do I import for my job? Where is the reference documentation? |
-| 7 | [Capability Index](capability-index.md) | Is this supported, and what is the one way to do it? What are the known gaps? |
-| 8 | [Use an Application Home](application-home.md) | How do I keep data on disk: open, initialize, write, retry, close, reopen, recover and discard a Home? |
+| 2 | [Features & Capabilities](../features.md) | What can WORTH do, and how do the capabilities fit together? |
+| 3 | [Philosophy](philosophy.md) | Why is the platform shaped this way? Why are truth, state, and authority kept apart? |
+| 4 | [How WORTH Works](how-it-works.md) | What happens to a request, from declaration to publication? What do the runtimes guarantee? |
+| 5 | [Glossary](glossary.md) | What exactly does a term such as *basis*, *admission*, *performed*, or *settled* mean? |
+| 6 | [Build an Application](build-an-application.md) | What exactly do I call to declare features and a program, install the application graph, author and run workflows, and adopt a new program? |
+| 7 | [API Map](api.md) | Which crate do I import for my job? Where is the reference documentation? |
+| 8 | [Capability Index](capability-index.md) | Is this supported, and what is the one way to do it? What are the known gaps? |
+| 9 | [Use an Application Home](application-home.md) | How do I keep data on disk: open, initialize, write, retry, close, reopen, recover and discard a Home? |
 
 ## Find a document by task
 
 | I want to... | Read |
 |---|---|
+| Browse what WORTH can do in plain language | [Features & Capabilities](../features.md) |
 | Understand the platform in five minutes | [Platform README](../README.md) |
 | Understand the reasons behind a rule | [Philosophy](philosophy.md) |
 | Build an application on WORTH | [Build an Application](build-an-application.md) |
@@ -65,6 +67,8 @@ The engineering laws that bind every change to the platform:
 | [qa_review_guide.md](coding-guidelines/qa_review_guide.md) | How changes are reviewed |
 
 ## Notes for AI agents
+
+- Start with [Features & Capabilities](../features.md) to see what WORTH already provides.
 
 - Read in this order: [Philosophy](philosophy.md), then
   [How WORTH Works](how-it-works.md) (its section 17 is a summary for you),
