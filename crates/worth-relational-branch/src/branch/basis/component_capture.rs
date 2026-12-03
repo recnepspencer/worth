@@ -86,9 +86,16 @@ impl<'a> CheckpointComponentDescriptorView<'a> {
             .len()
             .checked_add(10)?
             .checked_add(self.branch.0.len())?;
+        let arc_branch = std::alloc::Layout::new::<[usize; 2]>()
+            .extend(std::alloc::Layout::new::<BranchId>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
         self.branch
             .0
             .len()
+            .checked_add(arc_branch)?
             .checked_add(rendered)?
             .checked_add(std::alloc::Layout::array::<u64>(parents).ok()?.size())
     }

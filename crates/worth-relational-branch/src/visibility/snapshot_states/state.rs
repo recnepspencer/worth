@@ -60,7 +60,7 @@ impl VisibilitySnapshotStateKey {
     pub fn historical(basis: &HistoricalVisibilityBasis) -> Self {
         Self(VisibilitySnapshotStateKeyKind::Historical(
             HistoricalVisibilitySnapshotStateKey {
-                branch_id: std::sync::Arc::new(basis.branch_id().clone()),
+                branch_id: std::sync::Arc::clone(basis.shared_branch_id()),
                 version_id: basis.version_id(),
                 source_root_id: basis.source_root_id(),
                 schema_commitment: basis.schema_commitment(),
