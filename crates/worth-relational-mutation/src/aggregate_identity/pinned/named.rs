@@ -117,22 +117,67 @@ fn edges(
     let mut edges = BTreeSet::new();
     for (occurrence, event) in events {
         work.checkpoint(1)?;
-        let (kind, from, to) = match event {
-            Event::SplitFrom { source, fragment } => {
-                (AggregateLineageKind::SplitFrom, source, fragment)
-            }
-            Event::MergedInto { absorbed, keeper } => {
-                (AggregateLineageKind::MergedInto, absorbed, keeper)
-            }
-            _ => continue,
-        };
-        work.retain(extent::tree_entry::<AggregateLineageEvent, ()>())?;
-        edges.insert(AggregateLineageEvent {
-            occurrence,
-            kind,
-            from,
-            to,
-        });
+        if let Some(edge) = project_edge(occurrence, event) {
+            work.retain(extent::tree_entry::<AggregateLineageEvent, ()>())?;
+            edges.insert(edge);
+        }
     }
     Ok(edges)
+}
+
+fn project_edge(occurrence: CommitId, event: Event) -> Option<AggregateLineageEvent> {
+    let (kind, from, to) = match event {
+        Event::SplitFrom { source, fragment } => {
+            (AggregateLineageKind::SplitFrom, fragment, source)
+        }
+        Event::MergedInto { absorbed, keeper } => {
+            (AggregateLineageKind::MergedInto, absorbed, keeper)
+        }
+        _ => return None,
+    };
+    Some(AggregateLineageEvent {
+        occurrence,
+        kind,
+        from,
+        to,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn split_points_to_source_and_merge_points_to_keeper() {
+        let source = AggregateIdentity::from_bytes([1; 32]);
+        let fragment = AggregateIdentity::from_bytes([2; 32]);
+        let absorbed = AggregateIdentity::from_bytes([3; 32]);
+        let split_at = CommitId(10);
+        let merge_at = CommitId(11);
+
+        assert_eq!(
+            project_edge(split_at, Event::SplitFrom { source, fragment }),
+            Some(AggregateLineageEvent {
+                occurrence: split_at,
+                kind: AggregateLineageKind::SplitFrom,
+                from: fragment,
+                to: source,
+            })
+        );
+        assert_eq!(
+            project_edge(
+                merge_at,
+                Event::MergedInto {
+                    absorbed,
+                    keeper: fragment,
+                },
+            ),
+            Some(AggregateLineageEvent {
+                occurrence: merge_at,
+                kind: AggregateLineageKind::MergedInto,
+                from: absorbed,
+                to: fragment,
+            })
+        );
+    }
 }
