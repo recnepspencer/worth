@@ -1,4 +1,5 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/query/retained.rs:55-107 sha256:82c4767794256e9c93c44df768dcccb1296daa6c8a1e09a1781a4e7bd6ae0a1a
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/product_operation/query/retained.rs:55-107 sha256:c8ae40fb8208bb095fd27d70acbdeea189ff1287a80bf1a1288a7cc5ac439899
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/query/batch.rs:83-105 sha256:2264e313626a6a105de4b36f20db6798e797ff0829df2f25fa59267c437e454b
 -- proof-mirror: crates/worth-relational-branch/src/visibility/snapshot_states/resolution.rs:50-67 sha256:de2d2030748766f591c0b84374af8dc6eedb4e9285663319b1351ecbb4d9ed63
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/authorized_read.rs:173-255 sha256:08e0800108fd04139067617da095c556562aa3072bfd87d7477f21fd660c8673
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_query/projection/projected_tree/disclosure_boundary.rs:24-36 sha256:d90e912f3e5fe16ce69825c59957e193c7cff03a619f2e93042b062144ea70fb
@@ -6,7 +7,8 @@
 /-!
 Exact point-read selection through ordinary admission. A pinned read carries
 an occurrence and commit; authorization and disclosure come from the live
-occurrence's security state on each read.
+occurrence's security state on each read. Scalar and batch admission share
+the check before historical data can be used.
 -/
 namespace WarmPointRead.CanonicalSelection
 

@@ -6,8 +6,9 @@ use std::num::NonZeroUsize;
 use serde_json::{json, Value};
 use worth_query_decl::facade::application_schema::ApplicationSchema;
 use worth_query_host::facade::application_entry::{
-    WorthQueryApplicationReadObservation, WorthQueryApplicationRequestExt as _,
-    WorthQueryApplicationRequestQueryDenial, WorthQueryApplicationRequestQueryDenialKind,
+    WorthQueryApplicationQueryBatchDenial, WorthQueryApplicationReadObservation,
+    WorthQueryApplicationRequestExt as _, WorthQueryApplicationRequestQueryDenial,
+    WorthQueryApplicationRequestQueryDenialKind,
 };
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationQueryAdmissionDenialKind, WorthQueryPrimaryGraphApplicationRuntime,
@@ -138,6 +139,27 @@ fn exercise_occurrence(world: &current_read::CourtroomWorld, seed: u64) {
         )
     );
     trace.push(refusal("PinnedRead", 2, 1, "ForeignBasis"));
+    let batch = application
+        .with_host_advancement(|phase| {
+            request
+                .at(&pinned)
+                .query_batch(vec![intent()])
+                .execute(&phase)
+        })
+        .expect("host phase")
+        .map(|published| published.items()[0].rows().to_vec());
+    let Err(WorthQueryApplicationQueryBatchDenial::Item {
+        index: 0,
+        cause: WorthQueryApplicationRequestQueryDenial::Admission(denial),
+    }) = batch
+    else {
+        panic!("seed {seed}: retained batch must refuse the original occurrence: {batch:?}");
+    };
+    assert_eq!(
+        denial.kind(),
+        WorthQueryApplicationQueryAdmissionDenialKind::ForeignBasis
+    );
+
     if random & 32 != 0 {
         world.revoke_principal_on_branch(recreated);
         trace.push(step("RevokePrincipal", 0, 2, 1));

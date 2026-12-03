@@ -74,10 +74,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             .map_err(|stop| super::selection_denial(stop, query_name))?;
         let (application, _current_security, _) = self.into_parts();
         let producer = retained.original_settled_producer().cloned();
-        let (retained_application, product, application_basis) = retained.into_parts();
-        if !std::ptr::eq(application, retained_application) {
-            return Err(foreign_basis(query_name));
-        }
+        let (_, product, application_basis) = retained.into_parts();
         Ok((
             application,
             WorthQueryApplicationQueryControls::retained_product_one_shot(
@@ -91,14 +88,16 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         ))
     }
 
-    fn validate_retained_occurrence(
+    /// Admit the same application and World occurrence for scalar and batch reads.
+    pub fn validate_retained_occurrence(
         &self,
         retained: &Self,
         query_name: &str,
     ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
         let current = self.product().observation();
         let original = retained.product().observation();
-        if current.branch_identity() != original.branch_identity()
+        if !std::ptr::eq(self.application(), retained.application())
+            || current.branch_identity() != original.branch_identity()
             || current.lifecycle_incarnation() != original.lifecycle_incarnation()
         {
             return Err(foreign_basis(query_name));

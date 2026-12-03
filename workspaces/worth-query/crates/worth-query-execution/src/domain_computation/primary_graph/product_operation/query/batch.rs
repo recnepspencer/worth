@@ -81,11 +81,9 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         )
         };
         let application: &'read crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema> = self.application();
-        if !std::ptr::eq(application, retained.application())
-            || self.product().branch_identity() != retained.product().branch_identity()
-        {
-            return Err(Admission(unavailable()));
-        }
+        self.inner()
+            .validate_retained_occurrence(retained.inner(), query.name())
+            .map_err(Admission)?;
         let security = application
             .inner
             .runtime

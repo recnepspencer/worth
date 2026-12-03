@@ -12,10 +12,9 @@ Undo and redo can move a live head independently of a retained observation.
 A principal or grant can be revoked and policy can refuse or restrict a read
 while the caller holds the historical coordinate.
 
-The original standing-admission models in this directory and in
-`specs/quint/warm_point_read/WarmPointRead*.qnt` document the deleted design and
-its counterexamples. Their cost theorems describe that model. The installed
-read path is mirrored by the production pins in `CanonicalSelection.lean`.
+The production pins in `CanonicalSelection.lean` cover the shared occurrence
+check and its callers. Single reads and retained batches reject a historical
+pin from a different occurrence before using its data basis.
 
 ## Verification
 
@@ -35,7 +34,7 @@ python3 tools/quint/run_quint.py refute \
   ReusesStaleDisclosure MatchesReference --verify 6
 ```
 
-The host court uses 256 seeds by default. Set `WORTH_DST_SEEDS=10000` for a
+Each seeded host court uses 256 seeds by default. Set `WORTH_DST_SEEDS=10000` for a
 larger run and `WORTH_DST_TRACE_DIR` to retain ITF observations. The ITF commit
 and incarnation labels are local to each trace. The court compares the rows
 and actual Relational version against the canonical query and the owner-issued
