@@ -170,7 +170,7 @@
     },
     {
       "name": "WarmPointRead.CanonicalSelection.replaced_incarnation_refuses_old_pin",
-      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (start commitId : Nat) (valueAt : Nat → Nat), world.principalActive = true → world.grantActive = true → WarmPointRead.CanonicalSelection.read (WarmPointRead.CanonicalSelection.recreateBranch (WarmPointRead.CanonicalSelection.deleteBranch world) start) (some ⟨world.lifecycleIncarnation, commitId⟩) valueAt = .denied .foreignIncarnation"
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (start commitId : Nat) (valueAt : Nat → Nat), world.principalActive = true → world.grantActive = true → world.policyAllowsRead = true → WarmPointRead.CanonicalSelection.read (WarmPointRead.CanonicalSelection.recreateBranch (WarmPointRead.CanonicalSelection.deleteBranch world) start) (some ⟨world.lifecycleIncarnation, commitId⟩) valueAt = .denied .foreignIncarnation"
     },
     {
       "name": "WarmPointRead.CanonicalSelection.live_head_and_pinned_commit_are_independent",
@@ -186,7 +186,7 @@
     },
     {
       "name": "WarmPointRead.CanonicalSelection.pinned_read_obeys_policy_revocation",
-      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) (principal : world.principalActive = true) (grant : world.grantActive = true) (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation), WarmPointRead.CanonicalSelection.read { world with policyAllowsRead := false } (some coordinate) valueAt = .denied .refusedPolicy"
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) (principal : world.principalActive = true) (grant : world.grantActive = true), WarmPointRead.CanonicalSelection.read { world with policyAllowsRead := false } (some coordinate) valueAt = .denied .refusedPolicy"
     },
     {
       "name": "WarmPointRead.CanonicalSelection.pinned_read_uses_current_disclosure",

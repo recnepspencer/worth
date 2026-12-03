@@ -10,6 +10,7 @@ use worth_query_decl::facade::*;
 use worth_query_host::facade::{primary_graph::*, worth_query_application_program};
 
 use super::retained_basis_cursor_disclosure_schema::*;
+use super::retained_point_disclosure::*;
 
 worth_query_capability!(pub ReadVault in HiddenSchema, identity "hidden-order.cap.v1");
 worth_query_capability_context!(pub VaultCtx in HiddenSchema);
@@ -17,6 +18,7 @@ worth_query_capability_provenance!(pub VaultProv in HiddenSchema);
 #[derive(Clone, Debug, worth_foundational::facade::WorthValue)]
 pub struct ReadVaultAccess {
     pub vault: String,
+    pub disclosure: u64,
 }
 worth_query_structured_value_binding!(pub ReadVaultInput for ReadVaultAccess { identity: "hidden-order.access.v1" });
 worth_query_operation!(pub InspectVault for HiddenSchema, input ReadVaultInput);
@@ -48,7 +50,7 @@ impl ApplicationCapabilityRequest<HiddenSchema, ReadVault> for ReadVaultAccess {
             tag(1),
             ApplicationCapabilityRequestContext::new(VaultCtx::reference()),
         )
-        .field(tag(1)))
+        .field(tag(self.disclosure)))
     }
 }
 
@@ -62,6 +64,11 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
             .forward(GrGrantee::reference())
             .forward(GrResource::reference())
             .allow(Vault::reference());
+        let deny = ApplicationAuthorizationPathBuilder::from_principal(Prin::reference())
+            .forward(GrGrantee::reference())
+            .where_equal(grant_disclosure(), tag(3))?
+            .forward(GrResource::reference())
+            .deny(Vault::reference());
         let cap = ApplicationCapabilityContractBuilder::new(
             ReadVault::reference(),
             InspectVault::reference(),
@@ -161,7 +168,9 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
                 ApplicationCapabilityAllowRule::new(ApplicationCapabilityGraphRule::any([
                     ApplicationCapabilityGraphClause::new(path),
                 ])),
-                ApplicationCapabilityDenyRule::not_applicable(),
+                ApplicationCapabilityDenyRule::when(ApplicationCapabilityGraphRule::any([
+                    ApplicationCapabilityGraphClause::new(deny),
+                ])),
                 ApplicationCapabilityConflictRule::not_applicable(),
             ),
             ApplicationCapabilityActorComposition::new(
@@ -177,7 +186,7 @@ impl Registration<HiddenSchema> for HiddenAccessReg {
                             select_field::<_, _, _, u64, _, _>(
                                 VaultFrag, VaultGrant, GrantFacts, "GDisc",
                             ),
-                            [tag(1)],
+                            [tag(1), tag(2), tag(3)],
                         )
                         .unwrap(),
                     ]),
@@ -370,10 +379,16 @@ worth_query_application_program! {
         identity: "hidden-order.program.v1",
         contribution: HiddenOrderContribution {
             identity: "hidden-order.program.contrib.v1",
-            members: [VaultFrag, HiddenPrincipal, HiddenAccessReg, HiddenQueryReg],
+            members: [VaultFrag, HiddenPrincipal, HiddenAccessReg, HiddenQueryReg, PointDisclosureReg, EditGrantAuthority],
         },
         feature: HiddenOrderFeature => HiddenOrderDefinition / HiddenOrderRuntime {
             identity: "hidden-order.feature.v1",
+            body_action(EditGrantBinding, EditGrantDelivered) as EditGrantAction {
+                operation: edit_grant();
+            };
+            body_action(DisableVaultReaderBinding, DisableVaultReaderDelivered) as DisableVaultReaderAction {
+                operation: disable_reader();
+            };
         }
     }
 }

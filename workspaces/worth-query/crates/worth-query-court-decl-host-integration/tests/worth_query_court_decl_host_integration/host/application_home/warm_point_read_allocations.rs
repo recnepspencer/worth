@@ -128,6 +128,10 @@ fn warm_point_read_allocations_scale_flat_with_rows_and_checkpoints() {
 
     println!("Directory point-read allocations: base={alloc_100:?}, 10× rows={alloc_1000:?}, 10× history={alloc_10cp:?}");
     assert!(alloc_100.alloc_count > 0);
+    assert!(
+        alloc_100.alloc_bytes <= 56 * 1024,
+        "one point read must not allocate a residency directory for each snapshot consultation: {alloc_100:?}"
+    );
     for scaled in [alloc_1000, alloc_10cp] {
         assert!(
             scaled.alloc_count * 10 <= alloc_100.alloc_count * 11,

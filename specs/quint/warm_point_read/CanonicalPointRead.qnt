@@ -17,6 +17,7 @@ module CanonicalPointRead {
     grant: bool,
     policy: bool,
     disclosure: bool,
+    disclosureByCommit: int -> bool,
     pin: Coordinate,
     pinned: bool,
   }
@@ -34,6 +35,7 @@ module CanonicalPointRead {
     live: true, lifecycleIncarnation: 1, head: 1,
     undoTo: 0, redoTo: 0, values: Map(1 -> 7),
     principal: true, grant: true, policy: true, disclosure: true,
+    disclosureByCommit: Map(1 -> true),
     pin: { lifecycleIncarnation: 0, commitId: 0 }, pinned: false,
   }
 
@@ -41,9 +43,9 @@ module CanonicalPointRead {
     if (not(w.live)) refusal("RetiredBranch")
     else if (not(w.principal)) refusal("PrincipalResolution")
     else if (not(w.grant)) refusal("CapabilityAdmission")
+    else if (not(w.policy)) refusal("Policy")
     else if (pinned and w.pin.lifecycleIncarnation != w.lifecycleIncarnation)
       refusal("ForeignBasis")
-    else if (not(w.policy)) refusal("Policy")
     else {
       val commitId = if (pinned) w.pin.commitId else w.head
       { denial: "", commitId: commitId, value: w.values.get(commitId), secret: w.disclosure }
@@ -55,8 +57,8 @@ module CanonicalPointRead {
     val denial = if (not(w.live)) "RetiredBranch"
                  else if (not(w.principal)) "PrincipalResolution"
                  else if (not(w.grant)) "CapabilityAdmission"
-                 else if (checkIncarnation and coordinate.lifecycleIncarnation != w.lifecycleIncarnation) "ForeignBasis"
                  else if (not(w.policy)) "Policy"
+                 else if (checkIncarnation and coordinate.lifecycleIncarnation != w.lifecycleIncarnation) "ForeignBasis"
                  else ""
     if (denial != "") refusal(denial)
     else {
@@ -86,19 +88,28 @@ module CanonicalPointRead {
         pin: { lifecycleIncarnation: world.lifecycleIncarnation, commitId: world.head } } },
       all { kind == "Commit", world.live, not(world.values.keys().contains(value)),
         world' = { ...world, head: value, undoTo: world.head, redoTo: 0,
-          values: world.values.put(value, value * 7) } },
+          values: world.values.put(value, value * 7),
+          disclosureByCommit: world.disclosureByCommit.put(value, world.disclosure) } },
+      all { kind == "CommitDisclosure", world.live, not(world.values.keys().contains(value)),
+        world' = { ...world, head: value, undoTo: world.head, redoTo: 0,
+          values: world.values.put(value, world.values.get(world.head)), disclosure: false,
+          disclosureByCommit: world.disclosureByCommit.put(value, false) } },
       all { kind == "Undo", world.live, world.undoTo != 0,
-        world' = { ...world, head: world.undoTo, undoTo: 0, redoTo: world.head } },
+        world' = { ...world, head: world.undoTo, undoTo: 0, redoTo: world.head,
+          disclosure: world.disclosureByCommit.get(world.undoTo) } },
       all { kind == "Redo", world.live, world.redoTo != 0,
-        world' = { ...world, head: world.redoTo, redoTo: 0, undoTo: world.head } },
+        world' = { ...world, head: world.redoTo, redoTo: 0, undoTo: world.head,
+          disclosure: world.disclosureByCommit.get(world.redoTo) } },
       all { kind == "Delete", world.live, world' = { ...world, live: false } },
       all { kind == "Recreate", not(world.live), world' = { ...world, live: true,
         lifecycleIncarnation: world.lifecycleIncarnation + 1, head: 1, undoTo: 0, redoTo: 0,
-        principal: true, grant: true, policy: true, disclosure: true } },
+        principal: true, grant: true, policy: true, disclosure: true,
+        disclosureByCommit: world.disclosureByCommit.put(1, true) } },
       all { kind == "RevokePrincipal", world.live, world' = { ...world, principal: false } },
       all { kind == "RevokeGrant", world.live, world' = { ...world, grant: false } },
       all { kind == "RevokePolicy", world.live, world' = { ...world, policy: false } },
-      all { kind == "RestrictDisclosure", world.live, world' = { ...world, disclosure: false } },
+      all { kind == "RestrictDisclosure", world.live, world' = { ...world, disclosure: false,
+          disclosureByCommit: world.disclosureByCommit.put(world.head, false) } },
     },
   }
 
@@ -106,7 +117,7 @@ module CanonicalPointRead {
     read(false),
     read(true),
     {
-      nondet kind = oneOf(Set("Pin", "Commit", "Undo", "Redo", "Delete", "Recreate",
+      nondet kind = oneOf(Set("Pin", "Commit", "CommitDisclosure", "Undo", "Redo", "Delete", "Recreate",
         "RevokePrincipal", "RevokeGrant", "RevokePolicy", "RestrictDisclosure"))
       nondet commitId = oneOf(2.to(4))
       change(kind, commitId)

@@ -264,7 +264,7 @@ fn splitmix(seed: u64) -> u64 {
 fn step(took: &str, argument: u64, incarnation: u64, head: u64) -> Value {
     json!({
         "took": took, "argument": argument, "lifecycleIncarnation": incarnation,
-        "head": head, "denial": "", "selected": 0, "value": 0,
+        "head": head, "denial": "", "selected": 0, "value": 0, "secret": -1,
     })
 }
 
@@ -287,7 +287,7 @@ fn write_trace(seed: u64, states: Vec<Value>) {
         std::fs::create_dir_all(&directory).unwrap();
         let trace = json!({
             "#meta": {"format": "ITF"},
-            "vars": ["took", "argument", "lifecycleIncarnation", "head", "denial", "selected", "value"],
+            "vars": ["took", "argument", "lifecycleIncarnation", "head", "denial", "selected", "value", "secret"],
             "states": states,
         });
         std::fs::write(

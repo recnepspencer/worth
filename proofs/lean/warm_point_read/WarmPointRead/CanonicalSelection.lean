@@ -47,39 +47,33 @@ def select (world : World) (pinned : Option Coordinate) : Except Denial Coordina
   | some head =>
     if !world.principalActive then .error .revokedPrincipal
     else if !world.grantActive then .error .revokedGrant
+    else if !world.policyAllowsRead then .error .refusedPolicy
     else match pinned with
     | none => .ok ⟨world.lifecycleIncarnation, head⟩
     | some coordinate =>
       if coordinate.lifecycleIncarnation = world.lifecycleIncarnation then .ok coordinate
       else .error .foreignIncarnation
 
-def authorize (world : World) : Except Denial Bool :=
-  if !world.policyAllowsRead then .error .refusedPolicy
-  else .ok world.disclosesSecret
-
 def read (world : World) (pinned : Option Coordinate) (valueAt : Nat → Nat) : Answer :=
   match select world pinned with
   | .error reason => .denied reason
   | .ok coordinate =>
-    match authorize world with
-    | .error reason => .denied reason
-    | .ok secret =>
-      let value := valueAt coordinate.commitId
-      .projected coordinate value (if secret then some value else none)
+    let value := valueAt coordinate.commitId
+    .projected coordinate value (if world.disclosesSecret then some value else none)
 
 theorem replaced_incarnation_refuses_old_pin (world : World) (start commitId : Nat)
     (valueAt : Nat → Nat) (principal : world.principalActive = true)
-    (grant : world.grantActive = true) :
+    (grant : world.grantActive = true) (policy : world.policyAllowsRead = true) :
     read (recreateBranch (deleteBranch world) start)
       (some ⟨world.lifecycleIncarnation, commitId⟩) valueAt = .denied .foreignIncarnation := by
-  simp [read, select, recreateBranch, deleteBranch, principal, grant]
+  simp [read, select, recreateBranch, deleteBranch, principal, grant, policy]
 
 theorem live_head_and_pinned_commit_are_independent
     (world : World) (coordinate : Coordinate) (undoTo redoTo : Nat) (valueAt : Nat → Nat)
     (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation) :
     read (moveHead world undoTo) (some coordinate) valueAt =
     read (moveHead (moveHead world undoTo) redoTo) (some coordinate) valueAt := by
-  simp [read, select, moveHead, same, authorize]
+  simp [read, select, moveHead, same] <;> rfl
 
 theorem pinned_read_obeys_principal_revocation (world : World) (coordinate : Coordinate)
     (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) :
@@ -96,11 +90,10 @@ theorem pinned_read_obeys_grant_revocation (world : World) (coordinate : Coordin
 
 theorem pinned_read_obeys_policy_revocation (world : World) (coordinate : Coordinate)
     (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head)
-    (principal : world.principalActive = true) (grant : world.grantActive = true)
-    (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation) :
+    (principal : world.principalActive = true) (grant : world.grantActive = true) :
     read { world with policyAllowsRead := false } (some coordinate) valueAt =
     .denied .refusedPolicy := by
-  simp [read, select, authorize, atHead, principal, grant, same]
+  simp [read, select, atHead, principal, grant]
 
 theorem pinned_read_uses_current_disclosure (world : World) (coordinate : Coordinate)
     (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head)
@@ -109,7 +102,7 @@ theorem pinned_read_uses_current_disclosure (world : World) (coordinate : Coordi
     (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation) :
     read { world with disclosesSecret := false } (some coordinate) valueAt =
     .projected coordinate (valueAt coordinate.commitId) none := by
-  simp [read, select, authorize, atHead, principal, grant, policy, same]
+  simp [read, select, atHead, principal, grant, policy, same]
 
 def openWorld : World := ⟨0, some 1, true, true, true, true⟩
 

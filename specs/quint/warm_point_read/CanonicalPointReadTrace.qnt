@@ -3,7 +3,7 @@ module CanonicalPointReadTrace {
 
   type State = {
     took: str, argument: int, lifecycleIncarnation: int, head: int,
-    denial: str, selected: int, value: int,
+    denial: str, selected: int, value: int, secret: int,
   }
 
   action start = init
@@ -22,6 +22,7 @@ module CanonicalPointReadTrace {
       answer.denial == state.denial,
       answer.commitId == state.selected,
       answer.value == state.value,
+      state.secret >= 0 implies answer.secret == (state.secret == 1),
     },
   }
 }
