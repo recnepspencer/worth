@@ -13,10 +13,15 @@ fn rule(session: &worth_query_host::Session<'_, Program>) -> RuleRow {
 }
 
 /// How many occurrences catching the session's branch up to the first due time fires.
-fn fired_on(session: &worth_query_host::Session<'_, Program>) -> usize {
+fn fired_on(
+    session: &worth_query_host::Session<'_, Program>,
+    clock: &worth_query_host::facade::temporal_contribution::WorthQueryDesktopClockHandle<Clock>,
+) -> usize {
     let now = WorthQueryClockCoordinate::from_nanoseconds(10);
     let policy = WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap();
-    let report = session.schedule().catch_up_until::<Recurrence>(now, policy);
+    let report = session
+        .schedule()
+        .catch_up_until::<Recurrence>(clock, now, policy);
     report.expect("the branch catches up").fired()
 }
 
@@ -33,13 +38,18 @@ fn lands_once(home: Home<Program>, clock: &WorthQueryAdmissionClock) {
     let production = home.local_session(owner(), clock).unwrap();
     let branches = production.branches();
     let main = production.branch();
+    let clock_authority = home.desktop_clock::<Recurrence>().unwrap();
     let at = branches.observe(main).unwrap().revision();
     let name = BranchName::new("draft").unwrap();
     let draft = branches.create_branch(main, &name, at).unwrap().branch();
-    assert_eq!(fired_on(&production), 1, "main fires the due occurrence");
+    assert_eq!(
+        fired_on(&production, &clock_authority),
+        1,
+        "main fires the due occurrence"
+    );
     let on_draft = home.local_session(owner(), clock).unwrap().on_branch(draft);
     assert_eq!(
-        fired_on(&on_draft),
+        fired_on(&on_draft, &clock_authority),
         1,
         "the branch fires the same occurrence"
     );
@@ -59,7 +69,11 @@ fn lands_once(home: Home<Program>, clock: &WorthQueryAdmissionClock) {
     );
     let merged = rule(&production);
     assert_eq!(merged.fired, 1, "the occurrence landed once: {merged:?}");
-    assert_eq!(fired_on(&production), 0, "and is not fired again");
-    drop((production, on_draft));
+    assert_eq!(
+        fired_on(&production, &clock_authority),
+        0,
+        "and is not fired again"
+    );
+    drop((production, on_draft, clock_authority));
     home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
 }

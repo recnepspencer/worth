@@ -1,7 +1,7 @@
 //! World selects one actual product reference as the serving root.
 use super::*;
 use crate::branch::registry::ProductBranchRegistry;
-use crate::branch::{BranchProtectionDenial, TagName};
+use crate::branch::{BranchProtectionDenial, ProductBranchPurpose, TagName, WorkspaceCustodyMode};
 use crate::durability::{
     WorldArtifactInput, WorldDurableArtifact, WorldDurablePublicationStop,
     WorldDurableSettlementStop, WorldHeadInput,
@@ -136,6 +136,20 @@ where
                 request.check_live().map_err(Denial::Stopped)?;
                 if successor.frontier_tag().is_some() {
                     return Err(Denial::Protection(BranchProtectionDenial::ImmutableTag));
+                }
+                if let ProductBranchPurpose::WorkspaceGesture { parent_ordinal } =
+                    successor.purpose()
+                {
+                    if parent_ordinal != expected.lifecycle_incarnation().ordinal() {
+                        return Err(Denial::CandidateSourceMismatch);
+                    }
+                    if root.protection_state().rules.custody_mode()
+                        != WorkspaceCustodyMode::Personal
+                    {
+                        return Err(Denial::Protection(
+                            BranchProtectionDenial::NavigationForbidden,
+                        ));
+                    }
                 }
                 // Both heads are held still here, so this is the instant the
                 // root's rules are judged and, below, handed on.

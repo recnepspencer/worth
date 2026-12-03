@@ -11,10 +11,12 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranch, WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
     WorthQueryProductBranchCreationRecovery, WorthQueryProductBranchReadIdentity,
-    WorthQueryWorkspaceBranchName,
+    WorthQueryWorkspaceGestureFork,
 };
 
 use super::WorthQueryApplicationHome;
+use crate::session::workspace::SessionWorkspaceDenial;
+use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 
 mod creation;
 mod denials;
@@ -223,7 +225,8 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         branch: WorthQueryProductBranch,
         scope: &WorthQueryRequestScope,
         lease: &worth_execution::ExecutionResourceLease,
-    ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
+        admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
+    ) -> Result<WorthQueryPreviewFork<'_, Schema>, SessionWorkspaceDenial> {
         let mode = PreviewMode::RelationalOnly;
         let expected = creation::fork_expected_from_branch(
             self,
@@ -232,7 +235,8 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             lease,
             None,
             mode,
-            Some(WorthQueryWorkspaceBranchName::gesture()),
+            Some(WorthQueryWorkspaceGestureFork),
+            admit,
         )?;
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
@@ -285,13 +289,23 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
-        self.adopt_preview_with_head(preview, |_| {})
-            .map(|(previous, _)| previous)
+        let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
+        self.adopt_preview_with_head(
+            preview,
+            &scope,
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            |_| Ok(()),
+            |_| {},
+        )
+        .map(|(previous, _)| previous)
     }
 
     pub(crate) fn adopt_preview_with_head<'home>(
         &'home self,
         preview: WorthQueryPreviewFork<'home, Schema>,
+        scope: &WorthQueryRequestScope,
+        funding: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+        admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
         on_adopted: impl FnOnce(&worth_runtime_world::facade::ProductBranchObservation),
     ) -> Result<
         (
@@ -313,17 +327,18 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .redo_tip(source)
             .ok()
             .flatten();
-        let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
-        let result = self
-            .graph_runtime()
-            .with_application_completion(&scope, |phase| {
-                let _root_change = self.lock_root_change();
-                preview
-                    .expected
-                    .adopt_product_root(&phase, Some(preview.label()))
-            });
+        let result =
+            self.graph_runtime()
+                .with_funded_application_completion(scope, funding, |phase| {
+                    let _root_change = self.lock_root_change();
+                    admit(&phase).map_err(WorthQueryPreviewAdoptDenial::Authorization)?;
+                    Ok(preview
+                        .expected
+                        .adopt_product_root(&phase, Some(preview.label())))
+                });
         let adopted = result
             .map_err(WorthQueryPreviewAdoptDenial::Advancement)
+            .and_then(|admitted| admitted)
             .and_then(|adopted| {
                 if let Some(head) = adopted.adopted_head() {
                     on_adopted(head);

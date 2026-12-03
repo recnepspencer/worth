@@ -214,7 +214,12 @@ where
                     .map_err(|_| Denial::RecoveryCapacity)?,
             );
             reservation
-                .install_readmitted_branch(source, branch, incarnation, &mut Some(cell))
+                .install_readmitted_branch(
+                    source,
+                    branch,
+                    incarnation,
+                    &mut Some(cell.with_purpose(intent.purpose)),
+                )
                 .map_err(|_| Denial::BranchLineage)?;
             Ok((observation, origin))
         })()

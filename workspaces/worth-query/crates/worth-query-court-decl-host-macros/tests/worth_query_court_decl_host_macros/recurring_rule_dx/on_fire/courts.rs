@@ -51,6 +51,7 @@ fn unqualified_callbacks_resolve_despite_generated_locals_with_the_same_names() 
     let report = session
         .schedule()
         .catch_up_until::<Recurrence>(
+            &home.desktop_clock::<Recurrence>().unwrap(),
             WorthQueryClockCoordinate::from_nanoseconds(10),
             WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap(),
         )
@@ -90,6 +91,7 @@ fn catch_up_commits_one_linked_task_with_each_rule_advance_on_both_media() {
                 let report = session
                     .schedule()
                     .catch_up_until::<Recurrence>(
+                        &home.desktop_clock::<Recurrence>().unwrap(),
                         WorthQueryClockCoordinate::from_nanoseconds(25),
                         WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap(),
                     )
@@ -114,6 +116,7 @@ fn catch_up_commits_one_linked_task_with_each_rule_advance_on_both_media() {
             let report = session
                 .schedule()
                 .catch_up_until::<Recurrence>(
+                    &home.desktop_clock::<Recurrence>().unwrap(),
                     WorthQueryClockCoordinate::from_nanoseconds(now),
                     WorthQueryTemporalCatchUpPolicy::bounded(4).unwrap(),
                 )
@@ -164,6 +167,7 @@ fn callback_refusals_preserve_the_domain_reason_and_commit_nothing_on_both_media
             let report = session
                 .schedule()
                 .catch_up_until::<Recurrence>(
+                    &home.desktop_clock::<Recurrence>().unwrap(),
                     WorthQueryClockCoordinate::from_nanoseconds(25),
                     WorthQueryTemporalCatchUpPolicy::bounded(4).unwrap(),
                 )

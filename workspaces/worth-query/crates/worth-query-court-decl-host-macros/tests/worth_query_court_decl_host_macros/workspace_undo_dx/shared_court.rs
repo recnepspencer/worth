@@ -65,3 +65,21 @@ fn a_shared_branch_refuses_undo_and_sharing_releases_the_redo_tip() {
         assert!(!personal.can_redo, "the released tip is not redone");
     });
 }
+
+#[test]
+fn a_shared_branch_refuses_to_begin_an_undo_group_with_the_revert_hint() {
+    on_each_medium("shared-group", |desk| {
+        protect(&desk, BranchProtection::protected().share_workspace());
+        let before = desk.cursor().head;
+        let session = desk.session();
+        assert!(matches!(
+            session.undo().begin_group("Edit"),
+            Err(UndoDenial::SharedBranchRequiresRevert { branch: None })
+        ));
+        assert!(matches!(
+            session.into_owned().undo().begin_group("Edit"),
+            Err(UndoDenial::SharedBranchRequiresRevert { branch: None })
+        ));
+        assert_eq!(desk.cursor().head, before);
+    });
+}

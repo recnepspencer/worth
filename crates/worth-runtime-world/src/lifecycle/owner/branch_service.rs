@@ -103,6 +103,7 @@ where
         &self,
         source: ProductBranchObservation,
         name: ProductBranchName,
+        purpose: crate::branch::ProductBranchPurpose,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
     ) -> Result<ProductBranchObservation, RuntimeWorldBranchAdmissionDenial> {
         // The reference cell is the only authority for a head. A source the
@@ -143,7 +144,13 @@ where
         #[cfg(test)]
         install_control::pause_before_source_guarded_install(self.owner_identity());
         reservation
-            .install_from_source(&source, branch, lifecycle, &mut Some(cell), cancellation)
+            .install_from_source(
+                &source,
+                branch,
+                lifecycle,
+                &mut Some(cell.with_purpose(purpose)),
+                cancellation,
+            )
             .map_err(|failure| map_source_install_denial(failure.denial))?;
         drop(operation);
         Ok(observation)

@@ -220,17 +220,12 @@ pub(super) fn prepare_grant_path(
     let template = grant_template(installed)?;
     let mut predicates = template.plan.predicates().to_vec();
     append_grant_predicates(installed, request, sample, &mut predicates);
-    let mut plan = template
-        .plan
-        .clone()
-        .with_predicates(predicates)
-        .with_entity_anchors(
-            super::path_preparation::context_anchors(request, template)?
-                .into_iter()
-                .chain(super::path_preparation::resource_anchor(
-                    installed, request, template,
-                )),
-        );
+    let mut plan = super::path_preparation::pin_resource_path(
+        installed,
+        request,
+        template.plan.clone().with_predicates(predicates),
+    )
+    .with_entity_anchors(super::path_preparation::context_anchors(request, template)?);
     if let (Some(traversal), Some(entity)) =
         (&installed.request().related_relation, request.related())
     {

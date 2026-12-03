@@ -60,7 +60,7 @@ pub(super) fn traverse_transitive<A: RelationalAuthorizationObservationAdmission
 /// Tracks `expanded` separately from `emitted` so strict (`include_self == false`)
 /// traversals emit `start` only if a real cycle of length `1..=max_depth` returns
 /// to it, while still expanding `start` at most once.
-fn compute_transitive_closure<A: RelationalAuthorizationObservationAdmission>(
+pub(super) fn compute_transitive_closure<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,
     traversal: &RelationalAuthorizationTraversal,

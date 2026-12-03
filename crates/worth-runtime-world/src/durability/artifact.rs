@@ -33,7 +33,7 @@ use worth_foundational::facade::{
     DurableWorldOwnerIdentity, HomeIncarnation, WorldDurableJournal,
 };
 use worth_proof::ReferenceMoveDecision;
-pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(10);
+pub const WORLD_ARTIFACT_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(11);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct DurableWorldHead {

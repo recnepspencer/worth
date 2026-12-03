@@ -25,6 +25,26 @@ use super::schema::DaymarkSchema;
 
 impl InstallableProgram for DaymarkProgram {
     type Schema = DaymarkSchema;
+
+    fn branch_authorization(
+    ) -> Option<worth_query_host::facade::branches::BranchAuthorization<DaymarkSchema>> {
+        use super::authorization::governs;
+        use worth_query_host::facade::branches::BranchAuthorization;
+        Some(
+            BranchAuthorization::reading(governs())
+                .creating(governs())
+                .merging(governs())
+                .deleting(governs())
+                .administering(governs()),
+        )
+    }
+
+    fn fork_authorization(
+    ) -> Option<worth_query_host::facade::forks::ForkAuthorization<DaymarkSchema>> {
+        Some(worth_query_host::facade::forks::ForkAuthorization::forking(
+            super::authorization::governs(),
+        ))
+    }
 }
 
 type DaymarkHome = Home<DaymarkProgram>;

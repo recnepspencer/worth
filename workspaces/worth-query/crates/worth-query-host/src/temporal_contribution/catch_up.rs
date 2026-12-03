@@ -4,7 +4,6 @@ mod types;
 
 use worth_execution::ExecutionRequest;
 use worth_query_execution::facade::{
-    application_home_integration::home_branch_observation,
     primary_graph::{
         WorthQueryConditionalClockHandle, WorthQueryConditionalClockObservationOutcome,
         WorthQueryGranularInvalidationDeliveryBatch, WorthQueryPrimaryGraphApplicationRuntime,
@@ -20,7 +19,7 @@ use super::{
 };
 use classification::{
     classify_advancement_stop, classify_branch_stop, classify_clock_port_denial,
-    classify_observation_failure, classify_work_ceiling_denial, empty_report, CatchUpAccumulator,
+    classify_observation_failure, classify_work_ceiling_denial, CatchUpAccumulator,
 };
 
 pub use occurrence_refusal::{
@@ -49,14 +48,17 @@ where
     Schema: ApplicationSchema + 'static,
     Binding: WorthQueryDesktopTemporalHomeBinding<Schema>,
 {
-    if !binding.desktop_clock().shares_state_with(desktop_clock) {
-        return Err(WorthQueryTemporalCatchUpDenial::ForeignClockHandle);
-    }
-    if let Err(denial) = execution.consult() {
-        return Ok(empty_report(classify_work_ceiling_denial(&denial), true));
-    }
-    advance_product_clock(runtime, branch, desktop_clock, target_now)?;
-    pump_temporal_catch_up(runtime, branch, binding.clock_handle(), execution, policy)
+    pump_until(
+        runtime,
+        branch,
+        binding,
+        desktop_clock,
+        target_now,
+        execution,
+        policy,
+        || Ok(()),
+        None::<&mut fn(_)>,
+    )
 }
 
 /// Streaming variant of [`pump_temporal_catch_up_until`] forwarding every
@@ -77,43 +79,54 @@ where
     Schema: ApplicationSchema + 'static,
     Binding: WorthQueryDesktopTemporalHomeBinding<Schema>,
 {
+    let mut on_invalidations = on_invalidations;
+    pump_until(
+        runtime,
+        branch,
+        binding,
+        desktop_clock,
+        target_now,
+        execution,
+        policy,
+        || Ok(()),
+        Some(&mut on_invalidations),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn pump_until<Schema, Binding, Sink>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    branch: WorthQueryProductBranch,
+    binding: &Binding,
+    desktop_clock: &WorthQueryDesktopClockHandle<Binding::Clock>,
+    target_now: WorthQueryClockCoordinate<Binding::Clock>,
+    execution: &ExecutionRequest<'_, '_>,
+    policy: WorthQueryTemporalCatchUpPolicy,
+    readmit_step: impl FnMut() -> Result<(), WorthQueryTemporalCatchUpDenial>,
+    sink: Option<&mut Sink>,
+) -> Result<WorthQueryTemporalCatchUpReport<Binding::Clock>, WorthQueryTemporalCatchUpDenial>
+where
+    Schema: ApplicationSchema + 'static,
+    Binding: WorthQueryDesktopTemporalHomeBinding<Schema>,
+    Sink: FnMut(WorthQueryGranularInvalidationDeliveryBatch),
+{
     if !binding.desktop_clock().shares_state_with(desktop_clock) {
         return Err(WorthQueryTemporalCatchUpDenial::ForeignClockHandle);
     }
-    if let Err(denial) = execution.consult() {
-        return Ok(empty_report(classify_work_ceiling_denial(&denial), true));
-    }
-    advance_product_clock(runtime, branch, desktop_clock, target_now)?;
-    pump_temporal_catch_up_observing(
+    pump_loop(
         runtime,
         branch,
         binding.clock_handle(),
         execution,
         policy,
-        on_invalidations,
+        readmit_step,
+        Some(|| {
+            desktop_clock
+                .advance_to(target_now)
+                .map_err(WorthQueryTemporalCatchUpDenial::ClockAdvance)
+        }),
+        sink,
     )
-}
-
-/// A fork borrows this clock's Signal basis from the Home. Fence it
-/// before changing the clock, including callers of the direct pump APIs.
-fn advance_product_clock<Schema: ApplicationSchema, Clock: WorthQueryNamedClock>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    branch: WorthQueryProductBranch,
-    clock: &WorthQueryDesktopClockHandle<Clock>,
-    now: WorthQueryClockCoordinate<Clock>,
-) -> Result<(), WorthQueryTemporalCatchUpDenial> {
-    let selected = home_branch_observation(runtime, branch)
-        .map_err(WorthQueryTemporalCatchUpDenial::BranchObservation)?;
-    if runtime
-        .product_runtime()
-        .environment_of(selected.branch_identity().name().as_str())
-        .is_some()
-    {
-        return Err(WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis);
-    }
-    clock
-        .advance_to(now)
-        .map_err(WorthQueryTemporalCatchUpDenial::ClockAdvance)
 }
 
 /// Pumps due timed intents from the currently installed named clock source
@@ -137,6 +150,8 @@ where
         clock_handle,
         execution,
         policy,
+        || Ok(()),
+        None::<fn() -> _>,
         None::<&mut fn(_)>,
     )
 }
@@ -161,16 +176,21 @@ where
         clock_handle,
         execution,
         policy,
+        || Ok(()),
+        None::<fn() -> _>,
         Some(&mut on_invalidations),
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn pump_loop<Schema, Node, Clock, Sink>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     branch: WorthQueryProductBranch,
     clock_handle: &WorthQueryConditionalClockHandle<Schema, Node, Clock>,
     execution: &ExecutionRequest<'_, '_>,
     policy: WorthQueryTemporalCatchUpPolicy,
+    mut readmit_step: impl FnMut() -> Result<(), WorthQueryTemporalCatchUpDenial>,
+    mut advance: Option<impl FnOnce() -> Result<(), WorthQueryTemporalCatchUpDenial>>,
     mut sink: Option<&mut Sink>,
 ) -> Result<WorthQueryTemporalCatchUpReport<Clock>, WorthQueryTemporalCatchUpDenial>
 where
@@ -196,7 +216,7 @@ where
                     return Ok(state.finish(status, true));
                 }
                 let refusal = WorthQueryTemporalCatchUpDenial::BranchSelection(denial);
-                if state.has_progress_or_batches() {
+                if step != 0 || state.has_progress_or_batches() {
                     return Ok(state.finish(
                         WorthQueryTemporalCatchUpStatus::StepRefused(Box::new(refusal)),
                         true,
@@ -209,7 +229,7 @@ where
                     return Ok(state.finish(status, true));
                 }
                 let refusal = WorthQueryTemporalCatchUpDenial::Advancement(denial);
-                if state.has_progress_or_batches() {
+                if step != 0 || state.has_progress_or_batches() {
                     return Ok(state.finish(
                         WorthQueryTemporalCatchUpStatus::StepRefused(Box::new(refusal)),
                         true,
@@ -221,11 +241,14 @@ where
         let mut port = match selected.conditional_clock(execution, clock_handle) {
             Ok(port) => port,
             Err(denial) => {
+                if matches!(denial.kind(), worth_query_execution::facade::primary_graph::WorthQueryConditionalClockObservationDenialKind::SharedForkSignalBasis) {
+                    return Err(WorthQueryTemporalCatchUpDenial::SharedForkSignalBasis);
+                }
                 if let Some(status) = classify_clock_port_denial(&denial) {
                     return Ok(state.finish(status, true));
                 }
                 let refusal = WorthQueryTemporalCatchUpDenial::ClockPort(denial);
-                if state.has_progress_or_batches() {
+                if step != 0 || state.has_progress_or_batches() {
                     return Ok(state.finish(
                         WorthQueryTemporalCatchUpStatus::StepRefused(Box::new(refusal)),
                         true,
@@ -234,6 +257,21 @@ where
                 return Err(refusal);
             }
         };
+        if let Err(refusal) = readmit_step() {
+            if step == 0 {
+                return Err(refusal);
+            }
+            return Ok(state.finish(
+                WorthQueryTemporalCatchUpStatus::StepRefused(Box::new(refusal)),
+                true,
+            ));
+        }
+        if let Some(advance) = advance.take() {
+            if let Err(denial) = execution.consult() {
+                return Ok(state.finish(classify_work_ceiling_denial(&denial), true));
+            }
+            advance()?;
+        }
         let observation = port.observe_deltas(execution, |batch| {
             if let Some(callback) = sink.as_deref_mut() {
                 callback(batch);

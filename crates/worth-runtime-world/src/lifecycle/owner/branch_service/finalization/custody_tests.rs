@@ -263,7 +263,12 @@ fn retirement_before_caller_drop_does_not_erase_actual_installation() {
     assert_eq!(retired.owner_retirement_work().len(), 2);
     drop(child);
     let replacement = owner
-        .create_reused_branch(source.clone(), name, &cancellation.token())
+        .create_reused_branch(
+            source.clone(),
+            name,
+            crate::branch::ProductBranchPurpose::Ordinary,
+            &cancellation.token(),
+        )
         .unwrap();
     assert_ne!(replacement.lifecycle_incarnation(), old_incarnation);
     drop(custody);

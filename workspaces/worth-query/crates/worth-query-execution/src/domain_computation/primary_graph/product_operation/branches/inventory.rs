@@ -1,6 +1,6 @@
 //! Fresh selectors come from World's admitted cells, never stored live descriptors.
 use super::WorthQueryApplicationProductBranches;
-use crate::basis::{WorthQueryProductBranch, WorthQueryWorkspaceBranchName};
+use crate::basis::WorthQueryProductBranch;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryForeignAdvancementPhase,
 };
@@ -120,9 +120,12 @@ fn unsettled_gestures(
         if branch.served_as_root() || branch.is_archived() {
             return None;
         }
-        let name = branch.branch_identity().name().as_str();
-        let parent = WorthQueryWorkspaceBranchName::parent_ordinal(name)?;
+        let worth_runtime_world::facade::ProductBranchPurpose::WorkspaceGesture { parent_ordinal } =
+            branch.purpose()
+        else {
+            return None;
+        };
         let fork = WorthQueryProductBranch::from_occurrence(branch.lifecycle_incarnation());
-        Some((fork, parent))
+        Some((fork, parent_ordinal))
     })
 }

@@ -130,6 +130,7 @@ pub(crate) struct ReadmittedHorizonInstall<'a> {
     pub(crate) generation: worth_foundational::facade::DurableProductReferenceGeneration,
     pub(crate) commit: worth_foundational::facade::DurableCompositeCommitIdentity,
     pub(crate) is_root_branch: bool,
+    pub(crate) purpose: crate::branch::ProductBranchPurpose,
     pub(crate) initial_generation: crate::identity::ProductBranchReferenceGeneration,
     pub(crate) retirement_boundary:
         Option<worth_foundational::facade::DurableCompositeCommitIdentity>,
@@ -266,7 +267,8 @@ where
                         protection,
                         install.initial_generation,
                     )
-                    .map_err(|_| Denial::BranchLineage)?,
+                    .map_err(|_| Denial::BranchLineage)?
+                    .with_purpose(install.purpose),
                 );
                 if install.is_root_branch {
                     let mut reservation = self

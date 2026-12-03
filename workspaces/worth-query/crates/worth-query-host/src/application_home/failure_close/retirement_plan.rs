@@ -32,10 +32,7 @@ pub(super) fn prepare<Schema: ApplicationSchemaComposition, Program: 'static>(
 #[inline(never)]
 fn prepare_pre_world<Schema: ApplicationSchemaComposition, Program: 'static>(
     source: Box<OpenFailure<Schema, Program>>,
-) -> Result<
-    OpeningClosePlan<Schema, Program>,
-    Box<OpenFailure<Schema, Program>>,
-> {
+) -> Result<OpeningClosePlan<Schema, Program>, Box<OpenFailure<Schema, Program>>> {
     use OpenFailure::*;
     Ok(match *source {
         Preparation(_) => OpeningClosePlan::NoHome,
@@ -140,10 +137,7 @@ fn prepare_pre_world<Schema: ApplicationSchemaComposition, Program: 'static>(
 #[inline(never)]
 fn prepare_existing_and_transition_world<Schema: ApplicationSchemaComposition, Program: 'static>(
     source: Box<OpenFailure<Schema, Program>>,
-) -> Result<
-    OpeningClosePlan<Schema, Program>,
-    Box<OpenFailure<Schema, Program>>,
-> {
+) -> Result<OpeningClosePlan<Schema, Program>, Box<OpenFailure<Schema, Program>>> {
     use OpenFailure::*;
     Ok(match *source {
         TransitionComposition { query, home, cause } => world(
@@ -261,6 +255,13 @@ fn prepare_fresh_world<Schema: ApplicationSchemaComposition, Program: 'static>(
                 home,
             )
         }
+        GestureRecovery { query, home, cause } => world(
+            WorldQueryPreparation::GestureRecovery {
+                _query: query,
+                _cause: cause,
+            },
+            home,
+        ),
         HistoricalBranchReconciliation { query, home, cause } => world(
             WorldQueryPreparation::HistoricalBranchReconciliation {
                 _query: query,

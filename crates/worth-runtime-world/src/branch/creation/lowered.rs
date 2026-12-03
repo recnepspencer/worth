@@ -10,6 +10,7 @@ use super::ProductBranchCreationIntent;
 #[must_use = "a lowered creation plan is executed or dropped"]
 pub(crate) struct LoweredBranchCreationPlan {
     expected: ProductBranchObservation,
+    purpose: super::ProductBranchPurpose,
     relational: RelationalBranchCreationPlan,
     signal: SignalBranchCreationPlan,
     source_kind: super::BranchCreationSourceKind,
@@ -21,12 +22,14 @@ impl LoweredBranchCreationPlan {
         source: ProductBranchObservation,
         intent: ProductBranchCreationIntent,
     ) -> Result<Self, RuntimeWorldBranchAdmissionDenial> {
+        let purpose = intent.purpose(&source);
         let (_, plans) = intent.into_parts();
         let plans = plans.ok_or(RuntimeWorldBranchAdmissionDenial::PlansOmitted)?;
         let relational = plans.relational().clone();
         let signal = plans.signal().clone();
         Ok(Self {
             expected: source,
+            purpose,
             relational,
             signal,
             source_kind: super::BranchCreationSourceKind::Current,
@@ -49,6 +52,10 @@ impl LoweredBranchCreationPlan {
         &mut self,
     ) -> Option<worth_relational::facade::branch::AdmittedRelationalRetainedForkSource> {
         self.retained_native.take()
+    }
+
+    pub(crate) const fn purpose(&self) -> super::ProductBranchPurpose {
+        self.purpose
     }
 
     pub(crate) const fn expected(&self) -> &ProductBranchObservation {

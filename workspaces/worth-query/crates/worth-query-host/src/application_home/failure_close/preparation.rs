@@ -45,6 +45,10 @@ pub(super) enum WorldQueryPreparation<Schema: ApplicationSchemaComposition, Prog
         _query: super::super::UnadmittedHomeQueryService<Schema, Program>,
         _cause: ApplicationHomeOwnerAdmissionDenial,
     },
+    GestureRecovery {
+        _query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
+        _cause: Box<super::super::opening::GestureRecoveryDenial>,
+    },
     HistoricalBranchReconciliation {
         _query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
         _cause: worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,

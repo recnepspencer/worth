@@ -90,7 +90,7 @@ mod relation_law;
 mod renewal;
 mod resources;
 pub use resources::{SessionResourceCloseDenial, SessionResources};
-mod schedule;
+pub(crate) mod schedule;
 pub use schedule::{SessionSchedule, SessionScheduleDenial};
 mod scope_eligibility;
 mod settings;

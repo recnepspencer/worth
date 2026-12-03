@@ -85,7 +85,7 @@ pub struct Mapping;
 #[worth_query(
     entity,
     aspects(FolderFacts),
-    relations(FolderDoc),
+    relations(FolderDoc, FolderChild),
     reference(RootedSchema, Records)
 )]
 pub struct Folder;
@@ -145,6 +145,10 @@ pub struct GrantFolder;
     cross_context = ApplicationRelationCrossContextPolicy::AllowExplicit,
 )]
 pub struct FolderDoc;
+
+#[derive(WorthQueryRelation)]
+#[worth_query(to = Folder, from = Folder, reference(RootedSchema, Records), acyclic)]
+pub struct FolderChild;
 
 #[derive(WorthQueryRelation)]
 #[worth_query(

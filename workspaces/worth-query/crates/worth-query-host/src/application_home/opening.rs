@@ -62,6 +62,7 @@ mod custody;
 pub(super) mod existing;
 mod fresh;
 mod gesture_recovery;
+pub use gesture_recovery::GestureRecoveryDenial;
 pub(super) mod initialization;
 mod memory;
 mod memory_retention;

@@ -15,7 +15,7 @@ pub use crate::basis::{
     WorthQueryProductBranchCreationRecoveryReleaseFailure, WorthQueryProductBranchFork,
     WorthQueryProductBranchOwnerCleanupWork, WorthQueryProductBranchReadIdentity,
     WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches,
-    WorthQueryWorkspaceBranchName,
+    WorthQueryWorkspaceGestureFork,
 };
 pub use crate::domain_computation::application_aftermath::WorthQueryExternalDispatchPostureKind;
 pub use crate::domain_computation::execution_runtime::product_world::{

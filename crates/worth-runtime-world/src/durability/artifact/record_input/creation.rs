@@ -21,6 +21,7 @@ pub(crate) struct WorldCreationIntentInput<'a> {
     pub(crate) source: WorldHeadInput<'a>,
     pub(crate) destination: WorldHeadInput<'a>,
     pub(crate) program_revision: [u8; 32],
+    pub(crate) purpose: crate::branch::ProductBranchPurpose,
     pub(crate) relational: WorldRelationalCreationInput<'a>,
     pub(crate) signal: &'a Signal,
 }
@@ -33,6 +34,7 @@ impl<'a> WorldCreationIntentInput<'a> {
             source: head(&record.source),
             destination: head(&record.destination),
             program_revision: record.program_revision,
+            purpose: record.purpose,
             relational: match &record.relational {
                 Native::ReuseExact => WorldRelationalCreationInput::ReuseExact,
                 Native::ForkExact {
@@ -98,6 +100,7 @@ impl<'a> WorldCreationIntentInput<'a> {
             source: self.source.materialize()?,
             destination: self.destination.materialize()?,
             program_revision: self.program_revision,
+            purpose: self.purpose,
             relational,
             signal,
         };

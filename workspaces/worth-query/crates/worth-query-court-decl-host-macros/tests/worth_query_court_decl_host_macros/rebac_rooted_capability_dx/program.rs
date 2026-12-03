@@ -138,6 +138,7 @@ fn seed_grant(
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<RootedSchema>,
     installed: &WorthQueryInstalledApplicationSchema<RootedSchema>,
+    unrelated_siblings: u64,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     let binding = installed
         .principal_binding(UserBinding::reference())
@@ -157,13 +158,32 @@ fn seed(
             WorthQueryPrincipalMappingStatus::Enabled,
         )?;
     }
-    for folder in ["F1", "F2"] {
+    for folder in ["F1", "F2", "F1-child", "F1-grandchild", "F2-child"] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Folder::reference(), key(folder))
                 .field(FolderFacts::folder_id(), folder.to_owned()),
         )?;
     }
-    for (doc, folder) in [("D1", "F1"), ("D2", "F1"), ("D3", "F2")] {
+    for (from, to) in [
+        ("F1", "F1-child"),
+        ("F1-child", "F1-grandchild"),
+        ("F2", "F2-child"),
+    ] {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            FolderChild::reference(),
+            format!("child-{from}-{to}"),
+            key(from),
+            key(to),
+        ))?;
+    }
+    for (doc, folder) in [
+        ("D1", "F1"),
+        ("D2", "F1"),
+        ("D3", "F2"),
+        ("D4", "F1-child"),
+        ("D5", "F1-grandchild"),
+        ("D6", "F2-child"),
+    ] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Document::reference(), key(doc))
                 .field(DocumentFacts::doc_id(), doc.to_owned())
@@ -175,6 +195,19 @@ fn seed(
             format!("fdoc-{folder}-{doc}"),
             key(folder),
             key(doc),
+        ))?;
+    }
+    for sibling in 0..unrelated_siblings {
+        let folder = format!("sibling-{sibling}");
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(Folder::reference(), key(&folder))
+                .field(FolderFacts::folder_id(), folder.clone()),
+        )?;
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            FolderChild::reference(),
+            format!("child-{folder}"),
+            key("F1"),
+            key(&folder),
         ))?;
     }
     // Rooted grants on Folder F1 (covering D1 and D2, NOT D3 in F2).
@@ -203,6 +236,10 @@ fn seed(
 }
 
 pub fn open_memory(time: Arc<ControlledTime>) -> RootedHome {
+    open_with_siblings(time, 0)
+}
+
+pub(super) fn open_with_siblings(time: Arc<ControlledTime>, siblings: u64) -> RootedHome {
     let build = ApplicationBuildIdentity::parse("61416141-6141-4141-8141-614161416141").unwrap();
     let clock: WorthQueryRuntimeClock = time.into();
     WorthQueryApplicationHome::open_memory(
@@ -210,7 +247,7 @@ pub fn open_memory(time: Arc<ControlledTime>) -> RootedHome {
             .with_authorization_time_source(
                 clock.with_admission_clock(WorthQueryAdmissionClock::system()),
             )
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
+            .with_initial_state(move |_, graph, installed| seed(graph, installed, siblings)),
     )
     .unwrap_or_else(|denial| panic!("Rooted Home opens: {denial:?}"))
 }

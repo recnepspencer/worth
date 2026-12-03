@@ -56,8 +56,9 @@ where
             self.admit_retained_source_lifecycle(&source)?;
         }
         if plans.is_exact_reuse() {
+            let purpose = intent.purpose(&source);
             return self
-                .create_reused_branch(source, intent.name().clone(), cancellation)
+                .create_reused_branch(source, intent.name().clone(), purpose, cancellation)
                 .map(RuntimeWorldBranchCreationOutcome::Performed);
         }
         creation::create_forked_branch(self, execution, source, intent, cancellation, retained)

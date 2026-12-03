@@ -81,7 +81,7 @@ fn abandon_with_open_previews(directory: Option<&Path>) {
     let (gesture, mut preview) = previewed(&session);
     drop(gesture);
     assert_closed(&mut preview, &session);
-    assert!(session.workspace().unsettled_gestures().unwrap().is_empty());
+    assert_eq!(session.workspace().unsettled_gestures().unwrap().len(), 1);
 
     let (gesture, mut preview) = previewed(&session);
     gesture
