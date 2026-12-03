@@ -1,4 +1,6 @@
 //! Plain, refused and coupled edits across actual branch settlement and reopen.
+mod crash;
+
 use super::settlement_publication_court::accepted_output_payloads;
 use super::sizing::{Widen, WidenAndMeasure};
 use super::*;
@@ -14,23 +16,14 @@ pub(crate) fn journey(
     probes: usize,
     close_before_crash: bool,
 ) -> Vec<Value> {
-    let open = || {
-        let clock = WorthQueryAdmissionClock::system();
-        let home = program::open_with_material_probes(Some(path), &clock, probes);
-        Workshop { home, clock }
+    let (retained, mut trace) = if probes == 0 {
+        let (_workshop, retained, trace) =
+            publish_before_reopen(path, width, probes, close_before_crash);
+        (retained, trace)
+    } else {
+        crash::kill_after_commit(path, width, probes, close_before_crash)
     };
-    let workshop = open();
-    let session = workshop.session();
-    let mut trace = vec![state("Init", false, false, 0)];
-    if close_before_crash {
-        branch_journey(&workshop, &session, width, 0, &mut trace);
-    }
-    let retained = publish_coupled_output(&workshop, &session, width, probes);
-    trace.push(state("Accepted", false, close_before_crash, retained.len()));
-    drop(session);
-    drop(workshop);
-
-    let reopened = open();
+    let reopened = open(path, probes);
     let session = reopened.session();
     assert_eq!(part(&session, 2).width, width);
     assert_eq!(footprint(&session, 2), Some(width * program::DEPTH));
@@ -43,6 +36,30 @@ pub(crate) fn journey(
     drop(session);
     reopened.close();
     trace
+}
+
+fn open(path: &Path, probes: usize) -> Workshop {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = program::open_with_material_probes(Some(path), &clock, probes);
+    Workshop { home, clock }
+}
+
+fn publish_before_reopen(
+    path: &Path,
+    width: u64,
+    probes: usize,
+    close_before_crash: bool,
+) -> (Workshop, Vec<Vec<u8>>, Vec<Value>) {
+    let workshop = open(path, probes);
+    let session = workshop.session();
+    let mut trace = vec![state("Init", false, false, 0)];
+    if close_before_crash {
+        branch_journey(&workshop, &session, width, 0, &mut trace);
+    }
+    let retained = publish_coupled_output(&workshop, &session, width, probes);
+    trace.push(state("Accepted", false, close_before_crash, retained.len()));
+    drop(session);
+    (workshop, retained, trace)
 }
 
 fn publish_coupled_output(

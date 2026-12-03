@@ -6,7 +6,6 @@ use super::*;
 
 const OBLIGATION_MAGIC: &[u8] = b"WQOBL001";
 const REDO: &[u8] = b"store.physical.wal.canonical-redo.v3";
-const PROJECTION: &[u8] = b"store.physical.recovery-projection.v17";
 
 #[test]
 fn plain_commits_append_zero_obligation_frames_to_directory_wal() {
@@ -74,16 +73,37 @@ fn count_obligation_frames(
 fn count_in_redo(mut bytes: &[u8]) -> usize {
     let mut count = 0;
     while let Some(start) = bytes.windows(REDO.len()).position(|part| part == REDO) {
-        let redo = &bytes[start + REDO.len()..];
-        let end = redo
-            .windows(PROJECTION.len())
-            .position(|part| part == PROJECTION)
-            .expect("canonical record redo carries its materialized recovery projection");
-        count += redo[..end]
-            .windows(OBLIGATION_MAGIC.len())
-            .filter(|part| *part == OBLIGATION_MAGIC)
-            .count();
-        bytes = &redo[end + PROJECTION.len()..];
+        let mut redo = &bytes[start + REDO.len()..];
+        let record_count = integer(&mut redo);
+        for _ in 0..record_count {
+            take(&mut redo, 4 + 8); // Record ordinal and LSN.
+            let target_count = integer(&mut redo);
+            for _ in 0..target_count {
+                field(&mut redo);
+                take(&mut redo, 32); // Resulting frame digest.
+            }
+            count += field(&mut redo)
+                .windows(OBLIGATION_MAGIC.len())
+                .filter(|part| *part == OBLIGATION_MAGIC)
+                .count();
+        }
+        field(&mut redo); // Recovery projection, including its independent wire version.
+        bytes = redo;
     }
     count
+}
+
+fn take<'a>(bytes: &mut &'a [u8], length: usize) -> &'a [u8] {
+    let (field, remaining) = bytes.split_at(length);
+    *bytes = remaining;
+    field
+}
+
+fn field<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
+    let length = usize::try_from(integer(bytes)).unwrap();
+    take(bytes, length)
+}
+
+fn integer(bytes: &mut &[u8]) -> u64 {
+    u64::from_le_bytes(take(bytes, 8).try_into().unwrap())
 }
