@@ -1,10 +1,12 @@
 //! One actual Home checkpoint owner serves manual and automatic advancement.
 mod controls_for_test;
+mod upkeep_source;
 use super::{
     owner::HomeCheckpointOwner, ApplicationHomeCheckpoint as Summary,
     ApplicationHomeCheckpointDenial as Denial, ApplicationHomeCheckpointLimits,
 };
 use std::sync::Arc;
+pub(super) use upkeep_source::UpkeepSource;
 use worth_execution::ExecutionRequest;
 use worth_runtime_world::facade::WorldCheckpointPort;
 use worth_store::physical_runtime::ServingPhysicalRuntime;
@@ -42,15 +44,27 @@ impl std::fmt::Debug for ApplicationHomeCheckpointOperation {
 impl ApplicationHomeCheckpointOperation {
     /// Admit this Home's automatic allowance before Host service begins.
     /// The same worker also serves close without a Query-specific registration.
+    /// `BackgroundBounded` limits also start the Home's one upkeep thread.
     pub fn install_home_checkpoint_maintenance(&self) -> Result<(), Denial> {
-        self.owner.maintenance.install(self.limits)
+        self.owner.maintenance.install(self, self.limits)
     }
     pub fn checkpoint_maintenance_is_active(&self) -> bool {
         self.owner.maintenance.is_active()
     }
+    /// Stop and join this Home's background upkeep, draining its in-flight
+    /// checkpoint, before Home retirement. Later automatic upkeep on this
+    /// Home runs synchronously; a panicked worker is refused here.
+    pub fn retire_checkpoint_maintenance(&self) -> Result<(), Denial> {
+        self.owner.maintenance.retire_upkeep()
+    }
     /// Automatic upkeep never borrows the threshold-crossing caller's request.
     /// When the retained exact inspection proves nothing is pending or due,
-    /// no worker starts and no journal is read: the result is the same `None`.
+    /// no worker is woken and no journal is read: the result is `None`.
+    ///
+    /// With background upkeep the due checkpoint runs on the Home's upkeep
+    /// thread and the result is `None`; this call waits only while uncovered
+    /// WAL is at the hard backpressure bound. Otherwise the checkpoint runs
+    /// before return and its summary is the result.
     pub fn automatic_checkpoint_maintenance(&self) -> Result<Option<Summary>, Denial> {
         if !self.owner.maintenance.is_active()
             && self.native.cold_storage_reads().is_some()
@@ -60,7 +74,20 @@ impl ApplicationHomeCheckpointOperation {
         {
             return Ok(None);
         }
+        if let Some(upkeep) = self.owner.maintenance.upkeep() {
+            upkeep.wake(
+                || self.owner.uncovered_wal_bytes(&self.serving),
+                self.limits.hard_wal_backpressure_bytes().get(),
+            )?;
+            return Ok(None);
+        }
         self.owner.maintenance.advance(self, self.limits)
+    }
+    #[cfg(test)]
+    pub(crate) fn panic_next_upkeep_cycle(&self) {
+        if let Some(upkeep) = self.owner.maintenance.upkeep() {
+            upkeep.panic_next_cycle();
+        }
     }
     pub(crate) fn checkpoint_for_close(&self) -> Result<Summary, Denial> {
         self.owner.maintenance.capture(self, self.limits)

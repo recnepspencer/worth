@@ -24,7 +24,8 @@ use worth_query_testkit_host::facade::host::commit_cost::{
 
 const USAGE: &str = "usage: worth_sqlite_parity_probe --workload <name> --location <new dir> \
 [--rows N] [--checkpoints N] [--durability full|barrier|normal] [--warmup N] [--measured N] \
-[--batch N] [--normal-interval N] [--allow-debug]";
+[--batch N] [--normal-interval N] [--maintenance background|sync] [--checkpoint-entries N] \
+[--allow-debug]";
 
 fn parse(args: &[String], profile: &'static str) -> Result<Scenario, String> {
     let mut scenario = Scenario {
@@ -38,6 +39,7 @@ fn parse(args: &[String], profile: &'static str) -> Result<Scenario, String> {
         batch: 1_000,
         location: std::path::PathBuf::new(),
         profile,
+        checkpoint_limits: Default::default(),
     };
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
@@ -58,6 +60,28 @@ fn parse(args: &[String], profile: &'static str) -> Result<Scenario, String> {
                     .ok_or_else(|| format!("unknown workload {value}; known: {WORKLOADS:?}"))?;
             }
             "--location" => scenario.location = value.into(),
+            "--maintenance" => {
+                use worth_query_host::facade::WorthQueryMaintenanceExecutionMode as Mode;
+                let mode = match value.as_str() {
+                    "background" => Mode::BackgroundBounded,
+                    "sync" => Mode::SynchronousOnCommit,
+                    other => return Err(format!("unknown --maintenance {other}")),
+                };
+                scenario.checkpoint_limits = scenario.checkpoint_limits.with_maintenance_mode(mode);
+            }
+            "--checkpoint-entries" => {
+                // A count trigger due every N journal entries, other limits default.
+                let entries = std::num::NonZeroU64::new(number()?)
+                    .ok_or("--checkpoint-entries must be nonzero")?;
+                let defaults =
+                    worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits::default();
+                scenario.checkpoint_limits =
+                    worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits::new(
+                        entries,
+                        defaults.payload_bytes(),
+                    )
+                    .with_maintenance_mode(scenario.checkpoint_limits.maintenance_mode());
+            }
             "--rows" => scenario.rows = number()?,
             "--checkpoints" => scenario.prior_checkpoints = number()?,
             "--durability" => {

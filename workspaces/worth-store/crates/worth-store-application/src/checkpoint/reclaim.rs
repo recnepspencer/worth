@@ -18,8 +18,8 @@
 //! checkpoint.
 use worth_execution::ExecutionRequest;
 use worth_store::physical_runtime::{
-    PhysicalArenaEvacuationPassEnd, PhysicalReclaimBudget, PhysicalReclaimPassEnd,
-    ServingPhysicalRuntime,
+    PhysicalArenaEvacuationPassEnd, PhysicalMutationDeadline, PhysicalReclaimBudget,
+    PhysicalReclaimPassEnd, ServingPhysicalRuntime,
 };
 
 /// Artifacts and bytes one reclaim pass may retire.
@@ -33,11 +33,25 @@ const EVACUATION_MOVES: u64 = 64;
 const REPACK_GENERATIONS: u64 = 16;
 /// Repack-evacuate-reclaim rounds one checkpoint may run.
 const ROUNDS: usize = 2;
+/// How long reclamation waits for in-flight commits to leave the writer.
+const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 
+/// Reclamation publishes WAL-first commits and changes roots outside a
+/// managed mutation, and upkeep runs it beside commits: it holds the Home
+/// journal writer, so commits wait for it instead of racing or refusing.
+/// A writer that stays busy defers it to the next checkpoint.
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
 ) {
+    let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(WRITER_EXCLUSION_MILLIS)
+    else {
+        return;
+    };
+    let _ = serving.excluding_home_journal_writers(deadline, || rounds(serving, execution));
+}
+
+fn rounds(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) {
     for _ in 0..ROUNDS {
         let repack = serving.repack_sealed_pages_within_request(
             execution,

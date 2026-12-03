@@ -6,6 +6,7 @@ impl RecordPublicationDirector {
     pub(super) fn admit_publication_original(
         &self,
         attempt: &PhysicalMutationAttempt,
+        ordered_behind_pending: bool,
     ) -> Result<PendingPublicationLease, PhysicalPublicationAdmissionDenial> {
         loop {
             match self
@@ -13,7 +14,7 @@ impl RecordPublicationDirector {
                 .register_pending_publication(attempt.identity())
             {
                 Err(PhysicalPublicationAdmissionDenial::ScopeConflict(predecessor))
-                    if attempt.retains_publication_original() =>
+                    if ordered_behind_pending || attempt.retains_publication_original() =>
                 {
                     self.mutations.reach_checkpoint(
                         PhysicalMutationCheckpoint::PublicationAdmissionContended,

@@ -7,7 +7,7 @@ mod limits;
 mod maintenance;
 pub use cadence::ApplicationHomeCheckpointJournalObservation;
 pub use inspection::ApplicationHomeCheckpointInspection;
-pub use limits::ApplicationHomeCheckpointLimits;
+pub use limits::{ApplicationHomeCheckpointLimits, MaintenanceExecutionMode};
 pub use maintenance::ApplicationHomeCheckpointMaintenanceDenial;
 pub(crate) mod journey;
 mod manifest;

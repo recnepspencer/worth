@@ -9,7 +9,8 @@ pub use crate::checkpoint::{
     ApplicationHomeCheckpointInspection, ApplicationHomeCheckpointJournalObservation,
     ApplicationHomeCheckpointLimits, ApplicationHomeCheckpointMaintenanceDenial,
     ApplicationHomeCheckpointOperation, ApplicationHomeCheckpointRecovery, HomeManifestDenial,
-    RetiredApplicationHomeCheckpointOperation, HOME_CHECKPOINT_PROTOCOL, HOME_CHECKPOINT_VERSION,
+    MaintenanceExecutionMode, RetiredApplicationHomeCheckpointOperation, HOME_CHECKPOINT_PROTOCOL,
+    HOME_CHECKPOINT_VERSION,
 };
 pub use crate::close::{
     ApplicationHomeCloseDenial, ApplicationHomeCloseOutcome, ApplicationHomeClosePosture,

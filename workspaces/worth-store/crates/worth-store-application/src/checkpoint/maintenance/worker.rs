@@ -13,7 +13,7 @@ use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
 
-const WORKER_STACK_BYTES: usize = 2 << 20;
+pub(super) const WORKER_STACK_BYTES: usize = 2 << 20;
 // Native stack allocation/guard rounding fits one supported 64KiB OS granule.
 const WORKER_STACK_ROUNDING_BYTES: usize = 64 << 10;
 
@@ -42,11 +42,16 @@ impl MaintenanceWorker {
             .map_err(|_| Denial::SizeLimit)?
             .0
             .pad_to_align();
+        // The persistent upkeep thread replaces, never coexists with, the
+        // joined worker: its stack is the same bill; its control adds here.
+        let upkeep =
+            super::background::BackgroundUpkeep::control_layout().ok_or(Denial::SizeLimit)?;
         let backing = WORKER_STACK_BYTES
             .checked_add(WORKER_STACK_ROUNDING_BYTES)
             .and_then(|bytes| bytes.checked_add(task.size()))
             .and_then(|bytes| bytes.checked_add(handle.size()))
             .and_then(|bytes| bytes.checked_add(owner.size()))
+            .and_then(|bytes| bytes.checked_add(upkeep.size()))
             .ok_or(Denial::SizeLimit)?;
         std::num::NonZeroU64::new(u64::try_from(backing).map_err(|_| Denial::SizeLimit)?)
             .ok_or(Denial::SizeLimit)
@@ -101,6 +106,39 @@ impl MaintenanceWorker {
         self.execute(operation, Purpose::Close)?
             .ok_or(Denial::Maintenance(Maintenance::Unavailable))
     }
+    /// One background upkeep cycle on the calling persistent upkeep thread.
+    pub(super) fn advance_inline(
+        &self,
+        operation: &ApplicationHomeCheckpointOperation,
+    ) -> Result<Option<Summary>, Denial> {
+        let _active = self.activate()?;
+        let mut outcome = None;
+        let run = self.run(operation, Purpose::Advancement, &mut outcome);
+        Self::settle(run, outcome)
+    }
+    /// Abnormal retirement only: a stopped in-flight cycle leaves its attempt
+    /// to recovery. Clean close drains instead, keeping this token live.
+    pub(super) fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+    fn activate(&self) -> Result<ActiveWorker<'_>, Denial> {
+        self.active
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| Denial::Maintenance(Maintenance::Busy))?;
+        Ok(ActiveWorker(&self.active))
+    }
+    fn settle(
+        run: Result<(), WorkCeilingDenial>,
+        outcome: Option<Result<Option<Summary>, Denial>>,
+    ) -> Result<Option<Summary>, Denial> {
+        match outcome {
+            Some(result) => result,
+            None => {
+                run.map_err(Denial::Execution)?;
+                Err(Denial::Maintenance(Maintenance::Unavailable))
+            }
+        }
+    }
     fn execute(
         &self,
         operation: &ApplicationHomeCheckpointOperation,
@@ -111,7 +149,8 @@ impl MaintenanceWorker {
         result
     }
     // Sanctioned category: Home automatic checkpoint isolation. Source item:
-    // MaintenanceWorker::execute_scoped. Exactly one joined worker, never queued.
+    // MaintenanceWorker::execute_scoped. Synchronous upkeep and close capture:
+    // exactly one joined worker, never queued, never beside background upkeep.
     #[expect(
         clippy::disallowed_methods,
         reason = "Home checkpoint isolation: one joined Host-funded worker separates automatic advancement/close capture from caller meters"
@@ -121,10 +160,7 @@ impl MaintenanceWorker {
         operation: &ApplicationHomeCheckpointOperation,
         purpose: Purpose,
     ) -> Result<Option<Summary>, Denial> {
-        self.active
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map_err(|_| Denial::Maintenance(Maintenance::Busy))?;
-        let _active = ActiveWorker(&self.active);
+        let _active = self.activate()?;
         let mut outcome = None;
         let run = std::thread::scope(|scope| {
             let worker = std::thread::Builder::new()
@@ -136,13 +172,7 @@ impl MaintenanceWorker {
                 Err(payload) => std::panic::resume_unwind(payload),
             }
         })?;
-        match outcome {
-            Some(result) => result,
-            None => {
-                run.map_err(Denial::Execution)?;
-                Err(Denial::Maintenance(Maintenance::Unavailable))
-            }
-        }
+        Self::settle(run, outcome)
     }
     fn run(
         &self,

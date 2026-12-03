@@ -82,6 +82,7 @@ pub use worth_query_execution::facade::application_home_integration::QueryHomePr
 pub use worth_store_application::facade::ApplicationHomeQueryRootDenial;
 pub use worth_store_application::ApplicationHomeCheckpointLimits as WorthQueryApplicationHomeCheckpointLimits;
 pub use worth_store_application::ApplicationHomeCloseDenial::WorldCompositionRetained;
+pub use worth_store_application::MaintenanceExecutionMode as WorthQueryMaintenanceExecutionMode;
 pub use worth_store_application::{
     ApplicationHomeCheckpoint as WorthQueryApplicationHomeCheckpoint,
     ApplicationHomeCheckpointDenial,

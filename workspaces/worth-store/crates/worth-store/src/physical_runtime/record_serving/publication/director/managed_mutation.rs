@@ -44,8 +44,8 @@ impl RecordPublicationDirector {
         attempt: &PhysicalMutationAttempt,
     ) -> Result<Arc<CompletedPhysicalMutationFact>, PhysicalMutationTerminalFact> {
         let copy = self.copy_failure_obligation(&prepared);
-        let pending = match self.admit_publication_original(attempt)
-        {
+        let ordered = prepared.orders_behind_pending_publication();
+        let pending = match self.admit_publication_original(attempt, ordered) {
             Ok(pending) => pending,
             Err(PhysicalPublicationAdmissionDenial::ScopeConflict(_)) => {
                 return Err(self.pre_effect_terminal(
