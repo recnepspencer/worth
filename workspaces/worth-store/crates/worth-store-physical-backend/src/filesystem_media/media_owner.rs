@@ -102,7 +102,7 @@ impl FilesystemMediaOwner {
             .swap(false, Ordering::Relaxed)
     }
 
-    /// Admits one mutation after closing the cached append handle.
+    /// Admits one mutation without paths after closing the cached append handle.
     pub(super) fn begin_mutation(
         &self,
     ) -> Result<super::mutation_ownership::MutationAuthority<'_>, FilesystemMediaOwnerAdmissionDenial>
@@ -175,57 +175,18 @@ impl FilesystemMediaOwner {
     pub(super) fn issue_file_handle_identity(
         &self,
     ) -> Result<super::MediaHandleIdentity, FilesystemMediaOwnerAdmissionDenial> {
-        let generation = {
-            let update_counter = &self.next_file_handle_generation;
-            let mut current = update_counter.load(Ordering::Relaxed);
-            loop {
-                let next_value = current.checked_add(1);
-                let Some(updated_value) = next_value else {
-                    break Err(current);
-                };
-                match update_counter.compare_exchange_weak(
-                    current,
-                    updated_value,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(previous) => break Ok(previous),
-                    Err(reloaded_value) => current = reloaded_value,
-                }
-            }
-        }
-        .map_err(|_| {
+        let generation = next_identity(&self.next_file_handle_generation).ok_or(
             FilesystemMediaOwnerAdmissionDenial::Confinement(
                 NamespaceConfinementDenial::structural(
                     super::NamespaceConfinementDenialKind::AuthorityIdentityUnavailable,
                 ),
-            )
-        })?;
+            ),
+        )?;
         Ok(super::MediaHandleIdentity::new(self.identity(), generation))
     }
 
     pub(super) fn issue_operation_identity(&self) -> Option<super::MediaOperationIdentity> {
-        let current = {
-            let update_counter = &self.next_operation_identity;
-            let mut current = update_counter.load(Ordering::Relaxed);
-            loop {
-                let next_value = current.checked_add(1);
-                let Some(updated_value) = next_value else {
-                    break Err(current);
-                };
-                match update_counter.compare_exchange_weak(
-                    current,
-                    updated_value,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                ) {
-                    Ok(previous) => break Ok(previous),
-                    Err(reloaded_value) => current = reloaded_value,
-                }
-            }
-        }
-        .ok()?;
-        Some(super::MediaOperationIdentity::new(current))
+        next_identity(&self.next_operation_identity).map(super::MediaOperationIdentity::new)
     }
 
     pub(super) const fn boundary(&self) -> &super::fault_interposition::MediaFaultInterposer {
@@ -307,7 +268,20 @@ impl FilesystemMediaOwner {
         self.file_mutation_sequences.for_file(file)
     }
 
+    /// Admits one namespace mutation without paths after closing the cached
+    /// append handle.
     pub(super) fn begin_namespace_mutation(
+        &self,
+    ) -> Result<
+        super::mutation_ownership::CoordinatedNamespaceMutation<'_>,
+        FilesystemMediaOwnerAdmissionDenial,
+    > {
+        let namespace = self.lock_namespace_mutation()?;
+        self.append_handle.invalidate();
+        Ok(namespace)
+    }
+
+    fn lock_namespace_mutation(
         &self,
     ) -> Result<
         super::mutation_ownership::CoordinatedNamespaceMutation<'_>,
@@ -318,10 +292,11 @@ impl FilesystemMediaOwner {
             .namespace_mutation_sequence
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.append_handle.invalidate();
         Ok(super::mutation_ownership::CoordinatedNamespaceMutation::new(ownership, sequence))
     }
 
+    /// Admits a mutation of `paths` after closing an append handle related to
+    /// one of them; a handle of an unrelated artifact stays open.
     pub(super) fn begin_artifact_mutation(
         &self,
         paths: Vec<String>,
@@ -331,7 +306,7 @@ impl FilesystemMediaOwner {
     > {
         let ownership = self.admit_mutation()?;
         let coordinated = self.artifact_mutations.coordinate(ownership, paths);
-        self.append_handle.invalidate();
+        self.append_handle.invalidate_related(coordinated.paths());
         Ok(coordinated)
     }
 
@@ -352,6 +327,7 @@ impl FilesystemMediaOwner {
         (!self.boundary.schedules_faults()).then_some(&self.append_handle)
     }
 
+    /// `begin_artifact_mutation` under the namespace mutation lock.
     pub(super) fn begin_artifact_namespace_mutation(
         &self,
         paths: Vec<String>,
@@ -359,11 +335,11 @@ impl FilesystemMediaOwner {
         super::artifact_mutation_coordinator::CoordinatedArtifactNamespaceMutation<'_>,
         FilesystemMediaOwnerAdmissionDenial,
     > {
-        let namespace = self.begin_namespace_mutation()?;
+        let namespace = self.lock_namespace_mutation()?;
         let coordinated = self
             .artifact_mutations
             .coordinate_namespace(namespace, paths);
-        self.append_handle.invalidate();
+        self.append_handle.invalidate_related(coordinated.paths());
         Ok(coordinated)
     }
 
@@ -397,4 +373,13 @@ impl FilesystemMediaOwner {
     pub(super) fn read_handles(&self) -> Option<&super::artifact_tree::ArtifactReadHandleCache> {
         (!self.boundary.schedules_faults()).then_some(self.append_handle.read())
     }
+}
+
+/// Issues the counter's current value and advances it; `None` once exhausted.
+fn next_identity(counter: &AtomicU64) -> Option<u64> {
+    counter
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current.checked_add(1)
+        })
+        .ok()
 }

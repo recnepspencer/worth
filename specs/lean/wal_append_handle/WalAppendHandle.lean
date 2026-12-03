@@ -3,36 +3,59 @@ Cached WAL append handle and reused managed-mutation workers.
 
 Mirrors
   workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/
-    artifact_tree/append_handle.rs   `take`, `restore`, `invalidate`, `seal` -> `lookup`, slot updates
+    artifact_tree/append_handle.rs   `take`, `restore`, `invalidate`, `invalidate_related`,
+                                     `seal`, `keys_related`            -> `lookup`, `admission`
     artifact_tree/artifact_append.rs `append_artifact_exact_at`       -> `stepC` (`append`)
     artifact_tree/publication_effect/execution/file_synchronization.rs
                                      `synchronize_file_observed`      -> `stepC` (`sync`)
-    media_owner.rs                   `begin_mutation` / coordinated mutations (invalidate inside lock),
-                                     `invalidate_mutation_authority` (seals cache),
-                                     `begin_artifact_append_mutation` -> `mutate`
+    media_owner.rs                   `begin_mutation` / `begin_namespace_mutation` (close
+                                     whatever is cached), `begin_artifact_mutation` /
+                                     `begin_artifact_namespace_mutation` (close a handle
+                                     related to a named path), `invalidate_mutation_authority`
+                                     (seals the cache), `begin_artifact_append_mutation` -> `admission`
   workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/
     managed_work/worker_pool.rs      `dispatch`, `park`               -> `dispatch`, `finish`
 
-Media. A path names a file identity; a file has a length. The uncached
-reference (`stepR`) opens the directory and the file, duplicates the handle
-and queries its identity on every append and sync. The cached step (`stepC`)
-keeps the handle of the last completed append or sync: a hit on the same path
-skips all four. Every other admitted mutation (remove, rename, truncate,
-create), a failed or indeterminate append, lost ownership and close empty the
-slot *before* their filesystem effect (`mutate`).
+Media. A path is the list of components of a coordination key below the
+artifact tree root; it names a file identity, and a file has a length. A
+remove or rename of a path also moves every name below it, so a directory
+operation is the same operation on a shorter path. The uncached reference
+(`stepR`) opens the directory and the file, duplicates the handle and queries
+its identity on every append and sync. The cached step (`stepC`) keeps the
+handle of the last completed append: an append or sync hitting it skips all
+four, a sync of any other artifact opens its own and leaves the slot alone.
+An admitted mutation that names paths (remove, rename, truncate, create)
+closes the handle first (`admission`) only when one of its paths is related to
+the cached path (equal, or one names a directory above the other): its effect
+cannot change the file an unrelated path names. A mutation admitted without
+paths, a failed or indeterminate append, lost ownership and close always
+close it first.
+
+Rust compares keys by `keys_related`, which over-approximates `related`: any
+key holding a non-ASCII byte or `~` (a possible 8.3 short name) is related to
+every key, and ASCII case is ignored, so two spellings of one file on a
+case-insensitive or short-name filesystem are always related.
 
   * `stepC_inv`: the slot only ever holds the file its path currently names;
   * `run_equiv`: cached and uncached runs write the same bytes to the same
     file identities at the same offsets and leave the same filesystem;
-  * `mutation_sees_no_open_handle`, `invalidating_ops_empty_slot`: every
-    invalidating operation reaches the filesystem with nothing cached, so no
-    stale handle is written and no open handle blocks a delete or rename;
+  * `effect_frame`: a mutation leaves the name of every path unrelated to all
+    of its paths unchanged;
+  * `mutation_sees_no_open_handle`, `related_mutation_empties_slot`,
+    `unscoped_ops_empty_slot`: every effect reaches the filesystem with no
+    handle open on a path related to one it names, so no stale handle is
+    written and no open handle blocks a delete or rename;
+  * `unrelated_path_preserves_handle`, `unrelated_mutation_keeps_append_warm`,
+    `sync_keeps_handle`: a mutation of unrelated paths, and a sync of any
+    artifact, keep the handle, and the next append of the cached path opens
+    nothing;
   * `warm_append_cost`, `warm_run_cost`, `cold_then_warm_cost`: a warm append
     performs 0 directory opens, 0 file opens and 0 handle duplications;
     one cold append then any number of warm sequential appends cost exactly
     one of each;
-  * `vectorTrace_opens`, `vectorTrace_slot`: the decided trace the Rust court
-    `append_handle_reproduces_the_lean_model_vectors` replays.
+  * `vectorTrace_opens`, `vectorTrace_slot`, `vectorTrace_writes`: the decided
+    trace the Rust court `append_handle_reproduces_the_lean_model_vectors`
+    replays.
 
 Workers. `parked = free + queued`: a job is queued only when a parked worker
 is free to take it, so no job waits behind a running one.
@@ -45,11 +68,11 @@ is free to take it, so no job waits behind a running one.
     releasing every parked worker leaves no thread.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:61-116 sha256:05f1457100b3625fccd2d0a9ae6f3ce72818d718f2776f7e0a944343b3076d51
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/append_handle.rs:73-197 sha256:68fca0c2b3430b8a3e83787cf846b2b286be9fae5c14f43b094c5d2d1b21d86f
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/artifact_append.rs:58-115 sha256:700bfe9dd02341b6a4882aaa8f8ec4ff43d378c7a4d326a38c1c8d6268e63098
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-70 sha256:f6436b2aefe5645727661476aaeccba3d6ae5e48519edddea6bf1e8ee462b420
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:b6912730564bc2c8bbb5c830e472ffe2913b48e082e5ab56ab7f997307a5bd99
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:310-368 sha256:70f1fc2fa108d67bc36b11abba7d1db83e39c553a5655b81dff578c944bc819b
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/artifact_tree/publication_effect/execution/file_synchronization.rs:39-72 sha256:0beed307c64e6acc3d93b79dc2e86eb21c2333d33fecf4f2d642fa67da331a39
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:97168c41d1f9ccc48bd0ca38f3377f00ac403e872dcf65e5f55afd206a4c0911
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:271-344 sha256:a134572abb40daf3ba720610dd0f31ffe0c9b18146f50c7e5a4fa812bd4abfec
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:46-99 sha256:f530aba992a15cf6533624041e81092d285aa8f3ca476a74eafa854a0fba37cf
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:148-183 sha256:a86b2971b8c5fff9d5e5e2bdbdd5bfb34d5fbd33ffe0eeace3b98804247d9689
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:186-204 sha256:a2df36eaeb30bcbae77ac191db7be54586764b7e4949b19b37af874bd892ca8d
@@ -57,12 +80,30 @@ namespace WalAppendHandle
 
 /-! ## Media -/
 
+/-- The components of a coordination key below the artifact tree root. -/
+abbrev Path := List Nat
+
+/-- `isPrefix k q`: `k` is `q` or names a directory above it. -/
+def isPrefix : Path → Path → Bool
+  | [], _ => true
+  | _ :: _, [] => false
+  | a :: as, b :: bs => a == b && isPrefix as bs
+
+/-- `keys_related`: one path is the other or names a directory above it. -/
+def related (k q : Path) : Bool := isPrefix k q || isPrefix q k
+
+theorem isPrefix_refl : ∀ p : Path, isPrefix p p = true
+  | [] => rfl
+  | a :: as => by simp [isPrefix, isPrefix_refl as]
+
+theorem related_self (p : Path) : related p p = true := by simp [related, isPrefix_refl]
+
 structure Fs where
-  name : Nat → Option Nat
+  name : Path → Option Nat
   len : Nat → Nat
 
 structure Cached where
-  path : Nat
+  path : Path
   file : Nat
 
 structure Cost where
@@ -77,26 +118,41 @@ def Cost.open1 (c : Cost) : Cost := ⟨c.dirOpens + 1, c.fileOpens + 1, c.dups +
 abbrev Write := Nat × Nat × Nat
 
 inductive Op where
-  | append (path offset bytes : Nat)
-  | sync (path : Nat)
-  | remove (path : Nat)
-  | rename (src dst : Nat)
-  | truncate (path keep : Nat)
-  | create (path file : Nat)
+  | append (path : Path) (offset bytes : Nat)
+  | sync (path : Path)
+  /-- Removes the file or directory `path` names, with every name below it. -/
+  | remove (path : Path)
+  /-- Moves the file or directory `src` names, with every name below it, over `dst`. -/
+  | rename (src dst : Path)
+  | truncate (path : Path) (keep : Nat)
+  | create (path : Path) (file : Nat)
   /-- A failed or indeterminate append: `landed` bytes may be written. -/
-  | ioError (path landed : Nat)
+  | ioError (path : Path) (landed : Nat)
+  /-- A mutation admitted without paths, with any effect. -/
+  | unscoped (eff : Fs → Fs)
   | close
 
-def setName (fs : Fs) (path : Nat) (file : Option Nat) : Fs :=
+def setName (fs : Fs) (path : Path) (file : Option Nat) : Fs :=
   { fs with name := fun q => if q = path then file else fs.name q }
 
 def setLen (fs : Fs) (file n : Nat) : Fs :=
   { fs with len := fun g => if g = file then n else fs.len g }
 
+/-- Every name at or below `p` goes. -/
+def removeTree (fs : Fs) (p : Path) : Fs :=
+  { fs with name := fun q => if isPrefix p q then none else fs.name q }
+
+/-- Names at or below `d` become those at or below `s`; those at or below `s` go. -/
+def renameTree (fs : Fs) (s d : Path) : Fs :=
+  { fs with name := fun q =>
+    if isPrefix d q then fs.name (s ++ q.drop d.length)
+    else if isPrefix s q then none
+    else fs.name q }
+
 /-- The filesystem effect of every operation other than append and sync. -/
 def effect (fs : Fs) : Op → Fs
-  | .remove p => setName fs p none
-  | .rename s d => setName (setName fs d (fs.name s)) s none
+  | .remove p => removeTree fs p
+  | .rename s d => renameTree fs s d
   | .truncate p k => match fs.name p with
     | some f => setLen fs f (min k (fs.len f))
     | none => fs
@@ -104,8 +160,18 @@ def effect (fs : Fs) : Op → Fs
   | .ioError p k => match fs.name p with
     | some f => setLen fs f (fs.len f + k)
     | none => fs
+  | .unscoped eff => eff fs
   | _ => fs
 
+/-- The paths a mutation is admitted with; `none` closes whatever is cached. -/
+def scope : Op → Option (List Path)
+  | .remove p => some [p]
+  | .rename s d => some [s, d]
+  | .truncate p _ => some [p]
+  | .create p _ => some [p]
+  | _ => none
+
+/-- `slot` lists the cached handles, least recently used first. -/
 structure St where
   fs : Fs
   slot : Option Cached
@@ -115,17 +181,36 @@ structure St where
 /-- `invalidate`: the epoch advances and the cached file closes. -/
 def invalidate (s : St) : St := { s with slot := none }
 
-/-- `begin_mutation`: invalidate first, then the effect. -/
+/-- The cached handle survives admission only when every named path is unrelated to it. -/
+def keeps (s : St) (op : Op) : Bool :=
+  match s.slot, scope op with
+  | some c, some ks => ks.all (fun k => !related k c.path)
+  | _, _ => false
+
+/-- `begin_*_mutation`: close the handle unless `keeps` (`invalidate_related`);
+a mutation without paths always closes it (`invalidate`). -/
+def admission (s : St) (op : Op) : St := if keeps s op then s else invalidate s
+
+/-- Admission first, then the effect. -/
 def mutate (s : St) (op : Op) : St :=
-  let s' := invalidate s
+  let s' := admission s op
   { s' with fs := effect s'.fs op }
 
 /-- `take` + cold open: a hit costs nothing; a miss opens and charges. -/
-def lookup (s : St) (p : Nat) : Option Nat × Cost :=
+def lookup (s : St) (p : Path) : Option Nat × Cost :=
   match s.slot with
   | some c => if c.path = p then (some c.file, s.cost) else (s.fs.name p, s.cost.open1)
   | none => (s.fs.name p, s.cost.open1)
 
+/-- The handle left cached when `p`'s is taken and not returned. -/
+def untaken (s : St) (p : Path) : Option Cached :=
+  match s.slot with
+  | some c => if c.path = p then none else some c
+  | none => none
+
+/-- A completed append caches its handle; a failed one closes the handle it
+took. A synchronization never changes what is cached: a hit returns the
+handle it took, a miss closes the one it opened. -/
 def stepC (s : St) : Op → St
   | .append p o b =>
     match lookup s p with
@@ -133,12 +218,9 @@ def stepC (s : St) : Op → St
       if s.fs.len f = o then
         { fs := setLen s.fs f (o + b), slot := some ⟨p, f⟩, cost := cost,
           writes := s.writes ++ [(f, o, b)] }
-      else { s with slot := none, cost := cost }
-    | (none, cost) => { s with slot := none, cost := cost }
-  | .sync p =>
-    match lookup s p with
-    | (some f, cost) => { s with slot := some ⟨p, f⟩, cost := cost }
-    | (none, cost) => { s with slot := none, cost := cost }
+      else { s with slot := untaken s p, cost := cost }
+    | (none, cost) => { s with slot := untaken s p, cost := cost }
+  | .sync p => { s with cost := (lookup s p).2 }
   | op => mutate s op
 
 /-- Open per operation: the behaviour before the cache. -/
@@ -167,7 +249,7 @@ def runR (r : RSt) : List Op → RSt
 /-- The slot holds only the file its path names now. -/
 def Inv (s : St) : Prop := ∀ c, s.slot = some c → s.fs.name c.path = some c.file
 
-theorem lookup_file (s : St) (p : Nat) (h : Inv s) : (lookup s p).1 = s.fs.name p := by
+theorem lookup_file (s : St) (p : Path) (h : Inv s) : (lookup s p).1 = s.fs.name p := by
   unfold lookup
   cases hs : s.slot with
   | none => rfl
@@ -176,41 +258,102 @@ theorem lookup_file (s : St) (p : Nat) (h : Inv s) : (lookup s p).1 = s.fs.name 
     · simp only [hp, ↓reduceIte]; rw [← hp]; exact (h c hs).symm
     · simp [hp]
 
+theorem untaken_sub (s : St) (p : Path) (c : Cached) (h : untaken s p = some c) :
+    s.slot = some c := by
+  unfold untaken at h
+  cases hs : s.slot with
+  | none => rw [hs] at h; simp at h
+  | some d =>
+    rw [hs] at h
+    by_cases hp : d.path = p
+    · simp [hp] at h
+    · simpa [hp] using h
+
 theorem setLen_name (fs : Fs) (f n : Nat) : (setLen fs f n).name = fs.name := rfl
 
-theorem stepC_inv (s : St) (op : Op) (h : Inv s) : Inv (stepC s op) := by
+/-- A mutation leaves the name of every path unrelated to all its paths unchanged. -/
+theorem effect_frame (fs : Fs) (op : Op) (ks : List Path) (q : Path)
+    (hs : scope op = some ks) (hq : ks.all (fun k => !related k q) = true) :
+    (effect fs op).name q = fs.name q := by
+  cases op with
+  | remove p =>
+    simp only [scope, Option.some.injEq] at hs; subst hs
+    simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.not_eq_true', related,
+      Bool.or_eq_false_iff] at hq
+    simp [effect, removeTree, hq.1]
+  | rename src dst =>
+    simp only [scope, Option.some.injEq] at hs; subst hs
+    simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, Bool.not_eq_true',
+      related, Bool.or_eq_false_iff] at hq
+    simp [effect, renameTree, hq.1.1, hq.2.1]
+  | truncate p k =>
+    simp only [effect]
+    cases fs.name p <;> rfl
+  | create p f =>
+    simp only [scope, Option.some.injEq] at hs; subst hs
+    simp only [List.all_cons, List.all_nil, Bool.and_true, Bool.not_eq_true'] at hq
+    have hne : q ≠ p := by
+      intro he; subst he; rw [related_self] at hq; exact absurd hq (by decide)
+    simp [effect, setLen, setName, hne]
+  | append _ _ _ | sync _ | ioError _ _ | unscoped _ | close => simp [scope] at hs
+
+theorem admission_fs (s : St) (op : Op) : (admission s op).fs = s.fs := by
+  unfold admission; split <;> rfl
+
+theorem admission_writes (s : St) (op : Op) : (admission s op).writes = s.writes := by
+  unfold admission; split <;> rfl
+
+theorem admission_cost (s : St) (op : Op) : (admission s op).cost = s.cost := by
+  unfold admission; split <;> rfl
+
+/-- A handle open when an effect lands is unrelated to every path it names;
+a mutation without paths lands with nothing open. -/
+theorem mutation_sees_no_open_handle (s : St) (op : Op) (c : Cached)
+    (hc : (admission s op).slot = some c) :
+    ∃ ks, scope op = some ks ∧ ks.all (fun k => !related k c.path) = true := by
+  unfold admission at hc
+  by_cases hk : keeps s op
+  · simp only [hk, ↓reduceIte] at hc
+    unfold keeps at hk
+    rw [hc] at hk
+    cases hsc : scope op with
+    | none => rw [hsc] at hk; simp at hk
+    | some ks => rw [hsc] at hk; exact ⟨ks, rfl, hk⟩
+  · simp [hk, invalidate] at hc
+
+theorem mutate_inv (s : St) (op : Op) (h : Inv s) : Inv (mutate s op) := by
   intro c hc
+  simp only [mutate] at hc ⊢
+  obtain ⟨ks, hsc, hu⟩ := mutation_sees_no_open_handle s op c hc
+  rw [effect_frame _ op ks c.path hsc hu, admission_fs]
+  unfold admission at hc
+  split at hc
+  · exact h c hc
+  · simp [invalidate] at hc
+
+theorem stepC_inv (s : St) (op : Op) (h : Inv s) : Inv (stepC s op) := by
   cases op with
   | append p o b =>
     have hl := lookup_file s p h
-    simp only [stepC] at hc ⊢
-    revert hc hl
+    simp only [stepC]
+    revert hl
     cases lookup s p with
     | mk file cost =>
       cases file with
-      | none => intro hc; simp at hc
+      | none => intro _ c hc; exact h c (untaken_sub s p c hc)
       | some f =>
-        intro hc hl
+        intro hl
         by_cases ho : s.fs.len f = o
-        · simp only [ho, ↓reduceIte, Option.some.injEq] at hc
+        · simp only [ho, ↓reduceIte]
+          intro c hc
+          simp only [Option.some.injEq] at hc
           subst hc
-          simpa [ho, setLen] using hl.symm
-        · simp [ho] at hc
-  | sync p =>
-    have hl := lookup_file s p h
-    simp only [stepC] at hc ⊢
-    revert hc hl
-    cases lookup s p with
-    | mk file cost =>
-      cases file with
-      | none => intro hc; simp at hc
-      | some f =>
-        intro hc hl
-        simp only [Option.some.injEq] at hc hl ⊢
-        subst hc
-        exact hl.symm
-  | remove _ | rename _ _ | truncate _ _ | create _ _ | ioError _ _ | close =>
-    simp [stepC, mutate, invalidate] at hc
+          simpa [setLen] using hl.symm
+        · simp only [ho, ↓reduceIte]
+          intro c hc; exact h c (untaken_sub s p c hc)
+  | sync p => exact h
+  | remove _ | rename _ _ | truncate _ _ | create _ _ | ioError _ _ | unscoped _ | close =>
+    exact mutate_inv s _ h
 
 /-- Cached and uncached steps agree on the filesystem and the writes. -/
 theorem step_equiv (s : St) (op : Op) (h : Inv s) :
@@ -229,12 +372,9 @@ theorem step_equiv (s : St) (op : Op) (h : Inv s) :
       cases file with
       | none => exact ⟨rfl, rfl⟩
       | some f => by_cases ho : s.fs.len f = o <;> simp [ho]
-  | sync p =>
-    simp only [stepC, stepR]
-    cases lookup s p with
-    | mk file cost => cases file <;> exact ⟨rfl, rfl⟩
-  | remove _ | rename _ _ | truncate _ _ | create _ _ | ioError _ _ | close =>
-    exact ⟨rfl, rfl⟩
+  | sync p => exact ⟨rfl, rfl⟩
+  | remove _ | rename _ _ | truncate _ _ | create _ _ | ioError _ _ | unscoped _ | close =>
+    exact ⟨by simp [stepC, stepR, mutate, admission_fs], by simp [stepC, stepR, mutate, admission_writes]⟩
 
 theorem run_equiv (ops : List Op) (s : St) (h : Inv s) :
     (runC s ops).fs = (runR ⟨s.fs, s.writes⟩ ops).fs ∧
@@ -255,7 +395,7 @@ theorem cold_run_equiv (ops : List Op) (fs : Fs) (cost : Cost) (w : List Write) 
   run_equiv ops _ (fun c hc => by simp at hc)
 
 /-- Every write of a cached run goes to the file its path names at that step. -/
-theorem append_targets_current_file (s : St) (p o b : Nat) (h : Inv s)
+theorem append_targets_current_file (s : St) (p : Path) (o b : Nat) (h : Inv s)
     (w : Write) (hw : (stepC s (.append p o b)).writes = s.writes ++ [w]) :
     s.fs.name p = some w.1 := by
   have hl := lookup_file s p h
@@ -272,19 +412,49 @@ theorem append_targets_current_file (s : St) (p o b : Nat) (h : Inv s)
         subst hw; exact hl.symm
       · simp [ho] at hw
 
-def invalidating : Op → Bool
-  | .append .. | .sync _ => false
-  | _ => true
+/-- A mutation naming a path related to the cached one closes it first. -/
+theorem related_mutation_empties_slot (s : St) (op : Op) (c : Cached) (ks : List Path)
+    (k : Path) (hs : s.slot = some c) (hsc : scope op = some ks) (hk : k ∈ ks)
+    (hr : related k c.path = true) : (admission s op).slot = none := by
+  have hnk : keeps s op = false := by
+    simp only [keeps, hs, hsc]
+    cases hall : ks.all (fun k => !related k c.path) with
+    | false => rfl
+    | true =>
+      have := List.all_eq_true.mp hall k hk
+      simp [hr] at this
+  simp [admission, hnk, invalidate]
 
-/-- The state an invalidating effect reaches the filesystem in holds no handle. -/
-theorem mutation_sees_no_open_handle (s : St) : (invalidate s).slot = none := rfl
+/-- Mutations admitted without paths, failed appends and close close the handle. -/
+theorem unscoped_ops_empty_slot (s : St) (op : Op) (h : scope op = none) :
+    (admission s op).slot = none := by
+  have hnk : keeps s op = false := by
+    unfold keeps; cases s.slot <;> simp [h]
+  simp [admission, hnk, invalidate]
 
-theorem invalidating_ops_empty_slot (s : St) (op : Op) (h : invalidating op = true) :
-    (stepC s op).slot = none := by
-  cases op <;> simp_all [invalidating, stepC, mutate, invalidate]
+/-- A mutation of paths unrelated to the cached one keeps it open at no cost. -/
+theorem unrelated_path_preserves_handle (s : St) (op : Op) (c : Cached) (ks : List Path)
+    (hs : s.slot = some c) (hsc : scope op = some ks)
+    (hu : ks.all (fun k => !related k c.path) = true) :
+    (stepC s op).slot = some c ∧ (stepC s op).cost = s.cost ∧
+      (stepC s op).fs.name c.path = s.fs.name c.path := by
+  have hk : keeps s op = true := by simp only [keeps, hs, hsc]; exact hu
+  have hm : stepC s op = mutate s op := by
+    cases op <;> simp [scope] at hsc <;> rfl
+  rw [hm]
+  refine ⟨by simp [mutate, admission, hk, hs], by simp [mutate, admission_cost], ?_⟩
+  simp only [mutate]
+  rw [effect_frame _ op ks c.path hsc hu, admission_fs]
 
-theorem failed_append_empties_slot (s : St) (p o b : Nat)
-    (h : (stepC s (.append p o b)).writes = s.writes) : (stepC s (.append p o b)).slot = none := by
+/-- A synchronization, of the cached artifact or any other, never changes
+what is cached: a checkpoint synchronizing other artifacts keeps the
+segment's handle. -/
+theorem sync_keeps_handle (s : St) (p : Path) : (stepC s (.sync p)).slot = s.slot := rfl
+
+/-- A failed or denied append closes the handle it took and keeps any other. -/
+theorem failed_append_closes_taken_handle (s : St) (p : Path) (o b : Nat)
+    (h : (stepC s (.append p o b)).writes = s.writes) :
+    (stepC s (.append p o b)).slot = untaken s p := by
   simp only [stepC] at h ⊢
   revert h
   cases lookup s p with
@@ -297,19 +467,29 @@ theorem failed_append_empties_slot (s : St) (p o b : Nat)
       · simp [ho]
 
 /-- A warm append opens nothing, duplicates nothing and queries no identity. -/
-theorem warm_append_cost (s : St) (p f o b : Nat) (hs : s.slot = some ⟨p, f⟩)
+theorem warm_append_cost (s : St) (p : Path) (f o b : Nat) (hs : s.slot = some ⟨p, f⟩)
     (hl : s.fs.len f = o) :
     (stepC s (.append p o b)).cost = s.cost ∧ (stepC s (.append p o b)).slot = some ⟨p, f⟩ ∧
     (stepC s (.append p o b)).fs.len f = o + b := by
   simp [stepC, lookup, hs, hl, setLen]
 
+/-- After a mutation of unrelated paths the next append of the cached path is warm. -/
+theorem unrelated_mutation_keeps_append_warm (s : St) (op : Op) (c : Cached) (ks : List Path)
+    (o b : Nat) (hs : s.slot = some c) (hsc : scope op = some ks)
+    (hu : ks.all (fun k => !related k c.path) = true) (hl : (stepC s op).fs.len c.file = o) :
+    (stepC (stepC s op) (.append c.path o b)).cost = s.cost := by
+  obtain ⟨hslot, hcost, _⟩ := unrelated_path_preserves_handle s op c ks hs hsc hu
+  rw [← hcost]
+  exact (warm_append_cost (stepC s op) c.path c.file o b hslot hl).1
+
 /-- `n` sequential appends of sizes `bs` starting at offset `o`. -/
-def seqAppends (p o : Nat) : List Nat → List Op
+def seqAppends (p : Path) (o : Nat) : List Nat → List Op
   | [] => []
   | b :: bs => .append p o b :: seqAppends p (o + b) bs
 
-theorem warm_run_cost (bs : List Nat) (s : St) (p f o : Nat) (hs : s.slot = some ⟨p, f⟩)
-    (hl : s.fs.len f = o) : (runC s (seqAppends p o bs)).cost = s.cost := by
+theorem warm_run_cost (bs : List Nat) (s : St) (p : Path) (f o : Nat)
+    (hs : s.slot = some ⟨p, f⟩) (hl : s.fs.len f = o) :
+    (runC s (seqAppends p o bs)).cost = s.cost := by
   induction bs generalizing s o with
   | nil => rfl
   | cons b bs ih =>
@@ -318,8 +498,8 @@ theorem warm_run_cost (bs : List Nat) (s : St) (p f o : Nat) (hs : s.slot = some
     rw [ih (stepC s (.append p o b)) (o + b) hslot hlen, hc]
 
 /-- One cold append, then any warm sequential appends: one open of each kind. -/
-theorem cold_then_warm_cost (bs : List Nat) (s : St) (p f o b : Nat) (hs : s.slot = none)
-    (hn : s.fs.name p = some f) (hl : s.fs.len f = o) :
+theorem cold_then_warm_cost (bs : List Nat) (s : St) (p : Path) (f o b : Nat)
+    (hs : s.slot = none) (hn : s.fs.name p = some f) (hl : s.fs.len f = o) :
     (runC s (seqAppends p o (b :: bs))).cost = s.cost.open1 := by
   have hstep : stepC s (.append p o b) =
       { fs := setLen s.fs f (o + b), slot := some ⟨p, f⟩, cost := s.cost.open1,
@@ -330,20 +510,28 @@ theorem cold_then_warm_cost (bs : List Nat) (s : St) (p f o b : Nat) (hs : s.slo
 
 /-! ### Decided vector: the Rust court replays this trace. -/
 
-/-- Path 1 names file 7 holding the 4-byte segment head. -/
-def vectorFs : Fs := ⟨fun p => if p = 1 then some 7 else none, fun g => if g = 7 then 4 else 0⟩
+/-- `families/wal/00000001.wal`, its sibling segment and a data file elsewhere. -/
+def segment : Path := [1, 1]
+def sibling : Path := [1, 2]
+def dataFile : Path := [2, 1]
+
+/-- The segment names file 7 holding its 4-byte head. -/
+def vectorFs : Fs :=
+  ⟨fun p => if p = segment then some 7 else none, fun g => if g = 7 then 4 else 0⟩
 
 def vectorTrace : List Op :=
-  [.append 1 4 8, .append 1 12 8, .sync 1, .append 1 20 8, .truncate 1 12, .append 1 12 8,
-   .append 1 20 8, .append 1 99 8, .append 1 28 8, .remove 1]
+  [.append segment 4 8, .append segment 12 8, .sync segment, .create sibling 8,
+   .append segment 20 8, .create dataFile 9, .sync dataFile, .append segment 28 8,
+   .truncate segment 12, .append segment 12 8, .append segment 20 8, .append segment 99 8,
+   .append segment 28 8, .remove sibling, .append segment 36 8, .sync dataFile, .remove segment]
 
 def vectorEnd : St := runC ⟨vectorFs, none, ⟨0, 0, 0⟩, []⟩ vectorTrace
 
-theorem vectorTrace_opens : vectorEnd.cost.fileOpens = 3 := by decide
+theorem vectorTrace_opens : vectorEnd.cost.fileOpens = 5 := by decide
 
 theorem vectorTrace_slot : vectorEnd.slot.isNone = true := by decide
 
-theorem vectorTrace_writes : vectorEnd.writes.length = 6 := by decide
+theorem vectorTrace_writes : vectorEnd.writes.length = 8 := by decide
 
 /-! ## Reused managed-mutation workers -/
 

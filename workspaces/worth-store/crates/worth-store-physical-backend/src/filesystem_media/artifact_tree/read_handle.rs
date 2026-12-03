@@ -124,6 +124,12 @@ impl ArtifactHandleCaches {
         self.append.invalidate();
     }
 
+    /// Every read handle closes; only append handles related to `paths` do.
+    pub(in crate::filesystem_media) fn invalidate_related(&self, paths: &[String]) {
+        self.read.invalidate();
+        self.append.invalidate_related(paths);
+    }
+
     pub(in crate::filesystem_media) fn seal(&self) {
         self.read.seal();
         self.append.seal();
