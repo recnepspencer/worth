@@ -173,14 +173,14 @@ impl WorthQueryUserFacingRefusal for WorthQueryTemporalCatchUpDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::Advancement(cause) => cause.user_summary(),
-            Self::BranchSelection(_) | Self::BranchObservation(_) | Self::ClockPort(_) => BUSY,
+            Self::BranchSelection(_) | Self::ClockPort(_) => BUSY,
             Self::SharedForkSignalBasis => Summary::with_message(
                 Category::PermissionDenied,
                 "The fork shares its Home's Signal basis.",
             ),
-            Self::InvalidMaxSteps { .. } | Self::ForeignClockHandle | Self::ClockAdvance(_) => {
-                INTERNAL
-            }
+            Self::AuthenticationExpired => SESSION_EXPIRED,
+            Self::ForeignClockHandle => PERMISSION,
+            Self::InvalidMaxSteps { .. } | Self::ClockAdvance(_) => INTERNAL,
         }
         .with_report(self)
     }

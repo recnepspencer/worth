@@ -28,7 +28,7 @@ mod basis {
         WorthQueryProductBranchReadIdentity, WorthQueryProductBranchReadPosition,
         WorthQueryProductBranchRecoveryDenial, WorthQueryProductBranches,
         WorthQueryProductObservationLease, WorthQuerySourceProgramResolver,
-        WorthQueryWorkspaceBranchName,
+        WorthQueryWorkspaceGestureFork,
     };
 
     #[cfg(test)]

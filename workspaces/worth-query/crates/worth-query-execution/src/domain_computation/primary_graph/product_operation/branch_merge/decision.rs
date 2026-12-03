@@ -199,17 +199,14 @@ pub(super) fn judge_change<Schema: ApplicationSchema>(
         None
     };
     let basis = target.basis().relational_basis();
-    let admitted_at = application
-        .inner
-        .settlement_admitted_at(basis.identity().branch_id())
-        .ok();
+    let admission = settlement::judgment(application, basis)?;
     let judged = provider.graph_ref().with_runtime(execution, |runtime| {
         settlement::judge(
             runtime,
             execution,
             (basis, content),
             (batch, naming),
-            admitted_at,
+            admission,
             factory.as_deref(),
         )
     })?;

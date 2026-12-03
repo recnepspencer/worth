@@ -36,7 +36,8 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
             .product_runtime
             .environment_clock_of_relational(&branch.0)?;
         Some(CanonicalTimestamp {
-            micros_since_unix_epoch: i64::try_from(unix_nanos / 1_000).ok()?,
+            // Dividing a u64 nanosecond coordinate by 1,000 always fits i64.
+            micros_since_unix_epoch: (unix_nanos / 1_000) as i64,
         })
     }
 }

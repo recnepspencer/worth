@@ -27,8 +27,10 @@ pub(super) fn is_closed(
     }
     let mut current = path.head().to();
     for step in path.traversals() {
-        if step.mode() != Mode::Single {
-            return false;
+        match step.mode() {
+            Mode::Single => {}
+            Mode::Transitive { .. } if step.from() == step.to() => {}
+            Mode::Transitive { .. } | Mode::All => return false,
         }
         let (from, to) = match step.direction() {
             Direction::Forward => (step.from(), step.to()),

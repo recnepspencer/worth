@@ -40,6 +40,9 @@ impl ApplicationChangeShape for Editing {
 )]
 pub struct PartFeature;
 
+worth_query_decl::facade::worth_query_ability!(pub GovernParts scoped_to Owner, in PartSchema);
+worth_query_decl::facade::worth_query_policy!(pub PartGovernance in PartSchema);
+
 pub struct Contracts;
 impl Registration<PartSchema> for Contracts {
     fn register(
@@ -49,7 +52,17 @@ impl Registration<PartSchema> for Contracts {
         let edit = EditOp::reference().definition();
         Ok(invariant::declare(PartFeature::declare_members(schema))
             .declared_operation::<EditOp>(edit.no_external_effect().no_aftermath().finish())
-            .application_mutation_binding::<EditBinding>())
+            .application_mutation_binding::<EditBinding>()
+            .policy(PartGovernance::reference())
+            .ability(GovernParts::reference())
+            .ability_policy(
+                GovernParts::reference(),
+                PartGovernance::reference(),
+                [
+                    ApplicationAuthorizationPathBuilder::from_principal(Owner::reference())
+                        .allow(Owner::reference()),
+                ],
+            ))
     }
 }
 
@@ -91,9 +104,40 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
 )]
 pub struct PartProgram;
 
-/// The program's ordinary Host entry; it names no branch or merge policy.
+/// The workshop owner governs workspace branches.
 impl worth_query_host::InstallableProgram for PartProgram {
     type Schema = PartSchema;
+
+    fn branch_authorization(
+    ) -> Option<worth_query_host::facade::branches::BranchAuthorization<PartSchema>> {
+        use worth_query_host::facade::branches::BranchAuthorization;
+        Some(BranchAuthorization::reading(governs()).creating(governs()))
+    }
+
+    fn fork_authorization() -> Option<worth_query_host::facade::forks::ForkAuthorization<PartSchema>>
+    {
+        Some(worth_query_host::facade::forks::ForkAuthorization::forking(
+            governs(),
+        ))
+    }
+}
+
+fn governs() -> worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion<
+    PartSchema,
+    Desk,
+    GovernParts,
+    impl worth_query_decl::facade::application_schema::fragment::RecordSelection<
+            Entity = Owner,
+            Value = u64,
+        > + Send
+        + Sync,
+> {
+    worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion::new(
+        Desk,
+        GovernParts::reference(),
+        OwnerRow::COL.id,
+        1,
+    )
 }
 
 pub type PartHome = WorthQueryApplicationHome<PartSchema, PartProgram>;

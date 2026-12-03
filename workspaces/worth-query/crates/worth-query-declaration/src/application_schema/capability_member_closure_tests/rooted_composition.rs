@@ -211,7 +211,7 @@ fn rooted_resource_path_installs_with_delegation_narrowing() {
 }
 
 #[test]
-fn rooted_resource_path_rejects_non_single_traversal_step() {
+fn a_rooted_resource_extent_refuses_a_universal_step() {
     let contract = rooted_delegable_contract(Mode::All);
     assert_eq!(
         build_from_members(rooted_members(contract)),

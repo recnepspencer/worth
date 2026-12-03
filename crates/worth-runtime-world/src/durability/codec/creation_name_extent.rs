@@ -8,7 +8,7 @@ pub(super) fn read(input: &mut Read<'_>) -> Result<usize, Frame> {
     names = add(names, input.branch_name_bytes()?)?;
     input.take(32)?; // source incarnation, generation, commit and its generation
     names = add(names, input.branch_name_bytes()?)?;
-    input.take(32 + 32)?; // destination fields and programme revision
+    input.take(32 + 32 + 1)?; // destination fields, program revision and branch purpose
     match input.fixed::<1>()? {
         [0] => {}
         [1] => {

@@ -135,6 +135,24 @@ impl<P: InstallableProgram> Home<P> {
         self.home.local_session(principal, clock)
     }
 
+    /// Lend the operator's ability to advance the installed desktop clock.
+    /// A Session needs this exact handle to update its Home's time.
+    pub fn desktop_clock<Binding>(
+        &self,
+    ) -> Option<crate::facade::temporal_contribution::WorthQueryDesktopClockHandle<
+        crate::session::schedule::BindingClock<P::Schema, Binding>,
+    >>
+    where
+        Binding: worth_query_execution::facade::application_contribution::WorthQueryApplicationConditionalBinding<P::Schema>,
+        Binding::Installed: crate::facade::temporal_contribution::WorthQueryDesktopTemporalHomeBinding<P::Schema>,
+{
+        use crate::facade::temporal_contribution::WorthQueryDesktopTemporalHomeBinding as _;
+        self.home
+            .graph_runtime()
+            .conditional::<Binding>()
+            .map(|installed| installed.desktop_clock().clone())
+    }
+
     pub fn open_disposition(&self) -> WorthQueryHomeOpenDisposition {
         self.home.open_disposition()
     }

@@ -23,11 +23,7 @@ impl BranchName {
         if name.len() > MAXIMUM_BYTES || !segments || !name.bytes().all(spelled) {
             return Err(BranchDenial::InvalidName);
         }
-        if RESERVED.iter().any(|reserved| name.starts_with(reserved))
-            || worth_query_execution::facade::product::WorthQueryWorkspaceBranchName::is_reserved(
-                name,
-            )
-        {
+        if RESERVED.iter().any(|reserved| name.starts_with(reserved)) {
             return Err(BranchDenial::ReservedName);
         }
         Ok(Self(name.to_owned()))

@@ -95,7 +95,7 @@ impl<Schema: ApplicationSchema> ForkAuthorization<Schema> {
     }
 
     /// Refuse unless the request's principal holds `ability` at its branch.
-    pub(super) fn require(
+    pub(in crate::application_home) fn require(
         &self,
         ability: ForkAbility,
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,

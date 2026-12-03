@@ -127,11 +127,11 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranchFork<'r
     }
 
     /// Name the candidate as a workspace gesture.
-    pub fn with_workspace_name(
+    pub fn as_workspace_gesture(
         mut self,
-        name: crate::basis::WorthQueryWorkspaceBranchName,
+        name: crate::basis::WorthQueryWorkspaceGestureFork,
     ) -> Self {
-        self.fork = self.fork.with_workspace_name(name);
+        self.fork = self.fork.as_workspace_gesture(name);
         self
     }
 

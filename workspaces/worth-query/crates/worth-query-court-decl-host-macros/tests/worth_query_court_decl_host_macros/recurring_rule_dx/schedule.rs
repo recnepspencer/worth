@@ -45,10 +45,11 @@ fn rules(session: &Session<'_>) -> Vec<RuleView> {
     session.query(ReadRules { hub: "hub".into() }).unwrap()
 }
 
-fn catch_up(session: &Session<'_>, now: u64) -> usize {
+fn catch_up(home: &Home<Program>, session: &Session<'_>, now: u64) -> usize {
     session
         .schedule()
         .catch_up_until::<Recurrence>(
+            &home.desktop_clock::<Recurrence>().unwrap(),
             WorthQueryClockCoordinate::from_nanoseconds(now),
             WorthQueryTemporalCatchUpPolicy::bounded(4).unwrap(),
         )
@@ -155,7 +156,7 @@ fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
                 ..expected.clone()
             };
             assert_eq!(rules(&session), [initial.clone()]);
-            assert_eq!(catch_up(&session, 10), 1);
+            assert_eq!(catch_up(&home, &session, 10), 1);
             assert_eq!(
                 rules(&session),
                 [RuleView {
@@ -181,7 +182,7 @@ fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
             home = open();
         }
         let session = home.local_session(owner(), &clock).unwrap();
-        assert_eq!(catch_up(&session, 70), 0);
+        assert_eq!(catch_up(&home, &session, 70), 0);
         assert_eq!(rules(&session), [expected.clone()]);
         session
             .run(ScheduleRecurrence {
@@ -192,8 +193,8 @@ fn runtime_schedule_creates_fires_and_reschedules_a_rule_on_both_media() {
                 lifecycle: Active,
             })
             .expect("reactivate the cancelled rule at a new due time");
-        assert_eq!(catch_up(&session, 89), 0);
-        assert_eq!(catch_up(&session, 90), 1);
+        assert_eq!(catch_up(&home, &session, 89), 0);
+        assert_eq!(catch_up(&home, &session, 90), 1);
         assert_eq!(
             rules(&session),
             [RuleView {

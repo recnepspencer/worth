@@ -86,6 +86,14 @@ impl<'refusal, Schema: ApplicationSchemaComposition, Program>
         }
     }
 
+    /// The actual refusal encountered while retiring abandoned modal forks.
+    pub fn gesture_recovery_denial(&self) -> Option<&'refusal super::super::GestureRecoveryDenial> {
+        match self.failure {
+            OpenFailure::GestureRecovery { cause, .. } => Some(cause.as_ref()),
+            _ => None,
+        }
+    }
+
     pub fn custody_readmission_denial(&self) -> Option<&'refusal HomeCustodyReadmissionDenial> {
         match self.failure {
             OpenFailure::CustodyReadmission { cause, .. } => Some(cause),

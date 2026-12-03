@@ -139,6 +139,7 @@ impl HorizonContext {
                 generation: head.generation,
                 commit: head.commit,
                 is_root_branch: false,
+                purpose: created.intent.purpose,
                 initial_generation: crate::identity::ProductBranchReferenceGeneration::readmitted(
                     head.generation.get(),
                 ),

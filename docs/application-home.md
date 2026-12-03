@@ -447,10 +447,12 @@ members) so reopen reconstructs strictly from authoritative journals and
 recomputes derived state only on demand.
 
 Install a caller-pumped clock with `install_desktop_temporal_clock_operation`.
-On reopen or a foreground tick, call
-`session.schedule().catch_up_until::<Binding>(now, policy)`. This advances the
-Home-wide clock for that binding and fires due occurrences on the Session's
-branch under its execution policy and stop controls. Runtime integrations can
+The operator obtains the installed handle from `home.desktop_clock::<Binding>()`.
+On reopen or a foreground tick, pass it to
+`session.schedule().catch_up_until::<Binding>(&clock_authority, now, policy)`.
+Clock advancement follows admission of the first pump step. Due occurrences
+fire on the Session's branch under its execution policy and stop controls.
+Each step rechecks the Session's live principal. Runtime integrations can
 use the low-level `host::temporal_contribution::pump_temporal_catch_up_until`
 and `pump_temporal_catch_up` functions with an explicit execution request.
 

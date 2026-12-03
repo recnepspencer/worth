@@ -87,14 +87,14 @@ fn fenced(
     let policy = WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap();
     assert!(matches!(
         fork.schedule()
-            .catch_up_until::<Recurrence>(attempted, policy),
+            .catch_up_until::<Recurrence>(clock, attempted, policy),
         Err(SessionScheduleDenial::ForkBranch)
     ));
     assert_eq!(clock.current_time().nanoseconds(), before);
     let now = WorthQueryClockCoordinate::from_nanoseconds(10);
     let report = production
         .schedule()
-        .catch_up_until::<Recurrence>(now, policy)
+        .catch_up_until::<Recurrence>(clock, now, policy)
         .unwrap();
     assert_eq!(
         report.fired(),

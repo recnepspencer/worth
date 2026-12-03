@@ -34,7 +34,10 @@ where
                         snapshot,
                     )
                     .map_err(|_| Denial::OwnerUnavailable)?;
-                custody.adopt_reused_creation_destination(commit, cell);
+                custody.adopt_reused_creation_destination(
+                    commit,
+                    cell.with_purpose(body.plan.purpose()),
+                );
             } else {
                 let basis = match custody.durable_creation_commit() {
                     Some(original) => original.basis().clone(),
@@ -71,7 +74,7 @@ where
                         snapshot.clone(),
                     )
                     .map_err(|_| Denial::OwnerUnavailable)?;
-                custody.prepare_creation_cell(snapshot);
+                custody.prepare_creation_cell(snapshot, body.plan.purpose());
             }
         }
         let snapshot = custody.creation_snapshot();

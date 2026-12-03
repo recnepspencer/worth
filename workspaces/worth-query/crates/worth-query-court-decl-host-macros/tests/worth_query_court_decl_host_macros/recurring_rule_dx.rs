@@ -252,7 +252,11 @@ fn a_derived_rule_fires_each_missed_occurrence_once_across_directory_reopen() {
         let policy = WorthQueryTemporalCatchUpPolicy::bounded(steps).unwrap();
         let report = session
             .schedule()
-            .catch_up_until::<Recurrence>(WorthQueryClockCoordinate::from_nanoseconds(35), policy)
+            .catch_up_until::<Recurrence>(
+                &home.desktop_clock::<Recurrence>().unwrap(),
+                WorthQueryClockCoordinate::from_nanoseconds(35),
+                policy,
+            )
             .unwrap();
         assert_eq!((report.status(), report.fired()), (&status, fired));
         drop(report);

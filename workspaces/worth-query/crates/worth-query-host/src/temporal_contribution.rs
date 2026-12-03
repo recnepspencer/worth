@@ -16,6 +16,7 @@
 //! [`pump_temporal_catch_up_until`] or [`pump_temporal_catch_up`].
 
 mod catch_up;
+pub(crate) use catch_up::pump_until;
 mod clock;
 mod contract;
 mod home_binding;
