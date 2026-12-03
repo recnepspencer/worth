@@ -22,7 +22,7 @@ fn undo_target(world: &Governed, head: &ProductBranchObservation) -> ProductBran
         .court
         .world
         .branch_port()
-        .observe_ancestor(&request, head, &parent, BUDGET)
+        .observe_ancestor(&request, head, &parent)
         .unwrap()
 }
 

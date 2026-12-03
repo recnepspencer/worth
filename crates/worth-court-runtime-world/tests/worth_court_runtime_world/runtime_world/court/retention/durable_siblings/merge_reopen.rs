@@ -178,7 +178,7 @@ fn a_merge_reopens_with_both_parents_and_keeps_the_second_through_compaction() {
     let bases = f
         .world
         .branch_port()
-        .merge_bases(&request, &newest, &nested, WIDE)
+        .merge_bases(&request, &newest, &nested)
         .unwrap();
     assert_eq!(
         bases

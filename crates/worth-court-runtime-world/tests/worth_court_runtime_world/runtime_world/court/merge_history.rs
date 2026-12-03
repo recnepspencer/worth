@@ -9,6 +9,7 @@ mod commit_dag;
 mod commit_ranges;
 mod directed_patches;
 mod maximal_ancestors;
+mod merge_reach;
 mod parent_edges;
 mod retained_parents_trace;
 mod root_adoption_trace;
@@ -217,7 +218,7 @@ fn a_merged_source_outlives_its_branch_and_compaction() {
     let bases = court
         .world
         .branch_port()
-        .merge_bases(&request, &head, &later, WIDE)
+        .merge_bases(&request, &head, &later)
         .unwrap();
     assert_eq!(
         bases
