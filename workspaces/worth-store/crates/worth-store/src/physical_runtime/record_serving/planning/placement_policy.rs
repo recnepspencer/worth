@@ -128,6 +128,10 @@ impl PhysicalRecordPlacementPolicyBuilder {
 }
 
 impl AdmittedRecordPlacementPolicy {
+    pub(in crate::physical_runtime) const fn page_bytes(self) -> u32 {
+        self.format.page_size().bytes()
+    }
+
     pub const fn arena_index_bytes(self) -> RecordByteLimit {
         self.policy.arena_index_bytes
     }

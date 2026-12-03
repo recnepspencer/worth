@@ -66,13 +66,14 @@ pub use generation::QueryObligationPublicationGenerations;
 pub use ledger::QueryObligationLedger;
 pub use medium::*;
 pub use output_custody::{
-    QueryAcceptedOutputRecord, QueryOutputDemandObligation, QueryOutputDemandRecord,
+    QueryAcceptedOutputRecord, QueryAcceptedOutputReference, QueryOutputBlob,
+    QueryOutputBlobReferences, QueryOutputDemandObligation, QueryOutputDemandRecord,
     QueryOutputSourceObligation, QueryOutputSourceRecord,
 };
 pub use program_support::{QueryProgramSupportObligation, QueryProgramSupportRecord};
 
 /// Maximum encoded frame size shared by Query admission and Store journal reads.
-pub const QUERY_OBLIGATION_FRAME_MAX_BYTES: u64 = 4 * 1024 * 1024;
+pub const QUERY_OBLIGATION_FRAME_MAX_BYTES: u64 = 64 * 1024;
 mod managed_cleanup;
 pub use managed_cleanup::{
     QueryManagedCleanupObligation, QueryManagedCleanupOriginal, QueryManagedCleanupRecord,
@@ -91,9 +92,9 @@ pub enum QueryObligationRecord {
     Resource(QueryResourceRecord),
     OutputSource(QueryOutputSourceRecord),
     OutputDemand(QueryOutputDemandRecord),
-    AcceptedOutput(QueryAcceptedOutputRecord),
-    AcceptedOutputGroup(Vec<QueryAcceptedOutputRecord>),
-    PreparedSettlementOutputs(Vec<QueryAcceptedOutputRecord>),
+    AcceptedOutput(QueryAcceptedOutputReference),
+    AcceptedOutputGroup(Vec<QueryAcceptedOutputReference>),
+    PreparedSettlementOutputs(Vec<QueryAcceptedOutputReference>),
     DischargedSettlementOutputs(worth_foundational::facade::DurableCompositeCommitIdentity),
     ColdRelease(QueryColdRelease),
 }
@@ -140,6 +141,9 @@ pub struct QueryObligationFrame {
     digest: [u8; 32],
 }
 impl QueryObligationFrame {
+    /// Readers also admit the wider v2/v3 frames already on disk.
+    pub const MAX_READ_BYTES: u64 = 4 << 20;
+
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
     }
@@ -163,6 +167,14 @@ impl QueryObligationFrame {
         &self.record
     }
     pub fn readmit(bytes: &[u8]) -> Result<Self, QueryObligationDenial> {
+        codec::decode(bytes).map(|(frame, _)| frame)
+    }
+
+    /// Decode old inline bytes into the same reference representation. Cold
+    /// readmission externalizes the retained payloads before opening service.
+    pub fn readmit_with_legacy_outputs(
+        bytes: &[u8],
+    ) -> Result<(Self, output_custody::LegacyOutputPayloads<'_>), QueryObligationDenial> {
         codec::decode(bytes)
     }
 }
@@ -171,6 +183,10 @@ impl QueryObligationFrame {
 pub enum QueryObligationDenial {
     UnsupportedVersion(u32),
     MalformedFrame,
+    FrameTooLarge {
+        bytes: usize,
+        maximum: u64,
+    },
     Checksum,
     ForeignHome,
     PrefixMismatch,
@@ -226,8 +242,8 @@ pub enum QueryObligationDenial {
     Execution(worth_execution::WorkCeilingDenial),
 }
 
-impl From<QueryAcceptedOutputRecord> for QueryObligationRecord {
-    fn from(record: QueryAcceptedOutputRecord) -> Self {
+impl From<QueryAcceptedOutputReference> for QueryObligationRecord {
+    fn from(record: QueryAcceptedOutputReference) -> Self {
         Self::AcceptedOutput(record)
     }
 }

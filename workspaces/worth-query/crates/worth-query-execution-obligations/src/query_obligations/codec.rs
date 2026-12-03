@@ -6,8 +6,10 @@ use worth_foundational::facade::{
     BoundaryProtocolVersion, DurableWorldOwnerIdentity, WorldOwnerSlotIdentity,
 };
 pub(super) mod business_original;
-const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
-const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(3);
+const INLINE_HOME_FRAME_VERSION: u32 = 2;
+const INLINE_BRANCH_FRAME_VERSION: u32 = 3;
+const HOME_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(4);
+const BRANCH_FRAME_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(5);
 const MAGIC: &[u8; 8] = b"WQOBL001";
 
 pub(super) fn encode(
@@ -172,14 +174,42 @@ impl Reader<'_> {
 }
 pub(super) fn validate_frame_length(length: usize) -> Result<(), QueryObligationDenial> {
     if length as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
-        return Err(QueryObligationDenial::MalformedFrame);
+        return Err(QueryObligationDenial::FrameTooLarge {
+            bytes: length,
+            maximum: QUERY_OBLIGATION_FRAME_MAX_BYTES,
+        });
     }
     Ok(())
 }
 
-pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligationDenial> {
+pub(super) fn decode(
+    bytes: &[u8],
+) -> Result<
+    (
+        QueryObligationFrame,
+        output_custody::LegacyOutputPayloads<'_>,
+    ),
+    QueryObligationDenial,
+> {
     use QueryObligationDenial as Denial;
-    validate_frame_length(bytes.len())?;
+    let mut header = Reader(bytes);
+    let magic = header.take::<8>()?;
+    let version = u32::from_le_bytes(header.take()?);
+    let inline = &magic == MAGIC
+        && matches!(
+            version,
+            INLINE_HOME_FRAME_VERSION | INLINE_BRANCH_FRAME_VERSION
+        );
+    if inline {
+        if bytes.len() as u64 > QueryObligationFrame::MAX_READ_BYTES {
+            return Err(Denial::FrameTooLarge {
+                bytes: bytes.len(),
+                maximum: QueryObligationFrame::MAX_READ_BYTES,
+            });
+        }
+    } else {
+        validate_frame_length(bytes.len())?;
+    }
     let (payload, checksum) = bytes
         .split_at_checked(bytes.len().checked_sub(32).ok_or(Denial::MalformedFrame)?)
         .ok_or(Denial::MalformedFrame)?;
@@ -192,7 +222,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
         return Err(Denial::MalformedFrame);
     }
     let version = u32::from_le_bytes(reader.take()?);
-    if version != HOME_FRAME_VERSION.get() && version != BRANCH_FRAME_VERSION.get() {
+    if !inline && version != HOME_FRAME_VERSION.get() && version != BRANCH_FRAME_VERSION.get() {
         return Err(Denial::UnsupportedVersion(version));
     }
     let home =
@@ -204,7 +234,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
     let predecessor = reader.take()?;
     let generation =
         NonZeroU64::new(u64::from_le_bytes(reader.take()?)).ok_or(Denial::MalformedFrame)?;
-    let branch = if version == BRANCH_FRAME_VERSION.get() {
+    let branch = if version == BRANCH_FRAME_VERSION.get() || version == INLINE_BRANCH_FRAME_VERSION
+    {
         let slot = WorldOwnerSlotIdentity::from_recorded(u64::from_le_bytes(reader.take()?));
         Some(DurableProductBranchIncarnation::from_recorded(
             DurableWorldOwnerIdentity::from_recorded(home, slot),
@@ -213,6 +244,8 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
     } else {
         None
     };
+    let mut legacy = output_custody::LegacyOutputPayloads::new();
+    let payloads = inline.then_some(&mut legacy);
     let record = match reader.take::<1>()?[0] {
         21 => QueryObligationRecord::ColdRelease(cold_release::codec::decode(&mut reader, home)?),
         20 => QueryObligationRecord::OriginalOperation(original_operation::codec::decode(
@@ -242,29 +275,33 @@ pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligati
             output_custody::codec::decode_commit(&mut reader)?,
         ),
         23 => QueryObligationRecord::PreparedSettlementOutputs(
-            output_custody::codec::decode_accepted_group(&mut reader)?,
+            output_custody::codec::decode_accepted_group(&mut reader, payloads)?,
         ),
         22 => QueryObligationRecord::AcceptedOutputGroup(
-            output_custody::codec::decode_accepted_group(&mut reader)?,
+            output_custody::codec::decode_accepted_group(&mut reader, payloads)?,
         ),
         4 => QueryObligationRecord::AcceptedOutput(output_custody::codec::decode_accepted(
             &mut reader,
+            payloads,
         )?),
         _ => return Err(Denial::MalformedFrame),
     };
     if !reader.0.is_empty() {
         return Err(Denial::MalformedFrame);
     }
-    Ok(QueryObligationFrame {
-        home,
-        position,
-        predecessor,
-        generation,
-        record,
-        branch,
-        bytes: bytes.to_vec(),
-        digest,
-    })
+    Ok((
+        QueryObligationFrame {
+            home,
+            position,
+            predecessor,
+            generation,
+            record,
+            branch,
+            bytes: bytes.to_vec(),
+            digest,
+        },
+        legacy,
+    ))
 }
 
 fn read_support(

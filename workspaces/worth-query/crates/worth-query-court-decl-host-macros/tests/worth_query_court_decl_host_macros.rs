@@ -27,6 +27,8 @@ mod content_case_dx;
 mod cost;
 #[path = "worth_query_court_decl_host_macros/coupled_feature_dx/mod.rs"]
 mod coupled_feature_dx;
+#[path = "worth_query_court_decl_host_macros/determinism/custody.rs"]
+mod determinism;
 #[path = "worth_query_court_decl_host_macros/diamond_readiness/mod.rs"]
 mod diamond_readiness;
 #[path = "worth_query_court_decl_host_macros/domain_refusal_dx/mod.rs"]

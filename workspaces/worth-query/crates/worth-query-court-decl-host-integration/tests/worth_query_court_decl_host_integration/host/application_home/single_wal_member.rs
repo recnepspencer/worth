@@ -1,5 +1,5 @@
-//! A plain local mutation's obligations, World open, Relational commit and
-//! World occurrence share one WAL member on a real Directory Home. These
+//! A plain local mutation's World open, Relational commit and World
+//! occurrence share one WAL member on a real Directory Home. These
 //! courts hold that member to its contract: an abandoned Home recovers every
 //! acknowledged mutation and nothing staged, a refused or contended mutation
 //! leaves no phantom state and later succeeds, and the product head becomes
@@ -14,6 +14,7 @@ use worth_query_host::facade::{
 };
 mod differential;
 mod managed_run_observation;
+mod obligation_frames;
 
 type Home = WorthQueryApplicationHome<HomeIdentitySchema, HomeProgram>;
 

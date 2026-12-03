@@ -2,6 +2,7 @@
 //! reads it moved, on Memory and Directory Homes.
 mod atomic_merge_court;
 mod creation;
+pub(crate) mod custody_journey;
 mod impact_court;
 mod keyed_court;
 mod large_coupled_output_court;
@@ -109,7 +110,7 @@ fn assert_fresh(session: &Session<'_>) {
     }
 }
 
-fn temp_home(label: &str) -> PathBuf {
+pub(crate) fn temp_home(label: &str) -> PathBuf {
     let mut path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("parts-{label}"));
     path.set_extension(std::process::id().to_string());
     let _ = std::fs::remove_dir_all(&path);

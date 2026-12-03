@@ -25,6 +25,7 @@ mod member_writes;
 pub(super) mod operation;
 mod release_basis;
 pub(in crate::physical_runtime) mod step_custody;
+mod wal_bytes;
 
 type Failure = AnchoredRecordPublicationFailure;
 

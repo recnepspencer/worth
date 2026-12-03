@@ -1,5 +1,7 @@
 //! Request stops retain the real Query adapter's original publication.
 use super::*;
+
+mod refused_stage;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use worth_execution::{CancellationSource, SerialMemoryBudget, SerialRequest};
@@ -307,7 +309,7 @@ fn a_gracefully_reopened_query_owner_can_publish_after_the_prior_no_effect() {
 fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen() {
     use worth_foundational::facade::DurableCompositeCommitIdentity;
     use worth_query_execution::facade::query_obligations::{
-        QueryAcceptedOutputRecord, QueryObligationRecord,
+        QueryAcceptedOutputReference, QueryObligationRecord,
     };
 
     let directory = tempfile::tempdir().unwrap();
@@ -334,32 +336,29 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
     let home = fixture.home.home_identity();
     let ledger = QueryObligationLedger::empty(home);
     let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
-    let row = |payload| QueryAcceptedOutputRecord {
+    let medium = fixture.home.query_obligations_medium();
+    let payload = vec![0xa5; 80 * 1024];
+    let blobs = medium
+        .retain_output_blobs(&execution, vec![payload.clone()])
+        .unwrap();
+    let mut row = QueryAcceptedOutputReference {
         commit,
         branch: "primary".to_owned(),
         producer: "producer.large".to_owned(),
         scope: (1, 2, 3),
         partition: [7; 32],
-        payload,
+        payload: blobs[0],
     };
-    let group = |payload| QueryObligationRecord::AcceptedOutputGroup(vec![row(payload)]);
+    let group = |row| QueryObligationRecord::AcceptedOutputGroup(vec![row]);
     let overhead = ledger
-        .prepare(group(vec![0]), &mut generations)
+        .prepare(group(row.clone()), &mut generations)
         .unwrap()
         .bytes()
-        .len()
-        - 1;
-    let frame = ledger
-        .prepare(
-            group(vec![
-                0xa5;
-                QUERY_OBLIGATION_FRAME_MAX_BYTES as usize - overhead
-            ]),
-            &mut generations,
-        )
-        .unwrap();
+        .len();
+    row.producer
+        .push_str(&"x".repeat(QUERY_OBLIGATION_FRAME_MAX_BYTES as usize - overhead));
+    let frame = ledger.prepare(group(row), &mut generations).unwrap();
     assert_eq!(frame.bytes().len() as u64, QUERY_OBLIGATION_FRAME_MAX_BYTES);
-    let medium = fixture.home.query_obligations_medium();
     let Outcome::Committed(proof) = drive(medium.as_ref(), &frame, &execution) else {
         panic!("Store must admit the maximum-size obligation frame");
     };
@@ -372,6 +371,23 @@ fn an_accepted_output_group_at_the_frame_limit_survives_directory_crash_reopen()
         .unwrap()
         .unwrap();
     assert_eq!(observed, frame.bytes());
+    assert_eq!(
+        medium.read_output_blob(&execution, blobs[0]).unwrap(),
+        payload
+    );
     drop(medium);
     close(reopened.home, &execution);
+}
+
+#[test]
+fn a_refused_wal_member_proves_no_effect_for_each_staged_obligation() {
+    let directory = tempfile::tempdir().unwrap();
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let fixture = open(directory.path(), &execution);
+    let medium = fixture.home.query_obligations_medium();
+    let serving = fixture.home.physical_serving_for_test();
+    refused_stage::assert_refused_custody(&fixture, medium.as_ref(), serving, &execution);
+    drop(medium);
+    close(fixture.home, &execution);
 }

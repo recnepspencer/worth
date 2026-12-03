@@ -120,11 +120,9 @@ pub(crate) fn assert_reopen_actions(
     assert_eq!(effects.next_actions(), &[Inspect, ReopenRequired]);
 }
 
-/// An original whose first Home ended without close held a managed run. After its
-/// original continued, no World recovery custody remains and Home preparation
-/// cold-released that run before service, so it cannot refuse a graceful close.
-/// Runs of the serving Home publish their release at close, not before.
-pub(crate) fn assert_recovered_runs_cold_released<Schema>(
+/// After the original continues, any durable Query run has released its
+/// resources. A local lease from the ended process has disappeared.
+pub(crate) fn assert_recovered_custody_released<Schema>(
     runtime: &worth_query_host::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
@@ -141,7 +139,7 @@ pub(crate) fn assert_recovered_runs_cold_released<Schema>(
     );
     let runs = runtime.managed_run_obligations();
     assert!(
-        runs.iter().any(|run| run.cold_release.is_some()),
-        "the ended Home's managed run is cold-released before service: {runs:?}"
+        runs.iter().all(|run| run.released()),
+        "every durable run from the ended Home is released before service: {runs:?}"
     );
 }

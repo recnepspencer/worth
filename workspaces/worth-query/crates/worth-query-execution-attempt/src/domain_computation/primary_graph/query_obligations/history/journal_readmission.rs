@@ -9,10 +9,11 @@ use worth_foundational::facade::{
     CanonicalDigestId, ProgramSupportObligationIdentity, ProgramSupportObligationKind,
 };
 use worth_query_execution_obligations::facade::{
-    ledger_inspect,
-    query_obligations::{QueryColdObligationFold, QueryObligationDenial},
+    ledger_inspect, query_obligations::QueryObligationDenial,
 };
 use worth_runtime_world::facade::WorldProgramActivationHistory;
+
+mod journal_frames;
 
 pub trait QueryObligationHistoryJournalReadmissionExt {
     fn bind_live_receivers(
@@ -77,21 +78,7 @@ impl QueryObligationHistoryJournalReadmissionExt for QueryObligationHistory {
                 })?;
             Arc::clone(installed)
         } else {
-            let mut fold = QueryColdObligationFold::new(medium.home());
-            while let Some(bytes) = medium.read_frame(
-                request,
-                fold.ledger()
-                    .position()
-                    .checked_add(1)
-                    .ok_or(Denial::IdentityExhausted)?,
-            )? {
-                request.consult().map_err(Denial::Execution)?;
-                fold.readmit(QueryObligationFrame::readmit(&bytes)?)?;
-            }
-            // D7 fenced the incarnation that retained every folded row, so its
-            // process-local resources are gone. The journal keeps the witness
-            // until every such row is cold-released before service.
-            let (ledger, ended) = fold.finish();
+            let (ledger, ended) = journal_frames::read(medium.as_ref(), request)?;
             // Joined originals retain their durable counts. Adoption's owning
             // consumer remains a separate admission requirement.
             join_original_interpretations(self, &ledger, originals, material)?;
@@ -110,6 +97,7 @@ impl QueryObligationHistoryJournalReadmissionExt for QueryObligationHistory {
             medium
         };
         driver.finish_pending(medium.as_ref(), request)?;
+        driver.reconcile_accepted_output_blobs(request)?;
         driver.publish_cold_releases(medium.as_ref(), request)?;
         // The exclusive Home open has admitted the complete protected World
         // prefix. A pre-effect acquire with no World open has no owner effect;
@@ -311,7 +299,10 @@ fn join_original_interpretations_with_roster(
     material: &MaterialPublication<'_>,
 ) -> Result<Vec<ProgramSupportObligationIdentity>, QueryObligationDenial> {
     let check_revision = |revision: CanonicalDigestId| -> Result<(), QueryObligationDenial> {
-        if !entries.keys().any(|known| known.as_bytes() == revision.bytes()) {
+        if !entries
+            .keys()
+            .any(|known| known.as_bytes() == revision.bytes())
+        {
             return Err(QueryObligationDenial::UnrosteredProgram(revision));
         }
         if !matches!(
@@ -372,8 +363,7 @@ fn join_original_interpretations_with_roster(
                 return Err(QueryObligationDenial::AdoptionReadmissionRequired)
             }
             ProgramSupportObligationKind::OriginalInterpretation => {
-                if row.source == row.target
-                    && material.expired_membership(row.original, row.source)
+                if row.source == row.target && material.expired_membership(row.original, row.source)
                 {
                     terminal.insert(row.identity);
                 }

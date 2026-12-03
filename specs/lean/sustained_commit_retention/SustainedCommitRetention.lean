@@ -14,41 +14,24 @@ Mirrors
     primary_graph/query_obligations/history/managed_run.rs
                          `record_managed_run_handoff`                     -> `handoffNew`
 
-Extent retirement. Each checkpoint displaces the previous checkpoint's
-section extents; its reclaim pass retires them unless releasing a range would
-grow the arena's free-range index past half its budget. The Home funded the
-64 KiB default index (15 ranges), so after 8 holes no displaced extent could
-retire (`default_index_defers_the_ninth_hole`): garbage then accumulated with
-every checkpoint (`deferred_garbage_accumulates`) until retained growth was
-exhausted and writes were refused near commit 1,450. The Home now funds a
-1 MiB index (255 ranges, `home_index_retires_up_to_the_batch_share`). A
-batch still reserves at most seven ranges (`batch_share_bounded`): sized by
-the index, a 127-extent checkpoint batch framed past its 64 MiB WAL segment.
-Releases keep that share free (`release_keeps_batch_share`), the rule is
-unchanged for every budget up to the default (`small_budget_rule_unchanged`),
-and a
-retiring checkpoint keeps garbage within one checkpoint's displacement however
-many checkpoints run (`retired_garbage_bounded`).
+Extent retirement retains a memory bound for the index. WAL wire-byte
+admission is independent of its range count. Checkpoint maintenance may drain
+dense arenas whose holes would otherwise fill the range index.
 
-Managed-run ledger. A plain commit retains one run and, at the next
-admission, records the previous run's clean release. Before, the released
-row stayed until a host discharge (`old_ledger_grows`: N rows after N
-commits); now a run that completed cleanly with no recorded failure or cold
-release is discharged with its release (`new_ledger_bounded`: at most one
-row, the live run). Only such rows ever leave (`handoff_keeps_reportable`),
-and each satisfies the host discharge's own validation
-(`handoff_discharge_is_host_allowed`). Per-commit ledger work (the prepared
-clone) is bounded by one row instead of N (`new_commit_cost_bounded`).
+Durable managed runs still record handoff and discharge. A resource-free
+atomic execution holds a process-local lease until completion, with no
+journal transition on the clean path.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:31-37 sha256:60c4955ef5a01bf9a74feaad0a50cfc4c07b385a802c2fec96df42a148416fa6
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:50-56 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:31-33 sha256:31a8908f0d39e1ac08542c00e29cce73adad004ab0373179c2e50950f353c25a
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:46-52 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-98 sha256:375a07815f183a8d80994cd8956df754d3922727afa320650910052bb738c661
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-86 sha256:6680a5f6e47d7d5db3e74c888e1949fa8acc9752f2144ab5634690fc661e8988
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:232-249 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:38-65 sha256:fc03f06142ac26a05786b22aae5c4a95375790c5f4f421e0990d26e38c71b5ef
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/batch_capacity.rs:23-48 sha256:a45c26ab546064533f3f540d5dda0f32455b4af2044a2f2f6a6f155e675e387a
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-obligations/src/query_obligations/managed_run/mod.rs:118-129 sha256:2fb57c38f1155cab075f262959254b36968a2d641a113fd832fa3d1fa6f9b00c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/managed_run.rs:130-174 sha256:f0f9fc41f854547624cafb4f3e9b28060ccffea5fc2f8ccf002454ab8415d129
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/managed_run.rs:121-171 sha256:47f690fbf4936da9bfb0788ab6d2795ebfed87facff857fa8a687de71a70b39f
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/managed_run/durable_custody.rs:272-281 sha256:f136cde9e41f7341a17d1e59e8cfb75fd4ed692e1ea4b2956d4d4bab1a502107
 namespace SustainedCommitRetention
 
 /-! ## TimeM -/
@@ -62,17 +45,13 @@ structure TimeM (α : Type) where
 /-- `arena_range_budget`: free ranges an arena index of `bytes` funds. -/
 def rangeBudget (bytes : Nat) : Nat := (bytes - 1024) / 4096
 
-/-- `batch_range_share`: half the budget, at most seven ranges. -/
-def batchShare (maximum : Nat) : Nat := if maximum / 2 < 7 then maximum / 2 else 7
+/-- `batch_range_share`: the portion of the index kept for allocations. -/
+def batchShare (maximum : Nat) : Nat := maximum / 2
 
 /-- `release_keeps_allocation_headroom`: a release that coalesces never grows
 the index; otherwise one batch's share stays free for its reservations. -/
 def keepsHeadroom (free after reservations maximum : Nat) : Bool :=
   decide (after ≤ free) || decide (after + reservations + batchShare maximum ≤ maximum)
-
-/-- The rule before this change kept half the budget free. -/
-def keepsHalf (free after reservations maximum : Nat) : Bool :=
-  decide (after ≤ free) || decide (after + reservations + maximum / 2 ≤ maximum)
 
 def defaultIndexBytes : Nat := 64 * 1024
 def homeIndexBytes : Nat := 1024 * 1024
@@ -84,22 +63,15 @@ theorem home_budget : rangeBudget homeIndexBytes = 255 := by decide
 theorem default_index_defers_the_ninth_hole :
     keepsHeadroom 8 9 0 (rangeBudget defaultIndexBytes) = false := by decide
 
-/-- Under the Home budget a new hole retires while fewer than 248 ranges are free
-(at most 248 after the release). -/
-theorem home_index_retires_up_to_the_batch_share (holes : Nat) (h : holes + 1 ≤ 248) :
+/-- The Home makes 128 free entries available before a growing release
+would take space from the reservations share. -/
+theorem home_index_retires_up_to_the_batch_share (holes : Nat) (h : holes + 1 ≤ 128) :
     keepsHeadroom holes (holes + 1) 0 (rangeBudget homeIndexBytes) = true := by
   simp [keepsHeadroom, batchShare, home_budget]; omega
 
-/-- Every budget of at most 15 ranges (the default among them) keeps exactly
-the rule it had: the batch share is still half the budget. -/
-theorem small_budget_rule_unchanged (f a r m : Nat) (hm : m ≤ 15) :
-    keepsHeadroom f a r m = keepsHalf f a r m := by
-  have : batchShare m = m / 2 := by unfold batchShare; split <;> omega
-  simp [keepsHeadroom, keepsHalf, this]
-
-/-- A batch never plans more than seven extent ranges, whatever the budget. -/
-theorem batch_share_bounded (m : Nat) : batchShare m ≤ 7 := by
-  unfold batchShare; split <;> omega
+theorem batch_share_bounded (m : Nat) : 2 * batchShare m ≤ m := by
+  unfold batchShare
+  omega
 
 theorem coalescing_release_always_retires (free after r m : Nat) (h : after ≤ free) :
     keepsHeadroom free after r m = true := by
@@ -140,8 +112,8 @@ theorem deferred_garbage_accumulates (ds : List Nat) : garbageAfter true ds = to
 replays: (free ranges, ranges after release, reservations, budget, retires). -/
 def headroomVectors : List (Nat × Nat × Nat × Nat × Bool) :=
   [ (8, 9, 0, 15, false), (7, 8, 0, 15, true), (8, 8, 0, 15, true), (8, 7, 0, 15, true),
-    (247, 248, 0, 255, true), (248, 249, 0, 255, false), (200, 201, 48, 255, false),
-    (200, 201, 47, 255, true) ]
+    (127, 128, 0, 255, true), (128, 129, 0, 255, false), (100, 101, 28, 255, false),
+    (100, 101, 27, 255, true) ]
 
 theorem headroomVectors_spec :
     headroomVectors.all (fun (f, a, r, m, k) => keepsHeadroom f a r m == k) = true := by decide
@@ -239,14 +211,14 @@ theorem handoff_keeps_reportable (id : Nat) (p : Posture) (l : List Run) :
     · left; simp only [hd]; rfl
   · left; rfl
 
-/-- One plain commit: record the previous run's clean release, retain the next. -/
+/-- One commit with durable managed custody records the previous handoff and retains the next. -/
 def commitOld (n : Nat) (l : List Run) : List Run :=
   ⟨n + 1, .active, false, false⟩ :: handoffOld n .completedClean l
 
 def commitNew (n : Nat) (l : List Run) : List Run :=
   ⟨n + 1, .active, false, false⟩ :: handoffNew n .completedClean l
 
-/-- `n` plain commits from the first retained run (identity 1). -/
+/-- `n` durable managed commits from the first retained run (identity 1). -/
 def runOld : Nat → List Run
   | 0 => [⟨1, .active, false, false⟩]
   | n + 1 => commitOld (n + 1) (runOld n)
@@ -291,5 +263,12 @@ def postureVectors : List (Posture × Bool) :=
 
 theorem postureVectors_spec :
     postureVectors.all (fun (p, d) => p.completedCleanly == d) = true := by decide
+
+/-- The clean atomic path releases its branch lease by dropping it. -/
+def releaseAtomicLease (ledger : List Run) : TimeM (List Run) := ⟨ledger, 1⟩
+
+theorem clean_atomic_lease_does_no_journal_work (ledger : List Run) :
+    (releaseAtomicLease ledger).val = ledger ∧ (releaseAtomicLease ledger).steps = 1 := by
+  simp [releaseAtomicLease]
 
 end SustainedCommitRetention

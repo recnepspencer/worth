@@ -68,13 +68,19 @@ impl RecordPublicationDirector {
             .unwrap_or_else(|e| e.into_inner());
         if pending.is_none() {
             let owner = self.arena_allocation_owner(&allocation, placement, &free)?;
-            let (sparse, newest) = {
+            let (mut candidates, newest) = {
                 let allocator = owner.lock().unwrap_or_else(|e| e.into_inner());
                 (
-                    allocator.sparse_candidates(free.next_arena(), placement.arena_evacuation()),
+                    allocator.fragmented_candidates(free.next_arena()),
                     allocator.newest_arena_live(free.next_arena()),
                 )
             };
+            candidates.extend(
+                owner
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .sparse_candidates(free.next_arena(), placement.arena_evacuation()),
+            );
             // An arena a durable pin still reads would only be duplicated;
             // it never shadows a later sparse arena or the newest one.
             let pinned = |arena: ExtentArenaId| {
@@ -85,7 +91,8 @@ impl RecordPublicationDirector {
                     },
                 )
             };
-            let arena = first_unpinned(sparse, || self.compactable_newest_arena(newest), pinned);
+            let arena =
+                first_unpinned(candidates, || self.compactable_newest_arena(newest), pinned);
             let Some(arena) = arena else {
                 return Ok(ArenaEvacuationSelection::Idle);
             };
@@ -293,14 +300,14 @@ fn live_source(
     }
 }
 
-/// The first sparse arena no durable pin has held since its birth, else the
+/// The first candidate no durable pin has held since its birth, else the
 /// compactable newest arena when it is unpinned.
 fn first_unpinned(
-    sparse: Vec<ExtentArenaId>,
+    candidates: Vec<ExtentArenaId>,
     newest: impl FnOnce() -> Option<ExtentArenaId>,
     pinned: impl Fn(ExtentArenaId) -> bool,
 ) -> Option<ExtentArenaId> {
-    sparse
+    candidates
         .into_iter()
         .find(|arena| !pinned(*arena))
         .or_else(|| newest().filter(|arena| !pinned(*arena)))

@@ -99,16 +99,16 @@ fn release_headroom_reproduces_the_lean_model_vectors() {
     assert_eq!(arena_range_budget(64 * 1024), 15);
     assert_eq!(arena_range_budget(1 << 20), 255);
     assert_eq!(batch_range_share(15), 7);
-    assert_eq!(batch_range_share(255), 7);
+    assert_eq!(batch_range_share(255), 127);
     let vectors: [(u64, u64, usize, usize, bool); 8] = [
         (8, 9, 0, 15, false),
         (7, 8, 0, 15, true),
         (8, 8, 0, 15, true),
         (8, 7, 0, 15, true),
-        (247, 248, 0, 255, true),
-        (248, 249, 0, 255, false),
-        (200, 201, 48, 255, false),
-        (200, 201, 47, 255, true),
+        (127, 128, 0, 255, true),
+        (128, 129, 0, 255, false),
+        (100, 101, 28, 255, false),
+        (100, 101, 27, 255, true),
     ];
     for (holes, after, reservations, budget, retires) in vectors {
         let mut owner =

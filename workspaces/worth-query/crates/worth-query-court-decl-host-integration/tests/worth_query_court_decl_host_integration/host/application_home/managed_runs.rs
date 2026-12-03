@@ -33,20 +33,16 @@ fn abandoned_managed_direct_work_preserves_failed_terminal_after_directory_reope
     let running = start_running_managed_work(&home, &scope);
     let attempt = running.identity().to_owned();
     let logical = running.logical_run_identity().to_owned();
-    let retained = home.primary_graph().managed_run_obligations();
-    let [issued] = retained.as_slice() else {
-        panic!("one original managed work");
-    };
-    let identity = issued.identity;
-    assert_eq!(issued.posture, QueryManagedRunPosture::Active);
-    assert!(issued.original.is_none());
+    assert!(home.primary_graph().managed_run_obligations().is_empty());
     let refused = home
         .close(&execution)
         .err()
-        .expect("active work cannot disappear at close");
+        .expect("the local lease fences Home close");
     assert!(matches!(
         refused.query_denial(),
-        Some(WorthQueryHomeRetirementDenial::ManagedCleanup(worth_query_execution::facade::query_obligations::QueryObligationDenial::ManagedRunPending { identity: refused_identity })) if *refused_identity == identity
+        Some(WorthQueryHomeRetirementDenial::ManagedCleanup(
+            worth_query_execution::facade::query_obligations::QueryObligationDenial::PublicationPending
+        ))
     ));
     let home = refused
         .resume()
@@ -74,7 +70,7 @@ fn abandoned_managed_direct_work_preserves_failed_terminal_after_directory_reope
     let [cold] = rows.as_slice() else {
         panic!("same original managed work");
     };
-    assert_eq!(cold.identity, identity);
+    let identity = cold.identity;
     assert_eq!(cold.logical_run, logical);
     assert_eq!(cold.original_attempt, attempt);
     assert_eq!(cold.attempt, attempt);

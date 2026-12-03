@@ -1,7 +1,7 @@
 //! Bounded arena evacuation, scheduled by Home maintenance.
 //!
 //! Released and rewritten extents leave holes an arena file never gives back:
-//! its length is its allocation high-water mark. A sparse arena is drained by
+//! its length is its allocation high-water mark. A selected arena is drained by
 //! copying each live extent into another arena through the WAL-owned extent
 //! copy (`PhysicalExtentCopyRecord`), whose source range then retires as an
 //! ordinary displaced extent; an arena with nothing left is admitted as a
@@ -46,7 +46,7 @@ const FINALIZE_CHECKPOINTS: usize = 4;
 /// How one evacuation pass ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhysicalArenaEvacuationPassEnd {
-    /// No arena is sparse enough to drain.
+    /// No arena qualifies for evacuation.
     Idle,
     /// The move budget was spent; a later pass continues.
     BudgetExhausted,
@@ -65,7 +65,7 @@ pub struct PhysicalArenaEvacuationPass {
 }
 
 impl ServingPhysicalRuntime {
-    /// Drains sparse arenas by at most `max_moves` extent copies, each step
+    /// Drains selected arenas by at most `max_moves` extent copies, each step
     /// funded through `request`. An interruption reports progress made so far.
     pub fn evacuate_arenas_within_request(
         &self,
@@ -269,7 +269,8 @@ impl ServingPhysicalRuntime {
                     MoveOutcome::Deferred => Ok(Residue::Deferred),
                     MoveOutcome::Refused => {
                         if submission.extent_copy_residue() == ExtentCopyResidue::Settle {
-                            let _ = self.finish_settle_obligation(submission, admit, interruption)?;
+                            let _ =
+                                self.finish_settle_obligation(submission, admit, interruption)?;
                         }
                         Ok(Residue::Blocked)
                     }

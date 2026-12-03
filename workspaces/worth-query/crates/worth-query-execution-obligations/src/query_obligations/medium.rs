@@ -26,6 +26,21 @@ pub trait QueryObligationsMedium: std::fmt::Debug + Send + Sync {
         request: &ExecutionRequest<'_, '_>,
         position: u64,
     ) -> Result<Option<Vec<u8>>, QueryObligationDenial>;
+    fn retain_output_blobs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        payloads: Vec<Vec<u8>>,
+    ) -> Result<Vec<QueryOutputBlob>, QueryObligationDenial>;
+    fn read_output_blob(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        blob: QueryOutputBlob,
+    ) -> Result<Vec<u8>, QueryObligationDenial>;
+    fn reconcile_output_blobs(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        references: &QueryOutputBlobReferences,
+    ) -> Result<(), QueryObligationDenial>;
     fn advance_publication(
         &self,
         request: &ExecutionRequest<'_, '_>,

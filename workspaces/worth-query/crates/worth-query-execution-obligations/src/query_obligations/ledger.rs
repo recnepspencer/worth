@@ -282,14 +282,9 @@ impl QueryObligationLedger {
         pending: Option<&QueryObligationFrame>,
         staged: &[QueryObligationFrame],
         committed: impl Fn(&QueryObligationFrame) -> bool,
-        run_released: impl Fn(&QueryManagedRunObligation) -> bool,
     ) -> bool {
         self.branch_custody
-            .is_open(branch, pending, staged, committed, |identity, staged| {
-                staged
-                    .or_else(|| self.runs.get(&identity))
-                    .is_some_and(&run_released)
-            })
+            .is_open(branch, pending, staged, committed)
     }
 
     pub fn owns_original_operation(

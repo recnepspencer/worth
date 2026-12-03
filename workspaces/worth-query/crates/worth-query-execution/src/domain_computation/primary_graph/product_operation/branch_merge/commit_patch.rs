@@ -1,6 +1,7 @@
 //! Picking one commit's change onto a branch, and reverting one a branch holds.
 use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::{
@@ -89,11 +90,22 @@ pub fn patch_branch<Schema: ApplicationSchema>(
     let _aftermath = (usage == WorthQueryPatchUse::Revert)
         .then(|| super::custody::lock_settled_aftermath(application, target, patched.commit))
         .transpose()?;
-    drop(super::obligation_custody::lock_admitted(
-        application,
-        target,
-        patched.commit,
-    )?);
+    let execution =
+        phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    {
+        let lane = application
+            .inner
+            .runtime
+            .primary_provider_ref()
+            .application_branch_commit_lane(target);
+        let _coordination = lane.enter();
+        let _custody = super::obligation_custody::lock_admitted(
+            application,
+            &execution,
+            target,
+            patched.commit,
+        )?;
+    }
     let Some((patch, standing)) = edge(application, phase, target, patched, usage)? else {
         return Ok((WorthQueryPatchOutcome::AlreadyApplied, Default::default()));
     };

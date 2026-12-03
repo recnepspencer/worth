@@ -170,23 +170,17 @@ fn conditional_temporal_custody_consumes_original_key_after_directory_reopen() {
             .3,
         1
     );
-    let issued_runs = home.runtime().managed_run_obligations();
-    let [issued_run] = issued_runs.as_slice() else {
-        panic!("one actual native managed run");
-    };
-    let issued_run = issued_run.clone();
+    assert!(
+        home.runtime().managed_run_obligations().is_empty(),
+        "the completed run settled its release before returning"
+    );
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("committed clock handoff: {refused:?}"))
         .reclaim();
 
     let home = open(&location, &execution);
     assert!(home.runtime().conditional_decision_obligations().is_empty());
-    // The native run completed and released everything cleanly before close,
-    // so its release record discharged it: no observation row survives.
-    assert!(
-        home.runtime().managed_run_obligations().is_empty(),
-        "the cleanly completed run {issued_run:?} discharges with its release"
-    );
+    assert!(home.runtime().managed_run_obligations().is_empty());
     let response = observe(&home, &execution);
     let primary_graph::WorthQueryConditionalClockObservationOutcome::Accepted(response) = response
     else {

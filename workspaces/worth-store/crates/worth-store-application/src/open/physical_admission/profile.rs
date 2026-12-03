@@ -28,12 +28,8 @@ pub use certification::ApplicationHomeCertificationProfile;
 pub(crate) const WAL_SEGMENT_BYTES: u64 = 64 << 20;
 /// Bytes recovery may admit along each byte-bounded dimension.
 const RECOVERY_BYTES: u64 = 512 << 20;
-/// Free-range index the Home's extent arenas fund. Every displaced extent a
-/// checkpoint retires leaves a free range until its neighbours are released
-/// or reused, and retirement keeps one batch's reservation share free. The
-/// 64 KiB default (15 ranges, 7 for a batch) stopped extent retirement after
-/// 8 holes, so displaced checkpoint extents stayed charged until writes were
-/// refused. 1 MiB funds 255 ranges; a batch still reserves at most 7.
+/// Retained-memory budget for the Home's free extent index. Store evacuates
+/// fragmented arenas during checkpoint maintenance to keep entries reusable.
 const ARENA_INDEX_BYTES: u32 = 1 << 20;
 /// WAL bytes the Home retains uncheckpointed before writes meet retention
 /// pressure; recovery must always admit a tail this long.

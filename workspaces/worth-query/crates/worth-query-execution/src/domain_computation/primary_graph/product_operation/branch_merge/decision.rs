@@ -56,7 +56,9 @@ pub(super) fn classify<Schema: ApplicationSchema>(
         }))?;
     }
     if patch.is_none() && shown.is_whole() {
-        let _settled = obligation_custody::lock_admitted(application, target, source)?;
+        let lane = provider.application_branch_commit_lane(target);
+        let _coordination = lane.enter();
+        let _settled = obligation_custody::lock_admitted(application, execution, target, source)?;
     }
     let policies = policies.install(&layout)?;
     // What the schema and programs refuse is refused before the heads are compared:

@@ -33,7 +33,15 @@ impl AdmittedMembers {
             let AnchoredRecordMember::New { key, bytes } = member else {
                 continue;
             };
-            if bytes.len() as u64 > capacity.bytes {
+            let length = bytes.len() as u64;
+            if length > capacity.bytes
+                || !capacity.wal.fits(
+                    0,
+                    capacity
+                        .wal
+                        .record_bytes(length, capacity.is_extent(length)),
+                )
+            {
                 return Err(Failure::MemberTooLarge { index });
             }
             if <[u8; 32]>::from(Sha256::digest(bytes)) != *key {

@@ -1,7 +1,7 @@
-//! Which branch-scoped subject an obligation record acquires or releases,
-//! and which managed runs staged frames report released.
+//! Which branch-scoped subject an obligation record acquires or releases.
 use super::*;
 use std::num::NonZeroU64;
+use worth_foundational::facade::ManagedRunObligationIdentity;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) enum Subject {
@@ -101,27 +101,4 @@ pub(super) fn release(record: &QueryObligationRecord) -> Option<Subject> {
         _ => return None,
     };
     Some(Subject::Acquisition(position))
-}
-
-/// Managed runs whose live owner reported their release in a staged frame,
-/// which outlives that owner until a WAL member carries it: a handoff whose
-/// posture released the run's resources, or the discharge of a clean run.
-/// Any durable admission publishes the staged frames before its own.
-pub(super) fn reported_releases(
-    staged: &[QueryObligationFrame],
-) -> BTreeSet<ManagedRunObligationIdentity> {
-    staged
-        .iter()
-        .filter_map(|frame| match frame.record() {
-            QueryObligationRecord::ManagedRun(QueryManagedRunRecord::Handoff {
-                identity,
-                posture,
-                ..
-            }) if posture.resources_released() => Some(*identity),
-            QueryObligationRecord::ManagedRun(QueryManagedRunRecord::Discharge { identity }) => {
-                Some(*identity)
-            }
-            _ => None,
-        })
-        .collect()
 }

@@ -247,17 +247,27 @@ fn a_member_can_resume_pending_settlement_and_deliver_the_root_receipt() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
-pub(super) fn accepted_output_payload_lengths(workshop: &Workshop) -> Vec<usize> {
+pub(super) fn accepted_output_payloads(workshop: &Workshop) -> Vec<Vec<u8>> {
     let application = workshop.home.runtime().runtime();
     let (inner, _) = application.settlement_assembly_runtime_for_test();
-    inner
-        .installed_program_support()
+    let history = inner.installed_program_support().unwrap().lifecycle();
+    application
+        .with_host_advancement(|phase| {
+            let execution = phase
+                .checked_execution_request_for(application.product_runtime())
+                .unwrap();
+            history
+                .accepted_outputs()
+                .into_iter()
+                .map(|row| {
+                    history
+                        .open_accepted_output(&execution, row)
+                        .expect("durable payload resolves")
+                        .payload
+                })
+                .collect()
+        })
         .unwrap()
-        .lifecycle()
-        .accepted_outputs()
-        .into_iter()
-        .map(|row| row.payload.len())
-        .collect()
 }
 
 fn prepared_group_count(workshop: &Workshop) -> usize {

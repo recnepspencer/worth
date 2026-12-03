@@ -76,6 +76,7 @@ struct BatchGrouping {
     open: Vec<([u8; 32], Vec<u8>)>,
     open_bytes: u64,
     open_extents: usize,
+    open_wal_bytes: u64,
 }
 
 impl MemberWritePlan {
@@ -155,18 +156,23 @@ impl BatchGrouping {
     /// Adds one content, closing the open batch first when it is full.
     fn push(&mut self, key: [u8; 32], bytes: Vec<u8>, capacity: BatchCapacity) {
         let length = bytes.len() as u64;
-        let extent = usize::from(capacity.is_extent(length));
+        let is_extent = capacity.is_extent(length);
+        let extent = usize::from(is_extent);
+        let wal_bytes = capacity.wal.record_bytes(length, is_extent);
         let full = self.open.len() == capacity.records
             || self.open_bytes + length > capacity.bytes
-            || self.open_extents + extent > capacity.extents;
+            || self.open_extents + extent > capacity.extents
+            || !capacity.wal.fits(self.open_wal_bytes, wal_bytes);
         if !self.open.is_empty() && full {
             self.closed.push(std::mem::take(&mut self.open));
             self.open_bytes = 0;
             self.open_extents = 0;
+            self.open_wal_bytes = 0;
         }
         self.open.push((key, bytes));
         self.open_bytes += length;
         self.open_extents += extent;
+        self.open_wal_bytes += wal_bytes;
     }
 
     fn into_batches(mut self) -> Vec<Vec<([u8; 32], Vec<u8>)>> {

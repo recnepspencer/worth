@@ -8,8 +8,9 @@ use worth_foundational::facade::HomeIdentity;
 #[derive(Clone, Debug, Default)]
 pub struct OutputCustodyFold {
     pub prepared_settlements:
-        BTreeMap<DurableCompositeCommitIdentity, Vec<QueryAcceptedOutputRecord>>,
-    pub accepted: BTreeMap<(String, String, (u32, u64, u32), [u8; 32]), QueryAcceptedOutputRecord>,
+        BTreeMap<DurableCompositeCommitIdentity, Vec<QueryAcceptedOutputReference>>,
+    pub accepted:
+        BTreeMap<(String, String, (u32, u64, u32), [u8; 32]), QueryAcceptedOutputReference>,
     pub sources: BTreeMap<DurableCompositeCommitIdentity, QueryOutputSourceObligation>,
     pub demands: BTreeMap<NonZeroU64, QueryOutputDemandObligation>,
     pub failures: BTreeMap<NonZeroU64, Vec<u8>>,
@@ -19,7 +20,7 @@ pub struct OutputCustodyFold {
 impl OutputCustodyFold {
     pub(in crate::query_obligations) fn validate_accepted(
         &self,
-        rows: &[QueryAcceptedOutputRecord],
+        rows: &[QueryAcceptedOutputReference],
         home: HomeIdentity,
     ) -> Result<(), Denial> {
         let first = rows.first().ok_or(Denial::MalformedFrame)?;
@@ -30,7 +31,7 @@ impl OutputCustodyFold {
             }
             if row.branch.is_empty()
                 || row.producer.is_empty()
-                || row.payload.is_empty()
+                || row.payload.bytes == 0
                 || row.commit != first.commit
                 || row.branch != first.branch
                 || !slots.insert((&row.producer, row.scope, row.partition))
@@ -43,7 +44,7 @@ impl OutputCustodyFold {
 
     pub(in crate::query_obligations) fn validate_accepted_single(
         &self,
-        row: &QueryAcceptedOutputRecord,
+        row: &QueryAcceptedOutputReference,
         home: HomeIdentity,
     ) -> Result<(), Denial> {
         self.validate_accepted(std::slice::from_ref(row), home)?;
@@ -55,12 +56,12 @@ impl OutputCustodyFold {
 
     pub(in crate::query_obligations) fn validate_accepted_group(
         &self,
-        rows: &[QueryAcceptedOutputRecord],
+        rows: &[QueryAcceptedOutputReference],
         home: HomeIdentity,
     ) -> Result<(), Denial> {
         self.validate_accepted(rows, home)?;
         if let Some(prepared) = self.prepared_settlements.get(&rows[0].commit) {
-            fn slot(row: &QueryAcceptedOutputRecord) -> (&str, &str, (u32, u64, u32), [u8; 32]) {
+            fn slot(row: &QueryAcceptedOutputReference) -> (&str, &str, (u32, u64, u32), [u8; 32]) {
                 (
                     row.branch.as_str(),
                     row.producer.as_str(),
@@ -81,7 +82,10 @@ impl OutputCustodyFold {
         Ok(())
     }
 
-    pub(in crate::query_obligations) fn apply_accepted(&mut self, row: QueryAcceptedOutputRecord) {
+    pub(in crate::query_obligations) fn apply_accepted(
+        &mut self,
+        row: QueryAcceptedOutputReference,
+    ) {
         let key = (
             row.branch.clone(),
             row.producer.clone(),
@@ -99,7 +103,7 @@ impl OutputCustodyFold {
 
     pub(in crate::query_obligations) fn apply_accepted_group(
         &mut self,
-        rows: Vec<QueryAcceptedOutputRecord>,
+        rows: Vec<QueryAcceptedOutputReference>,
     ) {
         let commit = rows[0].commit;
         for row in rows {

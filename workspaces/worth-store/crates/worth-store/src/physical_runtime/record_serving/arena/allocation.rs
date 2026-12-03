@@ -280,6 +280,20 @@ impl ExtentArenaAllocationOwner {
             .sparse_candidates(self.capacity.get(), published_next, threshold)
     }
 
+    /// Begin index-driven maintenance before releases use the full budget
+    /// left beside a foreground batch. Remaining entries admit evacuation
+    /// destinations and give the checkpoint pass time to drop the source.
+    pub(in crate::physical_runtime::record_serving) fn fragmented_candidates(
+        &self,
+        published_next: u64,
+    ) -> Vec<ExtentArenaId> {
+        let release_entries = self.maximum_ranges - super::batch_range_share(self.maximum_ranges);
+        if self.free.len() < release_entries.div_ceil(2) {
+            return Vec::new();
+        }
+        self.free.fragmented_candidates(published_next)
+    }
+
     /// The newest published arena and its live bytes.
     pub(in crate::physical_runtime::record_serving) fn newest_arena_live(
         &self,

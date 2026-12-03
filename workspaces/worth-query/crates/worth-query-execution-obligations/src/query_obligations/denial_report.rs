@@ -23,7 +23,9 @@ impl Denial {
             Self::Storage(_) | Self::SupportUnavailable => (Unavailable, Escalate),
             Self::PublicationNoEffect => (Conflict, Final),
             Self::ForeignHome => (Authorization, Reauthorize),
-            Self::UnsupportedVersion(_) => (InvalidInput, CorrectInput),
+            Self::UnsupportedVersion(_) | Self::FrameTooLarge { .. } => {
+                (InvalidInput, CorrectInput)
+            }
             _ => (Defect, Escalate),
         }
     }
@@ -39,11 +41,20 @@ impl Reportable for Denial {
     }
 
     fn report_code(&self) -> ReportCode {
-        ReportCode::new("query.obligation").expect("static report code")
+        let code = match self {
+            Self::FrameTooLarge { .. } => "query.obligation.frame_too_large",
+            _ => "query.obligation",
+        };
+        ReportCode::new(code).expect("static report code")
     }
 
     fn diagnostic_summary(&self) -> &'static str {
-        "The application obligation could not advance."
+        match self {
+            Self::FrameTooLarge { .. } => {
+                "The application obligation exceeds the control frame limit."
+            }
+            _ => "The application obligation could not advance.",
+        }
     }
 }
 
