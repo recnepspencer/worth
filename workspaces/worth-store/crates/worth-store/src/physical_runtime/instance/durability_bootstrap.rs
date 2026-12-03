@@ -16,6 +16,7 @@ pub(in crate::physical_runtime) struct PhysicalDurabilityReopenBasis {
     wal: PhysicalWalRuntimeOwner,
     unresolved_retirements: Vec<crate::physical_runtime::durability::RetirementRecord>,
     selected_checkpoint_sequence: u64,
+    selected_checkpoint_basis: Option<(worth_store_physical_format::CheckpointRootBasis, u64)>,
     checkpoint_custody_origin: CheckpointCustodyOrigin,
 }
 
@@ -34,6 +35,8 @@ pub(in crate::physical_runtime) struct ReopenedPhysicalDurabilityOwners {
     pub(in crate::physical_runtime) unresolved_retirements:
         Vec<crate::physical_runtime::durability::RetirementRecord>,
     pub(in crate::physical_runtime) selected_checkpoint_sequence: u64,
+    pub(in crate::physical_runtime) selected_checkpoint_basis:
+        Option<(worth_store_physical_format::CheckpointRootBasis, u64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,11 +64,15 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         .checkpoint
         .as_ref()
         .map_err(|failure| PhysicalDurabilityStateReopenFailure::Checkpoint(*failure))?;
-    let selected_checkpoint_sequence = match checkpoint {
-        ReopenedPhysicalBindingCompaction::GenerationZero => 0,
-        ReopenedPhysicalBindingCompaction::NamespaceDurable(reopened) => {
-            reopened.rebuild_basis().checkpoint().sequence().get()
-        }
+    let (selected_checkpoint_sequence, selected_checkpoint_basis) = match checkpoint {
+        ReopenedPhysicalBindingCompaction::GenerationZero => (0, None),
+        ReopenedPhysicalBindingCompaction::NamespaceDurable(reopened) => (
+            reopened.rebuild_basis().checkpoint().sequence().get(),
+            Some((
+                reopened.source().root(),
+                reopened.wal_cutoff_lsn_exclusive(),
+            )),
+        ),
     };
     let cutoff = match checkpoint {
         ReopenedPhysicalBindingCompaction::GenerationZero => {
@@ -144,6 +151,7 @@ pub(in crate::physical_runtime) fn reopen_durability_basis(
         wal,
         unresolved_retirements,
         selected_checkpoint_sequence,
+        selected_checkpoint_basis,
         checkpoint_custody_origin,
     })
 }
@@ -168,6 +176,7 @@ impl PhysicalDurabilityReopenBasis {
             wal: self.wal,
             unresolved_retirements: self.unresolved_retirements,
             selected_checkpoint_sequence: self.selected_checkpoint_sequence,
+            selected_checkpoint_basis: self.selected_checkpoint_basis,
         }
     }
 }

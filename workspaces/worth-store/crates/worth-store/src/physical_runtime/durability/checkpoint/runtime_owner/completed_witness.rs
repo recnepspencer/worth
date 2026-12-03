@@ -26,4 +26,18 @@ impl PhysicalCheckpointRuntimeOwner {
             .unwrap_or(self.selected_checkpoint_sequence);
         NonZeroU64::new(sequence).map(CompletedDurableCheckpointWitness)
     }
+
+    pub(in crate::physical_runtime) fn has_durable_checkpoint_at_current_root(&self) -> bool {
+        let state = self.state();
+        self.capture
+            .covers_current_root(state.latest_publication.as_ref())
+    }
+}
+
+impl super::PhysicalCheckpointSubmission {
+    pub(in crate::physical_runtime) fn has_durable_checkpoint_at_current_root(&self) -> bool {
+        self.owner
+            .upgrade()
+            .is_some_and(|owner| owner.has_durable_checkpoint_at_current_root())
+    }
 }

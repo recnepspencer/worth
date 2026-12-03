@@ -201,7 +201,7 @@ impl PhysicalCheckpointCaptureOwner {
 fn publish_under_cutover(
     durable: DurableCheckpointCandidate,
     context: CheckpointPublicationContext<'_>,
-    cutover: PhysicalWalCheckpointCutover<'_>,
+    mut cutover: PhysicalWalCheckpointCutover<'_>,
     binding_cutover: crate::physical_runtime::durability::PhysicalMutationBindingCompactionCutover<
         '_,
     >,
@@ -246,6 +246,9 @@ fn publish_under_cutover(
                 );
             }
             let checkpoint = publication.basis().identity();
+            cutover.note_checkpoint_boundary(
+                publication.retained_wal_tail().checkpoint_boundary_lsn().get(),
+            );
             let plan = cutover.reclamation_plan(&publication);
             drop(cutover);
             let observation = match plan {

@@ -79,8 +79,15 @@ impl PhysicalWalRuntimeOwner {
                     .segment_charged_bytes(frontier.segment().get(), frontier.generation().get());
                 segment_bytes >= (growth_limit / 4).max(1)
             });
+        let covered_rotation_due = state.segment_count > 0
+            && state.segment_count < inventory_limit
+            && state.last_checkpoint_boundary_lsn > 0
+            && state.segments.entries().last().is_some_and(|active| {
+                active.lsn_range().start().get() < state.last_checkpoint_boundary_lsn
+            });
         if current.resulting_frontier().valid_prefix_bytes() <= byte_limit
             && !retention_rotation_due
+            && !covered_rotation_due
         {
             state.in_flight = true;
             return Ok(current);

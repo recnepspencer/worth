@@ -250,6 +250,45 @@ impl RelationalRegionRetention {
         Ok(lease)
     }
 
+    /// Lazy single-record custody that prefers single-page slot faulting while
+    /// the backing region is still `Cold`, avoiding whole-Head materialization.
+    pub fn demand_record_lazy<'s>(
+        &'s self,
+        custody: impl Into<ResidencyCustody<'s>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        locus: super::RegionRecordLocus,
+        limit: u64,
+    ) -> Result<super::RegionRecordLease, Failure> {
+        crate::execution::check_request(execution).map_err(Failure::Request)?;
+        self.cell.check_damage()?;
+        let slot = custody.into().slot(&self.cell);
+        if let Some(lease) = slot.full.get() {
+            return Ok(super::RegionRecordLease::Region(lease.as_head()));
+        }
+        if let Some(lease) = slot.head.get() {
+            return Ok(super::RegionRecordLease::Region(lease.clone()));
+        }
+        let lease = self
+            .cell
+            .demand_record_lazy(execution, locus, limit, self.authority.as_deref())?;
+        if let super::RegionRecordLease::Region(head) = &lease {
+            let _ = slot.head.set(head.clone());
+        }
+        Ok(lease)
+    }
+
+    /// Owned lazy single-record borrow that neither this retention nor any
+    /// enclosing operation residency retains when the region is cold.
+    pub fn borrow_record_lazy(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        locus: super::RegionRecordLocus,
+        limit: u64,
+    ) -> Result<super::RegionRecordLease, Failure> {
+        self.cell
+            .demand_record_lazy(execution, locus, limit, self.authority.as_deref())
+    }
+
     pub fn capture_region<'s>(
         &'s self,
         custody: impl Into<ResidencyCustody<'s>>,

@@ -128,6 +128,54 @@ pub fn verify_basis(
     }
     Ok(())
 }
+
+/// O(1) basis, definition, and generation-affinity verification for a
+/// cryptographically authenticated cold `derived_indexes` checkpoint member
+/// (`proofs/lean/lazy_cold_reopen/`). Verifies exact root/schema/version
+/// correspondence without hydrating every cold region page.
+pub fn verify_basis_headers(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    indexes: &IndexingState,
+    basis: &IndexBasisCheckpoint,
+    projection: &VisibilityProjectionView,
+) -> Result<(), RelationalRecoveryStop> {
+    let root = projection
+        .selected_root()
+        .ok_or_else(|| corrupt("index checkpoint root is unavailable"))?;
+    if projection.version_id() != basis.version
+        || root.commit_id() != Some(basis.commit)
+        || root.schema_authority().schema_version() != basis.schema
+    {
+        return Err(corrupt("index basis mismatches selected checkpoint root").into());
+    }
+    for (index, generation_id) in &basis.bindings {
+        crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
+        if indexes.definition(*index).is_none() {
+            return Err(corrupt("index basis definition is unavailable").into());
+        }
+        let Some(generation) = indexes.checkpoint_generation(*generation_id) else {
+            return Err(
+                corrupt("checkpoint index selection differs from its authoritative root").into(),
+            );
+        };
+        if generation.index_id != *index
+            || generation.applicability.branch_id != basis.branch
+            || generation.applicability.version_id > basis.version
+            || generation.applicability.schema_version != basis.schema
+        {
+            return Err(
+                corrupt("checkpoint index selection differs from its authoritative root").into(),
+            );
+        }
+    }
+    for index in &basis.empty {
+        crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
+        if indexes.definition(*index).is_none() {
+            return Err(corrupt("index basis definition is unavailable").into());
+        }
+    }
+    Ok(())
+}
 fn corrupt(detail: &str) -> DurabilityError {
     DurabilityError::corrupt_checkpoint(detail)
 }

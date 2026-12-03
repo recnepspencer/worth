@@ -135,6 +135,9 @@ impl SelectedHomeManifest {
     pub(crate) fn generation(&self) -> u64 {
         self.membership.membership().version().generation()
     }
+    pub(crate) fn version(&self) -> worth_store::physical_runtime::AnchoredRecordVersion {
+        self.membership.membership().version()
+    }
     pub(crate) fn members(&self) -> &[worth_store::physical_runtime::AnchoredRecordMemberLocator] {
         self.membership.membership().members()
     }

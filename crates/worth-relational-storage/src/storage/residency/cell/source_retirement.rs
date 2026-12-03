@@ -57,6 +57,7 @@ impl RelationalRegionResidency {
         handoff: &mut Option<NativeMemberRetirementHandoff>,
         source: &dyn RelationalDurableColdSource,
     ) -> Result<Observation, Denial> {
+        self.slot_cache.clear();
         self.try_source_state()?
             .physical
             .as_mut()

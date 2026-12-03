@@ -50,6 +50,36 @@ impl VisibilityProjectionView {
         Option<EntityReadRecord>,
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
+        if let crate::visibility::snapshot_states::SnapshotStateBasis::Exact(basis) = &self.basis {
+            let lease = self.demand_exact_record_lazy(
+                execution,
+                entity_id.partition_id,
+                crate::storage::residency::RegionRecordLocus::entity(entity_id),
+            )?;
+            let registry = basis.projection_root().schema_authority().registry();
+            return crate::visibility::materialization::read_records::read_work::point_with_quote(
+                execution,
+                || match lease.as_ref().and_then(|l| l.head_view()) {
+                    Some(head) => super::super::read_work::record_quote::entity_head(
+                        registry,
+                        head,
+                        entity_id.slot_index(),
+                    ),
+                    None => Ok(0),
+                },
+                || {
+                    lease
+                        .as_ref()
+                        .and_then(|l| l.head_view())
+                        .and_then(|head| head.entity_record(registry, entity_id))
+                },
+                |record| {
+                    record
+                        .as_ref()
+                        .map_or(0, super::super::read_footprint::entity)
+                },
+            );
+        }
         self.demand_selected_regions(execution, [entity_id.partition_id])?;
         crate::visibility::materialization::read_records::read_work::point_with_quote(
             execution,
@@ -182,6 +212,36 @@ impl VisibilityProjectionView {
         Option<RelationReadRecord>,
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
+        if let crate::visibility::snapshot_states::SnapshotStateBasis::Exact(basis) = &self.basis {
+            let lease = self.demand_exact_record_lazy(
+                execution,
+                relation_id.partition_id,
+                crate::storage::residency::RegionRecordLocus::relation(relation_id),
+            )?;
+            let registry = basis.projection_root().schema_authority().registry();
+            return super::super::read_work::point_with_quote(
+                execution,
+                || match lease.as_ref().and_then(|l| l.head_view()) {
+                    Some(head) => super::super::read_work::record_quote::relation_head(
+                        registry,
+                        head,
+                        relation_id.slot_index(),
+                    ),
+                    None => Ok(0),
+                },
+                || {
+                    lease
+                        .as_ref()
+                        .and_then(|l| l.head_view())
+                        .and_then(|head| head.relation_record(registry, relation_id))
+                },
+                |record| {
+                    record
+                        .as_ref()
+                        .map_or(0, super::super::read_footprint::relation)
+                },
+            );
+        }
         self.demand_selected_regions(execution, [relation_id.partition_id])?;
         super::super::read_work::point_with_quote(
             execution,

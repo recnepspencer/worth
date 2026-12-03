@@ -3,6 +3,7 @@ mod cadence_memo;
 mod discard_slot;
 mod selection_source;
 mod wal_baseline;
+mod world_cache;
 pub(crate) use discard_slot::DiscardSlotGuard;
 use selection_source::HomeCheckpointSelectionSource;
 use std::sync::{Arc, Mutex};
@@ -41,6 +42,7 @@ pub(super) struct HomeCheckpointOwnerState {
 pub(crate) struct HomeCheckpointOwner {
     pub(super) maintenance: super::maintenance::CheckpointMaintenance,
     pub(super) state: Mutex<HomeCheckpointOwnerState>,
+    pub(super) world_cache: Mutex<Option<world_cache::CachedWorldSection>>,
 }
 
 pub(crate) struct HomeCheckpointAttempt {
@@ -384,14 +386,10 @@ impl HomeCheckpointAttempt {
         }
     }
 }
-
 impl Drop for HomeCheckpointOwner {
     fn drop(&mut self) {
-        if let CheckpointSlot::Checkpoint(attempt) = &self
-            .state
-            .get_mut()
-            .unwrap_or_else(|error| error.into_inner())
-            .slot
+        if let CheckpointSlot::Checkpoint(attempt) =
+            &self.state.get_mut().unwrap_or_else(|e| e.into_inner()).slot
         {
             attempt.stop_advancement();
         }

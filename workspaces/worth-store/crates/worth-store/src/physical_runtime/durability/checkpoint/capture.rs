@@ -36,11 +36,14 @@ pub(in crate::physical_runtime) struct PhysicalCheckpointCaptureFoundation {
     pub(in crate::physical_runtime) reclamation:
         crate::physical_runtime::durability::PhysicalWalReclamationOwner,
     pub(in crate::physical_runtime) selected_checkpoint_sequence: u64,
+    pub(in crate::physical_runtime) selected_checkpoint_basis:
+        Option<(CheckpointRootBasis, u64)>,
 }
 
 pub(super) struct PhysicalCheckpointCaptureOwner {
     store: worth_store_physical_format::store_namespace::StableStoreIdentity,
     next_sequence: AtomicU64,
+    selected_checkpoint_basis: Option<(CheckpointRootBasis, u64)>,
     policy: crate::physical_runtime::PhysicalDurabilityPolicyIdentity,
     checkpoint_policy: crate::physical_runtime::PhysicalCheckpointPolicy,
     idempotency_policy: crate::physical_runtime::PhysicalIdempotencyPolicy,
@@ -97,6 +100,7 @@ impl PhysicalCheckpointCaptureOwner {
                     .checked_add(1)
                     .unwrap_or(0),
             ),
+            selected_checkpoint_basis: foundation.selected_checkpoint_basis,
             policy: foundation.durability.policy_identity(),
             checkpoint_policy: foundation.durability.checkpoint_policy(),
             idempotency_policy: foundation.durability.idempotency_policy(),
@@ -107,6 +111,35 @@ impl PhysicalCheckpointCaptureOwner {
             work: foundation.work,
             reclamation: foundation.reclamation,
         }
+    }
+
+    pub(super) fn covers_current_root(
+        &self,
+        latest_publication: Option<&super::PhysicalCheckpointPublication>,
+    ) -> bool {
+        let Some((cp_root, cp_wal_cutoff)) = latest_publication
+            .map(|p| {
+                (
+                    p.basis().source().root(),
+                    p.basis().source().wal().covered_end_lsn_exclusive(),
+                )
+            })
+            .or(self.selected_checkpoint_basis)
+        else {
+            return false;
+        };
+        let Some(publication) = self.publication.upgrade() else {
+            return false;
+        };
+        let current = publication.current_root();
+        if current.generation() != cp_root.generation()
+            || current.tree_identity() != cp_root.tree_identity()
+        {
+            return false;
+        }
+        self.wal
+            .checkpoint_source_range()
+            .is_some_and(|range| range.covered_end_lsn_exclusive() <= cp_wal_cutoff)
     }
 
     pub(super) fn admit(

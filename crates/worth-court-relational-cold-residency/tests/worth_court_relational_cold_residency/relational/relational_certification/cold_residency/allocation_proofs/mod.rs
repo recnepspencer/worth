@@ -11,6 +11,7 @@ mod fixture;
 mod fork_and_layer_scaling;
 mod fork_delta_checkpoint_scaling;
 mod fork_delta_interleaving_scaling;
+mod lazy_cold_reopen_scaling;
 mod naming_release_ceiling;
 mod post_reopen_fork_delta_scaling;
 

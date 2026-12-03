@@ -171,14 +171,27 @@ fn require_projection(
     (),
     contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal,
 > {
-    let expected = contracts::durability::artifact_payload_emission::request::encode_named_charged(
-        &[],
+    use contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal as Refusal;
+    contracts::durability::data::recovery_stop::account_work(request, actual.len() as u64)
+        .map_err(contracts::durability::checkpoint_admission::refusal::native_stop)?;
+    let mut offset = 0_usize;
+    contracts::durability::artifact_payload_emission::request::named_to(
         &contracts::durability::checkpoint_admission::binary_encoding::BinaryFixedArrays(value),
-        request,
-    )
-    .map_err(contracts::durability::checkpoint_admission::refusal::native_stop)?;
-    if expected.as_ref() != actual {
-        return Err(contracts::durability::checkpoint_admission::refusal::RelationalCheckpointAdmissionRefusal::InvalidProjectedMeaning);
+        |bytes| {
+            let end = offset
+                .checked_add(bytes.len())
+                .filter(|end| *end <= actual.len())
+                .ok_or(Refusal::InvalidProjectedMeaning)?;
+            if &actual[offset..end] != bytes {
+                return Err(Refusal::InvalidProjectedMeaning);
+            }
+            offset = end;
+            Ok(())
+        },
+        |_| Refusal::InvalidProjectedMeaning,
+    )?;
+    if offset != actual.len() {
+        return Err(Refusal::InvalidProjectedMeaning);
     }
     Ok(())
 }

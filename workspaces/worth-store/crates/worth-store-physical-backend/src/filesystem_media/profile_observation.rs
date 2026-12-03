@@ -106,7 +106,9 @@ fn observe_profile_at_path(root: &Path) -> Result<FilesystemBackendProfile, std:
     let metadata = file.metadata().map_err(|error| error.kind())?;
     let root_identity = opened_root_identity(&file, &metadata)?;
     let volume_identity = opened_volume_identity(&file, &metadata)?;
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
+        sysinfo::DiskRefreshKind::nothing(),
+    );
     let disk = disks
         .list()
         .iter()
@@ -155,7 +157,9 @@ fn observe_profile_at_handle(
     let metadata = file.metadata().map_err(|error| error.kind())?;
     let root_identity = opened_root_identity(&file, &metadata)?;
     let volume_identity = opened_volume_identity(&file, &metadata)?;
-    let disks = sysinfo::Disks::new_with_refreshed_list();
+    let disks = sysinfo::Disks::new_with_refreshed_list_specifics(
+        sysinfo::DiskRefreshKind::nothing(),
+    );
     let mut matches = disks.list().iter().filter(|disk| {
         mount_volume_identity(disk.mount_point())
             .is_some_and(|candidate| candidate == volume_identity)

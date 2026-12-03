@@ -95,10 +95,15 @@ impl VisibilityProjectionView {
         let SnapshotStateBasis::Exact(basis) = &self.basis else {
             return Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired);
         };
-        self.demand_regions_head(execution, [entity.partition_id])
+        let lease = self
+            .demand_exact_record_lazy(
+                execution,
+                entity.partition_id,
+                crate::storage::residency::RegionRecordLocus::entity(entity),
+            )
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
         let root = basis.projection_root();
-        let Some(partition) = self.admitted_head_region(entity.partition_id) else {
+        let Some(partition) = lease.as_ref().and_then(|l| l.head_view()) else {
             self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         };
@@ -144,10 +149,15 @@ impl VisibilityProjectionView {
         if !self.is_exact_basis() {
             return Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired);
         }
-        self.demand_regions_head(execution, [relation.partition_id])
+        let lease = self
+            .demand_exact_record_lazy(
+                execution,
+                relation.partition_id,
+                crate::storage::residency::RegionRecordLocus::relation(relation),
+            )
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
         Ok((|| {
-            let partition = self.admitted_head_region(relation.partition_id)?;
+            let partition = lease.as_ref()?.head_view()?;
             let arena = partition.relation_arena();
             let slot = arena.get(&relation)?;
             if !slot.is_live() {
@@ -181,10 +191,15 @@ impl VisibilityProjectionView {
         let SnapshotStateBasis::Exact(basis) = &self.basis else {
             return Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired);
         };
-        self.demand_regions_head(execution, [relation.partition_id])
+        let lease = self
+            .demand_exact_record_lazy(
+                execution,
+                relation.partition_id,
+                crate::storage::residency::RegionRecordLocus::relation(relation),
+            )
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
         let root = basis.projection_root();
-        let Some(partition) = self.admitted_head_region(relation.partition_id) else {
+        let Some(partition) = lease.as_ref().and_then(|l| l.head_view()) else {
             return Ok(None);
         };
         let Some(slot) = partition.relation_arena().get_slot(relation.slot_index()) else {

@@ -175,7 +175,10 @@ pub fn admit_home(
         } = crate::descriptor::publish(&recovered.serving, prepared_descriptor, execution)
             .map_err(ApplicationHomeOpenRefusal::Descriptor)?;
         opening_observation.arrive_for_test(Stage::DescriptorIncarnation, Edge::After);
-        let checkpoint = Arc::new(Default::default());
+        let checkpoint = Arc::new(crate::checkpoint::owner::HomeCheckpointOwner::default());
+        if let Some(manifest) = selected.as_ref() {
+            checkpoint.cache_verified_world_section(manifest, execution);
+        }
         let transition = readmission::transition::HomeTransitionOwner::new(
             descriptor.identity,
             descriptor.incarnation.fence(),
