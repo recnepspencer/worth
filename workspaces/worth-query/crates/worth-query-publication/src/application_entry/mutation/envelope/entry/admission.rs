@@ -1,4 +1,5 @@
 //! Authorizes each stage at the envelope's common admitted basis.
+use super::erased::ErasedEditEntryCore;
 use super::*;
 use crate::application_entry::mutation::{
     authorization::WorthQueryBindingAdmission, WorthQueryApplicationMutationRequest,
@@ -9,10 +10,9 @@ use worth_query_execution::publication_boundary::authored_edit::{
 };
 type Failure = crate::application_entry::WorthQueryPerformedMutationExecutionDenial;
 
-impl<S, I, R, E, KeyMode> TypedEntry<S, I, R, E, KeyMode>
+impl<S, I, R> TypedEntryExecution<S, I, R>
 where
     S: ApplicationSchema,
-    E: super::super::source::EditStageSource<S, I>,
     I: ApplicationMutationIntent<S> + Clone + Send + Sync + 'static,
     I::Binding: ApplicationMutationAdmissionBinding<S>,
     <I::Binding as ApplicationMutationAdmissionBinding<S>>::Admission:
@@ -27,23 +27,24 @@ where
     <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey: Send + Sync,
     R: EditStageOutputs<S, I::Binding>,
 {
-    pub(super) fn capture_admission<P, K>(
+    pub(super) fn capture_admission<P>(
         &self,
         context: &EnvelopeContext<'_, S>,
         program: &WorthQueryProgramApplicationRuntime<S, P>,
         phase: &WorthQueryAdvancementPhase<'_>,
-        key: &Arc<ApplicationEditEnvelopeKey<K>>,
-        ordinal: usize,
+        key: &Arc<
+            ApplicationEditEnvelopeKey<
+                <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
+            >,
+        >,
+        source: &dyn super::super::source::EditStageSource<S, I>,
+        core: ErasedEditEntryCore,
     ) -> Result<CapturedAuthoredEditStage<S>, WorthQueryEditEnvelopeExecutionDenial>
     where
         P: ApplicationProgramDefinition<S>,
-        K: serde::Serialize + Send + Sync + 'static,
-        KeyMode: super::super::stage_key::EditStageKey<S, I::Binding, K>,
     {
-        let refusal = |cause: Failure| {
-            WorthQueryEditEnvelopeExecutionDenial::stage(ordinal, I::Binding::IDENTITY, cause)
-        };
-        let key = self.stage_key(key, ordinal).map_err(refusal)?;
+        let ordinal = core.ordinal;
+        let refusal = |cause| core.refuse(cause);
         let request = WorthQueryApplicationMutationRequest::new(
             context.application,
             context.principal,
@@ -55,11 +56,8 @@ where
         let (_, owner) = request
             .select_envelope_owner::<P>(phase, program)
             .map_err(refusal)?;
-        if !owner.contains_action::<I::Binding>() {
-            return Err(refusal(Failure::Mutation(
-                WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
-            )));
-        }
+        core.require_action(owner.contains_action::<I::Binding>())
+            .map_err(refusal)?;
         R::require(program, &owner).map_err(refusal)?;
         let program = program.clone();
         let principal = context.principal.clone();
@@ -71,7 +69,7 @@ where
                 preconditions: self.controls.preconditions.clone(),
                 source: None,
             };
-        self.source.retain(&mut staged_source);
+        source.retain(&mut staged_source);
         let expected_source = staged_source.source;
         let preconditions = staged_source.preconditions;
         let limits = self.controls.producer_round_limits;
@@ -103,11 +101,7 @@ where
                     .map_err(Failure::Mutation)?;
                 let (selected, owner) =
                     request.select_envelope_owner::<P>(context.phase(), &program)?;
-                if !owner.contains_action::<I::Binding>() {
-                    return Err(Failure::Mutation(
-                        WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired,
-                    ));
-                }
+                core.require_action(owner.contains_action::<I::Binding>())?;
                 R::require(&program, &owner)?;
                 let (request, staged) = request.stage();
                 <I::Binding as ApplicationMutationAdmissionBinding<S>>::Admission::prepare_selected(
@@ -119,22 +113,7 @@ where
                 )
                 .map_err(Failure::Mutation)
             })()
-            .map_err(|cause| {
-                use worth_query_execution::facade::primary_graph::{
-                    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
-                };
-                admission_denial
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get_or_insert(cause);
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::AuthoredStageRefused {
-                        ordinal,
-                        binding: I::Binding::IDENTITY,
-                    },
-                    "authored stage admission",
-                )
-            })?;
+            .map_err(|cause| core.retain_admission_denial(&admission_denial, cause))?;
             extension
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -175,12 +154,7 @@ where
                 self.values.run.clone(),
             ),
         };
-        let stage = stage.map_err(|cause| match self.take_stage_admission_denial() {
-            Some(original) => refusal(original),
-            None => {
-                WorthQueryEditEnvelopeExecutionDenial::stage(ordinal, I::Binding::IDENTITY, cause)
-            }
-        })?;
+        let stage = stage.map_err(|cause| core.capture_refusal(cause, &self.admission_denial))?;
         R::dependencies(
             stage,
             context.application,

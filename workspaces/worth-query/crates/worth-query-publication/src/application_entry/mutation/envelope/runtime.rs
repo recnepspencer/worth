@@ -181,7 +181,7 @@ where
         let token = WorthQueryEditStageToken {
             brand: self.envelope.envelope.brand.clone(),
             ordinal,
-            values: entry.values.settled.clone(),
+            values: entry.execution.values.settled.clone(),
         };
         stages.entries.push(Box::new(entry));
         token

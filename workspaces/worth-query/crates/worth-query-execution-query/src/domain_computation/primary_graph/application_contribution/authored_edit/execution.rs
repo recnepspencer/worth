@@ -1,5 +1,6 @@
 //! Each retry creates real C admission and reads D through the shared handler path.
 use super::capture::TypedStage;
+use super::execution_core::ErasedAuthoredStageCore;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     self, CommitPreparedCoupledWriter, InspectedAuthoredApplication, InspectedCoupledWriter,
@@ -101,32 +102,11 @@ where
                 *retained = None;
             }
         }
-        let refuse = |detail: &'static str| {
-            WorthQueryOutputDemandDenial::new(
-                WorthQueryOutputDemandDenialKind::AuthoredStageRefused {
-                    ordinal: self.ordinal,
-                    binding: B::IDENTITY,
-                },
-                detail,
-            )
-        };
-        let stopped = |cause: WorthQueryApplicationCommitOutcome| {
-            use crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted;
-            let denial = refuse("authored stage protocol");
-            match cause.landed() {
-                Err(WorthQueryApplicationUncommitted::Denied(cause)) => {
-                    denial.with_authored_stage_cause(cause)
-                }
-                Err(cause) => denial.with_uncommitted(cause),
-                Ok(_) => denial,
-            }
-        };
+        let core = ErasedAuthoredStageCore::new(self.ordinal, B::IDENTITY);
+        let refuse = |detail| core.refuse(detail);
+        let stopped = |cause| core.stopped(cause);
         let mut admission = self.execution_admission(context)?;
-        if admission.operation.scope_entity_id() != self.source {
-            return Err(refuse(
-                "the admitted stage source changed before candidate execution",
-            ));
-        }
+        core.require_source(self.source, admission.operation.scope_entity_id())?;
         let identities = self
             .key
             .stage_with_encoded_input::<S, B>(&self.input, self.ordinal)
@@ -202,14 +182,7 @@ where
             }
         };
         if let Some(expected) = self.footprint() {
-            if completed
-                .candidate_footprint(execution)
-                .map_err(|cause| refuse("candidate footprint").with_authored_stage_cause(cause))?
-                .as_ref()
-                != Some(&expected)
-            {
-                return Err(refuse("the cold candidate changed its admitted footprint"));
-            }
+            core.require_footprint(&expected, completed.candidate_footprint(execution))?;
             completed
                 .require_planned_support(context.application, execution, Some(candidate))
                 .map_err(|cause| {
@@ -254,21 +227,26 @@ where
             None,
         )
         .map_err(stopped)?;
-        let registered = application_attempt::register_coupled_application::<S, B>(
-            execution,
-            context.phase,
-            context.application,
+        let inspected = core.inspect_candidate(
             prepared,
-        )
-        .map_err(stopped)?;
-        let inspected = application_attempt::inspect_authored_application::<S, B>(
-            execution,
-            context.phase,
-            context.application,
-            registered,
-            candidate,
-        )
-        .map_err(stopped)?;
+            &mut |prepared| {
+                application_attempt::register_coupled_application::<S, B>(
+                    execution,
+                    context.phase,
+                    context.application,
+                    prepared,
+                )
+            },
+            &mut |registered| {
+                application_attempt::inspect_authored_application::<S, B>(
+                    execution,
+                    context.phase,
+                    context.application,
+                    registered,
+                    candidate,
+                )
+            },
+        )?;
         *self
             .result
             .lock()

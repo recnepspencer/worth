@@ -140,7 +140,7 @@ where
         WorthQueryEditStageToken {
             brand: self.brand.clone(),
             ordinal: self.stages.previous.len(),
-            values: self.stages.stage.values.settled.clone(),
+            values: self.stages.stage.execution.values.settled.clone(),
         }
     }
 }

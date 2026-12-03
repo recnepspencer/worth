@@ -1,6 +1,7 @@
 //! The heterogeneous stage list keeps each installed binding and root nominal.
 use super::*;
 mod admission;
+mod erased;
 pub mod outputs;
 mod stage_capture;
 pub(in crate::application_entry) mod typed;
@@ -99,9 +100,8 @@ where
     S: ApplicationSchema,
     I: ApplicationMutationIntent<S>,
 {
-    intent: I,
+    pub(super) execution: TypedEntryExecution<S, I, R>,
     source: E,
-    controls: WorthQueryEditStageControls<S, I>,
     key_mode: KeyMode,
     key: std::sync::OnceLock<
         Result<
@@ -113,6 +113,15 @@ where
             ApplicationMutationIdentityDenial,
         >,
     >,
+}
+
+pub(super) struct TypedEntryExecution<S, I, R>
+where
+    S: ApplicationSchema,
+    I: ApplicationMutationIntent<S>,
+{
+    intent: I,
+    controls: WorthQueryEditStageControls<S, I>,
     pub(super) values: stage_values::StageValues<
         <I::Binding as ApplicationMutationBinding<S>>::Result,
         <I::Binding as ApplicationMutationBinding<S>>::Denial,
@@ -143,17 +152,19 @@ where
         key_mode: KeyMode,
     ) -> Self {
         Self {
-            intent,
             source,
-            controls,
             key_mode,
             key: std::sync::OnceLock::new(),
-            values: Default::default(),
-            input: std::sync::OnceLock::new(),
-            marker: PhantomData,
-            admission_denial: Arc::default(),
-            original: Mutex::new(None),
-            commit_extension: Arc::new(Mutex::new(None)),
+            execution: TypedEntryExecution {
+                intent,
+                controls,
+                values: Default::default(),
+                input: std::sync::OnceLock::new(),
+                marker: PhantomData,
+                admission_denial: Arc::default(),
+                original: Mutex::new(None),
+                commit_extension: Arc::new(Mutex::new(None)),
+            },
         }
     }
 }

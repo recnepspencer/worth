@@ -1,7 +1,7 @@
 //! Proposed truth uses the exact D identity; all authority remains at C.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    WorthQueryEntityResolutionDenialKind as Resolution,
+    WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind as Resolution,
     WorthQueryEntityResolutionRefusalKind as Refusal,
 };
 use worth_relational::facade::runtime::{
@@ -44,9 +44,19 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         SourceValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
         E: From<SourceQueryObservationStop>,
     {
-        let result = self.with_applied_plan_in_control::<B, R, E>(
-            execution, intent, before, candidate, native, consume,
-        );
+        let result = {
+            let mut consume = Some(consume);
+            self.with_applied_plan_in_control::<B, R, E>(
+                execution,
+                intent,
+                before,
+                candidate,
+                native,
+                &mut |plan, native| {
+                    consume.take().expect("applied plan is consumed once")(plan, native)
+                },
+            )
+        };
         self.confirm_current_control(execution, native, result)
             .map_err(|cause| E::from(self.record_control_refusal(cause)))?
     }
@@ -58,7 +68,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         native: &mut ApplicationQueryNativeAccess<'_>,
-        consume: impl for<'plan> FnOnce(
+        consume: &mut dyn for<'plan> FnMut(
             SourceReadPlan<'plan, S, B>,
             &mut ApplicationQueryNativeAccess<'_>,
         ) -> Result<R, E>,
@@ -74,15 +84,10 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         self.confirm_current_control(execution, native, ())
             .map_err(|cause| self.record_control_refusal(cause))?;
         let selected = self.shared.selected();
-        if !std::ptr::eq(self.application, selected.application())
-            || candidate
-                .candidate_identity()
-                .proposal()
-                .branch_observation()
-                != selected.product().relational_basis_descriptor().reference()
-        {
+        if !std::ptr::eq(self.application, selected.application()) {
             return Err(Stop::ForeignClosure.into());
         }
+        SourceQueryPlanCore::require_candidate(candidate, selected.product())?;
         let installed = self
             .application
             .installed_schema()
@@ -103,23 +108,18 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         let (field, value) = intent
             .into_scope()
             .into_field_parts(principal.principal().principal_identity());
-        let committed = match selected.resolve_query_scope_selector_issued_with_native_access(
+        let committed = selected.resolve_query_scope_selector_issued_with_native_access(
             execution,
             field,
             &value,
             self.request,
             native,
-        ) {
-            Ok(scope) => Ok(scope),
-            Err(cause)
-                if matches!(
-                    cause.kind(),
-                    Resolution::Refused(Refusal::UnknownEntity | Refusal::AmbiguousEntity)
-                ) =>
-            {
-                Err(cause)
+        );
+        let committed = match committed {
+            Err(cause) if !SourceQueryPlanCore::scope_may_change(&cause) => {
+                return Err(Stop::Scope(cause).into());
             }
-            Err(cause) => return Err(Stop::Scope(cause).into()),
+            committed => committed,
         };
         let graph = self
             .application
@@ -133,13 +133,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         let absent = match (committed, &scope) {
             (Ok(issued), Ok(scope)) if issued.scope().entity_id() == scope.entity_id() => {
                 return self.with_resolved_plan::<B, R, E>(
-                    execution,
-                    &installed,
-                    parameters,
-                    &principal,
-                    &issued,
-                    native,
-                    consume,
+                    execution, &installed, parameters, &principal, &issued, native, consume,
                 )
             }
             (Ok(_), _) => None,
@@ -159,12 +153,8 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         // A scope absent at C and at the candidate keeps C's refusal. Any
         // other candidate refusal stands as the candidate resolved it: a
         // retired scope is unknown, two new scopes sharing the key ambiguous.
-        let scope = scope.map_err(|cause| {
-            Stop::Scope(match &absent {
-                Some(absent) if cause.kind() == absent.kind() => absent.clone(),
-                _ => cause,
-            })
-        })?;
+        let scope =
+            scope.map_err(|cause| SourceQueryPlanCore::scope_refusal(cause, absent.as_ref()))?;
         let controls = self.applied_source_controls(&installed)?;
         let access = WorthQueryApplicationQueryAccessContext::new(principal.principal(), &scope);
         let plan = self
@@ -183,29 +173,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
                 self.read_control(),
                 native,
             )
-            .map_err(|cause| {
-                use crate::domain_computation::authorization::{
-                    WorthQueryOperationAuthorizationDenialKind as Authority,
-                    WorthQueryOperationAuthorizationRefusalKind as Refused,
-                };
-                match absent {
-                    Some(absent)
-                        if matches!(
-                            cause.kind(),
-                            WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
-                                Authority::Refused(
-                                    Refused::PermissionDenied
-                                        | Refused::ScopeMismatch
-                                        | Refused::RelationalObservationRejected
-                                )
-                            )
-                        ) =>
-                    {
-                        Stop::Scope(absent)
-                    }
-                    _ => Stop::Admission(cause),
-                }
-            })?;
+            .map_err(|cause| SourceQueryPlanCore::admission_refusal(cause, absent))?;
         consume(plan, native)
     }
 
@@ -239,5 +207,71 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         .map_err(|cause| Stop::Read(WorthQueryAdmittedOneShotStop::Admission(cause)))?
         .with_selection_origin(selected.selection_origin())
         .with_original_settled_producer(selected.original_settled_producer().cloned()))
+    }
+}
+
+/// Concrete routing rules for an applied Source read.
+struct SourceQueryPlanCore;
+
+impl SourceQueryPlanCore {
+    fn require_candidate(
+        candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        selected: &crate::basis::WorthQueryProductBranchLease,
+    ) -> Result<(), SourceQueryObservationStop> {
+        if candidate
+            .candidate_identity()
+            .proposal()
+            .branch_observation()
+            != selected.relational_basis_descriptor().reference()
+        {
+            return Err(SourceQueryObservationStop::ForeignClosure);
+        }
+        Ok(())
+    }
+
+    fn scope_may_change(cause: &WorthQueryEntityResolutionDenial) -> bool {
+        matches!(
+            cause.kind(),
+            Resolution::Refused(Refusal::UnknownEntity | Refusal::AmbiguousEntity)
+        )
+    }
+
+    fn scope_refusal(
+        cause: WorthQueryEntityResolutionDenial,
+        absent: Option<&WorthQueryEntityResolutionDenial>,
+    ) -> SourceQueryObservationStop {
+        SourceQueryObservationStop::Scope(match absent {
+            Some(absent) if cause.kind() == absent.kind() => absent.clone(),
+            _ => cause,
+        })
+    }
+
+    #[inline(never)]
+    fn admission_refusal(
+        cause: WorthQueryApplicationQueryAdmissionDenial,
+        absent: Option<WorthQueryEntityResolutionDenial>,
+    ) -> SourceQueryObservationStop {
+        use crate::domain_computation::authorization::{
+            WorthQueryOperationAuthorizationDenialKind as Authority,
+            WorthQueryOperationAuthorizationRefusalKind as Refused,
+        };
+        use SourceQueryObservationStop as Stop;
+        match absent {
+            Some(absent)
+                if matches!(
+                    cause.kind(),
+                    WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
+                        Authority::Refused(
+                            Refused::PermissionDenied
+                                | Refused::ScopeMismatch
+                                | Refused::RelationalObservationRejected
+                        )
+                    )
+                ) =>
+            {
+                Stop::Scope(absent)
+            }
+            _ => Stop::Admission(cause),
+        }
     }
 }
