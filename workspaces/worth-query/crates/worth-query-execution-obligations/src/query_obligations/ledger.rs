@@ -221,9 +221,7 @@ impl QueryObligationLedger {
             record,
             branch,
         );
-        if frame.bytes().len() as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
-            return Err(QueryObligationDenial::MalformedFrame);
-        }
+        super::codec::validate_frame_length(frame.bytes().len())?;
         Ok(frame)
     }
     /// Readmission never treats matching content as live publication authority.
