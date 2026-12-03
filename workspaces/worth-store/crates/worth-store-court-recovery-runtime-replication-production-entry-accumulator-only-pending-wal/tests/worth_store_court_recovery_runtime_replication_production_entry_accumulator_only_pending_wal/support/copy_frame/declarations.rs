@@ -138,32 +138,28 @@ pub(crate) fn frame_has_generation(frame: &[u8]) -> bool {
         return false;
     }
     field(&mut payload);
-    let mut redo = field(&mut payload);
+    let redo = field(&mut payload);
     assert!(payload.is_empty());
-    if field(&mut redo) != CANONICAL_REDO_DOMAIN {
+    let mut peek = redo;
+    if field(&mut peek) != CANONICAL_REDO_DOMAIN {
         return false;
     }
-    let count = take_u64(&mut redo);
-    for _ in 0..count {
-        take(&mut redo, 4 + 8);
-        let claims = take_u64(&mut redo);
-        for _ in 0..claims {
-            field(&mut redo);
-            take(&mut redo, 32);
-        }
-        field(&mut redo);
-    }
-    let encoded = field(&mut redo);
-    assert!(redo.is_empty());
+    let count = take_u64(&mut peek);
+    let start_lsn = number(frame, 28);
+    let end_lsn = start_lsn.checked_add(count).unwrap();
     let format = worth_store_physical_format::PhysicalRecordFormatDeclaration::builder()
         .admit()
         .unwrap();
-    let projection = worth_store_physical_format::PersistedPhysicalRecoveryProjection::decode(
-        encoded,
-        limits(encoded),
+    let (_, projection) = worth_store_physical_format::decode_canonical_redo_v3(
+        redo,
+        start_lsn,
+        end_lsn,
+        redo.len() as u64,
+        None,
+        limits(redo),
         format,
     )
-    .expect("current generation projection decodes");
+    .expect("current generation canonical redo member decodes");
     matches!(
         projection.operation(),
         worth_store_physical_format::PersistedPhysicalRecoveryOperation::GenerationPublished(_)

@@ -206,7 +206,11 @@ impl RedoRecord {
 }
 
 fn encode(records: &[RedoRecord], projection: &PersistedPhysicalRecoveryProjection) -> Vec<u8> {
-    let projection_bytes = projection.encode();
+    // Extent chunk frames refer to the record bytes this member carries.
+    let record_bytes = |index: usize| records.get(index).map(|record| record.bytes.as_slice());
+    let projection_bytes = projection.encode_in_redo_member(
+        worth_store_physical_format::RedoMemberRecords::new(&record_bytes),
+    );
     let mut capacity = field_len(REDO_DOMAIN.len())
         .and_then(|length| length.checked_add(8))
         .expect("admitted redo domain and record count fit an addressable buffer");
@@ -255,6 +259,10 @@ fn write_field(target: &mut Vec<u8>, bytes: &[u8]) {
     target.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
     target.extend_from_slice(bytes);
 }
+
+#[cfg(test)]
+#[path = "canonical_redo/extent_chunk_reference_tests.rs"]
+mod extent_chunk_reference_tests;
 
 #[cfg(test)]
 mod tests {

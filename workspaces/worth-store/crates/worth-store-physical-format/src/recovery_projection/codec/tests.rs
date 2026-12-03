@@ -72,7 +72,7 @@ fn current_domain_roundtrips_frames_and_rejects_retired_domains_before_body() {
         PersistedPhysicalRecoveryProjection::decode(&bytes, limits(), format()),
         Ok(projection),
     );
-    for version in 1..=15 {
+    for version in 1..=17 {
         let retired = with_domain(
             &bytes,
             format!("store.physical.recovery-projection.v{version}").as_bytes(),

@@ -7,9 +7,15 @@ mod domain;
 use domain::require_current_domain;
 mod frame_coordinate;
 use frame_coordinate::{read_subject_coordinate, write_subject_coordinate};
+mod frame_payload;
+pub use frame_payload::RedoMemberRecords;
+use frame_payload::{read_frame, write_frame};
 #[cfg(test)]
 #[path = "codec/anchor_advance_tests.rs"]
 mod anchor_advance_tests;
+#[cfg(test)]
+#[path = "codec/frame_payload_tests.rs"]
+mod frame_payload_tests;
 mod head_effect;
 use head_effect::{decode_head_effect, encode_head_effect};
 #[cfg(test)]
@@ -40,6 +46,17 @@ mod tests;
 
 impl PersistedPhysicalRecoveryProjection {
     pub fn encode(&self) -> Vec<u8> {
+        self.encode_with(None)
+    }
+
+    /// Encodes this projection inside the canonical redo member that holds
+    /// `records`: an extent chunk frame repeating its record's bytes refers
+    /// to them instead of carrying them twice.
+    pub fn encode_in_redo_member(&self, records: RedoMemberRecords<'_>) -> Vec<u8> {
+        self.encode_with(Some(records))
+    }
+
+    fn encode_with(&self, records: Option<RedoMemberRecords<'_>>) -> Vec<u8> {
         let mut target = Vec::new();
         field(&mut target, CURRENT_RECOVERY_PROJECTION_DOMAIN);
         target.extend_from_slice(&self.source_root_generation.to_le_bytes());
@@ -50,7 +67,9 @@ impl PersistedPhysicalRecoveryProjection {
         match &self.payload {
             PersistedPhysicalRecoveryPayload::Frames(frames) => {
                 target.push(0);
-                write_sequence(&mut target, frames, write_frame);
+                write_sequence(&mut target, frames, |target, frame| {
+                    write_frame(target, frame, &self.record_identities, records)
+                });
             }
             PersistedPhysicalRecoveryPayload::SourceCopy(recipe) => {
                 target.push(1);
@@ -90,7 +109,19 @@ impl PersistedPhysicalRecoveryProjection {
         format: crate::PhysicalRecordFormatDeclaration,
         storage: &mut S,
     ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
-        Self::decode_payload(bytes, limits, Some(format), storage)
+        Self::decode_payload(bytes, limits, Some(format), None, storage)
+    }
+
+    /// Decodes a projection encoded inside the canonical redo member that
+    /// holds `records`, restoring every frame that refers to them.
+    pub(crate) fn decode_in_redo_member_with_storage<S: PhysicalRecoveryDecodeStorage>(
+        bytes: &[u8],
+        limits: PhysicalRecoveryProjectionDecodeLimits,
+        format: crate::PhysicalRecordFormatDeclaration,
+        records: RedoMemberRecords<'_>,
+        storage: &mut S,
+    ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
+        Self::decode_payload(bytes, limits, Some(format), Some(records), storage)
     }
 
     /// Frame-only protocol owners cannot admit source-copy geometry without the
@@ -103,6 +134,7 @@ impl PersistedPhysicalRecoveryProjection {
             bytes,
             limits,
             None,
+            None,
             &mut decode_storage::UnrestrictedDecodeStorage,
         )
         .map_err(decode_storage::projection_denial)
@@ -112,6 +144,7 @@ impl PersistedPhysicalRecoveryProjection {
         bytes: &[u8],
         limits: PhysicalRecoveryProjectionDecodeLimits,
         format: Option<crate::PhysicalRecordFormatDeclaration>,
+        records: Option<RedoMemberRecords<'_>>,
         storage: &mut S,
     ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
         let mut cursor = Cursor::new(bytes);
@@ -133,9 +166,26 @@ impl PersistedPhysicalRecoveryProjection {
                 Ok(record)
             },
         )?;
+        let mut remaining_slice_bytes = records
+            .map(|records| {
+                records
+                    .slice_budget(record_identities.len())
+                    .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)
+            })
+            .transpose()?
+            .unwrap_or(0);
         let payload = match cursor.byte()? {
             0 => PersistedPhysicalRecoveryPayload::Frames(
-                read_sequence(&mut cursor, limits.frames, storage, read_frame)?.into_boxed_slice(),
+                read_sequence(&mut cursor, limits.frames, storage, |bytes, storage| {
+                    read_frame(
+                        bytes,
+                        &record_identities,
+                        records,
+                        &mut remaining_slice_bytes,
+                        storage,
+                    )
+                })?
+                .into_boxed_slice(),
             ),
             1 => {
                 let format = format.ok_or(PhysicalRecoveryProjectionDenial::Malformed)?;
@@ -228,20 +278,4 @@ impl PersistedPhysicalRecoveryProjection {
             }
         }
     }
-}
-
-fn write_frame(target: &mut Vec<u8>, frame: &PersistedPhysicalRecoveryFrame) {
-    write_subject_coordinate(target, frame.subject, frame.coordinate);
-    field(target, frame.bytes());
-}
-
-fn read_frame<S: PhysicalRecoveryDecodeStorage>(
-    bytes: &[u8],
-    storage: &mut S,
-) -> Result<PersistedPhysicalRecoveryFrame, PhysicalRecoveryDecodeFailure<S::Denial>> {
-    let mut cursor = Cursor::new(bytes);
-    let (subject, coordinate) = read_subject_coordinate(&mut cursor)?;
-    let payload = cursor.field()?;
-    cursor.end()?;
-    PersistedPhysicalRecoveryFrame::new_with_storage(subject, coordinate, payload, storage)
 }
