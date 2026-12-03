@@ -133,6 +133,9 @@ pub struct RelationalDurableRecoverySource {
             crate::durability::source_initial_inputs::source_admission::SourceOriginalInputs,
         >,
     >,
+    preflighted_checkpoint: Option<
+        std::sync::Arc<std::sync::Mutex<Option<crate::durability::data::DurableCheckpoint>>>,
+    >,
     initial_inputs: Option<worth_execution::ExecutionImmutableBytes>,
     checkpoint: Option<RelationalDurableCheckpointSource>,
     tail: Vec<RelationalCanonicalCommitArtifact>,
@@ -153,6 +156,7 @@ impl RelationalDurableRecoverySource {
     ) -> Self {
         Self {
             readmitted_originals: None,
+            preflighted_checkpoint: None,
             initial_inputs: None,
             checkpoint,
             tail,
@@ -177,6 +181,7 @@ impl RelationalDurableRecoverySource {
     pub(crate) fn into_parts(self) -> RecoverySourceParts {
         RecoverySourceParts {
             readmitted_originals: self.readmitted_originals,
+            preflighted_checkpoint: self.preflighted_checkpoint,
             initial_inputs: self.initial_inputs,
             checkpoint: self.checkpoint,
             tail: self.tail,
@@ -193,6 +198,9 @@ pub(crate) struct RecoverySourceParts {
         std::sync::Arc<
             crate::durability::source_initial_inputs::source_admission::SourceOriginalInputs,
         >,
+    >,
+    pub(crate) preflighted_checkpoint: Option<
+        std::sync::Arc<std::sync::Mutex<Option<crate::durability::data::DurableCheckpoint>>>,
     >,
     pub(crate) initial_inputs: Option<worth_execution::ExecutionImmutableBytes>,
     pub(crate) checkpoint: Option<RelationalDurableCheckpointSource>,

@@ -13,7 +13,7 @@ use std::sync::Arc;
 impl VisibilitySnapshotStateKey {
     pub fn for_root(branch: BranchId, version: VersionId, root: &RelationalBranchRoot) -> Self {
         Self::for_selection(
-            branch,
+            Arc::new(branch),
             version,
             root.id(),
             root.schema_authority().authority_digest(),

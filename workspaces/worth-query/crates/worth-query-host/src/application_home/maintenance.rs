@@ -21,6 +21,12 @@ impl WorthQueryHomeMaintenance for HomeMaintenance {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), worth_query_execution::facade::primary_graph::WorthQueryHomeRetirementDenial>
     {
+        if let Some(operation) = self.operation.as_ref() {
+            // Retirement joins background upkeep, so no upkeep cycle races
+            // World or Native retirement. A panicked worker stays recorded by
+            // the same Store owner, which refuses the close capture with it.
+            let _ = operation.retire_checkpoint_maintenance();
+        }
         if self
             .operation
             .as_ref()

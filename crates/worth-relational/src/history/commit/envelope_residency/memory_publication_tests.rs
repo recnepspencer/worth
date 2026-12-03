@@ -238,6 +238,32 @@ fn journal_publication_keeps_journal_placement_without_memory_frame() {
     release_test_commit_snapshot(&runtime, &result);
 }
 
+/// The durable frame is sized and sealed from the prepared owner's counted
+/// field lengths and leaves; the independent reference counts and hashes
+/// the same commit itself.
+#[test]
+fn durable_journal_frame_equals_the_independent_reference_encoding() {
+    let host = worth_harness::facade::execution_fixture::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
+    let medium = OwnedTestDurableMedium::new();
+    let runtime = durable_runtime_for_medium(&medium);
+    let result = create_entity_outcome(&execution, &runtime, "reference-journal-frame");
+    let cell = runtime
+        .history
+        .commit_artifact(result.commit.commit_id)
+        .unwrap()
+        .envelope_residency();
+    let positioned = cell.demand_positioned(&execution, 1 << 30).unwrap();
+    let reference = VerifiedCanonicalCommitFrame::reference_encode_for_test(
+        &positioned,
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    )
+    .unwrap();
+    let durable = medium.latest_committed_artifact().unwrap();
+    assert_eq!(durable.as_bytes(), reference.as_bytes());
+    release_test_commit_snapshot(&runtime, &result);
+}
+
 #[test]
 fn recovered_nonhead_tail_envelopes_release_demanded_journal_body_on_drop() {
     let host = worth_harness::facade::execution_fixture::serial_request();

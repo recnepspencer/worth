@@ -87,6 +87,10 @@ impl AnchoredRecordPayloadStream<'_, '_> {
     pub fn observed_generation(&self) -> u64 {
         self.observed.generation()
     }
+    /// Original header-declared payload SHA-256; requires verified match.
+    pub fn observed_payload_sha256(&self) -> [u8; 32] {
+        self.observed.payload_sha256()
+    }
     /// Only actual complete EOF makes this validated description available.
     pub fn verified_version(&self) -> Option<AnchoredRecordVersion> {
         self.stream.complete().then_some(self.observed)

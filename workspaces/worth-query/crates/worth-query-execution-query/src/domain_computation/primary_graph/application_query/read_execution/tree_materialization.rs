@@ -40,7 +40,8 @@ mod relation_target_filter;
 pub mod root_window;
 pub mod source_footprint;
 mod work;
-use fields::{direct_projections, project_fields, projection_scope};
+use fields::{direct_projections, project_fields};
+pub(in crate::domain_computation::primary_graph::application_query) use fields::projection_scope;
 
 pub(super) use bounded_ordering::AdmittedOrdering;
 use relation_attachment::{advance_omitted_relation, attach_relation};

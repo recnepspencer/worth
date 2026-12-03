@@ -1,4 +1,5 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::sync::OnceLock;
 use worth_foundational::facade::{
     AspectKey, AspectMask, AspectMaskLocator, CanonicalFieldPath, FieldKey, LocatorAuthority,
     ProjectionMask,
@@ -8,27 +9,76 @@ use super::projection_mask_basis::{
     prepare_projection_mask_for_canonical_basis, ProjectionMaskCanonicalBasis,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// An immutable, canonically ordered set of projection requirements. Clones
+/// share one allocation; the empty scope holds none.
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct ProjectionAspectScope {
-    aspects: Vec<ProjectionAspectRequirement>,
+    aspects: Option<std::sync::Arc<[ProjectionAspectRequirement]>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+impl std::fmt::Debug for ProjectionAspectScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProjectionAspectScope")
+            .field("aspects", &self.requirements())
+            .finish()
+    }
+}
+
+#[derive(Debug)]
 pub struct ProjectionAspectRequirement {
     aspect_key: AspectKey,
     mask: AspectMask<ProjectionMask>,
     locator: AspectMaskLocator<ProjectionMask>,
-    mask_basis: Option<ProjectionMaskCanonicalBasis>,
+    mask_basis: OnceLock<Option<ProjectionMaskCanonicalBasis>>,
 }
 
+impl Clone for ProjectionAspectRequirement {
+    fn clone(&self) -> Self {
+        let mask_basis = OnceLock::new();
+        if let Some(basis) = self.mask_basis.get() {
+            let _ = mask_basis.set(basis.clone());
+        }
+        Self {
+            aspect_key: self.aspect_key.clone(),
+            mask: self.mask.clone(),
+            locator: self.locator.clone(),
+            mask_basis,
+        }
+    }
+}
+
+impl PartialEq for ProjectionAspectRequirement {
+    fn eq(&self, other: &Self) -> bool {
+        self.aspect_key == other.aspect_key
+            && self.mask == other.mask
+            && self.locator == other.locator
+    }
+}
+
+impl Eq for ProjectionAspectRequirement {}
+
 impl ProjectionAspectScope {
+    /// The shared requirement slice (reference counts included) and what each
+    /// requirement owns; the empty scope owns nothing.
     pub fn owned_allocation_capacity_bytes(&self) -> usize {
-        self.aspects
-            .capacity()
-            .saturating_mul(std::mem::size_of::<ProjectionAspectRequirement>())
-            .saturating_add(self.aspects.iter().fold(0usize, |total, requirement| {
-                total.saturating_add(requirement.owned_allocation_capacity_bytes())
-            }))
+        let slice = self.aspects.as_ref().map_or(0, |aspects| {
+            std::alloc::Layout::new::<[usize; 2]>()
+                .extend(
+                    std::alloc::Layout::array::<ProjectionAspectRequirement>(aspects.len())
+                        .expect("a live slice has a valid layout"),
+                )
+                .expect("a live Arc slice has a valid layout")
+                .0
+                .pad_to_align()
+                .size()
+        });
+        slice.saturating_add(
+            self.requirements()
+                .iter()
+                .fold(0usize, |total, requirement| {
+                    total.saturating_add(requirement.owned_allocation_capacity_bytes())
+                }),
+        )
     }
 
     pub fn empty() -> Self {
@@ -54,22 +104,22 @@ impl ProjectionAspectScope {
         requirements.sort_by(projection_requirement_order);
         requirements.dedup();
         Self {
-            aspects: requirements,
+            aspects: (!requirements.is_empty()).then(|| requirements.into()),
         }
     }
 
     pub fn requirements(&self) -> &[ProjectionAspectRequirement] {
-        &self.aspects
+        self.aspects.as_deref().unwrap_or_default()
     }
 
     pub fn contains_whole_aspect(&self, aspect_key: &AspectKey) -> bool {
-        self.aspects.iter().any(|requirement| {
+        self.requirements().iter().any(|requirement| {
             requirement.aspect_key == *aspect_key && requirement.mask.is_whole_aspect()
         })
     }
 
     pub fn contains_field(&self, aspect_key: &AspectKey, field: &FieldKey) -> bool {
-        self.aspects.iter().any(|requirement| {
+        self.requirements().iter().any(|requirement| {
             requirement.aspect_key == *aspect_key
                 && !requirement.mask.is_whole_aspect()
                 && requirement
@@ -81,24 +131,28 @@ impl ProjectionAspectScope {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.aspects.is_empty()
+        self.aspects.is_none()
     }
 }
 
 impl ProjectionAspectRequirement {
     fn owned_allocation_capacity_bytes(&self) -> usize {
-        let basis_bytes = self.mask_basis.as_ref().map_or(0, |basis| {
-            basis
-                .payload()
-                .owned_allocation_capacity_bytes()
-                .saturating_add(
-                    basis
-                        .basis()
-                        .basis()
-                        .value()
-                        .owned_allocation_capacity_bytes(),
-                )
-        });
+        let basis_bytes = self
+            .mask_basis
+            .get()
+            .and_then(Option::as_ref)
+            .map_or(0, |basis| {
+                basis
+                    .payload()
+                    .owned_allocation_capacity_bytes()
+                    .saturating_add(
+                        basis
+                            .basis()
+                            .basis()
+                            .value()
+                            .owned_allocation_capacity_bytes(),
+                    )
+            });
         self.aspect_key
             .owned_allocation_capacity_bytes()
             .saturating_add(self.mask.owned_allocation_capacity_bytes())
@@ -130,18 +184,19 @@ impl ProjectionAspectRequirement {
     }
 
     pub fn mask_basis(&self) -> Option<&ProjectionMaskCanonicalBasis> {
-        self.mask_basis.as_ref()
+        self.mask_basis
+            .get_or_init(|| prepare_projection_mask_for_canonical_basis(&self.aspect_key, &self.mask))
+            .as_ref()
     }
 
     fn new(aspect_key: AspectKey, mask: AspectMask<ProjectionMask>) -> Self {
         let locator =
             AspectMaskLocator::projection(LocatorAuthority::Projected, aspect_key.clone(), &mask);
-        let mask_basis = prepare_projection_mask_for_canonical_basis(&aspect_key, &mask);
         Self {
             aspect_key,
             mask,
             locator,
-            mask_basis,
+            mask_basis: OnceLock::new(),
         }
     }
 }
@@ -219,21 +274,36 @@ fn projection_requirement_order(
 ) -> std::cmp::Ordering {
     left.aspect_key
         .cmp(&right.aspect_key)
-        .then_with(|| mask_order_key(&left.mask).cmp(&mask_order_key(&right.mask)))
+        .then_with(|| mask_order(&left.mask, &right.mask))
 }
 
-fn mask_order_key(mask: &AspectMask<ProjectionMask>) -> Vec<String> {
+/// Orders masks as their dotted path texts, without spelling them: a whole
+/// aspect (no paths) first, then path by path, then the shorter path list.
+fn mask_order(
+    left: &AspectMask<ProjectionMask>,
+    right: &AspectMask<ProjectionMask>,
+) -> std::cmp::Ordering {
+    let (left, right) = (ordered_paths(left), ordered_paths(right));
+    left.iter()
+        .zip(right)
+        .map(|(left, right)| dotted_path_bytes(left).cmp(dotted_path_bytes(right)))
+        .find(|ordering| ordering.is_ne())
+        .unwrap_or_else(|| left.len().cmp(&right.len()))
+}
+
+fn ordered_paths(mask: &AspectMask<ProjectionMask>) -> &[CanonicalFieldPath] {
     if mask.is_whole_aspect() {
-        return Vec::new();
+        &[]
+    } else {
+        mask.paths()
     }
-    mask.paths()
-        .iter()
-        .map(|path| {
-            path.fields()
-                .iter()
-                .map(|field| field.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .collect()
+}
+
+fn dotted_path_bytes(path: &CanonicalFieldPath) -> impl Iterator<Item = u8> + '_ {
+    path.fields().iter().enumerate().flat_map(|(index, field)| {
+        (index > 0)
+            .then_some(b'.')
+            .into_iter()
+            .chain(field.as_str().bytes())
+    })
 }

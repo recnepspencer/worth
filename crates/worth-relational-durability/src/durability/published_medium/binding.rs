@@ -151,22 +151,27 @@ impl RelationalDurableMediumBinding {
         self.transition.as_ref()
     }
 
-    /// Encode `commit` as its canonical artifact and make it durable.
+    /// Encode `commit` as its canonical artifact and make it durable. Its
+    /// sole caller admits `commit` from `prepared`'s own envelope.
     ///
     /// Called with the patch-position reservation held, after preparation and
     /// before the live cutover, so a refusal leaves no live or durable effect.
-    pub fn publish(
+    pub(crate) fn publish(
         &self,
         commit: Arc<PositionedCanonicalCommit>,
+        prepared: &crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload,
         roots: &contracts::branch::target::RelationalBranchRootDescriptor,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<DurablyCommitted<RelationalDurableCommitReadmission>, RelationalDurableStepStop>
     {
         let mut state = self.state();
         let medium = state.admitting_medium()?;
-        let artifact =
-            RelationalCanonicalCommitArtifact::from_positioned_request(&commit, execution)
-                .map_err(|denial| refused(RelationalDurablePublicationRefusal::Encoding(denial)))?;
+        let artifact = RelationalCanonicalCommitArtifact::from_prepared_request(
+            commit.position(),
+            prepared,
+            execution,
+        )
+        .map_err(|denial| refused(RelationalDurablePublicationRefusal::Encoding(denial)))?;
         let entry = worth_relational_branch::internal_port::history::commit::retained_index::RetainedCanonicalIndex::from_publication(
             &commit,
             roots,

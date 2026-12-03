@@ -33,6 +33,14 @@ impl WorthQueryPublishedApplicationQueryTerminalRelease {
         }
     }
 
+    pub(super) const fn standing_released() -> Self {
+        Self {
+            application_basis: WorthQueryPublishedApplicationQueryReleasePosture::Released,
+            graph_read_basis: WorthQueryPublishedApplicationQueryReleasePosture::Released,
+            released_graph_capacity_reservation_count: 1,
+        }
+    }
+
     pub const fn application_basis(self) -> WorthQueryPublishedApplicationQueryReleasePosture {
         self.application_basis
     }

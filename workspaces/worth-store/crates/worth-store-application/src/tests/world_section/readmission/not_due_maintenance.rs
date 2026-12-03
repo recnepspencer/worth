@@ -15,36 +15,6 @@ fn limits(entries: u64, payload_bytes: u64) -> crate::ApplicationHomeCheckpointL
     )
 }
 
-fn open_attached_home(
-    directory: &tempfile::TempDir,
-    execution: &ExecutionRequest<'_, '_>,
-) -> WorldReadmittedApplicationHome<(), (), (), (), ()> {
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
-    let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
-        "11111111-1111-4111-8111-111111111111",
-    )
-    .unwrap();
-    let opening = crate::ApplicationHomeRequest::new(
-        directory.path().to_owned(),
-        crate::tests::native_schema::definition(),
-        binding,
-        build,
-    );
-    let home = execution
-        .in_scope(|_| {
-            let recovered = crate::recover_home(opening, execution).unwrap();
-            let admitted = crate::admit_home(recovered, execution).unwrap();
-            crate::readmit_relational(admitted, execution)
-                .unwrap()
-                .consume(|home| home)
-        })
-        .unwrap();
-    let (builder, bridge, signal, _attachment) = recipe(&home, execution);
-    let world = super::readmit_attached_world(&home, builder, bridge, execution).unwrap();
-    let checkpoint = signal.checkpoint_port();
-    super::finish_attachment(home, world, None, Some(signal), checkpoint).consume(|home| home)
-}
-
 #[test]
 fn not_due_commits_skip_the_worker_until_the_exact_entry_crossing() {
     let directory = tempfile::tempdir().unwrap();

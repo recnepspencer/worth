@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{
     match_graph_index_inventory_for_requirements, WorthQueryGraphIndexInventory,
     WorthQueryGraphIndexInventoryMatchReport, WorthQueryGraphReadAccessAdmissionPosture,
@@ -5,39 +7,44 @@ use super::{
     WorthQueryGraphReadPlanReviewDenialKind,
 };
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryGraphReadPlanReview {
+#[derive(Debug, Eq, PartialEq)]
+struct GraphReadPlanReviewBody {
     requirements: WorthQueryGraphReadAccessRequirementSet,
-
     inventory: WorthQueryGraphIndexInventory,
     inventory_match: WorthQueryGraphIndexInventoryMatchReport,
     posture: WorthQueryGraphReadAccessAdmissionPosture,
     denial: Option<WorthQueryGraphReadPlanReviewDenial>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct WorthQueryGraphReadPlanReview {
+    admitted: bool,
+    body: Arc<GraphReadPlanReviewBody>,
+}
+
 impl WorthQueryGraphReadPlanReview {
     pub fn requirements(&self) -> &WorthQueryGraphReadAccessRequirementSet {
-        &self.requirements
+        &self.body.requirements
     }
 
     pub fn inventory(&self) -> &WorthQueryGraphIndexInventory {
-        &self.inventory
+        &self.body.inventory
     }
 
     pub fn inventory_match(&self) -> &WorthQueryGraphIndexInventoryMatchReport {
-        &self.inventory_match
+        &self.body.inventory_match
     }
 
     pub fn posture(&self) -> &WorthQueryGraphReadAccessAdmissionPosture {
-        &self.posture
+        &self.body.posture
     }
 
     pub fn denial(&self) -> Option<&WorthQueryGraphReadPlanReviewDenial> {
-        self.denial.as_ref()
+        self.body.denial.as_ref()
     }
 
     pub const fn is_admitted(&self) -> bool {
-        self.denial.is_none()
+        self.admitted
     }
 }
 
@@ -48,13 +55,16 @@ pub fn review_graph_read_access(
 ) -> WorthQueryGraphReadPlanReview {
     let inventory_match = match_graph_index_inventory_for_requirements(&requirements, &inventory);
     let (posture, denial) = review_posture(&inventory_match);
+    let admitted = denial.is_none();
     WorthQueryGraphReadPlanReview {
-        requirements,
-
-        inventory,
-        inventory_match,
-        posture,
-        denial,
+        admitted,
+        body: Arc::new(GraphReadPlanReviewBody {
+            requirements,
+            inventory,
+            inventory_match,
+            posture,
+            denial,
+        }),
     }
 }
 

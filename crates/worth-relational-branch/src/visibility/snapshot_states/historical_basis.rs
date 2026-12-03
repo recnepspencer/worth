@@ -13,7 +13,7 @@ pub mod custody;
 
 #[derive(Clone, Debug)]
 pub struct HistoricalVisibilityBasis {
-    branch_id: BranchId,
+    branch_id: Arc<BranchId>,
     version_id: VersionId,
     root: Option<Arc<crate::history::retention::RelationalRetainedHistoricalRoot>>,
     coverage: HistoricalVisibilityCoverage,
@@ -83,7 +83,7 @@ impl HistoricalVisibilityBasis {
         let Some(root) = cell.root() else {
             if version_id.is_zero() && inputs.history.latest_receipt().is_none() {
                 return Ok(Self {
-                    branch_id,
+                    branch_id: Arc::new(branch_id),
                     version_id,
                     root: None,
                     coverage: HistoricalVisibilityCoverage::EmptyGenesis,
@@ -124,6 +124,11 @@ impl HistoricalVisibilityBasis {
     }
 
     pub fn branch_id(&self) -> &BranchId {
+        &self.branch_id
+    }
+
+    /// The branch name this historical basis shares with its clones, keys, and handles.
+    pub fn shared_branch_id(&self) -> &Arc<BranchId> {
         &self.branch_id
     }
 

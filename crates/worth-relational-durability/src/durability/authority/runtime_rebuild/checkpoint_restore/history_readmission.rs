@@ -124,20 +124,14 @@ pub fn prepare_history(
         &mut branch_roots,
         symbols,
     )?;
-    history
-        .restore_branch_cells(
-            &checkpoint.branch_cells,
-            &checkpoint.branch_lifecycle,
-            &checkpoint.retired_branch_names,
-            &roots.roots,
-            registry,
-        )
-        .map_err(|detail| {
-            DurabilityError::new(
-                contracts::durability::data::recovery_errors::RecoveryFailureClass::CorruptCheckpoint,
-                detail,
-            )
-        })?;
+    history.restore_branch_cells(
+        execution,
+        &checkpoint.branch_cells,
+        &checkpoint.branch_lifecycle,
+        &checkpoint.retired_branch_names,
+        &roots.roots,
+        registry,
+    )?;
     work.branch_cells_readmitted += checkpoint.branch_cells.len();
     Ok(PreparedCheckpointHistory { history, roots })
 }

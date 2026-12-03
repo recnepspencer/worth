@@ -1,7 +1,5 @@
 use worth_foundational::facade::{AspectFieldLocator, LocatorAuthority};
-use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::{
-    ProjectionRecordSource as _, RelationalBorrowedRecordReadDenial,
-};
+use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::RelationalBorrowedRecordReadDenial;
 
 use worth_relational_contracts::internal_port::identity::data::record_ids::{EntityId, RelationId};
 use worth_relational_contracts::internal_port::storage::data::read_records::RecordLifecycleState;
@@ -196,21 +194,18 @@ pub(super) fn capture_relation(
         })?
         .filter(|record| record.relation_id == relation)
         .ok_or(Denial::DependencyUnavailable)?;
-    let partition = view
-        .admitted_head_region(relation.partition_id)
+    let (created_at, structural_revision) = view
+        .read_exact_relation_versions(execution, relation)
+        .map_err(|cause| match cause {
+            RelationalBorrowedRecordReadDenial::ExactBasisRequired => Denial::InexactSnapshot,
+            RelationalBorrowedRecordReadDenial::Execution(cause) => Denial::Execution(cause),
+        })?
         .ok_or(Denial::DependencyUnavailable)?;
-    let arena = partition.relation_arena();
-    let slot = relation.slot_index();
     Ok(RelationDependency {
         relation,
         kind: record.kind_id,
-        created_at: arena
-            .created_at_for_slot(slot)
-            .ok_or(Denial::DependencyUnavailable)?,
-        structural_revision: arena
-            .current_metadata_at(slot)
-            .ok_or(Denial::DependencyUnavailable)?
-            .effective_at,
+        created_at,
+        structural_revision,
         source: record.source,
         target: record.target,
     })

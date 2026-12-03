@@ -2,10 +2,14 @@
 //! preflighted before Serde allocates, admitted only when its rows recompute
 //! the roster's content summary, and only the demanded row kept.
 use super::*;
+use std::collections::BTreeSet;
+use worth_relational_storage::internal_port::storage::data::region_head_pages::slot_facts::facts_of_slot;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::split::slot_image;
 use worth_relational_storage::internal_port::storage::data::region_head_pages::{
     RegionHeadPage, RegionHeadPageRef,
 };
+use worth_relational_storage::internal_port::storage::partition::sparse_adjacency_table::SparseAdjacencyTable;
+use worth_relational_storage::internal_port::storage::residency::region_image::RegionAdjacencyKinds;
 use worth_relational_storage::internal_port::storage::residency::slot_lease::ResidentRegionSlot;
 
 pub(super) fn load_slot(
@@ -49,11 +53,12 @@ pub(super) fn load_slot(
         page.admit_for(reference)
             .map_err(|cause| unavailable(cold, cause))?;
         layered::admit_page_content(lane, cold, &page, reference, execution)?;
+        let facts = facts_of_slot(&page.facts, slot);
         let Some(image) = slot_image(page, slot).map_err(|cause| unavailable(cold, cause))? else {
             return Ok(None);
         };
         let contracts = contracts(cold).map_err(|cause| unavailable(cold, cause))?;
-        let partition = partition_from_image_for_request(
+        let mut partition = partition_from_image_for_request(
             lane,
             image,
             cold.schema.aspect_plans(),
@@ -61,6 +66,25 @@ pub(super) fn load_slot(
             execution,
         )
         .map_err(|cause| owned_partition::image_failure(cause, cold.partition_id))?;
+        install_slot_adjacency_kinds(
+            cold,
+            &mut partition.adjacency,
+            &facts.adjacency_kinds,
+            execution,
+        )?;
+        install_slot_adjacency_kinds(
+            cold,
+            &mut partition.reverse_adjacency,
+            &facts.reverse_adjacency_kinds,
+            execution,
+        )?;
+        head_validation::verify_buckets(
+            &partition,
+            &facts.adjacency_kinds,
+            &facts.reverse_adjacency_kinds,
+            execution,
+        )
+        .map_err(|cause| funding::at_region(cause, cold.partition_id))?;
         worth_relational_branch::internal_port::history::data::required_output_positions::presence::admission::validate(
             execution,
             &partition,
@@ -82,4 +106,39 @@ pub(super) fn load_slot(
             _memory: memory.retained.into_memory(),
         }))
     })
+}
+
+fn install_slot_adjacency_kinds(
+    cold: &RelationalColdRegion,
+    table: &mut SparseAdjacencyTable,
+    rows: &[RegionAdjacencyKinds],
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) -> Result<(), Failure> {
+    for row in rows {
+        let slot = usize::try_from(row.slot).map_err(|_| unavailable(cold, Cause::Damaged))?;
+        let adjacency = table
+            .get_mut_for_request(slot, execution)
+            .map_err(Failure::Request)?
+            .ok_or_else(|| unavailable(cold, Cause::IntegrityMismatch))?;
+        adjacency.reset_kind_buckets();
+        for (kind, relations) in &row.kinds {
+            for &relation in relations {
+                funding::work(execution, 1)?;
+                adjacency
+                    .index_current_kind_for_request(*kind, relation, execution)
+                    .map_err(Failure::Request)?;
+            }
+        }
+    }
+    for (_, adjacency) in table.iter() {
+        let current: BTreeSet<_> = adjacency.current_ids().into_iter().copied().collect();
+        let indexed: BTreeSet<_> = adjacency
+            .kind_memberships(AdjacencyKindBasis::Current)
+            .map(|(_, id)| id)
+            .collect();
+        if current != indexed {
+            return Err(unavailable(cold, Cause::IntegrityMismatch).into());
+        }
+    }
+    Ok(())
 }

@@ -54,7 +54,7 @@ impl RuntimeWorldOperationLedger {
         initial_state: RuntimeWorldOperationState,
     ) -> RuntimeWorldOperationReservation {
         RuntimeWorldOperationReservation {
-            state: Arc::new(Mutex::new(initial_state)),
+            state: initial_state,
             ledger: self.clone(),
             armed: true,
         }
@@ -71,9 +71,11 @@ impl RuntimeWorldOperationLedger {
 
 /// Attempt-local operation custody. It keeps close from racing a live attempt
 /// and releases exactly one shared close-admission ledger entry on every exit.
+/// Only this exclusive reservation reads or moves its posture, so it holds the
+/// posture inline without a lock.
 #[must_use = "a live owner operation must remain held by its attempt"]
 pub(crate) struct RuntimeWorldOperationReservation {
-    state: Arc<Mutex<RuntimeWorldOperationState>>,
+    state: RuntimeWorldOperationState,
     ledger: RuntimeWorldOperationLedger,
     armed: bool,
 }
@@ -92,15 +94,13 @@ impl Drop for RuntimeWorldOperationReservation {
         if !self.armed {
             return;
         }
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         assert_ne!(
-            *state,
+            self.state,
             RuntimeWorldOperationState::Idle,
             "a live operation reservation cannot be dropped while Idle"
         );
-        let recovering = *state == RuntimeWorldOperationState::Recovering;
-        *state = RuntimeWorldOperationState::Idle;
-        drop(state);
+        let recovering = self.state == RuntimeWorldOperationState::Recovering;
+        self.state = RuntimeWorldOperationState::Idle;
         let mut ledger = self
             .ledger
             .state
@@ -126,14 +126,13 @@ impl RuntimeWorldOperationReservation {
         expected: RuntimeWorldOperationState,
         next: RuntimeWorldOperationState,
     ) -> Result<(), RuntimeWorldOperationTransitionDenial> {
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        if *state != expected {
+        if self.state != expected {
             return Err(RuntimeWorldOperationTransitionDenial {
                 expected,
-                actual: *state,
+                actual: self.state,
             });
         }
-        *state = next;
+        self.state = next;
         Ok(())
     }
 
@@ -156,11 +155,11 @@ impl RuntimeWorldOperationReservation {
     }
 
     pub(crate) fn begin_recovery(&mut self) -> Result<(), RuntimeWorldOperationTransitionDenial> {
-        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-        if *state != RuntimeWorldOperationState::Publishing {
+        let state = self.state;
+        if state != RuntimeWorldOperationState::Publishing {
             return Err(RuntimeWorldOperationTransitionDenial {
                 expected: RuntimeWorldOperationState::Publishing,
-                actual: *state,
+                actual: state,
             });
         }
         let mut ledger = self
@@ -174,9 +173,9 @@ impl RuntimeWorldOperationReservation {
                 .checked_add(1)
                 .ok_or(RuntimeWorldOperationTransitionDenial {
                     expected: RuntimeWorldOperationState::Publishing,
-                    actual: *state,
+                    actual: state,
                 })?;
-        *state = RuntimeWorldOperationState::Recovering;
+        self.state = RuntimeWorldOperationState::Recovering;
         Ok(())
     }
 }

@@ -29,6 +29,7 @@ pub(in crate::physical_runtime) struct PhysicalMutationRuntimeOwner {
 pub(in crate::physical_runtime) struct PhysicalMutationStartPort {
     owner: Weak<PhysicalMutationRuntimeOwner>,
     interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
+    orders_behind_pending_publication: bool,
 }
 
 struct PhysicalMutationLifecycleState {
@@ -88,6 +89,7 @@ impl PhysicalMutationRuntimeOwner {
         PhysicalMutationStartPort {
             owner: Arc::downgrade(owner),
             interruption: None,
+            orders_behind_pending_publication: false,
         }
     }
 

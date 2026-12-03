@@ -214,6 +214,12 @@ module SemanticGit {
 
   pure def has(g: Git, c: int): bool = g.commits.keys().contains(c)
   pure def at(g: Git, c: int): Commit = g.commits.get(c)
+
+  // The inherited checkpoint target reaches back from the immutable fork
+  // point on primary edges. A merge's side parent grants no inherited head.
+  pure def forkInherits(g: Git, forkPoint: int, target: int): bool =
+    has(g, forkPoint) and has(g, target) and at(g, forkPoint).fp.contains(target)
+
   pure def live(g: Git, b: str): bool = g.refs.keys().contains(b) and not(g.retired.contains(b))
   pure def tip(g: Git, b: str): Commit = g.commits.get(g.refs.get(b))
   pure def nextId(g: Git): int = g.commits.keys().size()
@@ -1976,6 +1982,17 @@ module SemanticGitSound {
   run workspaceProtectedTest = threeWorkspaceWrites.then(req(ProtectWorkspace))
     .then(req(NavigateWorkspaceUndo(3, true)))
     .expect(and { outcome == "SharedBranchRequiresRevert", git.wsRevision == 3 })
+
+  run inheritedForkTargetAcrossReopenTest = crissCross.then(reopen).expect({
+    val forkPoint = git.refs.get("main")
+    val parents = at(git, forkPoint).parents
+    and {
+      forkInherits(git, forkPoint, forkPoint),
+      forkInherits(git, forkPoint, parents[0]),
+      forkInherits(git, forkPoint, 0),
+      not(forkInherits(git, forkPoint, parents[1])),
+    }
+  })
 
   run personalRedoAcrossReopenTest = personalRedo.expect(and {
     PersonalRedoAcrossReopen, git.wsAt == 3, git.wsRevision == 5, git.wsPins == Map() })

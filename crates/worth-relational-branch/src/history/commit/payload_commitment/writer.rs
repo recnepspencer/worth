@@ -5,6 +5,7 @@ use sha2::Sha256;
 use std::io::Write;
 use worth_execution::{ExecutionRequest, MapKernelContext, MapKernelStop, WorkCeilingDenial};
 use worth_relational_contracts::internal_port::durability::artifact_payload_emission::digest::MeteredSha256Sink;
+use worth_relational_contracts::internal_port::durability::artifact_payload_emission::staged::StagedWrite;
 
 pub fn in_context<T>(
     request: &ExecutionRequest<'_, '_>,
@@ -48,8 +49,16 @@ pub struct CommitmentWriter<'a>(MeteredSha256Sink<'a, MapKernelStop>);
 
 impl CommitmentWriter<'_> {
     pub fn value(&mut self, value: &impl serde::Serialize) -> Result<(), Stop> {
-        let encoded = rmp_serde::encode::write_named(&mut self.0, value);
+        let mut staged = StagedWrite::new(&mut self.0);
+        let encoded = match rmp_serde::encode::write_named(&mut staged, value) {
+            Ok(()) => staged.finish().map_err(drop),
+            Err(_) => Err(()),
+        };
         self.settle(encoded)
+    }
+    /// Exact length of everything committed through this writer so far.
+    pub fn written(&self) -> u64 {
+        self.0.bytes()
     }
     pub fn bytes(&mut self, bytes: &[u8]) -> Result<(), Stop> {
         let encoded = self.0.write_all(bytes);

@@ -943,6 +943,10 @@
       "type": "∀ (firstParent : Nat → Option Nat) (target fuel commit : Nat), SemanticGit.WorkspaceRefPreserved.reaches firstParent target fuel commit = Bool.true → SemanticGit.WorkspaceRefPreserved.OnChain firstParent target commit"
     },
     {
+      "name": "SemanticGit.WorkspaceRefPreserved.forkReaches_onChain",
+      "type": "∀ (firstParent : Nat → Option Nat) (target current : Nat), SemanticGit.WorkspaceRefPreserved.forkReaches firstParent target current = Bool.true → SemanticGit.WorkspaceRefPreserved.OnChain firstParent target current"
+    },
+    {
       "name": "SemanticGit.WorkspaceRefPreserved.relation_onChain",
       "type": "∀ (firstParent : Nat → Option Nat) (fuel expected candidate : Nat), SemanticGit.WorkspaceRefPreserved.relation firstParent fuel expected candidate ≠ SemanticGit.WorkspaceRefPreserved.Relation.notFirstParent → SemanticGit.WorkspaceRefPreserved.OnChain firstParent expected candidate"
     },

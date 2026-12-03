@@ -40,7 +40,7 @@ impl RelationalBranchBasisDescriptor {
         Ok(Self::with_posture(
             RelationalLiveBranchBasisDescriptorAxes {
                 runtime_instance_id,
-                branch_id: self.branch_id().clone(),
+                branch_id: std::sync::Arc::clone(self.shared_branch_id()),
                 reference,
                 truth_version: self.truth_version(),
                 root_identity: root.id(),

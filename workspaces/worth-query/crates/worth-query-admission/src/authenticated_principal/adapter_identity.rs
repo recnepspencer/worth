@@ -25,6 +25,13 @@ pub struct WorthQueryAuthenticationAdapterIdentity {
 }
 
 impl WorthQueryAuthenticationAdapterIdentity {
+    pub(super) const fn from_parts(
+        digest: CanonicalDigestId,
+        work: WorthQueryCanonicalWorkEvidence,
+    ) -> Self {
+        Self { digest, work }
+    }
+
     pub const fn digest(&self) -> &CanonicalDigestId {
         &self.digest
     }

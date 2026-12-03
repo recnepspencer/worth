@@ -51,4 +51,17 @@ impl PreparedPhysicalMutation {
     pub fn execute(self) -> crate::physical_runtime::PhysicalMutationOutcome {
         self.start().wait()
     }
+
+    /// The Home journal writer's publication: it orders behind a pending root
+    /// publication (such as a checkpoint record) rather than refusing beside it.
+    pub(in crate::physical_runtime) fn execute_ordered_behind_pending_publication(
+        mut self,
+    ) -> crate::physical_runtime::PhysicalMutationOutcome {
+        self.start = self.start.clone().ordered_behind_pending_publication();
+        self.execute()
+    }
+
+    pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {
+        self.start.orders_behind_pending_publication()
+    }
 }

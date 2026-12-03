@@ -43,6 +43,8 @@ impl<Schema: ApplicationSchema> WorthQueryInstalledApplicationSchema<Schema> {
             operation_catalog: compiled.operation_catalog,
             installed_operations: Default::default(),
             mutation_bindings: Default::default(),
+            query_bindings: Default::default(),
+            adapter_identities: Default::default(),
             package_authority: compiled.package_authority,
             schema_name: compiled.schema_name,
             schema_identity: compiled.schema_identity,

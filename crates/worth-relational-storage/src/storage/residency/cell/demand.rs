@@ -61,6 +61,7 @@ impl RelationalRegionResidency {
                         .ok_or_else(|| self.failure(Cause::SourceUnavailable))?,
                 )?;
                 **state = ResidencyState::Head { region };
+                self.slot_cache.clear();
             }
             if matches!(demand, ResidencyDemand::Full)
                 && let ResidencyState::Head { region } = &**state

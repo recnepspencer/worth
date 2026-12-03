@@ -125,25 +125,70 @@ impl ProjectionRecordReader<'_> {
     ) -> Result<(), RequestOr<C::Denial>> {
         let registry = source.registry();
         // Release the previous borrow before demanding the next region so this
-        // scan keeps at most one Head lease.
-        let mut window = None;
+        // scan keeps at most one Head lease. For small cold-region kind scans
+        // (<= 8 records in a partition), read individual `RegionHeadPage` slots
+        // without hydrating the entire partition (`proofs/lean/lazy_cold_reopen/`).
+        const LAZY_SLOT_SCAN_THRESHOLD: usize = 8;
+        let mut window: Option<(
+            PartitionId,
+            crate::storage::residency::RelationalResidencyLease<crate::storage::residency::Head>,
+        )> = None;
+        let mut cold_partition: Option<(PartitionId, usize)> = None;
         for id in ids {
             let id = id.map_err(|cause| {
                 RequestOr::Request(RelationalExecutionDenialCause::StorageUnavailable(cause))
             })?;
             scan.examine_slot()?;
             let partition = id.partition_id;
+            let mut slot_lease = None;
             if window.as_ref().map(|(region, _)| *region) != Some(partition) {
-                drop(window.take());
-                let lease = source
-                    .borrow_head(execution, partition)
-                    .map_err(RequestOr::Request)?;
-                window = Some((partition, lease));
+                let count = match cold_partition {
+                    Some((prev, count)) if prev == partition => count,
+                    _ => 0,
+                };
+                if count < LAZY_SLOT_SCAN_THRESHOLD {
+                    let locus = crate::storage::residency::RegionRecordLocus {
+                        domain: C::SLOT_DOMAIN,
+                        slot: id.slot_index() as u64,
+                    };
+                    match source
+                        .borrow_record_lazy(execution, partition, locus)
+                        .map_err(RequestOr::Request)?
+                    {
+                        crate::storage::residency::RegionRecordLease::Region(lease) => {
+                            drop(window.take());
+                            window = Some((partition, lease));
+                            cold_partition = None;
+                        }
+                        crate::storage::residency::RegionRecordLease::Slot(lease) => {
+                            cold_partition = Some((partition, count + 1));
+                            slot_lease = Some(crate::storage::residency::RegionRecordLease::Slot(
+                                lease,
+                            ));
+                        }
+                        crate::storage::residency::RegionRecordLease::Absent(_) => {
+                            return Err(RequestOr::Request(source.membership_failure(partition)));
+                        }
+                    }
+                } else {
+                    drop(window.take());
+                    let lease = source
+                        .borrow_head(execution, partition)
+                        .map_err(RequestOr::Request)?;
+                    window = Some((partition, lease));
+                    cold_partition = None;
+                }
             }
-            let head = window
-                .as_ref()
-                .map(|(_, lease)| lease.head_view())
-                .expect("the window holds the current partition");
+            let head = if let Some(lease) = &slot_lease {
+                lease
+                    .head_view()
+                    .ok_or_else(|| RequestOr::Request(source.membership_failure(partition)))?
+            } else {
+                window
+                    .as_ref()
+                    .map(|(_, lease)| lease.head_view())
+                    .expect("the window holds the current partition")
+            };
             if C::head_arena(head)
                 .get(&id)
                 .is_none_or(|record| record.kind_id() != Some(kind))

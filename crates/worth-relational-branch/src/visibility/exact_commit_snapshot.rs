@@ -159,7 +159,7 @@ pub fn open_retained_commit_snapshot(
             "canonical commit no longer has an already-retained published snapshot",
         ));
     };
-    if binding.branch_id != requested_commit.branch_id
+    if *binding.branch_id != requested_commit.branch_id
         || binding.version_id != requested_commit.version_id
         || binding.read_policy != SnapshotReadPolicy::ImmutablePinnedNoLazyMutation
     {

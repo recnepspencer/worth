@@ -63,6 +63,20 @@ pub fn compile_funded_disclosure_contract<Schema, Query, Parameters, QueryResult
     layout: &WorthQueryPrimaryGraphLayout,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<FundedDisclosureContract, FundedDisclosureCompilationDenial> {
+    if !execution.has_accounting()
+        && matches!(
+            query.disclosure().posture(),
+            ApplicationQueryDisclosurePosture::Public
+        )
+        && query.disclosure().rules().is_empty()
+    {
+        execution
+            .consult()
+            .map_err(|denial| map_stop(CaptureStop::Request(denial)))?;
+        return Ok(FundedDisclosureContract::unfunded(
+            WorthQueryAdmittedApplicationDisclosureContract::Public,
+        ));
+    }
     let mut memory = None;
     let compiled = run_retained_stage(execution, &mut memory, |context, memory| {
         checkpoint(context, 1).map_err(MapKernelFailure::Stop)?;

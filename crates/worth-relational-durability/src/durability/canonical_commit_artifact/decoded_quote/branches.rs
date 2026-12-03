@@ -5,7 +5,9 @@ pub(super) fn descriptor(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<OwnerAllocation, Refusal> {
-    let mut bytes = OwnerAllocation::default();
+    let mut bytes = shared_root::<
+        worth_relational_contracts::internal_port::history::data::coordinates::BranchId,
+    >()?;
     value.fields(request, |field, value| {
         add(
             &mut bytes,

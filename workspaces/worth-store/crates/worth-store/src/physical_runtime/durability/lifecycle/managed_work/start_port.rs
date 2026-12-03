@@ -18,6 +18,16 @@ impl PhysicalMutationStartPort {
         self.interruption = interruption;
         self
     }
+    /// A start that waits out a tracked pending root publication at admission
+    /// instead of refusing `ScopeConflict`; an unresolved predecessor still
+    /// refuses it.
+    pub(in crate::physical_runtime) fn ordered_behind_pending_publication(mut self) -> Self {
+        self.orders_behind_pending_publication = true;
+        self
+    }
+    pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {
+        self.orders_behind_pending_publication
+    }
     pub(in crate::physical_runtime) fn interruption(
         &self,
     ) -> Option<Arc<worth_execution::ExecutionInterruptionView>> {
@@ -93,20 +103,12 @@ impl PhysicalMutationStartPort {
 }
 
 impl PhysicalMutationRuntimeOwner {
-    /// Observe the exact active predecessor without taking its cancellation or
-    /// publication custody. An unresolved original cannot authorize a successor.
-    pub(in crate::physical_runtime) fn await_publication_predecessor(
+    /// The exact active predecessor, observed without taking its cancellation
+    /// or publication custody. The caller polls it so its own controls stay live.
+    pub(in crate::physical_runtime) fn publication_predecessor(
         &self,
         identity: crate::physical_runtime::PhysicalMutationIdentity,
-    ) -> bool {
-        let predecessor = self.state().attempts.get(&identity).cloned();
-        let Some(predecessor) = predecessor else {
-            return false;
-        };
-        matches!(
-            predecessor.wait(),
-            crate::physical_runtime::PhysicalMutationOutcome::Completed(_)
-                | crate::physical_runtime::PhysicalMutationOutcome::ProvenNoEffect(_)
-        )
+    ) -> Option<Arc<crate::physical_runtime::PhysicalMutationAttempt>> {
+        self.state().attempts.get(&identity).cloned()
     }
 }

@@ -1,6 +1,7 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+mod adapter_identity_reuse;
 mod binding_members;
 mod codec_correspondence;
 pub(crate) use binding_members::InstalledBindingMembers;
@@ -57,6 +58,8 @@ pub struct WorthQueryInstalledApplicationSchema<Schema> {
     pub(crate) installed_operations: crate::application_operation::InstalledOperationReuse,
     pub(crate) mutation_bindings:
         crate::application_operation::binding::InstalledMutationBindingReuse,
+    pub(crate) query_bindings: crate::application_query::InstalledQueryBindingReuse,
+    pub(crate) adapter_identities: adapter_identity_reuse::InstalledAdapterIdentityReuse,
     pub(crate) package_authority: WorthQueryInstalledPackageAuthority,
     pub(crate) schema_name: String,
     pub(crate) schema_identity: CanonicalDigestId,

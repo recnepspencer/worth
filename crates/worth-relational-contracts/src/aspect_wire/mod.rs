@@ -1,5 +1,5 @@
 pub mod encoding_sink;
-pub use encoding_sink::{CanonicalAspectOutput, CollectCanonicalAspect};
+pub use encoding_sink::{CanonicalAspectOutput, CanonicalLength, CollectCanonicalAspect};
 pub mod aspect_locator_canonical_codec;
 pub mod aspect_value_canonical_codec;
 pub mod canonical_byte_input;

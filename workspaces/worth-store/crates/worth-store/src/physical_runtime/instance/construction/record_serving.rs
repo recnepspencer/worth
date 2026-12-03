@@ -175,6 +175,7 @@ impl PhysicalRecordServingAssembly {
                 durability: durability.durability.observation(),
                 reclamation,
                 selected_checkpoint_sequence: durability.selected_checkpoint_sequence,
+                selected_checkpoint_basis: durability.selected_checkpoint_basis,
             },
             &work.runtime,
         );

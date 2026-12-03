@@ -55,9 +55,14 @@ impl VisibilityProjectionView {
         let SnapshotStateBasis::Exact(_) = &self.basis else {
             return Ok(Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired));
         };
-        if let Err(cause) = self.demand_regions_head(execution, [anchor.partition_id]) {
-            return Ok(Err(RelationalBorrowedRecordReadDenial::Execution(cause)));
-        }
+        let lease = match self.demand_exact_record_lazy(
+            execution,
+            anchor.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(anchor),
+        ) {
+            Ok(lease) => lease,
+            Err(cause) => return Ok(Err(RelationalBorrowedRecordReadDenial::Execution(cause))),
+        };
         let Some(entity_work) = self.exact_entity_state_read_work_bound() else {
             return Ok(Err(RelationalBorrowedRecordReadDenial::ExactBasisRequired));
         };
@@ -72,7 +77,7 @@ impl VisibilityProjectionView {
             RelationalAdjacencyDirection::Outgoing => AdjacencyDirection::Outgoing,
             RelationalAdjacencyDirection::Incoming => AdjacencyDirection::Incoming,
         };
-        let Some(partition) = self.admitted_head_region(anchor.partition_id) else {
+        let Some(partition) = lease.as_ref().and_then(|l| l.head_view()) else {
             return Ok(Ok(None));
         };
         let table = partition.adjacency(direction);
@@ -96,8 +101,12 @@ impl VisibilityProjectionView {
     ) -> Result<Result<(), Stop>, crate::execution::denial_cause::RelationalExecutionDenialCause>
     {
         if self.is_exact_basis() {
-            self.demand_regions_head(execution, [entity.partition_id])?;
-            let head = self.admitted_head_region(entity.partition_id);
+            let lease = self.demand_exact_record_lazy(
+                execution,
+                entity.partition_id,
+                crate::storage::residency::RegionRecordLocus::entity(entity),
+            )?;
+            let head = lease.as_ref().and_then(|l| l.head_view());
             return crate::visibility::materialization::read_records::read_request::checked(
                 execution,
                 || {

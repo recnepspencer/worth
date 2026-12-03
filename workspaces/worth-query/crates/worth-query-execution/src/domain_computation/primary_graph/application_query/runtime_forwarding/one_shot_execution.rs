@@ -288,5 +288,58 @@ mod domain_computation_primary_graph_application_query_managed_index_receiver {
             self.inner
                 .execute_application_query_binding_one_shot::<B>(phase, binding, external, plan)
         }
+
+        pub fn execute_application_query_one_shot_for_binding<B>(
+            &self,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            binding: &WorthQueryInstalledApplicationQueryBinding<S, B>,
+            external: &WorthQueryAuthenticatedExternalPrincipal<S>,
+            is_pinned: bool,
+            plan: BoundPlan<'_, S, B>,
+        ) -> Result<
+            WorthQueryApplicationOneShotResult<B::Query, ResultValue<S, B>>,
+            crate::domain_computation::primary_graph::application_query::WorthQueryApplicationOneShotDenial,
+        >
+        where
+            B: ApplicationQueryBinding<S>,
+            ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
+        {
+            self.inner
+                .execute_application_query_one_shot_for_binding::<B>(
+                    phase, binding, external, is_pinned, plan,
+                )
+        }
+
+        #[allow(clippy::too_many_arguments)]
+        pub fn try_execute_warm_point_read<B>(
+            &self,
+            phase: &WorthQueryAdvancementPhase<'_>,
+            branch: crate::basis::WorthQueryProductBranch,
+            retained: Option<&crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation>,
+            binding: &WorthQueryInstalledApplicationQueryBinding<S, B>,
+            external: &WorthQueryAuthenticatedExternalPrincipal<S>,
+            request_scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+            parameters: &worth_query_declaration::facade::application_query::ApplicationQueryParameterSet<B::Query>,
+            scope_binding: B::ScopeBinding,
+        ) -> Result<
+            crate::domain_computation::primary_graph::application_query::WorthQueryAdmittedDisclosedApplicationResult<B::Query, ResultValue<S, B>>,
+            worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WarmPointReadFallback<S, B>,
+        >
+        where
+            B: ApplicationQueryBinding<S>,
+            B::ScopeBinding: worth_query_declaration::facade::application_query::ApplicationQueryScopeResolution<S, B::PrincipalIdentity>,
+            ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
+        {
+            self.inner.try_execute_warm_point_read::<B>(
+                phase,
+                branch,
+                retained,
+                binding,
+                external,
+                request_scope,
+                parameters,
+                scope_binding,
+            )
+        }
     }
 }

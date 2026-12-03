@@ -26,6 +26,7 @@ pub mod resident_head;
 pub mod resident_leases;
 pub mod selected_readmission;
 mod shared_region;
+mod slot_cache;
 pub mod slot_demand;
 pub(super) use shared_region::SharedResidentRegion;
 pub mod weak;
@@ -135,6 +136,7 @@ pub struct RelationalRegionResidency {
     head_readmission: Option<super::resident_history::ResidentHistoryReadmission>,
     raw_head: RegionLoadCache,
     raw_full: RegionLoadCache,
+    slot_cache: slot_cache::BoundedSlotCache,
     pub leases: AtomicUsize,
     working_set: OnceLock<eviction::WorkingSetBinding>,
     _control_memory: Option<Arc<worth_execution::ExecutionMemoryReservation>>,
@@ -180,6 +182,7 @@ impl RelationalRegionResidency {
             head_readmission: None,
             raw_head: Mutex::new(None),
             raw_full: Mutex::new(None),
+            slot_cache: slot_cache::BoundedSlotCache::default(),
             state: Mutex::new(RegionState::new(ResidencyState::Cold, Some(physical))),
             damage: OnceLock::new(),
             symbol_inheritance: OnceLock::new(),
@@ -235,6 +238,7 @@ impl RelationalRegionResidency {
             head_readmission: None,
             raw_head: Mutex::new(None),
             raw_full: Mutex::new(None),
+            slot_cache: slot_cache::BoundedSlotCache::default(),
             state: Mutex::new(RegionState::new(
                 ResidencyState::Full(SharedResidentRegion::from_arc(region.clone())),
                 None,

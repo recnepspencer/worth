@@ -8,11 +8,11 @@ pub(super) fn view(
     source: &ApplicationWorldCheckpointSource,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<WorldCheckpointReadView, Denial> {
+    let owner = source.owner.upgrade();
     let selected = source
         .selected
-        .selected(&source.serving, request)
+        .selected_world_region(&source.serving, owner.as_deref(), request)
         .map_err(denial)?;
-    let selected = selected.as_ref().map(|manifest| manifest.world_region());
     let mut heads = [0; 3];
     for (slot, journal) in [
         WorldDurableJournal::Branches,

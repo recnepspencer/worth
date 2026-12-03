@@ -19,7 +19,10 @@ use super::{Sketches, Store};
 type Owned = WorthQueryOwnedSession<SketchSchema, SketchProgram>;
 type Stages<'a, 'program> =
     WorthQueryRuntimeEditEnvelope<'a, 'program, SketchSchema, SketchProgram, u64>;
-type Ended = Result<Outcome, WorthQueryEditEnvelopeExecutionDenial>;
+type Ended = Result<
+    Outcome,
+    worth_query_host::facade::WorthQueryOwnedSessionDenial<WorthQueryEditEnvelopeExecutionDenial>,
+>;
 type Looked = WorthQueryEditStageToken<Found, WorthQueryOperationBodyDenial>;
 
 #[derive(Clone, Copy)]
@@ -61,24 +64,17 @@ fn author(stages: &mut Stages<'_, '_>, authored: &[Stage]) -> Option<Looked> {
 }
 
 fn ordered(session: &Owned, key: u64, stages: &[Stage]) -> (Ended, Option<Looked>) {
-    session
-        .with_session(|call| {
-            let mut looked = None;
-            let ended = call
-                .batch()
-                .ordered_runtime_stages(key, |draft| looked = author(draft, stages));
-            (ended, looked)
-        })
-        .expect("the owned session lends its call")
+    let mut looked = None;
+    let ended = session
+        .batch()
+        .ordered_runtime_stages(key, |draft| looked = author(draft, stages));
+    (ended, looked)
 }
 
 fn unordered(session: &Owned, key: u64, stages: &[Stage]) -> Ended {
     session
-        .with_session(|call| {
-            call.batch()
-                .runtime_stages(key, |draft| drop(author(draft, stages)))
-        })
-        .expect("the owned session lends its call")
+        .batch()
+        .runtime_stages(key, |draft| drop(author(draft, stages)))
 }
 
 fn assert_unchanged(sketches: &Sketches) {

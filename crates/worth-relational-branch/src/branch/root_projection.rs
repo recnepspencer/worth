@@ -52,6 +52,21 @@ impl<'a> SnapshotProjectionRoot<'a> {
             .transpose()
     }
 
+    /// Owned lazy single-record borrow that reads only one `RegionHeadPage`
+    /// while the backing region is still cold, or lends the resident Head.
+    pub fn borrow_region_record_lazy(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        id: PartitionId,
+        locus: crate::storage::residency::RegionRecordLocus,
+    ) -> Result<Option<crate::storage::residency::RegionRecordLease>, RelationalResidencyDemandFailure>
+    {
+        self.regions
+            .get(id)
+            .map(|region| region.partition.borrow_record_lazy(execution, locus, 1 << 30))
+            .transpose()
+    }
+
     pub fn demand_full_region_cached(
         &self,
         execution: &ExecutionRequest<'_, '_>,

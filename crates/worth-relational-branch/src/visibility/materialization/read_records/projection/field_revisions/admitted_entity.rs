@@ -25,9 +25,15 @@ impl VisibilityProjectionView {
         crate::execution::denial_cause::RelationalExecutionDenialCause,
     > {
         crate::execution::request_custody::check_request(execution)?;
-        if self.is_exact_basis() {
-            self.demand_regions_head(execution, [entity.partition_id])?;
-        }
+        let lazy_lease = if self.is_exact_basis() {
+            self.demand_exact_record_lazy(
+                execution,
+                entity.partition_id,
+                crate::storage::residency::RegionRecordLocus::entity(entity),
+            )?
+        } else {
+            None
+        };
         super::super::super::read_request::checked(execution, || {
             Ok('read: {
                 if let Err(stop) = admit_work(1) {
@@ -48,7 +54,7 @@ impl VisibilityProjectionView {
                 if let Err(stop) = admit_work(33) {
                     break 'read Err(stop);
                 }
-                let Some(partition) = self.admitted_head_region(entity.partition_id) else {
+                let Some(partition) = lazy_lease.as_ref().and_then(|l| l.head_view()) else {
                     break 'read Ok(None);
                 };
                 if let Err(stop) = admit_work(3) {

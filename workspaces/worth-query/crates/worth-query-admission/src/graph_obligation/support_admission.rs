@@ -40,6 +40,7 @@ use super::{
     WorthQueryGraphWorkIntentKind, WorthQuerySelectedGraphObligations,
 };
 
+#[derive(Clone)]
 pub struct WorthQueryReviewedApplicationQueryGraphWork {
     selected: WorthQuerySelectedGraphObligations,
     review: WorthQueryGraphReadPlanReview,

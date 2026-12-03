@@ -27,7 +27,7 @@ pub fn build_historical_visibility_state(
     record_memory::claim(memory, basis.branch_id().0.len() as u64)?;
     let handle = SnapshotHandle {
         runtime_instance_id,
-        branch_id: basis.branch_id().clone(),
+        branch_id: std::sync::Arc::clone(basis.shared_branch_id()),
         snapshot_id,
         version_id: basis.version_id(),
         read_policy,

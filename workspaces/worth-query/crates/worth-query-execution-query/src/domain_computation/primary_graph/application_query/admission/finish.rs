@@ -17,9 +17,11 @@ use worth_query_installation::facade::{
 use worth_relational::facade::indexes::DerivedIndexId;
 
 mod admitted_graph;
+mod continuation_index;
 mod ordinary;
 mod prepared_permission;
 mod readmitted;
+use continuation_index::continuation_index_id;
 
 use super::denial::{denial, graph_work_denial};
 use crate::domain_computation::primary_graph::application_query::{
@@ -200,8 +202,26 @@ where
         controls: &WorthQueryApplicationQueryControls<'_, Schema>,
         graph: &WorthQueryPrimaryGraph,
     ) -> Result<PreparedApplicationQueryGraphWork, WorthQueryApplicationQueryAdmissionDenial> {
-        let reviewed =
-            self.review_application_query_graph_work(query, parameters, controls, graph)?;
+        let lane = controls.lane();
+        let max_results = controls.maximum_result_count().get();
+        let (reviewed, cached_continuation) = match self.reviewed_query_work.get(
+            query.identity(),
+            lane,
+            max_results,
+            parameters.identity(),
+        ) {
+            Some(cached) => (
+                ReviewedApplicationQueryGraphWork {
+                    work: cached.work,
+                    obligation_identity: cached.obligation_identity,
+                },
+                Some(cached.continuation_index_id),
+            ),
+            None => (
+                self.review_application_query_graph_work(query, parameters, controls, graph)?,
+                None,
+            ),
+        };
         let canonical_work = WorthQueryCanonicalWorkPhases::new(
             query.installation_canonical_work(),
             parameters
@@ -218,6 +238,24 @@ where
                 query.name(),
             ));
         }
+        let continuation_index_id = match cached_continuation {
+            Some(id) => id,
+            None => {
+                let id = continuation_index_id(query, controls, graph)?;
+                self.reviewed_query_work.remember(
+                    query.identity(),
+                    lane,
+                    max_results,
+                    parameters.identity(),
+                    crate::domain_computation::primary_graph::application_query::warm_point_read::CachedReviewedQueryWork {
+                        work: reviewed.work.clone(),
+                        obligation_identity: reviewed.obligation_identity.clone(),
+                        continuation_index_id: id,
+                    },
+                );
+                id
+            }
+        };
         let plan =
             admit_application_query_graph_work(reviewed.work, &self.graph_work_resource_support())
                 .map_err(|denial| graph_work_denial(format!("{}: {denial:?}", query.name())))?;
@@ -248,7 +286,6 @@ where
                     ),
                 },
             )?;
-        let continuation_index_id = continuation_index_id(query, controls, graph)?;
         Ok(PreparedApplicationQueryGraphWork {
             plan,
             obligation_identity: reviewed.obligation_identity,
@@ -352,29 +389,4 @@ where
         )
         .map_err(|denial| graph_work_denial(format!("{}: {denial:?}", query.name())))
     }
-}
-
-fn continuation_index_id<Schema, Query, Parameters, QueryResult, Scope>(
-    query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
-    controls: &WorthQueryApplicationQueryControls<'_, Schema>,
-    graph: &WorthQueryPrimaryGraph,
-) -> Result<Option<DerivedIndexId>, WorthQueryApplicationQueryAdmissionDenial>
-where
-    Schema: ApplicationSchema,
-{
-    use worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane;
-
-    if controls.lane() != WorthQueryApplicationQueryLane::Continuation {
-        return Ok(None);
-    }
-    query
-        .continuation()
-        .and_then(|contract| graph.layout_ref().continuation_ordering_index_id(contract))
-        .ok_or_else(|| {
-            denial(
-                WorthQueryApplicationQueryAdmissionDenialKind::RuntimeSupportUnavailable,
-                query.name(),
-            )
-        })
-        .map(Some)
 }

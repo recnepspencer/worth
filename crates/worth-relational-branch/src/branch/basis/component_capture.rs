@@ -86,9 +86,16 @@ impl<'a> CheckpointComponentDescriptorView<'a> {
             .len()
             .checked_add(10)?
             .checked_add(self.branch.0.len())?;
+        let arc_branch = std::alloc::Layout::new::<[usize; 2]>()
+            .extend(std::alloc::Layout::new::<BranchId>())
+            .ok()?
+            .0
+            .pad_to_align()
+            .size();
         self.branch
             .0
             .len()
+            .checked_add(arc_branch)?
             .checked_add(rendered)?
             .checked_add(std::alloc::Layout::array::<u64>(parents).ok()?.size())
     }
@@ -124,7 +131,7 @@ impl<'a> CheckpointComponentDescriptorView<'a> {
         Ok(RelationalBranchBasisDescriptor::with_posture(
             RelationalLiveBranchBasisDescriptorAxes {
                 runtime_instance_id: CANONICAL_RUNTIME_INSTANCE_ID,
-                branch_id: self.branch.clone(),
+                branch_id: std::sync::Arc::new(self.branch.clone()),
                 reference,
                 truth_version: self.truth,
                 root_identity: 0,

@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationQueryBinding, ApplicationQueryScopeBinding, ApplicationQueryScopeContract,
@@ -11,7 +12,9 @@ use crate::{
 };
 
 use super::{
-    binding::WorthQueryInstalledApplicationQueryLimits,
+    binding::{
+        WorthQueryCompiledApplicationQueryBinding, WorthQueryInstalledApplicationQueryLimits,
+    },
     WorthQueryApplicationQueryInstallationDenial,
     WorthQueryApplicationQueryInstallationDenialKind as DenialKind,
     WorthQueryInstalledApplicationQuery,
@@ -48,9 +51,8 @@ where
     Binding: ApplicationQueryBinding<Schema>,
 {
     query: WorthQueryInstalledBoundQuery<Schema, Binding>,
-    principal_binding: WorthQueryInstalledBoundPrincipal<Schema, Binding>,
-    scope: ApplicationQueryScopeContract,
-    limits: WorthQueryInstalledApplicationQueryLimits,
+    principal_binding: Arc<WorthQueryInstalledBoundPrincipal<Schema, Binding>>,
+    meaning: Arc<WorthQueryCompiledApplicationQueryBinding>,
 }
 
 impl<Schema, Binding> WorthQueryInstalledApplicationQueryBinding<Schema, Binding>
@@ -75,11 +77,11 @@ where
     }
 
     pub fn scope_contract(&self) -> &ApplicationQueryScopeContract {
-        &self.scope
+        self.meaning.scope()
     }
 
-    pub const fn limits(&self) -> WorthQueryInstalledApplicationQueryLimits {
-        self.limits
+    pub fn limits(&self) -> WorthQueryInstalledApplicationQueryLimits {
+        self.meaning.limits()
     }
 }
 
@@ -136,6 +138,16 @@ where
     where
         Binding: ApplicationQueryBinding<Schema>,
     {
+        if prepare.is_none()
+            && let Some((meaning, principal_binding)) =
+                self.query_bindings.reuse::<Schema, Binding>()
+        {
+            return Ok(WorthQueryInstalledApplicationQueryBinding {
+                query: WorthQueryInstalledApplicationQuery::from_binding(Arc::clone(&meaning)),
+                principal_binding,
+                meaning,
+            });
+        }
         if let Some(admit) = prepare.as_mut() {
             let subject = u64::try_from(Binding::IDENTITY.len())
                 .map_err(|_| WorthQueryInstalledQueryBindingAdmissionStop::AccountingOverflow)?;
@@ -225,11 +237,13 @@ where
             )
             .map_err(WorthQueryInstalledQueryBindingAdmissionStop::Admission)?;
         }
+        let principal_binding = Arc::new(principal_binding);
+        self.query_bindings
+            .remember::<Schema, Binding>(&installed, &principal_binding);
         Ok(WorthQueryInstalledApplicationQueryBinding {
+            query: WorthQueryInstalledApplicationQuery::from_binding(Arc::clone(&installed)),
             principal_binding,
-            scope: installed.scope().clone(),
-            limits: installed.limits(),
-            query: WorthQueryInstalledApplicationQuery::from_binding(installed),
+            meaning: installed,
         })
     }
 }

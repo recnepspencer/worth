@@ -27,7 +27,9 @@ pub enum RelationalBranchBasisPosture {
 pub struct RelationalBranchBasisDescriptor {
     descriptor_version: u16,
     runtime_instance_id: u64,
-    branch_id: BranchId,
+    /// Shared with the branch identity and every descriptor clone; the wire
+    /// form, equality and order are the name's.
+    branch_id: std::sync::Arc<BranchId>,
     reference: RelationalBranchReferenceObservation,
     truth_version: RelationalBranchVersion,
     root_identity: u64,
@@ -39,7 +41,7 @@ pub struct RelationalBranchBasisDescriptor {
 
 pub struct RelationalLiveBranchBasisDescriptorAxes {
     pub runtime_instance_id: u64,
-    pub branch_id: BranchId,
+    pub branch_id: std::sync::Arc<BranchId>,
     pub reference: RelationalBranchReferenceObservation,
     pub truth_version: RelationalBranchVersion,
     pub root_identity: u64,
@@ -76,6 +78,10 @@ impl RelationalBranchBasisDescriptor {
     }
 
     pub fn branch_id(&self) -> &BranchId {
+        &self.branch_id
+    }
+
+    pub fn shared_branch_id(&self) -> &std::sync::Arc<BranchId> {
         &self.branch_id
     }
 

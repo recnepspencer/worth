@@ -146,6 +146,31 @@ impl WorthQueryResolvedEntity {
         }
     }
 
+    pub fn from_standing_lookup(
+        installed: &super::WorthQueryInstalledEntityResolutionContext,
+        layout: &super::super::schema_layout::WorthQueryPrimaryFieldLayout,
+        subject: WorthQueryEntityResolutionSubject<'_>,
+        entity_id: EntityId,
+        generation_id: worth_relational::facade::indexes::DerivedIndexGenerationId,
+        examined_candidate_count: usize,
+    ) -> Self {
+        Self {
+            entity_id,
+            entity_kind: layout.entity_kind,
+            entity_name: subject.entity.to_owned(),
+            binding_identity: installed.binding_identity.clone(),
+            runtime_authority: installed.runtime_authority,
+            identity_index_id: layout
+                .equality_index_id
+                .expect("resolution accepts only an installed equality index"),
+            origin: EntityResolutionOrigin::Committed(generation_id),
+            identity_locator: layout.locator.clone(),
+            identity_value: subject.expected,
+            examined_candidate_count,
+            resolution_mode: subject.mode,
+        }
+    }
+
     pub const fn entity_id(&self) -> EntityId {
         self.entity_id
     }

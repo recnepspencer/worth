@@ -29,11 +29,12 @@ impl std::error::Error for RelationalBranchIdentityDenial {
     }
 }
 
-/// Runtime-affine owner identity for a relational branch.
+/// Runtime-affine owner identity for a relational branch. Clones share the
+/// branch name; equality, order and hash are the name's.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RelationalBranchIdentity {
     runtime_instance_id: u64,
-    branch_id: BranchId,
+    branch_id: std::sync::Arc<BranchId>,
 }
 
 impl RelationalBranchIdentity {
@@ -42,6 +43,11 @@ impl RelationalBranchIdentity {
     }
 
     pub fn branch_id(&self) -> &BranchId {
+        &self.branch_id
+    }
+
+    /// The branch name this identity shares with its clones.
+    pub fn shared_branch_id(&self) -> &std::sync::Arc<BranchId> {
         &self.branch_id
     }
 }
@@ -56,11 +62,14 @@ impl RelationalBranchIdentityOwnerPort for RelationalBranchIdentity {
     fn new(runtime_instance_id: u64, branch_id: BranchId) -> Self {
         Self {
             runtime_instance_id,
-            branch_id,
+            branch_id: std::sync::Arc::new(branch_id),
         }
     }
 
     fn rebind(&self, runtime_instance_id: u64) -> Self {
-        Self::new(runtime_instance_id, self.branch_id.clone())
+        Self {
+            runtime_instance_id,
+            branch_id: std::sync::Arc::clone(&self.branch_id),
+        }
     }
 }

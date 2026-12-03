@@ -36,9 +36,9 @@ pub use denial::{
     WorthQueryApplicationReadExecutionDenial, WorthQueryApplicationReadExecutionDenialKind,
 };
 pub use kernel_outcome::{
-    complete_source_selection, project_non_live_kernel_roots, project_non_live_kernel_source,
-    project_non_live_kernel_with_decode, NonLiveKernelReceiptEvidence,
-    ProjectedNonLiveKernelOutcome,
+    complete_source_selection, decode_projection_tree, project_non_live_kernel_roots,
+    project_non_live_kernel_source, project_non_live_kernel_with_decode,
+    NonLiveKernelReceiptEvidence, ProjectedNonLiveKernelOutcome,
 };
 pub use live_target::read_live_target;
 use root_selection::select_bounded_roots;

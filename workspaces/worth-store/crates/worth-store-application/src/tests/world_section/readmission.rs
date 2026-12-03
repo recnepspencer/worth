@@ -4,6 +4,8 @@ use worth_foundational::facade::{AspectKey, ScalarAspectType};
 use worth_runtime_bridge::facade::*;
 use worth_runtime_world::facade::*;
 use worth_signal::facade::{SignalGraph, SignalRuntime};
+#[path = "readmission/background_upkeep.rs"]
+mod background_upkeep;
 #[path = "readmission/checkpoint_accounting.rs"]
 mod checkpoint_accounting;
 #[path = "readmission/discard_derived.rs"]
@@ -122,6 +124,37 @@ fn recipe(
         signal,
         attachment,
     )
+}
+
+/// A native Home with its World and Signal attached, ready for checkpoints.
+fn open_attached_home(
+    directory: &tempfile::TempDir,
+    execution: &ExecutionRequest<'_, '_>,
+) -> WorldReadmittedApplicationHome<(), (), (), (), ()> {
+    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
+    let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
+        "11111111-1111-4111-8111-111111111111",
+    )
+    .unwrap();
+    let opening = crate::ApplicationHomeRequest::new(
+        directory.path().to_owned(),
+        crate::tests::native_schema::definition(),
+        binding,
+        build,
+    );
+    let home = execution
+        .in_scope(|_| {
+            let recovered = crate::recover_home(opening, execution).unwrap();
+            let admitted = crate::admit_home(recovered, execution).unwrap();
+            crate::readmit_relational(admitted, execution)
+                .unwrap()
+                .consume(|home| home)
+        })
+        .unwrap();
+    let (builder, bridge, signal, _attachment) = recipe(&home, execution);
+    let world = super::readmit_attached_world(&home, builder, bridge, execution).unwrap();
+    let checkpoint = signal.checkpoint_port();
+    super::finish_attachment(home, world, None, Some(signal), checkpoint).consume(|home| home)
 }
 
 #[test]

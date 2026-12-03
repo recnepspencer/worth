@@ -17,7 +17,7 @@ impl super::HistoricalVisibilityBasis {
         root: crate::history::retention::RelationalRetainedHistoricalRoot,
     ) -> Self {
         Self {
-            branch_id,
+            branch_id: Arc::new(branch_id),
             version_id,
             coverage: super::HistoricalVisibilityCoverage::RetainedInterval {
                 source_root_id: root.root().id(),

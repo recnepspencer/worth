@@ -64,6 +64,8 @@ pub(crate) struct Scenario {
     pub(crate) batch: u64,
     pub(crate) location: std::path::PathBuf,
     pub(crate) profile: &'static str,
+    pub(crate) checkpoint_limits:
+        worth_query_host::facade::WorthQueryApplicationHomeCheckpointLimits,
 }
 
 pub(crate) const WORKLOADS: [&str; 6] = [
@@ -131,7 +133,14 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
     if scenario.workload == "batch_insert" {
         let slot = Arc::new(Mutex::new(None));
         let timed = Some((scenario.batch, Arc::clone(&slot)));
-        let home = parity_home::create(location, store, scenario.rows, timed, execution);
+        let home = parity_home::create(
+            location,
+            store,
+            scenario.checkpoint_limits,
+            scenario.rows,
+            timed,
+            execution,
+        );
         let batch = slot
             .lock()
             .unwrap()
@@ -147,7 +156,14 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
         let phases = serde_json::json!({ "batch_rows": scenario.batch });
         return report(&identity, &[sample], checksum, phases);
     }
-    let home = parity_home::create(location.clone(), store, scenario.rows, None, execution);
+    let home = parity_home::create(
+        location.clone(),
+        store,
+        scenario.checkpoint_limits,
+        scenario.rows,
+        None,
+        execution,
+    );
     let observer = parity_home::media(&home);
     let (_cancellation, scope) = parity_home::scope();
     let mut committer = Committer {
@@ -199,7 +215,12 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
             let mut reopened = None;
             let sample = measure(None, || {
                 let started = Instant::now();
-                let home = parity_home::reopen(location.clone(), store, execution);
+                let home = parity_home::reopen(
+                    location.clone(),
+                    store,
+                    scenario.checkpoint_limits,
+                    execution,
+                );
                 let opened = started.elapsed();
                 let (_cancellation, scope) = parity_home::scope();
                 let balance = parity_home::read(&home, &scope, first);
@@ -221,7 +242,7 @@ pub(crate) fn run(scenario: &Scenario) -> serde_json::Value {
         "close_clean" => {
             (0..scenario.warmup).for_each(|_| committer.commit());
             let sample = measure(Some(&observer), || close(home, &execution));
-            let home = parity_home::reopen(location, store, execution);
+            let home = parity_home::reopen(location, store, scenario.checkpoint_limits, execution);
             let checksum = parity_home::state_checksum(&home, scenario.rows);
             close(home, &execution);
             report(&identity, &[sample], checksum, serde_json::json!({}))

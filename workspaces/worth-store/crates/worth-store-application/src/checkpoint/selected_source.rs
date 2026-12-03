@@ -54,6 +54,55 @@ impl SelectedHomeSource {
             }),
         })
     }
+    pub(crate) fn selected_world_region(
+        &self,
+        serving: &ServingPhysicalRuntime,
+        owner: Option<&crate::checkpoint::owner::HomeCheckpointOwner>,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<
+        Option<(
+            worth_execution::ExecutionImmutableBytes,
+            std::ops::Range<usize>,
+        )>,
+        Denial,
+    > {
+        let mut cut = self
+            .backing
+            .cut
+            .try_lock()
+            .map_err(|_| Denial::ReadSourceBusy)?;
+        if cut.selected.is_none()
+            && let Some(cached) = owner.and_then(|o| o.cached_world_section())
+        {
+            request.consult().map_err(Denial::Execution)?;
+            let records = serving.anchored_records().map_err(Denial::Unavailable)?;
+            let reader = cut.reader.as_ref().ok_or(Denial::ReadSourceBusy)?;
+            let anchor = AnchoredRecordName::new(crate::registry::CHECKPOINT_ANCHOR)
+                .expect("closed Home anchor");
+            match records
+                .open_payload_from(reader, request, anchor, 1 << 30)
+                .map_err(read::anchor_denial)?
+            {
+                None => return Ok(None),
+                Some(stream)
+                    if cached.matches(
+                        stream.observed_generation(),
+                        stream.payload_bytes(),
+                        stream.observed_payload_sha256(),
+                    ) =>
+                {
+                    drop(stream);
+                    return Ok(Some(cached.region()));
+                }
+                Some(_) => {}
+            }
+        }
+        let manifest = read::selected(&mut cut, serving, request)?;
+        if let (Some(manifest), Some(owner)) = (manifest.as_ref(), owner) {
+            owner.cache_verified_world_section(manifest, request);
+        }
+        Ok(manifest.map(|m| m.world_region()))
+    }
     pub(crate) fn selected(
         &self,
         serving: &ServingPhysicalRuntime,

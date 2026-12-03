@@ -33,6 +33,7 @@ pub fn execute_leased_traversal_fragment(
     projection: &impl ProjectionRecordSource,
     current_version: crate::identity::data::VersionId,
     state: &(dyn PartitionAccess + Sync),
+    exact_basis: Option<&crate::visibility::snapshot_states::ResidentVisibilitySnapshotBasis>,
     registry: &RelationalSchemaRegistry,
     version_id: VersionId,
     packet: &PlannedQueryPacket,
@@ -82,22 +83,66 @@ pub fn execute_leased_traversal_fragment(
         })?;
     }
 
+    let exact_head = exact_basis.filter(|basis| {
+        version_id == current_version
+            && basis.projection_root().storage_version() == Some(version_id)
+    });
+
     while let Some((entity_id, depth, root_seed, via_relation)) = frontier.pop() {
         budget.checkpoint(1)?;
-        state
-            .demand_full_partition(execution, entity_id.partition_id)
-            .map_err(|cause| {
-                MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
-            })?;
-        budget.check_temporary_record(projection.candidate_entity_bytes_for_id(entity_id))?;
-        let Some(entity_record) = authoritative_entity_record_for_id_at_version_with_registry(
-            state,
-            registry,
-            entity_id,
-            version_id,
-            current_version,
-        ) else {
-            continue;
+        let (entity_record, exact_candidates) = if let Some(exact) = exact_head {
+            let Some(lease) = exact
+                .demand_record_lazy(
+                    execution,
+                    entity_id.partition_id,
+                    crate::storage::residency::RegionRecordLocus::entity(entity_id),
+                )
+                .map_err(|cause| {
+                    MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
+                })?
+            else {
+                continue;
+            };
+            let Some(head) = lease.head_view() else {
+                continue;
+            };
+            let Some(record) = head.entity_record(registry, entity_id) else {
+                continue;
+            };
+            let candidates = if max_depth.is_some_and(|limit| depth >= limit) {
+                Vec::new()
+            } else {
+                match direction {
+                    Direction::Outgoing => head
+                        .outgoing_candidates(entity_id)
+                        .into_iter()
+                        .copied()
+                        .collect::<Vec<_>>(),
+                    Direction::Incoming => head
+                        .incoming_candidates(entity_id)
+                        .into_iter()
+                        .copied()
+                        .collect::<Vec<_>>(),
+                }
+            };
+            (record, Some(candidates))
+        } else {
+            state
+                .demand_full_partition(execution, entity_id.partition_id)
+                .map_err(|cause| {
+                    MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
+                })?;
+            budget.check_temporary_record(projection.candidate_entity_bytes_for_id(entity_id))?;
+            let Some(record) = authoritative_entity_record_for_id_at_version_with_registry(
+                state,
+                registry,
+                entity_id,
+                version_id,
+                current_version,
+            ) else {
+                continue;
+            };
+            (record, None)
         };
         budget.push_result(
             &mut entity_visit_keys,
@@ -121,30 +166,58 @@ pub fn execute_leased_traversal_fragment(
             Direction::Outgoing => AdjacencyDirection::Outgoing,
             Direction::Incoming => AdjacencyDirection::Incoming,
         };
-        let candidates = adjacency_queries::relation_candidates_from_state(
-            state,
-            entity_id,
-            adjacency_direction,
-        );
+        let candidates: Vec<RelationId> = match exact_candidates {
+            Some(candidates) => candidates,
+            None => adjacency_queries::relation_candidates_from_state(
+                state,
+                entity_id,
+                adjacency_direction,
+            )
+            .into_iter()
+            .copied()
+            .collect(),
+        };
         for relation_id in candidates.iter().copied() {
             budget.checkpoint(1)?;
-            state
-                .demand_full_partition(execution, relation_id.partition_id)
-                .map_err(|cause| {
-                    MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
-                })?;
-            budget
-                .check_temporary_record(projection.candidate_relation_bytes_for_id(relation_id))?;
-            let Some(relation_record) =
-                authoritative_relation_record_for_id_at_version_with_registry(
+            let relation_record = if let Some(exact) = exact_head {
+                let Some(lease) = exact
+                    .demand_record_lazy(
+                        execution,
+                        relation_id.partition_id,
+                        crate::storage::residency::RegionRecordLocus::relation(relation_id),
+                    )
+                    .map_err(|cause| {
+                        MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
+                    })?
+                else {
+                    continue;
+                };
+                let Some(head) = lease.head_view() else {
+                    continue;
+                };
+                let Some(record) = head.relation_record(registry, relation_id) else {
+                    continue;
+                };
+                record
+            } else {
+                state
+                    .demand_full_partition(execution, relation_id.partition_id)
+                    .map_err(|cause| {
+                        MapKernelFailure::Domain(QueryReadPacketDenial::ReadRequest(cause.into()))
+                    })?;
+                budget.check_temporary_record(
+                    projection.candidate_relation_bytes_for_id(relation_id),
+                )?;
+                let Some(record) = authoritative_relation_record_for_id_at_version_with_registry(
                     state,
                     registry,
                     relation_id,
                     version_id,
                     current_version,
-                )
-            else {
-                continue;
+                ) else {
+                    continue;
+                };
+                record
             };
             if !kind_scope
                 .as_ref()

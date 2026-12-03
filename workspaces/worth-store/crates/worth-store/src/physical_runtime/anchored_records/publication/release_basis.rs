@@ -27,6 +27,9 @@ pub(super) fn establish(
     deadline: PhysicalMutationDeadline,
     interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
 ) -> Result<(), Failure> {
+    if runtime.checkpoints().has_durable_checkpoint_at_current_root() {
+        return Ok(());
+    }
     // A retry after a failed checkpoint must not replay that checkpoint's fate.
     static ATTEMPT: AtomicU64 = AtomicU64::new(1);
     let attempt = ATTEMPT.fetch_add(1, Ordering::Relaxed);

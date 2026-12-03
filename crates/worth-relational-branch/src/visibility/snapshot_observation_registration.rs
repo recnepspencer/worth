@@ -25,7 +25,7 @@ impl SnapshotObservationInputs<'_> {
             .ok_or(RelationalSnapshotAdmissionDenial::SnapshotIdentityExhausted)?;
         let handle = crate::snapshots::data::SnapshotHandle {
             runtime_instance_id: self.runtime_identity,
-            branch_id: basis.branch_id().clone(),
+            branch_id: std::sync::Arc::clone(basis.shared_branch_id()),
             snapshot_id,
             version_id: basis.version_id(),
             read_policy,

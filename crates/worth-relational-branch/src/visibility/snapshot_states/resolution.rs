@@ -137,7 +137,7 @@ pub fn resolve_snapshot_inspection<'a>(
     let basis = resolve_snapshot_basis(directory, &handle)?;
     let counts = basis.projection_root().live_counts();
     Some(SnapshotInspectionSummary {
-        branch_id: handle.branch_id,
+        branch_id: handle.branch_id().clone(),
         version_id: handle.version_id,
         root_id: Some(basis.projection_root().id()),
         entity_count: counts.entities,

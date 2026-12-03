@@ -116,7 +116,7 @@ pub fn prepare_checkpoint_state(
         })?;
     let indexes =
         contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane::enter_reconstruction(|lane| {
-            prepare_indexes(lane, checkpoint, &prepared_history.history, work)
+            prepare_indexes(lane, execution, checkpoint, &prepared_history.history, work)
         })?;
     Ok(PreparedCheckpointState {
         symbols,
@@ -244,10 +244,11 @@ fn prepare_lineage(
 
 fn prepare_indexes(
     lane: &contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     checkpoint: &DurableCheckpoint,
     history: &HistorySubsystem,
     work: &mut CheckpointRestoreWork,
-) -> Result<IndexingState, DurabilityError> {
+) -> Result<IndexingState, RelationalRecoveryStop> {
     if !crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts::supports_outer_format(
         checkpoint.derived_index_checkpoint_format,
         checkpoint.derived_index_checkpoint.is_some(),
@@ -255,7 +256,7 @@ fn prepare_indexes(
         return Err(DurabilityError::new(
             contracts::durability::data::recovery_errors::RecoveryFailureClass::CorruptCheckpoint,
             "derived index checkpoint format or payload is missing",
-        ));
+        ).into());
     }
     let mut indexes = IndexingState::default();
     indexes.restore_generation_frontier(checkpoint.index_generation_frontier);
@@ -271,14 +272,14 @@ fn prepare_indexes(
             )
         })?;
     work.index_definitions_readmitted += checkpoint.index_definitions.len();
-    restore_checkpoint_derived_index_artifacts(
+    work.index_generations_readmitted += restore_checkpoint_derived_index_artifacts(
+        execution,
         lane,
         &mut indexes,
         history,
         &checkpoint.derived_index_artifacts,
         checkpoint.derived_index_checkpoint.as_ref(),
         checkpoint.index_generation_frontier,
-        work,
     )?;
     Ok(indexes)
 }

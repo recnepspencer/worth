@@ -14,20 +14,27 @@ use super::reference_snapshot::ProductBranchReferenceSnapshot;
 /// operation. A single reference snapshot supplies the commit and basis;
 /// its obligation owns both exact component claims and explicit history
 /// protection for that same commit occurrence.
-#[derive(Debug)]
+#[derive(Clone)]
 pub struct ProductBranchObservation {
-    snapshot: Arc<ProductBranchReferenceSnapshot>,
-    obligation: Arc<ProductBranchObservationObligation>,
+    shared: Arc<ProductBranchObservationShared>,
     pub(super) movement: super::movement::ProductBranchMovement,
 }
 
-impl Clone for ProductBranchObservation {
-    fn clone(&self) -> Self {
-        Self {
-            snapshot: Arc::clone(&self.snapshot),
-            obligation: Arc::clone(&self.obligation),
-            movement: self.movement.clone(),
-        }
+/// A snapshot and its obligation are issued, cloned and retired together, so
+/// one allocation backs both; a clone shares the pair.
+#[derive(Debug)]
+struct ProductBranchObservationShared {
+    snapshot: ProductBranchReferenceSnapshot,
+    obligation: ProductBranchObservationObligation,
+}
+
+impl std::fmt::Debug for ProductBranchObservation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProductBranchObservation")
+            .field("snapshot", &self.shared.snapshot)
+            .field("obligation", &self.shared.obligation)
+            .field("movement", &self.movement)
+            .finish()
     }
 }
 
@@ -86,9 +93,13 @@ impl PreparedProductBranchObservation {
         self,
         history: ExplicitCommitHistoryProtectionObligation,
     ) -> ProductBranchObservation {
-        assert!(history.matches_commit(self.observation.snapshot.commit()));
-        assert_eq!(history.owner_identity(), self.observation.snapshot.owner());
+        assert!(history.matches_commit(self.observation.snapshot().commit()));
+        assert_eq!(
+            history.owner_identity(),
+            self.observation.snapshot().owner()
+        );
         self.observation
+            .shared
             .obligation
             .history
             .set(history)
@@ -125,55 +136,6 @@ impl ProductBranchObservationAdmissionFailure {
         ExplicitCommitHistoryProtectionObligation,
     ) {
         (self.snapshot, self.components, self.history)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProductBranchObservationMismatchAxis {
-    OwnerIdentity,
-    BranchIdentity,
-    LifecycleIncarnation,
-    ReferenceGeneration,
-    SelectedCompositeCommit,
-    CompositeBasis,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProductBranchObservationMismatch {
-    axes: Vec<ProductBranchObservationMismatchAxis>,
-}
-
-impl ProductBranchObservationMismatch {
-    pub fn axes(&self) -> &[ProductBranchObservationMismatchAxis] {
-        &self.axes
-    }
-
-    fn between(
-        expected: &ProductBranchReferenceSnapshot,
-        observed: &ProductBranchReferenceSnapshot,
-    ) -> Option<Self> {
-        let mut axes = Vec::new();
-        if expected.owner() != observed.owner() {
-            axes.push(ProductBranchObservationMismatchAxis::OwnerIdentity);
-        }
-        if expected.branch() != observed.branch() {
-            axes.push(ProductBranchObservationMismatchAxis::BranchIdentity);
-        }
-        if expected.lifecycle() != observed.lifecycle() {
-            axes.push(ProductBranchObservationMismatchAxis::LifecycleIncarnation);
-        }
-        if expected.generation() != observed.generation() {
-            axes.push(ProductBranchObservationMismatchAxis::ReferenceGeneration);
-        }
-        if expected.commit().identity() != observed.commit().identity() {
-            axes.push(ProductBranchObservationMismatchAxis::SelectedCompositeCommit);
-        }
-        if crate::basis::compare_exact(expected.commit().basis(), observed.commit().basis())
-            .is_err()
-        {
-            axes.push(ProductBranchObservationMismatchAxis::CompositeBasis);
-        }
-        (!axes.is_empty()).then_some(Self { axes })
     }
 }
 
@@ -224,14 +186,14 @@ impl ProductBranchObservation {
     pub(crate) fn begin_close_basis_retirement(
         &mut self,
     ) -> Result<crate::history::CompositeCommitRetirement, ()> {
-        let snapshot = Arc::get_mut(&mut self.snapshot).ok_or(())?;
-        Ok(snapshot.begin_home_retirement())
+        let shared = Arc::get_mut(&mut self.shared).ok_or(())?;
+        Ok(shared.snapshot.begin_home_retirement())
     }
 
     /// Disarm only this exclusive original observation. Inert allocation
     /// ownership stays here; independently cloned observations retain their veto.
     pub(crate) fn try_retire_for_close(&mut self) -> Result<(), ()> {
-        let obligation = Arc::get_mut(&mut self.obligation).ok_or(())?;
+        let obligation = &mut Arc::get_mut(&mut self.shared).ok_or(())?.obligation;
         obligation._components.try_retire_shared_for_close()?;
         if let Some(history) = obligation.history.get_mut() {
             history.try_retire_for_close()?;
@@ -249,10 +211,12 @@ impl ProductBranchObservation {
         );
         PreparedProductBranchObservation {
             observation: Self {
-                snapshot: Arc::new(snapshot),
-                obligation: Arc::new(ProductBranchObservationObligation {
-                    _components: components,
-                    history: OnceLock::new(),
+                shared: Arc::new(ProductBranchObservationShared {
+                    snapshot,
+                    obligation: ProductBranchObservationObligation {
+                        _components: components,
+                        history: OnceLock::new(),
+                    },
                 }),
                 movement: Default::default(),
             },
@@ -283,10 +247,10 @@ impl ProductBranchObservation {
             });
         }
         Ok(Self {
-            snapshot: Arc::new(snapshot),
-            obligation: Arc::new(ProductBranchObservationObligation::owner_issued(
-                components, history,
-            )),
+            shared: Arc::new(ProductBranchObservationShared {
+                snapshot,
+                obligation: ProductBranchObservationObligation::owner_issued(components, history),
+            }),
             movement: Default::default(),
         })
     }
@@ -297,39 +261,40 @@ impl ProductBranchObservation {
         crate::retention::HistoryRetentionObligation,
         crate::retention::RetentionTransferDenial,
     > {
-        self.obligation
+        self.shared
+            .obligation
             ._components
-            .fork_history(self.snapshot.commit())
+            .fork_history(self.snapshot().commit())
     }
 
     pub fn owner_identity(&self) -> RuntimeWorldOwnerIdentity {
-        self.snapshot.owner()
+        self.snapshot().owner()
     }
 
     pub fn branch_identity(&self) -> &ProductBranchIdentity {
-        self.snapshot.branch()
+        self.snapshot().branch()
     }
 
     pub fn lifecycle_incarnation(&self) -> ProductBranchIncarnation {
-        self.snapshot.lifecycle()
+        self.snapshot().lifecycle()
     }
 
     pub fn reference_generation(&self) -> ProductBranchReferenceGeneration {
-        self.snapshot.generation()
+        self.snapshot().generation()
     }
 
     pub fn selected_commit(&self) -> &CompositeCommitIdentity {
-        self.snapshot.commit().identity()
+        self.snapshot().commit().identity()
     }
 
     /// The topological generation of the selected commit.
     pub fn commit_generation(&self) -> u64 {
-        self.snapshot.commit().generation()
+        self.snapshot().commit().generation()
     }
 
     /// The selected commit's first parent.
     pub fn parent_commit(&self) -> Option<&CompositeCommitIdentity> {
-        self.snapshot.commit().parent().mainline()
+        self.snapshot().commit().parent().mainline()
     }
 
     /// Describe the exact retained product head in the durable World namespace.
@@ -353,18 +318,18 @@ impl ProductBranchObservation {
     pub fn publication_attempt(
         &self,
     ) -> Option<&crate::identity::CompositePublicationAttemptIdentity> {
-        match self.snapshot.commit().provenance() {
+        match self.snapshot().commit().provenance() {
             crate::history::CompositeCommitProvenance::Bootstrap(_) => None,
             crate::history::CompositeCommitProvenance::Publication(attempt) => Some(attempt),
         }
     }
 
     pub fn basis(&self) -> &AdmittedCompositeRuntimeWorldBasis {
-        self.snapshot.commit().basis()
+        self.snapshot().commit().basis()
     }
 
     pub(crate) fn snapshot(&self) -> &ProductBranchReferenceSnapshot {
-        &self.snapshot
+        &self.shared.snapshot
     }
 
     pub(crate) fn mismatch_against_snapshot(
@@ -396,3 +361,5 @@ impl std::fmt::Debug for ProductBranchObservationAdmissionFailure {
 }
 
 mod denial_report;
+mod mismatch;
+pub use mismatch::{ProductBranchObservationMismatch, ProductBranchObservationMismatchAxis};

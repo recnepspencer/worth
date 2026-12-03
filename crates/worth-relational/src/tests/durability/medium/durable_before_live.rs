@@ -178,8 +178,21 @@ fn an_attachment_the_medium_moved_out_of_publishes_nothing() {
     let runtime = durable_runtime_for_medium(&medium);
     let binding = runtime.durability.medium().unwrap();
     assert!(binding.detach().is_some() && binding.detach().is_none());
+    let prepared =
+        crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload::capture(
+            std::sync::Arc::clone(positioned.canonical_arc()),
+            execution,
+        )
+        .unwrap();
     assert!(matches!(
-        binding.publish(positioned, artifact.roots(), execution),
+        crate::durability::published_medium::RelationalCommitPublication::publish(
+            positioned.position(),
+            &prepared,
+            artifact.roots(),
+            Some(&*binding),
+            execution,
+            None,
+        ),
         Err(RelationalDurableStepStop::Refused(
             RelationalDurablePublicationRefusal::MediumMoved
         ))

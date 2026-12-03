@@ -44,7 +44,7 @@ fn settlement_headers_refuse_empty_unordered_and_foreign_sources_and_required_me
     let basis = RelationalBranchBasisDescriptor::with_posture(
         RelationalLiveBranchBasisDescriptorAxes {
             runtime_instance_id: 1,
-            branch_id,
+            branch_id: branch_id.into(),
             reference,
             truth_version,
             root_identity: 1,

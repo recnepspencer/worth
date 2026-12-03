@@ -69,7 +69,10 @@ impl OrderedJournalBundle<'_> {
         let writer = self.admit_writer(deadline, interruption.as_deref())?;
         // Entries staged before this bundle stay ahead of it in WAL order;
         // when they were not published, neither is the bundle.
-        if !self.runtime.flush_staged_held(&writer, interruption.clone()) {
+        if !self
+            .runtime
+            .flush_staged_held(&writer, interruption.clone())
+        {
             return Err(Failure::StagedPredecessor);
         }
         self.publish_held(interruption)
@@ -308,7 +311,11 @@ impl OrderedJournalBundle<'_> {
                 self.mark_unresolved();
                 Err(Failure::UnresolvedDuplicate)
             }
-            PreparedDurableRecordAppend::Prepared(prepared) => Ok(prepared.execute()),
+            // The bundle holds the Home journal writer: it orders behind a
+            // pending checkpoint or reclaim publication instead of refusing.
+            PreparedDurableRecordAppend::Prepared(prepared) => {
+                Ok(prepared.execute_ordered_behind_pending_publication())
+            }
         }
     }
 

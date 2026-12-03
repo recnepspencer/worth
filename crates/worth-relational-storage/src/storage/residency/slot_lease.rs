@@ -80,6 +80,14 @@ pub enum RegionRecordLease {
 }
 
 impl RegionRecordLease {
+    pub fn head_view(&self) -> Option<super::RelationalRegionHeadView<'_>> {
+        match self {
+            Self::Region(lease) => Some(lease.head_view()),
+            Self::Slot(lease) => Some(lease.view()),
+            Self::Absent(_) => None,
+        }
+    }
+
     pub fn entity_record(
         &self,
         schema: &crate::schema::data::RelationalSchemaRegistry,

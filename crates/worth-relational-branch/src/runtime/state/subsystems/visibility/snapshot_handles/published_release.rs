@@ -15,7 +15,7 @@ pub struct PublishedSnapshotRetirementInterrupted;
 pub struct PublishedSnapshotReleaseObservation {
     registry: Weak<PublishedSnapshotHandleRegistry>,
     snapshot_id: SnapshotId,
-    branch_id: crate::history::data::BranchId,
+    branch_id: Arc<crate::history::data::BranchId>,
     version_id: crate::identity::data::VersionId,
     read_policy: SnapshotReadPolicy,
     released: AtomicBool,
@@ -141,7 +141,7 @@ impl PublishedSnapshotReleaseObservation {
     }
     pub fn matches(&self, handle: &SnapshotHandle) -> bool {
         self.snapshot_id == handle.snapshot_id()
-            && &self.branch_id == handle.branch_id()
+            && *self.branch_id == *handle.branch_id()
             && self.version_id == handle.version_id()
             && self.read_policy == handle.read_policy()
     }

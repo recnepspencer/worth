@@ -3,13 +3,21 @@ use worth_foundational::facade::{
 };
 
 use super::{encode_u32, tags};
-use crate::aspect_wire::{CanonicalAspectOutput, CollectCanonicalAspect};
+use crate::aspect_wire::{CanonicalAspectOutput, CanonicalLength, CollectCanonicalAspect};
 
+/// Appends the value's `u32` length prefix and canonical body in place.
 pub fn encode_length_prefixed_aspect_value(bytes: &mut Vec<u8>, value: &AspectValue) {
-    let mut value_bytes = Vec::new();
-    encode_aspect_value_body(&mut value_bytes, value);
-    encode_u32(bytes, value_bytes.len() as u32);
-    bytes.extend_from_slice(&value_bytes);
+    let length = aspect_value_len(value);
+    bytes.reserve(length.saturating_add(4));
+    encode_u32(bytes, length as u32);
+    encode_aspect_value_body(bytes, value);
+}
+
+/// Exact canonical byte length of one value body.
+pub fn aspect_value_len(value: &AspectValue) -> usize {
+    let mut length = CanonicalLength::default();
+    let Ok(()) = write_aspect_value(&mut length, value);
+    length.0
 }
 
 pub fn encode_aspect_value(value: &AspectValue) -> Vec<u8> {

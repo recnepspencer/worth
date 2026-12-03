@@ -21,7 +21,7 @@ use worth_query_host::facade::{
     },
     runtime::ExecutionAllocationPolicy,
     storage::{MediaCounterObserver, StoreCommitDurability},
-    WorthQueryApplicationHome,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpointLimits,
 };
 use worth_query_testkit_host::facade::host::{
     application_home as fixture, application_runtime_surface as identity,
@@ -80,6 +80,7 @@ pub(crate) struct SeedBatch {
 pub(crate) fn create(
     location: std::path::PathBuf,
     durability: StoreCommitDurability,
+    checkpoint_limits: WorthQueryApplicationHomeCheckpointLimits,
     rows: u64,
     timed_batch: Option<(u64, Arc<Mutex<Option<SeedBatch>>>)>,
     execution: worth_execution::ExecutionRequest<'_, '_>,
@@ -109,7 +110,8 @@ pub(crate) fn create(
             Ok(())
         },
     )
-    .with_commit_durability(durability);
+    .with_commit_durability(durability)
+    .with_checkpoint_limits(checkpoint_limits);
     open_request(request, execution)
 }
 
@@ -117,6 +119,7 @@ pub(crate) fn create(
 pub(crate) fn reopen(
     location: std::path::PathBuf,
     durability: StoreCommitDurability,
+    checkpoint_limits: WorthQueryApplicationHomeCheckpointLimits,
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) -> Home {
     let request = fixture::request_with_initializer(
@@ -125,7 +128,8 @@ pub(crate) fn reopen(
         Arc::new(AtomicUsize::new(0)),
         |_, _, _| unreachable!("an existing Home never reruns its initializer"),
     )
-    .with_commit_durability(durability);
+    .with_commit_durability(durability)
+    .with_checkpoint_limits(checkpoint_limits);
     open_request(request, execution)
 }
 

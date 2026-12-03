@@ -115,13 +115,27 @@ impl ArtifactTreeMedia<'_> {
         {
             return denied(ArtifactTreeFailureKind::AccessLimitExceeded);
         }
-        let directory = match self.open_directory(&artifact.directory) {
-            Ok(directory) => directory,
-            Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+        let cache = self.owner.read_handles();
+        let (key, lease, cached) = match cache {
+            Some(cache) => {
+                let key = artifact.coordination_key();
+                let (lease, cached) = cache.take(&key);
+                (Some(key), Some(lease), cached)
+            }
+            None => (None, None, None),
         };
-        let mut file = match self.open_readable_file(&directory, &artifact.file_name) {
-            Ok(file) => file,
-            Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+        let mut file = match cached {
+            Some(cached) => cached.file,
+            None => {
+                let directory = match self.open_directory(&artifact.directory) {
+                    Ok(directory) => directory,
+                    Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+                };
+                match self.open_readable_file(&directory, &artifact.file_name) {
+                    Ok(file) => file,
+                    Err(failure) => return ArtifactRangeReadOutcome::DeniedBeforeEffect(failure),
+                }
+            }
         };
         let end = match coordinate.offset().checked_add(target.len() as u64) {
             Some(end) => end,
@@ -138,7 +152,7 @@ impl ArtifactTreeMedia<'_> {
                 &error,
             ));
         }
-        match super::exact_read_effect::execute(self.owner, &mut file, target) {
+        let outcome = match super::exact_read_effect::execute(self.owner, &mut file, target) {
             super::exact_read_effect::ExactReadEffect::Completed {
                 operation,
                 completed_bytes,
@@ -152,7 +166,16 @@ impl ArtifactTreeMedia<'_> {
             super::exact_read_effect::ExactReadEffect::DeniedBeforeEffect(failure) => {
                 ArtifactRangeReadOutcome::DeniedBeforeEffect(failure)
             }
+        };
+        if matches!(outcome, ArtifactRangeReadOutcome::Completed(_))
+            && let (Some(cache), Some(lease), Some(key)) = (cache, lease, key)
+        {
+            cache.restore(
+                lease,
+                super::read_handle::CachedArtifactRead::new(key, file),
+            );
         }
+        outcome
     }
 }
 

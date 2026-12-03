@@ -31,7 +31,7 @@ pub mod material;
 pub use completed::CompletedOneShotRead;
 mod decode_denial;
 mod result_set_footprint;
-mod source_meanings;
+pub(in crate::domain_computation::primary_graph::application_query) mod source_meanings;
 pub mod source_storage;
 pub use decode_denial::value_decode_denial;
 use result_set_footprint::ResultSetFootprint;

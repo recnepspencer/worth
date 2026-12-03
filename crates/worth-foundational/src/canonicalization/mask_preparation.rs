@@ -76,6 +76,8 @@ where
     )
 }
 
+/// The same entries the mask's digest basis lowers to, built straight from
+/// the mask's borrowed paths into one exactly sized vector.
 fn canonical_basis_for_aspect_mask<Mode>(
     aspect_key: &AspectKey,
     mask: &AspectMask<Mode>,
@@ -83,9 +85,22 @@ fn canonical_basis_for_aspect_mask<Mode>(
 where
     Mode: DigestPreparationMaskMode,
 {
-    digest_basis_for_aspect_mask(aspect_key, mask)
-        .into_iter()
-        .map(canonical_entry_for_mask_digest_entry)
+    let mode = Mode::digest_mask_mode();
+    if mask.is_whole_aspect() {
+        return vec![mask_entry(
+            mask_locus(aspect_key, mode, &["whole"]),
+            CanonicalBasisValue::ExactText("whole".into()),
+        )];
+    }
+    mask.paths()
+        .iter()
+        .map(|path| {
+            let path_text = dotted_path_text(path.fields());
+            mask_entry(
+                mask_locus(aspect_key, mode, &["field", &path_text]),
+                CanonicalBasisValue::ExactText(path_text.into()),
+            )
+        })
         .collect()
 }
 
@@ -113,25 +128,6 @@ where
             path,
         })
         .collect()
-}
-
-fn canonical_entry_for_mask_digest_entry(
-    entry: CanonicalDigestPreparationEntry,
-) -> CanonicalBasisEntry {
-    match entry {
-        CanonicalDigestPreparationEntry::MaskWholeAspect { key, mode } => mask_entry(
-            mask_locus(&key, mode, &["whole"]),
-            CanonicalBasisValue::ExactText("whole".into()),
-        ),
-        CanonicalDigestPreparationEntry::MaskFieldPath { key, mode, path } => {
-            let path_text = dotted_path_text(path.fields());
-            mask_entry(
-                mask_locus(&key, mode, &["field", &path_text]),
-                CanonicalBasisValue::ExactText(path_text.into()),
-            )
-        }
-        _ => unreachable!("mask canonical basis only consumes mask digest entries"),
-    }
 }
 
 fn mask_entry(locus: String, value: CanonicalBasisValue) -> CanonicalBasisEntry {

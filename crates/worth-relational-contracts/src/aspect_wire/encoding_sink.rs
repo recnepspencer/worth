@@ -42,6 +42,22 @@ impl CanonicalAspectOutput for CollectCanonicalAspect<'_> {
     }
 }
 
+/// Counts the canonical bytes a writer emits, so its destination buffer is
+/// sized exactly once before the same writer fills it.
+#[derive(Default)]
+pub struct CanonicalLength(pub usize);
+impl CanonicalAspectOutput for CanonicalLength {
+    type Error = Infallible;
+    fn bytes(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(())
+    }
+    fn length(&mut self, _: usize) -> Result<(), Infallible> {
+        self.0 = self.0.saturating_add(4);
+        Ok(())
+    }
+}
+
 /// SHA-256 destination for the same canonical bytes written to a buffer.
 #[derive(Default)]
 pub struct CanonicalHasher(sha2::Sha256);

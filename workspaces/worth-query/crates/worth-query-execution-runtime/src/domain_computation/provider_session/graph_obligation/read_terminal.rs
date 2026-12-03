@@ -99,6 +99,29 @@ impl WorthQueryGraphReadCompletion {
     pub const fn release(&self) -> &WorthQueryExecutionCapacityReleaseReceipt {
         &self.release
     }
+
+    /// Rebinds a completed ordinary query read terminal to a fresh standing
+    /// point-read basis and release receipt under the same admitted query review.
+    pub fn for_standing_point_read(
+        &self,
+        basis: WorthQueryApplicationBasisIdentity,
+        basis_release: WorthQueryApplicationBasisReleaseReceipt,
+        observed: super::WorthQueryObservedGraphReadWork,
+    ) -> Self {
+        let dependencies = WorthQueryGraphReadDependencyEvidence::bind(&self.review, observed);
+        Self {
+            session: self.session,
+            managed_run: self.managed_run,
+            plan: self.plan,
+            binding: self.binding.clone(),
+            obligation: self.obligation.clone(),
+            basis,
+            basis_release,
+            review: self.review.clone(),
+            dependencies,
+            release: self.release.clone(),
+        }
+    }
 }
 
 mod applied_source;
