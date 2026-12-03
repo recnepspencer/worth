@@ -345,6 +345,7 @@
 //! let forged = WorthQueryDependentPairReadContext::new();
 //! ```
 
+#![recursion_limit = "256"]
 #![doc = include_str!("../../../docs/execution/storage-retention.md")]
 
 mod access_fragment_contract;
@@ -382,7 +383,6 @@ mod source_custody_contract;
 mod temporal_contribution;
 mod workflow_actor_contract;
 mod workflow_owner_contract;
-
 mod program;
 pub use application_home::{HomeOpenPhase, WorthQueryHomeConfig as HomeConfig};
 /// Bounded portable package archive encoding and decoding.
