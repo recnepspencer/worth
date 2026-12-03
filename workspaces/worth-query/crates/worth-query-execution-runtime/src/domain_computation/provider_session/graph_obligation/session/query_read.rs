@@ -142,6 +142,16 @@ impl WorthQueryManagedGraphWorkSession {
         same_managed_product(&read._product, product, admit, overflow)
     }
 
+    /// Returns a retained clone of the session's genuine admitted product
+    /// observation (preserving pinned historical bases for managed-index reads).
+    pub fn retained_product_observation(
+        &self,
+    ) -> Option<crate::basis::WorthQueryProductObservationLease> {
+        self.query_read_basis()
+            .ok()
+            .map(|read| read._product.retained_clone())
+    }
+
     /// As `admits_managed_product`, for the occurrence a Source context
     /// recorded. Its basis key holds the Relational admission that
     /// `issued_from` compares, so the identity drops no axis of that check.

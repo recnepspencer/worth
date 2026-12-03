@@ -214,23 +214,14 @@ fn journey() {
             "fresh retained execution reads its genuine older endpoint, not current fallback"
         );
     }
-    let queries = calls.probe_validations.load(Ordering::SeqCst);
-    let denial = pinned
+    let pinned_rows = pinned
         .query(all("A"))
         .execute()
-        .err()
-        .expect("retained managed Parent mode remains unsupported");
-    let WorthQueryApplicationRequestQueryDenial::ManagedIndex(denial) = denial else {
-        panic!("current security admits before the retained Parent mode receiver")
-    };
-    assert!(matches!(
-        denial.cause(),
-        WorthQueryManagedIndexDenialCause::Refused(WorthQueryManagedIndexRefusal::UnsupportedMode)
-    ));
+        .expect("Issue #610: pinned-snapshot maintained managed-index read succeeds at pinned basis");
     assert_eq!(
-        calls.probe_validations.load(Ordering::SeqCst),
-        queries,
-        "unsupported retained managed mode refuses before provider query"
+        values(pinned_rows.rows()),
+        expected("A", 10),
+        "pinned managed-index read serves the exact pinned basis (10), never current head (20)"
     );
     assert_eq!(values(original.rows()), expected("A", 10));
     a.close();

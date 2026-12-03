@@ -6,7 +6,9 @@ use crate::domain_computation::primary_graph::{
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryParameterSet, ApplicationQueryScopeBinding,
 };
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
 
 impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
@@ -51,6 +53,38 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
         let (product, basis) = application
             .retain_selected_query_basis_admitted(self.shared)
             .map_err(|stop| self.record_control_refusal(Stop::Basis(stop)))?;
+        if let Some(head_security) = self.head_security {
+            let security = application
+                .runtime
+                .product_runtime
+                .security_observation_for(execution, head_security.product())
+                .map_err(|stop| {
+                    self.record_control_refusal(Stop::Preparation {
+                        phase: SourceQueryPreparationPhase::Permission,
+                        cause: crate::domain_computation::primary_graph::product_operation::query::selection_denial(stop, query.name()),
+                    })
+                })?;
+            let controls = WorthQueryApplicationQueryControls::retained_product_one_shot(
+                security,
+                self.shared.selected().product().retained_clone(),
+                basis,
+                limits.maximum_results().min(query_maximum),
+                self.request,
+            )
+            .with_selection_origin(self.shared.selected().selection_origin())
+            .with_original_settled_producer(
+                self.shared.selected().original_settled_producer().cloned(),
+            );
+            let plan = application
+                .admit_application_query(execution, query, &access, parameters, controls)
+                .map_err(|cause| {
+                    self.record_control_refusal(Stop::Preparation {
+                        phase: SourceQueryPreparationPhase::Permission,
+                        cause,
+                    })
+                })?;
+            return consume(plan, native);
+        }
         let controls = WorthQueryApplicationQueryControls::selected_read_one_shot(
                 product,
                 basis,

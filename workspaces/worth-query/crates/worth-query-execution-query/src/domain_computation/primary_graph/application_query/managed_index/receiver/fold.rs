@@ -88,7 +88,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         I: WorthQueryManagedIndexFold<S>,
     {
-        let context = context::prepare(execution, self, binding, plan, allocation)?;
+        let context = context::prepare_with_mode(execution, self, binding, plan, allocation, true)?;
         let adapter = self
             .managed_indexes
             .get_admitted::<I>(execution, allocation)?
@@ -104,7 +104,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 ReceiverCause::Provider(ProviderExecutionDenial::NativeAdmission(cause))
             })?;
         let request = plan.controls.request_scope();
-        let access = SourceQueryReaderAccess::ordinary(self, &shared, external, request);
+        let access = SourceQueryReaderAccess::ordinary(self, &shared, external, request)
+            .with_head_security(context.head_security.as_ref());
         maintained_read::fold::fold::<S, I>(
             execution,
             self,

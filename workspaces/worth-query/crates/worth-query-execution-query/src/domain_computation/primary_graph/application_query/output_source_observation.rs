@@ -61,6 +61,8 @@ pub struct SourceQueryReaderAccess<'a, Schema> {
     predecessor: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess>,
     original: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerOriginalReadAccess>,
     current: Option<current_control::ordinary::CurrentSourceQueryControl<'a>>,
+    pub(in super::super) head_security:
+        Option<&'a crate::facade::product::WorthQuerySelectedProductOperation<'a, Schema>>,
     refused: std::cell::RefCell<Option<SourceQueryObservationStop>>,
 }
 

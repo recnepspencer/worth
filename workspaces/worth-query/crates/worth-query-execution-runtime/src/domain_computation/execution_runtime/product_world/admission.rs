@@ -68,6 +68,26 @@ impl WorthQueryProductRuntime {
         gate.with_admission(|| self.lease_from_observation(observation))
     }
 
+    /// Re-admits an already-pinned genuine World observation at its exact
+    /// committed basis (Issue #610 pinned-snapshot managed-index reads).
+    pub fn admit_retained_product_observation(
+        &self,
+        lease: &crate::basis::WorthQueryProductObservationLease,
+    ) -> Result<WorthQueryProductBranchLease, WorthQueryProductBranchAdmissionDenial> {
+        let observation = lease.observation();
+        self.admit_owner_incarnation(observation.owner_identity())?;
+        if observation.owner_identity() != self.fields().owner.owner_identity() {
+            return Err(WorthQueryProductBranchAdmissionDenial::Refused(
+                AdmissionRefusal::ForeignOwner,
+            ));
+        }
+        let gate = self
+            .fields()
+            .activations
+            .gate(observation.branch_identity())?;
+        gate.with_admission(|| self.lease_from_observation(observation.clone()))
+    }
+
     /// Admit the original occurrence's lifecycle without treating its retained
     /// data as current. The observed live head is not replacement source truth.
     pub(crate) fn require_live_product_occurrence(

@@ -1,3 +1,4 @@
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs:67-168 sha256:2aa2d2e7274c329cf52fced17b700221fbd8695fa6e2ddc476dbce3ecdb976a0
 import StoreM4.PinSafety
 
 /-!

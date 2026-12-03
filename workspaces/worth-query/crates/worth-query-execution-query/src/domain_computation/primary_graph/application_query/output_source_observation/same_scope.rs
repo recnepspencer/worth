@@ -68,10 +68,13 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             .installed_query_binding::<B>()
             .map_err(Stop::Installation)?;
         let selected = self.shared.selected();
-        if !std::ptr::eq(self.application, selected.application()) {
+        let auth_selected = self.head_security.unwrap_or(selected);
+        if !std::ptr::eq(self.application, selected.application())
+            || !std::ptr::eq(self.application, auth_selected.application())
+        {
             return Err(Stop::ForeignClosure.into());
         }
-        let principal = selected
+        let principal = auth_selected
             .resolve_authenticated_principal_issued_with_native_access(
                 execution,
                 installed.principal_binding(),
@@ -155,7 +158,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                 .map_err(Stop::Admission)?;
             return consume(plan, native);
         }
-        let scope = selected
+        let scope = auth_selected
             .resolve_retained_query_scope_issued_with_native_access(
                 execution,
                 field,

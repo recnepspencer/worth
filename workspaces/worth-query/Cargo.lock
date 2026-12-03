@@ -2634,6 +2634,9 @@ name = "worth-relational-indexes"
 version = "0.1.0"
 dependencies = [
  "im",
+ "rmp-serde",
+ "serde",
+ "sha2",
  "sized-chunks",
  "worth-execution",
  "worth-foundational",

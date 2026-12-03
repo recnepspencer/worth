@@ -62,6 +62,15 @@ pub use crate::indexes::{
     PageSealObservation, PAGE_SIZE,
 };
 
+pub use crate::indexes::{
+    block_bm25_upper_bound, bm25_row_score, bm25_term_score, canonicalize_emit, idf_quant,
+    multikey_postings, probe_and, probe_exact, probe_or, probe_range, reopen_persisted_pages,
+    seal_persisted_pages, tf_norm_quant, top_k_bm25, AuthorityReopenContext, Bm25BlockSummary,
+    Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome,
+    PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock,
+    PostingEntry, RowDocMeta, ScoredRow, TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
+};
+
 pub use crate::indexes::incoming_relation_aggregate::{
     IncomingRelationAggregate, IncomingRelationAggregateDenial, IncomingRelationAggregateOp,
     IncomingRelationAggregateState,

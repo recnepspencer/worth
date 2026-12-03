@@ -28,8 +28,19 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             applied_source_publication: None,
             applied_managed_sources: None,
             read_authorization: None,
+            head_security: None,
             refused: Default::default(),
         }
+    }
+
+    /// Attaches a freshly selected branch-head observation for Source
+    /// authorization when `shared` pins an older historical snapshot.
+    pub fn with_head_security(
+        mut self,
+        head_security: Option<&'a crate::facade::product::WorthQuerySelectedProductOperation<'a, S>>,
+    ) -> Self {
+        self.head_security = head_security;
+        self
     }
     pub fn record_control_refusal(
         &self,

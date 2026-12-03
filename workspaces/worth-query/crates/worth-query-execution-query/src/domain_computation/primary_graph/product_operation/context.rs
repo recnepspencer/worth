@@ -205,6 +205,31 @@ where
         Ok(selected)
     }
 
+    /// Internal managed receiver hook for a pinned historical observation
+    /// (`proofs/lean/managed_multikey_index/ManagedMultikeyIndex/PinnedSnapshot.lean`).
+    pub(crate) fn select_retained_for_managed_index<
+        Stop: From<WorthQueryProductBranchAdmissionDenial>,
+    >(
+        self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        pinned: &crate::basis::WorthQueryProductObservationLease,
+        before_basis: impl FnOnce(
+            &worth_runtime_world::facade::ProductBranchObservation,
+        ) -> Result<(), Stop>,
+    ) -> Result<WorthQuerySelectedProductOperation<'runtime, Schema>, Stop> {
+        let application = self.application;
+        let product = application.admit_with_observation_room(|| {
+            application
+                .runtime
+                .product_runtime
+                .admit_retained_product_observation(pinned)
+        })?;
+        let mut selected =
+            application.on_product_with_basis_admission(request, product, before_basis)?;
+        selected.selection_origin = SelectedQueryOrigin::default();
+        Ok(selected)
+    }
+
     pub fn select(
         self,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,

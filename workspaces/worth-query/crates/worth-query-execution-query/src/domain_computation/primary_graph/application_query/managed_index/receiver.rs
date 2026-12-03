@@ -103,7 +103,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let context = context::prepare(execution, self, binding, &mut plan, allocation)?;
+        let context = context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
         let read = self.read_managed_parent::<B>(
             execution,
             plan,
@@ -214,22 +214,55 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .find(|(name, _)| name.as_ref() == parameter.as_str())
             .map(|(_, value)| value)
             .ok_or(ReceiverCause::Refused(Refusal::MissingProbe))?;
-        let lease = adapter
-            .select(
-                execution,
+        let lease = if let Some(head_security) = context.head_security.as_ref() {
+            let shared = context
+                .selected
+                .retain_selection(execution)?
+                .prepare_shared_query_basis()
+                .map_err(|(_, cause)| {
+                    ReceiverCause::Provider(ProviderExecutionDenial::NativeAdmission(cause))
+                })?;
+            let access = crate::domain_computation::primary_graph::application_query::output_source_observation::SourceQueryReaderAccess::ordinary(
                 self,
-                &plan.graph_work,
-                plan.controls.request_scope(),
-                &context.association,
-                &context.selected,
+                &shared,
                 external,
-                &context.selector,
-                probe,
-                &plan.parameters,
-                &plan.governance,
-                allocation,
+                plan.controls.request_scope(),
             )
-            .map_err(ReceiverCause::Provider)?;
+            .with_head_security(Some(head_security));
+            adapter
+                .select_admitted(
+                    execution,
+                    self,
+                    &access,
+                    &plan.graph_work,
+                    plan.controls.request_scope(),
+                    &context.association,
+                    &context.selector,
+                    probe,
+                    &plan.parameters,
+                    &plan.governance,
+                    allocation,
+                    &mut crate::domain_computation::primary_graph::application_query::ApplicationQueryNativeAccess::acquire(),
+                )
+                .map_err(ReceiverCause::Provider)?
+        } else {
+            adapter
+                .select(
+                    execution,
+                    self,
+                    &plan.graph_work,
+                    plan.controls.request_scope(),
+                    &context.association,
+                    &context.selected,
+                    external,
+                    &context.selector,
+                    probe,
+                    &plan.parameters,
+                    &plan.governance,
+                    allocation,
+                )
+                .map_err(ReceiverCause::Provider)?
+        };
         let rows = lease
             .rows(&plan.graph_work, plan.controls.request_scope())
             .map_err(|cause| ReceiverCause::Provider(ProviderExecutionDenial::Selection(cause)))?;

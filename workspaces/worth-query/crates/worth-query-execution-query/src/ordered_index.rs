@@ -12,6 +12,7 @@ mod box_3d;
 mod box_nd;
 mod interval_1d;
 mod key_field;
+pub mod multikey;
 mod probes;
 mod sources;
 mod text_prefix;
@@ -60,10 +61,20 @@ pub use probes::{
 };
 pub use sources::{root_summary, WorthQueryOrderedIndexNode, WorthQueryOrderedIndexSources};
 pub use text_prefix::{WorthQueryTextPrefixDomain, WorthQueryTextPrefixIndex};
+pub use multikey::{
+    WorthQueryMultikeyIndexAdapter, WorthQueryMultikeyIndexDomain, WorthQueryMultikeyProbe,
+    WorthQueryMultikeyRootNode, WorthQueryMultikeyRowEmission,
+};
 pub use worth_relational::facade::indexes::{
-    AxisEnvelope as WorthQueryAxisEnvelope, OrderedCoordinate as WorthQueryOrderedCoord,
-    RangeInclusion as WorthQueryRangeInclusion, SpatialBox3D as WorthQuerySpatialBox3D,
-    StockIndexDenial as WorthQueryStockIndexDenial,
+    block_bm25_upper_bound, bm25_row_score, bm25_term_score, canonicalize_emit, idf_quant,
+    probe_and, probe_exact, probe_or, probe_range, reopen_persisted_pages, seal_persisted_pages,
+    tf_norm_quant, top_k_bm25, AuthorityReopenContext, AxisEnvelope as WorthQueryAxisEnvelope,
+    Bm25BlockSummary, Bm25CorpusStats, MultikeyPostingIndex,
+    OrderedCoordinate as WorthQueryOrderedCoord, PersistedIndexReopenOutcome,
+    PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock,
+    PostingEntry, RangeInclusion as WorthQueryRangeInclusion, RowDocMeta, ScoredRow,
+    SpatialBox3D as WorthQuerySpatialBox3D, StockIndexDenial as WorthQueryStockIndexDenial,
+    TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
 };
 
 /// Pure metered domain contract for a checked ordered managed index.
