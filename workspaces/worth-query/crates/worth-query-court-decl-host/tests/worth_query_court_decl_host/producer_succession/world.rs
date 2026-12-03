@@ -114,7 +114,7 @@ pub fn install_degree() -> RuntimeApp {
         &["outside"],
     )
 }
-fn open_memory_program_with_sources<
+pub(super) fn open_memory_program_with_sources<
     P: ApplicationProgramDefinition<Schema, Contributions = (Contribution,)>,
 >(
     width: u64,

@@ -34,7 +34,11 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                     (earlier, later) => earlier.or(later),
                 };
                 for child in prior_children {
-                    if !check.prior_children.contains(&child) {
+                    if !check
+                        .prior_children
+                        .iter()
+                        .any(|prior| prior.same_route(&child))
+                    {
                         check.prior_children.push(child);
                     }
                 }
@@ -67,7 +71,11 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             state::push_funded(
                 &mut routes,
                 &mut memory,
-                (subject, route),
+                SelectedRoute {
+                    connection: subject,
+                    key: route,
+                    row,
+                },
                 context.execution,
                 subject,
             )?;
@@ -92,8 +100,15 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
         i: usize,
     ) -> Result<Vec<usize>, SynchronousOutputFailure> {
         let set = self.canonical_set(i);
-        checkpoint(context.execution, self.tasks[i].subject, set.len() as u64 + 1)?;
-        Ok(set.into_iter().filter(|&parent| self.has_derived(parent)).collect())
+        checkpoint(
+            context.execution,
+            self.tasks[i].subject,
+            set.len() as u64 + 1,
+        )?;
+        Ok(set
+            .into_iter()
+            .filter(|&parent| self.has_derived(parent))
+            .collect())
     }
 
     /// The canonical prerequisites of `i`, sorted.

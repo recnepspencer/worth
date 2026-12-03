@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "query/generator.rs"]
+pub mod generator;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug)]
 pub struct Read(pub String);

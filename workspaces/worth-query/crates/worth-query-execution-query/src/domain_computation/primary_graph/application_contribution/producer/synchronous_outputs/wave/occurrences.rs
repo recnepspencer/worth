@@ -226,6 +226,14 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                 "shared occurrence has different complete component contexts",
             ));
         }
+        if let Some(retired) = self.tasks[prior].retired {
+            return Err(CoupledSourceReadStop::from(super::super::super::WorthQueryOutputDemandDenial::new(
+                super::super::super::WorthQueryOutputDemandDenialKind::RequiredOutputParentUnavailable {
+                    source: retired.source(),
+                },
+                subject,
+            )).into());
+        }
         // The shared route is owed by its earliest actual demand.
         let (earlier, later) = self.tasks.split_at(i);
         earlier[prior].owed.coalesce(&later[0].owed);

@@ -11,6 +11,9 @@ worth_query_operation!(pub Operation for Schema, input Input; access {
     read_entities: [Node, Realization]; read_fields: [super::schema::storage_model::select_key(), super::schema::storage_model::select_realization_key(), super::schema::storage_model::select_realized_value()];
     read_relations: [Realizes]; writes: [super::schema::storage_model::select_realized_value()]; deletes: [Node, Realization]; unlinks: [Realizes];
 });
+impl ApplicationOperationAuthorization<Schema> for Operation {
+    type Mode = PrincipalOnly;
+}
 pub fn scope(input: &ExternalWrite) -> String {
     input.key.clone()
 }
@@ -115,6 +118,7 @@ pub fn declare(
                 .finish(),
         )
         .application_mutation_binding::<Binding>()
+        .operation_requires_principal(Operation::reference())
 }
 
 impl worth_query_declaration::facade::application_schema::OperationWrites<Operation>

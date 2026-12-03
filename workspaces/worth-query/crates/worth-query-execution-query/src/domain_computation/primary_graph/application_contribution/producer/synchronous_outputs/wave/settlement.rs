@@ -8,7 +8,7 @@ use worth_execution::ExecutionMemoryReservation;
 /// What a reopened task owes its done consumers once it derives again.
 pub(super) struct Settling {
     /// Its output before the reopen: what the consumers read.
-    previous: Option<AppliedOutputParent>,
+    pub(super) previous: Option<AppliedOutputParent>,
     /// The consumer rows, the parent read each consumed, and its owed position.
     consumers: Vec<(usize, ParentRead, usize)>,
     _memory: Option<ExecutionMemoryReservation>,

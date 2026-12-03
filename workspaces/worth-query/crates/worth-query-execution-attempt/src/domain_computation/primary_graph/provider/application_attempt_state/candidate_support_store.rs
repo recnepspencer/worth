@@ -199,6 +199,19 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             supports.end_root_selections(execution, first_root, at)
         })
     }
+    /// Borrow the actual committed publication held by an earlier verified read.
+    pub fn retained_parent_publication(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        root: &WorthQueryCoupledRoot,
+        read: crate::domain_computation::primary_graph::provider::ParentRead,
+    ) -> Result<Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>, Denial>
+    {
+        self.with_root_support(root, |supports| {
+            supports.retained_parent_publication(execution, read)
+        })
+    }
+
     /// Requalify the verified parent the root retained as `read` (PR C R2):
     /// compare it exactly at `current` against the edit's C basis.
     #[allow(clippy::too_many_arguments)]

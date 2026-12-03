@@ -17,6 +17,7 @@ mod outgoing;
 mod prerequisites;
 mod refusal;
 mod reopen;
+mod retirement;
 mod roots;
 mod settlement;
 mod state;
@@ -117,6 +118,7 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             root: true,
             reopened: false,
             needed: false,
+            retired: None,
             key: None,
             next_bucket: None,
             component: None,
@@ -315,13 +317,10 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             context.owner.consume(self.consumed_reads(i));
             let inputs = self.tasks[i].take_inputs();
             let subject = self.tasks[i].subject;
-            let component = self.tasks[i].component;
             checkpoint(context.execution, subject, 1)?;
             context.owner.owe(&self.tasks[i].owed);
             context.owner.supersede(self.tasks[i].reopened);
-            let prepared = self.tasks[i]
-                .tree
-                .prepare(context, candidate, inputs, component);
+            let prepared = self.prepare_occurrence(context, candidate, i, inputs);
             context.owner.supersede(false);
             context.owner.consume(Vec::new());
             observation::record_prepare(i, &self.tasks[i], &prepared);

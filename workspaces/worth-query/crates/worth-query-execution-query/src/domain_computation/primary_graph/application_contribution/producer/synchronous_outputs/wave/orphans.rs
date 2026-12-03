@@ -1,10 +1,10 @@
 //! The orphan backstop (PR C C4 r5, plan §1.6). One commit per stage derives
 //! only what some live owner selects. At the final drive's quiescence every
 //! task that derived in this edit (done, or done before and reopened since)
-//! must still be reached from a root through current prerequisites;
-//! one that is not was selected and then dropped after it derived, and the
-//! edit refuses `SupersededSelectionDropped` rather than publish it. The
-//! reopen check refuses the drops it sees first; this catches any other.
+//! must still be reached from a root through current prerequisites or have
+//! applied retirement evidence. An unreachable live derivation refuses
+//! `SupersededSelectionDropped` before publication. The reopen check refuses
+//! the drops it sees first; this catches any other.
 use super::*;
 use state::TaskState;
 
@@ -19,14 +19,29 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
         let subject = "required occurrence frontier";
         checkpoint(context.execution, subject, self.tasks.len() as u64 + 1)?;
         let prerequisites = (0..self.tasks.len())
-            .map(|t| self.tasks[t].prerequisites.iter().map(|&p| self.canonical(p)).collect())
+            .map(|t| {
+                self.tasks[t]
+                    .prerequisites
+                    .iter()
+                    .map(|&p| self.canonical(p))
+                    .collect()
+            })
             .collect::<Vec<Vec<usize>>>();
         let roots = (0..self.tasks.len())
             .filter(|&i| self.tasks[i].root)
             .map(|i| self.canonical(i))
             .collect::<Vec<_>>();
+        for task in &self.tasks {
+            if let Some(retirement) = task.retired {
+                self.require_retirement(context, candidate, task.subject, retirement)?;
+            }
+        }
         let derived = (0..self.tasks.len())
-            .map(|i| matches!(self.tasks[i].state, TaskState::Done { .. }) || self.tasks[i].reopened)
+            .map(|i| {
+                self.tasks[i].retired.is_none()
+                    && (matches!(self.tasks[i].state, TaskState::Done { .. })
+                        || self.tasks[i].reopened)
+            })
             .collect::<Vec<_>>();
         let orphan = first_orphan(&roots, &derived, &prerequisites, &mut |work| {
             checkpoint(context.execution, subject, work)

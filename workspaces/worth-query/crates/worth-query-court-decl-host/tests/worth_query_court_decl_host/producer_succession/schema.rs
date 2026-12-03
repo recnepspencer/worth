@@ -96,7 +96,7 @@ pub fn declare(
         .application_query_binding::<route_query::Binding>()
         .application_query(query::definition())
         .application_query_binding::<ReadBinding>();
-    let schema = realization::declare(schema);
+    let schema = realization::declare(query::generator::declare(schema));
     if super::PRIVATE_AGGREGATES {
         aggregate_schema::declare(schema)
     } else {

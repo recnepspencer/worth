@@ -32,6 +32,8 @@ pub(super) struct Scheduled<S: ApplicationSchema> {
     /// `needed` like a root and reads its source with no reuse until done.
     pub(super) reopened: bool,
     pub(super) needed: bool,
+    /// Applied evidence that this selected occurrence left the edit.
+    pub(super) retired: Option<super::retirement::RetiredOccurrence>,
     pub(super) key: Option<super::super::occurrences::OccurrenceKey>,
     pub(super) next_bucket: Option<usize>,
     pub(super) component: Option<std::any::TypeId>,

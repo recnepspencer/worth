@@ -2,10 +2,10 @@
 //! (PR C §1.3 `Done -> Superseded`). The reopened task reads its source with
 //! no reuse, so normal admission derives it; readers that have not run yet
 //! close again and wait on it. Its earlier discovery and prerequisite
-//! evidence stays live until its re-derivation proves every child and
-//! parent it selected before is selected again; only then does that evidence
-//! end at the invalidator (R4). A dropped selection refuses in the wave
-//! itself (`verify_rediscovered`).
+//! evidence stays live until re-derivation accounts for its earlier selections.
+//! A missing child needs applied retirement evidence, and a surviving task
+//! still needs every earlier parent. Only then does the evidence window end
+//! at the invalidator (`verify_rediscovered`).
 use super::*;
 use crate::domain_computation::primary_graph::application_contribution::coupled_publication::ReopenTarget;
 use state::{map_insert, map_remove, TaskState};
@@ -24,7 +24,17 @@ pub(super) struct ReopenCheck {
 
 /// One selected child: the connection that selected it and its route.
 /// Distinct connections selecting one route are distinct selections.
-type SelectedRoute = (&'static str, super::super::occurrences::OccurrenceKey);
+pub(super) struct SelectedRoute {
+    connection: &'static str,
+    key: super::super::occurrences::OccurrenceKey,
+    row: usize,
+}
+
+impl SelectedRoute {
+    fn same_route(&self, other: &Self) -> bool {
+        self.connection == other.connection && self.key == other.key
+    }
+}
 
 impl<S: ApplicationSchema> SynchronousOutputWave<S> {
     /// Reopen every retention qualified use superseded since the last call.
@@ -116,7 +126,13 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                     self.routes(context, candidate, children)?
                 };
                 let prior_prerequisites = self.canonical_set(i);
-                self.merge_reopen_check(context, i, Some(invalidator), prior_children, prior_prerequisites)?;
+                self.merge_reopen_check(
+                    context,
+                    i,
+                    Some(invalidator),
+                    prior_children,
+                    prior_prerequisites,
+                )?;
                 return self.discover_completed(context, candidate, vec![i], 1);
             }
         }
@@ -154,7 +170,13 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             self.routes(context, candidate, children)?
         };
         self.leave_refusal(context, i);
-        self.merge_reopen_check(context, i, Some(invalidator), prior_children, prior_prerequisites)?;
+        self.merge_reopen_check(
+            context,
+            i,
+            Some(invalidator),
+            prior_children,
+            prior_prerequisites,
+        )?;
         // Its re-discovery is verified once it derives again, not before.
         self.rediscovered.retain(|&row| row != i);
         let task = &mut self.tasks[i];
@@ -225,7 +247,13 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                 let children = std::mem::take(&mut self.tasks[alias].children);
                 self.routes(context, candidate, children)?
             };
-            self.merge_reopen_check(context, alias, Some(invalidator), prior_children, Vec::new())?;
+            self.merge_reopen_check(
+                context,
+                alias,
+                Some(invalidator),
+                prior_children,
+                Vec::new(),
+            )?;
             self.rediscovered.retain(|&row| row != alias);
             // An alias already waiting on this canonical waits once.
             let waiting = !self.tasks[alias].continuation_done && !was_ready;
@@ -255,7 +283,13 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
             let children = std::mem::take(&mut self.tasks[alias].children);
             self.routes(context, candidate, children)?
         };
-        self.merge_reopen_check(context, alias, Some(invalidator), prior_children, Vec::new())?;
+        self.merge_reopen_check(
+            context,
+            alias,
+            Some(invalidator),
+            prior_children,
+            Vec::new(),
+        )?;
         let row = &mut self.tasks[alias];
         row.continuation_done = false;
         let subject = row.subject;
@@ -269,8 +303,8 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
     }
 
     /// Reopened rows that finished discovering again, once their new children
-    /// are identified: earlier evidence ends at the invalidator only if every
-    /// child and parent selected before is selected again.
+    /// are identified. A prior child must be selected again or retired. The
+    /// earlier parent set remains binding on every surviving occurrence.
     pub(super) fn verify_rediscovered(
         &mut self,
         context: &SynchronousOutputAssembly<'_, '_, '_, '_, S>,
@@ -290,14 +324,20 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                     + check.prior_prerequisites.len()) as u64
                     + 1,
             )?;
-            let kept_children = check
-                .prior_children
-                .iter()
-                .all(|child| children.contains(child));
-            let kept_parents = check
-                .prior_prerequisites
-                .iter()
-                .all(|parent| prerequisites.binary_search(parent).is_ok());
+            let mut kept_children = true;
+            for prior in &check.prior_children {
+                if !children.iter().any(|child| child.same_route(prior))
+                    && !self.retire_occurrence(context, candidate, prior.row)?
+                {
+                    kept_children = false;
+                    break;
+                }
+            }
+            let kept_parents = self.tasks[self.canonical(row)].retired.is_some()
+                || check
+                    .prior_prerequisites
+                    .iter()
+                    .all(|parent| prerequisites.binary_search(parent).is_ok());
             if !(kept_children && kept_parents) {
                 // Final support cannot be the guard: the quiescent outgoing
                 // refresh replaces outgoing evidence. Refuse here.

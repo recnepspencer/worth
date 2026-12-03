@@ -22,3 +22,5 @@ mod root_retirement;
 mod installed_export;
 
 mod native_walk;
+
+mod retired_child_scope;

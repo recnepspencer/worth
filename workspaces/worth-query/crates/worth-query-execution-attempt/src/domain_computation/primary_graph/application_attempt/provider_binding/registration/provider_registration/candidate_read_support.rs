@@ -303,6 +303,26 @@ impl CandidateReadSupports {
         }
         Ok(())
     }
+    pub(in crate::domain_computation::primary_graph) fn retained_parent_publication(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        read: ParentRead,
+    ) -> Result<Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>, Denial>
+    {
+        charge_scan(
+            execution,
+            "retired parent publication",
+            log_work(self.by_read.len()),
+        )?;
+        let Some(&slot) = self.by_read.get(&read.0) else {
+            return Ok(None);
+        };
+        let CandidateReadSupport::Parent(parent) = &self.values[slot].support else {
+            unreachable!("matched a verified parent")
+        };
+        Ok(parent.publication().cloned())
+    }
+
     /// Compare the verified parent retained as `read` from its own image to
     /// `current`. A change base does not settle supersedes it at `invalidator`.
     #[allow(clippy::too_many_arguments)]

@@ -50,6 +50,12 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                 self.finish_close(context, i, None, &[])?;
                 continue;
             };
+            if self.tasks[i].retired.is_some()
+                || (self.tasks[i].reopened && self.retire_occurrence(context, candidate, i)?)
+            {
+                self.finish_close(context, i, None, &[])?;
+                continue;
+            }
             context.owner.supersede(self.tasks[i].reopened);
             let inputs =
                 self.tasks[i]

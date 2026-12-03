@@ -5947,14 +5947,14 @@ allocation denial, the deadline or a work budget, refuses the edit at once.
 - A consumer of a re-derived output settles when the replacement is equal in
   payload, role, generation, custody, readiness and demand key. Otherwise the
   consumer re-runs.
-- A task's discovery whose support changed selects again. A child it already
-  derived and no longer selects refuses `SupersededSelectionDropped`, and so
-  does a parent it closed on that had derived in the edit, even if that
-  parent is being derived again. At the end of the edit, any output the
-  edit derived that no live selection reaches refuses the same way, so a
-  dropped derivation is never published. A dropped parent the edit only
-  verified (its committed output reused) also refuses; one commit per
-  stage would commit there. A root
+- A task's discovery whose support changed selects again. It can drop a
+  child whose previously selected generation and retained publication have
+  retired in the applied edit, or whose fresh scope was retracted before
+  its own writer appended. An appended producer still has to settle its
+  effects. Other dropped children and dropped parents of surviving tasks
+  refuse `SupersededSelectionDropped`, including a parent the edit only
+  verified. At the end of the edit, an output the edit derived that no live
+  selection reaches still refuses the same way. A root
   selection never selects again; one commit per stage evaluates each root
   once, in its own stage. Its support holds through that stage: a change by a
   member that runs before the next authored stage's append, in owed order,

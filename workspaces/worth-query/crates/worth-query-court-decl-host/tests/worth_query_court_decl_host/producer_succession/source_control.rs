@@ -7,6 +7,9 @@ pub struct Control {
 }
 worth_query_structured_value_binding!(pub Input for Control { identity: "succession.control.input" });
 worth_query_operation!(pub ControlSource for Schema, input Input; access { read_entities: [Node]; read_fields: [super::schema::storage_model::select_key(), super::schema::storage_model::select_width()]; writes: [super::schema::storage_model::select_width()]; });
+impl ApplicationOperationAuthorization<Schema> for ControlSource {
+    type Mode = PrincipalOnly;
+}
 pub fn scope(input: &Control) -> String {
     input.key.clone()
 }

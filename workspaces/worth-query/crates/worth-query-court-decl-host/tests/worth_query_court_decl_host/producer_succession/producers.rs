@@ -16,6 +16,9 @@ macro_rules! split_phase {
                 creates: [Node, Realization]; links: [GeneratedBy, Realizes]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes];
             });
             pub type Operation = $operation;
+            impl ApplicationOperationAuthorization<Schema> for Operation {
+                type Mode = PrincipalOnly;
+            }
             impl OperationWrites<Operation> for RealizedValue {}
             impl OperationWrites<Operation> for Value {}
             impl OperationReads<Operation> for OutputNext {}
@@ -199,7 +202,8 @@ macro_rules! split_phase {
                 }
             }
             pub fn declare(schema: ApplicationSchemaDeclarationBuilder<Schema>) -> ApplicationSchemaDeclarationBuilder<Schema> {
-                let schema = schema.declared_operation::<Operation>(Operation::reference().definition().no_external_effect().no_aftermath().finish()).application_mutation_binding::<Binding>();
+                let schema = schema.declared_operation::<Operation>(Operation::reference().definition().no_external_effect().no_aftermath().finish()).application_mutation_binding::<Binding>()
+                    .operation_requires_principal(Operation::reference());
                 if super::super::PRIVATE_AGGREGATES {
                     schema.operation_read_relation(Operation::reference(), output_next())
                         .operation_link(Operation::reference(), output_next()).operation_unlink(Operation::reference(), output_next())
