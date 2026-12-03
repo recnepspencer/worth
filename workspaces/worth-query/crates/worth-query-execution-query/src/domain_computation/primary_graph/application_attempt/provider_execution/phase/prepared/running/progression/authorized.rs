@@ -10,86 +10,14 @@ use graph::application_attempt::{
 use graph::provider::WorthQueryProviderIdempotencyResolution;
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
+mod held;
+
+pub use held::{authorize_held_commit, readmit_if_basis_can_move, HeldCommitAuthorization};
+
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::SessionPrepareOutcomeInternalPort as _;
-
-/// The one commit authorization of a held branch commit lane: it borrows the
-/// lane's coordination and the attempt's admission, so it cannot outlive them.
-pub type HeldCommitAuthorization<'a, Schema, Operation, Input, Scope> =
-    crate::domain_computation::authorization::WorthQueryApplicationCommitAuthorization<
-        'a,
-        'a,
-        Schema,
-        Operation,
-        Input,
-        Scope,
-    >;
-
-/// Mints the held lane's commit authorization once, before any in-lane read.
-/// Branch publications serialize on this lane, so the branch state this
-/// readmission judged cannot move until the lane is released.
-pub fn authorize_held_commit<'a, Schema, Operation, Input, Scope>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    authority: &super::WorthQueryApplicationCommitProgressionAuthority<
-        'a,
-        '_,
-        Schema,
-        Operation,
-        Input,
-        Scope,
-    >,
-) -> Result<
-    HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
-    WorthQueryProviderProgressionOutcome,
->
-where
-    Schema: worth_query_installation::facade::ApplicationSchema,
-{
-    authority
-        .authorization
-        .authorize_application_commit(
-            execution,
-            authority.application(),
-            authority.admission(),
-            authority.coordination(),
-        )
-        .map_err(|denial| {
-            progression_from_authorization_denial(denial, DenialStage::DecisionReadSet)
-        })
-}
-
-/// A capability basis samples trusted calendar time, which advances while the
-/// lane is held, so each in-lane step that answers under it readmits at its own
-/// time. Every other basis is a function of the lane-frozen branch snapshot:
-/// `None` means the held proof stands, and its `govern`/`inspect` still recheck
-/// the request's own lapse.
-pub fn readmit_time_sampled_basis<'a, Schema, Operation, Input, Scope>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    authority: &super::WorthQueryApplicationCommitProgressionAuthority<
-        'a,
-        '_,
-        Schema,
-        Operation,
-        Input,
-        Scope,
-    >,
-) -> Option<
-    Result<
-        HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
-        WorthQueryProviderProgressionOutcome,
-    >,
->
-where
-    Schema: worth_query_installation::facade::ApplicationSchema,
-{
-    matches!(
-        authority.authorization.authorization().commit_basis(),
-        crate::domain_computation::authorization::WorthQueryCommitAuthorizationBasis::Capability { .. }
-    )
-    .then(|| authorize_held_commit(execution, authority))
-}
 
 fn resolve_authorized_provider_commit<'a, Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -112,7 +40,7 @@ where
     Schema: worth_query_installation::facade::ApplicationSchema,
     Input: Clone + Send + Sync + 'static,
 {
-    let proof = match readmit_time_sampled_basis(execution, authority) {
+    let proof = match readmit_if_basis_can_move(execution, authority, &held) {
         None => held,
         Some(Ok(readmitted)) => readmitted,
         Some(Err(outcome)) => {

@@ -135,7 +135,7 @@ where
     Input: Clone + Send + Sync + 'static,
 {
     let readmitted;
-    let proof = match super::authorized::readmit_time_sampled_basis(execution, authority) {
+    let proof = match super::authorized::readmit_if_basis_can_move(execution, authority, held) {
         None => held,
         Some(Ok(proof)) => {
             readmitted = proof;
