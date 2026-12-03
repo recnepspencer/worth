@@ -241,7 +241,7 @@ impl ApplicationSchemaContribution<SketchSchema> for OutlineContribution {
     type Members = (Records, OwnerBinding, Contracts);
 }
 impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
-    type Configuration = ();
+    type Configuration = bool;
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<SketchSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
@@ -249,7 +249,7 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
         Ok(())
     }
     fn configure(
-        (): (),
+        read_elements_in_decision: bool,
         setup: &mut WorthQueryApplicationContributionSetup<'_, SketchSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<DrawBinding, _>(ElementHandler)?;
@@ -257,8 +257,15 @@ impl WorthQueryApplicationContribution<SketchSchema> for OutlineContribution {
         setup.handler::<StampBinding, _>(ElementHandler)?;
         setup.handler::<DiscardBinding, _>(DiscardHandler)?;
         setup.handler::<CreateSketchBinding, _>(CreateSketchHandler)?;
-        setup.producer_with_input_capture::<FirstProducer, Capture, _>(Outliner, Outliner)?;
-        setup.producer_with_input_capture::<LaterProducer, Capture, _>(Outliner, Outliner)?;
+        let outliner = Outliner {
+            read_elements_in_decision,
+        };
+        setup.producer_with_input_capture::<FirstProducer, Capture, _>(
+            outliner.clone(),
+            outliner.clone(),
+        )?;
+        setup
+            .producer_with_input_capture::<LaterProducer, Capture, _>(outliner.clone(), outliner)?;
         setup.conditional::<WorthQueryProducerReadiness<OutlineFeature, FirstProducer>>(())?;
         setup.conditional::<WorthQueryProducerReadiness<OutlineFeature, LaterProducer>>(())
     }
@@ -325,9 +332,10 @@ fn seed(
 
 fn config(
     clock: &WorthQueryAdmissionClock,
+    read_elements_in_decision: bool,
 ) -> WorthQueryHomeConfig<'static, SketchSchema, SketchProgram> {
     let build = ApplicationBuildIdentity::parse("0d0c0d0c-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
-    WorthQueryHomeConfig::new(build, ((),))
+    WorthQueryHomeConfig::new(build, (read_elements_in_decision,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
@@ -338,10 +346,15 @@ pub fn open(
     path: Option<&std::path::Path>,
 ) -> Home<SketchProgram> {
     match path {
-        Some(path) => Home::<SketchProgram>::open_directory(path, config(clock)),
-        None => Home::<SketchProgram>::open_memory(config(clock)),
+        Some(path) => Home::<SketchProgram>::open_directory(path, config(clock, false)),
+        None => Home::<SketchProgram>::open_memory(config(clock, false)),
     }
     .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
+}
+
+pub fn open_with_decision_inputs(clock: &WorthQueryAdmissionClock) -> Home<SketchProgram> {
+    Home::<SketchProgram>::open_memory(config(clock, true))
+        .unwrap_or_else(|denial| panic!("sketch Home opens: {denial:?}"))
 }
 
 pub fn local_owner() -> WorthQueryLocalProcessPrincipal {

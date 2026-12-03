@@ -70,8 +70,8 @@ pub enum Solved {
     delivery = ElementSolved, delivery_mode = SettlesOutline, result = UnitApplicationValueBinding,
     decision = ObservedTarget<Element>, program, principal_only,
     access(
-        read_entities: [Sketch, Element];
-        read_fields: [SketchRow::COL.id, ElementRow::COL.key];
+        read_entities: [Sketch, Element, Outline];
+        read_fields: [SketchRow::COL.id, ElementRow::COL.key, OutlineRow::COL.sketch, OutlineRow::COL.runs];
         read_relations: [ElementOf];
         reads_one_of: [SolveCases];
         writes_one_of: [SolveCases];
@@ -82,6 +82,7 @@ pub struct SolveElement {
     pub sketch: u64,
     pub key: String,
     pub solved: Solved,
+    pub expected_outline_runs: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
@@ -151,6 +152,19 @@ impl OperationHandler<SketchSchema, SolveElementBinding> for ElementHandler {
         input: &SolveElement,
         reader: &mut DecisionReader<'_, '_, '_, SketchSchema, SolveElementBinding>,
     ) -> Result<ObservedTarget<Element>, Failure> {
+        if let Some(expected_runs) = input.expected_outline_runs {
+            let outline = reader
+                .resolve_entity(OutlineRow::COL.sketch, input.sketch)
+                .map_err(execution)?;
+            let runs = reader
+                .field(&outline, OutlineRow::COL.runs)
+                .map_err(execution)?;
+            assert_eq!(
+                runs,
+                Some(expected_runs),
+                "the earlier stage settled its outline"
+            );
+        }
         let id = SketchRow::COL.id.checked().map_err(execution)?;
         let mut view = reader.fragment(Records).map_err(execution)?;
         let sketch = view.resolve(id, input.sketch).map_err(execution)?;
