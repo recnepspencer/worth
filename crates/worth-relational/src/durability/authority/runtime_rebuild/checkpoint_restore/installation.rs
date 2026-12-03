@@ -33,7 +33,7 @@ pub(in super::super) fn restore_checkpoint_state(
         )?;
         restored
             .indexes
-            .install_cold_checkpoint(lane, directory, restored, schemas)?;
+            .install_cold_checkpoint(directory, restored, schemas)?;
         restored
             .index_authority()
             .recover_installed_index_routing(execution)?;
@@ -61,18 +61,22 @@ pub(in super::super) fn restore_checkpoint_state(
         &checkpoint,
         work,
     )?;
+    if let Some(artifact) = checkpoint.derived_index_checkpoint() {
+        let mut indexes = restored.indexes.snapshot();
+        crate::indexes::authority::checkpoint_admission::restore_eager_checkpoint_index_bases(
+            lane,
+            execution,
+            &restored.history,
+            &mut indexes,
+            artifact.bases(),
+            &restored.checkpoint_projection_context(lane),
+            &index_roots.roots,
+        )?;
+        restored.indexes.install(indexes);
+    }
     restored
         .index_authority()
         .recover_installed_index_routing(execution)?;
-    if let Some(artifact) = checkpoint.derived_index_checkpoint() {
-        crate::indexes::verify_checkpoint_index_bases(
-            execution,
-            &restored.indexes.snapshot(),
-            artifact.bases(),
-            &crate::indexes::checkpoint_index_projections(lane, restored),
-            &index_roots.roots,
-        )?;
-    }
     let restored = super::super::unshared_state(restored)?;
     if let Some(directory) = checkpoint
         .original_canonical_directory()

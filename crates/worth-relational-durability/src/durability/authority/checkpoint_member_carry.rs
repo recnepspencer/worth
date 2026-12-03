@@ -4,8 +4,10 @@
 use super::checkpoint_capture::CapturedCheckpointBasis;
 use crate::durability::data::*;
 use crate::durability::log::native_checkpoint_codec::member_frame;
+use contracts::branch::target::RelationalBranchTargetOwnerPort as _;
 use contracts::lineage::data::graph::LineageNodeFieldsPort as _;
 use std::collections::BTreeSet;
+use worth_foundational::FoundationalBranchTarget;
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator;
 use worth_relational_storage::internal_port::storage::data::member_frame::MemberKind;
@@ -102,26 +104,39 @@ pub(super) fn resolve_carried_index_image(
     basis: &mut CapturedCheckpointBasis,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<Option<RelationalDurableMemberLocator>, RelationalNativeCheckpointCaptureDenial> {
-    let Some(locator) = basis.carried_index_image.take() else {
+    let Some(original) = basis.index_original.take() else {
         return Ok(None);
     };
-    let Some(original) = basis.index_original.take() else {
-        return Ok(Some(locator));
-    };
-    let all_prior_branches_preserved = original
-        .directory()
-        .manifest
-        .branch_data
-        .branch_cells
-        .iter()
-        .all(|prior| {
-            basis.branch_cells.iter().any(|current| {
-                current.branch_id == prior.branch_id
-                    && current.observation.target() == prior.observation.target()
-            })
-        });
+    let directory = original.directory();
+    let all_prior_branches_preserved =
+        directory
+            .manifest
+            .branch_data
+            .branch_cells
+            .iter()
+            .all(|prior| {
+                let Ok(index) = basis
+                    .branch_cells
+                    .binary_search_by(|cell| cell.branch_id.cmp(&prior.branch_id))
+                else {
+                    return false;
+                };
+                let current = basis.branch_cells[index].observation.target();
+                match (prior.observation.target(), current) {
+                    (FoundationalBranchTarget::Empty, FoundationalBranchTarget::Empty) => true,
+                    (
+                        FoundationalBranchTarget::Basis(prior),
+                        FoundationalBranchTarget::Basis(current),
+                    ) => {
+                        prior.rebind_runtime_instance_id(current.runtime_instance_id()) == *current
+                    }
+                    _ => false,
+                }
+            });
     if all_prior_branches_preserved {
-        return Ok(Some(locator));
+        crate::durability::derived_index_artifacts::original_capture::read(&original, execution)
+            .map_err(contracts::durability::data::native_checkpoint_capture_denial::capture_stop)?;
+        return Ok(Some(directory.manifest.derived_indexes));
     }
     original
         .readmit_into_snapshot(execution, &mut basis.index_state)

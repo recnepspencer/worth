@@ -1,5 +1,4 @@
 pub mod checkpoint_admission;
-pub use checkpoint_admission::{verify_checkpoint_index_bases, CheckpointIndexProjections};
 
 pub mod generation_publication;
 use generation_publication::{
@@ -7,7 +6,6 @@ use generation_publication::{
 };
 
 pub mod build_execution;
-
 
 pub mod maintenance;
 pub mod reconstruction_build;

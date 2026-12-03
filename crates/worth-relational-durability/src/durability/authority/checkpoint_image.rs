@@ -25,14 +25,8 @@ pub(super) fn capture_frozen_indexes(
     let (indexes, original) = frozen.into_parts();
     let original = original
         .map(|image| {
-            contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane::enter_reconstruction(
-                |lane| {
-                    crate::durability::derived_index_artifacts::original_capture::read(
-                        lane, &image, request,
-                    )
-                },
-            )
-            .map_err(capture_stop)
+            crate::durability::derived_index_artifacts::original_capture::read(&image, request)
+                .map_err(capture_stop)
         })
         .transpose()?;
     indexes.resolve_authenticated(original, request)
@@ -70,7 +64,7 @@ impl CapturedCheckpointBasis {
             lineage_nodes,
             relation_lineages,
             lineage_events: _,
-            lineage_naming: _,
+            lineage_naming,
             lineage_event_pages_resident: _,
             lineage_event_leases: _,
             guarded_member_sources: _,
@@ -78,7 +72,6 @@ impl CapturedCheckpointBasis {
             index_original: _,
             retained_indexes: _,
             index_definitions,
-            carried_index_image: _,
             derived_index_checkpoint,
             symbol_table,
             symbol_identity_frontier,
@@ -141,6 +134,14 @@ impl CapturedCheckpointBasis {
                 DurabilityError::new(RecoveryFailureClass::CorruptCheckpoint, error.to_string())
             })?
             .map(|image| image.carrier_digest());
+        let retired_forks = lineage_naming.map_or_else(Vec::new, |naming| {
+            naming.retired_checkpoint_forks(
+                branch_cells
+                    .iter()
+                    .map(|cell| cell.branch_id.clone())
+                    .collect(),
+            )
+        });
         Ok(DurableCheckpoint {
             recorded_components, retained_empty_components,
             directory: None, canonical_directory:None,
@@ -155,6 +156,7 @@ impl CapturedCheckpointBasis {
             branch_cells,
             branch_lifecycle,
             retired_branch_names,
+            retired_forks,
             branch_roots,
             branch_root_schema_images,
             record_identity,

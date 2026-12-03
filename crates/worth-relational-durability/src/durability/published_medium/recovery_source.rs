@@ -134,7 +134,11 @@ pub struct RelationalDurableRecoverySource {
         >,
     >,
     preflighted_checkpoint: Option<
-        std::sync::Arc<std::sync::Mutex<Option<crate::durability::data::DurableCheckpoint>>>,
+        std::sync::Arc<
+            std::sync::Mutex<
+                Option<crate::durability::medium_recovery_readmission::PreflightedCheckpoint>,
+            >,
+        >,
     >,
     initial_inputs: Option<worth_execution::ExecutionImmutableBytes>,
     checkpoint: Option<RelationalDurableCheckpointSource>,
@@ -164,6 +168,20 @@ impl RelationalDurableRecoverySource {
             cold_source,
             source_memory: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_preflight(
+        mut self,
+        checkpoint: crate::durability::medium_recovery_readmission::PreflightedCheckpoint,
+        originals: std::sync::Arc<
+            crate::durability::source_initial_inputs::source_admission::SourceOriginalInputs,
+        >,
+    ) -> Self {
+        self.preflighted_checkpoint =
+            Some(std::sync::Arc::new(std::sync::Mutex::new(Some(checkpoint))));
+        self.readmitted_originals = Some(originals);
+        self
     }
 
     pub fn checkpoint(&self) -> Option<&RelationalDurableCheckpointSource> {
@@ -200,7 +218,11 @@ pub(crate) struct RecoverySourceParts {
         >,
     >,
     pub(crate) preflighted_checkpoint: Option<
-        std::sync::Arc<std::sync::Mutex<Option<crate::durability::data::DurableCheckpoint>>>,
+        std::sync::Arc<
+            std::sync::Mutex<
+                Option<crate::durability::medium_recovery_readmission::PreflightedCheckpoint>,
+            >,
+        >,
     >,
     pub(crate) initial_inputs: Option<worth_execution::ExecutionImmutableBytes>,
     pub(crate) checkpoint: Option<RelationalDurableCheckpointSource>,

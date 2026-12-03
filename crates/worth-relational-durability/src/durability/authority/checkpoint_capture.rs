@@ -72,8 +72,6 @@ pub struct CapturedCheckpointBasis {
     >,
     pub retained_indexes: worth_relational_branch::internal_port::history::retention::reclamation::RetainedIndexRoots,
     pub index_definitions: Vec<contracts::indexes::data::definition::DerivedIndexDefinition>,
-    pub carried_index_image:
-        Option<worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator>,
     pub derived_index_checkpoint:
         crate::durability::derived_index_artifacts::DerivedIndexCheckpointArtifacts,
     pub symbol_table: contracts::symbols::data::symbol_table_snapshot::SymbolTableSnapshot,
