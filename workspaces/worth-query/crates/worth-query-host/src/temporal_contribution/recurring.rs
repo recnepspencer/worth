@@ -304,7 +304,10 @@ fn occurrence_input_identity(
 
 #[cfg(test)]
 mod tests {
-    use super::{WorthQueryRecurringNode, WorthQueryRecurringRuleIdentity};
+    use super::{
+        recurring_invocation_failure, WorthQueryRecurringNode, WorthQueryRecurringRuleIdentity,
+        WorthQueryTemporalInvocationFailureKind,
+    };
 
     struct InvalidRule;
 
