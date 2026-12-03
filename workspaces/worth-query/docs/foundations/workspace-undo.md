@@ -48,6 +48,9 @@ A step is one commit, or one adopted modal group.
   that `run` writes. A label is 1 to 256 bytes of text with no control
   characters (`InvalidLabel` otherwise). If the label cannot be recorded, the
   commit still stands and undoes unlabelled.
+- Use `with_step_label("Edit Wall")?.batch().ordered_runtime_stages(key, author)`
+  to label one newly committed edit envelope. This also works on an owned
+  session. A refused, empty, or replayed envelope does not record a label.
 - Use `with_step_label("Create PO")?.workflows().enroll_birth::<Spec, Role, _>(definition, intent, &key)`
   to label the creator commit that enrolls a workflow. The same workflow
   handle labels commits from `execute_operation` and

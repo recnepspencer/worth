@@ -26,7 +26,7 @@ use crate::session::{
 };
 
 mod cursor;
-mod labels;
+pub(super) mod labels;
 pub(crate) use labels::{record_step_label, release_adopted_redo_tip, HomeUndoStepLabel};
 
 /// Which way a step moves.
