@@ -2,6 +2,7 @@ mod candidate;
 pub mod conditional_definition;
 mod fragment;
 pub use conditional_definition::ConditionalDefinitionAdmission;
+pub use fragment::{ErasedCandidateFragmentWriter, ErasedDecisionFragmentReader};
 mod decision_reads;
 mod invariant;
 pub mod registry;

@@ -172,6 +172,10 @@ macro_rules! __worth_query_operation_access {
     (@register writes_one_of $schema:ident $operation:ident [$($Group:ty),* $(,)?]) => {
         $schema$(.operation_write_one_of::<_, _, $Group, _, _>($operation))*
     };
+    (@capabilities removes_one_of $Operation:tt [$($Group:ty),* $(,)?]) => {};
+    (@register removes_one_of $schema:ident $operation:ident [$($Group:ty),* $(,)?]) => {
+        $schema$(.operation_remove_one_of::<_, _, $Group, _, _>($operation))*
+    };
     (@capabilities expects_version $Operation:tt [$($Member:expr),* $(,)?]) => {};
     (@register expects_version $schema:ident $operation:ident [$($Member:expr),* $(,)?]) => {
         $schema$(.operation_expected_version($operation, $Member))*

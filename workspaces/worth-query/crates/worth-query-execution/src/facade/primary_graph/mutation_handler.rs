@@ -5,5 +5,10 @@ pub use crate::domain_computation::primary_graph::{
     MutationHandlerExecutionDenial, NamingScope, OperationHandler,
     WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan, WorthQueryHomeRetirementDenial,
     WorthQueryHomeRetirementOwner, WorthQueryOperationDurableCapability,
-    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress, WorthQuerySavepointDenial,
+    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
+    WorthQuerySavepointDenial,
+};
+
+pub use worth_query_execution_query::facade::primary_graph::{
+    ErasedCandidateFragmentWriter, ErasedDecisionFragmentReader,
 };

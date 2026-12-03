@@ -275,7 +275,9 @@ pub use granular_invalidation::{
     WorthQueryGranularInvalidationObservation, WorthQueryGranularSourceReadBasis,
     WorthQueryGranularTransportMergeDenial,
 };
-pub use handler::DecisionContextUse;
+pub use handler::{
+    DecisionContextUse, ErasedCandidateFragmentWriter, ErasedDecisionFragmentReader,
+};
 pub use invariant_installation::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,
 };
@@ -331,6 +333,7 @@ pub use provider::{
     WorthQueryManagedCleanupScheduleForTest, WorthQueryRecoveredProgramSourceDeliveryDenialForTest,
     WorthQueryRecoveredProgramSourceDeliveryForTest,
 };
+pub use worth_query_execution_lineage::facade::ports::ErasedProducerFragmentReader;
 mod provider_exports;
 pub use provider_exports::*;
 pub use resolution::WorthQueryIssuedSelectedPrincipal;

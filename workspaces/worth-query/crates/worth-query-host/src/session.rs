@@ -132,7 +132,7 @@ pub use managed_index::{
 };
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{
-    OwnedSessionWorkspace, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
+    OwnedSessionIndex, OwnedSessionWorkspace, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
 };
 pub use page::{WorthQueryPage, WorthQueryPageCursor};
 pub use preview::{WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial};

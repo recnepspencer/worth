@@ -10,6 +10,7 @@ mod kind;
 mod kind_court;
 mod note;
 mod note_court;
+mod owned_snapshot_court;
 mod program;
 mod projection_court;
 mod retirement;
@@ -17,6 +18,8 @@ mod retirement_court;
 mod schema;
 mod seed_court;
 mod seed_refusal_court;
+mod style_delta;
+mod style_delta_court;
 
 use program::SketchProgram;
 use std::path::PathBuf;

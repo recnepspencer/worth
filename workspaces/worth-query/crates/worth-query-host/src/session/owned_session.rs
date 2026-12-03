@@ -26,7 +26,10 @@ use crate::background::commit_watch::{
 };
 
 mod background_calls;
+mod index;
+mod snapshot;
 mod workspace;
+pub use index::OwnedSessionIndex;
 pub use workspace::OwnedSessionWorkspace;
 
 /// A call of an owned session refused, or its Home closed first.
