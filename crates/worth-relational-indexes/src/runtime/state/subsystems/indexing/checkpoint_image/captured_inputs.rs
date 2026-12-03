@@ -32,6 +32,7 @@ pub fn validate(
             .iter()
             .find(|definition| definition.index_id == generation.index_id);
         validate_checkpoint_generation(
+            request,
             lane,
             generation,
             definition.map(AsRef::as_ref),
@@ -60,14 +61,13 @@ fn validate_carried_bases(
             );
         }
         prior = Some(key);
-        history
-            .validate_recovered_scoped_index_basis(
-                &basis.branch,
-                basis.commit,
-                basis.version,
-                basis.schema,
-            )
-            .map_err(|detail| DurabilityError::corrupt_checkpoint(&detail))?;
+        history.validate_recovered_scoped_index_basis(
+            request,
+            &basis.branch,
+            basis.commit,
+            basis.version,
+            basis.schema,
+        )?;
         let mut bound = None;
         for (index, generation) in &basis.bindings {
             consult(request)?;

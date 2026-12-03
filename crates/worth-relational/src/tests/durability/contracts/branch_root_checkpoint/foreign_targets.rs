@@ -53,6 +53,67 @@ fn checkpoint_recovery_rejects_foreign_branch_target_substitution() {
 }
 
 #[test]
+fn checkpoint_rejects_an_older_source_commit_outside_the_fork_points_first_parent_chain() {
+    let host_request = crate::test_execution_policy::serial_request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
+
+    let medium = OwnedTestDurableMedium::new();
+    let runtime = durable_runtime_for_medium(&medium);
+    let services = runtime.owner_component_services();
+    let main = runtime.main_branch_identity();
+    let main_basis = || services.basis_port().admit_branch_basis(&main).unwrap();
+
+    create_entity_outcome(execution, &runtime, "shared-ancestor");
+    let ancestor = main_basis();
+    create_entity_outcome(execution, &runtime, "abandoned-edit");
+    let abandoned = main_basis();
+    let archive = create_branch_from_main(&runtime, "keep-abandoned-root");
+    services
+        .lifecycle_port()
+        .navigate_branch(execution, &abandoned, &ancestor)
+        .unwrap();
+    create_entity_outcome(execution, &runtime, "new-main-edit");
+    let feature = create_branch_from_main(&runtime, "feature");
+    create_entity_outcome_on_branch(execution, &runtime, "feature-edit", feature.clone());
+
+    capture_and_file_checkpoint(execution, &runtime, &medium);
+    let mut plan = medium
+        .recovery_plan(
+            execution,
+            &runtime,
+            RecoveryVerificationMode::NormalRecoveryVerification,
+        )
+        .unwrap();
+    let checkpoint = plan.checkpoint.as_mut().unwrap();
+    let off_chain = checkpoint
+        .branch_cells_for_test()
+        .iter()
+        .find(|cell| cell.branch_id == archive)
+        .unwrap()
+        .observation
+        .target()
+        .clone();
+    let feature = checkpoint
+        .branch_cells_mut_for_test()
+        .iter_mut()
+        .find(|cell| cell.branch_id == feature)
+        .unwrap();
+    replace_checkpoint_target(feature, off_chain);
+
+    let recovered_medium = OwnedTestDurableMedium::new();
+    let mut recovered = durable_runtime_for_medium(&recovered_medium);
+    let error = recovered
+        .durability_recovery()
+        .recover(execution, plan)
+        .unwrap_err();
+    let error = crate::tests::support::expect_durability_failure(error);
+
+    assert_eq!(error.class, RecoveryFailureClass::CorruptCheckpoint);
+    assert!(error.detail.contains("foreign branch stream"), "{error:?}");
+    assert_eq!(recovered.history().immutable_commit_count(), 0);
+}
+
+#[test]
 fn tail_recovery_rejects_foreign_branch_target_substitution() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

@@ -135,13 +135,6 @@ impl HistorySubsystem {
             expected_branch_id,
             checkpoint.observation.target(),
         )?;
-        super::history_recovery_lineage::validate_branch_target_lineage(
-            self,
-            expected_branch_id,
-            checkpoint.observation.target(),
-            checkpoint.fork_source_branch_id.as_ref(),
-            checkpoint.fork_provenance.as_ref(),
-        )?;
         history_recovery_validation::validate_branch_target_artifact(
             self,
             expected_branch_id,
@@ -161,7 +154,7 @@ impl HistorySubsystem {
             )
             .into());
         }
-        history_recovery_validation::validate_recovered_branch_cell(self, &cell)?;
+        history_recovery_validation::validate_recovered_branch_cell(execution, self, &cell)?;
         if let Some(existing) = self.branch_cell(&branch_id) {
             let existing = existing.checkpoint();
             let incoming = cell.checkpoint();
