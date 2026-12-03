@@ -80,18 +80,17 @@ impl PoolInner {
         requested: u64,
     ) -> Result<u64, PhysicalResidencyDenial> {
         let scope_current = state.accounting.operation_scope_bytes(scope);
-        let native_scope_limit = self
-            .limits
-            .usable_bytes(scope, self.limits.scope_bytes(scope));
+        let declared_scope_limit = self.limits.scope_bytes(scope);
+        let native_scope_limit = self.limits.usable_bytes(scope, declared_scope_limit);
         use crate::ResidencyLimitAuthority::{RecoveryProfileCeiling, ScopedReservationCeiling};
         let (scope_limit, authority) = match (scope, state.recovery_operation_bytes_ceiling) {
             (PhysicalOperationAllocationScope::Recovery, None) => {
                 (native_scope_limit, RecoveryProfileCeiling)
             }
             (PhysicalOperationAllocationScope::Recovery, Some(profile))
-                if profile < native_scope_limit =>
+                if profile <= declared_scope_limit =>
             {
-                (profile, RecoveryProfileCeiling)
+                (profile.min(native_scope_limit), RecoveryProfileCeiling)
             }
             _ => (native_scope_limit, ScopedReservationCeiling),
         };
