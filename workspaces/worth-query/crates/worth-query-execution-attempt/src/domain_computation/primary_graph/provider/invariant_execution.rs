@@ -134,7 +134,7 @@ impl WorthQueryPrimaryGraphProvider {
             &material.product,
             &material.request,
             material.admitted_at,
-            &material.application_touches,
+            material.application_contracts.publication_touches(),
             material.aftermath_causality.as_ref(),
             material.restoration_publication.take(),
             coupling,
@@ -159,9 +159,9 @@ impl WorthQueryPrimaryGraphProvider {
                 execution,
                 &candidate,
                 self.graph.layout_ref(),
-                &material.application_graph_reads,
-                &material.application_touches,
-                &material.application_read_touch_overlap,
+                material.application_contracts.graph_reads(),
+                material.application_contracts.publication_touches(),
+                material.application_contracts.read_touch_overlap(),
             )
             .map_err(
                 super::application_touch_admission::TouchAdmissionFailure::into_invariant_failure,

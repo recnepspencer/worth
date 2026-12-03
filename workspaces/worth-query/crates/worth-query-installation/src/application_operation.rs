@@ -21,7 +21,7 @@ mod portable_contract_spine;
 mod precondition_contract;
 #[doc(hidden)]
 pub use installed::{InstalledOperationCatalog, InstalledOperationSource, InstalledOperationView};
-pub(crate) use installed::InstalledOperationReuse;
+pub(crate) use installed::{ConfirmedOperationMeanings, InstalledOperationReuse};
 pub(crate) mod source_disclosure;
 
 #[cfg(test)]

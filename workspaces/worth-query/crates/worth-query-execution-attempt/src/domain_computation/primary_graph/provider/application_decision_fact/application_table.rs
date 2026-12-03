@@ -134,14 +134,19 @@ impl ApplicationFactTable {
                 .is_some_and(|p| p.projection.ordinal(key).is_some())
     }
     pub fn get(&self, key: &str) -> Option<Decision> {
-        self.overlay.get(key).cloned().or_else(|| {
-            let prefix = self.prefix.as_ref()?;
-            let ordinal = prefix.projection.ordinal(key)?;
-            Some(Decision::application(
-                SharedReadScope::at(prefix.scopes.clone(), ordinal),
-                SharedObservedFact::at(prefix.body.clone(), ordinal),
-            ))
-        })
+        self.fact(key).map(std::borrow::Cow::into_owned)
+    }
+    /// An explicit fact is borrowed; a projected one shares the prefix body.
+    pub fn fact(&self, key: &str) -> Option<std::borrow::Cow<'_, Decision>> {
+        if let Some(fact) = self.overlay.get(key) {
+            return Some(std::borrow::Cow::Borrowed(fact));
+        }
+        let prefix = self.prefix.as_ref()?;
+        let ordinal = prefix.projection.ordinal(key)?;
+        Some(std::borrow::Cow::Owned(Decision::application(
+            SharedReadScope::at(prefix.scopes.clone(), ordinal),
+            SharedObservedFact::at(prefix.body.clone(), ordinal),
+        )))
     }
     pub fn values(&self) -> impl Iterator<Item = Decision> + '_ {
         let mut prefix = self

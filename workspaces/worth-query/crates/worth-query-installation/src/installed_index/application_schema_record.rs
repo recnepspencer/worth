@@ -13,6 +13,7 @@ use crate::package::{
 #[derive(Debug)]
 pub(super) struct WorthQueryInstalledApplicationSchemaRecord {
     operation_catalog: Arc<crate::application_operation::InstalledOperationCatalog>,
+    confirmed_operation_meanings: crate::application_operation::ConfirmedOperationMeanings,
     declaration: ErasedApplicationSchemaDeclaration,
     schema_identity: CanonicalDigestId,
     schema_work: WorthQueryCanonicalWorkEvidence,
@@ -32,6 +33,7 @@ impl WorthQueryInstalledApplicationSchemaRecord {
     ) -> Self {
         Self {
             operation_catalog: Default::default(),
+            confirmed_operation_meanings: Default::default(),
             declaration,
             schema_identity,
             schema_work,
@@ -43,6 +45,13 @@ impl WorthQueryInstalledApplicationSchemaRecord {
 
     pub(super) fn declaration(&self) -> &ErasedApplicationSchemaDeclaration {
         &self.declaration
+    }
+
+    /// Operation meanings already confirmed against this record's declaration.
+    pub(super) fn confirmed_operation_meanings(
+        &self,
+    ) -> &crate::application_operation::ConfirmedOperationMeanings {
+        &self.confirmed_operation_meanings
     }
 
     pub(super) fn operation_catalog(

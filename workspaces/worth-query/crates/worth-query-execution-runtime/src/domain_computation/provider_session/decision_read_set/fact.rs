@@ -260,6 +260,15 @@ impl WorthQueryDecisionFactComparisonAdmission {
         }
     }
 
+    /// The fact is unchanged: its current version is the observed version
+    /// this admission was issued with, shared rather than copied.
+    pub fn observe_unchanged(
+        self,
+    ) -> Result<WorthQueryDecisionFactComparisonEvidence, WorthQueryDecisionReadSetFailure> {
+        let current = Arc::clone(&self.observed_physical_version);
+        self.observe_current_version(current)
+    }
+
     pub fn observe_current_version(
         self,
         current_physical_version: impl Into<Arc<str>>,

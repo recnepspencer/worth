@@ -102,14 +102,14 @@ fn install_primary_graph_base_indexes(
             index_id: worth_relational::facade::indexes::DerivedIndexId(0),
             name: format!("application-principal.{binding}"),
             kind: DerivedIndexKind::EntityField {
-                field_locator: binding_layout.identity_locator.clone(),
+                field_locator: binding_layout.identity_locator().clone(),
             },
             branch_scoped: false,
             unique_entity_kind: None,
         })?;
         binding_layout.index_id = installed.index_id;
         indexes_by_locator.insert(
-            (None, binding_layout.identity_locator.clone()),
+            (None, binding_layout.identity_locator().clone()),
             installed.index_id,
         );
     }

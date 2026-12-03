@@ -297,7 +297,7 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
         self.validate_registration(session, None, control)?;
         let fact = self
             .facts
-            .get(evidence.locator().identity())
+            .fact(evidence.locator().identity())
             .ok_or_else(provider_rejected)?;
         let snapshot = self
             .snapshot
@@ -306,7 +306,7 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
         let fresh = self
             .provider
             .graph
-            .with_runtime(execution, |runtime| match &fact {
+            .with_runtime(execution, |runtime| match &*fact {
                 WorthQueryPrimaryGraphApplicationDecisionFact::Application { fact, .. }
                 | WorthQueryPrimaryGraphApplicationDecisionFact::ObservedSource { fact }
                 | WorthQueryPrimaryGraphApplicationDecisionFact::ApplicationObservedSource {
@@ -325,11 +325,14 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
                     .map_err(super::fact_read_set_failure),
             })?;
         check_control(control)?;
-        admission.observe_current_version(if fresh {
-            evidence.physical_version_evidence().to_owned()
+        if fresh {
+            admission.observe_unchanged()
         } else {
-            format!("application-stale:{}", evidence.locator().identity())
-        })
+            admission.observe_current_version(format!(
+                "application-stale:{}",
+                evidence.locator().identity()
+            ))
+        }
     }
 }
 

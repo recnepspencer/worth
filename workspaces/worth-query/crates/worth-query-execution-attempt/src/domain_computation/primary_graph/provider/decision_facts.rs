@@ -50,11 +50,14 @@ impl WorthQueryDecisionFactProvider
         let fresh = self.graph.with_runtime(execution, |runtime| {
             fact_basis.remains_equal_in(execution, runtime)
         })?;
-        admission.observe_current_version(if fresh {
-            evidence.physical_version_evidence().to_owned()
+        if fresh {
+            admission.observe_unchanged()
         } else {
-            format!("application-stale:{}", evidence.locator().identity())
-        })
+            admission.observe_current_version(format!(
+                "application-stale:{}",
+                evidence.locator().identity()
+            ))
+        }
     }
 }
 

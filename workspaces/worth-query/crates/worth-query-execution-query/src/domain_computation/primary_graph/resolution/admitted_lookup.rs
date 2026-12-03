@@ -66,7 +66,7 @@ pub fn resolve_unique_mapping_candidate<'view, 'resolution, 'identity>(
                 view,
                 resolution.layout.index_id,
                 resolution.layout.mapping_kind,
-                &resolution.layout.identity_locator,
+                resolution.layout.identity_locator(),
                 resolution.expected_identity,
                 2,
             ),

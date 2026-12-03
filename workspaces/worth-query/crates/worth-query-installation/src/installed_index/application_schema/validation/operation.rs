@@ -53,7 +53,10 @@ impl WorthQueryInstalledPackageIndex {
                 installed,
             ));
         }
-        if !installed.meaning_matches(schema.declaration().members()) {
+        if !installed.meaning_matches_in(
+            schema.declaration().members(),
+            schema.confirmed_operation_meanings(),
+        ) {
             return Err(application_operation_denial(
                 WorthQueryApplicationOperationInstallationDenialKind::OperationMeaningChanged,
                 installed,

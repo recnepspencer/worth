@@ -10,6 +10,8 @@ use worth_query_installation::facade::{
 pub mod aftermath_posture;
 #[path = "declared_closure/application.rs"]
 pub mod application;
+#[path = "declared_closure/application_read_touch.rs"]
+pub mod application_read_touch;
 
 pub use application::WorthQueryApplicationEffectPosture;
 
@@ -21,11 +23,7 @@ pub struct WorthQueryProviderPlanDeclarations {
     invariant_requirements:
         Vec<worth_query_installation::facade::WorthQueryInstalledInvariantExecutionRequirement>,
     reconciliation_posture: String,
-    application_graph_reads:
-        Option<worth_query_installation::facade::WorthQueryOperationGraphReadContract>,
-    application_touches: Option<worth_query_installation::facade::WorthQueryOperationTouchContract>,
-    application_read_touch_overlap:
-        Option<worth_query_installation::facade::WorthQueryOperationReadTouchOverlapIndex>,
+    application_read_touch: Option<application_read_touch::WorthQueryApplicationReadTouchContracts>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -44,9 +42,7 @@ impl Default for WorthQueryProviderPlanDeclarations {
             decision_fact_families: Vec::new(),
             invariant_requirements: Vec::new(),
             reconciliation_posture: "not-declared".to_owned(),
-            application_graph_reads: None,
-            application_touches: None,
-            application_read_touch_overlap: None,
+            application_read_touch: None,
         }
     }
 }
@@ -99,9 +95,9 @@ impl WorthQueryProviderPlanDeclarations {
             return Vec::new();
         };
         let application_touches = self
-            .application_touches
+            .application_read_touch
             .as_ref()
-            .is_some_and(|touches| !touches.scopes().is_empty());
+            .is_some_and(|contracts| !contracts.touches().scopes().is_empty());
         if closure.touch.is_empty() && !application_touches && closure.effect.is_empty() {
             return Vec::new();
         }
@@ -217,9 +213,7 @@ impl WorthQueryProviderPlanDeclarations {
                 "not-required"
             }
             .to_owned(),
-            application_graph_reads: None,
-            application_touches: None,
-            application_read_touch_overlap: None,
+            application_read_touch: None,
         }
     }
 
@@ -280,28 +274,14 @@ impl WorthQueryProviderPlanDeclarations {
             decision_fact_families: Vec::new(),
             invariant_requirements: Vec::new(),
             reconciliation_posture: "not-required".to_owned(),
-            application_graph_reads: None,
-            application_touches: None,
-            application_read_touch_overlap: None,
+            application_read_touch: None,
         }
     }
 
-    pub(super) const fn application_graph_reads(
+    pub(super) const fn application_read_touch(
         &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationGraphReadContract> {
-        self.application_graph_reads.as_ref()
-    }
-
-    pub(super) const fn application_touches(
-        &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationTouchContract> {
-        self.application_touches.as_ref()
-    }
-
-    pub(super) const fn application_read_touch_overlap(
-        &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationReadTouchOverlapIndex> {
-        self.application_read_touch_overlap.as_ref()
+    ) -> Option<&application_read_touch::WorthQueryApplicationReadTouchContracts> {
+        self.application_read_touch.as_ref()
     }
 }
 

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_installation::facade::{
@@ -37,20 +38,38 @@ impl WorthQueryPrimaryGraphLayout {
     }
 }
 
+/// The three field locators are fixed at lowering and shared, with the reads
+/// derived from them, by every clone of the binding.
 #[derive(Clone, Debug)]
 pub struct WorthQueryPrimaryPrincipalBindingLayout {
     pub mapping_kind: KindId,
-    pub identity_locator: AspectFieldLocator,
-    pub status_locator: AspectFieldLocator,
     pub relation_kind: KindId,
     pub principal_kind: KindId,
-    pub principal_identity_locator: AspectFieldLocator,
     pub index_id: DerivedIndexId,
+    reads: Arc<WorthQueryPrincipalBindingReadPlan>,
 }
 
 impl WorthQueryPrimaryPrincipalBindingLayout {
     pub const fn selector_index(&self) -> DerivedIndexId {
         self.index_id
+    }
+
+    pub fn identity_locator(&self) -> &AspectFieldLocator {
+        self.reads.identity_locator()
+    }
+
+    pub fn status_locator(&self) -> &AspectFieldLocator {
+        self.reads.status_locator()
+    }
+
+    pub fn principal_identity_locator(&self) -> &AspectFieldLocator {
+        self.reads.principal_identity_locator()
+    }
+
+    /// Projection scopes and authoritative locators of this binding's
+    /// freshness reads.
+    pub fn reads(&self) -> &WorthQueryPrincipalBindingReadPlan {
+        &self.reads
     }
 }
 
@@ -80,19 +99,19 @@ pub(super) fn lower_principal_bindings(
         };
         let index_ordinal =
             u64::try_from(bindings.len() + 1).map_err(|_| contract_space_exhausted())?;
+        let reads = WorthQueryPrincipalBindingReadPlan::lower(
+            planned_field_locator(identity_aspect, identity_field)?,
+            planned_field_locator(status_aspect, status_field)?,
+            planned_field_locator(principal_identity_aspect, principal_identity_field)?,
+        );
         bindings.insert(
             binding.clone(),
             WorthQueryPrimaryPrincipalBindingLayout {
                 mapping_kind: required_kind(entity_kinds, mapping_entity)?,
-                identity_locator: planned_field_locator(identity_aspect, identity_field)?,
-                status_locator: planned_field_locator(status_aspect, status_field)?,
                 relation_kind: required_kind(relation_kinds, target_relation)?,
                 principal_kind: required_kind(entity_kinds, principal_entity)?,
-                principal_identity_locator: planned_field_locator(
-                    principal_identity_aspect,
-                    principal_identity_field,
-                )?,
                 index_id: DerivedIndexId(index_ordinal),
+                reads: Arc::new(reads),
             },
         );
     }
@@ -100,3 +119,5 @@ pub(super) fn lower_principal_bindings(
 }
 
 mod court_doors_for_test;
+pub mod read_plan;
+pub use read_plan::WorthQueryPrincipalBindingReadPlan;

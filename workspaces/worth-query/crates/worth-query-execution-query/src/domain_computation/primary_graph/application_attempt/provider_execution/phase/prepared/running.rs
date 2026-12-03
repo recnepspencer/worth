@@ -286,7 +286,7 @@ fn bind_execution_operation(
         admission.operation().into(),
         admission.retain_resource_binding_identity(),
         &basis,
-        admission.allowed_graph_contract(),
+        &admission.retain_graph_contract(),
         runtime.primary_graph_authority(),
         runtime.primary_provider.application_resource_support(),
         admission.graph_work_session_identity(),

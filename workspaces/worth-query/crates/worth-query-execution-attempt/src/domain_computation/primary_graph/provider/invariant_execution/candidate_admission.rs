@@ -152,8 +152,9 @@ impl WorthQueryPrimaryGraphProvider {
                 .map_err(super::super::application_touch_admission::TouchAdmissionFailure::Projection)
                 .map_err(super::super::application_touch_admission::TouchAdmissionFailure::into_invariant_failure)?;
             super::super::application_touch_admission::admit_coupled_contribution_touches(
-                execution, &touches, self.graph.layout_ref(), &material.application_graph_reads,
-                &material.application_touches, &material.application_read_touch_overlap,
+                execution, &touches, self.graph.layout_ref(), material.application_contracts.graph_reads(),
+                material.application_contracts.publication_touches(),
+                material.application_contracts.read_touch_overlap(),
             ).map_err(super::super::application_touch_admission::TouchAdmissionFailure::into_invariant_failure)
         })?;
         self.attempts

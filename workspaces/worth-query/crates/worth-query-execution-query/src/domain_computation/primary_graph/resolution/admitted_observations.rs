@@ -7,7 +7,6 @@ use worth_foundational::facade::AuthoritativeRecordAspectState;
 use worth_foundational::facade::ContractValidatedAspectValue;
 use worth_foundational::facade::ContractValidatedAspectValueView;
 use worth_foundational::facade::FieldKey;
-use worth_foundational::facade::LocatorAuthority;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::runtime::RelationalAdjacencyDirection;
@@ -46,22 +45,13 @@ fn borrowed_denial(
             super::super::resolution_denial::relational_read_denial(cause, "principal metadata").kind()),
     }
 }
-fn authoritative_locator(planned: &AspectFieldLocator) -> ObservationResult<AspectFieldLocator> {
-    Ok(AspectFieldLocator::new(
-        LocatorAuthority::Authoritative,
-        planned.aspect().aspect_key().clone(),
-        planned.field_path().clone(),
-    ))
-}
-
 fn revision(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     view: &VisibilityProjectionView,
     entity: EntityId,
-    planned: &AspectFieldLocator,
+    authoritative: &AspectFieldLocator,
 ) -> ObservationResult<RelationalFieldRevision> {
-    let locator = authoritative_locator(planned)?;
-    view.entity_field_revision(execution, entity, &locator)
+    view.entity_field_revision(execution, entity, authoritative)
         .map_err(|cause| {
             AdmittedPrincipalObservationStop::Semantic(
                 super::super::resolution_denial::relational_read_denial(
@@ -142,8 +132,8 @@ pub fn observe_mapping(
     let mapping = candidate.mapping();
     let layout = candidate.resolution().layout;
     let expected_identity = candidate.resolution().expected_identity;
-    let identity_revision = revision(execution, view, mapping, &layout.identity_locator)?;
-    let status_revision = revision(execution, view, mapping, &layout.status_locator)?;
+    let identity_revision = revision(execution, view, mapping, layout.reads().identity_revision())?;
+    let status_revision = revision(execution, view, mapping, layout.reads().status_revision())?;
     // The immediately preceding Native indexed lookup compared the actual
     // identity at this same issued view. Re-read live kind and status, while
     // carrying that checked value into freshness without a second identity get.
@@ -152,7 +142,7 @@ pub fn observe_mapping(
         view,
         mapping,
         layout.mapping_kind,
-        &layout.status_locator,
+        layout.status_locator(),
         WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::StalePrincipalProof),
     )?;
     let AspectValue::Bool(enabled) = status else {
@@ -222,7 +212,7 @@ pub fn observe_target(
         view,
         relation.target,
         layout.principal_kind,
-        &layout.principal_identity_locator,
+        layout.principal_identity_locator(),
         WorthQueryPrincipalResolutionDenialKind::Refused(
             PrincipalRefusal::WrongPrincipalTargetKind,
         ),
@@ -231,7 +221,7 @@ pub fn observe_target(
         execution,
         view,
         relation.target,
-        &layout.principal_identity_locator,
+        layout.reads().principal_identity_revision(),
     )?;
     let adjacency_revision = view
         .read_exact_adjacency_structural_revision(
