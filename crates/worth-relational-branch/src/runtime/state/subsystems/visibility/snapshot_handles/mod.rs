@@ -1,4 +1,4 @@
-use crate::history::retention::RetentionBusy;
+use crate::history::retention::{RetentionBusy, VisibilitySnapshotBasis};
 pub mod active_registry;
 pub mod head_selection;
 pub mod identity;
@@ -13,7 +13,7 @@ pub mod version_counts;
 use std::sync::Arc;
 
 use crate::identity::data::VersionId;
-use crate::snapshots::data::SnapshotId;
+use crate::snapshots::data::{SnapshotHandle, SnapshotId, SnapshotReadPolicy};
 
 use super::SnapshotHandleBinding;
 use active_registry::ActiveSnapshotHandleRegistry;
@@ -136,13 +136,34 @@ impl SnapshotHandles {
         self.active.binding(snapshot_id)
     }
 
+    pub fn active_handle(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<SnapshotHandle> {
+        self.active.handle(runtime_instance_id, snapshot_id)
+    }
+
+    pub fn active_reading_basis(&self, snapshot_id: SnapshotId) -> Option<VisibilitySnapshotBasis> {
+        self.active.reading_basis(snapshot_id)
+    }
+
+    pub fn active_reading_binding(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<(SnapshotHandle, VisibilitySnapshotBasis, SnapshotReadPolicy)> {
+        self.active
+            .reading_binding(runtime_instance_id, snapshot_id)
+    }
+
     /// Read one immutable issued binding's branch width without copying its
     /// owned visibility basis. The independent locks are visited in canonical
     /// active-before-published order and never held together.
     pub fn selected_branch_bytes(&self, snapshot_id: SnapshotId) -> Option<usize> {
         self.active
-            .selected_branch_bytes(snapshot_id)
-            .or_else(|| self.published.selected_branch_bytes(snapshot_id))
+            .branch_bytes(snapshot_id)
+            .or_else(|| self.published.branch_bytes(snapshot_id))
     }
 
     /// Whether either registry still knows this identity, answered by one
@@ -187,6 +208,30 @@ impl SnapshotHandles {
         self.published.binding(snapshot_id)
     }
 
+    pub fn published_handle(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<SnapshotHandle> {
+        self.published.handle(runtime_instance_id, snapshot_id)
+    }
+
+    pub fn published_reading_basis(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<VisibilitySnapshotBasis> {
+        self.published.reading_basis(snapshot_id)
+    }
+
+    pub fn published_reading_binding(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<(SnapshotHandle, VisibilitySnapshotBasis, SnapshotReadPolicy)> {
+        self.published
+            .reading_binding(runtime_instance_id, snapshot_id)
+    }
+
     pub fn published_binding_for_version(
         &self,
         version_id: VersionId,
@@ -225,9 +270,7 @@ impl SnapshotHandles {
         &self,
         id: crate::snapshots::data::SnapshotId,
     ) -> Option<std::sync::Weak<crate::branch::root::RelationalBranchRoot>> {
-        self.published
-            .binding(id)
-            .map(|binding| std::sync::Arc::downgrade(&binding.basis.retain_root()))
+        self.published.observe_root(id)
     }
 
     pub(crate) fn while_published_registry_locked<R>(

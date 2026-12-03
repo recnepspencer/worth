@@ -104,6 +104,11 @@ impl RelationalContentFormatRegistry {
     pub fn snapshot(&self) -> crate::content::schema::RelationalContentSchemaSnapshot {
         self.snapshot.clone()
     }
+    /// Whether both registries declare the same content schema, without
+    /// copying either snapshot.
+    pub fn declares_same_schema(&self, other: &Self) -> bool {
+        self.snapshot == other.snapshot
+    }
     fn refresh_snapshot(&mut self) {
         self.snapshot = crate::content::schema::RelationalContentSchemaSnapshot::new(
             self.formats

@@ -36,28 +36,14 @@ pub fn resolve_snapshot_handle<'a>(
     if handle.runtime_instance_id != directory.runtime_identity {
         return None;
     }
-    if let Some(binding) = directory
+    directory
         .visibility
-        .active_handle_binding(handle.snapshot_id)
-    {
-        return Some(SnapshotHandle {
-            runtime_instance_id: directory.runtime_identity,
-            branch_id: binding.branch_id.clone(),
-            snapshot_id: handle.snapshot_id,
-            version_id: binding.version_id,
-            read_policy: binding.read_policy,
-        });
-    }
-    let binding = directory
-        .visibility
-        .published_snapshot_binding(handle.snapshot_id)?;
-    Some(SnapshotHandle {
-        runtime_instance_id: directory.runtime_identity,
-        branch_id: binding.branch_id,
-        snapshot_id: handle.snapshot_id,
-        version_id: binding.version_id,
-        read_policy: binding.read_policy,
-    })
+        .active_handle(directory.runtime_identity, handle.snapshot_id)
+        .or_else(|| {
+            directory
+                .visibility
+                .published_snapshot_handle(directory.runtime_identity, handle.snapshot_id)
+        })
 }
 
 pub fn resolve_snapshot_basis<'a>(
@@ -68,16 +54,14 @@ pub fn resolve_snapshot_basis<'a>(
     if handle.runtime_instance_id != directory.runtime_identity {
         return None;
     }
-    if let Some(binding) = directory
-        .visibility
-        .active_handle_binding(handle.snapshot_id)
-    {
-        return Some(binding.basis.reading());
-    }
     directory
         .visibility
-        .published_snapshot_binding(handle.snapshot_id)
-        .map(|binding| binding.basis.reading())
+        .active_reading_basis(handle.snapshot_id)
+        .or_else(|| {
+            directory
+                .visibility
+                .published_reading_basis(handle.snapshot_id)
+        })
 }
 
 #[derive(Clone, Copy)]
@@ -98,19 +82,11 @@ pub fn resolve_snapshot_state<'a, E>(
     if handle.runtime_instance_id != inputs.directory.runtime_identity {
         return Ok(None);
     }
-    if let Some(binding) = inputs
+    if let Some((resolved_handle, basis, _)) = inputs
         .directory
         .visibility
-        .active_handle_binding(handle.snapshot_id)
+        .active_reading_binding(inputs.directory.runtime_identity, handle.snapshot_id)
     {
-        let resolved_handle = SnapshotHandle {
-            runtime_instance_id: inputs.directory.runtime_identity,
-            branch_id: binding.branch_id,
-            snapshot_id: handle.snapshot_id,
-            version_id: binding.version_id,
-            read_policy: binding.read_policy,
-        };
-        let basis = binding.basis.reading();
         demand(&basis)?;
         let state = materialize_selected_state(
             inputs.cache,
@@ -131,27 +107,19 @@ fn resolve_published_snapshot_state<E>(
     handle: &SnapshotHandle,
     demand: impl FnOnce(&VisibilitySnapshotBasis) -> Result<(), E>,
 ) -> Result<Option<ResolvedVisibilitySnapshot>, E> {
-    let Some(binding) = inputs
+    let Some((resolved_handle, basis, read_policy)) = inputs
         .directory
         .visibility
-        .published_snapshot_binding(handle.snapshot_id)
+        .published_reading_binding(inputs.directory.runtime_identity, handle.snapshot_id)
     else {
         return Ok(None);
     };
-    let resolved_handle = SnapshotHandle {
-        runtime_instance_id: inputs.directory.runtime_identity,
-        branch_id: binding.branch_id,
-        snapshot_id: handle.snapshot_id,
-        version_id: binding.version_id,
-        read_policy: binding.read_policy,
-    };
-    let basis = binding.basis.reading();
     demand(&basis)?;
     let state = materialize_selected_state(inputs.cache, &basis, true).unwrap_or_else(|| {
         basis.clone().build_visibility_state(
             inputs.directory.runtime_identity,
             handle.snapshot_id,
-            binding.read_policy,
+            read_policy,
         )
     });
     Ok(Some(ResolvedVisibilitySnapshot {

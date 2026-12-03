@@ -221,8 +221,11 @@ impl SnapshotState {
     /// The same derived state with a fresh basis residency for one read.
     pub fn reading(&self) -> Self {
         Self {
+            handle: self.handle.clone(),
             basis: self.basis.reading(),
-            ..self.clone()
+            pinned_partitions: self.pinned_partitions.clone(),
+            pinned_entity_count: self.pinned_entity_count,
+            pinned_relation_count: self.pinned_relation_count,
         }
     }
 

@@ -121,6 +121,34 @@ impl VisibilitySubsystem {
         self.handles.active_binding(snapshot_id)
     }
 
+    pub fn active_handle(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<crate::snapshots::data::SnapshotHandle> {
+        self.handles.active_handle(runtime_instance_id, snapshot_id)
+    }
+
+    pub fn active_reading_basis(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<crate::history::retention::VisibilitySnapshotBasis> {
+        self.handles.active_reading_basis(snapshot_id)
+    }
+
+    pub fn active_reading_binding(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<(
+        crate::snapshots::data::SnapshotHandle,
+        crate::history::retention::VisibilitySnapshotBasis,
+        crate::snapshots::data::SnapshotReadPolicy,
+    )> {
+        self.handles
+            .active_reading_binding(runtime_instance_id, snapshot_id)
+    }
+
     pub fn with_selected_snapshot_head<R>(
         &self,
         snapshot_id: SnapshotId,
@@ -185,6 +213,35 @@ impl VisibilitySubsystem {
         snapshot_id: SnapshotId,
     ) -> Option<SnapshotHandleBinding> {
         self.handles.published_binding(snapshot_id)
+    }
+
+    pub fn published_snapshot_handle(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<crate::snapshots::data::SnapshotHandle> {
+        self.handles
+            .published_handle(runtime_instance_id, snapshot_id)
+    }
+
+    pub fn published_reading_basis(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<crate::history::retention::VisibilitySnapshotBasis> {
+        self.handles.published_reading_basis(snapshot_id)
+    }
+
+    pub fn published_reading_binding(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<(
+        crate::snapshots::data::SnapshotHandle,
+        crate::history::retention::VisibilitySnapshotBasis,
+        crate::snapshots::data::SnapshotReadPolicy,
+    )> {
+        self.handles
+            .published_reading_binding(runtime_instance_id, snapshot_id)
     }
 
     pub fn published_snapshot_binding_for_version(

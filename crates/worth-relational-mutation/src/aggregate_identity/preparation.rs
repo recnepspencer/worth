@@ -59,7 +59,7 @@ pub struct AggregateAdmission {
     pub(super) storage_retention: Option<ExecutionMemoryReservation>,
 }
 pub struct PreparedConsequences {
-    pub apply: AuthoritativeApplyPlan,
+    pub apply: AuthoritativeApplyPlan<'static>,
     pub(crate) demands: consequence_plan::RecordDemands,
     pub admission: AggregateAdmission,
 }
@@ -87,7 +87,7 @@ pub(super) struct PreparedAggregateArtifact {
 }
 struct PreparedValue {
     facts: Vec<TouchedAggregatePartitionFact>,
-    apply: AuthoritativeApplyPlan,
+    apply: AuthoritativeApplyPlan<'static>,
     demands: consequence_plan::RecordDemands,
     admission: MergedCommitPlan,
     projection: ProjectionData,
@@ -96,7 +96,7 @@ struct PreparedValue {
 }
 impl ChargedBytes for PreparedValue {
     fn additional_charged_bytes(&self) -> u64 {
-        let backing = (self.apply.merged_intents.capacity()
+        let backing = (self.apply.owned_intent_capacity()
             + self.admission.merged_intents.capacity()) as u64
             * std::mem::size_of::<
                 crate::contracts::transactions::data::intents::mutation_intent::MutationIntent,
@@ -210,7 +210,7 @@ pub(super) fn prepare(
                 apply: AuthoritativeApplyPlan {
                     transaction_id: business.transaction_id(),
                     version_id: version,
-                    merged_intents: Vec::new(),
+                    merged_intents: std::borrow::Cow::Owned(Vec::new()),
                 },
                 demands: plan.demands,
                 projection,
@@ -257,7 +257,7 @@ pub(super) fn prepare(
             apply: AuthoritativeApplyPlan {
                 transaction_id: business.transaction_id(),
                 version_id: version,
-                merged_intents: plan.intents,
+                merged_intents: std::borrow::Cow::Owned(plan.intents),
             },
             demands: plan.demands,
             admission,

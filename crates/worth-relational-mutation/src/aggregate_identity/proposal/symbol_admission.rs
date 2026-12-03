@@ -33,7 +33,7 @@ impl AggregateProposalBorrow<'_> {
         let after = InvariantStateView::new(&overlay, self.owner.identity.proposed_version_id());
         let mut kinds = BTreeSet::new();
         let mut raw = BTreeSet::new();
-        for intent in &consequences.apply.merged_intents {
+        for intent in consequences.apply.merged_intents.iter() {
             if policy.interns_requested_strings() {
                 intent
                     .collect_raw_client_keys(&mut raw, allocation)

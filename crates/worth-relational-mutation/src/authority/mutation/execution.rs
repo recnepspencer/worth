@@ -17,7 +17,7 @@ pub struct MutationApplyOutcome {
 pub fn apply_plan_to_working_state(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     state: &mut WorkingState,
-    apply_plan: &AuthoritativeApplyPlan,
+    apply_plan: &AuthoritativeApplyPlan<'_>,
     config: &MutationConfig,
     schema_registry: &RelationalSchemaRegistry,
     aspect_plans: &AspectContractPlanCatalog,
@@ -44,7 +44,7 @@ pub fn apply_plan_to_working_state(
 pub fn apply_plan_with_publication_edges(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     state: &mut WorkingState,
-    apply_plan: &AuthoritativeApplyPlan,
+    apply_plan: &AuthoritativeApplyPlan<'_>,
     config: &MutationConfig,
     schema_registry: &RelationalSchemaRegistry,
     aspect_plans: &AspectContractPlanCatalog,
@@ -75,7 +75,7 @@ pub fn apply_plan_with_publication_edges(
         estimated_mutation_effect_shape(&apply_plan.merged_intents);
     let mut effect = MutationEffect::with_capacity(expected_change_count, expected_event_count);
 
-    for intent in &apply_plan.merged_intents {
+    for intent in apply_plan.merged_intents.iter() {
         workspace.begin_intent(intent);
         let child = dispatch_intent(intent, &mut workspace)?;
         effect.accumulate(

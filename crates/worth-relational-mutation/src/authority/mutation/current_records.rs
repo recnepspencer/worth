@@ -319,7 +319,7 @@ impl<'a, 'request, 'scope, 'kernel, 'authority> Writer<'a, 'request, 'scope, 'ke
             &AuthoritativeApplyPlan {
                 transaction_id: self.candidate.merged_plan.transaction_id,
                 version_id: self.candidate.commit.version_id,
-                merged_intents: intents,
+                merged_intents: std::borrow::Cow::Owned(intents),
             },
             &config,
             schema.registry(),

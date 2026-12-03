@@ -69,7 +69,7 @@ pub fn verify(
     let apply = AuthoritativeApplyPlan {
         transaction_id: plan.transaction_id,
         version_id: version,
-        merged_intents: plan.merged_intents.clone(),
+        merged_intents: std::borrow::Cow::Borrowed(&plan.merged_intents),
     };
     let outcome = apply_plan_with_publication_edges(
         execution,

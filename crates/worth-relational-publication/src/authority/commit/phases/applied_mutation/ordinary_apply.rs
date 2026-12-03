@@ -31,7 +31,7 @@ pub(crate) fn apply<'a>(
     selected_state: &SelectedRelationalBranchRead<'_>,
     working_state: &WorkingState,
     merged_plan: &MergedCommitPlan,
-    apply_plan: &AuthoritativeApplyPlan,
+    apply_plan: &AuthoritativeApplyPlan<'_>,
     config: &contracts::config::data::policies::MutationConfig,
     schema: &worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority,
     identity: &worth_relational_mutation::internal_port::mvcc::validation::proposal_identity::RelationalMutationProposalIdentity,
@@ -107,16 +107,12 @@ pub fn apply_authored_prefix<'a>(
     content: &worth_relational_storage::internal_port::content::attachments::RelationalContentAttachments,
 ) -> Result<AppliedMutationCore, MutationApplyDenial> {
     let inputs = inputs.into();
-    // This apply owner needs its own copied intent storage. The authored plan
-    // retains its original reservation independently until coupled completion.
-    let _plan_memory = worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::reserve_copy(
-        execution,
-        worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::intent_bytes(&commands.merged_intents),
-    )?;
+    // The apply plan borrows the merged intents, which the normalized plan's
+    // own copy reservation already funds.
     let plan = AuthoritativeApplyPlan {
         transaction_id: commands.transaction_id,
         version_id: identity.proposed_version_id(),
-        merged_intents: commands.merged_intents.clone(),
+        merged_intents: std::borrow::Cow::Borrowed(&commands.merged_intents),
     };
     let config = inputs.mutation_config();
     let mut applied = apply(

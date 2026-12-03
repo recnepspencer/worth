@@ -25,14 +25,25 @@ struct LeasedCustomMeter {
     claimed_memory: AtomicU64,
     memory: std::sync::Mutex<Option<PreparationMemory>>,
     stop: std::sync::Mutex<Option<CustomPreparationStop>>,
+    planning: PlanningCounters,
 }
 
-// The leased meter's Arc and the work meter's two Arc counters coexist during
-// a visit/evaluation. Their actual ArcInner layouts include alignment padding.
+/// The unbounded rule counters every planning visit and plan item charges
+/// through. Their values are never read: without a maximum the count cannot
+/// exhaust, and a stop also records the leased first stop, after which every
+/// safe point of this budget refuses. Sharing them is therefore unobservable
+/// and spares two allocations per visit or item.
+struct PlanningCounters {
+    consumed: Arc<AtomicU64>,
+    exhausted: Arc<AtomicBool>,
+}
+
+// The leased meter's Arc, its shared planning counter pair and one evaluating
+// work meter's counter pair coexist. ArcInner layouts include padding.
 fn meter_metadata_bytes() -> u64 {
-    (std::mem::size_of::<(usize, usize, LeasedCustomMeter)>()
-        + std::mem::size_of::<(usize, usize, AtomicU64)>()
-        + std::mem::size_of::<(usize, usize, AtomicBool)>()) as u64
+    let counter_pair = std::mem::size_of::<(usize, usize, AtomicU64)>()
+        + std::mem::size_of::<(usize, usize, AtomicBool)>();
+    (std::mem::size_of::<(usize, usize, LeasedCustomMeter)>() + 2 * counter_pair) as u64
 }
 
 #[derive(Clone)]
@@ -64,6 +75,10 @@ impl CustomPreparationBudget {
             claimed_memory: AtomicU64::new(0),
             memory: std::sync::Mutex::new(None),
             stop: std::sync::Mutex::new(None),
+            planning: PlanningCounters {
+                consumed: Arc::new(AtomicU64::new(0)),
+                exhausted: Arc::new(AtomicBool::new(false)),
+            },
         }))
     }
 
@@ -126,23 +141,22 @@ impl CustomPreparationBudget {
 
     /// Candidate-local inspection is request work, not a rule's allowance.
     pub(crate) fn try_visit(&self, units: usize) -> bool {
-        let meter = CustomInvariantWorkMeter {
-            maximum: None,
-            consumed: Arc::new(AtomicU64::new(0)),
-            exhausted: Arc::new(AtomicBool::new(false)),
-            leased: Some(Arc::clone(&self.0)),
-        };
-        meter.try_charge_work(u64::try_from(units).unwrap_or(u64::MAX))
+        self.planning_meter()
+            .try_charge_work(u64::try_from(units).unwrap_or(u64::MAX))
     }
 
     pub(crate) fn try_plan_item(&self, retained_bytes: u64) -> bool {
-        let meter = CustomInvariantWorkMeter {
-            maximum: None,
-            consumed: Arc::new(AtomicU64::new(0)),
-            exhausted: Arc::new(AtomicBool::new(false)),
-            leased: Some(Arc::clone(&self.0)),
-        };
+        let meter = self.planning_meter();
         meter.try_charge_work(1) && meter.try_claim_bytes(retained_bytes)
+    }
+
+    fn planning_meter(&self) -> CustomInvariantWorkMeter {
+        CustomInvariantWorkMeter {
+            maximum: None,
+            consumed: Arc::clone(&self.0.planning.consumed),
+            exhausted: Arc::clone(&self.0.planning.exhausted),
+            leased: Some(Arc::clone(&self.0)),
+        }
     }
 }
 
