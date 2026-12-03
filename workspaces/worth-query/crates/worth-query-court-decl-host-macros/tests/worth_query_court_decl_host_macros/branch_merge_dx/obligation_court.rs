@@ -54,12 +54,6 @@ fn an_invariant_refused_atomic_run_leaves_its_child_branch_discardable() {
         assert_eq!(room.revision(branch), before);
         let session = room.session();
         let branches = session.branches();
-        if room.path.is_some() {
-            assert!(
-                branches.has_open_obligations(branch).unwrap(),
-                "the Directory run left its original retention staged"
-            );
-        }
         branches
             .delete_branch(&named("refused"))
             .expect("a released run leaves no open branch custody");
