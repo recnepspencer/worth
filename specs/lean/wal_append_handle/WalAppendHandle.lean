@@ -51,8 +51,8 @@ is free to take it, so no job waits behind a running one.
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:105-136 sha256:b6912730564bc2c8bbb5c830e472ffe2913b48e082e5ab56ab7f997307a5bd99
 -- proof-mirror: workspaces/worth-store/crates/worth-store-physical-backend/src/filesystem_media/media_owner.rs:310-368 sha256:70f1fc2fa108d67bc36b11abba7d1db83e39c553a5655b81dff578c944bc819b
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work/worker_pool.rs:46-99 sha256:f530aba992a15cf6533624041e81092d285aa8f3ca476a74eafa854a0fba37cf
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:146-181 sha256:a86b2971b8c5fff9d5e5e2bdbdd5bfb34d5fbd33ffe0eeace3b98804247d9689
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:184-202 sha256:a2df36eaeb30bcbae77ac191db7be54586764b7e4949b19b37af874bd892ca8d
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:148-183 sha256:a86b2971b8c5fff9d5e5e2bdbdd5bfb34d5fbd33ffe0eeace3b98804247d9689
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/lifecycle/managed_work.rs:186-204 sha256:a2df36eaeb30bcbae77ac191db7be54586764b7e4949b19b37af874bd892ca8d
 namespace WalAppendHandle
 
 /-! ## Media -/

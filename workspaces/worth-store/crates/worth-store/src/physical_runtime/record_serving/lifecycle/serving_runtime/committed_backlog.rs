@@ -52,7 +52,8 @@ impl ServingPhysicalRuntime {
         self.parts.publication.committed_backlog_drain_due()
     }
 
-    /// Resident bytes of WAL-first commits not yet taken for publication.
+    /// Resident bytes of unpublished WAL-first commits, including any chain
+    /// taken by an in-flight publication.
     pub fn committed_backlog_bytes(&self) -> u64 {
         self.parts.publication.committed_backlog_bytes()
     }

@@ -360,8 +360,12 @@ impl PhysicalCurrentRootOwner {
         self.settle_completed_candidate_growth(members);
     }
 
-    pub(in crate::physical_runtime) fn has_committed_chain(&self) -> bool {
-        !self.lock_publication_state().committed.is_empty()
+    /// Whether any unpublished deltas remain resident (waiting or taken by a
+    /// publication in flight), alongside their total resident bytes.
+    pub(in crate::physical_runtime) fn committed_backlog_state(&self) -> (bool, u64) {
+        let state = self.lock_publication_state();
+        let has_backlog = !state.committed.is_empty() || state.taken_bytes > 0;
+        (has_backlog, state.committed_chain_bytes())
     }
 
     /// Bytes held resident by unpublished deltas (the checkpoint backlog),

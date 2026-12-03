@@ -191,9 +191,8 @@ impl RecordPublicationDirector {
             BacklogBound::Soft => (memory / 2, limit / 2),
             BacklogBound::Hard => (memory, limit / 4),
         };
-        self.root_owner.has_committed_chain()
-            && (self.root_owner.committed_chain_bytes() >= memory_share
-                || headroom < headroom_share)
+        let (has_backlog, backlog_bytes) = self.root_owner.committed_backlog_state();
+        has_backlog && (backlog_bytes >= memory_share || headroom < headroom_share)
     }
 
     fn publish_taken_chain(
