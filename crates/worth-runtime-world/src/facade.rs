@@ -55,7 +55,7 @@ pub use crate::branch::{
     ProductBranchCurrentnessDenial, ProductBranchCurrentnessFailure, ProductBranchHistoryTraversal,
     ProductBranchInventoryDenial, ProductBranchName, ProductBranchNameDenial,
     ProductBranchObservation, ProductBranchObservationMismatch,
-    ProductBranchObservationMismatchAxis, ProductBranchReferenceDescription,
+    ProductBranchObservationMismatchAxis, ProductBranchPurpose, ProductBranchReferenceDescription,
     ProductBranchReferenceReadmissionDenial, ProductBranchReferenceSnapshot,
     ProductBranchRetirementReport, ProductExactHistoryCursor, ProductExactHistoryDenial,
     ProductExactHistoryPage, RecoveredRuntimeWorldRootAuthority, RelationalBranchCreationPlan,

@@ -190,6 +190,7 @@ where
                     commit_generation,
                 },
                 program_revision: revision,
+                purpose: attempt.plan().purpose(),
                 relational,
                 signal: attempt.plan().signal(),
             }),

@@ -129,6 +129,7 @@ pub struct RelationalAuthorizationPathPlan {
     predicates: Vec<RelationalAuthorizationPredicate>,
     field_constraints: Vec<RelationalAuthorizationFieldConstraint>,
     entity_anchors: Vec<RelationalAuthorizationEntityAnchor>,
+    resource_path: Option<(usize, EntityId)>,
     related_entities: Vec<RelationalAuthorizationRelatedEntityConstraint>,
     exact_adjacencies: Vec<RelationalAuthorizationExactAdjacencyConstraint>,
 }
@@ -143,6 +144,7 @@ impl RelationalAuthorizationPathPlan {
             predicates: predicates.into_iter().collect(),
             field_constraints: Vec::new(),
             entity_anchors: Vec::new(),
+            resource_path: None,
             related_entities: Vec::new(),
             exact_adjacencies: Vec::new(),
         }
@@ -170,6 +172,20 @@ impl RelationalAuthorizationPathPlan {
     ) -> Self {
         self.entity_anchors = anchors.into_iter().collect();
         self
+    }
+
+    /// Constrain the final `hops` to paths ending at this exact resource.
+    /// The evaluator reads that segment from the resource toward the root.
+    pub fn pin_resource_path(mut self, hops: usize, resource: EntityId) -> Self {
+        if hops != 0 {
+            let start = self.traversals.len().saturating_sub(hops);
+            self.resource_path = Some((start, resource));
+        }
+        self
+    }
+
+    pub(crate) fn resource_path(&self) -> Option<(usize, EntityId)> {
+        self.resource_path
     }
 
     pub fn with_related_entities(

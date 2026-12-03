@@ -4,8 +4,7 @@ use worth_foundational::facade::CanonicalTimestamp;
 use worth_query_execution_attempt::facade::ports::PredicatePreparationFactoryPort;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 use worth_relational::facade::mvcc::{
-    BranchBoundRelationalTransaction, RelationalCommitOrigin, RelationalOperationControl,
-    RelationalTransactionIntent,
+    BranchBoundRelationalTransaction, RelationalInstalledApplicationPublicationAuthority,
 };
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{
@@ -30,13 +29,14 @@ pub(in super::super) fn stage_transaction(
         Option<WorkerIntentBatch>,
         Option<worth_relational::facade::lineage::CommitNamingPlan>,
     ),
-    admitted_at: Option<CanonicalTimestamp>,
+    admission: SettlementJudgment<'_>,
 ) -> Result<BranchBoundRelationalTransaction, Denial> {
     let mut transaction = runtime
-        .begin_branch_transaction_with_control(
+        .begin_branch_settlement_transaction(
             target,
-            RelationalTransactionIntent::carrying_identities(),
-            settlement_control(admitted_at),
+            admission.installed,
+            admission.proof,
+            admission.admitted_at,
         )
         .map_err(|_| Denial::Moved)?;
     if let Some(batch) = batch {
@@ -90,20 +90,17 @@ pub(in super::super) fn judge(
         Option<WorkerIntentBatch>,
         Option<worth_relational::facade::lineage::CommitNamingPlan>,
     ),
-    admitted_at: Option<CanonicalTimestamp>,
+    admission: SettlementJudgment<'_>,
     factory: Option<&dyn PredicatePreparationFactoryPort>,
 ) -> Result<JudgedMerge, Denial> {
-    let transaction = stage_transaction(runtime, execution, basis, staged, admitted_at)?;
+    let transaction = stage_transaction(runtime, execution, basis, staged, admission)?;
     validate_transaction(runtime, execution, transaction, factory)
 }
 
-fn settlement_control(admitted_at: Option<CanonicalTimestamp>) -> RelationalOperationControl {
-    let control = RelationalOperationControl::uninterrupted()
-        .with_commit_origin(RelationalCommitOrigin::BranchSettlement);
-    match admitted_at {
-        Some(admitted_at) => control.with_admission_time(admitted_at),
-        None => control,
-    }
+pub(in super::super) struct SettlementJudgment<'a> {
+    pub(in super::super) installed: &'a RelationalInstalledApplicationPublicationAuthority,
+    pub(in super::super) proof: worth_proof::AdmittedBranchSettlement,
+    pub(in super::super) admitted_at: CanonicalTimestamp,
 }
 
 fn content_references(

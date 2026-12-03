@@ -13,6 +13,8 @@ mod fixture_owner_authorization;
 mod access_fragment_dx;
 #[path = "worth_query_court_decl_host_macros/admission_time_dx/mod.rs"]
 mod admission_time_dx;
+#[path = "worth_query_court_decl_host_macros/auth_trace.rs"]
+mod auth_trace;
 #[path = "worth_query_court_decl_host_macros/authorization_contract_open.rs"]
 mod authorization_contract_open;
 #[path = "worth_query_court_decl_host_macros/body_admission_time_dx/mod.rs"]

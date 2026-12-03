@@ -162,6 +162,16 @@ impl WorthQueryRequestScope {
         self.deadline.clone()
     }
 
+    /// Limit this request further on its own clock, preserving existing limits.
+    pub fn bounded_by(mut self, until: Instant) -> Self {
+        let bound = self.clock.deadline_at(until);
+        self.deadline = Some(match self.deadline.take() {
+            Some(existing) => existing.meet(bound),
+            None => bound,
+        });
+        self
+    }
+
     pub fn cancellation(&self) -> &WorthQueryCancellationToken {
         &self.cancellation
     }

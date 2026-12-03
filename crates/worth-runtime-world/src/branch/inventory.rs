@@ -20,6 +20,7 @@ pub struct InstalledProductBranchMetadata {
     pub(crate) head_commit: CompositeCommitIdentity,
     pub(crate) served_as_root: bool,
     pub(crate) archived: bool,
+    pub(crate) purpose: super::ProductBranchPurpose,
 }
 
 impl InstalledProductBranchMetadata {
@@ -43,6 +44,10 @@ impl InstalledProductBranchMetadata {
     /// the serving root, durably across reopen.
     pub const fn served_as_root(&self) -> bool {
         self.served_as_root
+    }
+
+    pub const fn purpose(&self) -> super::ProductBranchPurpose {
+        self.purpose
     }
 
     pub const fn is_archived(&self) -> bool {

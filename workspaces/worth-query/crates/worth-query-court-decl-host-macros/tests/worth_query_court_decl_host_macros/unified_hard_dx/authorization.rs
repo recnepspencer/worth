@@ -6,7 +6,7 @@ use super::{actions::*, body_links::*, rename_task::*, schema::*};
 pub(super) const OWNER_PRINCIPAL_IDENTITY: u64 = 1;
 
 pub struct DaymarkOwnerAuthorization;
-struct AdministerDaymark;
+pub(super) struct AdministerDaymark;
 struct DaymarkOwnerPolicy;
 
 impl OperationRequiresAbility<DisableMappingOperation> for AdministerDaymark {}
@@ -61,4 +61,29 @@ impl Registration<DaymarkSchema> for DaymarkOwnerAuthorization {
             .operation_requires_ability(SetDependencyOperation::reference(), ability)
             .operation_requires_ability(SetTaskStateOperation::reference(), ability))
     }
+}
+
+pub(super) fn governs() -> worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion<
+    DaymarkSchema,
+    DaymarkContext,
+    AdministerDaymark,
+    impl RecordSelection<Entity = Principal, Value = u64> + Send + Sync,
+> {
+    governs_scope(OWNER_PRINCIPAL_IDENTITY)
+}
+
+pub(super) fn governs_scope(
+    scope: u64,
+) -> worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion<
+    DaymarkSchema,
+    DaymarkContext,
+    AdministerDaymark,
+    impl RecordSelection<Entity = Principal, Value = u64> + Send + Sync,
+> {
+    worth_query_host::facade::eligibility::WorthQueryEligibilityQuestion::new(
+        DaymarkContext,
+        ApplicationAbilityRef::from_schema_identifiers("AdministerDaymark", "Principal"),
+        PrincipalFactsValue::select_principal_id(),
+        scope,
+    )
 }

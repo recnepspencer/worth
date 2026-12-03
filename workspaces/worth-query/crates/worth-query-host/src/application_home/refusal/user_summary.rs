@@ -74,7 +74,8 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
             | Phase::WorldRoot { .. }
             | Phase::QueryAttachment { .. }
             | Phase::CustodyReadmission { .. }
-            | Phase::OwnerAdmission { .. } => STORAGE,
+            | Phase::OwnerAdmission { .. }
+            | Phase::GestureRecovery { .. } => STORAGE,
             Phase::HistoricalBranchReconciliation { cause, .. } => match cause {
                 worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial::Interrupted(
                     worth_query_execution::facade::application_contribution::WorthQueryManagedComputationInterruption::DeadlineExceeded,

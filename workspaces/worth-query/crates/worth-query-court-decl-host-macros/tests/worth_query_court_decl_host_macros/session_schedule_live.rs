@@ -39,6 +39,7 @@ fn follow_the_clock(home: Home<Program>, clock: &WorthQueryAdmissionClock) {
         let report = session
             .schedule()
             .catch_up_until::<Recurrence>(
+                &home.desktop_clock::<Recurrence>().unwrap(),
                 WorthQueryClockCoordinate::from_nanoseconds(now),
                 WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap(),
             )
@@ -101,7 +102,11 @@ fn a_live_view_refuses_another_homes_clock_without_consuming_its_timer() {
         receiving.branch().occurrence_ordinal(),
         issuing.branch().occurrence_ordinal()
     );
-    assert_clock_affinity(&receiving, &issuing);
+    assert_clock_affinity(
+        &receiving,
+        &issuing,
+        &issuing_home.desktop_clock::<Recurrence>().unwrap(),
+    );
 }
 
 #[test]
@@ -117,10 +122,14 @@ fn a_fork_live_view_refuses_its_parent_clock_without_consuming_its_timer() {
         .session(&parent.current_principal(), &parent.fresh_scope())
         .unwrap();
     assert_ne!(fork.branch(), parent.branch());
-    assert_clock_affinity(&fork, &parent);
+    assert_clock_affinity(&fork, &parent, &home.desktop_clock::<Recurrence>().unwrap());
 }
 
-fn assert_clock_affinity(receiving: &Session<'_, Program>, issuing: &Session<'_, Program>) {
+fn assert_clock_affinity(
+    receiving: &Session<'_, Program>,
+    issuing: &Session<'_, Program>,
+    clock: &worth_query_host::facade::temporal_contribution::WorthQueryDesktopClockHandle<Clock>,
+) {
     let query = || WatchRules { hub: "hub".into() };
     let mut receiving_view = receiving.subscribe(query()).unwrap();
     let mut issuing_view = issuing.subscribe(query()).unwrap();
@@ -132,6 +141,7 @@ fn assert_clock_affinity(receiving: &Session<'_, Program>, issuing: &Session<'_,
     let fired = issuing
         .schedule()
         .catch_up_until::<Recurrence>(
+            clock,
             WorthQueryClockCoordinate::from_nanoseconds(10),
             WorthQueryTemporalCatchUpPolicy::bounded(1).unwrap(),
         )

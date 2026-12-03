@@ -19,7 +19,8 @@ use worth_query_decl::facade::{
 use worth_query_host::{
     facade::{
         admission::authenticated_principal::{
-            WorthQueryAdmissionClock, WorthQueryLocalProcessPrincipal as LocalPrincipal,
+            WorthQueryAdmissionClock, WorthQueryAdmissionTimeController,
+            WorthQueryLocalProcessPrincipal as LocalPrincipal,
         },
         application_contribution::{
             WorthQueryApplicationConditionalPackageContract as ConditionalContract,
@@ -168,7 +169,12 @@ worth_query_operation!(Fire for Schema, input WorthQueryRecurringOccurrenceBindi
 worth_query_operation_reads!(Fire => [Id, Revision, Lifecycle]);
 worth_query_operation_writes!(Fire => [Revision, Lifecycle]);
 
-struct Recurrence;
+struct Recurrence(Option<WorthQueryAdmissionTimeController>);
+
+struct ScheduleFixtureConfig {
+    rule: WorthQueryRecurringConfig,
+    expires_caller_when_firing: Option<WorthQueryAdmissionTimeController>,
+}
 type Node = WorthQueryRecurringNode<Recurrence>;
 type Clock = WorthQueryRecurringClock<Recurrence>;
 type FireEffects = WorthQueryApplicationEffectProgramBuilder<Schema, Fire, Occurrence, Rule>;
@@ -235,6 +241,11 @@ impl WorthQueryTemporalOperationInvoker<Schema, Fire, Occurrence, Rule> for Recu
     ) -> Result<(), InvocationFailure> {
         let refused =
             |_| InvocationFailure::new(FailureKind::InvocationRejected, "Cannot update the rule.");
+        if input.fired_count == 0
+            && let Some(time) = &self.0
+        {
+            time.advance(Duration::from_secs(3)).unwrap();
+        }
         let rule = effects.projected_entity(&target).map_err(refused)?;
         effects
             .write_field(&rule, RuleFacts::fired(), input.fired_count + 1)
@@ -252,7 +263,7 @@ fn node_spec() -> WorthQueryDesktopTemporalNodeSpec {
     )
 }
 impl WorthQueryApplicationConditionalBinding<Schema> for Recurrence {
-    type Configuration = WorthQueryRecurringConfig;
+    type Configuration = ScheduleFixtureConfig;
     type Installed = WorthQueryInstalledDesktopTemporalClock<Schema, Node, Clock>;
     type Operation = Fire;
     const IDENTITY: &'static str = "court.schedule.recurrence";
@@ -276,6 +287,7 @@ impl WorthQueryApplicationConditionalBinding<Schema> for Recurrence {
             WorthQueryClockCoordinate::from_nanoseconds(0),
         );
         let principal_source = config
+            .rule
             .admit_owner::<Schema, Self>(installation.installed_schema())
             .unwrap();
         install_desktop_temporal_clock_operation(
@@ -293,7 +305,7 @@ impl WorthQueryApplicationConditionalBinding<Schema> for Recurrence {
                 principal_source,
                 scope_field: RuleIdentity::id(),
                 scope_value: "hub".to_owned(),
-                invoker: Recurrence,
+                invoker: Recurrence(config.expires_caller_when_firing),
                 identity_field: RuleIdentity::id(),
                 revision_field: RuleFacts::revision(),
                 lifecycle_field: RuleFacts::lifecycle(),
@@ -360,36 +372,5 @@ fn seed(
     graph.bind_relation(link)
 }
 
-#[test]
-fn schedule_catches_up_missed_occurrences_once_across_directory_reopen() {
-    use RuleLifecycle::{Active, Completed};
-    use WorthQueryTemporalCatchUpStatus::{CaughtUp, StepLimitReached};
-    let directory = TestDirectory::new("catch-up");
-    let clock = WorthQueryAdmissionClock::system();
-    for (steps, status, fired, expected) in [
-        (1, StepLimitReached, 1, (2, 20, 1, Active)),
-        (4, CaughtUp, 2, (4, 30, 3, Completed)),
-        (4, CaughtUp, 0, (4, 30, 3, Completed)),
-    ] {
-        let home = Home::open_directory(directory.path(), config(&clock))
-            .expect("open the recurring-rule Directory Home");
-        let session = home.local_session(owner(), &clock).unwrap();
-        let query = ReadRules { hub: "hub".into() };
-        let before = session.query_result(query.clone()).unwrap();
-        let version = before.receipt().inspect().basis().version();
-        drop(before);
-        let schedule = session.schedule();
-        let policy = WorthQueryTemporalCatchUpPolicy::bounded(steps).unwrap();
-        let now = WorthQueryClockCoordinate::from_nanoseconds(35);
-        let report = schedule.catch_up_until::<Recurrence>(now, policy).unwrap();
-        assert_eq!(report.status(), &status);
-        assert_eq!(report.fired(), fired);
-        let after = session.query_result(query).unwrap();
-        let native_version = after.receipt().inspect().basis().version();
-        assert_eq!(native_version, version + fired as u64);
-        let [row]: [RuleRow; 1] = after.into_rows().try_into().unwrap();
-        assert_eq!((row.revision, row.due, row.fired, row.lifecycle), expected);
-        drop(report);
-        home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
-    }
-}
+#[path = "session_schedule_progress.rs"]
+mod progress;

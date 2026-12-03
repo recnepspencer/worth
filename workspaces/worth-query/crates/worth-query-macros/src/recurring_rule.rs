@@ -29,7 +29,7 @@
 //! `revision` on the installed interval until `max_fires`, then marks the rule
 //! `Completed`. `Rule::seed_hub` and `Rule::seed_rule` create the hub and
 //! initial rules from a Home's initial state; a session pumps missed
-//! occurrences with `session.schedule().catch_up_until::<Rule>(now, policy)`.
+//! occurrences with `session.schedule().catch_up_until::<Rule>(&clock_authority, now, policy)`.
 //! Optional `on_fire = handler` authors domain effects in the fire's candidate.
 //! `prepare_fire(handler, Decision)` reads on its admitted basis and passes the
 //! decision to the effect hook. `access(..)` extends the fire operation.

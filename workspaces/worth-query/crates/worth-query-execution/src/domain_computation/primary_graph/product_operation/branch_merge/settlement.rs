@@ -1,6 +1,8 @@
 //! Judging a merge's records by the target's rules, and publishing them once.
 mod staging;
 pub(super) use staging::{judge, refusal, stage_transaction, validate_transaction};
+mod admission;
+pub(super) use admission::judgment;
 
 use std::collections::BTreeMap;
 
@@ -312,17 +314,14 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     if let Some(coupling) = coupling {
         let overlay = super::settlement_coupled::BatchKeyOverlay::from_batch(batch.as_ref());
         let basis = target.basis().relational_basis();
-        let admitted_at = application
-            .inner
-            .settlement_admitted_at(basis.identity().branch_id())
-            .ok();
+        let admission = judgment(application, basis)?;
         let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
             stage_transaction(
                 runtime,
                 &execution,
                 (basis, content),
                 (batch, naming),
-                admitted_at,
+                admission,
             )
         })?;
         return match super::settlement_coupled::try_publish_coupled(

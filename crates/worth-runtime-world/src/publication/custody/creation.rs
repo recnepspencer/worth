@@ -76,7 +76,11 @@ impl ActiveAttemptCustody {
         resources.history_custody = ActiveHistoryCustody::Installed(protection);
     }
 
-    pub(crate) fn prepare_creation_cell(&mut self, snapshot: ProductBranchReferenceSnapshot) {
+    pub(crate) fn prepare_creation_cell(
+        &mut self,
+        snapshot: ProductBranchReferenceSnapshot,
+        purpose: crate::branch::ProductBranchPurpose,
+    ) {
         let mut lease = self.lease_resources();
         lease.assemble_head(snapshot);
         let resources = lease.resources_mut();
@@ -85,7 +89,10 @@ impl ActiveAttemptCustody {
             .take()
             .expect("head assembly completed");
         match ProductBranchReferenceCell::new(head) {
-            Ok(cell) => resources.creation.as_mut().expect("creation custody").cell = Some(cell),
+            Ok(cell) => {
+                resources.creation.as_mut().expect("creation custody").cell =
+                    Some(cell.with_purpose(purpose))
+            }
             Err(failure) => {
                 resources.product_head = Some(failure.into_protection());
                 panic!("the admitted creation head binds its cell");

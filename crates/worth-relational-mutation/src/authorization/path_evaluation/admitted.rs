@@ -15,6 +15,7 @@ pub mod constraints;
 pub mod field;
 mod modes;
 pub mod relations;
+mod resource_path;
 pub mod state;
 use state::{Context, State, Witness};
 
@@ -76,7 +77,10 @@ pub(in crate::internal_port::authorization) fn reach<
     state.counters.maximum_frontier_width =
         state.counters.maximum_frontier_width.max(frontier.len());
     constraints::apply(execution, context, path, 0, &mut frontier, state)?;
-    for (index, traversal) in path.traversals().iter().enumerate() {
+    let stop = path
+        .resource_path()
+        .map_or(path.traversals().len(), |(start, _)| start);
+    for (index, traversal) in path.traversals().iter().take(stop).enumerate() {
         admission::prepare(state.admission, 1 + path.entity_anchors().len() as u64, 0)?;
         let anchor = super::unique_anchor_at(path, index + 1);
         frontier = traverse(execution, context, traversal, anchor, &frontier, state)?;
@@ -86,6 +90,11 @@ pub(in crate::internal_port::authorization) fn reach<
         if frontier.is_empty() {
             break;
         }
+    }
+    if !frontier.is_empty()
+        && let Some((start, resource)) = path.resource_path()
+    {
+        return resource_path::extend(execution, context, path, start, resource, frontier, state);
     }
     Ok(frontier)
 }

@@ -1,5 +1,6 @@
 //! A settlement commit couples producer outputs only under its admitted move.
 use super::*;
+use worth_relational_contracts::internal_port::runtime::operation_control::RelationalOperationControlOwnerPort as _;
 
 impl BranchBoundRelationalTransaction {
     /// Attach installed producer dispatch to a settlement commit: a transaction
@@ -15,6 +16,12 @@ impl BranchBoundRelationalTransaction {
     ) -> Result<RelationalAuthoredCoupledTransaction, TransactionCommitError> {
         if self.authored_coupling.is_some()
             || !installed.authority().admits_settlement_coupling(&coupling)
+            || !self.control.branch_settlement().is_some_and(|proof| {
+                installed.authority().admits_branch_settlement(
+                    proof,
+                    crate::mvcc::transaction::settlement_target(&self.basis),
+                )
+            })
             || !self.intent.carries_identities()
             || owners.source().settlement_sources().is_none()
             || !owners.stages().is_empty()
@@ -28,9 +35,6 @@ impl BranchBoundRelationalTransaction {
                 owners.source().subject(),
             ));
         }
-        self.control = self
-            .control
-            .with_commit_origin(crate::mvcc::RelationalCommitOrigin::BranchSettlement);
         self.authored_coupling = Some(Arc::new(BoundAuthoredCoupling {
             owners,
             applied: std::sync::Mutex::new(None),

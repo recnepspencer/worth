@@ -10440,10 +10440,12 @@ Other timed intents use the parts directly:
    coordinate, and writes `revision`, `lifecycle`, and `due` atomically in the
    same commit as `apply`.
 5. **Pump missed occurrences on reopen** with
-   `session.schedule().catch_up_until::<Binding>(now, policy)`. The Session
-   resolves the installed binding and supplies the execution budget, deadline,
-   and cancellation. The desktop clock is Home-wide per binding. Occurrences
-   fire on the Session's branch under the installed rule's authority.
+   `session.schedule().catch_up_until::<Binding>(&clock_authority, now, policy)`.
+   The Home operator obtains the authority with `home.desktop_clock::<Binding>()`.
+   The Session supplies the execution budget, deadline, and cancellation.
+   The pump admits its first step before it advances the Home-wide clock and
+   checks the Session's principal at each step. Occurrences fire on the Session's
+   branch under the installed rule's authority.
    Runtime integrations can use the low-level `pump_temporal_catch_up_until`
    or `pump_temporal_catch_up` with an explicit execution request. Their
    `_observing` forms stream delivery batches. The catch-up policy allows

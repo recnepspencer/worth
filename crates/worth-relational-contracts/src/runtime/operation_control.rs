@@ -33,7 +33,7 @@ pub struct RelationalOperationControl {
     patch_position_reservation_pause: Option<RelationalPatchPositionReservationPause>,
     boundary_pause: Option<RelationalBoundaryPause>,
     admission_time: Option<worth_foundational::facade::CanonicalTimestamp>,
-    commit_origin: RelationalCommitOrigin,
+    branch_settlement: Option<Arc<worth_proof::AdmittedBranchSettlement>>,
 }
 
 #[derive(Debug, Clone)]
@@ -117,17 +117,6 @@ impl RelationalOperationControl {
         self.admission_time
     }
 
-    /// The caller's declaration of how this attempt's commit holds its
-    /// records. Installed invariants observe exactly this value.
-    pub fn with_commit_origin(mut self, origin: RelationalCommitOrigin) -> Self {
-        self.commit_origin = origin;
-        self
-    }
-
-    pub fn commit_origin(&self) -> RelationalCommitOrigin {
-        self.commit_origin
-    }
-
     pub fn interruption(&self) -> Option<RelationalOperationInterruption> {
         if self.cancellation.requested.load(Ordering::Acquire) {
             return Some(RelationalOperationInterruption::Cancelled);
@@ -180,7 +169,7 @@ impl From<RelationalCancellationToken> for RelationalOperationControl {
             patch_position_reservation_pause: None,
             boundary_pause: None,
             admission_time: None,
-            commit_origin: RelationalCommitOrigin::Authored,
+            branch_settlement: None,
         }
     }
 }
@@ -193,12 +182,36 @@ pub mod fault_injection;
 
 /// Operations used by the Relational owners.
 pub trait RelationalOperationControlOwnerPort: Sized {
+    fn with_branch_settlement(self, proof: worth_proof::AdmittedBranchSettlement) -> Self;
+    fn branch_settlement(&self) -> Option<&worth_proof::AdmittedBranchSettlement>;
+    fn commit_origin(&self) -> RelationalCommitOrigin;
     fn pause_after_linearization_for_test(&self);
     fn pause_inside_critical_section_for_test(&self);
     fn pause_holding_patch_position_reservation_for_test(&self);
 }
 
 impl RelationalOperationControlOwnerPort for RelationalOperationControl {
+    /// Attach the installed application owner's sealed admission. The ordinary
+    /// transaction entry rejects settlement control. The settlement entry
+    /// admits it against the installed owner and target runtime first.
+    fn with_branch_settlement(mut self, proof: worth_proof::AdmittedBranchSettlement) -> Self {
+        self.branch_settlement = Some(Arc::new(proof));
+        self
+    }
+
+    fn branch_settlement(&self) -> Option<&worth_proof::AdmittedBranchSettlement> {
+        self.branch_settlement.as_deref()
+    }
+
+    fn commit_origin(&self) -> RelationalCommitOrigin {
+        match self.branch_settlement {
+            Some(_) => RelationalCommitOrigin::BranchSettlement(
+                commit_origin::RelationalBranchSettlementOrigin(()),
+            ),
+            None => RelationalCommitOrigin::Authored,
+        }
+    }
+
     fn pause_after_linearization_for_test(&self) {
         if let Some(pause) = &self.post_linearization_pause {
             pause.reached.wait();

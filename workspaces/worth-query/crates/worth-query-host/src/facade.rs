@@ -29,12 +29,12 @@ pub mod ordered_index;
 /// Shared scope access grants and authenticated single-owner remote transport.
 pub mod shared_access;
 pub use crate::application_home::{
-    discard_home, ApplicationHomeQueryRootDenial, HomeBranches, HomeCustodyReadmissionDenial,
-    HomeCustodyRetry, HomeOpenPhase, HomeStreams, HomeWorldAccessDenial, NoHomeProgramTransition,
-    PreviewMode, QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
-    UnadmittedHomeQueryService, WorldCompositionRetained, WorthQueryApplicationHome,
-    WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial,
-    WorthQueryApplicationHomeCheckpointInspection,
+    discard_home, ApplicationHomeQueryRootDenial, GestureRecoveryDenial, HomeBranches,
+    HomeCustodyReadmissionDenial, HomeCustodyRetry, HomeOpenPhase, HomeStreams,
+    HomeWorldAccessDenial, NoHomeProgramTransition, PreviewMode, QueryHomeProgramActivationDenial,
+    UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService, WorldCompositionRetained,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpoint,
+    WorthQueryApplicationHomeCheckpointDenial, WorthQueryApplicationHomeCheckpointInspection,
     WorthQueryApplicationHomeCheckpointJournalObservation,
     WorthQueryApplicationHomeCheckpointLimits, WorthQueryApplicationHomeCloseOutcome,
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,

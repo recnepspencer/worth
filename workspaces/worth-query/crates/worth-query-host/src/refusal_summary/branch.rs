@@ -221,7 +221,7 @@ impl WorthQueryUserFacingRefusal for MergeDenial {
                 PermissionDenied,
                 "This branch is protected against that change.",
             ),
-            Self::Read(_) | Self::RecordUnreadable => Summary::of(Unavailable),
+            Self::Read(_) | Self::RecordUnreadable | Self::TrustedTime(_) => Summary::of(Unavailable),
             Self::Content(cause) => super::stops::content(cause),
             Self::ReviewSourceNotPortable(_) => say(
                 Validation,

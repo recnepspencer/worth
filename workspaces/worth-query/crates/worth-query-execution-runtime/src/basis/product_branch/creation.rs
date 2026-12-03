@@ -32,7 +32,7 @@ pub struct WorthQueryProductBranchFork<'runtime> {
 }
 
 enum ForkName {
-    Workspace(super::WorthQueryWorkspaceBranchName),
+    Workspace(super::WorthQueryWorkspaceGestureFork),
     Declared(String),
     Reusable(String),
 }
@@ -123,9 +123,8 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
         self
     }
 
-    /// Name the fork as a workspace gesture, so a
-    /// reopened Home recognizes it from its durable World name.
-    pub fn with_workspace_name(mut self, name: super::WorthQueryWorkspaceBranchName) -> Self {
+    /// Mark the fork as a workspace gesture in the World reference.
+    pub fn as_workspace_gesture(mut self, name: super::WorthQueryWorkspaceGestureFork) -> Self {
         self.name = Some(ForkName::Workspace(name));
         self
     }
@@ -195,19 +194,9 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                     .map_err(WorthQueryProductBranchCreationDenial::World)
                     .map_err(WorthQueryProductBranchCreateError::Creation)?,
             };
-            // Both ordinals are u64. The ASCII prefix, bounded hexadecimal digits,
-            // and the fixed component suffixes fit both native name grammars/bounds.
             let product_name = match &name {
-                Some(ForkName::Workspace(name)) => name.with_ordinals(occurrence.ordinal(), ordinal),
-                Some(ForkName::Declared(name) | ForkName::Reusable(name)) => {
-                    if super::WorthQueryWorkspaceBranchName::is_reserved(name) {
-                        return Err(WorthQueryProductBranchCreateError::Creation(
-                            WorthQueryProductBranchCreationDenial::ReservedWorkspaceName,
-                        ));
-                    }
-                    name.clone()
-                }
-                None => format!("query-product-{ordinal}"),
+                Some(ForkName::Declared(name) | ForkName::Reusable(name)) => name.clone(),
+                Some(ForkName::Workspace(_)) | None => format!("query-product-{ordinal}"),
             };
             let component_name = match &name {
                 Some(ForkName::Reusable(_)) => format!("query-product-{ordinal}"),
@@ -241,6 +230,11 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                 ProductBranchCreationPlans::new(relational, signal),
             )
             .expect("generated Query product branch names satisfy World limits");
+            let intent = if matches!(name, Some(ForkName::Workspace(_))) {
+                intent.for_workspace_gesture()
+            } else {
+                intent
+            };
             let expected = matches!(&source, ForkSource::Expected(_));
             let source = source
                 .admit(runtime)

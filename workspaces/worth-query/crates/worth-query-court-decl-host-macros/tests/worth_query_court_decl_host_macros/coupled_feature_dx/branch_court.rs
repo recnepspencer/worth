@@ -53,8 +53,20 @@ impl worth_query_host::InstallableProgram for PanelProgram {
         Some(
             BranchAuthorization::reading(governs())
                 .creating(governs())
-                .merging(governs()),
+                .merging(governs())
+                .deleting(governs()),
         )
+    }
+    fn fork_authorization(
+    ) -> Option<worth_query_host::facade::forks::ForkAuthorization<PanelSchema>> {
+        Some(worth_query_host::facade::forks::ForkAuthorization::forking(
+            WorthQueryEligibilityQuestion::new(
+                Desktop,
+                GovernBranches::reference(),
+                OwnerRow::COL.id,
+                1,
+            ),
+        ))
     }
 }
 

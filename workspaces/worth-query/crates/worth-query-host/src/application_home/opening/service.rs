@@ -110,8 +110,17 @@ pub(in crate::application_home) fn finish_service<
             ));
         }
     };
-    if matches!(open_disposition, WorthQueryHomeOpenDisposition::Opened) {
-        super::gesture_recovery::retire_unsettled_gestures(phase, query.runtime());
+    if matches!(open_disposition, WorthQueryHomeOpenDisposition::Opened)
+        && let Err(cause) =
+            super::gesture_recovery::retire_unsettled_gestures(phase, query.runtime())
+    {
+        return Err(WorthQueryApplicationHomeOpenRefused::from_phase(
+            OpenFailure::GestureRecovery {
+                query,
+                home: dir_home,
+                cause: Box::new(cause),
+            },
+        ));
     }
     let home = WorthQueryApplicationHome::from_inner(super::super::runtime::HomeInner {
         query,

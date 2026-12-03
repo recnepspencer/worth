@@ -8,14 +8,15 @@ use std::time::Duration;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestTimeRemaining;
 use worth_query_execution::facade::application_contribution::{
-    WorthQueryAdvancementDenial, WorthQueryManagedComputationResourceDenial,
+    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
+    WorthQueryManagedComputationResourceDenial,
 };
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryProductBranchCreateError,
     WorthQueryProductBranchRecoveryDenial,
 };
 use worth_query_execution::facade::product::{
-    WorthQueryProductBranch, WorthQueryWorkspaceBranchName,
+    WorthQueryProductBranch, WorthQueryWorkspaceGestureFork,
 };
 
 const FORK_CONTINUATION_RETRY_DELAY: Duration = Duration::from_millis(10);
@@ -157,18 +158,25 @@ pub(super) fn fork_expected_from_active_with_scope<'home, Schema: ApplicationSch
         reserved_ordinal,
         mode,
         None,
+        |_| Ok(()),
     )
 }
 
-pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Program>(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fork_expected_from_branch<'home, Schema, Program, Denial>(
     home: &'home WorthQueryApplicationHome<Schema, Program>,
     source: WorthQueryProductBranch,
     scope: &WorthQueryRequestScope,
     lease: &worth_execution::ExecutionResourceLease,
     reserved_ordinal: Option<u64>,
     mode: PreviewMode,
-    name: Option<WorthQueryWorkspaceBranchName>,
-) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, WorthQueryPreviewForkDenial> {
+    gesture: Option<WorthQueryWorkspaceGestureFork>,
+    admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), Denial>,
+) -> Result<WorthQueryExpectedProductBranch<'home, Schema>, Denial>
+where
+    Schema: ApplicationSchema,
+    Denial: From<WorthQueryPreviewForkDenial>,
+{
     let graph = home.graph_runtime();
     let initial = graph
         .with_funded_application_completion(
@@ -179,6 +187,7 @@ pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Progra
                     .on_branch(source)
                     .select(&phase)
                     .map_err(WorthQueryPreviewForkDenial::Selection)?;
+                admit(&phase)?;
                 let mut fork = graph
                     .branches()
                     .fork_expected(selected)
@@ -186,21 +195,18 @@ pub(super) fn fork_expected_from_branch<'home, Schema: ApplicationSchema, Progra
                 if let Some(ordinal) = reserved_ordinal {
                     fork = fork.with_reserved_ordinal(ordinal);
                 }
-                if let Some(name) = name {
-                    fork = fork.with_workspace_name(name);
+                if let Some(gesture) = gesture {
+                    fork = fork.as_workspace_gesture(gesture);
                 }
-                fork.components(|_| mode.components())
-                    .create(&phase)
-                    .map_err(WorthQueryPreviewForkDenial::Create)
+                Ok::<_, Denial>(fork.components(|_| mode.components()).create(&phase))
             },
         )
-        .map_err(WorthQueryPreviewForkDenial::Advancement)?;
-    let recovery = match initial {
-        Ok(candidate) => return Ok(candidate),
-        Err(WorthQueryPreviewForkDenial::Create(
-            WorthQueryProductBranchCreateError::ProductUnpublished(original),
-        )) => original,
-        Err(other) => return Err(other),
-    };
-    continue_under_lease(home, recovery, scope, lease)
+        .map_err(WorthQueryPreviewForkDenial::Advancement)??;
+    match initial {
+        Ok(candidate) => Ok(candidate),
+        Err(WorthQueryProductBranchCreateError::ProductUnpublished(recovery)) => {
+            continue_under_lease(home, recovery, scope, lease).map_err(Denial::from)
+        }
+        Err(cause) => Err(Denial::from(WorthQueryPreviewForkDenial::Create(cause))),
+    }
 }

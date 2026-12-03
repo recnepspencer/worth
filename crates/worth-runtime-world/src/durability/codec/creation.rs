@@ -1,6 +1,6 @@
 //! Creation intent framing retains the complete original source and target plans.
 use super::fields::{association, head, number, Emit, Read};
-use crate::branch::SignalBranchCreationPlan as Signal;
+use crate::branch::{ProductBranchPurpose, SignalBranchCreationPlan as Signal};
 use crate::durability::artifact::{
     WorldCreationIntentRecord as Intent, WorldRecordedRelationalCreationPlan as Native,
 };
@@ -17,6 +17,10 @@ pub(super) fn write(out: &mut Emit<'_>, intent: &Intent) -> Result<(), Frame> {
     head(out, &intent.source)?;
     head(out, &intent.destination)?;
     out(&intent.program_revision)?;
+    out(&[match intent.purpose {
+        ProductBranchPurpose::Ordinary => 0,
+        ProductBranchPurpose::WorkspaceGesture { .. } => 1,
+    }])?;
     match &intent.relational {
         Native::ReuseExact => out(&[0])?,
         Native::ForkExact {
@@ -48,6 +52,13 @@ pub(super) fn read(input: &mut Read<'_>) -> Result<Intent, Frame> {
     let source = input.head()?;
     let destination = input.head()?;
     let program_revision = input.fixed()?;
+    let purpose = match input.fixed::<1>()? {
+        [0] => ProductBranchPurpose::Ordinary,
+        [1] => ProductBranchPurpose::WorkspaceGesture {
+            parent_ordinal: source.incarnation.ordinal(),
+        },
+        _ => return Err(Frame::Malformed),
+    };
     let relational = match input.fixed::<1>()? {
         [0] => Native::ReuseExact,
         [1] => Native::ForkExact {
@@ -71,6 +82,7 @@ pub(super) fn read(input: &mut Read<'_>) -> Result<Intent, Frame> {
         source,
         destination,
         program_revision,
+        purpose,
         relational,
         signal,
     };

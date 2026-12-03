@@ -26,6 +26,7 @@ pub(crate) struct WorldCreationIntentRecord {
     pub(crate) source: DurableWorldHead,
     pub(crate) destination: DurableWorldHead,
     pub(crate) program_revision: [u8; 32],
+    pub(crate) purpose: crate::branch::ProductBranchPurpose,
     pub(crate) relational: WorldRecordedRelationalCreationPlan,
     pub(crate) signal: SignalBranchCreationPlan,
 }
@@ -78,6 +79,12 @@ impl WorldCreationIntentRecord {
         } else {
             Some(intent.source.commit_generation)
         };
+        if let crate::branch::ProductBranchPurpose::WorkspaceGesture { parent_ordinal } =
+            intent.purpose
+            && parent_ordinal != intent.source.incarnation.ordinal()
+        {
+            return Err(Frame::IdentityMismatch);
+        }
         if intent.association.branch() != &intent.source.branch
             || intent.association.incarnation() != intent.source.incarnation
             || intent.custody.owner() != owner

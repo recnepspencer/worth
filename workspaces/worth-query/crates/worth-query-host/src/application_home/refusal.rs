@@ -217,6 +217,11 @@ pub(super) enum OpenFailure<Schema: ApplicationSchemaComposition, Program> {
         query: UnadmittedHomeQueryService<Schema, Program>,
         home: ApplicationHomeOwnerAdmissionRefused,
     },
+    GestureRecovery {
+        query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
+        home: DirectoryHome,
+        cause: Box<super::opening::GestureRecoveryDenial>,
+    },
     HistoricalBranchReconciliation {
         query: worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime<Schema, Program>,
         home: DirectoryHome,
@@ -328,6 +333,7 @@ impl<Schema: ApplicationSchemaComposition, Program> OpenFailure<Schema, Program>
             Self::CheckpointMaintenance { cause, .. }
             | Self::ExistingCheckpointMaintenance { cause, .. } => Some(cause),
             Self::HistoricalBranchReconciliation { cause, .. } => Some(cause),
+            Self::GestureRecovery { cause, .. } => Some(cause.as_ref()),
             Self::CustodyReadmission { cause, .. } => Some(cause),
             _ => None,
         }

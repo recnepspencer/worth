@@ -1,5 +1,6 @@
 //! Only the installed owner's coupling of an admitted merge binds settlement writers.
 use super::*;
+use worth_relational::facade::mvcc::RelationalBranchTransactionAdmissionDenial;
 
 fn refused_bind(result: Result<RelationalAuthoredCoupledTransaction, TransactionCommitError>) {
     match result {
@@ -93,6 +94,60 @@ fn a_settlement_binding_refuses_every_unauthorized_combination() {
             &[world.source],
         )
         .is_err());
+    assert_eq!(world.basis(), before);
+}
+
+#[test]
+fn identity_custody_alone_cannot_bind_settlement_producers() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let settled = Settled::new(execution);
+    let world = &settled.world;
+    let before = world.basis();
+    let mut transaction = world
+        .runtime
+        .begin_branch_transaction(&before, RelationalTransactionIntent::carrying_identities())
+        .unwrap();
+    transaction
+        .push_batch(settled.merge_batch(), execution.allocation_policy())
+        .unwrap();
+    refused_bind(transaction.bind_settlement_coupled_producers(
+        &world.installed,
+        settled.owners(execution, &settled.sources()),
+        settled.coupling(),
+    ));
+    assert_eq!(world.basis(), before);
+}
+
+#[test]
+fn native_settlement_admission_requires_the_installed_issuer_and_target() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let settled = Settled::new(execution);
+    let world = &settled.world;
+    let before = world.basis();
+    let side = world
+        .runtime
+        .branch_identity(&BranchId("side".into()))
+        .unwrap();
+    let (_, different_basis) = world.runtime.observe_branch(&side).unwrap();
+    let foreign = worth_proof::InstalledApplicationPublicationOwner::fresh();
+    for proof in [
+        foreign.admit_branch_settlement(settlement_target(&before)),
+        world
+            .owner
+            .admit_branch_settlement(settlement_target(&different_basis)),
+    ] {
+        assert!(matches!(
+            world.runtime.begin_branch_settlement_transaction(
+                &before,
+                &world.installed,
+                proof,
+                SETTLEMENT_TIME,
+            ),
+            Err(RelationalBranchTransactionAdmissionDenial::SettlementAuthorityRequired)
+        ));
+    }
     assert_eq!(world.basis(), before);
 }
 

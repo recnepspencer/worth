@@ -51,8 +51,8 @@ pub use bootstrap::{
 pub(crate) use creation::BranchCreationSourceKind;
 pub(crate) use creation::LoweredBranchCreationPlan;
 pub use creation::{
-    ProductBranchCreationIntent, ProductBranchCreationPlans, RelationalBranchCreationPlan,
-    SignalBranchCreationPlan,
+    ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchPurpose,
+    RelationalBranchCreationPlan, SignalBranchCreationPlan,
 };
 pub use creation::{
     RetainedProductBranchCreationSource, RuntimeWorldRetainedBranchAdmissionDenial,

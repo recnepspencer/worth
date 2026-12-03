@@ -4,8 +4,9 @@ use super::{
     ApplicationCapabilityRelationBinding,
 };
 use crate::application_schema::{
-    ApplicationAuthorizationTraversal as Traversal,
-    ApplicationAuthorizationTraversalDirection as Direction, ApplicationRelationRef,
+    ApplicationAuthorizationTransitiveDepth, ApplicationAuthorizationTraversal as Traversal,
+    ApplicationAuthorizationTraversalDirection as Direction,
+    ApplicationAuthorizationTraversalMode as Mode, ApplicationRelationRef,
     WorthQueryPortableApplicationAuthorizationTraversalParts as TraversalParts,
 };
 use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
@@ -139,6 +140,18 @@ pub(super) fn append_canonical(
                 value,
             );
         }
+        if let Mode::Transitive { max_depth, .. } = step.mode() {
+            text(
+                components,
+                format!("target.resource-path.step.{index}.mode"),
+                step.mode().canonical_name(),
+            );
+            structural_count(
+                components,
+                format!("target.resource-path.step.{index}.depth"),
+                max_depth.maximum() as usize,
+            );
+        }
     }
 }
 impl<Schema, Current> ApplicationCapabilityResourcePathBuilder<Schema, Current> {
@@ -151,6 +164,7 @@ impl<Schema, Current> ApplicationCapabilityResourcePathBuilder<Schema, Current> 
             relation.from(),
             relation.to(),
             Direction::Forward,
+            Mode::Single,
         )
     }
     pub fn reverse<Relation, Previous>(
@@ -162,14 +176,34 @@ impl<Schema, Current> ApplicationCapabilityResourcePathBuilder<Schema, Current> 
             relation.from(),
             relation.to(),
             Direction::Reverse,
+            Mode::Single,
         )
     }
+    /// Follow a bounded hierarchy from the root, including the root itself.
+    pub fn transitive_forward<Relation>(
+        self,
+        relation: ApplicationRelationRef<Schema, Relation, Current, Current>,
+        max_depth: ApplicationAuthorizationTransitiveDepth,
+    ) -> Self {
+        self.step(
+            relation.name(),
+            relation.from(),
+            relation.to(),
+            Direction::Forward,
+            Mode::Transitive {
+                include_self: true,
+                max_depth,
+            },
+        )
+    }
+
     fn step<Next>(
         mut self,
         relation: &str,
         from: &str,
         to: &str,
         direction: Direction,
+        mode: Mode,
     ) -> ApplicationCapabilityResourcePathBuilder<Schema, Next> {
         self.path.traversals.push(Traversal::from_untrusted_parts(
             ARCHIVE_DECODE,
@@ -178,7 +212,7 @@ impl<Schema, Current> ApplicationCapabilityResourcePathBuilder<Schema, Current> 
                 from: from.into(),
                 to: to.into(),
                 direction,
-                mode: crate::application_schema::ApplicationAuthorizationTraversalMode::Single,
+                mode,
             },
         ));
         ApplicationCapabilityResourcePathBuilder {

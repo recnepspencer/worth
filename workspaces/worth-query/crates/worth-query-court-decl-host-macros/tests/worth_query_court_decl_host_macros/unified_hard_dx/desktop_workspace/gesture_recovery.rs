@@ -9,7 +9,6 @@ use worth_query_host::facade::{
     application_contribution::with_bootstrap_advancement,
     application_installation::{WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster},
     historical_cursor::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest},
-    product::WorthQueryWorkspaceBranchName,
     workspace::WorkspaceHeadReceipt,
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
     WorthQueryHomeRetirement, DEFAULT_HOST_EXECUTION_POLICY,
@@ -39,7 +38,6 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
     let publication = orphan_edit.receipt().committed_product_publication();
     let orphan_name = publication.product_branch().name().as_str().to_owned();
     let orphan_commit = publication.composite_commit().ordinal();
-    assert!(WorthQueryWorkspaceBranchName::parse(&orphan_name).is_some());
 
     let funding = SerialRequest::from_memory(
         SerialMemoryBudget::new(Some(64 << 20)),
@@ -57,6 +55,14 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
             .iter()
             .find(|branch| branch.branch_identity().name().as_str() == orphan_name)
             .expect("the gesture joined the Directory branch inventory");
+        let metadata = home.branches().installed_product_branches(&caller).unwrap();
+        assert!(
+            metadata.branches().iter().any(|branch| {
+                branch.lifecycle_incarnation() == live.lifecycle_incarnation()
+                    && branch.purpose() != Default::default()
+            }),
+            "the installed branch carries gesture purpose"
+        );
         let recorded = live
             .durable_product_reference()
             .unwrap()
@@ -73,21 +79,11 @@ fn directory_reopen_in_advancement_retires_orphan_and_preserves_serving_gesture(
     drop(caller);
     let adopted_second = edit(&session, 2, "DONE");
 
-    // Model process loss after the Directory acknowledged both adoptions and the orphan edit.
+    // Fold the live orphan and both acknowledged adoptions before process loss.
+    home.checkpoint(&request)
+        .expect("checkpoint with an unsettled gesture");
     drop(session);
     drop(home);
-    let expected_name = orphan_name.as_bytes();
-    assert!(
-        std::fs::read_dir(path.join("families").join("wal"))
-            .expect("the fresh Directory Home has a durable journal")
-            .map(|entry| entry.unwrap().path())
-            .filter(|segment| segment.extension().is_some_and(|ext| ext == "wal"))
-            .any(|segment| std::fs::read(segment)
-                .unwrap()
-                .windows(expected_name.len())
-                .any(|bytes| bytes == expected_name)),
-        "the acknowledged orphan's exact World branch name was on disk before reopen"
-    );
 
     let assert_recovered = |home: &DaymarkHome| {
         assert_gesture_recovery(home, &clock, &orphan_name, &adopted_first, &adopted_second);
