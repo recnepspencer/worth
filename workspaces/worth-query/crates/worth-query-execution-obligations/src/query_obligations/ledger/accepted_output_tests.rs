@@ -182,19 +182,29 @@ fn large_accepted_groups_round_trip_and_oversized_frames_refuse() {
         QUERY_OBLIGATION_FRAME_MAX_BYTES
     );
     assert!(QueryObligationFrame::readmit(at_limit.bytes()).is_ok());
-    let mut oversized_wire = at_limit.bytes().to_vec();
-    oversized_wire.push(0);
+    let oversized = QueryObligationRecord::AcceptedOutputGroup(vec![accepted_row(
+        owner,
+        2,
+        &vec![0; largest_payload + 1],
+    )]);
+    let oversized_wire = crate::query_obligations::codec::encode(
+        home,
+        at_limit.position(),
+        frame.digest(),
+        at_limit.publication_generation(),
+        oversized.clone(),
+        None,
+    );
+    assert_eq!(
+        oversized_wire.bytes().len() as u64,
+        QUERY_OBLIGATION_FRAME_MAX_BYTES + 1
+    );
     assert!(matches!(
-        QueryObligationFrame::readmit(&oversized_wire),
+        QueryObligationFrame::readmit(oversized_wire.bytes()),
         Err(QueryObligationDenial::MalformedFrame)
     ));
-
-    let oversized = accepted_row(owner, 2, &vec![0; largest_payload + 1]);
     assert!(matches!(
-        ledger.prepare(
-            QueryObligationRecord::AcceptedOutputGroup(vec![oversized]),
-            &mut generations
-        ),
+        ledger.prepare(oversized, &mut generations),
         Err(QueryObligationDenial::MalformedFrame)
     ));
     assert_eq!(ledger.position(), 1);

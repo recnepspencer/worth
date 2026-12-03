@@ -43,7 +43,7 @@ impl ApplicationChangeShape for Measuring {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.entry.v1",
     provides(PartOutput),
-    actions((WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded)),
+    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded)),
     locality_and_change = (OnePart, Measuring),
 )]
 pub struct PartEntry;
@@ -79,16 +79,23 @@ impl ApplicationOccurrenceConnectionBinding<PartSchema, PartEntry, FootprintFeat
 {
 }
 impl WorthQueryApplicationRequiredOutputConnection<PartSchema> for MeasurePart {
-    type Source = FirstMeasureBinding;
+    type Source = WidenAndMeasureBinding;
     type Demand = FootprintDemand;
     const IDENTITY: &'static str = <Self as ApplicationConnectionIdentity>::IDENTITY;
     fn demand_from_source(
-        measured: &FirstMeasure,
+        widened: &WidenAndMeasure,
     ) -> Result<FootprintDemand, WorthQueryRequiredOutputConnectionDenial> {
-        Ok(FootprintDemand(measured.part))
+        Ok(FootprintDemand(widened.part))
     }
 }
-pub type FootprintGraph = ApplicationDemandOutputGraph<
+impl WorthQueryApplicationRequiredOutputSource<PartSchema, MeasurePart> for WidenAndMeasureBinding {
+    fn demand_from_source(
+        widened: &WidenAndMeasure,
+    ) -> Result<FootprintDemand, WorthQueryRequiredOutputConnectionDenial> {
+        <MeasurePart as WorthQueryApplicationRequiredOutputConnection<PartSchema>>::demand_from_source(widened)
+    }
+}
+pub type FootprintGraph = ApplicationOutputGraph<
     ApplicationConnectionRef<
         PartSchema,
         PartEntry,
@@ -112,6 +119,8 @@ impl Registration<PartSchema> for Contracts {
         let schema = PartEntry::declare_members(schema);
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         Ok(FootprintFeature::declare_members(schema)
+            .declared_operation::<WidenAndMeasureOp>(definition(WidenAndMeasureOp::reference()))
+            .application_mutation_binding::<WidenAndMeasureBinding>()
             .declared_operation::<WidenOp>(definition(WidenOp::reference()))
             .application_mutation_binding::<WidenBinding>()
             .declared_operation::<DeepenOp>(definition(DeepenOp::reference()))
@@ -151,7 +160,7 @@ impl ApplicationSchemaContribution<PartSchema> for PartContribution {
     type Members = (Records, OwnerBinding, Contracts);
 }
 impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
-    type Configuration = ();
+    type Configuration = usize;
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
@@ -159,15 +168,21 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         Ok(())
     }
     fn configure(
-        (): (),
+        material_probes: usize,
         setup: &mut WorthQueryApplicationContributionSetup<'_, PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
         setup.handler::<AddPartBinding, _>(PartHandler)?;
+        let measurer = Measurer { material_probes };
         setup.feature::<FootprintFeatureRequiredPair>(WorthQueryFeatureRuntime::new(
-            WorthQueryFeatureRoleRuntime::new(Measurer, Measurer, ()),
-            WorthQueryFeatureRoleRuntime::new(Measurer, Measurer, ()),
+            WorthQueryFeatureRoleRuntime::new(measurer.clone(), measurer, ()),
+            WorthQueryFeatureRoleRuntime::new(
+                Measurer { material_probes: 0 },
+                Measurer { material_probes: 0 },
+                (),
+            ),
         ))
     }
 }
@@ -246,15 +261,24 @@ fn seed(
             WorthQueryApplicationEntitySeed::new(Part::reference(), key)
                 .field(PartRow::COL.id, id)
                 .field(PartRow::COL.width, WIDTH)
-                .field(PartRow::COL.depth, DEPTH),
+                .field(PartRow::COL.depth, DEPTH)
+                .field(PartRow::COL.material, id.to_string()),
         )?;
     }
     Ok(())
 }
 
 pub fn open(directory: Option<&Path>, clock: &WorthQueryAdmissionClock) -> PartHome {
+    open_with_material_probes(directory, clock, 0)
+}
+
+pub(super) fn open_with_material_probes(
+    directory: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+    material_probes: usize,
+) -> PartHome {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
-    let config = WorthQueryHomeConfig::new(build, ((),))
+    let config = WorthQueryHomeConfig::new(build, (material_probes,))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| seed(graph, installed));
     match directory {

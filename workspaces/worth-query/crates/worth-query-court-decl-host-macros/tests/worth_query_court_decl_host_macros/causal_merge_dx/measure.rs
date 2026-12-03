@@ -25,7 +25,7 @@ const PRESERVE: &str = "causal-merge.dx.remeasure.v1";
     outputs = FirstMeasureOutputs, require_from_query = ReadPartQuery,
     access(
         read_entities: [Part];
-        read_fields: [PartRow::COL.id];
+        read_fields: [PartRow::COL.id, PartRow::COL.material];
         creates: [Footprint];
         links: [PartFootprint];
         writes_records: [FootprintFacts];
@@ -145,7 +145,11 @@ fn publication_key(identity: &[u8; 32]) -> u64 {
 }
 
 #[derive(Clone)]
-pub struct Measurer;
+pub struct Measurer {
+    pub material_probes: usize,
+}
+
+pub(super) const MATERIAL_PROBE_BYTES: usize = 57 * 1024;
 
 impl WorthQueryApplicationProducerProvider<PartSchema, FirstMeasureProducer> for Measurer {
     type DenialValue = WorthQueryUndeclaredProducerDenial;
@@ -213,6 +217,14 @@ impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
         let part = reader
             .resolve_entity(PartRow::COL.id, input.part)
             .map_err(execution)?;
+        for alternative in 0..self.material_probes {
+            let mut material = "m".repeat(MATERIAL_PROBE_BYTES);
+            material.push_str(&alternative.to_string());
+            let selected = reader
+                .resolve_optional_entity(PartRow::COL.material, material)
+                .map_err(execution)?;
+            assert!(selected.is_none(), "the alternative material is absent");
+        }
         reader.mutation_target(&part).map_err(execution)
     }
     fn build_candidate(
