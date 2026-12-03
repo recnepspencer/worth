@@ -121,6 +121,10 @@ impl MaintenanceWorker {
     pub(super) fn cancel(&self) {
         self.cancellation.cancel();
     }
+    #[cfg(test)]
+    pub(super) fn is_cancelled(&self) -> bool {
+        self.cancellation.is_cancelled()
+    }
     fn activate(&self) -> Result<ActiveWorker<'_>, Denial> {
         self.active
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)

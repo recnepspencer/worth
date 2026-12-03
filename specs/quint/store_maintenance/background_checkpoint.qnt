@@ -15,7 +15,9 @@
 // published root and reopens with the reopened tail uncovered.
 module background_checkpoint {
   pure val WRITERS = 2
-  pure val MAX_COMMITS = 6
+  // Strictly above 2 * ((HARD - 1) + WRITERS) = 6, so a WAL that is never
+  // pruned violates BoundedWalDebt's retained-WAL conjunct.
+  pure val MAX_COMMITS = 8
   // Uncovered WAL frames at which a committing writer parks.
   pure val HARD = 2
 

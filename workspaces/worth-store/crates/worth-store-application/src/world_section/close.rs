@@ -205,6 +205,10 @@ where
             {
                 store.clear_cached_memberships();
             }
+            // Upkeep is joined before World closes: no background cycle
+            // prepares World beside its close. A panicked worker stays
+            // recorded and refuses the close checkpoint below.
+            let _ = self.home.context.checkpoint.retire_background_upkeep();
             let report = match self.world.lifecycle_port().close(request, &self.world) {
                 Ok(report) => report,
                 Err(cause) => {

@@ -222,6 +222,7 @@ pub fn admit_home(
             Arc::clone(&forks),
         ));
         let mut context = HomeContext {
+            _upkeep_drop: crate::checkpoint::HomeUpkeepDropGuard::new(&checkpoint),
             forks,
             branch_custody,
             query_corrections,

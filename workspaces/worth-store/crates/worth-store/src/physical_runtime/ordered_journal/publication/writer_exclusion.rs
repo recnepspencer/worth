@@ -11,13 +11,15 @@ use super::*;
 
 impl ServingPhysicalRuntime {
     /// Runs `work` while no Home journal writer can publish. `None` when the
-    /// writer was not free before `deadline`; `work` then never ran.
+    /// writer was not free before `deadline`, or `interruption` stopped the
+    /// wait first; `work` then never ran.
     pub fn excluding_home_journal_writers<R>(
         &self,
         deadline: PhysicalMutationDeadline,
+        interruption: Option<&worth_execution::ExecutionInterruptionView>,
         work: impl FnOnce() -> R,
     ) -> Option<R> {
-        let writer = admit_home_writer(self, &[], deadline, None).ok()?;
+        let writer = admit_home_writer(self, &[], deadline, interruption).ok()?;
         let result = work();
         drop(writer);
         Some(result)

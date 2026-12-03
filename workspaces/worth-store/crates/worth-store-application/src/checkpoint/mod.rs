@@ -9,6 +9,7 @@ pub use cadence::ApplicationHomeCheckpointJournalObservation;
 pub use inspection::ApplicationHomeCheckpointInspection;
 pub use limits::{ApplicationHomeCheckpointLimits, MaintenanceExecutionMode};
 pub use maintenance::ApplicationHomeCheckpointMaintenanceDenial;
+pub(crate) use maintenance::HomeUpkeepDropGuard;
 pub(crate) mod journey;
 mod manifest;
 mod operation;

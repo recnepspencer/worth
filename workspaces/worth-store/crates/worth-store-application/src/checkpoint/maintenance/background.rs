@@ -10,9 +10,10 @@
 //! waits only when the WAL that no completed checkpoint covers has reached
 //! the hard bound; it then
 //! waits for completed cycles, never a wall clock, and refuses with
-//! `BackpressureExceeded` once consecutive failed cycles leave the debt
-//! unrelieved. One failure may be a commit that raced capture; the next cycle
-//! runs while this writer is parked.
+//! `BackpressureExceeded` once consecutive cycles complete no checkpoint and
+//! leave the debt unrelieved. One such cycle may be a commit that raced
+//! capture; the next cycle runs while this writer is parked. The hard bound
+//! is the one installed with the thread, never a caller's.
 //! Retirement stops and joins the thread; a panicked cycle is kept as health
 //! and refuses every later wake and the close capture.
 use super::panic_boundary::contain;
@@ -24,7 +25,7 @@ use crate::{
 };
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
-/// Consecutive failed cycles a parked writer observes before refusing.
+/// Consecutive unrelieving cycles a parked writer observes before refusing.
 const FAILED_CYCLES_BEFORE_REFUSAL: u32 = 2;
 
 #[derive(Debug, Default)]
@@ -34,17 +35,24 @@ struct UpkeepState {
     exited: bool,
     panicked: bool,
     completed_cycles: u64,
-    last_cycle_failed: bool,
+    /// The last completed cycle published a checkpoint.
+    last_cycle_relieved: bool,
     #[cfg(test)]
     panic_next_cycle: bool,
+    #[cfg(test)]
+    hold_next_cycle: bool,
+    #[cfg(test)]
+    holding: bool,
 }
 
 /// The commit-facing half: wake, backpressure and worker health.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(in crate::checkpoint) struct UpkeepSignal {
     state: Mutex<UpkeepState>,
     wake: Condvar,
     completed: Condvar,
+    /// Uncovered WAL bytes at which a commit waits: the installed limit.
+    hard: u64,
 }
 
 /// The Home-owned half: the only handle that can stop and join the thread.
@@ -61,26 +69,31 @@ impl UpkeepSignal {
     }
 
     /// Request one upkeep cycle. Returns at once while `debt()` stays below
-    /// `hard`; otherwise waits for completed cycles until it does.
-    pub(in crate::checkpoint) fn wake(
-        &self,
-        debt: impl Fn() -> u64,
-        hard: u64,
-    ) -> Result<(), Denial> {
-        if !self.request()? || debt() < hard {
+    /// the installed hard bound; otherwise waits for completed cycles until
+    /// it does, re-requesting only after a completed cycle left it at bound.
+    pub(in crate::checkpoint) fn wake(&self, debt: impl Fn() -> u64) -> Result<(), Denial> {
+        let Some(mut seen) = self.request()? else {
             return Ok(());
-        }
-        let mut failed_cycles = 0;
+        };
+        let mut unrelieved = 0;
         loop {
+            if debt() < self.hard {
+                return Ok(());
+            }
+            if unrelieved == FAILED_CYCLES_BEFORE_REFUSAL {
+                return Err(Denial::Maintenance(Maintenance::BackpressureExceeded));
+            }
             let mut state = self.lock();
             if !Self::serving(&state)? {
                 return Ok(());
             }
             // Requested under the same lock that reads the count, so a cycle
             // that starts after this point always completes past `seen`.
-            state.requested = true;
-            self.wake.notify_one();
-            let seen = state.completed_cycles;
+            if state.completed_cycles != seen {
+                state.requested = true;
+                self.wake.notify_one();
+                seen = state.completed_cycles;
+            }
             while state.completed_cycles == seen && Self::serving(&state)? {
                 state = self
                     .completed
@@ -90,27 +103,24 @@ impl UpkeepSignal {
             if !Self::serving(&state)? {
                 return Ok(());
             }
-            let failed = state.last_cycle_failed;
-            drop(state);
-            if debt() < hard {
-                return Ok(());
-            }
-            failed_cycles = if failed { failed_cycles + 1 } else { 0 };
-            if failed_cycles == FAILED_CYCLES_BEFORE_REFUSAL {
-                return Err(Denial::Maintenance(Maintenance::BackpressureExceeded));
-            }
+            unrelieved = if state.last_cycle_relieved {
+                0
+            } else {
+                unrelieved + 1
+            };
         }
     }
 
-    /// Raises the request flag; false once retirement owns the remainder.
-    fn request(&self) -> Result<bool, Denial> {
+    /// Raises the request flag and returns the completed-cycle count it was
+    /// raised at; `None` once retirement owns the remainder.
+    fn request(&self) -> Result<Option<u64>, Denial> {
         let mut state = self.lock();
         if !Self::serving(&state)? {
-            return Ok(false);
+            return Ok(None);
         }
         state.requested = true;
         self.wake.notify_one();
-        Ok(true)
+        Ok(Some(state.completed_cycles))
     }
 
     /// A panicked worker refuses; a retiring one leaves the rest to close.
@@ -124,6 +134,19 @@ impl UpkeepSignal {
     #[cfg(test)]
     pub(in crate::checkpoint) fn panic_next_cycle(&self) {
         self.lock().panic_next_cycle = true;
+    }
+
+    /// The next cycle holds its Home parts until the worker is cancelled.
+    /// The probe reports whether it is holding and whether the thread exited.
+    #[cfg(test)]
+    pub(in crate::checkpoint) fn hold_next_cycle(
+        self: Arc<Self>,
+    ) -> impl Fn() -> (bool, bool) + use<> {
+        self.lock().hold_next_cycle = true;
+        move || {
+            let state = self.lock();
+            (state.holding, state.exited)
+        }
     }
 }
 
@@ -159,8 +182,14 @@ impl BackgroundUpkeep {
     pub(super) fn start(
         worker: Arc<MaintenanceWorker>,
         source: UpkeepSource,
+        hard: u64,
     ) -> Result<Self, Denial> {
-        let signal = Arc::new(UpkeepSignal::default());
+        let signal = Arc::new(UpkeepSignal {
+            state: Mutex::default(),
+            wake: Condvar::new(),
+            completed: Condvar::new(),
+            hard,
+        });
         let thread = std::thread::Builder::new()
             .stack_size(WORKER_STACK_BYTES)
             .spawn({
@@ -214,7 +243,22 @@ impl BackgroundUpkeep {
     }
 }
 
+/// Publishes the thread's exit however `serve` leaves, unwinding included,
+/// so a parked writer never waits on a thread that is gone.
+struct ExitNotice<'a>(&'a UpkeepSignal);
+impl Drop for ExitNotice<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.lock();
+        state.exited = true;
+        if std::thread::panicking() {
+            state.panicked = true;
+        }
+        self.0.completed.notify_all();
+    }
+}
+
 fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSource) {
+    let _exit = ExitNotice(signal);
     loop {
         let mut state = signal.lock();
         while !state.requested && !state.stopping {
@@ -229,11 +273,20 @@ fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSourc
         state.requested = false;
         #[cfg(test)]
         let inject_panic = std::mem::take(&mut state.panic_next_cycle);
+        #[cfg(test)]
+        let hold = std::mem::take(&mut state.hold_next_cycle);
         drop(state);
         // Weak parts: between cycles the thread keeps no Home owner alive.
         let Some(operation) = source.operation() else {
             break;
         };
+        #[cfg(test)]
+        if hold {
+            signal.lock().holding = true;
+            while !worker.is_cancelled() {
+                std::thread::yield_now();
+            }
+        }
         let mut cycle = None;
         contain(|| {
             #[cfg(test)]
@@ -244,7 +297,7 @@ fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSourc
         let mut state = signal.lock();
         state.completed_cycles = state.completed_cycles.wrapping_add(1);
         match cycle {
-            Some(result) => state.last_cycle_failed = result.is_err(),
+            Some(result) => state.last_cycle_relieved = matches!(result, Ok(Some(_))),
             None => state.panicked = true,
         }
         signal.completed.notify_all();
@@ -252,6 +305,4 @@ fn serve(signal: &UpkeepSignal, worker: &MaintenanceWorker, source: &UpkeepSourc
             break;
         }
     }
-    signal.lock().exited = true;
-    signal.completed.notify_all();
 }

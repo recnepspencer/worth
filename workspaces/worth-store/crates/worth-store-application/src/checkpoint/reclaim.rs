@@ -39,16 +39,28 @@ const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 /// Reclamation publishes WAL-first commits and changes roots outside a
 /// managed mutation, and upkeep runs it beside commits: it holds the Home
 /// journal writer, so commits wait for it instead of racing or refusing.
-/// A writer that stays busy defers it to the next checkpoint.
+/// A writer that stays busy, or a request that stops while waiting for it,
+/// defers it to the next checkpoint.
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
 ) {
+    // A stopped request (cancelled, past its deadline) never waits for the writer.
+    if execution.consult().is_err() {
+        return;
+    }
     let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(WRITER_EXCLUSION_MILLIS)
     else {
         return;
     };
-    let _ = serving.excluding_home_journal_writers(deadline, || rounds(serving, execution));
+    let Ok((Ok(interruption), _)) =
+        execution.run_native_with_checkpoint(|context| context.retain_interruption_view(None))
+    else {
+        return;
+    };
+    let _ = serving.excluding_home_journal_writers(deadline, Some(&interruption), || {
+        rounds(serving, execution)
+    });
 }
 
 fn rounds(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) {

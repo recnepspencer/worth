@@ -75,10 +75,7 @@ impl ApplicationHomeCheckpointOperation {
             return Ok(None);
         }
         if let Some(upkeep) = self.owner.maintenance.upkeep() {
-            upkeep.wake(
-                || self.owner.uncovered_wal_bytes(&self.serving),
-                self.limits.hard_wal_backpressure_bytes().get(),
-            )?;
+            upkeep.wake(|| self.owner.uncovered_wal_bytes(&self.serving))?;
             return Ok(None);
         }
         self.owner.maintenance.advance(self, self.limits)
@@ -88,6 +85,12 @@ impl ApplicationHomeCheckpointOperation {
         if let Some(upkeep) = self.owner.maintenance.upkeep() {
             upkeep.panic_next_cycle();
         }
+    }
+    /// See `UpkeepSignal::hold_next_cycle`.
+    #[cfg(test)]
+    pub(crate) fn hold_next_upkeep_cycle(&self) -> impl Fn() -> (bool, bool) + use<> {
+        let upkeep = self.owner.maintenance.upkeep();
+        upkeep.expect("background upkeep").hold_next_cycle()
     }
     pub(crate) fn checkpoint_for_close(&self) -> Result<Summary, Denial> {
         self.owner.maintenance.capture(self, self.limits)

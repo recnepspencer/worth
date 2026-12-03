@@ -47,29 +47,9 @@ impl RecordPublicationDirector {
         let ordered = prepared.orders_behind_pending_publication();
         let pending = match self.admit_publication_original(attempt, ordered) {
             Ok(pending) => pending,
-            Err(PhysicalPublicationAdmissionDenial::ScopeConflict(_)) => {
-                return Err(self.pre_effect_terminal(
-                    prepared,
-                    attempt,
-                    PhysicalMutationProvenNoEffectCause::ScopeConflict,
-                ))
-            }
-            Err(PhysicalPublicationAdmissionDenial::Growth(_)) => {
-                return Err(self.pre_effect_terminal(
-                    prepared,
-                    attempt,
-                    PhysicalMutationProvenNoEffectCause::RetentionPressure,
-                ))
-            }
-            Err(PhysicalPublicationAdmissionDenial::ReclaimFenced) => {
-                return Err(self.pre_effect_terminal_with_admission_detail(
-                    prepared,
-                    attempt,
-                    PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal,
-                    Some(
-                        crate::physical_runtime::PhysicalMutationPreSealAdmissionDetail::PublicationReclaimFenced,
-                    ),
-                ))
+            Err((cause, detail)) => {
+                return Err(self
+                    .pre_effect_terminal_with_admission_detail(prepared, attempt, cause, detail))
             }
         };
         if self.rewrite_source_changed(&prepared) {
