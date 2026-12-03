@@ -15,6 +15,7 @@ mod recovery;
 mod settlement;
 mod staging;
 mod successor;
+mod writer_exclusion;
 pub use bundle::{
     OrderedJournalBundle, OrderedJournalBundleDenial, OrderedJournalBundleFailure,
     OrderedJournalBundlePublished, MAXIMUM_BUNDLE_ENTRIES,

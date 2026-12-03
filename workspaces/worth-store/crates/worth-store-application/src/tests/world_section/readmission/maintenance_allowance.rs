@@ -1,4 +1,5 @@
 //! Issue #423: each automatic run and close capture owns its own allowance.
+//! Synchronous upkeep runs each due checkpoint before the commit returns.
 use super::*;
 
 /// One run here charges roughly 130K-650K work, growing with the Home; the
@@ -15,31 +16,7 @@ fn repeated_automatic_maintenance_never_exhausts_a_lifetime_allowance_before_clo
         None,
     );
     let execution = ExecutionRequest::serial(&policy);
-    let binding = worth_query_testkit_installation::facade::installation::application_home_binding::admitted_home_binding();
-    let build = worth_foundational::facade::ApplicationBuildIdentity::parse(
-        "11111111-1111-4111-8111-111111111111",
-    )
-    .unwrap();
-    let opening = crate::ApplicationHomeRequest::new(
-        directory.path().to_owned(),
-        crate::tests::native_schema::definition(),
-        binding,
-        build,
-    );
-    let home = execution
-        .in_scope(|_| {
-            let recovered = crate::recover_home(opening, &execution).unwrap();
-            let admitted = crate::admit_home(recovered, &execution).unwrap();
-            crate::readmit_relational(admitted, &execution)
-                .unwrap()
-                .consume(|home| home)
-        })
-        .unwrap();
-    let (builder, bridge, signal, _attachment) = recipe(&home, &execution);
-    let world = super::readmit_attached_world(&home, builder, bridge, &execution).unwrap();
-    let checkpoint = signal.checkpoint_port();
-    let home =
-        super::finish_attachment(home, world, None, Some(signal), checkpoint).consume(|home| home);
+    let home = super::open_attached_home(&directory, &execution);
     // Every commit crosses the count threshold, so every run captures.
     let limits = crate::ApplicationHomeCheckpointLimits::new(
         std::num::NonZeroU64::MIN,
@@ -48,7 +25,8 @@ fn repeated_automatic_maintenance_never_exhausts_a_lifetime_allowance_before_clo
     .with_maintenance_allowance(
         std::num::NonZeroU64::new(MAINTENANCE_WORK).unwrap(),
         std::num::NonZeroU64::new(16 << 20).unwrap(),
-    );
+    )
+    .with_maintenance_mode(crate::MaintenanceExecutionMode::SynchronousOnCommit);
     let operation = home.checkpoint_operation(limits).unwrap();
     operation.install_home_checkpoint_maintenance().unwrap();
     for cycle in 1..=CYCLES {

@@ -49,10 +49,10 @@ pub use crate::application_home::{
     WorthQueryHomeProgramTransitionOpenRefused, WorthQueryHomeProgramTransitionPlan,
     WorthQueryHomeProgramTransitionStep, WorthQueryHomeRetirement,
     WorthQueryHomeRetirementDenialCause, WorthQueryHomeRetirementStop,
-    WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
-    WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
-    WorthQueryWorkflowHomeBindingRefused, DEFAULT_HOST_EXECUTION_POLICY,
-    DEFAULT_HOST_EXECUTION_WORK_CEILING,
+    WorthQueryMaintenanceExecutionMode, WorthQueryPreviewAdoptDenial,
+    WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure,
+    WorthQueryPreviewFork, WorthQueryPreviewForkDenial, WorthQueryWorkflowHomeBindingRefused,
+    DEFAULT_HOST_EXECUTION_POLICY, DEFAULT_HOST_EXECUTION_WORK_CEILING,
 };
 /// Non-blocking owned-session calls and push commit notification for a Home.
 pub use crate::background::{
