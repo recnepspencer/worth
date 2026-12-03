@@ -14,7 +14,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use actions::{EditPartBinding, PartEdited, PartEditor, Piece};
-use groups::Assembly;
+use groups::{
+    part_value_filter, Assembly, ReadFilteredPartBinding, ReadFilteredPartQuery,
+    ReadPlainPartBinding, ReadPlainPartQuery,
+};
 use worth_query_decl::facade::application_naming::ApplicationNameSchemeBuilder;
 use worth_query_decl::facade::{
     application_identity::ApplicationIdentityNamespace,
@@ -237,6 +240,10 @@ impl ApplicationFeature<PartSchema> for PartFeature {
 worth_query_application_program! {
     pub feature PartQueries<PartSchema> for PartFeature => PartRuntime {
         query(ReadPartBinding) { definition: ReadPartQuery::definition(); };
+        query(ReadPlainPartBinding) { definition: ReadPlainPartQuery::definition(); };
+        query(ReadFilteredPartBinding) {
+            definition: ReadFilteredPartQuery::definition().where_filter(part_value_filter());
+        };
         action edit(EditPartBinding, PartEdited, PartEditor) as EditPartAction {};
     }
 }

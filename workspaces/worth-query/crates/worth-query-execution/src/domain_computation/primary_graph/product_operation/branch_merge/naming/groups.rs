@@ -220,7 +220,7 @@ impl GroupScope {
         match result {
             Ok(groups) => groups,
             Err(RelationalPersistentNameReadDenial::EmptyBranch) => Ok(Partition::new()),
-            Err(denial) => Err(super::history::naming_read_denial(denial)),
+            Err(denial) => Err(Denial::from(denial)),
         }
     }
 }

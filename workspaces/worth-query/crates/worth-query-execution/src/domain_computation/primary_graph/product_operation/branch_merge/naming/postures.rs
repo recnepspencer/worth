@@ -241,7 +241,7 @@ impl Births<'_> {
             match read {
                 Ok(result) => Ok(result),
                 Err(RelationalPersistentNameReadDenial::EmptyBranch) => Ok(None),
-                Err(denial) => Err(super::history::naming_read_denial(denial)),
+                Err(denial) => Err(Denial::from(denial)),
             }
         };
         digests

@@ -8,6 +8,7 @@ use super::select_affected_outputs;
 /// Each supplied parent must index a node in `changed`. Time and space are
 /// O(nodes + edges), including the condensed dependency rows.
 pub fn selected_in_order(changed: &[bool], parents: &[Vec<usize>]) -> Vec<usize> {
+    assert_eq!(changed.len(), parents.len());
     let components = Components::build(parents);
     let mut changed_components = Vec::with_capacity(components.members.len());
     let mut dependencies = Vec::with_capacity(components.members.len());

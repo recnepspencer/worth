@@ -85,3 +85,47 @@ fn a_preview_refuses_a_names_basis_that_is_still_settling_and_can_be_retried() {
         .unwrap();
     assert!(matches!(preview().unwrap(), PreviewOutcome::Preview(_)));
 }
+
+#[test]
+fn naming_history_preserves_cancellation_and_work_exhaustion() {
+    use worth_execution::{
+        CancellationSource, ExecutionRequest, ExecutionWorkCeiling, MapKernelStop,
+        SerialMemoryBudget, SerialRequest,
+    };
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
+
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open(None, &clock);
+    let agent = home.session(authenticated(&home, &clock));
+    birth(&agent, agent.branch(), "carrier", "carrier");
+    let application = home.runtime().runtime();
+    let head = home_branch_observation(application, agent.branch()).unwrap();
+    let observation = head.basis().relational_basis().observation();
+    let (_, owner) = application.settlement_assembly_runtime_for_test();
+    let graph = owner.primary_provider_ref().graph_ref();
+    let cancellation = CancellationSource::new();
+    let request =
+        SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);
+    let execution = ExecutionRequest::serial(&request);
+    graph.with_runtime(&execution, |runtime| {
+        let ask = || {
+            runtime
+                .with_persistent_names_at_observation(&execution, &observation, |_| ())
+                .map_err(MergeDenial::from)
+        };
+        ask().expect("the installed name history is readable");
+        let (exhausted, _) = ExecutionWorkCeiling::new(Some(1))
+            .run_with_checkpoint(None, Some(&request), |work| {
+                assert_eq!(work.checkpoint(2), Err(MapKernelStop::WorkCeiling));
+                ask()
+            })
+            .unwrap();
+        cancellation.cancel();
+        let cancelled = ask();
+        assert!(
+            matches!(exhausted, Err(MergeDenial::Read(Cause::WorkExhausted)))
+                && matches!(cancelled, Err(MergeDenial::Read(Cause::Cancelled))),
+            "expected typed execution refusals, got {exhausted:?} and {cancelled:?}"
+        );
+    });
+}

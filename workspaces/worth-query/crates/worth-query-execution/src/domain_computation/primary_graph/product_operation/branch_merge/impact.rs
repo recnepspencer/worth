@@ -63,11 +63,7 @@ impl WorthQueryImpactReads {
     /// Whether these reads can see `change`. Reads that reach past their
     /// declared graph see every record.
     fn see(&self, change: &WorthQuerySemanticChange) -> bool {
-        use WorthQuerySemanticChange as Change;
         let reads = &self.reads;
-        if reads.has_extended_read_scope() {
-            return true;
-        }
         let entity = |kind: &str| {
             [self.scope.as_str(), reads.root_entity()]
                 .into_iter()
@@ -89,34 +85,14 @@ impl WorthQueryImpactReads {
                 || reads.predicates().iter().any(|read| at(read.field()))
                 || reads.ordering().iter().any(|read| at(read.field()))
         };
-        match change {
-            // Names identify lineage, and do not disclose a record kind. The
-            // producer can also read names through its operation's graph scope.
-            Change::Naming { .. } => self.projects_names || self.output.is_some(),
-            // A workflow definition has no subject to narrow to. A producer's
-            // operation can observe more than its source query's graph.
-            Change::Workflow { subject, .. } => {
-                self.output.is_some()
-                    || subject
-                        .as_ref()
-                        .and_then(|held| held.kind())
-                        .is_none_or(entity)
-            }
-            Change::Entity { entity: held, .. } => held.kind().is_some_and(entity),
-            Change::Field {
-                entity: held,
-                column: changed,
-                ..
-            } => held
-                .kind()
-                .is_some_and(|kind| column(kind, changed.aspect(), changed.field())),
-            Change::Relation { relation, .. } | Change::RelationField { kind: relation, .. } => {
-                reads
-                    .relations()
-                    .iter()
-                    .any(|read| read.relation() == relation)
-            }
+        ImpactReadScope {
+            extended: reads.has_extended_read_scope(),
+            projects_names: self.projects_names,
+            produces: self.output.is_some(),
         }
+        .sees(change, entity, column, |kind| {
+            reads.relations().iter().any(|read| read.relation() == kind)
+        })
     }
 
     /// Whether these reads see what `output` is the source of.
@@ -136,6 +112,52 @@ impl WorthQueryImpactReads {
                         .flat_map(|read| [read.from(), read.to()]),
                 )
                 .any(|read| read == produced)
+    }
+}
+
+struct ImpactReadScope {
+    extended: bool,
+    projects_names: bool,
+    produces: bool,
+}
+
+impl ImpactReadScope {
+    fn sees(
+        &self,
+        change: &WorthQuerySemanticChange,
+        entity: impl Fn(&str) -> bool,
+        column: impl Fn(&str, &str, &str) -> bool,
+        relation: impl Fn(&str) -> bool,
+    ) -> bool {
+        use WorthQuerySemanticChange as Change;
+        if self.extended {
+            return true;
+        }
+        match change {
+            // Names identify lineage, and do not disclose a record kind. The
+            // producer can also read names through its operation's graph scope.
+            Change::Naming { .. } => self.projects_names || self.produces,
+            // A workflow definition has no subject to narrow to. A producer's
+            // operation can observe more than its source query's graph.
+            Change::Workflow { subject, .. } => {
+                self.produces
+                    || subject
+                        .as_ref()
+                        .and_then(|held| held.kind())
+                        .is_none_or(entity)
+            }
+            Change::Entity { entity: held, .. } => held.kind().is_some_and(entity),
+            Change::Field {
+                entity: held,
+                column: changed,
+                ..
+            } => held
+                .kind()
+                .is_some_and(|kind| column(kind, changed.aspect(), changed.field())),
+            Change::Relation { relation: kind, .. } | Change::RelationField { kind, .. } => {
+                relation(kind)
+            }
+        }
     }
 }
 

@@ -79,6 +79,46 @@ fn a_group_only_source_commit_preserves_its_held_group_name_on_the_target() {
     }
 }
 
+#[derive(Clone, Debug, WorthQueryRow)]
+#[worth_query(schema = PartSchema, root = Part, namespace = PARTS, member)]
+pub struct PartValue {
+    #[worth_query(field = PartNumber)]
+    pub part_number: String,
+    #[worth_query(field = Value)]
+    pub value: u64,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = PartSchema, context = Desktop, namespace = PARTS, member,
+    result = PartValue, root = Part, scope = PartNumber, limits = 1,
+)]
+pub struct ReadPlainPart {
+    #[worth_query(scope)]
+    pub part_number: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = PartSchema, context = Desktop, namespace = PARTS, member,
+    result = PartValue, root = Part, scope = PartNumber, limits = 1,
+)]
+pub struct ReadFilteredPart {
+    #[worth_query(scope)]
+    pub part_number: String,
+}
+
+pub(super) fn part_value_filter(
+) -> worth_query_decl::facade::application_query::ApplicationQueryWhereFilter<ReadFilteredPartQuery>
+{
+    let floor = ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(1).unwrap();
+    worth_query_decl::facade::application_query::ApplicationQueryWhereFilterOperands::new()
+        .field("value", PartFacts::value())
+        .and_then(|operands| operands.literal("floor", floor))
+        .and_then(|operands| operands.parse("value > floor"))
+        .unwrap()
+}
+
 #[test]
 fn a_group_name_only_merge_impacts_the_query_that_projects_the_group() {
     use worth_query_host::facade::branches::{
@@ -108,6 +148,23 @@ fn a_group_name_only_merge_impacts_the_query_that_projects_the_group() {
         panic!("expected the group projection to be affected: {impact:?}");
     };
     assert_eq!(read.name(), "read_part");
+    assert_eq!(read.changes(), [0]);
+
+    let impact = branches
+        .preview_merge_impact(
+            None,
+            &into,
+            &from,
+            &[
+                MergeImpactQuery::of::<ReadPlainPart>(),
+                MergeImpactQuery::of::<ReadFilteredPart>(),
+            ],
+        )
+        .unwrap();
+    let [read] = impact.impacted() else {
+        panic!("only the extended read can see this group change: {impact:?}");
+    };
+    assert_eq!(read.name(), "read_filtered_part");
     assert_eq!(read.changes(), [0]);
 
     let scope = numbered();
