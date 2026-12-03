@@ -1,13 +1,14 @@
-use crate::history::retention::RetentionBusy;
+use crate::history::retention::{RetentionBusy, VisibilitySnapshotBasis};
 pub mod head_selection;
 use super::published_release::PublishedSnapshotReleaseObservation;
 pub mod original_cleanup;
 pub use original_cleanup::PublishedSnapshotRegistrationMismatch;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
+use crate::branch::root::RelationalBranchRoot;
 use crate::identity::data::VersionId;
-use crate::snapshots::data::SnapshotId;
+use crate::snapshots::data::{SnapshotHandle, SnapshotId, SnapshotReadPolicy};
 
 use super::super::SnapshotHandleBinding;
 use super::SnapshotRegistryCostCounters;
@@ -122,8 +123,62 @@ impl PublishedSnapshotHandleRegistry {
         self.lock().by_id.contains_key(&snapshot_id)
     }
 
-    /// Read one published binding under the registry lock without copying it.
-    pub(super) fn with_binding<R>(
+    pub(super) fn binding(&self, snapshot_id: SnapshotId) -> Option<SnapshotHandleBinding> {
+        self.with_binding(snapshot_id, Clone::clone)
+    }
+
+    pub(super) fn branch_bytes(&self, snapshot_id: SnapshotId) -> Option<usize> {
+        self.with_binding(snapshot_id, |binding| binding.basis.branch_id().0.len())
+    }
+
+    pub(super) fn handle(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<SnapshotHandle> {
+        self.with_binding(snapshot_id, |binding| SnapshotHandle {
+            runtime_instance_id,
+            branch_id: binding.branch_id.clone(),
+            snapshot_id,
+            version_id: binding.version_id,
+            read_policy: binding.read_policy,
+        })
+    }
+
+    pub(super) fn reading_basis(&self, snapshot_id: SnapshotId) -> Option<VisibilitySnapshotBasis> {
+        self.with_binding(snapshot_id, |binding| binding.basis.reading())
+    }
+
+    pub(super) fn reading_binding(
+        &self,
+        runtime_instance_id: u64,
+        snapshot_id: SnapshotId,
+    ) -> Option<(SnapshotHandle, VisibilitySnapshotBasis, SnapshotReadPolicy)> {
+        self.with_binding(snapshot_id, |binding| {
+            (
+                SnapshotHandle {
+                    runtime_instance_id,
+                    branch_id: binding.branch_id.clone(),
+                    snapshot_id,
+                    version_id: binding.version_id,
+                    read_policy: binding.read_policy,
+                },
+                binding.basis.reading(),
+                binding.read_policy,
+            )
+        })
+    }
+
+    pub(super) fn observe_root(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<Weak<RelationalBranchRoot>> {
+        self.with_binding(snapshot_id, |binding| {
+            Arc::downgrade(&binding.basis.retain_root())
+        })
+    }
+
+    fn with_binding<R>(
         &self,
         snapshot_id: SnapshotId,
         read: impl FnOnce(&SnapshotHandleBinding) -> R,
