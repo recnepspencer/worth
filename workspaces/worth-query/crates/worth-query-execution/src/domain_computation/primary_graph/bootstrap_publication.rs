@@ -195,12 +195,12 @@ fn append_principal_row(
     };
     let mapping_fields = BTreeMap::from([
         (
-            row.layout.identity_locator,
+            row.layout.identity_locator().clone(),
             WorthQueryExternalPrincipalIdentityBinding::encode(&row.identity)
                 .expect("admitted external principal identity remains encodable"),
         ),
         (
-            row.layout.status_locator,
+            row.layout.status_locator().clone(),
             WorthQueryPrincipalMappingStatusBinding::encode(&row.status)
                 .expect("declared principal mapping status remains encodable"),
         ),
@@ -211,7 +211,7 @@ fn append_principal_row(
             kind_id: principal.kind_id,
             client_key: principal_client_key,
             fields: AspectFieldPatch::from(BTreeMap::from([(
-                row.layout.principal_identity_locator.clone(),
+                row.layout.principal_identity_locator().clone(),
                 row.principal_identity,
             )])),
         })))

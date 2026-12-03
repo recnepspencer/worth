@@ -392,3 +392,5 @@ impl<Schema, Operation, Input> WorthQueryInstalledApplicationOperation<Schema, O
         self.core.obligations.clone()
     }
 }
+mod meaning_reuse;
+pub(crate) use meaning_reuse::ConfirmedOperationMeanings;

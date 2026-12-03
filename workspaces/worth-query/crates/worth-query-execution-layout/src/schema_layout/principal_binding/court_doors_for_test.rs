@@ -13,7 +13,7 @@ impl WorthQueryPrimaryGraphLayout {
 impl WorthQueryPrimaryPrincipalBindingLayout {
     #[doc(hidden)]
     pub fn identity_locator_for_test(&self) -> &AspectFieldLocator {
-        &self.identity_locator
+        self.identity_locator()
     }
 }
 
@@ -44,7 +44,7 @@ impl WorthQueryPrimaryPrincipalBindingLayout {
 impl WorthQueryPrimaryPrincipalBindingLayout {
     #[doc(hidden)]
     pub fn principal_identity_locator_for_test(&self) -> &AspectFieldLocator {
-        &self.principal_identity_locator
+        self.principal_identity_locator()
     }
 }
 
@@ -65,21 +65,21 @@ impl WorthQueryPrimaryPrincipalBindingLayout {
 impl WorthQueryPrimaryPrincipalBindingLayout {
     #[doc(hidden)]
     pub fn status_locator_for_test(&self) -> &AspectFieldLocator {
-        &self.status_locator
+        self.status_locator()
     }
 }
 
 impl WorthQueryPrimaryPrincipalBindingLayout {
     #[doc(hidden)]
     pub fn principal_identity_locator_into_for_test(self) -> AspectFieldLocator {
-        self.principal_identity_locator
+        self.principal_identity_locator().clone()
     }
 }
 
 impl WorthQueryPrimaryPrincipalBindingLayout {
     #[doc(hidden)]
     pub fn status_locator_into_for_test(self) -> AspectFieldLocator {
-        self.status_locator
+        self.status_locator().clone()
     }
 }
 
@@ -98,11 +98,11 @@ impl WorthQueryPrimaryPrincipalBindingLayout {
     ) {
         (
             self.mapping_kind,
-            self.identity_locator,
-            self.status_locator,
+            self.identity_locator().clone(),
+            self.status_locator().clone(),
             self.relation_kind,
             self.principal_kind,
-            self.principal_identity_locator,
+            self.principal_identity_locator().clone(),
             self.index_id,
         )
     }

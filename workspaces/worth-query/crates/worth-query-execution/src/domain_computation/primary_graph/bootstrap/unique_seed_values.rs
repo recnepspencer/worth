@@ -67,11 +67,11 @@ where
         self.admit_unique_seed_values([
             (
                 layout.principal_kind,
-                &layout.principal_identity_locator,
+                layout.principal_identity_locator(),
                 &row.principal_identity,
             ),
-            (layout.mapping_kind, &layout.identity_locator, &identity),
-            (layout.mapping_kind, &layout.status_locator, &status),
+            (layout.mapping_kind, layout.identity_locator(), &identity),
+            (layout.mapping_kind, layout.status_locator(), &status),
         ])
     }
 }

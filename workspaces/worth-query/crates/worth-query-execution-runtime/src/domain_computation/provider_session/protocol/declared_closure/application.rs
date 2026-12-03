@@ -22,7 +22,9 @@ impl WorthQueryApplicationEffectPosture {
 
 impl WorthQueryProviderPlanDeclarations {
     pub fn from_application_contracts(
-        contracts: &worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts,
+        contracts: &std::sync::Arc<
+            worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts,
+        >,
         posture: WorthQueryApplicationEffectPosture,
         native_reference_invariants: &worth_query_installation::facade::WorthQueryInvariantExecutionContract,
     ) -> Result<Self, &'static str> {
@@ -56,9 +58,11 @@ impl WorthQueryProviderPlanDeclarations {
             decision_fact_families: contracts.decision_facts().required_families().to_vec(),
             invariant_requirements,
             reconciliation_posture: "provisional-discard".to_owned(),
-            application_graph_reads: Some(contracts.graph_reads().clone()),
-            application_touches: Some(contracts.publication_touches().clone()),
-            application_read_touch_overlap: Some(contracts.read_touch_overlap().clone()),
+            application_read_touch: Some(
+                super::application_read_touch::WorthQueryApplicationReadTouchContracts::new(
+                    std::sync::Arc::clone(contracts),
+                ),
+            ),
         })
     }
 }

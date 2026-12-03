@@ -26,31 +26,23 @@ pub(super) fn observe_mapping_on_view(
             binding,
         )
     })?;
-    let scope = mapping_projection_scope(layout);
     let identity_revision = view
-        .entity_field_revision(
-            execution,
-            mapping_id,
-            &authoritative(&layout.identity_locator),
-        )
+        .entity_field_revision(execution, mapping_id, layout.reads().identity_revision())
         .map_err(|cause| super::super::resolution_denial::relational_read_denial(cause, binding))?
         .ok_or_else(|| stale_proof_denial(binding))?;
     let status_revision = view
-        .entity_field_revision(
-            execution,
-            mapping_id,
-            &authoritative(&layout.status_locator),
-        )
+        .entity_field_revision(execution, mapping_id, layout.reads().status_revision())
         .map_err(|cause| super::super::resolution_denial::relational_read_denial(cause, binding))?
         .ok_or_else(|| stale_proof_denial(binding))?;
+    let scope = layout.reads().mapping_scope().clone();
     view.entity_record_with_projection_scope(execution, mapping_id, scope, |record| {
         if record.kind_id() != layout.mapping_kind
             || record.lifecycle() != RecordLifecycleState::Live
         {
             return None;
         }
-        let identity = projected_field(record, &layout.identity_locator)?.clone();
-        let AspectValue::Bool(enabled) = projected_field(record, &layout.status_locator)? else {
+        let identity = projected_field(record, layout.identity_locator())?.clone();
+        let AspectValue::Bool(enabled) = projected_field(record, layout.status_locator())? else {
             return None;
         };
         Some(WorthQueryPrincipalMappingObservation {

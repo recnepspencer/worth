@@ -221,7 +221,7 @@ fn resolve_unique_mapping_candidate(
         snapshot.clone(),
         resolution.layout.index_id,
         resolution.layout.mapping_kind,
-        resolution.layout.identity_locator.clone(),
+        resolution.layout.identity_locator().clone(),
         resolution.expected_identity.clone(),
         2,
     )

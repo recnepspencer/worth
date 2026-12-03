@@ -23,6 +23,7 @@ use crate::facade::{
 
 mod aftermath_coverage;
 mod conditional_application_operation;
+mod confirmed_operation_meanings;
 pub(crate) use conditional_application_operation::complete_typed_package_fixture;
 mod declaration_provenance;
 mod derived_relation;

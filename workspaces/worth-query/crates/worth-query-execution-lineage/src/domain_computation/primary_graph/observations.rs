@@ -10,7 +10,7 @@ use worth_relational::facade::query::{
     QueryLocalityClass, QueryOrderingContract, QueryScope, ReductionDiscipline,
 };
 use worth_relational::facade::runtime::{
-    ProjectionAspectRequirement, ProjectionAspectScope, RelationalRuntime, VisibilityProjectionView,
+    ProjectionAspectScope, RelationalRuntime, VisibilityProjectionView,
 };
 use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::storage::RecordLifecycleState;
@@ -243,24 +243,22 @@ fn observe_principal_identity(
             binding,
         )
     })?;
-    let scope = ProjectionAspectScope::from_requirements([projection_requirement(
-        &layout.principal_identity_locator,
-    )]);
     let revision = view
         .entity_field_revision(
             execution,
             principal_id,
-            &authoritative(&layout.principal_identity_locator),
+            layout.reads().principal_identity_revision(),
         )
         .map_err(|cause| super::resolution_denial::relational_read_denial(cause, binding))?
         .ok_or_else(|| stale_proof_denial(binding))?;
+    let scope = layout.reads().principal_identity_scope().clone();
     view.entity_record_with_projection_scope(execution, principal_id, scope, |record| {
         if record.kind_id() != layout.principal_kind
             || record.lifecycle() != RecordLifecycleState::Live
         {
             return None;
         }
-        projected_field(record, &layout.principal_identity_locator)
+        projected_field(record, layout.principal_identity_locator())
             .cloned()
             .map(|value| (value, revision))
     })
@@ -268,24 +266,7 @@ fn observe_principal_identity(
     .ok_or_else(|| stale_proof_denial(binding))
 }
 
-fn mapping_projection_scope(
-    layout: &WorthQueryPrimaryPrincipalBindingLayout,
-) -> ProjectionAspectScope {
-    ProjectionAspectScope::from_requirements([
-        projection_requirement(&layout.identity_locator),
-        projection_requirement(&layout.status_locator),
-    ])
-}
-
-pub fn authoritative(
-    locator: &worth_foundational::facade::AspectFieldLocator,
-) -> worth_foundational::facade::AspectFieldLocator {
-    worth_foundational::facade::AspectFieldLocator::new(
-        worth_foundational::facade::LocatorAuthority::Authoritative,
-        locator.aspect().aspect_key().clone(),
-        locator.field_path().clone(),
-    )
-}
+pub use super::schema_layout::principal_binding::read_plan::authoritative;
 
 fn principal_adjacency_revision(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -323,15 +304,6 @@ fn principal_adjacency_revision(
             stale_proof_denial(binding)
         }
     })
-}
-
-fn projection_requirement(
-    locator: &worth_foundational::facade::AspectFieldLocator,
-) -> ProjectionAspectRequirement {
-    ProjectionAspectRequirement::fields(
-        locator.aspect().aspect_key().clone(),
-        locator.field_path().fields().iter().cloned(),
-    )
 }
 
 fn projected_field<'a>(

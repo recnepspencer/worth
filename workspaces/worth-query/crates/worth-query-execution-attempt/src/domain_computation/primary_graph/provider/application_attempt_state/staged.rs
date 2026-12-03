@@ -127,33 +127,19 @@ impl WorthQueryStagedApplicationAttempt<'_> {
         self.attempt.aftermath_causality()
     }
 
-    pub fn application_graph_reads(
+    /// The compiled contracts carrying the plan's application read, touch and
+    /// read/touch overlap contracts.
+    pub fn application_read_touch_contracts(
         &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationGraphReadContract> {
+    ) -> Option<
+        &std::sync::Arc<
+            worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts,
+        >,
+    > {
         self.attempt
             .affinity()
             .provider_session()
             .plan()
-            .application_graph_reads()
-    }
-
-    pub fn application_touches(
-        &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationTouchContract> {
-        self.attempt
-            .affinity()
-            .provider_session()
-            .plan()
-            .application_touches()
-    }
-
-    pub fn application_read_touch_overlap(
-        &self,
-    ) -> Option<&worth_query_installation::facade::WorthQueryOperationReadTouchOverlapIndex> {
-        self.attempt
-            .affinity()
-            .provider_session()
-            .plan()
-            .application_read_touch_overlap()
+            .application_read_touch_contracts()
     }
 }

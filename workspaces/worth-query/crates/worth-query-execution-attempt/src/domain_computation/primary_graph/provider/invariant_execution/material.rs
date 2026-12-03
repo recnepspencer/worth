@@ -26,12 +26,10 @@ pub(super) struct ApplicationInvariantCandidateMaterial {
     pub(super) aftermath_causality: Option<
         crate::domain_computation::application_aftermath::WorthQueryPendingAftermathCausality,
     >,
-    pub(super) application_graph_reads:
-        worth_query_installation::facade::WorthQueryOperationGraphReadContract,
-    pub(super) application_touches:
-        worth_query_installation::facade::WorthQueryOperationTouchContract,
-    pub(super) application_read_touch_overlap:
-        worth_query_installation::facade::WorthQueryOperationReadTouchOverlapIndex,
+    /// Supplies the application read, touch and read/touch overlap contracts.
+    pub(super) application_contracts: std::sync::Arc<
+        worth_query_installation::facade::WorthQueryCompiledApplicationOperationContracts,
+    >,
 }
 
 impl ApplicationInvariantCandidateMaterial {
@@ -77,16 +75,8 @@ impl ApplicationInvariantCandidateMaterial {
             decision_facts: staged.decision_fact_count(),
             expected_step_preparation_work: staged.expected_step_preparation_work(),
             aftermath_causality: staged.aftermath_causality().cloned(),
-            application_graph_reads: staged
-                .application_graph_reads()
-                .cloned()
-                .ok_or_else(super::touch_failure)?,
-            application_touches: staged
-                .application_touches()
-                .cloned()
-                .ok_or_else(super::touch_failure)?,
-            application_read_touch_overlap: staged
-                .application_read_touch_overlap()
+            application_contracts: staged
+                .application_read_touch_contracts()
                 .cloned()
                 .ok_or_else(super::touch_failure)?,
         })

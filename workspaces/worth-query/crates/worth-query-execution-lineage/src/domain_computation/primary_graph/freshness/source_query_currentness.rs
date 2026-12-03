@@ -10,9 +10,9 @@ impl WorthQueryPrincipalFreshnessEvidence {
         admit: impl FnOnce(usize) -> Result<(), CompanionPreflightStop>,
     ) -> Result<Vec<Fact>, CompanionPreflightStop> {
         let locators = [
-            &layout.identity_locator,
-            &layout.status_locator,
-            &layout.principal_identity_locator,
+            layout.identity_locator(),
+            layout.status_locator(),
+            layout.principal_identity_locator(),
         ];
         let mut bytes = 6usize
             .checked_mul(std::mem::size_of::<Fact>())
@@ -27,9 +27,9 @@ impl WorthQueryPrincipalFreshnessEvidence {
         Ok(vec![
             Fact::Entity { entity_id: self.mapping.entity_id, kind: self.mapping.kind_id },
             Fact::Entity { entity_id: self.target.target, kind: self.target.principal_kind },
-            Fact::SourceFieldRevision { entity_id: self.mapping.entity_id, locator: super::super::observations::authoritative(&layout.identity_locator), native_revision: Some(self.mapping.identity_revision) },
-            Fact::SourceFieldRevision { entity_id: self.mapping.entity_id, locator: super::super::observations::authoritative(&layout.status_locator), native_revision: Some(self.mapping.status_revision) },
-            Fact::SourceFieldRevision { entity_id: self.target.target, locator: super::super::observations::authoritative(&layout.principal_identity_locator), native_revision: Some(self.target.principal_identity_revision) },
+            Fact::SourceFieldRevision { entity_id: self.mapping.entity_id, locator: layout.reads().identity_revision().clone(), native_revision: Some(self.mapping.identity_revision) },
+            Fact::SourceFieldRevision { entity_id: self.mapping.entity_id, locator: layout.reads().status_revision().clone(), native_revision: Some(self.mapping.status_revision) },
+            Fact::SourceFieldRevision { entity_id: self.target.target, locator: layout.reads().principal_identity_revision().clone(), native_revision: Some(self.target.principal_identity_revision) },
             Fact::SourceAdjacencyRevision {
                 relation_kind: self.target.relation_kind, anchor: self.mapping.entity_id,
                 direction: worth_relational::facade::runtime::RelationalAdjacencyDirection::Outgoing,
