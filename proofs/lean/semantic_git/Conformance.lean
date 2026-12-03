@@ -322,6 +322,10 @@ def checkArchiveAuditTrace (path : String) : IO (Except String Nat) := do
     return cases.length
 
 def main (args : List String) : IO UInt32 := do
+  if let ["settlement-producer-dispatch", dir] := args then
+    match ← SemanticGit.Conformance.AtomicDerivedSettlement.checkProducerDispatch dir with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok () => IO.println "conformance OK: settlement producer dispatch"; return 0
   if let ["atomic-settlement", dir] := args then
     match ← SemanticGit.Conformance.AtomicDerivedSettlement.check dir with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1

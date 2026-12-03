@@ -26,8 +26,9 @@ pub(super) fn diverged(workshop: &Workshop, session: &Session<'_>) -> Branch {
 pub(super) fn merge(session: &Session<'_>, side: Branch) -> MergeOutcome {
     let branches = session.branches();
     let main = session.branch();
-    let Ok(PreviewOutcome::Preview(preview)) = branches.preview_merge(main, side) else {
-        panic!("the disjoint edits have a reviewable merge");
+    let preview = match branches.preview_merge(main, side) {
+        Ok(PreviewOutcome::Preview(preview)) => preview,
+        other => panic!("the disjoint edits have a reviewable merge: {other:?}"),
     };
     branches
         .merge(main, side, preview.review().unwrap())

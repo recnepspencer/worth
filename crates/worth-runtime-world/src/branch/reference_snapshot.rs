@@ -104,6 +104,11 @@ impl ProductBranchReferenceSnapshot {
         self.commit_owner()
     }
 
+    /// Native output history at or before this commit can predate settlement.
+    pub fn output_history_cutoff(&self) -> Option<worth_relational::facade::history::CommitId> {
+        self.commit().output_history_cutoff()
+    }
+
     /// The commit this image was captured at, shared: a reuse of this head
     /// installs the very commit the image names rather than looking it up.
     pub(crate) fn shared_commit(&self) -> Arc<CompositeRuntimeWorldCommit> {

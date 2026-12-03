@@ -13,6 +13,7 @@ pub struct NativeDecision<'a> {
     authority: u64,
     phase: Option<worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification>,
     contracts: Option<&'a Contracts>,
+    source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort>,
     facts: &'a mut super::super::DecisionReads,
 }
 impl<'r, S: ApplicationSchema, O, const MUTABLE: bool>
@@ -30,6 +31,7 @@ impl<'r, S: ApplicationSchema, O, const MUTABLE: bool>
                 .candidate_identity()
                 .map(|id| id.qualification()),
             contracts: self.admitted_contracts.as_deref(),
+            source_query: self.source_query,
             facts: self.decision_facts,
         }
     }
@@ -43,6 +45,7 @@ impl NativeDecision<'_> {
             worth_relational::facade::runtime::RelationalAppliedCandidateReadQualification,
         >,
         contracts: Option<&'a Contracts>,
+        source_query: Option<&'a dyn crate::ports::SourceQueryReaderPort>,
         facts: &'a mut super::super::DecisionReads,
     ) -> NativeDecision<'a> {
         NativeDecision {
@@ -51,6 +54,7 @@ impl NativeDecision<'_> {
             authority,
             phase,
             contracts,
+            source_query,
             facts,
         }
     }
@@ -58,7 +62,7 @@ impl NativeDecision<'_> {
         &self,
         target: &ApplicationOperationDecisionReadTarget,
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
-        admit_target(self.contracts, target)
+        admit_value_target(self.contracts, self.source_query, target)
     }
     pub fn record_outcome(
         &mut self,
@@ -111,14 +115,19 @@ impl NativeDecision<'_> {
         identity: NativeIdentity<'_>,
         field: &ApplicationFieldBindingLocus,
     ) -> Result<AspectFieldLocator, WorthQueryInvariantDecisionPlanDenial> {
-        admit_target(
-            self.contracts,
-            &ApplicationOperationDecisionReadTarget::Field {
-                entity: field.entity().to_owned(),
-                aspect: field.aspect().to_owned(),
-                field: field.field().to_owned(),
-            },
-        )?;
+        self.admit_target(&ApplicationOperationDecisionReadTarget::Field {
+            entity: field.entity().to_owned(),
+            aspect: field.aspect().to_owned(),
+            field: field.field().to_owned(),
+        })?;
+        self.track_admitted_field(identity, field)
+    }
+
+    fn track_admitted_field(
+        &mut self,
+        identity: NativeIdentity<'_>,
+        field: &ApplicationFieldBindingLocus,
+    ) -> Result<AspectFieldLocator, WorthQueryInvariantDecisionPlanDenial> {
         if !identity.local_to(self.authority, self.phase, field.entity()) {
             return Err(WorthQueryInvariantDecisionPlanDenial::new(
                 WorthQueryInvariantDecisionPlanDenialKind::ForeignIdentity,
@@ -175,7 +184,7 @@ impl NativeDecision<'_> {
             .map(|field| ApplicationFieldBindingLocus::new(entity, field.aspect, field.field))
             .collect::<Vec<_>>();
         for field in writable {
-            self.tracked_field(identity, &field)?;
+            self.track_admitted_field(identity, &field)?;
         }
         Ok(())
     }
@@ -225,6 +234,22 @@ impl NativeDecision<'_> {
         );
     }
 }
+pub(super) fn admit_value_target(
+    contracts: Option<&Contracts>,
+    source_query: Option<&dyn crate::ports::SourceQueryReaderPort>,
+    target: &ApplicationOperationDecisionReadTarget,
+) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
+    if let ApplicationOperationDecisionReadTarget::Field { entity, .. } = target
+        && source_query.is_some_and(|source| source.refuses_output_value(entity))
+    {
+        return Err(WorthQueryInvariantDecisionPlanDenial::new(
+            WorthQueryInvariantDecisionPlanDenialKind::UndeclaredDecisionTarget,
+            format!("{target:?}"),
+        ));
+    }
+    admit_target(contracts, target)
+}
+
 pub fn admit_target(
     contracts: Option<&Contracts>,
     target: &ApplicationOperationDecisionReadTarget,

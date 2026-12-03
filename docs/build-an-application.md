@@ -5718,6 +5718,17 @@ step retains its declared cardinality and disclosure checks. A valid empty
 Optional/Many branch contributes zero, while missing, omitted, wrong-node or
 malformed relations refuse. The path issues no additional query and retains the
 complete nested result/predicate support already acquired by Query.
+
+For prerequisites selected by a query root path, declare the path on the
+prerequisite query and set `type Selection = ()`. Every selected root is a
+terminal row. Use the same root-path declarations for downstream discovery.
+A `Many` discovery calls the row-to-demands mapping once per row, including
+zero calls for a valid empty result. The complete root selection and each
+projection are retained at the applied candidate, so a change to a path
+through a named derived relation can invalidate the selection even when the
+original result was empty. The coupled wave orders the selected occurrences
+and refuses a cycle before publication.
+
 The query must describe actual predecessor/operand sources without requiring
 geometry that has not yet been produced.
 At an authored barrier, Query captures incoming prerequisites only for the

@@ -217,7 +217,11 @@ where
         &self,
         target: &ApplicationOperationDecisionReadTarget,
     ) -> Result<(), WorthQueryInvariantDecisionPlanDenial> {
-        native_decision::admit_target(self.admitted_contracts.as_deref(), target)
+        native_decision::admit_value_target(
+            self.admitted_contracts.as_deref(),
+            self.source_query,
+            target,
+        )
     }
 }
 

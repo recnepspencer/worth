@@ -13,6 +13,42 @@ pub(crate) enum ReadmittedWorldCommitDenial {
     Construction(CompositeCommitConstructionDenial),
 }
 impl CompositeRuntimeWorldCommit {
+    fn from_horizon(
+        identity: CompositeCommitIdentity,
+        ancestry: CompositeCommitAncestry,
+        basis: AdmittedCompositeRuntimeWorldBasis,
+        publication: CompositePublicationAttemptIdentity,
+        memory: Option<worth_execution::ExecutionMemoryReservation>,
+        component_evidence: CompositeComponentEvidence,
+    ) -> Result<Self, CompositeCommitConstructionDenial> {
+        require_owner(identity.owner_identity(), basis.owner_identity())?;
+        for parent in [
+            ancestry.parent().mainline(),
+            ancestry.parent().merged_source(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            require_owner(identity.owner_identity(), parent.owner_identity())?;
+        }
+        require_owner(identity.owner_identity(), publication.owner_identity())?;
+        // An opaque horizon may have folded an earlier settlement.
+        let output_history_cutoff = Some(native_commit(&basis));
+        Ok(Self {
+            identity,
+            basis: Some(basis),
+            lineage: CompositeCommitLineage {
+                ancestry,
+                provenance: CompositeCommitProvenance::Publication(publication),
+                output_history_cutoff,
+            },
+            component_evidence,
+            caller_correlation: None,
+            navigated: false,
+            _memory: memory,
+        })
+    }
+
     pub(crate) fn from_readmitted_publication(
         request: &ExecutionRequest<'_, '_>,
         identity: CompositeCommitIdentity,

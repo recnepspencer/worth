@@ -1,6 +1,6 @@
 mod retirement;
 pub(crate) use retirement::CompositeCommitRetirement;
-use worth_relational::facade::history::RelationalCommitIdentity;
+use worth_relational::facade::history::{CommitId, RelationalCommitIdentity};
 use worth_runtime_bridge::facade::AdmittedRuntimeWorldCorrespondenceBasis;
 use worth_signal::facade::branch::SignalBranchBasisAdmissionIdentity;
 
@@ -134,6 +134,7 @@ pub(crate) struct CompositeComponentEvidence {
 struct CompositeCommitLineage {
     ancestry: CompositeCommitAncestry,
     provenance: CompositeCommitProvenance,
+    output_history_cutoff: Option<CommitId>,
 }
 
 /// One immutable composite commit. Its lineage and component
@@ -166,6 +167,7 @@ impl CompositeRuntimeWorldCommit {
             lineage: CompositeCommitLineage {
                 ancestry: CompositeCommitAncestry::root(),
                 provenance: CompositeCommitProvenance::Bootstrap(bootstrap),
+                output_history_cutoff: None,
             },
             component_evidence,
             caller_correlation,
@@ -248,48 +250,21 @@ impl CompositeRuntimeWorldCommit {
             return Err(CompositeCommitConstructionDenial::ParentMismatch);
         }
         let component_evidence = components(predecessor.basis(), &basis)?;
+        let output_history_cutoff = if ancestry.takes_no_fold() {
+            Some(native_commit(predecessor.basis()))
+        } else {
+            predecessor.output_history_cutoff()
+        };
         Ok(Self {
             identity,
             basis: Some(basis),
             lineage: CompositeCommitLineage {
                 ancestry,
                 provenance: CompositeCommitProvenance::Publication(publication),
+                output_history_cutoff,
             },
             component_evidence,
             caller_correlation,
-            navigated: false,
-            _memory: memory,
-        })
-    }
-
-    fn from_horizon(
-        identity: CompositeCommitIdentity,
-        ancestry: CompositeCommitAncestry,
-        basis: AdmittedCompositeRuntimeWorldBasis,
-        publication: CompositePublicationAttemptIdentity,
-        memory: Option<worth_execution::ExecutionMemoryReservation>,
-        component_evidence: CompositeComponentEvidence,
-    ) -> Result<Self, CompositeCommitConstructionDenial> {
-        require_owner(identity.owner_identity(), basis.owner_identity())?;
-        for parent in [
-            ancestry.parent().mainline(),
-            ancestry.parent().merged_source(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            require_owner(identity.owner_identity(), parent.owner_identity())?;
-        }
-        require_owner(identity.owner_identity(), publication.owner_identity())?;
-        Ok(Self {
-            identity,
-            basis: Some(basis),
-            lineage: CompositeCommitLineage {
-                ancestry,
-                provenance: CompositeCommitProvenance::Publication(publication),
-            },
-            component_evidence,
-            caller_correlation: None,
             navigated: false,
             _memory: memory,
         })
@@ -311,6 +286,10 @@ impl CompositeRuntimeWorldCommit {
 
     pub(crate) fn ancestry(&self) -> &CompositeCommitAncestry {
         &self.lineage.ancestry
+    }
+
+    pub(crate) const fn output_history_cutoff(&self) -> Option<CommitId> {
+        self.lineage.output_history_cutoff
     }
 
     #[cfg(test)]
@@ -384,6 +363,15 @@ impl CompositeRuntimeWorldCommit {
     ) -> bool {
         self.component_evidence
             .matches_owner_results(results, predecessor, self.basis())
+    }
+}
+
+fn native_commit(basis: &AdmittedCompositeRuntimeWorldBasis) -> CommitId {
+    match basis.relational_basis().reference().target() {
+        worth_foundational::facade::FoundationalBranchTarget::Empty => CommitId(0),
+        worth_foundational::facade::FoundationalBranchTarget::Basis(target) => {
+            CommitId(target.selected_commit_id())
+        }
     }
 }
 

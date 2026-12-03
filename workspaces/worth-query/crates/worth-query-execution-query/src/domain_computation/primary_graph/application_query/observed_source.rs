@@ -28,6 +28,7 @@ pub use prepared_expectation::{BoundStableObservedSourceFacts, PreparedObservedS
 pub use result_set::WorthQueryObservedResultSet;
 
 mod applied;
+mod applied_discovery;
 pub use applied::AppliedQuerySource;
 
 pub mod applied_support;

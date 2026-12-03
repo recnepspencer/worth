@@ -28,6 +28,14 @@ use crate::domain_computation::primary_graph::application_query::output_source_o
 use crate::domain_computation::primary_graph::WorthQueryCurrentOutputDenial;
 
 impl<S: ApplicationSchema + 'static> SourceQueryReaderPort for SourceQueryReaderAccess<'_, S> {
+    fn refuses_output_value(&self, entity: &str) -> bool {
+        if !self.fresh_output_kinds.contains(entity) {
+            return false;
+        }
+        self.record_observation_failure(&Denial::UndeclaredObservationRead);
+        true
+    }
+
     fn applied_outputs(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

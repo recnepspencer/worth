@@ -44,6 +44,13 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             self.read_authorization = authorization;
         }
         self.predecessor = access;
+        if B::MERGE_ONLY {
+            self.fresh_output_kinds = self
+                .application
+                .installed_producers
+                .output_entities()
+                .collect();
+        }
         self
     }
     pub fn with_current_control(

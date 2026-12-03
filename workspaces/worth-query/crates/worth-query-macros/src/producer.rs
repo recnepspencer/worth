@@ -19,6 +19,7 @@ const KEYS: &[&str] = &[
     "ownership",
     "predecessor_reads",
     "fresh_evaluation",
+    "merge_only",
 ];
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -33,6 +34,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut reuse = Once::<Expr>::new("reuse");
     let mut ownership = Once::<Expr>::new("ownership");
     let mut predecessor_reads = Once::<Expr>::new("predecessor_reads");
+    let mut merge_only = Once::<Expr>::new("merge_only");
     let mut fresh_evaluation = Once::<Expr>::new("fresh_evaluation");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
@@ -46,6 +48,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "reuse" => reuse.set(meta, value(meta)?),
         "ownership" => ownership.set(meta, value(meta)?),
         "predecessor_reads" => predecessor_reads.set(meta, value(meta)?),
+        "merge_only" => merge_only.set(meta, value(meta)?),
         "fresh_evaluation" => fresh_evaluation.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;
@@ -81,6 +84,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let fresh_evaluation = fresh_evaluation.optional().map(|value| {
         quote! { const FRESH_EVALUATION: bool = #value; }
     });
+    let merge_only = merge_only.optional().map(|value| {
+        quote! { const MERGE_ONLY: bool = #value; }
+    });
     Ok(quote! {
         impl #parameters #contribution::WorthQueryApplicationProducerBinding<#schema>
             for #name #arguments #constraints
@@ -98,6 +104,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
             #ownership
             #predecessor_reads
             #fresh_evaluation
+            #merge_only
         }
     })
 }

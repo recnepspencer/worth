@@ -175,6 +175,7 @@ where
                 BTreeSet<super::WorthQueryProducerApplicability>,
             ),
         > = BTreeMap::new();
+        let mut settlement_cases = BTreeSet::new();
         for binding in self.producers.values() {
             validate_identity(&binding.identity)?;
             validate_identity(&binding.source_selector)?;
@@ -248,7 +249,10 @@ where
                         &binding.identity,
                     ));
                 }
-                if !family.1.insert(*applicability) {
+                if (binding.fresh_evaluation
+                    && !settlement_cases.insert((&binding.output_family, *applicability)))
+                    || (!binding.merge_only && !family.1.insert(*applicability))
+                {
                     return Err(denial(
                         DenialKind::AmbiguousApplicableProducer,
                         &binding.output_family,

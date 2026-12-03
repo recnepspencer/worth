@@ -56,6 +56,7 @@ pub struct SourceQueryReaderAccess<'a, Schema> {
     /// from; it certifies alignment and lends the actual applied Source.
     pub applied_managed_sources:
         Option<&'a worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'a>>,
+    pub(in super::super) fresh_output_kinds: std::collections::BTreeSet<&'a str>,
     observation_refused: std::cell::RefCell<Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial>>,
     read_authorization: Option<crate::domain_computation::authorization::BorrowedReadOperationAdmission<'a>>,
     predecessor: Option<crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadAccess>,
@@ -163,7 +164,11 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
             .into_field_parts(principal.principal().principal_identity());
         let scope = selected
             .resolve_query_scope_selector_issued_with_native_access(
-                execution, field, &value, self.request, native,
+                execution,
+                field,
+                &value,
+                self.request,
+                native,
             )
             .map_err(|stop| self.record_control_refusal(Stop::Scope(stop)))?;
         self.with_resolved_plan::<Binding, _, _>(

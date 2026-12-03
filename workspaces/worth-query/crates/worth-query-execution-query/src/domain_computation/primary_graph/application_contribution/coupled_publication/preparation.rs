@@ -217,7 +217,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 "coupled producer authentication",
             )
         })?;
-        let registry = &self.application.installed_producers;
         let source = match source {
             execution::CoupledSourceRead::Route { .. } => unreachable!("ordinary source read"),
             execution::CoupledSourceRead::Retiring => return Ok(None),
@@ -261,8 +260,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             }
             execution::CoupledSourceRead::Source(source) => source,
         };
-        let lifecycle = source.lifecycle;
-        let producer = registry.declared_coupled_producer(demand, source.profile, lifecycle)?;
+        let producer = self.select_producer(demand, &source)?;
         self.start_producer_round(
             execution,
             source.scope,

@@ -36,8 +36,8 @@ pub fn prepare_steps(
     }
     work.reserve_steps(execution, count, subject)
 }
-pub fn select_paths(
-    basis: &RootPathReadBasis<'_, '_, '_>,
+pub fn select_paths<Phase>(
+    basis: &RootPathReadBasis<'_, '_, '_, Phase>,
     plan: &ReadPlan<'_>,
     work: &mut RootSelectionWork<'_>,
     request: RootPathSelectionRequest<'_>,
@@ -87,9 +87,7 @@ pub fn select_root_path_union(
     let projection = runtime
         .project_snapshot(plan.snapshot)
         .ok_or_else(|| traversal_denial(plan.name))?;
-    let mut work = RootSelectionWork::new(interruption, spent);
-    prepare_steps(execution, paths, &mut work, plan.name)?;
-    let result = select_paths(
+    select_projected_path_union(
         &RootPathReadBasis {
             execution,
             runtime,
@@ -97,6 +95,27 @@ pub fn select_root_path_union(
             graph,
             projection,
         },
+        plan,
+        paths,
+        capture_result_set,
+        spent,
+        interruption,
+    )
+}
+
+pub(super) fn select_projected_path_union<Phase>(
+    basis: &RootPathReadBasis<'_, '_, '_, Phase>,
+    plan: &ReadPlan<'_>,
+    paths: &[WorthQueryInstalledRootPath],
+    capture_result_set: bool,
+    spent: Option<&OneShotReadWorkObservation<'_>>,
+    interruption: super::super::ReadInterruption<'_>,
+) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+    let execution = basis.execution;
+    let mut work = RootSelectionWork::new(interruption, spent);
+    prepare_steps(execution, paths, &mut work, plan.name)?;
+    let result = select_paths(
+        basis,
         plan,
         &mut work,
         RootPathSelectionRequest {
