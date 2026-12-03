@@ -20,6 +20,15 @@
 // keeps the record, since the bytes are unchanged: a reader whose record
 // vanished would refuse the read as damage and revoke serving.
 //
+// A taken chain stays resident until its publication ends, so the bound a
+// commit checks counts every delta the durable root does not cover yet.
+//
+// The upkeep thread may exit between cycles or panic mid-drain. Either way it
+// releases the delegation before its exit is observable, so commits publish
+// at the soft bound again. A drain stopped after its take loses the chain:
+// no root may be published over it and a commit at its bound refuses. A
+// publication whose WAL flush fails restores the chain before any write.
+//
 // A WAL checkpoint prunes only the WAL prefix the durable root covers. A crash
 // may cut any step: recovery replays the retained WAL over the durable root.
 module committed_backlog_drain {
@@ -31,6 +40,8 @@ module committed_backlog_drain {
   pure val BUG_IGNORE_HARD_BOUND = false
   pure val BUG_ADVANCE_BEFORE_WRITES = false
   pure val BUG_PRUNE_PAST_DURABLE = false
+  pure val BUG_UNCHARGE_TAKEN = false
+  pure val BUG_KEEP_DELEGATION_ON_EXIT = false
 
   var current: int          // installed (acknowledged) commits 1..current
   var walTail: int          // WAL frames appended 1..walTail
@@ -41,6 +52,8 @@ module committed_backlog_drain {
   var publisher: str        // "none", "drain" or "writer"
   var writer: str           // "idle", "publishing", "admitted", "appended"
   var delegated: bool       // the upkeep thread holds the drain delegation
+  var drainerAlive: bool    // the upkeep thread is running
+  var stopped: bool         // a publication stopped after its take
   var readerBound: bool     // a reader holds a record on an in-flight frame
   var recordValid: bool
   var revoked: bool         // serving revoked by a read refused as damage
@@ -49,7 +62,8 @@ module committed_backlog_drain {
   var ackedAtCrash: int
 
   pure def commits = 1.to(MAX_COMMITS)
-  def backlog = current - taken
+  // Resident deltas no published root covers, a taken chain included.
+  def backlog = current - durable
   def inFlight = publisher != "none"
   def bound = if (delegated and not(BUG_IGNORE_HARD_BOUND)) HARD
               else if (delegated) MAX_COMMITS + 1
@@ -61,30 +75,34 @@ module committed_backlog_drain {
   action keepCrash = all {
     crashed' = crashed, recovered' = recovered, ackedAtCrash' = ackedAtCrash,
   }
+  action keepDrainer = all { drainerAlive' = drainerAlive, stopped' = stopped }
 
   action init = all {
     current' = 0, walTail' = 0, walFrom' = 1, durable' = 0, taken' = 0, written' = 0,
     publisher' = "none", writer' = "idle",
     nondet d = Set(true, false).oneOf()
-    delegated' = d,
+    all { delegated' = d, drainerAlive' = d },
+    stopped' = false,
     readerBound' = false, recordValid' = false, revoked' = false,
     crashed' = false, recovered' = Set(), ackedAtCrash' = 0,
   }
 
   // Admission under the exclusive pending publication. Below its bound the
   // commit proceeds; at its bound it waits out any publication in flight,
-  // then takes and publishes the backlog itself before its WAL append.
+  // then takes and publishes the backlog itself before its WAL append. After
+  // a stopped publication a commit at its bound refuses (no step).
   action admit = all {
     not(crashed), writer == "idle", current < MAX_COMMITS,
-    if (backlog < bound) all {
+    val resident = if (BUG_UNCHARGE_TAKEN) current - taken else backlog
+    if (resident < bound) all {
       writer' = "admitted",
       publisher' = publisher, taken' = taken,
     } else all {
-      not(inFlight),
+      not(inFlight), not(stopped),
       writer' = "publishing", publisher' = "writer", taken' = current,
     },
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
-    written' = written, delegated' = delegated, keepReader, keepCrash,
+    written' = written, delegated' = delegated, keepReader, keepCrash, keepDrainer,
   }
 
   action walAppend = all {
@@ -92,7 +110,7 @@ module committed_backlog_drain {
     writer' = "appended", walTail' = walTail + 1,
     current' = current, walFrom' = walFrom, durable' = durable, taken' = taken,
     written' = written, publisher' = publisher, delegated' = delegated,
-    keepReader, keepCrash,
+    keepReader, keepCrash, keepDrainer,
   }
 
   // Install over the committed root and acknowledge. Never refused: the take
@@ -102,16 +120,17 @@ module committed_backlog_drain {
     writer' = "idle", current' = current + 1,
     walTail' = walTail, walFrom' = walFrom, durable' = durable, taken' = taken,
     written' = written, publisher' = publisher, delegated' = delegated,
-    keepReader, keepCrash,
+    keepReader, keepCrash, keepDrainer,
   }
 
   // The background drainer takes the chain once it reaches the soft bound.
   action drainTake = all {
-    not(crashed), delegated, not(inFlight), current - durable >= SOFT,
+    not(crashed), drainerAlive, delegated, not(inFlight), not(stopped),
+    current - durable >= SOFT,
     publisher' = "drain", taken' = current,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     written' = written, writer' = writer, delegated' = delegated,
-    keepReader, keepCrash,
+    keepReader, keepCrash, keepDrainer,
   }
 
   // One taken delta's frames are written and published clean.
@@ -122,7 +141,7 @@ module committed_backlog_drain {
     readerBound' = readerBound, revoked' = revoked,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, publisher' = publisher, writer' = writer, delegated' = delegated,
-    keepCrash,
+    keepCrash, keepDrainer,
   }
 
   // The durable root advances to the taken tip once every frame is written
@@ -132,7 +151,17 @@ module committed_backlog_drain {
     durable' = taken, publisher' = "none",
     writer' = if (publisher == "writer") "admitted" else writer,
     current' = current, walTail' = walTail, walFrom' = walFrom, taken' = taken,
-    written' = written, delegated' = delegated, keepReader, keepCrash,
+    written' = written, delegated' = delegated, keepReader, keepCrash, keepDrainer,
+  }
+
+  // The WAL flush after a take fails before any write: the chain is restored
+  // and a writer that published inline refuses.
+  action flushFail = all {
+    not(crashed), inFlight, written == durable,
+    taken' = durable, publisher' = "none",
+    writer' = if (publisher == "writer") "idle" else writer,
+    current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
+    written' = written, delegated' = delegated, keepReader, keepCrash, keepDrainer,
   }
 
   // A reader binds a record to a committed candidate still being written.
@@ -141,7 +170,7 @@ module committed_backlog_drain {
     readerBound' = true, recordValid' = true, revoked' = revoked,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, written' = written, publisher' = publisher, writer' = writer,
-    delegated' = delegated, keepCrash,
+    delegated' = delegated, keepCrash, keepDrainer,
   }
 
   // The reader rechecks its record: a vanished record is refused as damage.
@@ -150,15 +179,29 @@ module committed_backlog_drain {
     readerBound' = false, recordValid' = false, revoked' = (revoked or not(recordValid)),
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, written' = written, publisher' = publisher, writer' = writer,
-    delegated' = delegated, keepCrash,
+    delegated' = delegated, keepCrash, keepDrainer,
   }
 
-  // Retirement drops the delegation; commits publish inline again.
-  action retireDrain = all {
-    not(crashed), delegated, publisher != "drain",
-    delegated' = false,
+  // The upkeep thread exits between cycles (retirement, or its Home gone):
+  // the delegation goes with it and commits publish inline again.
+  action drainerExit = all {
+    not(crashed), drainerAlive, publisher != "drain",
+    drainerAlive' = false,
+    delegated' = if (BUG_KEEP_DELEGATION_ON_EXIT) delegated else false,
+    stopped' = stopped,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, written' = written, publisher' = publisher, writer' = writer,
+    keepReader, keepCrash,
+  }
+
+  // The upkeep thread panics mid-drain: unwinding releases the publication
+  // and the delegation, and the taken chain is lost from memory.
+  action drainPanic = all {
+    not(crashed), publisher == "drain",
+    publisher' = "none", stopped' = true, drainerAlive' = false,
+    delegated' = if (BUG_KEEP_DELEGATION_ON_EXIT) delegated else false,
+    current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
+    taken' = taken, written' = written, writer' = writer,
     keepReader, keepCrash,
   }
 
@@ -172,7 +215,7 @@ module committed_backlog_drain {
     },
     current' = current, walTail' = walTail, durable' = durable, taken' = taken,
     written' = written, publisher' = publisher, writer' = writer, delegated' = delegated,
-    keepReader, keepCrash,
+    keepReader, keepCrash, keepDrainer,
   }
 
   // A crash at any step: the durable root plus the retained WAL survive.
@@ -183,7 +226,7 @@ module committed_backlog_drain {
     ackedAtCrash' = current,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, written' = written, publisher' = publisher, writer' = writer,
-    delegated' = delegated, keepReader,
+    delegated' = delegated, keepReader, keepDrainer,
   }
 
   // After a crash the cut state stays observable.
@@ -191,12 +234,12 @@ module committed_backlog_drain {
     crashed,
     current' = current, walTail' = walTail, walFrom' = walFrom, durable' = durable,
     taken' = taken, written' = written, publisher' = publisher, writer' = writer,
-    delegated' = delegated, keepReader, keepCrash,
+    delegated' = delegated, keepReader, keepCrash, keepDrainer,
   }
 
   action step = any {
-    admit, walAppend, install, drainTake, writeFrames, advance,
-    readerBind, readerFinish, retireDrain, prune, crash, halted,
+    admit, walAppend, install, drainTake, writeFrames, advance, flushFail,
+    readerBind, readerFinish, drainerExit, drainPanic, prune, crash, halted,
   }
 
   // Every acknowledged commit survives a crash at any interleaving step.
@@ -207,17 +250,22 @@ module committed_backlog_drain {
   // installed.
   val InOrderPublication = all {
     durable <= written, written <= taken, taken <= current, current <= walTail,
-    not(inFlight) implies written == taken,
+    (not(inFlight) and not(stopped)) implies written == taken,
   }
 
-  // Writers never outrun the drain: the untaken backlog stays within the hard
-  // bound (the soft bound without a drainer).
+  // Writers never outrun the drain: resident unpublished deltas, a taken
+  // chain included, stay within the hard bound.
   val BoundedBacklog = backlog <= HARD
 
   // No read beside a publication is refused as damage.
   val NoSpuriousRevocation = not(revoked)
 
+  // Only a running upkeep thread holds the delegation, so a commit never
+  // waits for the hard bound on a drainer that is gone.
+  val DelegationHasDrainer = delegated implies drainerAlive
+
   val CommittedBacklogDrainSafety = all {
     NoLostCommit, InOrderPublication, BoundedBacklog, NoSpuriousRevocation,
+    DelegationHasDrainer,
   }
 }

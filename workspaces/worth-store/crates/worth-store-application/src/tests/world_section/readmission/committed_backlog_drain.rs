@@ -34,6 +34,64 @@ fn serial_policy() -> worth_execution::SerialRequest {
     )
 }
 
+/// Stops and joins a helper thread however the test leaves, unwinding
+/// included, so a failed assertion never strands a thread holding the Home.
+struct Joined<'a, T> {
+    stop: Box<dyn Fn() + 'a>,
+    thread: Option<std::thread::JoinHandle<T>>,
+}
+
+impl<T> Joined<'_, T> {
+    fn join(mut self) -> T {
+        (self.stop)();
+        let thread = self.thread.take().expect("joined once");
+        thread.join().unwrap()
+    }
+}
+
+impl<T> Drop for Joined<'_, T> {
+    fn drop(&mut self) {
+        (self.stop)();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+#[test]
+fn upkeep_drains_a_soft_bound_backlog_when_no_checkpoint_is_due() {
+    let directory = tempfile::tempdir().unwrap();
+    let policy = serial_policy();
+    let execution = ExecutionRequest::serial(&policy);
+    let home = super::open_attached_home(&directory, &execution);
+    // No checkpoint ever becomes due: only the backlog can wake upkeep.
+    let never = std::num::NonZeroU64::MAX;
+    let limits = crate::ApplicationHomeCheckpointLimits::new(never, never).with_wal_bytes(never);
+    let operation = home.checkpoint_operation(limits).unwrap();
+    operation.install_home_checkpoint_maintenance().unwrap();
+    // The inspection retains the memo that proves later wakes not due.
+    assert!(matches!(operation.after_advancement(&execution), Ok(None)));
+    let serving = &home.home.context.serving;
+    let mut committed = 0;
+    while !serving.committed_backlog_drain_due() {
+        assert!(
+            committed < OUTRUN_LIMIT,
+            "the backlog never reached the soft bound"
+        );
+        let key = format!("soft-{committed}");
+        crate::tests::native_schema::commit(home.relational().runtime(), &execution, &key);
+        committed += 1;
+    }
+    assert!(matches!(
+        operation.automatic_checkpoint_maintenance(),
+        Ok(None)
+    ));
+    super::background_upkeep::eventually(|| serving.committed_backlog_bytes() == 0);
+    // Joined upkeep ran no checkpoint: its drain alone published the backlog.
+    operation.retire_checkpoint_maintenance().unwrap();
+    assert_eq!(home.home.context.checkpoint.acknowledged_native()[0], 0);
+}
+
 #[test]
 #[expect(
     clippy::disallowed_methods,
@@ -55,7 +113,7 @@ fn commits_beside_concurrent_backlog_publication_survive_an_unclean_drop() {
     // commits stage and install over the committed root.
     let serving = Arc::clone(&home.home.context.serving);
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let publisher = std::thread::spawn({
+    let thread = std::thread::spawn({
         let stop = Arc::clone(&stop);
         move || {
             let mut published = 0_u32;
@@ -69,6 +127,10 @@ fn commits_beside_concurrent_backlog_publication_survive_an_unclean_drop() {
             published
         }
     });
+    let publisher = Joined {
+        stop: Box::new(move || stop.store(true, std::sync::atomic::Ordering::Release)),
+        thread: Some(thread),
+    };
     for commit in 0..COMMITS {
         // `commit` unwraps: Busy, ScopeConflict or DurabilityUnresolved fail here.
         crate::tests::native_schema::commit(
@@ -78,11 +140,7 @@ fn commits_beside_concurrent_backlog_publication_survive_an_unclean_drop() {
         );
         operation.automatic_checkpoint_maintenance().unwrap();
     }
-    stop.store(true, std::sync::atomic::Ordering::Release);
-    assert!(
-        publisher.join().unwrap() > 0,
-        "no publication raced a commit"
-    );
+    assert!(publisher.join() > 0, "no publication raced a commit");
     let acknowledged =
         crate::tests::native_schema::artifacts(&execution, home.relational().runtime());
     assert_eq!(acknowledged.len(), COMMITS);
@@ -169,10 +227,13 @@ fn a_publication_waiting_out_an_in_flight_drain_stops_at_its_deadline_before_eff
     // The drain takes the backlog and stops in the middle of its writeback.
     let writeback = serving
         .pause_physical_mutation_at(PhysicalMutationCheckpoint::DuringCheckpointFrameWriteback);
-    let drain = std::thread::spawn({
-        let serving = Arc::clone(&serving);
-        move || serving.publish_committed_backlog()
-    });
+    let drain = Joined {
+        stop: Box::new(|| writeback.release()),
+        thread: Some(std::thread::spawn({
+            let serving = Arc::clone(&serving);
+            move || serving.publish_committed_backlog()
+        })),
+    };
     assert!(writeback.await_arrival());
     // Query journal publications, which carry their request's deadline into
     // Store, continue until one reaches the hard bound and must wait.
@@ -194,6 +255,10 @@ fn a_publication_waiting_out_an_in_flight_drain_stops_at_its_deadline_before_eff
             outcome => break outcome,
         }
     };
+    assert!(
+        position > 1,
+        "no publication committed beside the paused drain"
+    );
     // It stopped at its own deadline before any effect: refused, not unresolved.
     assert!(
         matches!(
@@ -208,8 +273,7 @@ fn a_publication_waiting_out_an_in_flight_drain_stops_at_its_deadline_before_eff
         ),
         "a waiting publication did not stop at its deadline: {stopped:?}"
     );
-    writeback.release();
-    assert!(drain.join().unwrap().unwrap());
+    assert!(drain.join().unwrap());
     // The stopped original's fate settles as proven no-effect, and the Home
     // commits again with every acknowledged commit kept.
     let settled = settle(&journal, &execution, position);

@@ -258,7 +258,7 @@ impl PoolInner {
             entry.writeback_claimed = false;
             // As in candidate clean publication, a committed candidate keeps
             // the record that validated these exact bytes.
-            if !entry.origin.is_candidate() {
+            if entry.origin != FrameOrigin::Candidate {
                 entry.invalidate_integrity_validation();
             }
             if entry.origin.is_candidate() {

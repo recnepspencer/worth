@@ -63,11 +63,13 @@ pub(in crate::physical_runtime) struct CommittedInstallFence(
 /// commit can observe the publication in flight and wait with its own stops.
 pub(in crate::physical_runtime) struct CommittedPublicationSerial<'a> {
     gates: &'a CommittedPublicationGates,
-    _serial: std::sync::MutexGuard<'a, ()>,
+    serial: Option<std::sync::MutexGuard<'a, ()>>,
 }
 
 impl Drop for CommittedPublicationSerial<'_> {
     fn drop(&mut self) {
+        // Unlocked before `settled` wakes a waiter, so its retry finds it free.
+        drop(self.serial.take());
         let mut publishing = lock_count(&self.gates.publishing);
         *publishing = publishing.saturating_sub(1);
         drop(publishing);
@@ -145,12 +147,27 @@ impl PhysicalCurrentRootState {
         }
     }
 
+    /// Resident bytes of every unpublished delta, a taken chain included.
     pub(super) fn committed_chain_bytes(&self) -> u64 {
-        self.committed
-            .iter()
-            .flat_map(|delta| delta.frames.iter())
-            .map(StagedCandidateFrame::byte_count)
-            .sum()
+        self.taken_bytes + chain_bytes(&self.committed)
+    }
+}
+
+fn chain_bytes(chain: &VecDeque<CommittedRootDelta>) -> u64 {
+    chain
+        .iter()
+        .flat_map(|delta| delta.frames.iter())
+        .map(StagedCandidateFrame::byte_count)
+        .sum()
+}
+
+/// Keeps a taken chain's bytes charged until its publication ends, however
+/// it ends: its frames stay dirty and resident until written or parked.
+pub(in crate::physical_runtime) struct TakenChainCharge<'a>(&'a PhysicalCurrentRootOwner);
+
+impl Drop for TakenChainCharge<'_> {
+    fn drop(&mut self) {
+        self.0.lock_publication_state().taken_bytes = 0;
     }
 }
 
@@ -203,15 +220,18 @@ impl PhysicalCurrentRootOwner {
     /// publication. Returns `Ok(None)` when the committed root is already on
     /// media, `Ok(Some(chain))` when the chain builds directly on the durable
     /// root, or `Err(())` when an earlier collapse stopped after taking its
-    /// chain (even if another delta later installed above it).
+    /// chain (even if another delta later installed above it). The chain's
+    /// bytes stay charged while the returned charge lives.
     pub(in crate::physical_runtime) fn take_committed_chain(
         &self,
-    ) -> Result<Option<VecDeque<CommittedRootDelta>>, ()> {
+    ) -> Result<Option<(VecDeque<CommittedRootDelta>, TakenChainCharge<'_>)>, ()> {
         let mut state = self.lock_publication_state();
         match state.committed.front() {
             None if state.current_root == state.durable_root => Ok(None),
             Some(first) if first.source_root == state.durable_root => {
-                Ok(Some(std::mem::take(&mut state.committed)))
+                let chain = std::mem::take(&mut state.committed);
+                state.taken_bytes = chain_bytes(&chain);
+                Ok(Some((chain, TakenChainCharge(self))))
             }
             _ => Err(()),
         }
@@ -226,6 +246,7 @@ impl PhysicalCurrentRootOwner {
         let mut state = self.lock_publication_state();
         chain.append(&mut state.committed);
         state.committed = chain;
+        state.taken_bytes = 0;
     }
 
     /// Records that `published` (the last taken delta's root) is now on media,
@@ -240,6 +261,7 @@ impl PhysicalCurrentRootOwner {
         state.durable_root = published;
         state.previous_root = Some(RetainedPhysicalRoot::from_manifest(retained));
         state.namespace_evidence = evidence;
+        state.taken_bytes = 0;
     }
 
     /// Held across chain publication and checkpoint capture: no WAL-first
@@ -278,7 +300,7 @@ impl PhysicalCurrentRootOwner {
         *lock_count(&gates.publishing) += 1;
         CommittedPublicationSerial {
             gates,
-            _serial: lock(&gates.publication),
+            serial: Some(lock(&gates.publication)),
         }
     }
 
@@ -295,7 +317,7 @@ impl PhysicalCurrentRootOwner {
         *lock_count(&gates.publishing) += 1;
         Some(CommittedPublicationSerial {
             gates,
-            _serial: serial,
+            serial: Some(serial),
         })
     }
 
@@ -342,7 +364,8 @@ impl PhysicalCurrentRootOwner {
         !self.lock_publication_state().committed.is_empty()
     }
 
-    /// Bytes held resident by unpublished deltas (the checkpoint backlog).
+    /// Bytes held resident by unpublished deltas (the checkpoint backlog),
+    /// a chain taken by a publication in flight included.
     pub(in crate::physical_runtime) fn committed_chain_bytes(&self) -> u64 {
         self.lock_publication_state().committed_chain_bytes()
     }

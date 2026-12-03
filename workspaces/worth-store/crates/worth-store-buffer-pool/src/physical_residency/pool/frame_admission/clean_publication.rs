@@ -25,8 +25,9 @@ impl PoolInner {
         let was_candidate = entry.origin.is_candidate();
         // A committed candidate's validated bytes are exactly the bytes now
         // published clean, at the same resident generation: a reader holding
-        // its retained record keeps it across checkpoint writeback.
-        if !was_candidate {
+        // its retained record keeps it across checkpoint writeback. Only a
+        // `Candidate` can hold a record while dirty.
+        if entry.origin != FrameOrigin::Candidate {
             entry.invalidate_integrity_validation();
         }
         if was_candidate {

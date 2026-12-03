@@ -8,7 +8,7 @@ const COMMITS: u64 = 12;
 /// Generous bound for the upkeep thread to reach an observable state.
 const OBSERVATION_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
 
-fn eventually(observed: impl Fn() -> bool) {
+pub(super) fn eventually(observed: impl Fn() -> bool) {
     let clock = worth_execution::MonotonicClock::system();
     let until = clock.now() + OBSERVATION_LIMIT;
     while !observed() {
@@ -162,6 +162,15 @@ fn home_with_panicked_upkeep(
         operation.automatic_checkpoint_maintenance(),
         Err(Maintenance(Upkeep::WorkerPanicked))
     ));
+    // The dead worker released the drain before its exit was observable.
+    assert!(
+        home.home
+            .context
+            .serving
+            .delegate_committed_backlog_drain()
+            .is_some(),
+        "a panicked upkeep worker kept the backlog drain delegation"
+    );
     (home, operation)
 }
 

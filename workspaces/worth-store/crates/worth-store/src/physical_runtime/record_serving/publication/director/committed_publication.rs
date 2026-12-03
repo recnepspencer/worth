@@ -69,11 +69,11 @@ impl RecordPublicationDirector {
         mut stopped: impl FnMut() -> Option<Stop>,
     ) -> Result<Result<bool, CommittedPublicationFailure>, Stop> {
         loop {
-            if let Some(_serial) = self.root_owner.try_lock_committed_publication() {
-                return Ok(self.publish_holding_serial());
-            }
             if let Some(stop) = stopped() {
                 return Err(stop);
+            }
+            if let Some(_serial) = self.root_owner.try_lock_committed_publication() {
+                return Ok(self.publish_holding_serial());
             }
             self.root_owner
                 .await_committed_publication(PUBLICATION_POLL);
@@ -88,7 +88,7 @@ impl RecordPublicationDirector {
         // A published root may cover only WAL bytes a power loss keeps. The
         // flush follows the take: every taken delta's WAL frame was written
         // before it installed, so the flush covers the whole chain.
-        let Some(chain) = self
+        let Some((chain, _charge)) = self
             .root_owner
             .take_committed_chain()
             .map_err(|()| CommittedPublicationFailure::EarlierCollapseStopped)?
@@ -177,8 +177,8 @@ impl RecordPublicationDirector {
     }
 
     /// Committed resident bytes against the checkpoint memory limit, and the
-    /// pool's dirty-frame headroom against its ceiling. Bytes a collapse in
-    /// flight has taken are not counted: the pool headroom still sees them.
+    /// pool's dirty-frame headroom against its ceiling. Bytes a publication
+    /// in flight has taken still count: they stay resident until it ends.
     fn committed_backlog_reaches(&self, bound: BacklogBound) -> bool {
         let memory = self
             .durability

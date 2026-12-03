@@ -7,9 +7,7 @@ use worth_relational::facade::{
         SchemaVersionId,
     },
     symbols::ClientKey,
-    transactions::{
-        CreateIntent, EntitySpec, MutationIntent, TransactionCommitError, WorkerIntentBatch,
-    },
+    transactions::{CreateIntent, EntitySpec, MutationIntent, WorkerIntentBatch},
 };
 
 pub(crate) fn definition() -> RelationalRuntimeDefinition {
@@ -32,14 +30,6 @@ pub(crate) fn commit(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     key: &str,
 ) {
-    try_commit(runtime, execution, key).unwrap();
-}
-
-pub(crate) fn try_commit(
-    runtime: &RelationalRuntime,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    key: &str,
-) -> Result<(), TransactionCommitError> {
     let (_, basis) = runtime
         .observe_branch(&runtime.main_branch_identity())
         .unwrap();
@@ -59,12 +49,11 @@ pub(crate) fn try_commit(
             execution.allocation_policy(),
         )
         .unwrap();
-    let completed = transaction.commit(execution, runtime)?;
+    let completed = transaction.commit(execution, runtime).unwrap();
     runtime
         .snapshots()
         .release_snapshot(&completed.snapshot)
         .unwrap();
-    Ok(())
 }
 
 pub(crate) fn artifacts(
