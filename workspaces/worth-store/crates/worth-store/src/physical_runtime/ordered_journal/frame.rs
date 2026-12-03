@@ -93,7 +93,20 @@ impl JournalRecordHeader {
 
     /// Encodes the full record: header followed by `payload`.
     pub(super) fn encode_record(&self, payload: &[u8]) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(self.encoded_bytes() + payload.len());
+        let mut bytes = self.encode_header(payload.len());
+        bytes.extend_from_slice(payload);
+        bytes
+    }
+
+    /// This framed header exactly as `decode` reads it back from record
+    /// `own`: in-batch spine entries resolve against `own`.
+    pub(super) fn decoded_as(&self, own: PersistedRecordIdentity) -> Option<Self> {
+        Self::decode(&self.encode_header(0), self.journal, own, None).ok()
+    }
+
+    /// The header bytes, with room for `payload_capacity` more.
+    fn encode_header(&self, payload_capacity: usize) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(self.encoded_bytes() + payload_capacity);
         bytes.extend_from_slice(&MAGIC);
         bytes.extend_from_slice(self.journal.as_str().as_bytes());
         bytes.resize(8 + 32, 0);
@@ -111,7 +124,6 @@ impl JournalRecordHeader {
             bytes.extend_from_slice(&epoch);
             bytes.extend_from_slice(&ordinal.to_le_bytes());
         }
-        bytes.extend_from_slice(payload);
         bytes
     }
 

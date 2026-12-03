@@ -358,8 +358,9 @@ impl ServingPhysicalRuntime {
                 append,
                 receipts,
                 record_bytes,
+                heads,
             }) if record_bytes <= self.ordered_journal_batch_bytes() => {
-                Ok(bundle.execute_planned(append, &receipts, interruption))
+                Ok(bundle.execute_planned(append, &receipts, heads, interruption))
             }
             Ok(PlannedBundle::Append { record_bytes, .. }) => {
                 let failure = Failure::Batch(

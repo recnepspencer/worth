@@ -13,7 +13,9 @@ pub use checksum::{
     wal_frame_v1_declared_identity_digest, wal_frame_v1_validation_digest,
     WalFrameV1CalculatedChecksums, WalFrameV1ChecksumCalculator,
 };
-pub use encode::{encode_wal_frame_v1, WalFrameV1EncodeRequest};
+pub use encode::{
+    encode_admitted_wal_frame_v1, encode_wal_frame_v1, EncodedWalFrameV1, WalFrameV1EncodeRequest,
+};
 pub use header::{decode_wal_frame_v1_header, WalFrameV1Denial, WalFrameV1Header};
 pub use identity::WalSegmentIdentity;
 

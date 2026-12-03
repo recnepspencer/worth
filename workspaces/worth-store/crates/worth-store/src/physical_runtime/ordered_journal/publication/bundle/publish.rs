@@ -8,6 +8,7 @@
 use super::super::admission::{admit_home_writer, AdmissionReservation};
 use super::super::successor::JournalSuccessor;
 use super::*;
+use crate::physical_runtime::ordered_journal::head_memo::FramedHead;
 use crate::physical_runtime::record_serving::{
     AnchoredRecordAdvance, AnchoredRecordAppend, DurableRecordAppendFailure,
     PreparedDurableRecordAppend,
@@ -37,12 +38,13 @@ pub(in crate::physical_runtime::ordered_journal) type BundleReceipt =
 pub(in crate::physical_runtime::ordered_journal) enum PlannedBundle {
     /// Every entry is already durable; nothing is written.
     Durable(OrderedJournalBundlePublished),
-    /// One record batch to append, with each entry's receipt material and the
-    /// framed bytes the batch carries.
+    /// One record batch to append, with each entry's receipt material, the
+    /// framed bytes the batch carries and each journal's framed head.
     Append {
         append: AnchoredRecordAppend,
         receipts: Vec<BundleReceipt>,
         record_bytes: u64,
+        heads: Vec<FramedHead>,
     },
 }
 
@@ -99,8 +101,11 @@ impl OrderedJournalBundle<'_> {
         match self.plan(deadline)? {
             PlannedBundle::Durable(published) => Ok(published),
             PlannedBundle::Append {
-                append, receipts, ..
-            } => self.execute_planned(append, &receipts, interruption),
+                append,
+                receipts,
+                heads,
+                ..
+            } => self.execute_planned(append, &receipts, heads, interruption),
         }
     }
 
@@ -109,10 +114,11 @@ impl OrderedJournalBundle<'_> {
         &self,
         append: AnchoredRecordAppend,
         receipts: &[BundleReceipt],
+        heads: Vec<FramedHead>,
         interruption: Option<Arc<worth_execution::ExecutionInterruptionView>>,
     ) -> Result<OrderedJournalBundlePublished, Failure> {
         let outcome = self.execute(append, interruption)?;
-        self.settle(outcome, receipts)
+        self.settle(outcome, receipts, heads)
     }
 
     /// Refuses, before any effect, a bundle naming a journal that holds an
@@ -238,18 +244,28 @@ impl OrderedJournalBundle<'_> {
             });
         }
         let record_bytes = records.iter().map(|record| record.len() as u64).sum();
-        let append = AnchoredRecordAppend {
-            records,
-            advances: chains
-                .into_iter()
-                .map(|chain| AnchoredRecordAdvance {
+        let mut heads = Vec::with_capacity(chains.len());
+        let advances = chains
+            .into_iter()
+            .map(|chain| {
+                let advance = AnchoredRecordAdvance {
                     anchor: chain.name.anchor(),
                     expected_generation: chain.expected_generation,
                     next_generation: chain.next_generation,
                     record_index: chain.record_index,
                     released: Arc::from(Vec::new()),
-                })
-                .collect(),
+                };
+                heads.push(FramedHead {
+                    journal: chain.name,
+                    record_index: chain.record_index,
+                    header: chain.header,
+                });
+                advance
+            })
+            .collect();
+        let append = AnchoredRecordAppend {
+            records,
+            advances,
             idempotency: bundle_material(&keys),
             placement,
             deadline,
@@ -258,6 +274,7 @@ impl OrderedJournalBundle<'_> {
             append,
             receipts,
             record_bytes,
+            heads,
         })
     }
 
@@ -323,6 +340,7 @@ impl OrderedJournalBundle<'_> {
         &self,
         outcome: PhysicalMutationOutcome,
         receipts: &[BundleReceipt],
+        heads: Vec<FramedHead>,
     ) -> Result<OrderedJournalBundlePublished, Failure> {
         match outcome {
             PhysicalMutationOutcome::Completed(done) => {
@@ -349,9 +367,10 @@ impl OrderedJournalBundle<'_> {
                     .collect();
                 ordered.sort_unstable_by_key(|(staging_idx, _)| *staging_idx);
                 let entries: Vec<_> = ordered.into_iter().map(|(_, item)| item).collect();
-                self.runtime
-                    .ordered_journal_state()
-                    .record_committed(&entries);
+                let mut state = self.runtime.ordered_journal_state();
+                state.record_committed(&entries);
+                state.remember_heads(heads, records);
+                drop(state);
                 Ok(OrderedJournalBundlePublished {
                     entries,
                     achieved: Some(done.completed_breadth().achieved_durability()),

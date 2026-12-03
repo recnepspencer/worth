@@ -90,13 +90,15 @@ impl PhysicalWalAppendPort {
                 PhysicalWalAppendFailureCause::RuntimeReleased,
             ));
         };
-        let command = match prepare_wal_frame_command(self, artifact.clone(), bytes, scope) {
-            Ok(command) => command,
-            Err(cause) => {
-                self.abort_maintenance_frame();
-                return Err(ScheduledMaintenanceDenial::NotStarted(cause));
-            }
-        };
+        let frame_digest = Sha256::digest(&bytes).into();
+        let command =
+            match prepare_wal_frame_command(self, artifact.clone(), bytes, frame_digest, scope) {
+                Ok(command) => command,
+                Err(cause) => {
+                    self.abort_maintenance_frame();
+                    return Err(ScheduledMaintenanceDenial::NotStarted(cause));
+                }
+            };
         let settled = match self.execution.execute_physical_work(command) {
             Ok(outcome) => outcome.into_settled(),
             Err(_) => {
@@ -173,6 +175,7 @@ pub(super) fn prepare_wal_frame_command(
     port: &PhysicalWalAppendPort,
     artifact: ArtifactTreeFile,
     payload: Vec<u8>,
+    payload_digest: [u8; 32],
     scope: PhysicalWalAppendScope,
 ) -> Result<PhysicalExecutorCommand, PhysicalWalAppendFailureCause> {
     let runtime = port
@@ -247,7 +250,7 @@ pub(super) fn prepare_wal_frame_command(
         crate::physical_runtime::record_serving::admit_record_queue_policy(demand.queue_work());
     let work = PhysicalWorkScheduler::admit(port.scheduler.effects(), demand, &backend, policy)
         .map_err(PhysicalWalAppendFailureCause::Scheduler)?;
-    PhysicalExecutorCommand::wal_frame_write(work, artifact, payload)
+    PhysicalExecutorCommand::wal_frame_write(work, artifact, payload, payload_digest)
         .map_err(PhysicalWalAppendFailureCause::Command)
 }
 

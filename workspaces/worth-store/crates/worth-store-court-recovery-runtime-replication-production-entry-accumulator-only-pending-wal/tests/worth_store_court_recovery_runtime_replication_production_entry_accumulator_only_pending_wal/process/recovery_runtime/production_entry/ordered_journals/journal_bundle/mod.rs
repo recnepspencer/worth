@@ -15,6 +15,7 @@ use worth_store_test_support::harness::physical_residency::{
     PhysicalResidencyStoreWorld, COURT_LEDGER,
 };
 use worth_store_testkit_recovery_runtime::production_entry::ordered_journals::canonical_journal_oracle::serve;
+mod chained_heads;
 mod staged_lead;
 
 fn commits() -> OrderedJournalName {

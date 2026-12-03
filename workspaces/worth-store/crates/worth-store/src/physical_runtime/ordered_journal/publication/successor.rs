@@ -59,10 +59,17 @@ impl OrderedJournal<'_> {
             });
         }
         let head_header = match head {
-            Some(anchor) => Some((
-                read_header(&reader, self, anchor.record()).map_err(Failure::Read)?,
-                anchor.record(),
-            )),
+            Some(anchor) => {
+                let remembered = self
+                    .runtime
+                    .ordered_journal_state()
+                    .take_head_header(self.name, anchor.record());
+                let header = match remembered {
+                    Some(header) => header,
+                    None => read_header(&reader, self, anchor.record()).map_err(Failure::Read)?,
+                };
+                Some((header, anchor.record()))
+            }
             None => None,
         };
         drop(reader);

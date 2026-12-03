@@ -241,11 +241,7 @@ impl WalRangeReservedPhysicalMutationBasis {
     pub(in crate::physical_runtime) fn encoded_frame_header_witness(
         &self,
     ) -> Option<(u64, u64, [u8; 32], [u8; 32])> {
-        let frame = worth_store_physical_format::wal_frame::decode_bounded_wal_frame_v1(
-            self.frame.frame().encoded_frame(),
-        )
-        .ok()?;
-        let header = frame.header();
+        let header = self.frame.frame().admitted_header();
         let range = self.member.lsn_range();
         (header.lsn_start() == range.start().get()
             && header.lsn_end() == range.end_exclusive().get()

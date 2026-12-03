@@ -223,6 +223,7 @@ impl PhysicalWalAppendPort {
             self,
             reserved.artifact().clone(),
             reserved.encoded_frame().to_vec(),
+            declaration.payload_digest(),
             scope,
         )
     }
