@@ -11,7 +11,9 @@ fn store_entry_wal_read_denies_below_backing_plus_wal_charge() {
     let (owner, original, _) = coordination.sampling_allocation_basis().unwrap();
     let ports = owner.ports().clone();
     let observer = ports.allocation_events();
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     let wal_charge = PhysicalRecoveryReadAllocation::for_coordination(&coordination)
         .unwrap()
         .read_wal_payloads(&mut discovery, MAX_WAL_SEGMENTS, ReadGrant::ceiling_only())

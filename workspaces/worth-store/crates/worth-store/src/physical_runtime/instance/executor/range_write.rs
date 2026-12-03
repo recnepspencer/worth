@@ -12,11 +12,10 @@ use crate::physical_runtime::{
 };
 
 /// Whether a durable root may read the bytes a range write replaces.
-#[derive(Clone, Copy)]
 enum RangeDestination {
     MayBeRead,
     /// A freshly allocated arena extent: free space no durable root reads.
-    Unreached,
+    Allocated(crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation),
 }
 
 #[derive(Clone, Copy)]
@@ -54,13 +53,20 @@ impl PhysicalWorkExecutor {
     /// durable root reads.
     pub(super) fn dispatch_allocated_extent_write(
         &self,
-        command: PhysicalWriteExecutorCommand,
+        mut command: PhysicalWriteExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
+        let allocation = command
+            .extent_allocation
+            .take()
+            .filter(|allocation| allocation.admits(command.coordinate))
+            .ok_or(
+                crate::physical_runtime::PhysicalWorkPreEffectDenial::RecoveryJournalUnavailable,
+            )?;
         self.dispatch_range_write(
             command,
             PhysicalRangeWriteRole::Publication,
-            RangeDestination::Unreached,
+            RangeDestination::Allocated(allocation),
         )
     }
 
@@ -77,16 +83,18 @@ impl PhysicalWorkExecutor {
             payload,
             payload_digest,
             retirement_retry,
+            extent_allocation: _,
         } = command;
         let durability = write_durability(work.intent().durability());
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
-        let prepared = match destination {
+        let prepared = match &destination {
             RangeDestination::MayBeRead => self.prepare_effect_recovery(
                 &dispatched,
                 crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),
                 Some(payload_digest),
             )?,
-            RangeDestination::Unreached => {
+            RangeDestination::Allocated(allocation) => {
+                debug_assert!(allocation.admits(coordinate));
                 self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?
             }
         };

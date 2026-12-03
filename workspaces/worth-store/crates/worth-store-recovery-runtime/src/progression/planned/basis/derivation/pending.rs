@@ -8,15 +8,10 @@ pub(super) struct PendingProjectionBasis<'plan> {
     pub(super) projections: Vec<&'plan worth_store_recovery_physics::PhysicalRedoProjection>,
     pub(super) source_copies: Vec<&'plan worth_store_recovery_physics::PhysicalExtentCopyAdmission>,
     pub(super) allocated_bytes: u64,
-    /// Later WAL-first root steps the next recovery pass replays.
-    pub(super) deferred: Vec<[u8; 32]>,
-    /// How many later root generations of the chain the deferred steps span.
-    pub(super) deferred_root_steps: u64,
 }
 
 pub(super) fn admit<'plan>(
     selection: &PhysicalSourceSelection,
-    fates: &ReconciledOperationFates,
     redo: &'plan ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
     maximum_staging_bytes: u64,
@@ -27,33 +22,28 @@ pub(super) fn admit<'plan>(
         .checkpoint()
         .map(|checkpoint| checkpoint.checkpoint().source().identity());
     let source_generation = selection.root().selected().selector().root_generation();
-    let mut projections = pending_projections(fates, redo, historical_consumed, allowance)?;
-    require_root_chain(source_generation, &projections)?;
-    // One pass replays one root step: the WAL-first chain's later steps were
-    // planned over the root this pass publishes, and the next pass replays
-    // them over it, so every generation of the chain is published.
-    let deferred = projections
-        .iter()
-        .filter(|projection| {
-            projection.materialization().source_root_generation() != source_generation
-        })
-        .map(|projection| projection.operation())
-        .collect::<Vec<_>>();
-    // The chain is contiguous above the selected root, so its last source
-    // generation counts the root steps left for later passes.
-    let deferred_root_steps = projections
-        .iter()
-        .map(|projection| projection.materialization().source_root_generation())
-        .max()
-        .map_or(0, |last| last.saturating_sub(source_generation));
-    projections.retain(|projection| {
-        projection.materialization().source_root_generation() == source_generation
-    });
-    let staging_generation = source_generation
-        .checked_add(1)
-        .ok_or(ExecutionBasisDenial::Invalid)?;
+    let projections = pending_projections(redo, historical_consumed, allowance)?;
+    let staging_generation = terminal_generation(source_generation, projections.iter().copied())?;
+    // An unpublished run materializes only its terminal root. Member-local
+    // allocation quotes describe roots this recovery never builds.
+    let root_bytes = if source_generation.checked_add(1) == Some(staging_generation) {
+        projections
+            .iter()
+            .try_fold(0_u64, |total, projection| {
+                total.checked_add(
+                    projection
+                        .materialization()
+                        .root_state()
+                        .root_publication_allocation_bytes(),
+                )
+            })
+            .ok_or(ExecutionBasisDenial::Invalid)?
+    } else {
+        0
+    };
     let mut allocated_bytes = preflight_staging_cost(
         &projections,
+        root_bytes,
         maximum_staging_bytes,
         maximum_dirty_frames,
         allowance,
@@ -92,82 +82,88 @@ pub(super) fn admit<'plan>(
         projections,
         source_copies,
         allocated_bytes,
-        deferred,
-        deferred_root_steps,
     })
 }
 
-/// Pending projections form one root chain over the selected root, in WAL
-/// order: members of one group share a source root, and each WAL-first
-/// commit's source is its predecessor's candidate.
-fn require_root_chain(
+/// Validates the WAL-order chain in one traversal. Consecutive generations
+/// are possible only for ordinary singleton groups whose roots stayed local.
+fn terminal_generation<'plan>(
     selected: u64,
-    projections: &[&worth_store_recovery_physics::PhysicalRedoProjection],
-) -> Result<(), ExecutionBasisDenial> {
+    projections: impl Iterator<Item = &'plan worth_store_recovery_physics::PhysicalRedoProjection>,
+) -> Result<u64, ExecutionBasisDenial> {
+    use worth_store_physical_format::PersistedPhysicalRecoveryOperation as Operation;
     let mut source = selected;
+    let mut ordinary = true;
     for projection in projections {
         let next = projection.materialization().source_root_generation();
         if next != source {
-            if source.checked_add(1) != Some(next) {
+            if source.checked_add(1) != Some(next) || !ordinary {
                 return Err(ExecutionBasisDenial::Invalid);
             }
             source = next;
         }
+        ordinary &= projection.group().member_count() == 1
+            && match projection.materialization().operation() {
+                Operation::None => true,
+                Operation::RecordAnchorsAdvanced(advance) => advance.released().is_empty(),
+                _ => false,
+            }
+            && projection.semantics_admitted_redo_sha256().is_some();
     }
-    Ok(())
+    if source != selected && !ordinary {
+        return Err(ExecutionBasisDenial::Invalid);
+    }
+    source.checked_add(1).ok_or(ExecutionBasisDenial::Invalid)
 }
 
 fn pending_projections<'plan>(
-    fates: &ReconciledOperationFates,
     redo: &'plan ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<Vec<&'plan worth_store_recovery_physics::PhysicalRedoProjection>, ExecutionBasisDenial>
 {
-    let mut count = 0_usize;
-    for projection in redo.projections() {
-        count += usize::from(projection_pending(projection, fates, historical_consumed)?);
-    }
-    let mut pending = allowance.reserve(count)?;
-    for projection in redo.projections() {
-        if projection_pending(projection, fates, historical_consumed)? {
-            pending.push(projection);
-        }
-    }
-    Ok(pending)
+    let pending = || {
+        redo.projections()
+            .iter()
+            .filter(|projection| projection_pending(projection, historical_consumed))
+    };
+    let mut result = allowance.reserve(pending().count())?;
+    result.extend(pending());
+    Ok(result)
 }
 
-pub(super) fn has_pending_projection(
+pub(crate) fn pending_candidate_generation(
     selection: &PhysicalSourceSelection,
-    fates: &ReconciledOperationFates,
     redo: &ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
-) -> Result<bool, ExecutionBasisDenial> {
-    let mut required = false;
-    for projection in redo.projections() {
-        required |= projection_pending(projection, fates, historical_consumed)?;
-    }
+) -> Result<Option<u64>, ExecutionBasisDenial> {
+    let selected = selection.root().selected().selector().root_generation();
+    let mut pending = redo
+        .projections()
+        .iter()
+        .filter(|projection| projection_pending(projection, historical_consumed))
+        .peekable();
+    let has_projections = pending.peek().is_some();
+    let mut has_copies = false;
     for copy in redo.source_copies() {
-        required |= source_copy_pending(selection, copy)?;
+        has_copies |= source_copy_pending(selection, copy)?;
     }
-    Ok(required)
+    if !has_projections && !has_copies {
+        return Ok(None);
+    }
+    let generation = terminal_generation(selected, pending)?;
+    if has_copies && selected.checked_add(1) != Some(generation) {
+        return Err(ExecutionBasisDenial::Invalid);
+    }
+    Ok(Some(generation))
 }
 
 fn projection_pending(
     projection: &worth_store_recovery_physics::PhysicalRedoProjection,
-    fates: &ReconciledOperationFates,
     historical_consumed: &HistoricalConsumedOperationSet,
-) -> Result<bool, ExecutionBasisDenial> {
-    let fate = fates
-        .operations()
-        .iter()
-        .find(|fate| fate.identity().idempotency() == projection.operation())
-        .ok_or(ExecutionBasisDenial::Invalid)?
-        .fate();
-    Ok(
-        fate == worth_store_recovery_physics::RecoveryOperationFate::Indeterminate
-            && !historical_consumed.contains(projection.operation()),
-    )
+) -> bool {
+    projection.fate() == worth_store_recovery_physics::RecoveryOperationFate::Indeterminate
+        && !historical_consumed.contains(projection.operation())
 }
 
 fn pending_source_copies<'a>(

@@ -4,7 +4,7 @@ use crate::entry::{
 };
 use crate::orchestration::recovery_budget::RecoveryAllowance;
 use crate::progression::{
-    derive_execution_basis, requires_successor_candidate, ExecutionBasis, ExecutionBasisDenial,
+    derive_execution_basis, pending_candidate_generation, ExecutionBasis, ExecutionBasisDenial,
     ExecutionBasisState, PlanningMemoryDenial, PlanningResidentAllowance,
 };
 
@@ -68,22 +68,31 @@ pub(super) fn derive(
     let Some(historical_consumed) = basis.historical_consumed.as_ref() else {
         return Err(context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None));
     };
-    let candidate_required = match requires_successor_candidate(
-        &context.selection,
-        &basis.fates,
-        &basis.redo,
-        historical_consumed,
-    ) {
-        Ok(required) => required,
-        Err(_) => {
-            return Err(context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None))
-        }
-    };
+    let candidate_generation =
+        match pending_candidate_generation(&context.selection, &basis.redo, historical_consumed) {
+            Ok(required) => required,
+            Err(_) => {
+                return Err(
+                    context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None)
+                )
+            }
+        };
     let release_head_replay = match &basis.custody {
         crate::progression::PlanningCustody::PendingPrepared { replay, .. } => Some(replay.head()),
         _ => None,
     };
-    let successor_candidate = if candidate_required {
+    // A writer's interrupted collapsed checkpoint may use block addresses
+    // from unpublished intermediate roots. Derive the terminal root directly
+    // from the WAL in that case. Candidate writes replace only unpublished names.
+    let selected_generation = context
+        .selection
+        .root()
+        .selected()
+        .selector()
+        .root_generation();
+    let successor_candidate = if let Some(generation) = candidate_generation
+        && selected_generation.checked_add(1) == Some(generation)
+    {
         let remaining_observation_bytes = context
             .limits
             .observation_bytes
@@ -95,7 +104,7 @@ pub(super) fn derive(
         let selected = context.selection.root().selected();
         let (media, attempt) = successor_candidate_observation::observe(
             media,
-            selected.manifest(),
+            generation,
             selected.selector().format(),
             release_head_replay,
             &mut basis.observed_pages.manifest_budget,

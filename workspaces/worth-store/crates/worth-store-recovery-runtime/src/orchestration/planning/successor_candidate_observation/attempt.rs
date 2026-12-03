@@ -1,5 +1,5 @@
 use worth_store::physical_runtime::AdmittedRecoveryFilesystemMedia;
-use worth_store_physical_format::{DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration};
+use worth_store_physical_format::PhysicalRecordFormatDeclaration;
 
 use crate::entry::PhysicalRecoverySuccessorCandidateDenial;
 use crate::progression::PlanningResidentAllowance;
@@ -25,9 +25,11 @@ pub(in crate::orchestration::planning) struct SuccessorCandidateObservationAttem
 /// costs no bytes, and a present one is refused with its real length.
 pub(in crate::orchestration::planning) fn observe(
     media: AdmittedRecoveryFilesystemMedia,
-    selected: &DurablePhysicalRootManifest,
+    generation: u64,
     format: PhysicalRecordFormatDeclaration,
-    release_head_replay: Option<&worth_store_recovery_physics::VerifiedSelectedReleaseHeadReplayV14>,
+    release_head_replay: Option<
+        &worth_store_recovery_physics::VerifiedSelectedReleaseHeadReplayV14,
+    >,
     budget: &mut ManifestEntryBudget,
     remaining_bytes: u64,
     integrity_trace: &mut crate::integrity_ingress::RecoveryIntegrityIngressTrace,
@@ -46,7 +48,7 @@ pub(in crate::orchestration::planning) fn observe(
     let mut root_protocol_counters = crate::entry::PhysicalRecoveryRootProtocolCounters::default();
     let result = observe_bounded(
         &mut discovery,
-        selected,
+        generation,
         format,
         release_head_replay,
         budget,
@@ -72,20 +74,7 @@ pub(in crate::orchestration::planning) fn observe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use worth_store_physical_format::{ManifestBlockReference, PersistedRecordIdentity};
 
-    fn root_at(generation: u64) -> DurablePhysicalRootManifest {
-        let record = PersistedRecordIdentity::new([1; 16], 1).unwrap();
-        let leaf = ManifestBlockReference::new(1, 1, 0, 99, record, record);
-        DurablePhysicalRootManifest::builder(generation, 7, 4, 19)
-            .record_count(1)
-            .next_block(2)
-            .routing_root(leaf)
-            .admit()
-            .unwrap()
-    }
-
-    /// A store with no root after `root_at(6)`: an absent candidate.
     fn absent_candidate() -> (tempfile::TempDir, AdmittedRecoveryFilesystemMedia) {
         use worth_proof::TransitionOutcome;
         use worth_store::physical_runtime::{
@@ -120,7 +109,7 @@ mod tests {
             let (_directory, media) = absent_candidate();
             let (media, attempt) = observe(
                 media,
-                &root_at(6),
+                7,
                 format,
                 None,
                 &mut ManifestEntryBudget::for_test(8, 0),

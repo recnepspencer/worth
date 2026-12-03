@@ -102,6 +102,8 @@ pub struct PhysicalInspectionExecutorCommand {
 }
 
 pub struct PhysicalWriteExecutorCommand {
+    pub(in crate::physical_runtime) extent_allocation:
+        Option<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
     pub(in crate::physical_runtime) retirement_retry:
         Option<crate::physical_runtime::record_serving::RetirementCandidateRetryScope>,
     pub(in crate::physical_runtime) work: ResourceAdmittedPhysicalWork,

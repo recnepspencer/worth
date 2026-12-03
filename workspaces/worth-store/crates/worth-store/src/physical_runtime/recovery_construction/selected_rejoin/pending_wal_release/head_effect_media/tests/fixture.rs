@@ -40,7 +40,7 @@ pub(in super::super) fn coordination() -> (
         .unwrap()
         .admit_coordination(
             &media,
-            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096)
+            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096, 1 << 20)
                 .unwrap()
                 .with_recovery_allocation_bytes(2 << 20)
                 .unwrap(),

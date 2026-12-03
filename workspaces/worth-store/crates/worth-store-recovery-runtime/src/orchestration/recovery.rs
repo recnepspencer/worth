@@ -5,64 +5,9 @@ use crate::progression::{
     SelectedPhysicalRecovery, StagedPhysicalRecovery,
 };
 
-/// Runs recovery passes until one leaves no WAL-first root step deferred.
-///
-/// A pass publishes one root step; later steps of a WAL-first chain were
-/// planned over the root it publishes. Handing off such a pass would admit
-/// serving over a root that omits acknowledged WAL groups, and its first
-/// checkpoint would retire them. Each later pass qualifies the same root
-/// again and replays the next step, so only the converged pass hands off.
+/// Stages the selected WAL suffix and publishes its terminal root.
 #[inline(never)]
 pub(crate) fn recover(
-    request: PhysicalRecoveryOpenRequest,
-    yieldpoint: Option<worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint>,
-) -> PhysicalRecoveryOutcome {
-    let continuation = request.authority.continuation();
-    let mut prior_effects = 0_u64;
-    let mut outcome = recover_pass(request, yieldpoint.clone());
-    loop {
-        let deferred = match &outcome {
-            PhysicalRecoveryOutcome::Recovered(handoff) => {
-                handoff.publication_expectation().deferred_root_steps()
-            }
-            _ => return outcome.with_prior_recovery_effects(prior_effects),
-        };
-        if deferred == 0 {
-            return outcome.with_prior_recovery_effects(prior_effects);
-        }
-        if let PhysicalRecoveryOutcome::Recovered(handoff) = &outcome {
-            prior_effects = prior_effects.saturating_add(handoff.core().recovery_effect_count());
-        }
-        drop(outcome);
-        let request = match continuation.request() {
-            Ok(request) => request,
-            Err(error) => return continuation_refused(Denial::Admission(error), prior_effects),
-        };
-        outcome = recover_pass(request, yieldpoint.clone());
-        if let PhysicalRecoveryOutcome::Recovered(handoff) = &outcome {
-            let left = handoff.publication_expectation().deferred_root_steps();
-            if left >= deferred {
-                let effects = prior_effects.saturating_add(handoff.core().recovery_effect_count());
-                let stalled = Denial::Stalled {
-                    deferred_root_steps: left,
-                };
-                return continuation_refused(stalled, effects);
-            }
-        }
-    }
-}
-
-type Denial = crate::entry::PhysicalRecoveryRootStepContinuationDenial;
-
-fn continuation_refused(denial: Denial, recovery_effects: u64) -> PhysicalRecoveryOutcome {
-    PhysicalRecoveryOutcome::Refused(Box::new(crate::entry::PhysicalRecoveryRefusal::new(
-        crate::entry::PhysicalRecoveryRefusalKind::RootStepContinuation(denial),
-        recovery_effects,
-    )))
-}
-
-#[inline(never)]
-fn recover_pass(
     request: PhysicalRecoveryOpenRequest,
     yieldpoint: Option<worth_store::physical_runtime::PhysicalRecoveryProcessYieldpoint>,
 ) -> PhysicalRecoveryOutcome {

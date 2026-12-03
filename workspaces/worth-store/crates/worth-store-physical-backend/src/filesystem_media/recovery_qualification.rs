@@ -1,6 +1,4 @@
-mod continuation;
 mod home_admission;
-pub(crate) use continuation::RecoveryQualificationContinuation;
 pub(crate) use home_admission::qualify_home_recovery;
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +20,6 @@ pub(crate) struct QualifiedRecoveryParts {
     binding: super::qualification_basis::RootProfileBinding,
     backend_profile: QualifiedPhysicalBackendProfile,
     media_generation: PhysicalRecoveryMediaGeneration,
-    continuation: RecoveryQualificationContinuation,
 }
 
 pub struct AdmittedRecoveryParts {
@@ -65,10 +62,6 @@ fn qualify_recovery_with_schedule(
     origin: NamespaceAdmissionOrigin,
     expected: Option<super::qualification_basis::RootProfileBinding>,
 ) -> Result<QualifiedRecoveryParts, RecoveryFilesystemQualificationError> {
-    let seed = continuation::ContinuationSeed {
-        root: root.to_path_buf(),
-        schedule: schedule.clone(),
-    };
     let counters = Arc::new(super::operation_counters::MediaCounterCells::default());
     let boundary =
         super::fault_interposition::MediaFaultInterposer::new(schedule, Arc::clone(&counters));
@@ -95,7 +88,7 @@ fn qualify_recovery_with_schedule(
         }
     }
     .map_err(map_owner_failure)?;
-    let parts = finish_existing_qualification(root, owner, access, seed)?;
+    let parts = finish_existing_qualification(root, owner, access)?;
     if let Some(expected) = &expected
         && super::qualification_basis_drift::basis_drift(expected, &parts.binding).is_some()
     {
@@ -108,7 +101,6 @@ fn finish_existing_qualification(
     root: &Path,
     owner: FilesystemMediaOwner,
     access: super::FilesystemAccessContract,
-    seed: continuation::ContinuationSeed,
 ) -> Result<QualifiedRecoveryParts, RecoveryFilesystemQualificationError> {
     let profile = match super::profile_observation::observe_profile(
         owner.root_directory_handle(),
@@ -148,7 +140,6 @@ fn finish_existing_qualification(
     Ok(QualifiedRecoveryParts {
         owner,
         observed_profile: profile,
-        continuation: seed.bind(binding.clone()),
         binding,
         backend_profile: QualifiedPhysicalBackendProfile::from_report(&report),
         media_generation,
@@ -178,10 +169,6 @@ impl QualifiedRecoveryParts {
 
     pub(crate) const fn media_generation(&self) -> PhysicalRecoveryMediaGeneration {
         self.media_generation
-    }
-
-    pub(crate) fn continuation(&self) -> RecoveryQualificationContinuation {
-        self.continuation.clone()
     }
 
     pub(crate) fn admit_persisted_store(

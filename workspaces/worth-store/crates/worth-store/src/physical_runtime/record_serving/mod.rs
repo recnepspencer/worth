@@ -1,7 +1,7 @@
 mod access;
 mod access_policy;
 mod admission;
-mod arena;
+pub(in crate::physical_runtime) mod arena;
 pub(in crate::physical_runtime) use arena::{
     arena_range_budget, batch_range_share, ReleasedControlArenaPlacement,
     ReleasedControlArenaReservations,

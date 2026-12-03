@@ -49,7 +49,7 @@ fn persisted_read_and_parser_records_share_original_native_ceiling_until_disposa
         .unwrap()
         .admit_coordination(
             &media,
-            PhysicalRecoveryCoordinationCapacity::admit(1, 4096, 1, 4096)
+            PhysicalRecoveryCoordinationCapacity::admit(1, 4096, 1, 4096, 1 << 20)
                 .unwrap()
                 .with_recovery_allocation_bytes(ORIGINAL)
                 .unwrap(),

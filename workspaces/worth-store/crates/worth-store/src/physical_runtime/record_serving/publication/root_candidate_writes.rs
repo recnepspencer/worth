@@ -220,11 +220,13 @@ fn write_candidate(
     bytes: Vec<u8>,
 ) -> Result<(), RootCandidateFrameWriteFailure> {
     let frame = CandidateFrame::new(role, coordinate, bytes);
-    let completion = artifacts.write_new_candidate_recoverable(
-        RecordPublicationStage::ManifestSynchronization,
-        residency,
-        frame,
-    )?;
+    let completion = artifacts
+        .for_allocations(&plan.arena_reservations)
+        .write_new_candidate_recoverable(
+            RecordPublicationStage::ManifestSynchronization,
+            residency,
+            frame,
+        )?;
     plan.observation
         .observe_transfer(completion.frame_bytes() as usize);
     Ok(())

@@ -19,6 +19,7 @@ pub(super) fn admit_artifacts(
     raw: &mut FundedRecoveryWalObservations,
     mut resident: Option<&mut StoreRejoinResidentLedger>,
     released: &mut u64,
+    wal_bytes: u64,
 ) -> Result<AdmittedWalInventory, Denial> {
     let mut frames = WalRoster::empty();
     let fingerprints = fingerprints(coordination, raw.artifacts(), resident.as_deref_mut())?;
@@ -128,6 +129,7 @@ pub(super) fn admit_artifacts(
             })
     });
     Ok(AdmittedWalInventory {
+        wal_bytes,
         frames,
         artifacts: fingerprints,
     })

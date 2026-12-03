@@ -1,7 +1,5 @@
 use worth_store::physical_runtime::BoundedRecoveryFilesystemDiscovery;
-use worth_store_physical_format::{
-    DurablePhysicalRootManifest, PhysicalRecordFormatDeclaration, RecordArtifactFile,
-};
+use worth_store_physical_format::{PhysicalRecordFormatDeclaration, RecordArtifactFile};
 
 use super::manifest_entry_budget::{spend, ManifestEntryBudget};
 use crate::entry::PhysicalRecoverySuccessorCandidateDenial;
@@ -29,16 +27,17 @@ use materialization::CandidateMaterialization;
 
 fn observe_bounded(
     discovery: &mut BoundedRecoveryFilesystemDiscovery,
-    selected: &DurablePhysicalRootManifest,
+    generation: u64,
     format: PhysicalRecordFormatDeclaration,
-    release_head_replay: Option<&worth_store_recovery_physics::VerifiedSelectedReleaseHeadReplayV14>,
+    release_head_replay: Option<
+        &worth_store_recovery_physics::VerifiedSelectedReleaseHeadReplayV14,
+    >,
     budget: &mut ManifestEntryBudget,
     materialization: &mut CandidateMaterialization,
     root_protocol_counters: &mut crate::entry::PhysicalRecoveryRootProtocolCounters,
     integrity_trace: &mut crate::integrity_ingress::RecoveryIntegrityIngressTrace,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<Option<RecoveryObservedSuccessorCandidate>, PhysicalRecoverySuccessorCandidateDenial> {
-    let generation = root_manifest::successor_generation(selected)?;
     let charge = denial::charge_successor_root(budget, generation)?;
     let Some(observed_root) = root_manifest::read(
         discovery,

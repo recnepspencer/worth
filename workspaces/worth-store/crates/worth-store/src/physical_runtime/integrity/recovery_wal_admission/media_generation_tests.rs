@@ -89,7 +89,7 @@ pub(super) fn recovery_media_and_coordination(
     let freshness = PhysicalRecoveryFreshnessPort::admit(&qualified).unwrap();
     let media = qualified.admit_persisted_store().unwrap();
     let session = freshness.register_session().unwrap();
-    let capacity = PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096)
+    let capacity = PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096, 1 << 20)
         .unwrap()
         .with_recovery_allocation_bytes(1 << 20)
         .unwrap();

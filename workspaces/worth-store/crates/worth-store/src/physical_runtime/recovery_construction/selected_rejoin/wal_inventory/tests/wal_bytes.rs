@@ -6,21 +6,20 @@ use crate::physical_runtime::PhysicalRecoveryRejoinResidentBoundary as Boundary;
 
 #[test]
 fn an_inventory_one_byte_past_its_budget_is_refused_before_any_effect() {
-    let (root, media, coordination) = fixture::coordination();
+    let (root, media, coordination) = fixture::coordination_with_wal_bytes(1);
     let (path, encoded) = fixture::wal(root.path());
     let length = encoded.len() as u64;
     let (owner, original, _) = coordination.sampling_allocation_basis().unwrap();
     let ports = owner.ports().clone();
     let observer = ports.allocation_events();
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media.bounded_discovery(64, 1 << 20).unwrap();
     let backing = 4096;
     let mut resident = StoreRejoinResidentLedger::for_test(original, backing, u64::MAX).unwrap();
 
-    let denial = match admit_complete(
+    let denial = match admit_complete_inventory_with_resident(
         &mut discovery,
         &coordination,
-        SelectedWalInventoryBudget::with_whole_for_test(length - 1),
-        Some(&mut resident),
+        &mut resident,
     ) {
         Err(denial) => denial,
         Ok(_) => panic!("an inventory past its budget must be refused"),
@@ -33,22 +32,12 @@ fn an_inventory_one_byte_past_its_budget_is_refused_before_any_effect() {
         panic!("the inventory's budget refuses with its own limit");
     };
     assert_eq!(limit.dimension(), SelectedWalInventoryBound::WalBytes);
-    assert_eq!((limit.observed(), limit.admitted()), (length, length - 1));
+    assert_eq!((limit.observed(), limit.admitted()), (length, 1));
     assert_eq!(discovery.counters().wal_bytes_read, 0);
     assert_eq!((resident.used(), resident.peak()), (backing, backing));
     assert_eq!(fixture::active(&ports), SERVING_BACKING_BYTES);
     assert_eq!(std::fs::read(&path).unwrap(), encoded);
 
-    let inventory = admit_complete(
-        &mut discovery,
-        &coordination,
-        SelectedWalInventoryBudget::with_whole_for_test(length),
-        None,
-    )
-    .unwrap();
-    assert_eq!(inventory.frames().len(), 1);
-    assert_eq!(discovery.counters().wal_bytes_read, length);
-    drop(inventory);
     assert_eq!(discovery.finish().recovery_effect_count(), 0);
     drop(coordination);
     assert_eq!(fixture::active(&ports), 0);

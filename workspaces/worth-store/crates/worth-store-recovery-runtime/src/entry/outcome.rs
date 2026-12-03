@@ -49,10 +49,7 @@ pub use planning_denial::{
     PhysicalRecoveryOrderedReleaseDenial, PhysicalRecoveryOrderedReleaseJoin,
     PhysicalRecoveryOrderedReleaseStorage, PhysicalRecoveryPlanningDenial,
 };
-pub use refusal::{
-    PhysicalRecoveryRefusal, PhysicalRecoveryRefusalKind,
-    PhysicalRecoveryRootStepContinuationDenial,
-};
+pub use refusal::{PhysicalRecoveryRefusal, PhysicalRecoveryRefusalKind};
 pub use selected_release_head::{
     PhysicalRecoveryReleaseHeadControlDenial, PhysicalRecoveryReleaseHeadReadDenial,
     PhysicalRecoveryReleaseHeadWalkDenial, PhysicalRecoverySelectedRecordReadDenial,
@@ -378,17 +375,6 @@ impl PhysicalRecoveryOutcome {
             ),
             Self::Recovered(recovered) => Self::Recovered(recovered),
         }
-    }
-    pub(crate) fn with_prior_recovery_effects(mut self, prior: u64) -> Self {
-        match &mut self {
-            Self::Recovered(h) => h.add_prior_recovery_effects(prior),
-            Self::Refused(r) => r.add_prior_recovery_effects(prior),
-            Self::Blocked(b) => b.recovery_effects = b.recovery_effects.saturating_add(prior),
-            Self::PublicationIndeterminate(i) => {
-                i.recovery_effects = i.recovery_effects.saturating_add(prior);
-            }
-        }
-        self
     }
 }
 #[cfg(test)]

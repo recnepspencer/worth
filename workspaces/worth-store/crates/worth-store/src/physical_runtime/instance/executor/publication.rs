@@ -17,22 +17,20 @@ impl PhysicalWorkExecutor {
         command: PhysicalWriteExecutorCommand,
     ) -> Result<PhysicalExecutorDispatch, crate::physical_runtime::PhysicalWorkPreEffectDenial>
     {
-        if (command.retirement_retry.is_some()
-            || matches!(
-                command.coordinate.artifact(),
-                worth_store_physical_format::RecordArtifactFile::ExtentArena { .. }
-            ))
-            && PhysicalRecordArtifactTree::new(&self.media)
+        let tree = PhysicalRecordArtifactTree::new(&self.media);
+        if writes_existing_allocated_range(
+            &tree,
+            command.coordinate,
+            command.extent_allocation.as_ref(),
+        ) {
+            return self.dispatch_allocated_extent_write(command);
+        }
+        if command.retirement_retry.is_some()
+            && tree
                 .file_exists(command.coordinate.artifact())
                 .unwrap_or(false)
         {
-            // On an existing arena a new artifact is a freshly allocated
-            // extent: free space no durable root reads. A retirement retry
-            // rewrites a candidate and journals before its effect.
-            return match command.retirement_retry {
-                None => self.dispatch_allocated_extent_write(command),
-                Some(_) => self.dispatch_publication_write(command),
-            };
+            return self.dispatch_publication_write(command);
         }
         let PhysicalWriteExecutorCommand {
             work,
@@ -40,13 +38,14 @@ impl PhysicalWorkExecutor {
             payload,
             payload_digest,
             retirement_retry: _,
+            extent_allocation: _,
         } = command;
         let (dispatched, plan) = work.into_execution_parts(Some(payload_digest))?;
         // The write creates its artifact: no durable root reads a file that
         // did not exist.
         let prepared =
             self.prepare_unreached_range_recovery(&dispatched, coordinate, payload_digest)?;
-        let physical = PhysicalRecordArtifactTree::new(&self.media).write_scheduled_new_exact(
+        let physical = tree.write_scheduled_new_exact(
             coordinate,
             &payload,
             plan.backend_completion_binding()
@@ -154,6 +153,15 @@ impl PhysicalWorkExecutor {
     }
 }
 
+fn writes_existing_allocated_range(
+    tree: &PhysicalRecordArtifactTree<'_>,
+    coordinate: worth_store_physical_format::RecordFrameCoordinate,
+    allocation: Option<&crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation>,
+) -> bool {
+    allocation.is_some_and(|proof| proof.admits(coordinate))
+        && tree.file_exists(coordinate.artifact()).unwrap_or(false)
+}
+
 fn classify_publication_effect(
     plan: worth_store_io_scheduler::QueueExecutionReadyPlan,
     physical: ScheduledArtifactTreePublicationEffectOutcome,
@@ -225,3 +233,6 @@ fn publication_recovery_target(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

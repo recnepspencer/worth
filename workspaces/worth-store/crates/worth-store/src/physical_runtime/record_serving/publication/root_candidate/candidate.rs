@@ -67,6 +67,16 @@ impl PreparedPhysicalRootCandidate {
         )
     }
 
+    pub(in crate::physical_runtime) fn unreached_allocations(
+        &self,
+    ) -> Vec<crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation> {
+        self.plan
+            .arena_reservations
+            .iter()
+            .map(|reservation| reservation.unreached_allocation())
+            .collect()
+    }
+
     pub(in crate::physical_runtime) fn commit_arena_reservations(&mut self) {
         for reservation in std::mem::take(&mut self.plan.arena_reservations) {
             reservation.publish();

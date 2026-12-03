@@ -10,8 +10,8 @@ use worth_store_physical_format::{
 use super::super::RecordPublicationDirector;
 use super::CommittedPublicationFailure;
 use crate::physical_runtime::record_serving::{
+    residency::{frame_ports::CandidateFrameRole, AdmittedDirtyFrame, PhysicalWritebackExecution},
     RecordPublicationStage, StagedCandidateFrame,
-    residency::{AdmittedDirtyFrame, PhysicalWritebackExecution, frame_ports::CandidateFrameRole},
 };
 
 /// A failed frame write, with the frame when its residency came back.
@@ -25,6 +25,7 @@ impl RecordPublicationDirector {
         &self,
         frame: StagedCandidateFrame,
         replacement: Option<Vec<u8>>,
+        allocations: &[crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation],
     ) -> Result<(), FrameWriteFailure> {
         const FAILED: CommittedPublicationFailure = CommittedPublicationFailure::FrameWriteback;
         #[cfg(feature = "certification-test-authority")]
@@ -52,9 +53,19 @@ impl RecordPublicationDirector {
         };
         let relinked = replacement.is_some();
         let bytes = replacement.unwrap_or_else(|| frame.bytes().to_vec());
+        let allocation = worth_store_physical_format::RecordFrameCoordinate::new(
+            coordinate.artifact(),
+            coordinate.offset(),
+            bytes.len() as u32,
+        )
+        .and_then(|coordinate| {
+            allocations
+                .iter()
+                .find_map(|token| token.restrict(coordinate))
+        });
         if self
             .mutation
-            .prepare_new_artifact(stage, coordinate, bytes)
+            .prepare_new_artifact(stage, coordinate, bytes, allocation)
             .and_then(|prepared| prepared.execute())
             .is_err()
         {

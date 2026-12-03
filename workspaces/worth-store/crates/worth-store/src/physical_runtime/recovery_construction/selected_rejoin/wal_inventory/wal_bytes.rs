@@ -32,18 +32,12 @@ pub(super) struct SelectedWalInventoryBudget {
 }
 
 impl SelectedWalInventoryBudget {
-    /// The inventory every selected rejoin reads: `MAX_WAL_BYTES`, the bytes
-    /// the retained-memory envelope budgets for its frames.
-    pub(super) const fn complete() -> Self {
-        Self {
-            whole: super::MAX_WAL_BYTES,
-        }
+    pub(super) const fn new(whole: u64) -> Self {
+        Self { whole }
     }
 
-    /// A test's narrower whole, to cross it with a real WAL file.
-    #[cfg(all(test, windows))]
-    pub(super) const fn with_whole_for_test(whole: u64) -> Self {
-        Self { whole }
+    pub(super) const fn whole(self) -> u64 {
+        self.whole
     }
 
     /// The whole, granted to the one read of the complete inventory.

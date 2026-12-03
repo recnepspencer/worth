@@ -163,6 +163,12 @@ pub use durability::{
     WalDurablePhysicalMutationMembers, WalRangeReservedPhysicalMutation, WalSegmentByteLimit,
     WalSegmentInventoryLimit,
 };
+pub(in crate::physical_runtime) use durability::{
+    CompletedPhysicalMutationFact, PhysicalMutationAttempt, PhysicalMutationCancellationClass,
+    PhysicalMutationCostSnapshot, PhysicalMutationObservationCounters,
+    PhysicalMutationRuntimeOwner, PhysicalMutationStartPort, PhysicalMutationTerminalClass,
+    PhysicalMutationTerminalFact,
+};
 pub use identity::{DeclaredStoreRoot, RuntimeIdentity};
 pub use instance::{
     PhysicalDurabilityStateReopenFailure, PhysicalSignalClockObservation,
@@ -304,6 +310,7 @@ pub use stability::{
     PhysicalReadProtectionObservation, PhysicalReadProtectionObserver,
     PhysicalReadProtectionPolicy, PhysicalReadProtectionShutdown,
 };
+pub use work::PhysicalEffectRecoveryObligation;
 pub use work::{
     AdmittedPhysicalWork, AdmittedPhysicalWorkAuthority, BlockedPhysicalWork,
     CompletedPhysicalCheckpointAction, CompletedPhysicalPublicationEffect,
@@ -344,6 +351,14 @@ pub use work::{
     PhysicalWorkTerminalObservation, PhysicalWorkTerminalStage, PhysicalWorkTimeoutJoin,
     ReadyPhysicalWork, ResourceAdmittedPhysicalWork, SettledPhysicalWork,
 };
+pub(in crate::physical_runtime) use work::{
+    PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalPublicationExecutorCommand,
+    PhysicalReadExecutorCommand, PhysicalResidencyWritebackCompletion,
+    PhysicalResidencyWritebackExecutorCommand, PhysicalRetryPayload,
+    PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
+    PhysicalWalBarrierExecutorCommand, PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement,
+    PhysicalWriteExecutorCommand,
+};
 #[cfg(all(feature = "recovery-runtime-owner", feature = "test-support"))]
 pub use worth_store_physical_backend::filesystem_observation_limit_for_test;
 #[cfg(feature = "recovery-runtime-owner")]
@@ -361,26 +376,11 @@ pub use worth_store_physical_backend::{
     QualifiedPhysicalBackendProfile, QualifiedRecoveryFilesystemMedia, ReadGrant, ReadGranted,
     ReadRefusal, RecoveryDiscoveryAllocationFailure, RecoveryDiscoveryArtifact,
     RecoveryDiscoveryCount, RecoveryDiscoveryCounters, RecoveryDiscoveryFailure,
-    RecoveryFilesystemQualificationError, RecoveryMediaContinuation, RecoveryReopenReadOutcome,
+    RecoveryFilesystemQualificationError, RecoveryReopenReadOutcome,
     RecoveryRootProtocolPublicationDenial, RecoveryRootProtocolPublicationPlan,
     RecoveryStagingIndeterminatePhysical, RecoveryStagingWriteDisposition,
     RecoveryStagingWriteOutcome, RecoveryStorePresence, RecoveryWalObservationIdentity,
     StreamArtifact, Uncharged, UnchargedRead, WalInventoryOutcome, HOME_DISCARD_TOMBSTONE,
-};
-pub use work::PhysicalEffectRecoveryObligation;
-pub(in crate::physical_runtime) use work::{
-    PhysicalExecutorDispatch, PhysicalExecutorOutcome, PhysicalPublicationExecutorCommand,
-    PhysicalReadExecutorCommand, PhysicalResidencyWritebackCompletion,
-    PhysicalResidencyWritebackExecutorCommand, PhysicalRetryPayload,
-    PhysicalRootPublicationWorkAction, PhysicalRootPublicationWorkScope,
-    PhysicalWalBarrierExecutorCommand, PhysicalWalFrameCompletionBinding, PhysicalWorkSettlement,
-    PhysicalWriteExecutorCommand,
-};
-pub(in crate::physical_runtime) use durability::{
-    CompletedPhysicalMutationFact, PhysicalMutationAttempt, PhysicalMutationCancellationClass,
-    PhysicalMutationCostSnapshot, PhysicalMutationObservationCounters,
-    PhysicalMutationRuntimeOwner, PhysicalMutationStartPort, PhysicalMutationTerminalClass,
-    PhysicalMutationTerminalFact,
 };
 
 #[cfg(feature = "certification-test-authority")]

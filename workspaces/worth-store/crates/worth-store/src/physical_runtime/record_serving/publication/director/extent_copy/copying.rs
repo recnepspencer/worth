@@ -118,6 +118,7 @@ impl RecordPublicationDirector {
                     *coordinate,
                     bytes,
                     admission,
+                    copy.reservation.unreached_allocation(),
                 )
             }
             CopyProducer::BlobMovement => {
@@ -130,6 +131,7 @@ impl RecordPublicationDirector {
                     *coordinate,
                     bytes,
                     admission,
+                    copy.reservation.unreached_allocation(),
                 )
             }
         }
