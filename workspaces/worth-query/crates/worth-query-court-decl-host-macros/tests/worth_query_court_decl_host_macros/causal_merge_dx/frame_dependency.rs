@@ -1,10 +1,12 @@
 //! A part's placement reads a frame that belongs to another part.
+use super::fresh_index_installation_court::FramePeer;
 use super::measure::FootprintDemand;
 use super::program::{FootprintFeature, FootprintGraph, MeasurePart};
 use super::schema::*;
 use super::{execution, Failure};
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
+    application_operation::ApplicationMutationBinding,
     application_program::*,
     application_query::ApplicationQueryBinding,
     application_schema::{fragment::*, *},
@@ -14,7 +16,12 @@ use worth_query_decl::facade::{
 use worth_query_host::facade::primary_graph::*;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(FrameFacts), reference(PartSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(FrameFacts),
+    relations(FramePeer),
+    reference(PartSchema, Records)
+)]
 pub struct Frame;
 
 #[derive(WorthQueryRecord)]
@@ -215,16 +222,7 @@ impl OperationHandler<PartSchema, PlaceBinding> for PlacePart {
         input: &Place,
         reader: &mut DecisionReader<'_, '_, '_, PartSchema, PlaceBinding>,
     ) -> Result<Placement, Failure> {
-        let part = reader
-            .resolve_entity(PartRow::COL.id, input.part)
-            .map_err(execution)?;
-        let frame = reader
-            .resolve_entity(FrameRow::COL.id, input.frame)
-            .map_err(execution)?;
-        Ok(Placement {
-            part: reader.mutation_target(&part).map_err(execution)?,
-            frame: reader.mutation_target(&frame).map_err(execution)?,
-        })
+        placement_target(input.part, input.frame, reader)
     }
 
     fn build_candidate(
@@ -233,21 +231,50 @@ impl OperationHandler<PartSchema, PlaceBinding> for PlacePart {
         placement: Placement,
         writer: &mut CandidateWriter<'_, PartSchema, PlaceBinding>,
     ) -> Result<(), Failure> {
-        let part = writer
-            .projected_entity(&placement.part)
-            .map_err(execution)?;
-        let frame = writer
-            .projected_entity(&placement.frame)
-            .map_err(execution)?;
-        writer
-            .link(
-                PlacedOn::reference(),
-                format!("placement-{}-{}", input.part, input.frame),
-                &part,
-                &frame,
-            )
-            .map_err(execution)
+        link_placement(input.part, input.frame, placement, writer)
     }
+}
+
+pub(super) fn placement_target<B: ApplicationMutationBinding<PartSchema>>(
+    part: u64,
+    frame: u64,
+    reader: &mut DecisionReader<'_, '_, '_, PartSchema, B>,
+) -> Result<Placement, Failure> {
+    let part = reader
+        .resolve_entity(PartRow::COL.id, part)
+        .map_err(execution)?;
+    let frame = reader
+        .resolve_entity(FrameRow::COL.id, frame)
+        .map_err(execution)?;
+    Ok(Placement {
+        part: reader.mutation_target(&part).map_err(execution)?,
+        frame: reader.mutation_target(&frame).map_err(execution)?,
+    })
+}
+
+pub(super) fn link_placement<B: ApplicationMutationBinding<PartSchema>>(
+    part: u64,
+    frame: u64,
+    placement: Placement,
+    writer: &mut CandidateWriter<'_, PartSchema, B>,
+) -> Result<(), Failure>
+where
+    PlacedOn: OperationLinks<B::Operation>,
+{
+    let placed = writer
+        .projected_entity(&placement.part)
+        .map_err(execution)?;
+    let target = writer
+        .projected_entity(&placement.frame)
+        .map_err(execution)?;
+    writer
+        .link(
+            PlacedOn::reference(),
+            format!("placement-{part}-{frame}"),
+            &placed,
+            &target,
+        )
+        .map_err(execution)
 }
 
 pub fn seed_frames(

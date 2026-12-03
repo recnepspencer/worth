@@ -11,7 +11,29 @@ use worth_query_installation::facade::{
     WorthQueryReadGraphPlanningContract,
 };
 
+impl DeclaredProducerBinding {
+    pub(in super::super) fn admits_execution(&self, fresh: bool) -> bool {
+        if fresh {
+            self.fresh_evaluation
+        } else {
+            !self.merge_only
+        }
+    }
+}
+
 impl<Schema> super::WorthQueryInstalledApplicationProducerRegistry<Schema> {
+    pub(crate) fn split_family_history_cutoff(
+        &self,
+        family: crate::equality_type_id::EqualityTypeId,
+        cutoff: Option<worth_relational::facade::history::CommitId>,
+    ) -> Option<worth_relational::facade::history::CommitId> {
+        cutoff.filter(|_| {
+            self.entries.values().any(|entry| {
+                entry.declaration.output_family_type == family && entry.declaration.merge_only
+            })
+        })
+    }
+
     /// Each output family with fresh evaluation for every supported case, with
     /// the column its source query is scoped by.
     pub fn fresh_output_families(
@@ -151,7 +173,9 @@ where
         (classify(read, &is_output), written)
     });
     let external = operation.external_effect().is_declared();
-    let operation_admitted = admits_operation(reads, external);
+    let operation_admitted = operation.managed_index_reads().is_empty()
+        && !operation.has_shared_owner_managed_index_reads()
+        && admits_operation(reads, external);
     let expanded_source = B::MERGE_ONLY
         && (query.managed_index_selection().is_some()
             || query.component_selection().is_some()

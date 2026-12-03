@@ -105,6 +105,7 @@ pub struct FootprintRow {
     #[worth_query(equality, unique)]
     pub part: u64,
     pub area: u64,
+    pub label: String,
 }
 
 worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBodyDenial {

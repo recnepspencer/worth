@@ -12,6 +12,7 @@ use worth_runtime_world::facade::{
 pub struct WorthQueryProductBranchReadIdentity {
     position: super::read_position::WorthQueryProductBranchReadPosition,
     basis: CompositeBasisKey,
+    output_history_cutoff: Option<worth_relational::facade::history::CommitId>,
 }
 
 impl std::fmt::Debug for WorthQueryProductBranchReadIdentity {
@@ -55,6 +56,7 @@ impl WorthQueryProductBranchReadIdentity {
                     snapshot,
                 ),
             basis: snapshot.basis().identity().clone(),
+            output_history_cutoff: snapshot.output_history_cutoff(),
         }
     }
 
@@ -64,6 +66,7 @@ impl WorthQueryProductBranchReadIdentity {
                 observation,
             ),
             basis: observation.basis().identity().clone(),
+            output_history_cutoff: observation.output_history_cutoff(),
         }
     }
 
@@ -84,6 +87,10 @@ impl WorthQueryProductBranchReadIdentity {
     }
     pub fn composite_basis_identity(&self) -> &CompositeBasisKey {
         &self.basis
+    }
+
+    pub fn output_history_cutoff(&self) -> Option<worth_relational::facade::history::CommitId> {
+        self.output_history_cutoff
     }
 
     pub fn same_branch_occurrence(&self, other: &Self) -> bool {

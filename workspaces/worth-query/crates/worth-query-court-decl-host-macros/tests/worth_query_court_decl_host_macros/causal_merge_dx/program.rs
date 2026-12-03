@@ -23,6 +23,7 @@ use super::footprint_feature::FootprintFeatureRequiredPair;
 use super::frame_dependency::*;
 use super::fresh_measure::*;
 use super::measure::*;
+use super::placement_edit::*;
 use super::schema::*;
 use super::sizing::*;
 
@@ -47,7 +48,7 @@ impl ApplicationChangeShape for Measuring {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.entry.v1",
     provides(PartOutput),
-    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced)),
+    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked)),
     locality_and_change = (OnePart, Measuring),
 )]
 pub struct PartEntry;
@@ -112,7 +113,10 @@ impl Registration<PartSchema> for Contracts {
         let schema = PartEntry::declare_members(schema);
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
         let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
+        let schema = super::fresh_index_installation_court::declare(schema);
         Ok(FootprintFeature::declare_members(schema)
+            .declared_operation::<LinkFrameOp>(definition(LinkFrameOp::reference()))
+            .application_mutation_binding::<LinkFrameBinding>()
             .declared_operation::<PlaceOp>(definition(PlaceOp::reference()))
             .application_mutation_binding::<PlaceBinding>()
             .declared_operation::<WidenAndMeasureOp>(definition(WidenAndMeasureOp::reference()))
@@ -180,6 +184,8 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup.handler::<DeepenBinding, _>(PartHandler)?;
         setup.handler::<AddPartBinding, _>(PartHandler)?;
         setup.handler::<PlaceBinding, _>(PlacePart)?;
+        setup.handler::<LinkFrameBinding, _>(LinkFrameHandler)?;
+        super::fresh_index_installation_court::configure(setup)?;
         let ordinary = Measurer {
             material_probes: 0,
             trace: config.trace.clone(),
@@ -234,7 +240,12 @@ impl worth_query_host::InstallableProgram for PartProgram {
     }
 
     fn merge_recomputation() -> MergeRecomputation<Self> {
-        MergeRecomputation::new().output::<FootprintGraph, _, _>(PartRow::COL.id, FootprintDemand)
+        let recomputation = MergeRecomputation::new();
+        if super::fresh_recomputation_court::DEFER_RECOMPUTATION.get() {
+            recomputation
+        } else {
+            recomputation.output::<FootprintGraph, _, _>(PartRow::COL.id, FootprintDemand)
+        }
     }
 }
 
@@ -252,7 +263,7 @@ fn visitor() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(PartIssuer, "visitor").unwrap()
 }
 
-fn seed(
+pub(super) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<PartSchema>,
     installed: &WorthQueryInstalledApplicationSchema<PartSchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {

@@ -68,6 +68,10 @@ impl WorthQueryCompiledApplicationOperationContracts {
             .iter()
             .filter(move |read| read.parent() == parent)
     }
+
+    pub fn has_shared_owner_managed_index_reads(&self) -> bool {
+        !self.shared_owner_managed_index_reads.is_empty()
+    }
     /// Native publication closure; it does not enlarge a product handler's writer contract.
     pub fn publication_touches(&self) -> &WorthQueryOperationTouchContract {
         &self.signing_lifecycle.publication_touches

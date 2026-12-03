@@ -273,6 +273,7 @@ impl OperationHandler<PartSchema, FirstMeasureBinding> for Measurer {
         let row = FootprintRow {
             part: input.part,
             area: input.area,
+            label: format!("footprint-{}", input.part),
         };
         let (carrier, created) = (part.for_fragment(), footprint.for_fragment());
         let mut view = writer.fragment(Records).map_err(execution)?;

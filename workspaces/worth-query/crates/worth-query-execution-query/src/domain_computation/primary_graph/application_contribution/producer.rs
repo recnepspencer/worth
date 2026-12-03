@@ -230,10 +230,12 @@ pub use input_capture::{
     WorthQueryProducerInputCaptureHandler, WorthQueryProducerInputReader,
 };
 pub mod registry;
+mod settlement_history;
 pub use registry::DeclaredProducerBinding;
 pub use registry::InstalledProducerEdition;
 pub use registry::PendingProducerRegistry;
 pub use registry::WorthQueryInstalledApplicationProducerRegistry;
+pub(crate) use settlement_history::predates_settlement;
 
 pub use source_qualification::OutputSourceAddress;
 #[cfg(test)]

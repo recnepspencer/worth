@@ -213,9 +213,10 @@ impl<Schema> WorthQueryInstalledApplicationProducerRegistry<Schema>
 where
     Schema: ApplicationSchema,
 {
-    pub fn select<Family>(
+    pub(crate) fn select<Family>(
         &self,
         applicability: WorthQueryProducerApplicability,
+        fresh: bool,
     ) -> Result<
         (
             WorthQuerySelectedApplicationProducer,
@@ -230,7 +231,7 @@ where
             |entry| {
                 entry.declaration.output_family == Family::IDENTITY
                     && entry.declaration.output_family_type == TypeId::of::<Family>()
-                    && !entry.declaration.merge_only
+                    && entry.declaration.admits_execution(fresh)
                     && entry.declaration.applicability.contains(&applicability)
             },
             WorthQueryOutputDemandDenialKind::MissingApplicableProducer,

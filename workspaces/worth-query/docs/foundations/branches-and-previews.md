@@ -348,13 +348,22 @@ node. The settlement selects the fresh producer for the actual profile and
 Initial or Preserve posture. An ordinary demand can reuse the resulting
 publication through verified input reuse. The merge-only binding defaults to
 canonical bitwise input reuse with no decision-context dependencies. A
-subsequent edit uses the ordinary producer, which can include the fresh binding's preserved role in its
-prior-output lookup.
+subsequent edit uses the ordinary producer, which can include the fresh
+binding's preserved role in its prior-output lookup.
+
+Settlement also requires the fresh implementation when a configured
+recomputation or a later demand has to replace an output last published before
+the settlement. This applies to dependents outside the composite commit and to
+families omitted from `MergeRecomputation`. An unchanged output can be
+delivered from its verified receipt. If replacement needs fresh evaluation
+and the selected case has no applicable fresh operation, the demand is
+refused. A cold checkpoint that obscures the settlement boundary uses its own
+Native position as a conservative cutoff.
 
 The merge-only operation uses an authored source query and can identify the
 output it preserves with `write_target`. Installation refuses its history
-observation contracts, external effects, output relation reads, and output
-fields the operation does not overwrite. Declare the fields needed for
+observation contracts, external effects, managed-index decision reads, output
+relation reads, and output fields the operation does not overwrite. Declare the fields needed for
 `write_target` to seal their preimages. The settled operation cannot read
 their values. An attempted predecessor observation or output field read
 refuses the settlement even when the handler discards the error.

@@ -3,6 +3,16 @@ import SemanticGit.DiffNonInterference
 /-!
 # Currency of original causal reads and conditional projections
 
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:15-66 sha256:052a171c685b9138cf8656dc43749cb8474beac5a0ce46da802d18387d55807b
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:110-137 sha256:c3105ad0222444c1d8cd0fca6923222bce94a2c75d03b0157801d0fefe63837d
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:176-178 sha256:e0a30878df6763fc43e54e80c3c2b185d3b2cd0ad77f097e399b07a22ce75430
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/settlement_history.rs:4-10 sha256:a77b4b8ff242d4630af82798fab64d361f1131a4ac6fbe8f18cf1c85aeb2e9ac
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand.rs:216-237 sha256:2653a0f5a7acf4ff5a7011970d21177d745db40e11becd8e718968a949e0ac7d
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/selection/native_selection.rs:89-94 sha256:c0264ce429c335ff1f05af069ec467a0bc1dd022357363fbec732030a023f7ae
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/selection/native_selection.rs:271-280 sha256:811720dc60b85ec2824ac5e005eca267ceef6fb8c154a2918d2f6185ecb3fcd6
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/demand/selection/native_selection.rs:390-396 sha256:c42f9b81b84e426b9c31b3865711fb161b44c91cd764e66fcf7df0c77bb1bb27
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/coupled_publication/source_selection.rs:24-33 sha256:11806ba7a62200704bb845003eddcc482df9d203242354b7cbbdcafd6d02fe4f
+proof-mirror: crates/worth-runtime-world/src/history/commit.rs:253-256 sha256:32b7241d26cf56838621c49e94a9e7f60420ae5524b48a21d30ce538b1060a2b
 proof-mirror: crates/worth-merge-algebra/src/causal_recompute.rs:8-44 sha256:e56e84edfb4acde76b025ad41e6b2420a2f4e5bff25e19d2cce130dfeadedc53
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/workflow/merge/evidence.rs:202-224 sha256:700af3b93653c87e1efb8fc9da6330b9f0930f613f2a633eeab1bfccda50b8c5
 
@@ -13,7 +23,6 @@ proof-mirror: crates/worth-merge-algebra/src/causal_recompute.rs:46-162 sha256:c
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/impact.rs:181-244 sha256:5db3b7864737d33dee152d2a6185eff608598fb04eafde60611b3b7f23b91a1d
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:221-276 sha256:c30268d1fe5ad9c77a551d8d3c3d67e6bec819e9cc378f3fb63488877f1f6047
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/derived_touches.rs:132-142 sha256:6383bcc68a5f35c819419e1099dea8178032593d25e912f31bdf3ae4d1f6c508
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_contribution/producer/registry/fresh_evaluation.rs:71-109 sha256:d00a3627102bd09fead1c28f12186adfebde5fd3e32d4f8eb774c680c5c4d2bb
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/recompute.rs:206-212 sha256:afb6ce90d15b3a917911db041ca4222fd7fe45583db2a6454aae8c8e18bbd168
 
 Read identity, alignment and access to the original observation are premises of
@@ -253,6 +262,17 @@ written in. -/
 def admitsOperation (reads : List (OutputRead × (Nat → Bool))) (external : Bool) : Bool :=
   !external && reads.all (fun read => admitsRead read.2 read.1)
 
+def admitsDecisionReads (reads : List (OutputRead × (Nat → Bool)))
+    (external ownIndex peerIndex : Bool) : Bool :=
+  !ownIndex && !peerIndex && admitsOperation reads external
+
+theorem FreshAdmissionRefusesManagedReads (reads : List (OutputRead × (Nat → Bool)))
+    (external ownIndex peerIndex : Bool)
+    (admitted : admitsDecisionReads reads external ownIndex peerIndex = true) :
+    ownIndex = false ∧ peerIndex = false := by
+  simp only [admitsDecisionReads, Bool.and_eq_true, Bool.not_eq_true'] at admitted
+  exact admitted.1
+
 /-- An admitted fresh evaluation has no external effect, reads no edge or
 closure of its output, and of its output's fields reads only ones it writes
 again: no value an earlier run wrote survives into the next. -/
@@ -280,5 +300,80 @@ theorem CausalImpactPreviewNonInterference (sees : Nat → Report → Bool)
     impactOf sees parents (reported policy declared a) =
       impactOf sees parents (reported policy declared b) := by
   rw [reported_alike pair]
+
+/-- One installed case selector. Its history term represents any prior-output
+observation allowed by the ordinary operation. -/
+structure ProducerCase where
+  applicability : List Nat
+  fresh : Bool
+  mergeOnly : Bool
+  bias : Nat
+
+def admitsExecution (fresh : Bool) (producer : ProducerCase) : Bool :=
+  if fresh then producer.fresh else !producer.mergeOnly
+
+def selectProducer (producers : List ProducerCase) (applicability : Nat)
+    (fresh : Bool) : Option ProducerCase :=
+  producers.find? (fun producer =>
+    producer.applicability.contains applicability && admitsExecution fresh producer)
+
+def freshOutputFamily (producers : List ProducerCase) (supported : List Nat) : Bool :=
+  supported.all (fun applicability => (selectProducer producers applicability true).isSome)
+
+inductive SettlementRoute
+  | atomic | remaining | lazy
+
+def predatesSettlement (cutoff origin : Option Nat) : Bool :=
+  match cutoff, origin with
+  | none, _ => false
+  | some _, none => true
+  | some bound, some commit => decide (commit ≤ bound)
+
+def needsFresh (route : SettlementRoute) (cutoff : Option Nat) (origins : List (Option Nat)) :
+    Bool :=
+  match route with
+  | .atomic => true
+  | .remaining | .lazy => cutoff.isSome && origins.all (predatesSettlement cutoff)
+
+def producerResult (producer : ProducerCase) (authored history : Nat) : Nat :=
+  authored + producer.bias + if producer.fresh then 0 else history
+
+def dispatchedResult (producers : List ProducerCase) (applicability : Nat)
+    (fresh : Bool) (authored history : Nat) : Option Nat :=
+  (selectProducer producers applicability fresh).map
+    (fun producer => producerResult producer authored history)
+
+/-- Coverage must supply a runnable case, and the chosen result must depend
+only on authored input. When a deferred route drops the freshness requirement,
+coverage alone does not imply this result. -/
+theorem CoveredSettlementDispatchIgnoresHistory
+    (producers : List ProducerCase) (supported : List Nat) (applicability : Nat)
+    (route : SettlementRoute) (cutoff : Nat) (origins : List (Option Nat))
+    (authored : Nat) (covered : freshOutputFamily producers supported = true)
+    (supportedCase : applicability ∈ supported)
+    (owed : ∀ origin ∈ origins, predatesSettlement (some cutoff) origin = true) :
+    ∃ result, ∀ history,
+      dispatchedResult producers applicability (needsFresh route (some cutoff) origins)
+        authored history = some result := by
+  have routeFresh : needsFresh route (some cutoff) origins = true := by
+    cases route <;> simp [needsFresh, List.all_eq_true] <;> exact owed
+  have present := List.all_eq_true.mp covered applicability supportedCase
+  cases found : selectProducer producers applicability true with
+  | none => simp [found] at present
+  | some producer =>
+    have selected := List.find?_some (by simpa only [selectProducer] using found)
+    have fresh : producer.fresh = true := by
+      exact (Bool.and_eq_true_iff.mp selected).2
+    exact ⟨authored + producer.bias + 0, fun history => by
+      simp [routeFresh, dispatchedResult, found, producerResult, fresh]⟩
+
+/-- The previous ordinary fallback admits the family and has a runnable
+Preserve case, but allows that case to draw a different answer from history. -/
+theorem OrdinaryFallbackMutantDependsOnHistory :
+    let producers : List ProducerCase := [⟨[0], false, false, 0⟩, ⟨[0], true, true, 0⟩]
+    freshOutputFamily producers [0] = true ∧
+      dispatchedResult producers 0 (needsFresh .lazy (some 3) [some 2]) 7 4 = some 7 ∧
+      dispatchedResult producers 0 false 7 4 ≠ dispatchedResult producers 0 false 7 9 := by
+  decide
 
 end SemanticGit.CausalMergeSoundness
