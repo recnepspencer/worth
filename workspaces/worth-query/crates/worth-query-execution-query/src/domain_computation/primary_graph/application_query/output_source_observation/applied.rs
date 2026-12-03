@@ -44,19 +44,9 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         SourceValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
         E: From<SourceQueryObservationStop>,
     {
-        let result = {
-            let mut consume = Some(consume);
-            self.with_applied_plan_in_control::<B, R, E>(
-                execution,
-                intent,
-                before,
-                candidate,
-                native,
-                &mut |plan, native| {
-                    consume.take().expect("applied plan is consumed once")(plan, native)
-                },
-            )
-        };
+        let result = self.with_applied_plan_in_control::<B, R, E>(
+            execution, intent, before, candidate, native, consume,
+        );
         self.confirm_current_control(execution, native, result)
             .map_err(|cause| E::from(self.record_control_refusal(cause)))?
     }
@@ -68,7 +58,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         native: &mut ApplicationQueryNativeAccess<'_>,
-        consume: &mut dyn for<'plan> FnMut(
+        consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, S, B>,
             &mut ApplicationQueryNativeAccess<'_>,
         ) -> Result<R, E>,
