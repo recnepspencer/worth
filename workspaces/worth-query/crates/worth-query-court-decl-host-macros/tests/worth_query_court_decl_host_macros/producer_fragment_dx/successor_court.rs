@@ -1,0 +1,53 @@
+//! An ordered edit reopens the outline chain when a later stage changes its input.
+use super::*;
+
+fn sketches() -> Sketches {
+    let clock = WorthQueryAdmissionClock::system();
+    Sketches {
+        home: program::open_with_decision_inputs(&clock),
+        clock,
+        path: None,
+        edits: Cell::new(0),
+    }
+}
+
+fn solve_two_stages(sketches: &Sketches, expected_outline_runs: u64) -> Ended {
+    sketches.edit(|edit| {
+        for (key, degree, expected_outline_runs) in
+            [("a", 7, None), ("b", 9, Some(expected_outline_runs))]
+        {
+            edit.push_stage::<OutlineTree, _>(SolveElement {
+                sketch: SKETCH,
+                key: key.to_owned(),
+                solved: Solved::Approximate(degree),
+                expected_outline_runs,
+            });
+        }
+    })
+}
+
+#[test]
+fn two_element_case_changes_settle_one_outline_in_one_envelope() {
+    let sketches = sketches();
+    sketches.draw(&["a", "b"]);
+
+    assert_committed(solve_two_stages(&sketches, 2));
+
+    let outline = sketches.outline().unwrap();
+    assert_eq!(outline.captured, "1/a#1=approximate 7, 1/b#2=approximate 9");
+}
+
+#[test]
+fn a_successor_reads_the_outline_case_from_before_its_own_write() {
+    let sketches = sketches();
+    sketches.draw(&["a", "b"]);
+    sketches.solve("b", Solved::Approximate(5));
+
+    // The later edit changes the value within b's existing case. The
+    // producer still checks the original case on the outline it revised.
+    assert_committed(solve_two_stages(&sketches, 3));
+
+    let outline = sketches.outline().unwrap();
+    assert_eq!(outline.captured, "1/a#1=approximate 7, 1/b#2=approximate 9");
+    assert_eq!(outline.runs, 3);
+}

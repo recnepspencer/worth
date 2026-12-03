@@ -122,7 +122,7 @@ pub struct Sketch;
 pub struct Element;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(OutlineFacts), reference(SketchSchema, Records))]
+#[worth_query(entity, aspects(OutlineFacts, Exclusive<OutlineMarkCases>), reference(SketchSchema, Records))]
 pub struct Outline;
 
 #[derive(WorthQueryRelation)]
@@ -190,6 +190,24 @@ pub struct OutlineRow {
     pub runs: u64,
     pub captured: String,
     pub predecessor: String,
+}
+
+/// Unit cases whose presence changes on every preserve.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize, WorthQueryOneOf)]
+#[worth_query(bindings = Codecs, fragment = Records, entity = Outline)]
+pub enum OutlineMark {
+    Odd,
+    Even,
+}
+
+impl OutlineMark {
+    pub fn for_run(runs: u64) -> Self {
+        if runs % 2 == 0 {
+            Self::Even
+        } else {
+            Self::Odd
+        }
+    }
 }
 
 /// The outline columns each later run changes.

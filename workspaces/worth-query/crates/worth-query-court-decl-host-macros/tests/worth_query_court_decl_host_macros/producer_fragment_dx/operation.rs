@@ -24,6 +24,8 @@ use super::schema::*;
         creates: [Outline];
         links: [SketchOutline];
         writes_records: [OutlineFacts];
+        reads_one_of: [OutlineMarkCases];
+        writes_one_of: [OutlineMarkCases];
     )
 )]
 pub struct FirstOutline {
@@ -45,7 +47,8 @@ impl ApplicationOperationAuthorization<SketchSchema> for FirstOutlineOp {
         read_fields: [SketchRow::COL.id];
         reads_records: [ElementFacts, OutlineFacts];
         read_relations: [ElementOf];
-        reads_one_of: [SolveCases];
+        reads_one_of: [SolveCases, OutlineMarkCases];
+        writes_one_of: [OutlineMarkCases];
         writes: [OutlineRow::COL.runs, OutlineRow::COL.captured, OutlineRow::COL.predecessor];
     )
 )]

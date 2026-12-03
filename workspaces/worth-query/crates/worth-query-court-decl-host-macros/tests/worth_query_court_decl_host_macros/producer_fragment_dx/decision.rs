@@ -178,12 +178,28 @@ impl WorthQueryProducerInputCaptureHandler<SketchSchema, LaterProducer, Capture>
                     .prior_output::<FirstOutlineBinding, CreatedOutline>()
                     .map_err(denied)?,
             };
-            let runs = reader
-                .fragment(Records)
-                .map_err(denied)?
-                .read(&outline.for_fragment(), OutlineFacts, &mut |_, _| Ok(()))
+            let mut view = reader.fragment(Records).map_err(denied)?;
+            if self.read_elements_in_decision {
+                // Record the case reads in the writer's decision as well as its input capture.
+                for element in view
+                    .owned_children(&sketch.for_fragment(), ElementOf)
+                    .map_err(denied)?
+                {
+                    view.read(&element, SolveCases, &mut |_, _| Ok(()))
+                        .map_err(denied)?;
+                }
+            }
+            let entity = outline.for_fragment();
+            let runs = view
+                .read(&entity, OutlineFacts, &mut |_, _| Ok(()))
                 .map_err(denied)?
                 .runs;
+            if self.read_elements_in_decision {
+                let mark = view
+                    .read(&entity, OutlineMarkCases, &mut |_, _| Ok(()))
+                    .map_err(denied)?;
+                assert_eq!(mark, OutlineMark::for_run(runs));
+            }
             Ok::<_, HandlerExecutionDenial>(Later {
                 outline: reader.mutation_target(&outline).map_err(denied)?,
                 runs: runs + 1,
@@ -239,6 +255,8 @@ impl OperationHandler<SketchSchema, FirstOutlineBinding> for Outliner {
         let mut view = writer.fragment(Records).map_err(execution)?;
         view.write(&created, OutlineFacts, &row, &mut |_, _| Ok(()))
             .map_err(execution)?;
+        view.write_one_of(&created, &OutlineMark::for_run(1), &mut |_, _| Ok(()))
+            .map_err(execution)?;
         view.link(&carrier, SketchOutline, &created)
             .map_err(execution)?;
         writer
@@ -277,6 +295,14 @@ impl OperationHandler<SketchSchema, LaterOutlineBinding> for Outliner {
         let mut view = writer.fragment(Records).map_err(execution)?;
         view.apply_edit(&outline.for_fragment(), OutlineFacts, edit)
             .map_err(execution)?;
+        if self.read_elements_in_decision {
+            view.write_one_of(
+                &outline.for_fragment(),
+                &OutlineMark::for_run(decision.runs),
+                &mut |_, _| Ok(()),
+            )
+            .map_err(execution)?;
+        }
         writer
             .preserve_output::<KeptOutline>(&outline)
             .map_err(execution)

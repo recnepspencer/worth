@@ -91,18 +91,25 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                     // single record, or a selection the overlay merged, cannot
                     // see it. A read of a covered record the view did not serve
                     // is judged by the touch and the head/current comparison.
-                    let overlaid = (record.is_some() && !covered)
+                    let uncovered_entity = record.is_some() && !covered;
+                    let overlaid = uncovered_entity
                         || matches!(observed, ObservedFact::IndexedEntitySelection { .. });
                     // A served relation list (#277) already excludes the
                     // chain's own links and unlinks, and the relations a
                     // chain delete retires are recorded too. A delete is
                     // judged on what Native did not record (below). Every
-                    // other touch still gates by the raw comparison
-                    // (relation field initialisation and unrepresentable
-                    // mutation stay conservative).
+                    // other touch that could have changed the served list
+                    // still gates by the raw comparison.
                     let relation_served = touch_key::relation_served(observed);
                     let touched = prior.iter().any(|touch| {
-                        !(overlaid && entity_local(touch))
+                        // Even a whole-aspect mutation changes single-entity reads
+                        // only on records in the exclusive set. Keep the fallback
+                        // for selections and relations (replacement can cascade).
+                        let entity_served = match touch {
+                            Touch::UnrepresentableEntityMutation { .. } => uncovered_entity,
+                            _ => overlaid && entity_local(touch),
+                        };
+                        !entity_served
                             && !(relation_served && (relation_link(touch) || deletes(touch)))
                             && touch_key::touch_changes(touch, observed)
                     });

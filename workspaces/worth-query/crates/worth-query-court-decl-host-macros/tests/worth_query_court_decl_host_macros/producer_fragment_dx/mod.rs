@@ -13,6 +13,7 @@ mod reading;
 mod retirement;
 mod retirement_court;
 mod schema;
+mod successor_court;
 
 use element::{Draw, SolveElement, Solved, Stamp};
 use program::{OutlineTree, SketchProgram};
@@ -126,6 +127,7 @@ impl Sketches {
                 sketch,
                 key,
                 solved,
+                expected_outline_runs: None,
             });
         })
     }

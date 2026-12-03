@@ -49,7 +49,9 @@ pub struct Captured {
 }
 
 #[derive(Clone)]
-pub struct Outliner;
+pub struct Outliner {
+    pub read_elements_in_decision: bool,
+}
 
 pub struct FirstProducer;
 pub struct LaterProducer;
