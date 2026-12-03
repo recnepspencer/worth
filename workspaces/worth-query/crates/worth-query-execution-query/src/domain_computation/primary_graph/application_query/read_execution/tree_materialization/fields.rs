@@ -1,5 +1,6 @@
 //! Installed field selection, Native scope and admitted managed-source copies.
 use super::*;
+use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 
@@ -120,7 +121,15 @@ pub fn direct_projections<'a>(
     work.collect_material(contract.projections().len(), selected, parent)
 }
 
-pub fn projection_scope(fields: &[&WorthQueryInstalledGraphProjection]) -> ProjectionAspectScope {
+pub(super) fn projection_scope(
+    graph: &WorthQueryPrimaryGraphLayout,
+    fields: &[&WorthQueryInstalledGraphProjection],
+) -> ProjectionAspectScope {
+    if let [field] = fields
+        && let Some(installed) = graph.field(field.entity(), field.aspect(), field.field())
+    {
+        return installed.projection_scope().clone();
+    }
     let mut keys = BTreeMap::new();
     for field in fields {
         keys.entry(field.aspect_key().clone())

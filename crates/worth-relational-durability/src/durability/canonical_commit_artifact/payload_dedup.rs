@@ -35,7 +35,7 @@ pub(crate) struct DedupPlan {
 
 /// Bytes of scratch a plan over `logical_len` bytes may hold at once.
 pub(crate) fn plan_scratch_bytes(logical_len: usize) -> Option<u64> {
-    let table = table_len(logical_len).checked_mul(size_of::<u32>())?;
+    let table = table_len(logical_len).checked_mul(size_of::<u64>())?;
     let operations = operation_bound(logical_len).checked_mul(size_of::<Operation>())?;
     u64::try_from(table.checked_add(operations)?).ok()
 }
@@ -58,6 +58,13 @@ fn slot(hash: u64, bits: u32) -> usize {
     (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - bits)) as usize
 }
 
+/// An anchor's table entry: its hash's high half tags its one-based start.
+/// Equal windows have equal hashes, so a probe whose tag differs cannot
+/// repeat the anchor and is refused before any byte comparison.
+fn entry(hash: u64, start: usize) -> u64 {
+    (hash & !u64::from(u32::MAX)) | (start as u64 + 1)
+}
+
 impl DedupPlan {
     /// Plan the coding of `logical`, or `None` when it would not shrink the
     /// payload. `charge` is called once per 4 KiB of scanned input.
@@ -71,24 +78,33 @@ impl DedupPlan {
         }
         let table_len = table_len(n);
         let bits = table_len.trailing_zeros();
-        let mut table = vec![0_u32; table_len];
+        let mut table = vec![0_u64; table_len];
         let mut operations = Vec::with_capacity(operation_bound(n));
         let high = (1..WINDOW).fold(1_u64, |power, _| power.wrapping_mul(HASH_BASE));
         let (mut at, mut literal_start, mut next_anchor) = (0, 0, 0);
         let mut hash = window_hash(&logical[..WINDOW]);
         let mut charged = 0;
+        // The rolling hash at the last anchor start the scan passed through:
+        // equal to that anchor's `window_hash`, so it is not recomputed.
+        let mut passed: Option<(usize, u64)> = None;
         while at + WINDOW <= n {
             if at - charged >= WORK_CHUNK {
                 charge((at - charged) as u64)?;
                 charged = at;
             }
             while next_anchor + WINDOW <= at {
-                let anchor = window_hash(&logical[next_anchor..next_anchor + WINDOW]);
-                table[slot(anchor, bits)] = next_anchor as u32 + 1;
+                let anchor = match passed {
+                    Some((start, hash)) if start == next_anchor => hash,
+                    _ => window_hash(&logical[next_anchor..next_anchor + WINDOW]),
+                };
+                table[slot(anchor, bits)] = entry(anchor, next_anchor);
                 next_anchor += WINDOW;
             }
+            if at % WINDOW == 0 {
+                passed = Some((at, hash));
+            }
             if let Some((start, copy, distance)) =
-                Self::copy_at(logical, &table, slot(hash, bits), at, literal_start)
+                Self::copy_at(logical, &table, hash, bits, at, literal_start)
             {
                 operations.push(Operation {
                     literal: start - literal_start,
@@ -129,12 +145,17 @@ impl DedupPlan {
     /// overlaps its own output.
     fn copy_at(
         logical: &[u8],
-        table: &[u32],
-        slot: usize,
+        table: &[u64],
+        hash: u64,
+        bits: u32,
         at: usize,
         literal_start: usize,
     ) -> Option<(usize, usize, usize)> {
-        let source = (table[slot] as usize).checked_sub(1)?;
+        let entry = table[slot(hash, bits)];
+        if (entry ^ hash) >> 32 != 0 {
+            return None;
+        }
+        let source = (entry as u32 as usize).checked_sub(1)?;
         if source + WINDOW > at || logical[source..source + WINDOW] != logical[at..at + WINDOW] {
             return None;
         }

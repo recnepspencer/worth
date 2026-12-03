@@ -18,7 +18,12 @@ use worth_query_host::facade::{
 };
 
 use super::creation::*;
+pub use super::footprint_feature::FootprintFeature;
+use super::footprint_feature::FootprintFeatureRequiredPair;
+use super::frame_dependency::*;
+use super::fresh_measure::*;
 use super::measure::*;
+use super::placement_edit::*;
 use super::schema::*;
 use super::sizing::*;
 
@@ -43,21 +48,10 @@ impl ApplicationChangeShape for Measuring {
 #[worth_query(
     schema = PartSchema, identity = "causal-merge.dx.entry.v1",
     provides(PartOutput),
-    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded)),
+    actions((WidenAndMeasureBinding, PartWidenedAndMeasured), (WidenBinding, PartWidened), (DeepenBinding, PartDeepened), (AddPartBinding, PartAdded), (PlaceBinding, PartPlaced), (LinkFrameBinding, FrameLinked)),
     locality_and_change = (OnePart, Measuring),
 )]
 pub struct PartEntry;
-
-#[derive(WorthQueryFeature)]
-#[worth_query(
-    schema = PartSchema, identity = "causal-merge.dx.footprints.v1",
-    inputs = ApplicationFeatureInputList<PartInput, ApplicationFeatureInputLeaf>,
-    queries(ReadPartQuery, ReadFootprintQuery),
-    outputs = FootprintGraph,
-    readiness = FootprintRow::COL.area,
-    required_pair(initial = FirstMeasureProducer, preserve = RemeasureProducer),
-)]
-pub struct FootprintFeature;
 
 pub struct PartOutput;
 impl ApplicationOutputPort<PartSchema, PartEntry> for PartOutput {
@@ -104,7 +98,7 @@ pub type FootprintGraph = ApplicationOutputGraph<
         PartInput,
         MeasurePart,
     >,
-    ApplicationOutputLeaf,
+    ApplicationOutputOccurrences<FrameDependencies>,
 >;
 
 /// The features' operations, the producers' principal-only mode, and the
@@ -118,7 +112,13 @@ impl Registration<PartSchema> for Contracts {
         let (first, again) = (FirstMeasureOp::reference(), RemeasureOp::reference());
         let schema = PartEntry::declare_members(schema);
         let path = ApplicationAuthorizationPathBuilder::from_principal(Owner::reference());
+        let schema = FrameSource::register(FrameConsumer::register(schema)?)?;
+        let schema = super::fresh_index_installation_court::declare(schema);
         Ok(FootprintFeature::declare_members(schema)
+            .declared_operation::<LinkFrameOp>(definition(LinkFrameOp::reference()))
+            .application_mutation_binding::<LinkFrameBinding>()
+            .declared_operation::<PlaceOp>(definition(PlaceOp::reference()))
+            .application_mutation_binding::<PlaceBinding>()
             .declared_operation::<WidenAndMeasureOp>(definition(WidenAndMeasureOp::reference()))
             .application_mutation_binding::<WidenAndMeasureBinding>()
             .declared_operation::<WidenOp>(definition(WidenOp::reference()))
@@ -133,6 +133,10 @@ impl Registration<PartSchema> for Contracts {
             .declared_operation::<RemeasureOp>(definition(again))
             .application_mutation_binding::<RemeasureBinding>()
             .operation_requires_principal(again)
+            .declared_operation::<ReadOldPart>(definition(ReadOldPart::reference()))
+            .declared_operation::<FreshRemeasureOp>(definition(FreshRemeasureOp::reference()))
+            .application_mutation_binding::<FreshRemeasureBinding>()
+            .operation_requires_principal(FreshRemeasureOp::reference())
             .policy(GovernancePolicy::reference())
             .ability(GovernBranches::reference())
             .ability_policy(
@@ -160,29 +164,49 @@ impl ApplicationSchemaContribution<PartSchema> for PartContribution {
     type Members = (Records, OwnerBinding, Contracts);
 }
 impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
-    type Configuration = usize;
+    type Configuration = MeasureConfig;
     fn contracts(
         contracts: &mut WorthQueryApplicationContributionContracts<PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         contracts.feature::<FootprintFeatureRequiredPair>()?;
+        contracts.producer::<FreshRemeasureProducer>()?;
+        contracts
+            .conditional::<WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>>(
+            )?;
         Ok(())
     }
     fn configure(
-        material_probes: usize,
+        config: MeasureConfig,
         setup: &mut WorthQueryApplicationContributionSetup<'_, PartSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<WidenAndMeasureBinding, _>(PartHandler)?;
         setup.handler::<WidenBinding, _>(PartHandler)?;
         setup.handler::<DeepenBinding, _>(PartHandler)?;
         setup.handler::<AddPartBinding, _>(PartHandler)?;
-        let measurer = Measurer { material_probes };
-        setup.feature::<FootprintFeatureRequiredPair>(WorthQueryFeatureRuntime::new(
-            WorthQueryFeatureRoleRuntime::new(measurer.clone(), measurer, ()),
-            WorthQueryFeatureRoleRuntime::new(
-                Measurer { material_probes: 0 },
-                Measurer { material_probes: 0 },
+        setup.handler::<PlaceBinding, _>(PlacePart)?;
+        setup.handler::<LinkFrameBinding, _>(LinkFrameHandler)?;
+        super::fresh_index_installation_court::configure(setup)?;
+        let ordinary = Measurer {
+            material_probes: 0,
+            trace: config.trace.clone(),
+        };
+        let initial = Measurer {
+            material_probes: config.material_probes,
+            trace: config.trace,
+        };
+        let fresh = FreshMeasurer {
+            measure: ordinary.clone(),
+            forbidden_read: config.forbidden_read,
+        };
+        setup.handler::<FreshRemeasureBinding, _>(fresh.clone())?;
+        setup.producer::<FreshRemeasureProducer>(fresh)?;
+        setup
+            .conditional::<WorthQueryProducerReadiness<FootprintFeature, FreshRemeasureProducer>>(
                 (),
-            ),
+            )?;
+        setup.feature::<FootprintFeatureRequiredPair>(WorthQueryFeatureRuntime::new(
+            WorthQueryFeatureRoleRuntime::new(initial.clone(), initial, ()),
+            WorthQueryFeatureRoleRuntime::new(ordinary.clone(), ordinary, ()),
         ))
     }
 }
@@ -216,7 +240,12 @@ impl worth_query_host::InstallableProgram for PartProgram {
     }
 
     fn merge_recomputation() -> MergeRecomputation<Self> {
-        MergeRecomputation::new().output::<FootprintGraph, _, _>(PartRow::COL.id, FootprintDemand)
+        let recomputation = MergeRecomputation::new();
+        if super::fresh_recomputation_court::DEFER_RECOMPUTATION.get() {
+            recomputation
+        } else {
+            recomputation.output::<FootprintGraph, _, _>(PartRow::COL.id, FootprintDemand)
+        }
     }
 }
 
@@ -234,7 +263,7 @@ fn visitor() -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(PartIssuer, "visitor").unwrap()
 }
 
-fn seed(
+pub(super) fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<PartSchema>,
     installed: &WorthQueryInstalledApplicationSchema<PartSchema>,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
@@ -277,15 +306,45 @@ pub(super) fn open_with_material_probes(
     clock: &WorthQueryAdmissionClock,
     material_probes: usize,
 ) -> PartHome {
+    open_with_config(
+        directory,
+        clock,
+        MeasureConfig {
+            material_probes,
+            ..Default::default()
+        },
+    )
+}
+
+#[derive(Default)]
+pub struct MeasureConfig {
+    pub material_probes: usize,
+    pub trace: Option<std::sync::Arc<std::sync::Mutex<Vec<MeasureEvent>>>>,
+    pub forbidden_read: Option<ForbiddenRead>,
+    pub framed_parts: bool,
+}
+
+pub(super) fn open_with_config(
+    directory: Option<&Path>,
+    clock: &WorthQueryAdmissionClock,
+    config: MeasureConfig,
+) -> PartHome {
     let build = ApplicationBuildIdentity::parse("0e0f0e0f-0e0f-4e0f-8e0f-0e0f0e0f0e11").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (material_probes,))
+    let framed_parts = config.framed_parts;
+    let config = WorthQueryHomeConfig::new(build, (config,))
         .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed));
+        .with_initial_state(move |_, graph, installed| {
+            seed(graph, installed)?;
+            if framed_parts {
+                seed_frames(graph)?;
+            }
+            Ok(())
+        });
     match directory {
         Some(path) => PartHome::open_directory(path, config),
         None => PartHome::open_memory(config),
     }
-    .unwrap_or_else(|denial| panic!("part Home opens: {denial}"))
+    .unwrap_or_else(|denial| panic!("part Home opens: {denial:?}"))
 }
 
 pub fn local_visitor() -> WorthQueryLocalProcessPrincipal {

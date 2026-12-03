@@ -30,6 +30,7 @@ fn pin_leases_deny_one_past_live_posture() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::PinLeases,
                 scope: READ_SCOPE,
                 requested: 1,

@@ -49,6 +49,7 @@ impl HistorySubsystem {
             runtime_instance_id: self.runtime_instance_id,
             main_branch: self.main_branch.clone(),
             branch_cells,
+            recovered_branch_lineage: self.recovered_branch_lineage.clone(),
             phase4_costs: self.phase4_costs.detached_owner_snapshot(),
             root_identity_issuer: self.root_identity_issuer.detached_owner_snapshot(),
             branch_population_scans: Arc::new(AtomicU64::new(

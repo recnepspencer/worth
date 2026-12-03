@@ -59,6 +59,7 @@ fn failed_growth_preserves_reservation_and_below_use_shrink_is_typed() {
                 identity,
                 pool.incarnation(),
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::OperationBytes,
                     scope,
                     requested: 15,
@@ -166,6 +167,7 @@ fn resize_denies_operation_counter_overflow_without_changing_reservations() {
                 identity,
                 pool.incarnation(),
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::OperationBytes,
                     scope,
                     requested: u64::MAX - 2,
@@ -199,6 +201,7 @@ fn resize_denies_total_counter_overflow_after_scope_and_operation_fit() {
                 identity,
                 pool.incarnation(),
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::TotalBytes,
                     scope,
                     requested: u64::MAX - 2,

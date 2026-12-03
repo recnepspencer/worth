@@ -48,6 +48,8 @@ pub(super) struct ObservedPageBasis {
     pub(super) historical_drops: Vec<historical_drop::HistoricalDropEvidence>,
     pub(super) ordered_releases: Option<Vec<ordered_history::OrderedReleasedObservation>>,
     pub(super) ordered_history_peak_scratch_bytes: u64,
+    pub(super) verified_history:
+        Option<std::sync::Arc<worth_store_recovery_physics::VerifiedOrderedRootHistory>>,
 }
 pub(super) use historical_drop::HistoricalDropEvidence;
 pub(super) use ordered_history::OrderedReleasedObservation;
@@ -191,6 +193,7 @@ fn observe(
         drops: historical_drops,
         history_scratch,
         ordered_releases,
+        history,
     } = historical_drop::classify(
         historical_drop::HistoryWalk {
             discovery,
@@ -226,6 +229,7 @@ fn observe(
         historical_drops,
         ordered_releases,
         ordered_history_peak_scratch_bytes: history_scratch,
+        verified_history: history,
     })
 }
 

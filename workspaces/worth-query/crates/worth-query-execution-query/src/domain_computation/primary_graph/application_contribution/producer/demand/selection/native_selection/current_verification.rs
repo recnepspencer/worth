@@ -159,3 +159,38 @@ pub fn exact_source_contract<S: ApplicationSchema>(
     matches!(candidate.source_identity, Some(crate::domain_computation::primary_graph::output_lineage::RecordedSourceIdentity::Checkpoint(_)))
         || installed.declaration.input_reuse.is_some_and(|contract| contract.determinism() == worth_foundational::facade::DeterminismContract::CanonicalBitwise)
 }
+
+/// An exact performed source can deliver its original committed Ready.
+pub(super) fn has_committed_ready<S, F>(
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    source: &WorthQueryObservedSource<FamilySourceQuery<S, F>>,
+    observation: &crate::basis::WorthQueryProductBranchReadIdentity,
+    scope: crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding,
+    candidate: &WorthQueryRetainedOutputCandidate,
+    selected: &WorthQuerySelectedApplicationProducer,
+) -> bool
+where
+    S: ApplicationSchema,
+    F: WorthQueryProducerOutputFamily<S>,
+{
+    if !selected.reuses_live_output_only {
+        return false;
+    }
+    let Some(epoch) = source.output_source_epoch() else {
+        return false;
+    };
+    let key = crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey::new(
+        F::IDENTITY, selected.identity.clone(), selected.applicability, epoch,
+    );
+    application
+        .runtime
+        .output_demands
+        .committed_required_ready(
+            &key,
+            scope,
+            observation.lifecycle_incarnation(),
+            candidate.correspondence.as_ref(),
+            &candidate.idempotency_key_identity,
+        )
+        .is_some()
+}

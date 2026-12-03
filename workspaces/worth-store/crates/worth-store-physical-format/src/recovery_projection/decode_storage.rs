@@ -87,8 +87,21 @@ pub(crate) fn copy_box<S: PhysicalRecoveryDecodeStorage>(
     bytes: &[u8],
     storage: &mut S,
 ) -> Result<Box<[u8]>, PhysicalRecoveryDecodeFailure<S::Denial>> {
-    let mut owned = reserve_vec(bytes.len(), storage)?;
-    owned.extend_from_slice(bytes);
+    copy_box_joined([bytes, &[]], storage)
+}
+
+/// One admitted owned copy of `parts` in order.
+pub(crate) fn copy_box_joined<S: PhysicalRecoveryDecodeStorage>(
+    parts: [&[u8]; 2],
+    storage: &mut S,
+) -> Result<Box<[u8]>, PhysicalRecoveryDecodeFailure<S::Denial>> {
+    let length = parts[0]
+        .len()
+        .checked_add(parts[1].len())
+        .ok_or(PhysicalRecoveryDecodeFailure::SizeOverflow)?;
+    let mut owned = reserve_vec(length, storage)?;
+    owned.extend_from_slice(parts[0]);
+    owned.extend_from_slice(parts[1]);
     Ok(owned.into_boxed_slice())
 }
 

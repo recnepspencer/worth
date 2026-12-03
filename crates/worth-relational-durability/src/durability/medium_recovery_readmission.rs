@@ -26,6 +26,47 @@ pub struct ReadmittedMediumRecovery {
     pub source_memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
+use contracts::branch::transition::sequence::RelationalBranchTransitionSequence as BranchTransitionSequence;
+
+#[derive(Debug, PartialEq, Eq)]
+struct CheckpointReadmissionKey {
+    digest: [u8; 32],
+    covered: PatchStreamPosition,
+    transitions: BranchTransitionSequence,
+}
+
+impl CheckpointReadmissionKey {
+    fn from_source(source: &RelationalDurableCheckpointSource) -> Option<Self> {
+        Some(Self {
+            digest: *source.admission_image()?.cut().checkpoint_digest(),
+            covered: source.covered(),
+            transitions: source.covered_transitions(),
+        })
+    }
+
+    fn matches(&self, selected: Option<&Self>) -> bool {
+        selected == Some(self)
+    }
+}
+
+/// A consumed preflight binds decoded state to its authenticated native bytes.
+#[derive(Debug)]
+pub(crate) struct PreflightedCheckpoint {
+    key: CheckpointReadmissionKey,
+    pub(crate) checkpoint: DurableCheckpoint,
+}
+
+impl PreflightedCheckpoint {
+    pub(crate) fn new(digest: [u8; 32], checkpoint: DurableCheckpoint) -> Self {
+        let key = CheckpointReadmissionKey {
+            digest,
+            covered: crate::durability::checkpoint_coverage::checkpoint_coverage(&checkpoint),
+            transitions: checkpoint.coverage.up_to_branch_transition,
+        };
+        Self { key, checkpoint }
+    }
+}
+
 pub fn readmit_medium_recovery(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     source: RelationalDurableRecoverySource,
@@ -54,14 +95,12 @@ pub fn readmit_medium_recovery(
     let checkpoint = parts
         .checkpoint
         .map(|source| {
-            if let Some(checkpoint) = preflighted {
-                let covered =
-                    crate::durability::checkpoint_coverage::checkpoint_coverage(&checkpoint);
-                if covered == source.covered()
-                    && checkpoint.coverage.up_to_branch_transition == source.covered_transitions()
-                {
-                    return Ok((checkpoint, covered));
-                }
+            if let Some(preflighted) = preflighted
+                && preflighted
+                    .key
+                    .matches(CheckpointReadmissionKey::from_source(&source).as_ref())
+            {
+                return Ok((preflighted.checkpoint, source.covered()));
             }
             readmit_covered_checkpoint(execution, source, parts.cold_source.clone())
         })

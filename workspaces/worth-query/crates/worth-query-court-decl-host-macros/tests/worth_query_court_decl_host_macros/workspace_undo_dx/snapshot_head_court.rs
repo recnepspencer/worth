@@ -98,3 +98,64 @@ fn head_tokens_require_branch_disclosure_and_owned_calls_refuse_after_close() {
         ));
     });
 }
+
+#[test]
+fn warm_point_reads_keep_both_pinned_commits_across_undo_and_redo() {
+    on_each_medium("point-read-undo-redo", |desk| {
+        desk.labelled("Receive one", "bolt", Edit::Receive(1));
+        let session = desk.session();
+        let base = session.pin_snapshot().unwrap();
+
+        desk.labelled("Receive ten", "bolt", Edit::Receive(10));
+        let tip = session.pin_snapshot().unwrap();
+        assert_ne!(base.selected_commit(), tip.selected_commit());
+
+        let item = || ReadItem { sku: "bolt".into() };
+        for expected_live in [111, 101, 111] {
+            if expected_live == 101 {
+                desk.undone();
+            } else if desk.cursor().can_redo {
+                desk.redone();
+            }
+            assert_eq!(session.query(item()).unwrap()[0].on_hand, expected_live);
+            assert_eq!(base.query(item()).unwrap()[0].on_hand, 101);
+            assert_eq!(tip.query(item()).unwrap()[0].on_hand, 111);
+        }
+    });
+}
+
+#[test]
+fn warm_point_read_selects_the_new_occurrence_of_a_reused_branch_name() {
+    use worth_query_host::facade::branches::BranchName;
+
+    on_each_medium("point-read-branch-occurrence", |desk| {
+        desk.labelled("Receive one", "bolt", Edit::Receive(1));
+        let main = desk.home.active_branch();
+        let root = desk.session();
+        let branches = root.branches();
+        let name = BranchName::new("point-read-branch").unwrap();
+        let fork = || {
+            let head = branches.observe(main).unwrap();
+            branches
+                .create_branch(main, &name, head.revision())
+                .unwrap()
+                .branch()
+        };
+
+        let original = fork();
+        let retired_session = desk.session().on_branch(original);
+        let item = || ReadItem { sku: "bolt".into() };
+        for _ in 0..2 {
+            assert_eq!(retired_session.query(item()).unwrap()[0].on_hand, 101);
+        }
+
+        branches.delete_branch(&name).unwrap();
+        desk.labelled("Receive twenty", "bolt", Edit::Receive(20));
+        let replacement = fork();
+        assert_ne!(original, replacement);
+        let replacement_session = desk.session().on_branch(replacement);
+        assert_eq!(replacement_session.query(item()).unwrap()[0].on_hand, 121);
+        assert!(retired_session.query(item()).is_err());
+        branches.delete_branch(&name).unwrap();
+    });
+}

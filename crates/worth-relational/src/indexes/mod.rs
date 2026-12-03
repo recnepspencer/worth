@@ -1,5 +1,3 @@
-pub(crate) use crate::durability::derived_index_artifacts::checkpoint_index_projections;
-pub(crate) use authority::verify_checkpoint_index_bases;
 pub(crate) use worth_relational_branch::internal_port::indexes::{data, retained_definition};
 pub(crate) use worth_relational_indexes::internal_port::indexes::projected_field_values;
 pub(crate) mod access;
@@ -35,9 +33,9 @@ pub use worth_relational_indexes::{
     block_bm25_upper_bound, bm25_row_score, bm25_term_score, canonicalize_emit, idf_quant,
     multikey_postings, probe_and, probe_exact, probe_or, probe_range, reopen_persisted_pages,
     seal_persisted_pages, tf_norm_quant, top_k_bm25, AuthorityReopenContext, Bm25BlockSummary,
-    Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome,
-    PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock,
-    PostingEntry, RowDocMeta, ScoredRow, TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
+    Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome, PersistedMultikeyIndexRoot,
+    PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock, PostingEntry, RowDocMeta,
+    ScoredRow, TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
 };
 
 pub(crate) use worth_relational_contracts::internal_port::indexes::data::incoming_relation_aggregate;

@@ -1,6 +1,9 @@
 use super::*;
 
+mod cancellation;
 mod declaration;
+
+use cancellation::cancel_candidate_locked;
 
 pub(super) use declaration::candidate_batch_operation_bytes;
 
@@ -133,6 +136,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::ResidentBytes,
                     scope,
                     requested: max_frame,
@@ -145,6 +149,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::FrameEntries,
                     scope,
                     requested: 1,
@@ -165,6 +170,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::DirtyFrames,
                     scope,
                     requested: 1,
@@ -177,6 +183,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::PinnedFrames,
                     scope,
                     requested: 1,
@@ -189,6 +196,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::PinLeases,
                     scope,
                     requested: 1,
@@ -215,6 +223,7 @@ impl PoolInner {
             return Err(self.pressure(
                 &mut state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::DirtyFrames,
                     scope,
                     requested: 1,
@@ -317,33 +326,6 @@ impl PoolInner {
         })
     }
 
-    pub(crate) fn cancel_candidate(&self, key: PhysicalFrameKey) {
-        let mut state = self.lock();
-        cancel_candidate_locked(&mut state, key.coordinate);
-        self.changed.notify_all();
-    }
-
-    pub(crate) fn candidate_allocator_failed(&self, key: PhysicalFrameKey) {
-        let mut state = self.lock();
-        if matches!(
-            state.frames.get(&key.coordinate).map(|entry| &entry.state),
-            Some(FrameState::CandidateReserved)
-        ) {
-            let entry = state
-                .frames
-                .remove(&key.coordinate)
-                .expect("candidate reservation remains present");
-            state.accounting.candidate_allocator_failed(
-                entry.allocation_scope,
-                entry.bytes,
-                entry.pins,
-            );
-            state.loading_frames -= 1;
-            state.accounting.finish_loading();
-        }
-        self.changed.notify_all();
-    }
-
     pub(crate) fn discard_dirty_candidate(
         &self,
         key: PhysicalFrameKey,
@@ -379,20 +361,5 @@ impl PoolInner {
         state.accounting.record_administrative_drain();
         self.changed.notify_all();
         Ok(())
-    }
-}
-
-fn cancel_candidate_locked(state: &mut PoolState, coordinate: RecordFrameCoordinate) {
-    if matches!(
-        state.frames.get(&coordinate).map(|entry| &entry.state),
-        Some(FrameState::CandidateReserved)
-    ) {
-        let entry = state
-            .frames
-            .remove(&coordinate)
-            .expect("candidate reservation remains present");
-        state.accounting.remove_frame(entry.accounting_removal());
-        state.loading_frames -= 1;
-        state.accounting.finish_loading();
     }
 }

@@ -63,7 +63,8 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationContractCatalog<Schema> {
                 super::super::WorthQueryProducerLifecyclePosture::Preserve
             }
         };
-        if producer.binding_type != TypeId::from(role.producer_type())
+        if producer.merge_only
+            || producer.binding_type != TypeId::from(role.producer_type())
             || producer.operation_binding_type != TypeId::from(role.mutation_type())
             || producer.operation_type != TypeId::from(role.operation_type())
             || producer.operation != role.mutation()

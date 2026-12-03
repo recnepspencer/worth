@@ -58,13 +58,13 @@ use outcome::finalize_one_shot;
 ///
 /// The observed sources can later be bound as a mutation's source expectation.
 pub struct WorthQueryApplicationOneShotResult<Query, QueryResult> {
-    pub(super) rows: Vec<QueryResult>,
-    pub(super) observed_sources: Vec<super::WorthQueryObservedSource<Query>>,
-    pub(super) result_set_observation: super::WorthQueryObservedResultSet<Query>,
-    pub(super) request_affinity: super::admitted_result::WorthQueryApplicationQueryRequestAffinity,
-    pub(super) receipt: WorthQueryApplicationQueryAccessReceipt,
-    pub(super) window_progress: Option<super::root_window::WorthQueryApplicationRootWindowProgress>,
-    pub(super) row_projected_bytes: Vec<usize>,
+    rows: Vec<QueryResult>,
+    observed_sources: Vec<super::WorthQueryObservedSource<Query>>,
+    result_set_observation: super::WorthQueryObservedResultSet<Query>,
+    request_affinity: super::admitted_result::WorthQueryApplicationQueryRequestAffinity,
+    receipt: WorthQueryApplicationQueryAccessReceipt,
+    window_progress: Option<super::root_window::WorthQueryApplicationRootWindowProgress>,
+    row_projected_bytes: Vec<usize>,
 }
 
 pub use worth_query_execution_lineage::facade::primary_graph::application_query::one_shot::WorthQueryAdmittedOneShotStop;

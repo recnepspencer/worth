@@ -166,7 +166,10 @@ pub fn decode_canonical_redo_v3_with_distinct_and_storage<S: PhysicalRecoveryDec
     format: PhysicalRecordFormatDeclaration,
     storage: &mut S,
 ) -> Result<
-    (Box<[CanonicalRedoWireRecord]>, PersistedPhysicalRecoveryProjection),
+    (
+        Box<[CanonicalRedoWireRecord]>,
+        PersistedPhysicalRecoveryProjection,
+    ),
     PhysicalRecoveryDecodeFailure<S::Denial>,
 > {
     decode_in_storage(
@@ -203,9 +206,7 @@ fn decode_in_storage<S: PhysicalRecoveryDecodeStorage>(
         return Err(CanonicalRedoWireDenial::WrongDomain.into());
     }
     let count = cursor.u64()?;
-    // A record-less member still occupies exactly one LSN. Only a terminal
-    // head retirement projection decodes without records, because any other
-    // projection carries a frame that no record target would then cover.
+    // A root-only member occupies one LSN without data records or frames.
     let span = expected_end_lsn_exclusive.saturating_sub(expected_start_lsn);
     if span != count.max(1) {
         return Err(CanonicalRedoWireDenial::LsnRangeMismatch.into());
@@ -245,10 +246,12 @@ fn decode_in_storage<S: PhysicalRecoveryDecodeStorage>(
             bytes: copy_box(record_bytes, storage)?,
         });
     }
-    let projection = PersistedPhysicalRecoveryProjection::decode_with_storage(
+    let record_bytes = |index: usize| records.get(index).map(|record| &*record.bytes);
+    let projection = PersistedPhysicalRecoveryProjection::decode_in_redo_member_with_storage(
         cursor.field()?,
         projection_limits,
         format,
+        crate::RedoMemberRecords::new(&record_bytes),
         storage,
     )?;
     cursor.require_end()?;

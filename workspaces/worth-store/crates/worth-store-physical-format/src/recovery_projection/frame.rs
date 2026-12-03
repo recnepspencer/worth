@@ -20,13 +20,23 @@ impl PersistedPhysicalRecoveryFrame {
         bytes: &[u8],
         storage: &mut S,
     ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
-        if bytes.len() != coordinate.length() as usize || !subject_matches(subject, coordinate) {
+        Self::joined_with_storage(subject, coordinate, [bytes, &[]], storage)
+    }
+    /// The frame whose bytes are `parts` in order.
+    pub(super) fn joined_with_storage<S: PhysicalRecoveryDecodeStorage>(
+        subject: PersistedPhysicalDataFrameSubject,
+        coordinate: RecordFrameCoordinate,
+        parts: [&[u8]; 2],
+        storage: &mut S,
+    ) -> Result<Self, PhysicalRecoveryDecodeFailure<S::Denial>> {
+        let length = parts[0].len().checked_add(parts[1].len());
+        if length != Some(coordinate.length() as usize) || !subject_matches(subject, coordinate) {
             return Err(PhysicalRecoveryProjectionDenial::InvalidFrame.into());
         }
         Ok(Self {
             subject,
             coordinate,
-            bytes: decode_storage::copy_box(bytes, storage)?,
+            bytes: decode_storage::copy_box_joined(parts, storage)?,
         })
     }
     pub const fn subject(&self) -> PersistedPhysicalDataFrameSubject {

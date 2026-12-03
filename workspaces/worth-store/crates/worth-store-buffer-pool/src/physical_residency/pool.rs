@@ -203,7 +203,7 @@ struct PoolState {
     next_loading_ordinal: u64,
     next_resident_generation: PhysicalResidentFrameGeneration,
     active_candidate_publications: u32,
-    recovery_operation_bytes_ceiling: u64,
+    recovery_operation_bytes_ceiling: Option<u64>,
     dirty_generation: PhysicalDirtyGeneration,
     arena_generations: arena_generation_ledger::ArenaGenerationLedger,
     accepting: bool,

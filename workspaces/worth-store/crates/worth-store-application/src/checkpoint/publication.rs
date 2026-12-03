@@ -45,6 +45,11 @@ pub enum ApplicationHomeCheckpointDenial {
         detail: String,
     },
     PhysicalCheckpointOutcome(worth_store::physical_runtime::PhysicalCheckpointOutcome),
+    /// The Home checkpoint completed and subsequent reclamation failed.
+    Reclamation {
+        completed: ApplicationHomeCheckpoint,
+        cause: ApplicationHomeReclamationFailure,
+    },
     /// Derived state was explicitly discarded via D14's sealed test door; close
     /// leaves `home.checkpoint` discarded instead of re-capturing it.
     DerivedStateDiscarded,
@@ -53,6 +58,12 @@ pub enum ApplicationHomeCheckpointDenial {
     /// A D14 discard failed with an unknown physical selection outcome;
     /// the Home retains the failure custody instead of assuming no effect.
     DiscardUnresolved,
+}
+
+#[derive(Debug)]
+pub enum ApplicationHomeReclamationFailure {
+    Retirement(worth_store::physical_runtime::PhysicalRetirementDenial),
+    Execution(WorkCeilingDenial),
 }
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

@@ -78,6 +78,8 @@ pub(in crate::orchestration::planning::page_observation) struct ClassifiedTarget
         Vec<&'target PhysicalRedoTarget>,
     pub(in crate::orchestration::planning::page_observation) drops: Vec<HistoricalDropEvidence>,
     pub(in crate::orchestration::planning::page_observation) history_scratch: u64,
+    pub(in crate::orchestration::planning::page_observation) history:
+        Option<Arc<VerifiedOrderedRootHistory>>,
     pub(in crate::orchestration::planning::page_observation) ordered_releases:
         Option<Vec<OrderedReleasedObservation>>,
 }
@@ -119,17 +121,33 @@ impl<'target> OrderedTargets<'target> {
             evidence,
             walked,
         } = released;
+        use worth_store_physical_format::PersistedPhysicalRecoveryOperation;
+        let published_repack = walk.redo.admitted_root_step_members().any(|member| {
+            let projection = member.materialization();
+            projection.operation() == &PersistedPhysicalRecoveryOperation::SealedPagesVacated
+                && projection.source_root_generation() < walk.selected_root.generation()
+        });
         let frontier = walk.frontier();
         let (history, ordered_releases, history_scratch) = match walked {
             Some(walked) => (Some(walked.history), Some(walked.releases), walked.scratch),
-            None if remaining
-                .iter()
-                .any(|target| target.allocated_under(frontier)) =>
+            None if published_repack
+                || remaining
+                    .iter()
+                    .any(|target| target.allocated_under(frontier)) =>
             {
                 match walk.admit() {
                     Ok((history, _, scratch)) => (Some(Arc::new(history)), None, scratch),
                     Err(failure) => match failure.stopped() {
                         Some(limit) => return Err(limit),
+                        None if published_repack => {
+                            return Err(PageObservationFailure::InvalidManifest {
+                                target: None,
+                                artifact:
+                                    worth_store_physical_format::RecordArtifactFile::RootManifest {
+                                        generation: walk.selected_root.generation(),
+                                    },
+                            });
+                        }
                         None => (None, None, 0),
                     },
                 }
@@ -178,6 +196,7 @@ impl<'target> OrderedTargets<'target> {
             drops,
             history_scratch,
             ordered_releases,
+            history,
         }
     }
 }

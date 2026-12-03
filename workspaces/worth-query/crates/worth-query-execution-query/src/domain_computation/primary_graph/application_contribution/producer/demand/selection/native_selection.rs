@@ -76,13 +76,22 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         } else {
             None
         };
-        let lifecycle_observation = program_selection.as_ref().map(|selected| {
-            crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
-                selected.product().observation(),
-            )
-        });
+        let lifecycle_observation = selected_override
+            .map(|shared| shared.selected())
+            .or(program_selection.as_ref())
+            .map(|selected| {
+                crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
+                    selected.product().observation(),
+                )
+            });
         let lifecycle_observation = lifecycle_observation.as_ref().unwrap_or(observation);
         let output_bindings = self.installed_producers.family_output_bindings::<Family>();
+        let cutoff = self.installed_producers.split_family_history_cutoff(
+            crate::equality_type_id::EqualityTypeId::of::<Family>(),
+            lifecycle_observation.output_history_cutoff(),
+        );
+        let mut needs_fresh = cutoff.is_some();
+        let mut lifecycle = WorthQueryProducerLifecyclePosture::Initial;
         let scope = crate::domain_computation::authorization::WorthQueryOperationScopeEntityBinding::from_entity(source.source_root());
         // Lineage is registered by the admitted mutation scope, which the
         // Source expectation binds to the query scope. A projected row can
@@ -259,6 +268,15 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 if !live {
                     continue;
                 }
+                let predates_settlement = super::super::super::predates_settlement(
+                    cutoff,
+                    candidate.required_publication.as_ref(),
+                );
+                needs_fresh &= predates_settlement;
+                retained_output = true;
+                if predates_settlement && !facts_current {
+                    continue;
+                }
                 // A row that retains no fact has no Source evidence for the
                 // cutoff to compare; it keeps its ordinary Preserve selection.
                 if !facts_current && candidate.observed_source_facts.is_some() {
@@ -286,10 +304,12 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                     let (mut selected, entry) = self
                         .installed_producers
                         .select_exact::<Family>(candidate.binding)?;
+                    // A verified current receipt can be delivered across a
+                    // settlement. Any replacement must still dispatch fresh.
+                    selected.reuses_live_output_only |= predates_settlement;
                     // Restored rows use their own authenticated readmission;
                     // other runtime rows still need the input cutoff.
-                    if current_verification::exact_source_contract(&candidate, entry)
-                    {
+                    if current_verification::exact_source_contract(&candidate, entry) {
                         selected.retain_verified_output(&candidate);
                         // A producer may declare several lifecycles. Lifecycle
                         // selection names the one this retained output was
@@ -327,12 +347,14 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                     }
                     if may_rejoin_ready
                         && let Some(epoch) = source.output_source_epoch()
-                        && let Ok((delivery, delivery_entry)) = self
-                            .installed_producers
-                            .select::<Family>(WorthQueryProducerApplicability::new(
-                                profile_kind,
-                                WorthQueryProducerLifecyclePosture::Preserve,
-                            ))
+                        && let Ok((mut delivery, delivery_entry)) =
+                            self.installed_producers.select::<Family>(
+                                WorthQueryProducerApplicability::new(
+                                    profile_kind,
+                                    WorthQueryProducerLifecyclePosture::Preserve,
+                                ),
+                                false,
+                            )
                         && delivery_entry.declaration.operation_binding_type == candidate.binding
                     {
                         let key = crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey::new(
@@ -346,48 +368,32 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                             &candidate.idempotency_key_identity,
                             &candidate.settlement_identity,
                         ) {
+                            delivery.reuses_live_output_only |= predates_settlement;
                             return Ok((delivery, delivery_entry));
                         }
                     }
-                    // A performed source has already executed this exact required
-                    // publication. Deliver its original Ready and receipt without
-                    // authorizing fresh work or manufacturing an input reuse key.
-                    // select_exact retains the existing read-only guard: if Ready
-                    // disappears, this Initial-only producer cannot run over live output.
                     if may_rejoin_ready
-                        && selected.reuses_live_output_only
-                        && let Some(epoch) = source.output_source_epoch()
-                    {
-                        let key = crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandKey::new(
-                            Family::IDENTITY, selected.identity.clone(), selected.applicability, epoch,
-                        );
-                        if let Some(_ready) = self.runtime.output_demands.committed_required_ready(
-                            &key,
+                        && current_verification::has_committed_ready::<Schema, Family>(
+                            self,
+                            source,
+                            observation,
                             scope,
-                            observation.lifecycle_incarnation(),
-                            candidate.correspondence.as_ref(),
-                            &candidate.idempotency_key_identity,
-                        ) {
-                            selected.exact_retained_output = false;
-                            return Ok((selected, entry));
-                        }
+                            &candidate,
+                            &selected,
+                        )
+                    {
+                        selected.exact_retained_output = false;
+                        return Ok((selected, entry));
                     }
                 }
-                retained_output = true;
             }
             if retained_output {
-                return self.installed_producers.select::<Family>(
-                    WorthQueryProducerApplicability::new(
-                        profile_kind,
-                        WorthQueryProducerLifecyclePosture::Preserve,
-                    ),
-                );
+                lifecycle = WorthQueryProducerLifecyclePosture::Preserve;
             }
         }
-        self.installed_producers
-            .select::<Family>(WorthQueryProducerApplicability::new(
-                profile_kind,
-                WorthQueryProducerLifecyclePosture::Initial,
-            ))
+        self.installed_producers.select::<Family>(
+            WorthQueryProducerApplicability::new(profile_kind, lifecycle),
+            needs_fresh,
+        )
     }
 }

@@ -106,6 +106,7 @@ fn every_nominal_victim_ineligible_denies_before_fault_or_source_load() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::FrameEntries,
                 scope: READ_SCOPE,
                 requested: 1,

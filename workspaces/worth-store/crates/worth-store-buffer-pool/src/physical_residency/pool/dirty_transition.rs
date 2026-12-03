@@ -93,6 +93,7 @@ fn validate_transition(
         return Err(owner.pressure(
             state,
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::DirtyFrames,
                 scope,
                 requested: 1,
@@ -106,6 +107,7 @@ fn validate_transition(
         return Err(owner.pressure(
             state,
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::DirtyReplacementBytes,
                 scope,
                 requested: bytes,
@@ -119,6 +121,7 @@ fn validate_transition(
         return Err(owner.pressure(
             state,
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::TotalBytes,
                 scope,
                 requested: bytes,

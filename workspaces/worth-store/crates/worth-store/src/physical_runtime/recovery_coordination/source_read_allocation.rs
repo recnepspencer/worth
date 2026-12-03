@@ -114,14 +114,7 @@ impl<'coordination> PhysicalRecoveryReadAllocation<'coordination> {
         &self,
         denial: PhysicalResidencyDenial,
     ) -> PhysicalRecoveryRejoinResidentDenial {
-        self.original.classify_denial(
-            denial,
-            self.owner
-                .admitted_policy()
-                .limits()
-                .progress_headroom_bytes(),
-            self.generation,
-        )
+        PhysicalRecoveryAllocationAdmission::classify_denial(denial, self.generation)
     }
 
     /// Retains validated certificate records while all source observations are

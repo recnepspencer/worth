@@ -16,15 +16,6 @@ pub struct WorthQueryApplicationDisclosedProjectionNode<'a> {
     node: &'a WorthQueryApplicationProjectionNode,
 }
 
-impl<'a> WorthQueryApplicationDisclosedProjectionNode<'a> {
-    pub fn from_public_node(
-        node: &'a WorthQueryApplicationProjectionNode,
-        governance: &dyn WorthQueryApplicationQueryGovernance,
-    ) -> Option<Self> {
-        governance.is_public().then_some(Self { node })
-    }
-}
-
 impl WorthQueryApplicationWorkingProjectionTree {
     pub fn new(rows: Vec<WorthQueryApplicationProjectionNode>) -> Self {
         Self { rows }

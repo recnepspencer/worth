@@ -10,6 +10,10 @@ impl PhysicalCurrentRootOwner {
         (state.current_root.clone(), state.free_space.clone())
     }
 
+    pub(in crate::physical_runtime) fn published_root(&self) -> DurablePhysicalRootManifest {
+        self.lock_publication_state().durable_root.clone()
+    }
+
     /// Never waits: scheduling observations retry later instead.
     pub(in crate::physical_runtime) fn try_record_anchors(
         &self,

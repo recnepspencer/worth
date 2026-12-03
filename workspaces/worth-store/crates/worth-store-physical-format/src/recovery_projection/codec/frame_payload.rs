@@ -1,0 +1,139 @@
+//! One recovery frame on the wire: its subject and coordinate, then its bytes.
+//!
+//! Inside a canonical redo member an extent chunk frame is its fixed chunk
+//! header followed by a slice of its own record's redo bytes. The member
+//! already carries that record, so the frame is written as its header and a
+//! reference to the slice, and decoding restores the identical bytes. Each
+//! record target's resulting digest is checked against the restored frame by
+//! the member decoder, so a reference can never stand for different bytes.
+//! Every other frame, and every frame outside a member, is written literally.
+use super::frame_coordinate::FrameBytes;
+use super::*;
+use crate::{DURABLE_EXTENT_FRAME_HEADER_BYTES, EXTENT_CHUNK_METADATA_BYTES};
+
+/// The chunk header an extent chunk frame carries before its payload.
+const EXTENT_CHUNK_HEADER_BYTES: usize =
+    DURABLE_EXTENT_FRAME_HEADER_BYTES + EXTENT_CHUNK_METADATA_BYTES;
+
+/// The redo record bytes of the canonical member a projection is encoded in,
+/// by position in that projection's record roster.
+#[derive(Clone, Copy)]
+pub struct RedoMemberRecords<'r> {
+    bytes: &'r dyn Fn(usize) -> Option<&'r [u8]>,
+}
+
+impl<'r> RedoMemberRecords<'r> {
+    pub fn new(bytes: &'r dyn Fn(usize) -> Option<&'r [u8]>) -> Self {
+        Self { bytes }
+    }
+
+    /// Total bytes carried across `roster_len` member records: an upper bound
+    /// on cumulative `ChunkRecordSlice` payload bytes restored in one member.
+    pub(super) fn slice_budget(self, roster_len: usize) -> Option<usize> {
+        (0..roster_len).try_fold(0_usize, |total, index| {
+            total.checked_add((self.bytes)(index).map_or(0, <[u8]>::len))
+        })
+    }
+
+    /// The slice of `chunk`'s own record that a payload of `length` bytes
+    /// carries, or `None` when the roster or record cannot supply it.
+    fn chunk_slice(
+        self,
+        roster: &[PersistedRecordIdentity],
+        chunk: ExtentChunkCoordinate,
+        length: usize,
+    ) -> Option<&'r [u8]> {
+        let index = roster.iter().position(|record| *record == chunk.record())?;
+        let record = (self.bytes)(index)?;
+        if record.len() as u64 != chunk.logical_bytes() || length == 0 {
+            return None;
+        }
+        let start = usize::try_from(chunk.logical_offset()).ok()?;
+        record.get(start..start.checked_add(length)?)
+    }
+}
+
+pub(super) fn write_frame(
+    target: &mut Vec<u8>,
+    frame: &PersistedPhysicalRecoveryFrame,
+    roster: &[PersistedRecordIdentity],
+    records: Option<RedoMemberRecords<'_>>,
+) {
+    match records.and_then(|records| record_slice_header(frame, roster, records)) {
+        Some(header) => {
+            let bytes = FrameBytes::ChunkRecordSlice;
+            write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
+            field(target, header);
+        }
+        None => {
+            let bytes = FrameBytes::Literal;
+            write_subject_coordinate(target, frame.subject, frame.coordinate, bytes);
+            field(target, frame.bytes());
+        }
+    }
+}
+
+/// The chunk header of an extent chunk frame whose payload is exactly the
+/// slice of its record that `records` holds.
+fn record_slice_header<'f>(
+    frame: &'f PersistedPhysicalRecoveryFrame,
+    roster: &[PersistedRecordIdentity],
+    records: RedoMemberRecords<'_>,
+) -> Option<&'f [u8]> {
+    let PersistedPhysicalDataFrameSubject::ExtentChunk(chunk) = frame.subject else {
+        return None;
+    };
+    let (header, payload) = frame.bytes().split_at_checked(EXTENT_CHUNK_HEADER_BYTES)?;
+    (records.chunk_slice(roster, chunk, payload.len())? == payload).then_some(header)
+}
+
+pub(super) fn read_frame<S: PhysicalRecoveryDecodeStorage>(
+    bytes: &[u8],
+    roster: &[PersistedRecordIdentity],
+    records: Option<RedoMemberRecords<'_>>,
+    remaining_slice_bytes: &mut usize,
+    storage: &mut S,
+) -> Result<PersistedPhysicalRecoveryFrame, PhysicalRecoveryDecodeFailure<S::Denial>> {
+    let mut cursor = Cursor::new(bytes);
+    let (subject, coordinate, bytes) = read_subject_coordinate(&mut cursor)?;
+    let written = cursor.field()?;
+    cursor.end()?;
+    match bytes {
+        FrameBytes::Literal => {
+            PersistedPhysicalRecoveryFrame::new_with_storage(subject, coordinate, written, storage)
+        }
+        FrameBytes::ChunkRecordSlice => {
+            let payload = restored_payload(subject, coordinate, written, roster, records)?;
+            *remaining_slice_bytes = remaining_slice_bytes
+                .checked_sub(payload.len())
+                .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
+            PersistedPhysicalRecoveryFrame::joined_with_storage(
+                subject,
+                coordinate,
+                [written, payload],
+                storage,
+            )
+        }
+    }
+}
+
+/// The record slice a referenced extent chunk frame carries after `header`.
+/// Only an extent chunk inside a member that holds its record may refer.
+fn restored_payload<'r>(
+    subject: PersistedPhysicalDataFrameSubject,
+    coordinate: RecordFrameCoordinate,
+    header: &[u8],
+    roster: &[PersistedRecordIdentity],
+    records: Option<RedoMemberRecords<'r>>,
+) -> Result<&'r [u8], PhysicalRecoveryProjectionDenial> {
+    let PersistedPhysicalDataFrameSubject::ExtentChunk(chunk) = subject else {
+        return Err(PhysicalRecoveryProjectionDenial::InvalidFrame);
+    };
+    let length = (coordinate.length() as usize)
+        .checked_sub(EXTENT_CHUNK_HEADER_BYTES)
+        .filter(|_| header.len() == EXTENT_CHUNK_HEADER_BYTES)
+        .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)?;
+    records
+        .and_then(|records| records.chunk_slice(roster, chunk, length))
+        .ok_or(PhysicalRecoveryProjectionDenial::InvalidFrame)
+}

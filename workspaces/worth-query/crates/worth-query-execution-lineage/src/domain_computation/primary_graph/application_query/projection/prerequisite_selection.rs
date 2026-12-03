@@ -10,6 +10,17 @@ pub trait WorthQueryPrerequisiteSelection<S, Q>: sealed::Selection + 'static {
         row: &WorthQueryApplicationProjectionRow<'_, S, Q>,
     ) -> Result<Vec<T>, WorthQueryApplicationProjectionDenial>;
 }
+/// Each root selected by the query is already a terminal prerequisite row.
+impl sealed::Selection for () {}
+impl<S, Q> WorthQueryPrerequisiteSelection<S, Q> for () {
+    fn project_all<T: WorthQueryApplicationProjection<S, Q>>(
+        &self,
+        row: &WorthQueryApplicationProjectionRow<'_, S, Q>,
+    ) -> Result<Vec<T>, WorthQueryApplicationProjectionDenial> {
+        Ok(vec![T::project(row)?])
+    }
+}
+
 impl<Q, Slot, S, R, F, T, D, C> sealed::Selection
     for ApplicationQueryResultRelationRef<Q, Slot, S, R, F, T, D, C>
 {

@@ -44,7 +44,7 @@ impl PhysicalResidencyPool {
                     next_loading_ordinal: 1,
                     next_resident_generation: PhysicalResidentFrameGeneration::FIRST,
                     active_candidate_publications: 0,
-                    recovery_operation_bytes_ceiling: u64::MAX,
+                    recovery_operation_bytes_ceiling: None,
                     dirty_generation: PhysicalDirtyGeneration::GENESIS,
                     arena_generations: Default::default(),
                     accepting: true,

@@ -56,7 +56,7 @@ impl WorthQueryApplicationQueryBatchPublicationReceipt {
 }
 
 /// Called only after every item completed ordinary authorized disclosure.
-pub(crate) fn publish_batch<Query: 'static, QueryResult>(
+pub(crate) fn publish_batch<Query, QueryResult>(
     staged: Vec<WorthQueryAdmittedDisclosedApplicationResult<Query, QueryResult>>,
 ) -> Result<
     WorthQueryPublishedApplicationQueryBatch<Query, QueryResult>,

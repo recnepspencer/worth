@@ -1,5 +1,6 @@
 import Lean.Data.Json
 import SemanticGit.AtomicDerivedSettlement
+import SemanticGit.CausalMergeSoundness
 
 namespace SemanticGit.Conformance.AtomicDerivedSettlement
 
@@ -46,5 +47,26 @@ def check (dir : System.FilePath) : IO (Except String Unit) := do
   return do
     replay (← Json.parse memory) false
     replay (← Json.parse directory) true
+
+open SemanticGit.CausalMergeSoundness in
+/-- The Rust courts retain an output before the settlement in the first
+three cases, and publish a fresh replacement before the later ordinary edit.
+Model positions represent that order rather than medium-specific commit IDs. -/
+def checkProducerDispatch (dir : System.FilePath) : IO (Except String Unit) := do
+  let cases : List (String × SettlementRoute × Nat) :=
+    [("remaining", .remaining, 1), ("recovery", .remaining, 1),
+     ("lazy", .lazy, 1), ("later_edit", .lazy, 3)]
+  let producers : List ProducerCase := [⟨[0], false, false, 0⟩, ⟨[0], true, true, 0⟩]
+  for (name, route, origin) in cases do
+    let row ← IO.FS.readFile (dir / s!"producer_dispatch_{name}.json")
+    let observed := (Json.parse row).bind (·.getObjVal? "fresh") |>.bind Json.getBool?
+    let selected := selectProducer producers 0 (needsFresh route (some 2) [some origin])
+    match observed, selected with
+    | .ok actual, some expected =>
+      if actual ≠ expected.fresh then
+        return .error s!"{name}: Rust producer differs from the model"
+    | .error failure, _ => return .error failure
+    | _, none => return .error s!"{name}: the model refused an installed case"
+  return .ok ()
 
 end SemanticGit.Conformance.AtomicDerivedSettlement

@@ -31,6 +31,7 @@ impl PoolInner {
             return Err(self.pressure(
                 state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                     dimension: PhysicalResidencyDimension::PinLeases,
                     scope,
                     requested: 1,

@@ -156,3 +156,21 @@ fn a_valid_but_noncanonical_coding_is_not_the_plan() {
     assert_eq!(expand(&literal_only, logical.len()).unwrap(), logical);
     assert!(!plan.matches_operations(&logical, &literal_only));
 }
+
+#[test]
+fn the_canonical_coding_of_a_fixed_payload_stays_byte_identical() {
+    // Format contract: a version-13 coded payload is the single canonical plan
+    // of its logical bytes, and readmission refuses any stored coding that a
+    // re-plan does not reproduce. This known answer pins that plan.
+    let logical = lanes(&[&noise(31, 5000), &noise(32, 300), &[0x5a; 1500]], 3);
+    let stream = operations(&plan(&logical).unwrap(), &logical);
+    let digest = <sha2::Sha256 as sha2::Digest>::digest(&stream);
+    let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(
+        (stream.len(), hex.as_str()),
+        (
+            6471,
+            "b30561699e3f1656908e4f3b071a24e635a92c2a6036b87af057701ebf33bab1"
+        )
+    );
+}

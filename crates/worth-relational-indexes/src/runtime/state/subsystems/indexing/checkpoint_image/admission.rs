@@ -6,6 +6,24 @@ use crate::contracts::durability::data::recovery_errors::{
 
 use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
 
+pub fn require_checkpoint_generation_frontier(frontier: u64) -> Result<(), DurabilityError> {
+    if frontier == 0 {
+        return Err(DurabilityError::corrupt_checkpoint(
+            "checkpoint index generation frontier is zero",
+        ));
+    }
+    Ok(())
+}
+
+pub fn require_unique_checkpoint_generation(duplicate: bool) -> Result<(), DurabilityError> {
+    if duplicate {
+        return Err(DurabilityError::corrupt_checkpoint(
+            "duplicate checkpoint index generation",
+        ));
+    }
+    Ok(())
+}
+
 pub fn validate_checkpoint_generation(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     lane: &crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<

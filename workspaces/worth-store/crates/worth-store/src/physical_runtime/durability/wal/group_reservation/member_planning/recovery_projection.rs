@@ -53,15 +53,22 @@ pub(super) fn recovery_projection(
         )
         .expect("copy adoption names a current root no older than its protected source");
     }
-    if data.terminal_head_retirement().is_some() {
+    if data.root_only().is_some() {
         assert!(
             blob_record_kind.is_none() && derived_directory_basis.is_none(),
-            "a terminal head retired member carries no record"
+            "a root-only member carries no record"
         );
-        let retirement = root
+        let Some(retirement) = root
             .recovery_release_head_claim()
             .and_then(PersistedReleaseHeadClaim::terminal_head_retired)
-            .expect("the record-less lane carries its sealed retirement claim");
+        else {
+            return PersistedPhysicalRecoveryProjection::vacate_sealed_pages(
+                root.source_root_generation(),
+                root_state,
+                root.recovery_segment_removals().collect(),
+            )
+            .expect("a membership-only repack vacates one sealed generation");
+        };
         return PersistedPhysicalRecoveryProjection::new_with_operation(
             root.source_root_generation(),
             root_state,

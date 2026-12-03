@@ -1,6 +1,7 @@
 //! Native readiness is selected before any producer input admission or handler.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemand;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
 };
@@ -13,6 +14,26 @@ pub struct SelectedCoupledSource {
 }
 
 impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
+    pub(super) fn select_producer(
+        &self,
+        demand: &DeclaredCoupledOutputDemand,
+        source: &execution::ErasedAppliedProducerSource,
+    ) -> Result<&std::sync::Arc<registry::InstalledProducerProvider<S>>, WorthQueryOutputDemandDenial>
+    {
+        let installed = &self.application.installed_producers;
+        let cutoff = installed.split_family_history_cutoff(
+            demand.family_type,
+            self.before.observation().output_history_cutoff(),
+        );
+        installed.declared_coupled_producer(
+            demand,
+            source.profile,
+            source.lifecycle,
+            self.root.settlement_root().is_some()
+                || super::super::producer::predates_settlement(cutoff, source.predecessor.as_ref()),
+        )
+    }
+
     pub fn select_one(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

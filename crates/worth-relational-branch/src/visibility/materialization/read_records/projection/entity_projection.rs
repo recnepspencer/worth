@@ -33,18 +33,25 @@ impl VisibilityProjectionView {
                 self.entity_aspect_plan(record.kind.kind_id),
             ));
         };
-        let Some(lease) = self.demand_exact_record_lazy(
-            execution,
-            entity.partition_id,
-            crate::storage::residency::RegionRecordLocus::entity(entity),
-        )?
-        else {
-            self.mark_coupled_entity_unavailable(entity);
-            return Ok(None);
-        };
-        let Some(partition) = lease.head_view() else {
-            self.mark_coupled_entity_unavailable(entity);
-            return Ok(None);
+        crate::execution::request_custody::check_request(execution)?;
+        let demand;
+        let partition = if let Some(region) = self
+            .resident
+            .as_ref()
+            .and_then(|resident| resident.head_region(entity.partition_id))
+        {
+            region
+        } else {
+            demand = self.demand_exact_record_lazy(
+                execution,
+                entity.partition_id,
+                crate::storage::residency::RegionRecordLocus::entity(entity),
+            )?;
+            let Some(region) = demand.as_ref().and_then(|lease| lease.head_view()) else {
+                self.mark_coupled_entity_unavailable(entity);
+                return Ok(None);
+            };
+            region
         };
         let resolved = super::super::read_work::point(
             execution,

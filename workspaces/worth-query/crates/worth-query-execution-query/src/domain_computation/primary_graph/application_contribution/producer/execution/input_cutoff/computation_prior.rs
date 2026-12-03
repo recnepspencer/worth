@@ -19,7 +19,7 @@ where
     Schema: ApplicationSchema + 'static,
     Binding: WorthQueryApplicationProducerBinding<Schema>,
 {
-    if !edition.retains_computation() {
+    if Binding::MERGE_ONLY || !edition.retains_computation() {
         return Ok(None);
     }
     let handle = &runtime.runtime.primary_provider.graph_ref();

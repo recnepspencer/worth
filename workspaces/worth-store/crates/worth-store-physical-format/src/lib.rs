@@ -314,7 +314,7 @@ pub use recovery_projection::{
     PersistedReleaseCustodyHeadEffectV1, PersistedReleaseHeadClaim, PersistedReleaseHeadTreeClaim,
     PersistedReleasedDirectoryReplacementV1, PersistedTerminalReleaseHeadRetirementV1,
     PhysicalRecoveryDecodeFailure, PhysicalRecoveryDecodeStorage,
-    PhysicalRecoveryProjectionDecodeLimits, PhysicalRecoveryProjectionDenial,
+    PhysicalRecoveryProjectionDecodeLimits, PhysicalRecoveryProjectionDenial, RedoMemberRecords,
     MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES,
 };
 pub use reference::{

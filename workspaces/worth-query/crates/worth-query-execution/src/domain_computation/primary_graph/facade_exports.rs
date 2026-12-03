@@ -98,7 +98,6 @@ pub use facade::{
     WorthQueryApplicationNoEffect, WorthQueryApplicationNoEffectCause,
     WorthQueryApplicationOmission, WorthQueryApplicationOneShotDenial,
     WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationOneShotResult,
-    DeferredStandingObservation, StandingPointReadReceiptSummary, WarmPointReadFallback,
     WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryApplicationOperationInvariantProjectionSnapshot, WorthQueryApplicationOutputDemand,
     WorthQueryApplicationOutputDemandDisclosure, WorthQueryApplicationOutputDemandSource,

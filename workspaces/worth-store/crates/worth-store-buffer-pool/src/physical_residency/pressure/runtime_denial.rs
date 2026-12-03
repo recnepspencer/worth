@@ -4,6 +4,13 @@ use super::super::{
     PhysicalOperationAllocationScope, PhysicalResidencyDimension, PhysicalResidencyIncarnation,
 };
 
+/// The owner of the ceiling that produced a residency refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResidencyLimitAuthority {
+    RecoveryProfileCeiling,
+    ScopedReservationCeiling,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PhysicalResidencyPressureDenial {
     store: StableStoreIdentity,
@@ -13,6 +20,7 @@ pub struct PhysicalResidencyPressureDenial {
     requested: u64,
     current: u64,
     limit: u64,
+    authority: ResidencyLimitAuthority,
 }
 
 pub(in crate::physical_residency) struct PhysicalResidencyPressureDemand {
@@ -21,6 +29,7 @@ pub(in crate::physical_residency) struct PhysicalResidencyPressureDemand {
     pub(in crate::physical_residency) requested: u64,
     pub(in crate::physical_residency) current: u64,
     pub(in crate::physical_residency) limit: u64,
+    pub(in crate::physical_residency) authority: ResidencyLimitAuthority,
 }
 
 impl PhysicalResidencyPressureDenial {
@@ -37,6 +46,7 @@ impl PhysicalResidencyPressureDenial {
             requested: demand.requested,
             current: demand.current,
             limit: demand.limit,
+            authority: demand.authority,
         }
     }
 
@@ -66,6 +76,10 @@ impl PhysicalResidencyPressureDenial {
 
     pub const fn limit(self) -> u64 {
         self.limit
+    }
+
+    pub const fn authority(self) -> ResidencyLimitAuthority {
+        self.authority
     }
 
     pub const fn effect_may_have_started(self) -> bool {

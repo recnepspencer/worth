@@ -1,5 +1,6 @@
 //! Retained exact-root selection checkpoint capture and readmission.
 use super::{IndexingState, PreparedIndexBasisSelection, Selections};
+use crate::indexes::authority::checkpoint_admission::AdmittedCheckpointIndexBasis;
 
 impl IndexingState {
     pub(crate) fn checkpoint_generation(
@@ -52,36 +53,21 @@ impl IndexingState {
             }
         });
     }
-    pub fn restore_basis_selection(
-        &mut self,
-        _lane: &crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<'_>,
-        basis: &crate::contracts::indexes::data::basis_checkpoint::IndexBasisCheckpoint,
-    ) -> Result<(), &'static str> {
-        let mut entries = Selections::new();
-        for (index, generation) in &basis.bindings {
-            let generation = self
-                .generations
-                .generation(*generation)
-                .ok_or("index basis generation is unavailable")?;
-            if generation.index_id != *index
-                || generation.applicability.schema_version != basis.schema
-                || generation.applicability.version_id > basis.version
-                || entries.contains_key(index)
-            {
-                return Err("index basis binding has inconsistent affinity");
-            }
-            entries.insert(*index, generation);
-        }
-        let mut empty = im::OrdSet::new();
-        for index in &basis.empty {
-            if entries.contains_key(index)
-                || !self.catalog.definitions.contains_key(index)
-                || empty.contains(index)
-            {
-                return Err("index empty selection is inconsistent");
-            }
-            empty.insert(*index);
-        }
+    pub(crate) fn restore_basis_selection(&mut self, admitted: AdmittedCheckpointIndexBasis<'_>) {
+        let basis = admitted.basis();
+        let entries: Selections = basis
+            .bindings
+            .iter()
+            .map(|(index, generation)| {
+                (
+                    *index,
+                    self.generations
+                        .generation(*generation)
+                        .expect("admitted index generation"),
+                )
+            })
+            .collect();
+        let empty: im::OrdSet<_> = basis.empty.iter().copied().collect();
         let global = entries
             .iter()
             .filter(|(index, _)| self.catalog.globals.contains(index))
@@ -110,7 +96,6 @@ impl IndexingState {
             globals: self.catalog.globals.clone(),
         };
         self.bases.install(restored);
-        Ok(())
     }
 }
 

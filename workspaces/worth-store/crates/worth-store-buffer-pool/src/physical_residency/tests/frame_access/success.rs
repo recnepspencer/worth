@@ -29,6 +29,7 @@ fn hot_access_has_no_source_execution_surface() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::PinLeases,
                 scope: READ_SCOPE,
                 requested: 1,

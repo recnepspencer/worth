@@ -48,6 +48,7 @@ fn all_three_speculative_kinds_share_the_global_operation_envelope() {
             identity,
             pool.incarnation(),
             PhysicalResidencyPressureDemand {
+                authority: crate::ResidencyLimitAuthority::ScopedReservationCeiling,
                 dimension: PhysicalResidencyDimension::OperationBytes,
                 scope: READ_SCOPE,
                 requested: 1,

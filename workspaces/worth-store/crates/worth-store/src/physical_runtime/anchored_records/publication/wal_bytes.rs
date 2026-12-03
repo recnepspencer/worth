@@ -1,9 +1,9 @@
 //! Wire cost of unanchored opaque appends in an anchored member batch.
 //!
-//! Extent payload appears twice (redo and materialized chunk). Assign inline
-//! records one whole page apiece, including its worst-case segment update;
-//! co-packing only reduces the projection. These are the actual field widths
-//! from canonical redo, the recovery projection and WAL envelope.
+//! Canonical redo carries each extent payload once. Its recovery projection
+//! writes a fixed chunk header and refers to those bytes. Inline records
+//! pay for a whole page and segment update apiece as a bound on co-packing.
+//! The field widths follow canonical redo, the projection and the envelope.
 
 use worth_store_physical_format::integrity_declarations::families::{
     WAL_FRAME_V1_FOOTER_BYTES, WAL_FRAME_V1_HEADER_BYTES,
@@ -37,7 +37,7 @@ const ATTEMPT_BINDING: u64 = 12 * FIELD
     + 2 * 4;
 const ROOT_STATE_MAX: u64 = 8 + 1 + 2 + 8 + 1 + RECORD_ID + 1 + 16;
 const RECOVERY_PROJECTION: u64 = FIELD
-    + b"store.physical.recovery-projection.v17".len() as u64
+    + b"store.physical.recovery-projection.v18".len() as u64
     + 8
     + FIELD
     + ROOT_STATE_MAX
@@ -71,7 +71,7 @@ impl MemberWalBudget {
             let chunks = length.div_ceil(self.page - EXTENT_CHUNK_HEADER);
             row + EXTENT_ROUTE
                 + EXTENT_MANIFEST
-                + 2 * length
+                + length
                 + chunks * (EXTENT_CHUNK_HEADER + chunk_fields(EXTENT_COORDINATE))
         } else {
             row + INLINE_ROUTE
@@ -90,6 +90,6 @@ impl MemberWalBudget {
 
 const fn chunk_fields(coordinate: u64) -> u64 {
     // Redo target has length + coordinate + digest. Recovery includes the
-    // frame entry length, coordinate, and the materialized frame's length.
+    // frame entry length, coordinate, and the persisted header's length.
     FIELD + coordinate + 32 + FIELD + coordinate + FIELD
 }

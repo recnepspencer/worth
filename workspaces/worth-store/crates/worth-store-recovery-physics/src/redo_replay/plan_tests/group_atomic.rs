@@ -32,11 +32,12 @@ fn durability_group_promotes_only_when_every_member_is_materialized() {
     let partial = plan_with_group_decisions(&base, group, true);
 
     let initial = two_indeterminate_fates();
-    let fully_materialized = reconcile_materialized_operation_fates(initial.clone(), &complete);
+    let fully_materialized =
+        reconcile_materialized_operation_fates(initial.clone(), &complete, None);
     assert_eq!(fully_materialized.durable_unacknowledged(), 2);
     assert_eq!(fully_materialized.indeterminate(), 0);
 
-    let partly_materialized = reconcile_materialized_operation_fates(initial, &partial);
+    let partly_materialized = reconcile_materialized_operation_fates(initial, &partial, None);
     assert_eq!(partly_materialized.durable_unacknowledged(), 0);
     assert_eq!(partly_materialized.indeterminate(), 2);
 }

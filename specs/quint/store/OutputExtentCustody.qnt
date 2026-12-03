@@ -1,3 +1,7 @@
+// proof-mirror: workspaces/worth-store/crates/worth-store-application/src/query_obligations/output_blobs.rs:144-167 sha256:fc28c4f366eed3d1d0f5d6eb99ff717a30ff8d3bf0b3d8fab3b6b64bd2acfc4a
+// proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/query_obligations/history/accepted_output.rs:244-262 sha256:e16c7944d3c810f5b466094129465bb4b671bcea9610cc45be95e34173d79261
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/anchored_records/publication/wal_bytes.rs:1-95 sha256:d8c56055b013fcdc8f70604ccfd33cd5131436ac6e92b1ad89c8c4692ff25d65
+// proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/publication/director/arena_evacuation.rs:119-159 sha256:764083e56e7daa755471f9b771d95f99d9b01aa665470521ac98a4d822241490
 // Anchor membership precedes an obligation reference. Only a complete fold
 // authorizes its removal. Extent compaction moves the selected bytes before
 // old ranges become reclaimable, and checkpoint coverage protects old reads.

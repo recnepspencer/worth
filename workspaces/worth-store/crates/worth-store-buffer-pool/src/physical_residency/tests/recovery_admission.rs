@@ -260,6 +260,7 @@ fn pressure(
         pool.store_identity(),
         pool.incarnation(),
         PhysicalResidencyPressureDemand {
+            authority: crate::ResidencyLimitAuthority::RecoveryProfileCeiling,
             dimension: PhysicalResidencyDimension::OperationScope(RECOVERY),
             scope: RECOVERY,
             requested,

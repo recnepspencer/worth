@@ -24,13 +24,13 @@ pub use crate::domain_computation::primary_graph::FragmentReadable;
 pub use crate::domain_computation::primary_graph::{
     AdmittedContent, BeforeBasis, CandidateEntity, ContentReadDenial, ContentWriteDenial,
     CurrentBasis, FragmentDenial, InspectProjectionReader, Inspecting, ObservedEntity,
-    ObservedTarget, Reading, RelationalContentDenial,
-    RelationalContentRejection, View, WorthQueryApplicationProjectionAuthority,
-    WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading,
-    WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule,
-    WorthQueryReading, WorthQueryReadingDenial, WorthQueryReadingDisclosure, WorthQueryReadingMemo,
-    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
-    WorthQuerySessionReading, WorthQuerySessionReadingDenial, WorthQuerySimpleReading, Writing,
+    ObservedTarget, Reading, RelationalContentDenial, RelationalContentRejection, View,
+    WorthQueryApplicationProjectionAuthority, WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial,
+    WorthQueryFeatureLinksReading, WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh,
+    WorthQueryFeatureRefreshSchedule, WorthQueryReading, WorthQueryReadingDenial,
+    WorthQueryReadingDisclosure, WorthQueryReadingMemo, WorthQueryReadingMeta,
+    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySessionReading,
+    WorthQuerySessionReadingDenial, WorthQuerySimpleReading, Writing,
 };
 pub use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind, WorthQueryInvariantExecutionFailure,
@@ -121,7 +121,6 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryApplicationLiveUpdate, WorthQueryApplicationManagedCleanupFailure,
     WorthQueryApplicationOmission, WorthQueryApplicationOneShotDenial,
     WorthQueryApplicationOneShotDenialKind, WorthQueryApplicationOneShotResult,
-    DeferredStandingObservation, StandingPointReadReceiptSummary, WarmPointReadFallback,
     WorthQueryApplicationOperationInvariantProjectionReader,
     WorthQueryApplicationOperationInvariantProjectionSnapshot,
     WorthQueryApplicationOutputDemandDisclosure, WorthQueryApplicationOutputDemandSource,

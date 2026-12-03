@@ -1,4 +1,4 @@
-//! Stored incoming queries retain their complete selected rows and support.
+//! Incoming queries retain their complete selected rows and support.
 use super::*;
 use worth_query_declaration::facade::application_program::ApplicationStoredPrerequisites;
 
@@ -103,7 +103,7 @@ where
                 ),
             ))
         })?;
-        let rows = context.discover_as_at::<Prerequisites<S, C>, PrerequisiteRows<S, C>>(
+        let rows = context.discover_rows_at::<Prerequisites<S, C>, PrerequisiteRows<S, C>>(
             candidate,
             pin,
             source,
@@ -114,7 +114,7 @@ where
                 )
             },
         )?;
-        for row in rows.0 {
+        for row in rows.into_iter().flat_map(|selected| selected.0) {
             let parent = Binding::<S, C>::parent_from_prerequisite(&row).map_err(|cause| {
                 SynchronousOutputFailure(CoupledSourceReadStop::from(
                     super::super::super::WorthQueryOutputDemandDenial::discovery_connection_denied(

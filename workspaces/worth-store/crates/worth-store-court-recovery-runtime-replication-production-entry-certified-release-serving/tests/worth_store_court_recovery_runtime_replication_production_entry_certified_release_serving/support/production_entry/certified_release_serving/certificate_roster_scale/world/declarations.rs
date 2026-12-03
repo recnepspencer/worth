@@ -27,8 +27,9 @@ pub(crate) const SELECTED_RECORD_LIMIT: u64 = (CHUNKS + 4 * RELEASES + 16) as u6
 
 pub(crate) fn checkpointed_partial_release_world() -> PhysicalResidencyStoreWorld {
     let started = std::time::Instant::now();
-    let world = worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld::initialize_for_recovery_with_manifest_capacity(
+    let world = worth_store_test_support::harness::physical_residency::PhysicalResidencyStoreWorld::initialize_for_recovery_with_inline_layout(
         "recovered-ledger-partial-release",
+        1,
         4,
     )
     .expect("initialize genuine compact-routing release world");

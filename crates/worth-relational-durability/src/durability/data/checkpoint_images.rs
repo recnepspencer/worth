@@ -112,6 +112,7 @@ pub struct DurableCheckpoint {
     pub(crate) branch_lifecycle: Vec<worth_relational_branch::internal_port::durability::data::branch_lifecycle_images::DurableBranchLifecycleImage>,
     /// Every retired branch name, sorted; none may be reused.
     pub(crate) retired_branch_names: Vec<worth_relational_contracts::internal_port::history::data::coordinates::BranchId>,
+    pub(crate) retired_forks: Vec<worth_relational_lineage::internal_port::lineage::naming_pages::RetiredBranchFork>,
     /// Immutable root images selected by the checkpoint's branch cells.
     pub(crate) branch_roots: Vec<DurableBranchRootImage>,
     pub(crate) branch_root_schema_images: Vec<super::DurableBranchRootSchemaImage>,
@@ -183,12 +184,16 @@ mod fixture_port;
 pub use fixture_port::DurableCheckpointFieldsFixturePort;
 
 #[cfg(test)]
+mod preflight_fixture;
+
+#[cfg(test)]
 pub mod tests {
     use worth_relational_storage::internal_port::storage::substrate::record_arena::arena::slot_lifecycle::RecordArenaFixturePort as _;
 
     use sha2::{Digest, Sha256};
 
     use super::branch_root_partition_image_digest;
+    use super::preflight_fixture::{self, NoColdReads};
     use crate::durability::checkpoints::{
         aspect_state_images::CheckpointAspectContractCatalog,
         images::partition_to_image_with_contracts,
@@ -242,6 +247,140 @@ pub mod tests {
                 original
             );
         })
+    }
+
+    #[test]
+    fn equal_coverage_cannot_reuse_preflight_for_a_different_checkpoint() {
+        use crate::durability::{
+            checkpoint_admission,
+            data::DurableBranchRootSchemaImage,
+            medium_recovery_readmission::{readmit_medium_recovery, PreflightedCheckpoint},
+            published_medium::{
+                RelationalDurableCheckpointSource, RelationalDurableRecoverySource,
+            },
+            source_initial_inputs::{
+                image::InitialInputsImageRef, source_admission, RelationalCompleteSourceArtifact,
+                RelationalSourceInitialInputsArtifact,
+            },
+        };
+        use contracts::{
+            branch::transition::sequence::RelationalBranchTransitionSequence,
+            durability::data::{
+                recovery_errors::RecoveryFailureClass, recovery_stop::RelationalRecoveryStop,
+            },
+            history::data::coordinates::BranchId,
+            publication::patch::data::patch_position::PatchStreamPosition,
+        };
+        use std::sync::Arc;
+        use worth_execution::{ExecutionImmutableBytes, ExecutionRequest};
+        use worth_foundational::facade::{
+            CheckpointAdmissionCut, CheckpointAdmissionScope, HomeIdentity,
+        };
+        use worth_relational_contracts::internal_port as contracts;
+
+        let host = worth_harness::facade::execution_fixture::serial_request();
+        let request = ExecutionRequest::serial(&host);
+        let bytes = |raw: &[u8]| ExecutionImmutableBytes::from_external_bytes(Arc::new(raw.into()));
+        let schema = DurableBranchRootSchemaImage::capture(
+            &crate::durability::native_region_fixture::populated_partition().schema,
+        )
+        .unwrap();
+        let initial = RelationalSourceInitialInputsArtifact::emit(
+            1,
+            &InitialInputsImageRef {
+                main: &BranchId("main".into()),
+                revision: 1,
+                predecessor: None,
+                entries: &[preflight_fixture::birth(schema.carrier_digest())],
+                schemas: &[schema],
+            },
+            &request,
+        )
+        .unwrap();
+        let originals = Arc::new(
+            source_admission::readmit(bytes(initial.as_bytes()), None, None, None, &request)
+                .unwrap(),
+        );
+        let covered = PatchStreamPosition(0);
+        let transitions = RelationalBranchTransitionSequence(5);
+        let roots = preflight_fixture::empty_root_roster();
+        let select = |native: &[u8]| {
+            let checkpoint = preflight_fixture::native_bytes(bytes(native), covered, transitions);
+            let complete = RelationalCompleteSourceArtifact::emit(
+                &checkpoint,
+                &initial,
+                &bytes(&[]),
+                &request,
+            )
+            .unwrap();
+            let digest = checkpoint_admission::binding_digest(native, &request).unwrap();
+            let cut = CheckpointAdmissionCut::new(
+                CheckpointAdmissionScope::Home {
+                    home: HomeIdentity::from_observed_bytes([1; 16]).unwrap(),
+                    native_origin: complete.initial_coordinate().1,
+                    complete_source_digest: checkpoint_admission::binding_digest(
+                        complete.as_bytes(),
+                        &request,
+                    )
+                    .unwrap(),
+                    world_through: [0; 3],
+                    world_image_digest: [0; 32],
+                },
+                covered.0,
+                transitions.0,
+                digest,
+            );
+            let image = checkpoint_admission::emit(&cut, &roots, &[], &request).unwrap();
+            (
+                digest,
+                RelationalDurableCheckpointSource::from_checkpoint_admission_image(
+                    complete, image, &request,
+                )
+                .unwrap(),
+            )
+        };
+        // Unsupported frames let the result distinguish cache reuse from decoding.
+        let (digest_a, matching) = select(b"WORTH-REL-CHK98\n");
+        let (digest_b, different) = select(b"WORTH-REL-CHK99\n");
+        assert_ne!(digest_a, digest_b);
+        let missing = RelationalDurableCheckpointSource::new(
+            covered,
+            transitions,
+            matching.checkpoint().clone(),
+        );
+
+        let cached = preflight_fixture::cached_checkpoint(transitions);
+        let readmit = |selected| {
+            readmit_medium_recovery(
+                &request,
+                RelationalDurableRecoverySource::new(
+                    Some(selected),
+                    vec![],
+                    vec![],
+                    Arc::new(NoColdReads),
+                )
+                .with_preflight(
+                    PreflightedCheckpoint::new(digest_a, cached.clone()),
+                    originals.clone(),
+                ),
+            )
+        };
+        assert_eq!(
+            readmit(matching).unwrap().checkpoint.as_ref(),
+            Some(&cached)
+        );
+        for (label, selected, expected_version) in [
+            ("different digest", different, 99),
+            ("missing image", missing, 98),
+        ] {
+            let Err(RelationalRecoveryStop::Durability(error)) = readmit(selected) else {
+                panic!("{label} must decode and refuse the selected native bytes");
+            };
+            assert!(matches!(
+                error.class,
+                RecoveryFailureClass::UnsupportedCheckpointVersion { found, .. } if found == expected_version
+            ));
+        }
     }
 
     fn buffered_digest(

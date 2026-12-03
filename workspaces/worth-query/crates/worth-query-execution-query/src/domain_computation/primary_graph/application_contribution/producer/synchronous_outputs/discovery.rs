@@ -10,7 +10,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_declaration::facade::{
     application_query::{
-        ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
+        ApplicationQueryBinding, ApplicationQueryCardinality, ApplicationQueryIntent,
+        ApplicationQueryScopeResolution,
     },
     application_schema::ApplicationStructuredValueBinding,
 };
@@ -38,16 +39,20 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
         candidate: &RelationalAuthoredCoupledCandidate<'_>,
         parent: &AppliedOutputParent,
         intent: B::Input,
-    ) -> Result<Row<S, B>, CoupledSourceReadStop>
+    ) -> Result<Vec<Row<S, B>>, CoupledSourceReadStop>
     where
         B: ApplicationQueryBinding<S>,
         B::Input: ApplicationQueryIntent<S, Binding = B>,
         B::ScopeBinding: ApplicationQueryScopeResolution<S, B::PrincipalIdentity>,
         Row<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        self.discover_as_at::<B, Row<S, B>>(candidate, &parent.pin, parent.source(), intent, |s| {
-            CandidateReadSupport::Outgoing(Box::new(s))
-        })
+        self.discover_rows_at::<B, Row<S, B>>(
+            candidate,
+            &parent.pin,
+            parent.source(),
+            intent,
+            |s| CandidateReadSupport::Outgoing(Box::new(s)),
+        )
     }
     pub fn discover_authored<B>(
         &self,
@@ -65,7 +70,7 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
             CandidateReadSupport::Query(Box::new(s))
         })
     }
-    pub fn discover_as_at<B, V>(
+    fn discover_as_at<B, V>(
         &self,
         candidate: &RelationalAuthoredCoupledCandidate<'_>,
         pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
@@ -73,6 +78,44 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
         intent: B::Input,
         retain: fn(AppliedQuerySupport) -> CandidateReadSupport,
     ) -> Result<V, CoupledSourceReadStop>
+    where
+        B: ApplicationQueryBinding<S>,
+        B::Input: ApplicationQueryIntent<S, Binding = B>,
+        B::ScopeBinding: ApplicationQueryScopeResolution<S, B::PrincipalIdentity>,
+        V: WorthQueryApplicationProjection<S, B::Query>,
+        Row<S, B>: WorthQueryApplicationProjection<S, B::Query>,
+    {
+        self.discover_at::<B, V>(candidate, pin, subject, intent, retain, false)
+            .map(|mut values| values.pop().expect("single discovery row"))
+    }
+
+    pub fn discover_rows_at<B, V>(
+        &self,
+        candidate: &RelationalAuthoredCoupledCandidate<'_>,
+        pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        subject: worth_relational::facade::identity::EntityId,
+        intent: B::Input,
+        retain: fn(AppliedQuerySupport) -> CandidateReadSupport,
+    ) -> Result<Vec<V>, CoupledSourceReadStop>
+    where
+        B: ApplicationQueryBinding<S>,
+        B::Input: ApplicationQueryIntent<S, Binding = B>,
+        B::ScopeBinding: ApplicationQueryScopeResolution<S, B::PrincipalIdentity>,
+        V: WorthQueryApplicationProjection<S, B::Query>,
+        Row<S, B>: WorthQueryApplicationProjection<S, B::Query>,
+    {
+        self.discover_at::<B, V>(candidate, pin, subject, intent, retain, true)
+    }
+
+    fn discover_at<B, V>(
+        &self,
+        candidate: &RelationalAuthoredCoupledCandidate<'_>,
+        pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+        subject: worth_relational::facade::identity::EntityId,
+        intent: B::Input,
+        retain: fn(AppliedQuerySupport) -> CandidateReadSupport,
+        result_set: bool,
+    ) -> Result<Vec<V>, CoupledSourceReadStop>
     where
         B: ApplicationQueryBinding<S>,
         B::Input: ApplicationQueryIntent<S, Binding = B>,
@@ -104,7 +147,8 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
                 );
                 super::super::execution::denial::selected_source_read_denied(B::IDENTITY, stop)
             })?;
-        let reader = SourceQueryReaderAccess::ordinary(runtime, &shared, external, self.owner.request);
+        let reader =
+            SourceQueryReaderAccess::ordinary(runtime, &shared, external, self.owner.request);
         reader
             .with_applied_plan::<B, _, SourceQueryObservationStop>(
                 self.execution,
@@ -113,6 +157,23 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
                 pin,
                 &mut ApplicationQueryNativeAccess::acquire(),
                 |plan, native| {
+                    let contract = plan.query.read_family_binding().planning_contract();
+                    if result_set
+                        && contract.managed_index_selection().is_none()
+                        && (!contract.root_paths().is_empty()
+                            || contract.cardinality() != ApplicationQueryCardinality::ExactlyOne)
+                    {
+                        let (values, support) = runtime.project_applied_discovery::<B, V>(
+                            self.execution,
+                            plan,
+                            pin,
+                            native,
+                        )?;
+                        self.owner
+                            .retain_discovery_support(self.execution, subject, retain(support))
+                            .map_err(SourceQueryObservationStop::CurrentControl)?;
+                        return Ok(values);
+                    }
                     let source = runtime.project_applied_source_plan::<B, V>(
                         self.execution,
                         &reader,
@@ -134,7 +195,7 @@ impl<S: ApplicationSchema> SynchronousOutputAssembly<'_, '_, '_, '_, S> {
                     self.owner
                         .retain_discovery_support(self.execution, subject, retain(support))
                         .map_err(SourceQueryObservationStop::CurrentControl)?;
-                    Ok(source.value)
+                    Ok(vec![source.value])
                 },
             )
             .map_err(|cause| {

@@ -1,9 +1,6 @@
 use super::projected_field_values::IndexProjectionSource;
 use crate::history::data::CommitId;
-use crate::indexes::data::{
-    DerivedIndexBuildOutcome, DerivedIndexBuildRequest,
-};
-pub(crate) use checkpoint_admission::{verify_checkpoint_index_bases, CheckpointIndexProjections};
+use crate::indexes::data::{DerivedIndexBuildOutcome, DerivedIndexBuildRequest};
 pub(crate) use maintenance::PreparedForkIndexSelection;
 pub(crate) use worth_relational_indexes::internal_port::indexes::authority::{
     checkpoint_admission, reconstruction_build,

@@ -12,7 +12,8 @@ use crate::lineage::naming_pages::builder::seal_pages;
 use crate::lineage::naming_pages::store::ColdNamingStore;
 use crate::lineage::naming_pages::tables::{branch_key_digest, row_key, GROUP_LOG};
 use crate::lineage::naming_pages::{
-    BranchNamingRoot, CheckpointNamingState, GroupStateHeader, NameIndexHeader, SchemeHeader,
+    BranchNamingRoot, CheckpointNamingState, GroupStateHeader, NameIndexHeader, RetiredBranchFork,
+    SchemeHeader,
 };
 use crate::lineage::tiered::{CowMap, NamingBaseLink, PinnedNamingStore};
 
@@ -252,6 +253,11 @@ impl FrozenLineageNaming {
 
     pub fn captured_branches(&self) -> &CapturedNamingBranches {
         &self.captured_branches
+    }
+
+    /// Exact retired ancestry needed by an in-memory recovery image.
+    pub fn retired_checkpoint_forks(&self, branches: BTreeSet<BranchId>) -> Vec<RetiredBranchFork> {
+        forest::build_fork_forest(self, None, &branches).retired_forks
     }
 
     /// Seals the committed branch roster and group log into `sink`.

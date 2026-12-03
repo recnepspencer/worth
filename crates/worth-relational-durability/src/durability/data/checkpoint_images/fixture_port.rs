@@ -31,6 +31,7 @@ pub trait DurableCheckpointFieldsFixturePort {
     fn envelopes_mut_for_test(&mut self) -> &mut Vec<PositionedCanonicalCommit>;
     fn record_identity_mut_for_test(&mut self) -> &mut DurableRecordIdentityState;
     fn record_identity_for_test(&self) -> &DurableRecordIdentityState;
+    fn remove_retired_fork_edges_for_test(&mut self);
     fn retired_branch_names_mut_for_test(
         &mut self,
     ) -> &mut Vec<worth_relational_contracts::internal_port::history::data::coordinates::BranchId>;
@@ -111,6 +112,10 @@ impl DurableCheckpointFieldsFixturePort for DurableCheckpoint {
 
     fn record_identity_for_test(&self) -> &DurableRecordIdentityState {
         &self.record_identity
+    }
+
+    fn remove_retired_fork_edges_for_test(&mut self) {
+        self.retired_forks.clear();
     }
 
     fn retired_branch_names_mut_for_test(

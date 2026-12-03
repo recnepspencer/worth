@@ -26,10 +26,14 @@ use crate::physical_runtime::record_serving::residency::serving_artifacts::Servi
 use crate::physical_runtime::record_serving::{RecordAppendDenial, RecordAppendError};
 use crate::physical_runtime::SealedGeneration;
 
-/// The most live bytes one repack relocates (the rewrite span ceiling).
-pub(super) const RELOCATION_LIMIT: u64 = 192 * 1024;
 /// Sealed generations one selection call may scan.
 const SCAN_LIMIT: usize = 16;
+
+pub(in crate::physical_runtime) enum SealedRepackSelection {
+    Candidate(SealedGeneration),
+    ScanExhausted,
+    Idle,
+}
 
 /// One sealed generation file under the root it was read from.
 pub(super) struct SealedGenerationScan {
@@ -42,10 +46,14 @@ pub(super) struct SealedGenerationScan {
 }
 
 impl SealedGenerationScan {
-    /// At most half the file is live and its live bytes fit one repack.
+    /// At most half of the generation file holds routed payload.
     fn worth_repacking(&self) -> bool {
-        self.live_bytes.saturating_mul(2) <= self.file_bytes && self.live_bytes <= RELOCATION_LIMIT
+        sealed_payload_is_sparse(self.live_bytes, self.file_bytes)
     }
+}
+
+fn sealed_payload_is_sparse(live_bytes: u64, file_bytes: u64) -> bool {
+    live_bytes <= file_bytes / 2
 }
 
 fn damaged() -> RecordAppendError {
@@ -184,12 +192,11 @@ impl RecordPublicationDirector {
     /// (created by this repack pass itself) is skipped so the cursor wraps
     /// around to older generations instead of chasing its own output. A
     /// generation a durable pin has held since its birth is skipped (repacking
-    /// it would only duplicate it while the pin keeps the original), as is one
-    /// with nothing live when the root has no inline tail to carry its repack.
+    /// it would only duplicate it while the pin keeps the original).
     pub(in crate::physical_runtime) fn next_sealed_page_repack(
         &self,
         ceiling: Option<SealedGeneration>,
-    ) -> Result<Option<SealedGeneration>, RecordAppendError> {
+    ) -> Result<SealedRepackSelection, RecordAppendError> {
         let (root, _) = self.root_owner.snapshot();
         let page_bytes = u64::from(self.format.declaration().page_size().bytes());
         let allocation = self
@@ -208,7 +215,10 @@ impl RecordPublicationDirector {
             self.access,
             root.clone(),
         );
-        let start = self.superseded_inline.repack_cursor();
+        let start = *self
+            .sealed_repack_cursor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut order = ResumeOrder::after(start);
         let mut minimum = start.map_or(1, |cursor| cursor.segment);
         let mut examined = 0;
@@ -219,7 +229,7 @@ impl RecordPublicationDirector {
                 .map_err(|_| damaged())?
             else {
                 if !order.wrap() {
-                    return Ok(None);
+                    return Ok(SealedRepackSelection::Idle);
                 }
                 minimum = 1;
                 continue;
@@ -242,14 +252,17 @@ impl RecordPublicationDirector {
                 }
                 match order.admit(candidate) {
                     Admission::Skip => continue,
-                    Admission::Done => return Ok(None),
+                    Admission::Done => return Ok(SealedRepackSelection::Idle),
                     Admission::Consider => {}
                 }
                 if examined == SCAN_LIMIT {
-                    return Ok(None);
+                    return Ok(SealedRepackSelection::ScanExhausted);
                 }
                 examined += 1;
-                self.superseded_inline.set_repack_cursor(candidate);
+                *self
+                    .sealed_repack_cursor
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(candidate);
                 if self.root_owner.pinned_since_birth(
                     crate::physical_runtime::durability::RetiredArtifact::Segment {
                         segment: candidate.segment,
@@ -260,12 +273,9 @@ impl RecordPublicationDirector {
                 }
                 if self
                     .scan_sealed_generation(&allocation, &root, candidate)?
-                    .is_some_and(|scan| {
-                        scan.worth_repacking()
-                            && (!scan.live.is_empty() || root.last_inline_record().is_some())
-                    })
+                    .is_some_and(|scan| scan.worth_repacking())
                 {
-                    return Ok(Some(candidate));
+                    return Ok(SealedRepackSelection::Candidate(candidate));
                 }
             }
             minimum = segment.get().checked_add(1).ok_or_else(damaged)?;
@@ -313,7 +323,7 @@ impl ResumeOrder {
 
 #[cfg(test)]
 mod resume_order_tests {
-    use super::{Admission, ResumeOrder, SealedGeneration};
+    use super::{sealed_payload_is_sparse, Admission, ResumeOrder, SealedGeneration};
 
     fn generation(segment: u64, generation: u64) -> SealedGeneration {
         SealedGeneration {
@@ -341,6 +351,19 @@ mod resume_order_tests {
             if !order.wrap() {
                 return visited;
             }
+        }
+    }
+
+    #[test]
+    fn sparse_generations_are_eligible_at_every_page_boundary() {
+        for file_bytes in (16 * 1024..=512 * 1024).step_by(16 * 1024) {
+            let half = file_bytes / 2;
+            assert!(sealed_payload_is_sparse(0, file_bytes));
+            assert!(sealed_payload_is_sparse(half, file_bytes), "{file_bytes}");
+            assert!(
+                !sealed_payload_is_sparse(half + 1, file_bytes),
+                "{file_bytes}"
+            );
         }
     }
 

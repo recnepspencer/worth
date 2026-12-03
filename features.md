@@ -170,6 +170,8 @@ Multiple independent actions can be staged into a single atomic batch with per-s
 
 ### Derived Output Graphs, Readiness Contracts & Topological Feature Refresh
 Producers can declare required, on-demand, or discovered derived outputs (like CAD geometry features computed from sketches and parameters) along with explicit feature/producer readiness contracts and required pairs, connected in an acyclic dependency graph. When an input changes, WORTH refreshes affected downstream outputs in topological order, deduplicating diamonds so each feature recomputes at most once, and supports `input_cutoff` to skip unchanged branches.
+Coupled occurrence discovery supports typed root paths through named derived relations, including dependencies through a child record. The edit envelope retains the complete selection and publishes the ordered outputs together.
+
 - **Tie in when:** Merging branches with derived outputs — producers opting into causal branch merge must declare a pure fresh-evaluation contract (any needed history must be an authored input), and readiness contracts must stay aligned across schema changes.
 
 ### Commit-Boundary Business Invariants
@@ -280,7 +282,7 @@ Instead of field-merging derived outputs (like CAD geometry or computed risk sco
 
 Authored changes and settlement-coupled derived outputs publish atomically in one composite commit on all six settlement paths. These are `merge_reviewed` (through `merge`), `approve_merge`, `cherry_pick`, `revert_commit`, `reapply_undone` (through `reapply_undone_merge`), and `promote_from_fork`. A coupled producer refusal leaves the branch head unchanged, and recovery can finish an interrupted publication once. Remaining uncoupled outputs can be recomputed separately. Lean 4 proofs and Quint models cover the atomic publication contract, with Memory and Directory conformance traces. See [Atomic derived settlement](docs/capability-index.md#atomic-derived-settlement).
 
-- **Tie in when:** Building derived features that should survive branch merges — make any required history an explicit authored input so the producer satisfies fresh evaluation.
+A family with an ordinary identity-reconciling producer can install a separate `merge_only` fresh producer for atomic settlement. The fresh operation computes from merged authored inputs.
 
 ### Structural Ownership & Incremental Footprints Across Merges
 Ensures 2-parent merges, restores, and cherry-picks never orphan owned children or silently cascade-delete unreviewed subtrees, updates maintained spatial/prefix/predicate indexes and governed watches incrementally without full rebuilds, and supports cold-residency historical reads across 2-parent merge commits.

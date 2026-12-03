@@ -1,174 +1,172 @@
-//! Full derived-selection validation at checkpoint import, never ordinary maintenance.
-use super::super::projected_field_values::*;
-use crate::contracts::durability::data::recovery_errors::{DurabilityError, DurabilityErrorOwnerPort as _};
-use crate::contracts::durability::data::recovery_stop::RelationalRecoveryStop;
-use crate::contracts::indexes::data::basis_checkpoint::IndexBasisCheckpoint;
-use crate::contracts::history::data::coordinates::BranchId;
+//! Selection admission shared by materialized recovery and authenticated carry.
+use super::super::projected_field_values::IndexProjectionSource;
 use crate::branch::indexes::data::DerivedIndexGeneration;
 use crate::branch::runtime::state::subsystems::history::HistorySubsystem;
+use crate::contracts::durability::data::recovery_errors::{DurabilityError, DurabilityErrorOwnerPort as _};
+use crate::contracts::durability::data::recovery_stop::{account_work, RelationalRecoveryStop};
+use crate::contracts::history::data::coordinates::{BranchId, CommitId};
+use crate::contracts::indexes::data::basis_checkpoint::IndexBasisCheckpoint;
+use crate::contracts::indexes::data::definition::{DerivedIndexDefinition, DerivedIndexGenerationId, DerivedIndexId};
+use crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane;
 use crate::runtime::state::subsystems::indexing::IndexingState;
-use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 use std::collections::BTreeMap;
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
+use std::sync::Arc;
+use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
+use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
 use worth_relational_branch::internal_port::indexes::data::relation_join_index::RelationJoinIndexOwnerPort as _;
+use worth_relational_branch::internal_port::indexes::retained_definition::RetainedDerivedIndexDefinition;
+use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 
-#[derive(Debug)]
-pub struct CheckpointIndexProjections {
-    context:
-        worth_relational_branch::internal_port::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext,
-}
+use crate::contracts::execution::request_work::RequestWorkBudget;
+use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext;
 
-impl CheckpointIndexProjections {
-    pub fn from_context(
-        context: worth_relational_branch::internal_port::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext,
-    ) -> Self {
-        Self { context }
-    }
+pub(crate) struct AdmittedCheckpointIndexBasis<'a>(&'a IndexBasisCheckpoint);
 
-    pub fn context(
-        &self,
-    ) -> &worth_relational_branch::internal_port::visibility::materialization::read_records::projection::checkpoint_context::CheckpointProjectionContext
-{
-        &self.context
+impl<'a> AdmittedCheckpointIndexBasis<'a> {
+    pub(crate) fn basis(self) -> &'a IndexBasisCheckpoint {
+        self.0
     }
 }
 
-pub fn verify_checkpoint_index_bases(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    indexes: &IndexingState,
+pub fn restore_eager_checkpoint_index_bases(
+    lane: &ReconstructionLane<'_>,
+    execution: &ExecutionRequest<'_, '_>,
+    history: &HistorySubsystem,
+    indexes: &mut IndexingState,
     bases: &[IndexBasisCheckpoint],
-    projections: &CheckpointIndexProjections,
-    roots: &BTreeMap<
-        crate::contracts::history::data::coordinates::CommitId,
-        std::sync::Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
-    >,
+    projections: &CheckpointProjectionContext,
+    roots: &BTreeMap<CommitId, Arc<RelationalBranchRoot>>,
 ) -> Result<(), RelationalRecoveryStop> {
-    crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane::enter_reconstruction(|lane| {
-        for basis in bases {
-            let root = roots
-                .get(&basis.commit)
-                .ok_or_else(|| corrupt("index basis has no selected checkpoint root"))?;
-            let selection = root.admit_checkpoint_projection(lane, execution, &basis.branch)?;
-            let projection = projections.context.project(lane, selection);
-            verify_basis(lane, execution, indexes, basis, projection.view())?;
+    require_checkpoint_index_basis_order(execution, bases)?;
+    for basis in bases {
+        let root = roots
+            .get(&basis.commit)
+            .ok_or_else(|| corrupt("index basis has no selected checkpoint root"))?;
+        let selection = root.admit_checkpoint_projection(lane, execution, &basis.branch)?;
+        let projection = projections.project(lane, selection);
+        if root.commit_id() != Some(basis.commit)
+            || projection.view().version_id() != basis.version
+            || root.schema_authority().schema_version() != basis.schema
+        {
+            return Err(corrupt("index basis mismatches selected checkpoint root").into());
         }
-        Ok(())
-    })
-}
-pub fn verify_basis(
-    lane: &crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane<
-        '_,
-    >,
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    indexes: &IndexingState,
-    basis: &IndexBasisCheckpoint,
-    projection: &VisibilityProjectionView,
-) -> Result<(), RelationalRecoveryStop> {
-    let lease = match execution.allocation_policy() {
-        worth_execution::ExecutionAllocationPolicy::Execution(lease) => Some(lease),
-        worth_execution::ExecutionAllocationPolicy::SystemAllocation => None,
-    };
-    let work = crate::contracts::execution::request_work::RequestWorkBudget::new();
-    let root = projection
-        .selected_root()
-        .ok_or_else(|| corrupt("index checkpoint root is unavailable"))?;
-    if projection.version_id() != basis.version
-        || root.commit_id() != Some(basis.commit)
-        || root.schema_authority().schema_version() != basis.schema
-    {
-        return Err(corrupt("index basis mismatches selected checkpoint root").into());
-    }
-    let source = IndexProjectionSource::selected(projection);
-    for (index, generation) in basis
-        .bindings
-        .iter()
-        .map(|(index, generation)| (index, Some(generation)))
-        .chain(basis.empty.iter().map(|index| (index, None)))
-    {
-        let definition = indexes
-            .definition(*index)
-            .ok_or_else(|| corrupt("index basis definition is unavailable"))?;
-        let mut expected = super::execute_index_packets(
-            lane,
+        let admitted = admit_checkpoint_index_basis(
             execution,
-            &source,
-            super::plan_index_packets(vec![definition.as_ref().clone()]),
-            lease,
-            Some(&work),
-        )
-        .map_err(|denial| {
-            let crate::contracts::indexes::data::execution_denial::DerivedIndexExecutionDenialKind::Cause(cause) = denial.kind;
-            RelationalRecoveryStop::from(cause)
-        })?;
-        let expected = expected
-            .pop()
-            .and_then(|(_, result)| result.entries)
-            .ok_or_else(|| corrupt("checkpoint index projection is unavailable"))?;
-        let agrees = if let Some(generation) = generation {
-            indexes
-                .checkpoint_generation(*generation)
-                .is_some_and(|generation| generation.entries == expected)
-        } else {
-            use worth_relational_branch::internal_port::indexes::data::DerivedIndexEntries as E;
-            match &expected {
-                E::EntityField(rows) => rows.is_empty(),
-                E::RelationField(rows) => rows.is_empty(),
-                E::RelatedEntityOrdering(rows) => rows.is_empty(),
-                E::IncomingRelationFieldAggregate(rows) => rows.is_empty(),
-                E::RelationJoin(rows) => {
-                    rows.is_empty()
-                        && rows.legs().is_some_and(|legs| {
-                            legs.left.relation_count() == 0 && legs.right.relation_count() == 0
-                        })
-                }
-            }
-        };
-        if !agrees {
-            return Err(
-                corrupt("checkpoint index selection differs from its authoritative root").into(),
-            );
+            history,
+            CheckpointIndexCatalog::Restored(indexes),
+            basis,
+            Some(EagerIndexVerification {
+                lane,
+                projection: projection.view(),
+                work: RequestWorkBudget::new(),
+            }),
+        )?;
+        indexes.restore_basis_selection(admitted);
+    }
+    Ok(())
+}
+
+pub fn restore_authenticated_checkpoint_index_basis(
+    execution: &ExecutionRequest<'_, '_>,
+    history: &HistorySubsystem,
+    indexes: &mut IndexingState,
+    basis: &IndexBasisCheckpoint,
+) -> Result<(), RelationalRecoveryStop> {
+    let admitted = admit_checkpoint_index_basis(
+        execution,
+        history,
+        CheckpointIndexCatalog::Restored(indexes),
+        basis,
+        None,
+    )?;
+    indexes.restore_basis_selection(admitted);
+    Ok(())
+}
+
+pub fn require_checkpoint_index_basis_order(
+    execution: &ExecutionRequest<'_, '_>,
+    bases: &[IndexBasisCheckpoint],
+) -> Result<(), RelationalRecoveryStop> {
+    for pair in bases.windows(2) {
+        account_work(execution, 1)?;
+        if (&pair[0].branch, pair[0].version) >= (&pair[1].branch, pair[1].version) {
+            return Err(corrupt("unordered checkpoint index basis").into());
         }
     }
     Ok(())
 }
 
-/// Verify the selected root and index bindings of an authenticated cold
-/// `derived_indexes` checkpoint member using headers and catalog lookups
-/// (`proofs/lean/lazy_cold_reopen/`). This reads no cold region pages.
-pub fn verify_basis_headers(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    history: &HistorySubsystem,
-    indexes: &IndexingState,
-    basis: &IndexBasisCheckpoint,
-    projection: &VisibilityProjectionView,
-    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
-) -> Result<(), RelationalRecoveryStop> {
-    let root = projection
-        .selected_root()
-        .ok_or_else(|| corrupt("index checkpoint root is unavailable"))?;
-    if projection.version_id() != basis.version
-        || root.commit_id() != Some(basis.commit)
-        || root.schema_authority().schema_version() != basis.schema
-    {
-        return Err(corrupt("index basis mismatches selected checkpoint root").into());
+pub(crate) enum CheckpointIndexCatalog<'a> {
+    Restored(&'a IndexingState),
+    Captured {
+        definitions: &'a [RetainedDerivedIndexDefinition],
+        generations:
+            &'a ExecutionOrderedMap<DerivedIndexGenerationId, &'a Arc<DerivedIndexGeneration>>,
+    },
+}
+
+impl CheckpointIndexCatalog<'_> {
+    fn definition(&self, index: DerivedIndexId) -> Option<&DerivedIndexDefinition> {
+        match self {
+            Self::Restored(state) => state.definition(index),
+            Self::Captured { definitions, .. } => {
+                definitions.iter().find(|item| item.index_id == index)
+            }
+        }
+        .map(AsRef::as_ref)
     }
-    for (index, generation_id) in &basis.bindings {
-        crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
-        let definition = indexes
+
+    fn generation(&self, id: DerivedIndexGenerationId) -> Option<Arc<DerivedIndexGeneration>> {
+        match self {
+            Self::Restored(state) => state.checkpoint_generation(id),
+            Self::Captured { generations, .. } => generations
+                .get(&id)
+                .map(|generation| Arc::clone(generation)),
+        }
+    }
+}
+
+pub(crate) struct EagerIndexVerification<'a, 'lane> {
+    lane: &'a ReconstructionLane<'lane>,
+    projection: &'a VisibilityProjectionView,
+    work: RequestWorkBudget,
+}
+
+/// The same admitted commit, definition, binding affinity and fork provenance
+/// are required for all paths. Eager recovery also compares materialized rows.
+pub(crate) fn admit_checkpoint_index_basis<'basis>(
+    execution: &ExecutionRequest<'_, '_>,
+    history: &HistorySubsystem,
+    catalog: CheckpointIndexCatalog<'_>,
+    basis: &'basis IndexBasisCheckpoint,
+    eager: Option<EagerIndexVerification<'_, '_>>,
+) -> Result<AdmittedCheckpointIndexBasis<'basis>, RelationalRecoveryStop> {
+    account_work(execution, 1)?;
+    history.validate_recovered_scoped_index_basis(
+        execution,
+        &basis.branch,
+        basis.commit,
+        basis.version,
+        basis.schema,
+    )?;
+    let mut last = None;
+    for (index, generation) in &basis.bindings {
+        account_work(execution, 1)?;
+        if last.is_some_and(|last| last >= *index) {
+            return Err(corrupt("unordered checkpoint index bindings").into());
+        }
+        last = Some(*index);
+        let definition = catalog
             .definition(*index)
             .ok_or_else(|| corrupt("index basis definition is unavailable"))?;
-        let Some(generation) = indexes.checkpoint_generation(*generation_id) else {
-            return Err(
-                corrupt("checkpoint index selection differs from its authoritative root").into(),
-            );
-        };
+        let generation = catalog
+            .generation(*generation)
+            .ok_or_else(|| corrupt("index basis generation is unavailable"))?;
         if generation.index_id != *index
             || generation.applicability.version_id > basis.version
             || generation.applicability.schema_version != basis.schema
         {
-            return Err(
-                corrupt("checkpoint index selection differs from its authoritative root").into(),
-            );
+            return Err(corrupt("index basis binding has inconsistent affinity").into());
         }
         validate_checkpoint_binding_lineage(
             execution,
@@ -176,26 +174,94 @@ pub fn verify_basis_headers(
             &basis.branch,
             definition.branch_scoped,
             &generation,
-            retired_fork_parent,
         )?;
-    }
-    for index in &basis.empty {
-        crate::contracts::durability::data::recovery_stop::account_work(execution, 1)?;
-        if indexes.definition(*index).is_none() {
-            return Err(corrupt("index basis definition is unavailable").into());
+        if let Some(eager) = &eager {
+            verify_index_content(eager, execution, definition, Some(&generation))?;
         }
+    }
+    let mut last = None;
+    for index in &basis.empty {
+        account_work(execution, 1)?;
+        if last.is_some_and(|last| last >= *index) {
+            return Err(corrupt("unordered checkpoint empty index selections").into());
+        }
+        last = Some(*index);
+        if basis
+            .bindings
+            .binary_search_by_key(index, |(bound, _)| *bound)
+            .is_ok()
+        {
+            return Err(corrupt("checkpoint index is both bound and empty").into());
+        }
+        let definition = catalog
+            .definition(*index)
+            .ok_or_else(|| corrupt("index basis definition is unavailable"))?;
+        if let Some(eager) = &eager {
+            verify_index_content(eager, execution, definition, None)?;
+        }
+    }
+    Ok(AdmittedCheckpointIndexBasis(basis))
+}
+
+fn verify_index_content(
+    eager: &EagerIndexVerification<'_, '_>,
+    execution: &ExecutionRequest<'_, '_>,
+    definition: &DerivedIndexDefinition,
+    generation: Option<&DerivedIndexGeneration>,
+) -> Result<(), RelationalRecoveryStop> {
+    let lease = match execution.allocation_policy() {
+        worth_execution::ExecutionAllocationPolicy::Execution(lease) => Some(lease),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation => None,
+    };
+    let source = IndexProjectionSource::selected(eager.projection);
+    let mut expected = super::execute_index_packets(
+        eager.lane,
+        execution,
+        &source,
+        super::plan_index_packets(vec![definition.clone()]),
+        lease,
+        Some(&eager.work),
+    )
+    .map_err(|denial| {
+        let crate::contracts::indexes::data::execution_denial::DerivedIndexExecutionDenialKind::Cause(cause) = denial.kind;
+        RelationalRecoveryStop::from(cause)
+    })?;
+    let expected = expected
+        .pop()
+        .and_then(|(_, result)| result.entries)
+        .ok_or_else(|| corrupt("checkpoint index projection is unavailable"))?;
+    let agrees = if let Some(generation) = generation {
+        generation.entries == expected
+    } else {
+        use worth_relational_branch::internal_port::indexes::data::DerivedIndexEntries as E;
+        match &expected {
+            E::EntityField(rows) => rows.is_empty(),
+            E::RelationField(rows) => rows.is_empty(),
+            E::RelatedEntityOrdering(rows) => rows.is_empty(),
+            E::IncomingRelationFieldAggregate(rows) => rows.is_empty(),
+            E::RelationJoin(rows) => {
+                rows.is_empty()
+                    && rows.legs().is_some_and(|legs| {
+                        legs.left.relation_count() == 0 && legs.right.relation_count() == 0
+                    })
+            }
+        }
+    };
+    if !agrees {
+        return Err(
+            corrupt("checkpoint index selection differs from its authoritative root").into(),
+        );
     }
     Ok(())
 }
 
 /// A carried binding joins two independently admitted checkpoint headers.
-pub(crate) fn validate_checkpoint_binding_lineage(
+fn validate_checkpoint_binding_lineage(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     history: &HistorySubsystem,
     branch: &BranchId,
     branch_scoped: bool,
     generation: &DerivedIndexGeneration,
-    retired_fork_parent: &dyn Fn(&BranchId) -> Option<BranchId>,
 ) -> Result<(), RelationalRecoveryStop> {
     let applies = &generation.applicability;
     let authoring_branch = history.validate_recovered_scoped_index_basis(
@@ -210,12 +276,7 @@ pub(crate) fn validate_checkpoint_binding_lineage(
     if branch_scoped
         && &applies.branch_id != branch
         && applies.branch_id != authoring_branch
-        && !history.recovered_index_basis_inherits_scope(
-            execution,
-            branch,
-            &applies.branch_id,
-            retired_fork_parent,
-        )?
+        && !history.recovered_lineage_contains(execution, branch, &applies.branch_id)?
     {
         return Err(corrupt(
             "checkpoint index binding is outside the branch's fork-source lineage",

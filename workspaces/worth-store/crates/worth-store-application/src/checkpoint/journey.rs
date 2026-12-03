@@ -39,11 +39,11 @@ pub(crate) fn checkpoint(
         before_acknowledgement,
         after_acknowledgement,
     );
-    if result.is_ok() {
-        super::reclaim::after_checkpoint(serving, execution);
-        owner.cover_written_wal_bytes(serving);
-    }
-    result
+    let completed = result?;
+    let reclaimed = super::reclaim::after_checkpoint(serving, execution);
+    owner.cover_written_wal_bytes(serving);
+    reclaimed.map_err(|cause| Denial::Reclamation { completed, cause })?;
+    Ok(completed)
 }
 
 /// The Home checkpoint alone. Home close takes this one: closing never
@@ -166,11 +166,11 @@ pub(super) fn recover(
         .map(|_| ());
     let result = finish_handoff(owner, Some(attempt), scope, returned);
     drop(driver);
-    if result.is_ok() {
-        super::reclaim::after_checkpoint(serving, execution);
-        owner.cover_written_wal_bytes(serving);
-    }
-    result
+    let completed = result?;
+    let reclaimed = super::reclaim::after_checkpoint(serving, execution);
+    owner.cover_written_wal_bytes(serving);
+    reclaimed.map_err(|cause| Denial::Reclamation { completed, cause })?;
+    Ok(completed)
 }
 
 fn finish_handoff(

@@ -138,23 +138,25 @@ where
             ))
         })?;
         let rows = context.discover_outgoing::<Discovery<S, C>>(candidate, parent, intent)?;
-        let children = Binding::<S, C>::demands_from_discovery(&rows).map_err(|cause| {
-            SynchronousOutputFailure(CoupledSourceReadStop::from(
-                super::super::WorthQueryOutputDemandDenial::discovery_connection_denied(
-                    connection, cause,
-                ),
-            ))
-        })?;
-        for child in children {
-            capture::schedule_continued(
-                context,
-                next,
-                connection,
-                C::declaration(),
-                child,
-                whole,
-                None,
-            )?;
+        for row in rows {
+            let children = Binding::<S, C>::demands_from_discovery(&row).map_err(|cause| {
+                SynchronousOutputFailure(CoupledSourceReadStop::from(
+                    super::super::WorthQueryOutputDemandDenial::discovery_connection_denied(
+                        connection, cause,
+                    ),
+                ))
+            })?;
+            for child in children {
+                capture::schedule_continued(
+                    context,
+                    next,
+                    connection,
+                    C::declaration(),
+                    child,
+                    whole,
+                    None,
+                )?;
+            }
         }
         Ok(())
     }

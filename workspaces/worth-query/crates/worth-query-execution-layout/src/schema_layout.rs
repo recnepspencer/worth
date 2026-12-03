@@ -150,6 +150,8 @@ pub struct WorthQueryPrimaryRelationLayout {
 
 #[derive(Clone, Debug)]
 pub struct WorthQueryPrimaryFieldLayout {
+    pub(super) projection_scope:
+        std::sync::OnceLock<worth_relational::facade::runtime::ProjectionAspectScope>,
     pub record_presence: Option<AspectFieldLocator>,
     pub requires_record_write: bool,
     pub entity_kind: KindId,
@@ -160,6 +162,19 @@ pub struct WorthQueryPrimaryFieldLayout {
     /// The installed equality index; `None` until installation registers it.
     pub equality_index_id: Option<DerivedIndexId>,
     pub unique: bool,
+}
+
+impl WorthQueryPrimaryFieldLayout {
+    /// Immutable scope for this field. The same layout serves every canonical
+    /// read of the field with no per-read scope construction.
+    pub fn projection_scope(&self) -> &worth_relational::facade::runtime::ProjectionAspectScope {
+        self.projection_scope.get_or_init(|| {
+            worth_relational::facade::runtime::ProjectionAspectScope::fields(
+                self.locator.aspect().aspect_key().clone(),
+                self.locator.field_path().fields().iter().cloned(),
+            )
+        })
+    }
 }
 
 impl WorthQueryPrimaryGraphLayout {

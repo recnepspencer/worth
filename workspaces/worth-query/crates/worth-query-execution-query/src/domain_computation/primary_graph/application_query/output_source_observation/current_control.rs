@@ -22,6 +22,7 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             current: None,
             predecessor: None,
             original: None,
+            fresh_output_kinds: Default::default(),
             observation_refused: Default::default(),
             applied_participants: None,
             authored_prefix: false,
@@ -37,7 +38,9 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
     /// authorization when `shared` pins an older historical snapshot.
     pub fn with_head_security(
         mut self,
-        head_security: Option<&'a crate::facade::product::WorthQuerySelectedProductOperation<'a, S>>,
+        head_security: Option<
+            &'a crate::facade::product::WorthQuerySelectedProductOperation<'a, S>,
+        >,
     ) -> Self {
         self.head_security = head_security;
         self
@@ -75,5 +78,4 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             crate::domain_computation::primary_graph::invariant_projection::WorthQueryOutputAvailabilityDenial::source_query_stop(stop).demand_stop()
         })
     }
-
 }

@@ -11,7 +11,7 @@ use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage
 use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::LineageSubsystem;
 use worth_relational_storage::internal_port::runtime::state::subsystems::record_identity::RecordIdentitySubsystem;
 
-use super::super::super::derived_index_artifacts::restore_checkpoint_derived_index_artifacts;
+use super::super::super::derived_index_artifacts::restore_checkpoint_index_generations;
 use super::super::authority_continuity::validate_checkpoint_lineage_artifact;
 
 pub mod branch_root_images;
@@ -210,6 +210,13 @@ fn prepare_lineage(
             );
         }
     }
+    for edge in &checkpoint.retired_forks {
+        lineage.record_fork_ancestry_metadata(
+            edge.branch.clone(),
+            edge.parent.clone(),
+            contracts::history::data::coordinates::CommitId(edge.fork_commit),
+        );
+    }
     super::recovered_group_lineage::install_recovered_group_lineage(
         checkpoint
             .envelopes
@@ -272,7 +279,7 @@ fn prepare_indexes(
             )
         })?;
     work.index_definitions_readmitted += checkpoint.index_definitions.len();
-    work.index_generations_readmitted += restore_checkpoint_derived_index_artifacts(
+    work.index_generations_readmitted += restore_checkpoint_index_generations(
         execution,
         lane,
         &mut indexes,

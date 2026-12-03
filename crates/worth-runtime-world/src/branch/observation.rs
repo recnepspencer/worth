@@ -328,6 +328,11 @@ impl ProductBranchObservation {
         self.snapshot().commit().basis()
     }
 
+    /// Native output history at or before this commit can predate settlement.
+    pub fn output_history_cutoff(&self) -> Option<worth_relational::facade::history::CommitId> {
+        self.snapshot().output_history_cutoff()
+    }
+
     pub(crate) fn snapshot(&self) -> &ProductBranchReferenceSnapshot {
         &self.shared.snapshot
     }

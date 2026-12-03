@@ -20,6 +20,7 @@ impl PoolInner {
             return Err(self.pressure(
                 &mut state,
                 PhysicalResidencyPressureDemand {
+                    authority: crate::ResidencyLimitAuthority::RecoveryProfileCeiling,
                     dimension: PhysicalResidencyDimension::OperationScope(scope),
                     scope,
                     requested: 0,
@@ -28,8 +29,11 @@ impl PoolInner {
                 },
             ));
         }
-        state.recovery_operation_bytes_ceiling =
-            state.recovery_operation_bytes_ceiling.min(ceiling);
+        state.recovery_operation_bytes_ceiling = Some(
+            state
+                .recovery_operation_bytes_ceiling
+                .map_or(ceiling, |prior| prior.min(ceiling)),
+        );
         Ok(())
     }
 }

@@ -145,10 +145,11 @@ pub enum PersistedPhysicalRecoveryOperation {
     },
     ChunkReused(PersistedBlobSemanticRecordBinding),
     DedupeQuarantined(PersistedBlobSemanticRecordBinding),
-    /// A terminal release head left the head tree. The only operation whose
-    /// member carries no data record.
+    /// A terminal release head left the head tree.
     TerminalReleaseHeadRetired(PersistedTerminalReleaseHeadRetirementV1),
     RecordAnchorsAdvanced(PersistedRecordAnchorAdvances),
+    /// A sealed generation held no routed records. Its pages leave membership.
+    SealedPagesVacated,
 }
 
 impl PersistedBlobSemanticRecordBinding {
@@ -200,12 +201,20 @@ impl PersistedPhysicalRecoveryOperation {
             }
             | Self::ChunkReused(_)
             | Self::DedupeQuarantined(_)
-            | Self::TerminalReleaseHeadRetired(_) => &[],
+            | Self::TerminalReleaseHeadRetired(_)
+            | Self::SealedPagesVacated => &[],
         }
     }
 
     pub const fn is_terminal_release_head_retired(&self) -> bool {
         matches!(self, Self::TerminalReleaseHeadRetired(_))
+    }
+
+    pub const fn is_record_less(&self) -> bool {
+        matches!(
+            self,
+            Self::TerminalReleaseHeadRetired(_) | Self::SealedPagesVacated
+        )
     }
 
     /// The head-tree frames this operation carries, if any. Exhaustive, so a
@@ -230,7 +239,8 @@ impl PersistedPhysicalRecoveryOperation {
             | Self::DerivedDirectory { .. }
             | Self::ChunkReused(_)
             | Self::DedupeQuarantined(_)
-            | Self::RecordAnchorsAdvanced(_) => None,
+            | Self::RecordAnchorsAdvanced(_)
+            | Self::SealedPagesVacated => None,
         }
     }
 
@@ -242,6 +252,7 @@ impl PersistedPhysicalRecoveryOperation {
     ) -> bool {
         let binding = match self {
             Self::None => return true,
+            Self::SealedPagesVacated => return placements.is_empty(),
             Self::RecordAnchorsAdvanced(anchored) => {
                 return anchored.advances().iter().all(|advance| {
                     records.contains(&advance.record())
@@ -356,42 +367,4 @@ fn admits_classified_append(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        DurableInlineRecordPlacement, PhysicalGeneration, PhysicalGenerationAuthority,
-        PhysicalPageId, PhysicalRecordSlot, PhysicalSegmentId,
-    };
-
-    #[test]
-    fn reused_chunk_claim_admits_inline_placement_and_requires_selected_target() {
-        let record = PersistedRecordIdentity::new([1; 16], 2).unwrap();
-        let other = PersistedRecordIdentity::new([1; 16], 3).unwrap();
-        let binding = PersistedBlobSemanticRecordBinding::new(record, [4; 32], 11).unwrap();
-        let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
-        let segment = authority
-            .segment_cell(PhysicalSegmentId::from_raw(1).unwrap())
-            .with_segment_generation(PhysicalGeneration::from_raw(10).unwrap());
-        let page = authority
-            .page_cell(
-                PhysicalSegmentId::from_raw(1).unwrap(),
-                PhysicalPageId::from_raw(1).unwrap(),
-            )
-            .with_page_generation(PhysicalGeneration::from_raw(10).unwrap());
-        let slot = authority
-            .slot_cell(
-                PhysicalSegmentId::from_raw(1).unwrap(),
-                PhysicalPageId::from_raw(1).unwrap(),
-                PhysicalRecordSlot::from_raw(1).unwrap(),
-            )
-            .with_slot_generation(PhysicalGeneration::from_raw(10).unwrap());
-        let placement = CurrentPhysicalRecordPlacement::Inline(
-            DurableInlineRecordPlacement::legacy_unknown(record, segment, page, slot, 4096, 216)
-                .unwrap(),
-        );
-        let semantic = PersistedPhysicalRecoveryOperation::ChunkReused(binding);
-        assert!(semantic.admits(10, &[record], &[placement]));
-        assert!(!semantic.admits(10, &[other], &[placement]));
-        assert!(!semantic.admits(9, &[record], &[placement]));
-    }
-}
+mod tests;

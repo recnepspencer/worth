@@ -11,6 +11,13 @@ worth_query_decl::facade::worth_query_principal_issuer!(IssuerExampleIssuer);
 
 impl CourtroomWorld {
     pub fn revoke_principal_on_default_product(&self) {
+        self.revoke_principal_on_branch(self.application.current_world());
+    }
+
+    pub fn revoke_principal_on_branch(
+        &self,
+        branch: worth_query_host::facade::product::WorthQueryProductBranch,
+    ) {
         let schema = self.application.installed_schema();
         let binding = schema
             .principal_binding(TemporalPrincipalBinding::reference())
@@ -22,7 +29,7 @@ impl CourtroomWorld {
             .application
             .with_host_advancement(|phase| {
                 self.application
-                    .on_branch(self.application.current_world())
+                    .on_branch(branch)
                     .select(&phase)
                     .expect("the selected product branch remains admitted")
                     .resolve_authenticated_principal(
@@ -39,7 +46,7 @@ impl CourtroomWorld {
             .application
             .with_host_advancement(|phase| {
                 self.application
-                    .on_branch(self.application.current_world())
+                    .on_branch(branch)
                     .select(&phase)
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
@@ -75,7 +82,7 @@ impl CourtroomWorld {
             .application
             .with_host_advancement(|phase| {
                 self.application
-                    .on_branch(self.application.current_world())
+                    .on_branch(branch)
                     .select(&phase)
                     .unwrap()
                     .authorize_operation(

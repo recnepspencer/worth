@@ -1423,8 +1423,6 @@
     "facade::runtime::SnapshotAuthority",
     "facade::runtime::SnapshotGuard",
     "facade::runtime::SnapshotPositionDenial",
-    "facade::runtime::StandingPointReadOutcome",
-    "facade::runtime::StandingPointReadRecord",
     "facade::runtime::StorageStats",
     "facade::runtime::StructuralAspectStateView",
     "facade::runtime::StructuralReadError",

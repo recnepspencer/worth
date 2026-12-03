@@ -37,6 +37,7 @@ impl<'r, S: ApplicationSchema, O, const MUTABLE: bool> Reader<'_, 'r, S, O, MUTA
                 .candidate_identity()
                 .map(|id| id.qualification()),
             self.admitted_contracts.as_deref(),
+            self.source_query,
             self.decision_facts,
         );
         NativeFragmentRead {

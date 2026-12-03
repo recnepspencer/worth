@@ -1,7 +1,7 @@
 use worth_relational_publication::internal_port::visibility::materialization::read_records::reader::pinned_read::RelationalPinnedReadOwnerPort as _;
 use super::*;
 use crate::visibility::materialization::read_records::reader::context::VisibilityReadContext;
-use crate::visibility::snapshot_states::resolution::resolve_snapshot_basis;
+use crate::visibility::snapshot_states::resolution::resolve_snapshot_binding;
 
 impl VisibilityReadContext<'_> {
     /// Capture native immutable custody while the installed owner is borrowed.
@@ -35,12 +35,9 @@ impl VisibilityReadContext<'_> {
         request
             .check_live()
             .map_err(|stop| denied(Denial::Request(stop.into())))?;
-        let snapshot = self
-            .resolved_snapshot_handle(handle)
+        let (snapshot, basis) = resolve_snapshot_binding(self.runtime, handle)
             .ok_or_else(|| denied(Denial::SnapshotUnavailable))?;
-        let basis = resolve_snapshot_basis(self.runtime, &snapshot)
-            .ok_or_else(|| denied(Denial::SnapshotUnavailable))?;
-        let (schema_version, _, _) = basis.projection_root().query_schema_context();
+        let schema_version = basis.projection_root().schema_authority().schema_version();
         let (basis, indexes) = self.pin_indexes(
             basis,
             schema_version,
@@ -50,7 +47,7 @@ impl VisibilityReadContext<'_> {
             &denied,
         )?;
         let context = self
-            .query_plan_context(&snapshot)
+            .query_plan_context_at_basis(&snapshot, basis.basis())
             .ok_or_else(|| denied(Denial::SnapshotUnavailable))?;
         let naming = self.settled_aggregate_naming(&basis);
         Ok(RelationalPinnedRead::capture_exact_pin(

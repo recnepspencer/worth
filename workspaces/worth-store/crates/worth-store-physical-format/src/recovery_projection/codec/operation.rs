@@ -13,6 +13,10 @@ pub(super) fn write_operation(
             field(target, &binding_bytes);
             return;
         }
+        PersistedPhysicalRecoveryOperation::SealedPagesVacated => {
+            field(target, &[12]);
+            return;
+        }
         PersistedPhysicalRecoveryOperation::SessionDeclared(binding) => {
             binding_bytes.push(1);
             *binding
@@ -273,6 +277,7 @@ pub(super) fn read_operation<S: PhysicalRecoveryDecodeStorage>(
                 storage,
             )?,
         ),
+        12 => PersistedPhysicalRecoveryOperation::SealedPagesVacated,
         _ => return Err(PhysicalRecoveryProjectionDenial::Malformed.into()),
     };
     binding.end()?;

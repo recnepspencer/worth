@@ -16,10 +16,12 @@
 //! displaced artifacts, and the round's reclaim passes retire them. The second
 //! round admits an arena the first emptied, so its file leaves within one
 //! checkpoint.
-use worth_execution::ExecutionRequest;
+use super::ApplicationHomeReclamationFailure as Failure;
+use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 use worth_store::physical_runtime::{
     PhysicalArenaEvacuationPassEnd, PhysicalMutationDeadline, PhysicalReclaimBudget,
-    PhysicalReclaimPassEnd, ServingPhysicalRuntime,
+    PhysicalReclaimPassEnd, PhysicalRetirementDenial, PhysicalSealedPageRepackPassEnd,
+    ServingPhysicalRuntime,
 };
 
 /// Artifacts and bytes one reclaim pass may retire.
@@ -44,21 +46,22 @@ const WRITER_EXCLUSION_MILLIS: u64 = 120_000;
 pub(crate) fn after_checkpoint(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
-) {
-    // A stopped request (cancelled, past its deadline) never waits for the writer.
+) -> Result<(), Failure> {
     if execution.consult().is_err() {
-        return;
+        return Ok(());
     }
     let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(WRITER_EXCLUSION_MILLIS)
     else {
-        return;
+        return Ok(());
     };
     let Some(interruption) = retain_interruption_view(execution) else {
-        return;
+        return Ok(());
     };
-    let _ = serving.excluding_home_journal_writers(deadline, Some(&interruption), || {
-        rounds(serving, execution)
-    });
+    serving
+        .excluding_home_journal_writers(deadline, Some(&interruption), || {
+            rounds(serving, execution)
+        })
+        .unwrap_or(Ok(()))
 }
 
 pub(crate) fn retain_interruption_view(
@@ -78,48 +81,72 @@ pub(crate) fn retain_interruption_view(
     }
 }
 
-fn rounds(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) {
+fn rounds(
+    serving: &ServingPhysicalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<(), Failure> {
     for _ in 0..ROUNDS {
-        let repack = serving.repack_sealed_pages_within_request(
+        let Some(repack) = continued(serving.repack_sealed_pages_within_request(
             execution,
             crate::open::physical_admission::placement(),
             REPACK_GENERATIONS,
-        );
-        let Ok(repack) = repack else {
-            return;
+        ))?
+        else {
+            return Ok(());
         };
-        let repacked = repack.repacked_generations > 0;
+        let repacked = repack.repacked_generations > 0
+            || repack.end == PhysicalSealedPageRepackPassEnd::BudgetExhausted;
         // A stopped request (cancelled or past its deadline) ends the round.
-        let Ok(evacuation) = serving.evacuate_arenas_within_request(
+        let Some(evacuation) = continued(serving.evacuate_arenas_within_request(
             execution,
             crate::open::physical_admission::placement(),
             EVACUATION_MOVES,
-        ) else {
-            return;
+        ))?
+        else {
+            return Ok(());
         };
-        if !reclaim(serving, execution) {
-            return;
+        if !reclaim(serving, execution)? {
+            return Ok(());
         }
         let evacuated = evacuation.moved_extents > 0
             || evacuation.end == PhysicalArenaEvacuationPassEnd::AwaitingRetirement;
         if !repacked && !evacuated {
-            return;
+            return Ok(());
         }
     }
+    Ok(())
 }
 
 /// Runs bounded reclaim passes; `false` once the request stopped.
-fn reclaim(serving: &ServingPhysicalRuntime, execution: &ExecutionRequest<'_, '_>) -> bool {
+fn reclaim(
+    serving: &ServingPhysicalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+) -> Result<bool, Failure> {
+    use PhysicalRetirementDenial as Denial;
     for _ in 0..PASSES {
-        let Ok(pass) = serving.reclaim_within_request(
+        let Some(pass) = continued(serving.reclaim_within_request(
             execution,
             PhysicalReclaimBudget::new(PASS_ARTIFACTS, PASS_BYTES),
-        ) else {
-            return false;
+        ))?
+        else {
+            return Ok(false);
         };
-        if !matches!(pass.end, PhysicalReclaimPassEnd::BudgetExhausted) {
-            break;
+        match pass.end {
+            PhysicalReclaimPassEnd::BudgetExhausted => {}
+            PhysicalReclaimPassEnd::Drained
+            | PhysicalReclaimPassEnd::Denied(
+                Denial::Absent | Denial::Protected | Denial::Waiting | Denial::ArenaIndexCapacity,
+            ) => break,
+            PhysicalReclaimPassEnd::Denied(denial) => return Err(Failure::Retirement(denial)),
         }
     }
-    true
+    Ok(true)
+}
+
+fn continued<Pass>(pass: Result<Pass, (Pass, WorkCeilingDenial)>) -> Result<Option<Pass>, Failure> {
+    match pass {
+        Ok(pass) => Ok(Some(pass)),
+        Err((_, WorkCeilingDenial::Stopped(_))) => Ok(None),
+        Err((_, denial)) => Err(Failure::Execution(denial)),
+    }
 }

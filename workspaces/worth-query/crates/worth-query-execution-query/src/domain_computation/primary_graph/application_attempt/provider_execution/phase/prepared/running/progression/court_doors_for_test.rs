@@ -27,6 +27,17 @@ impl<'a, 'provider, Schema, Operation, Input, Scope>
     WorthQueryApplicationCommitProgressionAuthority<'a, 'provider, Schema, Operation, Input, Scope>
 {
     #[doc(hidden)]
+    pub fn check_commit_authorization_for_test(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<(), crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial>
+    where
+        Schema: worth_query_installation::facade::ApplicationSchema,
+    {
+        self.admit_commit_authorization(execution).map(drop)
+    }
+
+    #[doc(hidden)]
     pub fn new_for_test(
         application: &'a dyn crate::ports::ApplicationRuntimeRef<Schema>,
         provider: &'a std::sync::Arc<WorthQueryPrimaryGraphProvider>,
