@@ -2,13 +2,28 @@
 use super::*;
 use std::num::NonZeroU64;
 use worth_foundational::facade::{
-    DurableProductBranchIncarnation, ProgramSupportObligationIdentity, ProgramSupportStatus,
+    AspectValue, CanonicalDigestId, DurableCompositeCommitIdentity,
+    DurableCompositePublicationAttemptIdentity, DurableProductBranchIncarnation,
+    ManagedCleanupObligationIdentity, ManagedRunObligationIdentity, OwnedAsyncObligationIdentity,
+    ProgramSupportObligationIdentity, ProgramSupportStatus,
+};
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryManagedRunCleanupFailureKind, WorthQueryMutationCleanupFailureKind,
 };
 use worth_query_execution::facade::query_obligations::{
-    QueryConditionalDecision, QueryConditionalDecisionRecord, QueryConditionalPosture,
-    QueryOriginalOperationData, QueryOriginalOperationObligation, QueryOriginalOperationPosition,
-    QueryOriginalOperationRecord,
+    QueryAdoptionRecord, QueryBranchAdoptionObligation, QueryConditionalDecision,
+    QueryConditionalDecisionRecord, QueryConditionalPosture, QueryManagedCleanupObligation,
+    QueryManagedCleanupRecord, QueryManagedRunObligation, QueryManagedRunPosture,
+    QueryManagedRunRecord, QueryObligationRecord, QueryOriginalOperationData,
+    QueryOriginalOperationObligation, QueryOriginalOperationPosition, QueryOriginalOperationRecord,
+    QueryResourceHandoff, QueryResourceObligation, QueryResourceOriginal, QueryResourceRecord,
+    QueryStoppedBranchSetObligation,
 };
+use worth_relational::facade::identity::{EntityId, PartitionId};
+use worth_runtime_bridge::facade::{
+    BridgeOwnedAsyncDeclarationDescription, BridgeOwnedAsyncRetention,
+};
+use worth_runtime_world::facade::ProductBranchObservation;
 
 pub(super) fn assert_refused_custody(
     fixture: &WorldHomeFixture,
@@ -27,17 +42,20 @@ pub(super) fn assert_refused_custody(
     let revision = fixture.home.binding().selected().revision();
     let mut admitted = QueryObligationLedger::empty(home);
     let mut generations = QueryObligationPublicationGenerations::from_journal(&admitted);
-    let installed = admitted
-        .prepare(
-            QueryProgramSupportRecord::Install { revision },
-            &mut generations,
-        )
-        .unwrap();
-    assert!(matches!(
-        drive(medium, &installed, execution),
-        Outcome::Committed(_)
-    ));
-    admitted.readmit(installed).unwrap();
+    let successor = CanonicalDigestId::new([7; 32]);
+    for revision in [revision, successor] {
+        let installed = admitted
+            .prepare(
+                QueryProgramSupportRecord::Install { revision },
+                &mut generations,
+            )
+            .unwrap();
+        assert!(matches!(
+            drive(medium, &installed, execution),
+            Outcome::Committed(_)
+        ));
+        admitted.readmit(installed).unwrap();
+    }
     let mut plan = admitted.clone();
 
     let conditional = plan
@@ -74,9 +92,29 @@ pub(super) fn assert_refused_custody(
             &mut generations,
         )
         .unwrap();
+    plan.readmit(original.clone()).unwrap();
+    let mut staged = vec![conditional, original];
+    for acquisition in
+        remaining_acquisitions(observed, branch, revision, successor, plan.position())
+    {
+        let scope = match acquisition {
+            QueryObligationRecord::Adoption(_) => None,
+            _ => Some(branch),
+        };
+        let frame = plan
+            .prepare_scoped(acquisition, scope, &mut generations)
+            .unwrap();
+        plan.readmit(frame.clone()).unwrap();
+        staged.push(frame);
+    }
     drop(bootstrap);
-    let staged = [conditional, original];
     for frame in &staged {
+        assert!(admitted.has_open_branch_obligations(
+            branch,
+            None,
+            std::slice::from_ref(frame),
+            |_| false
+        ));
         assert!(matches!(
             medium.stage_publication(execution, frame),
             Outcome::Staged
@@ -137,6 +175,108 @@ pub(super) fn assert_refused_custody(
         drive(medium, &fresh, execution),
         Outcome::Committed(_)
     ));
+}
+
+fn remaining_acquisitions(
+    observed: &ProductBranchObservation,
+    branch: DurableProductBranchIncarnation,
+    revision: CanonicalDigestId,
+    successor: CanonicalDigestId,
+    previous: u64,
+) -> [QueryObligationRecord; 5] {
+    let owner = branch.owner();
+    let home = owner.home();
+    let position = |offset| NonZeroU64::new(previous + offset).unwrap();
+    let name = observed.branch_identity().name().as_str();
+    let selected = observed.selected_commit().ordinal();
+    let attempt = DurableCompositePublicationAttemptIdentity::from_recorded(owner, selected + 1);
+    [
+        QueryManagedRunRecord::Retain(QueryManagedRunObligation {
+            identity: ManagedRunObligationIdentity::from_recorded(home, position(1)),
+            logical_run: "bind-balance".into(),
+            original_attempt: "first-attempt".into(),
+            attempt: "first-attempt".into(),
+            posture: QueryManagedRunPosture::Active,
+            original: None,
+            recovery: None,
+            cold_release: None,
+        })
+        .into(),
+        QueryManagedCleanupRecord::Retain(QueryManagedCleanupObligation {
+            identity: ManagedCleanupObligationIdentity::from_recorded(home, position(2)),
+            run: "bind-balance".into(),
+            failure: WorthQueryMutationCleanupFailureKind::Native(
+                WorthQueryManagedRunCleanupFailureKind::ProviderMemoryRetained,
+            ),
+            original: None,
+            release: None,
+            cold_release: None,
+        })
+        .into(),
+        QueryResourceRecord::Retain(QueryResourceObligation {
+            identity: OwnedAsyncObligationIdentity::from_recorded(home, position(3)),
+            original: balance_resource(name, selected, revision),
+            handoff: QueryResourceHandoff::default(),
+            cold_release: None,
+        })
+        .into(),
+        QueryAdoptionRecord::RetainBranch(QueryBranchAdoptionObligation {
+            attempt,
+            source: revision,
+            target: successor,
+            branch: name.into(),
+            lifecycle: branch.ordinal(),
+            generation: 1,
+            expected: DurableCompositeCommitIdentity::from_recorded(owner, selected),
+            selected_entity_count: 0,
+            migration: None,
+        })
+        .into(),
+        QueryAdoptionRecord::RetainStopped(QueryStoppedBranchSetObligation {
+            attempt,
+            target: successor,
+            remaining: vec![(name.into(), branch.ordinal(), revision)],
+            performed: Vec::new(),
+            stop_diagnostic: "recovery before effect cutover".into(),
+            selection_work: 1,
+        })
+        .into(),
+    ]
+}
+
+fn balance_resource(
+    branch: &str,
+    commit: u64,
+    revision: CanonicalDigestId,
+) -> QueryResourceOriginal {
+    let account = EntityId::new(PartitionId(1), 0, 0);
+    QueryResourceOriginal {
+        binding: "set-balance".into(),
+        package: *revision.bytes(),
+        schema: *revision.bytes(),
+        branch: branch.into(),
+        commit,
+        principal: account,
+        scope_subject: account,
+        scope_aspect: "account".into(),
+        scope_fields: vec!["balance".into()],
+        scope_value: AspectValue::UInt64(0),
+        query: *revision.bytes(),
+        parameters: vec![],
+        input: AspectValue::UInt64(1),
+        declaration: BridgeOwnedAsyncDeclarationDescription {
+            identity: "balance-quote".into(),
+            payload_contract: 1,
+            max_payload_bytes: 64,
+            retry_max_attempts: 1,
+            retry_delay_ticks: 1,
+            timeout_ticks: 1,
+            managed_queue_capacity: Some(NonZeroU64::MIN),
+            retention: BridgeOwnedAsyncRetention::ProcessLocal,
+            policies: None,
+            keyed: None,
+        },
+    }
 }
 
 fn emit_trace(fenced: bool, open_after_acknowledgment: bool) {

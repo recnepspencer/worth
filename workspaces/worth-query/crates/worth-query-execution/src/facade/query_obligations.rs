@@ -1,7 +1,8 @@
 //! Query-owned support obligation artifacts and trusted Home transport.
 pub use crate::domain_computation::primary_graph::query_obligations::{
-    QueryAcceptedOutputRecord, QueryAcceptedOutputReference, QueryColdObligationFold,
-    QueryColdRelease, QueryColdReleaseSubject, QueryColdReleaseTerminal, QueryConditionalDecision,
+    QueryAcceptedOutputRecord, QueryAcceptedOutputReference, QueryAdoptionRecord,
+    QueryBranchAdoptionObligation, QueryColdObligationFold, QueryColdRelease,
+    QueryColdReleaseSubject, QueryColdReleaseTerminal, QueryConditionalDecision,
     QueryConditionalDecisionRecord, QueryConditionalOriginal, QueryConditionalPosture,
     QueryEndedIncarnation, QueryManagedCleanupObligation, QueryManagedCleanupOriginal,
     QueryManagedCleanupRecord, QueryManagedCleanupRelease, QueryManagedExecutionRelease,
@@ -17,7 +18,7 @@ pub use crate::domain_computation::primary_graph::query_obligations::{
     QueryOwnedAsyncRetention, QueryOwnedAsyncRetryCause, QueryOwnedAsyncTerminal,
     QueryProgramSupportObligation, QueryProgramSupportRecord, QueryResourceHandoff,
     QueryResourceObligation, QueryResourceOriginal, QueryResourceRecord, QueryResourceRelease,
-    QueryResourceResultKind, QUERY_OBLIGATION_FRAME_MAX_BYTES,
+    QueryResourceResultKind, QueryStoppedBranchSetObligation, QUERY_OBLIGATION_FRAME_MAX_BYTES,
 };
 pub use worth_foundational::facade::{
     ProgramSupportObligationIdentity, ProgramSupportObligationKind, ProgramSupportStatus,
