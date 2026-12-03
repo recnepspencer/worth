@@ -135,7 +135,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
             })?;
         }
         let branch_custody =
-            super::branch_merge::lock_branch_obligation_fence(self.application, &head)
+            super::branch_merge::lock_branch_obligation_fence(self.application, &head, &execution)
                 .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled)?;
         drop(head);
         let pending_correction = self

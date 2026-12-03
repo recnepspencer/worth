@@ -336,7 +336,7 @@ impl<P: InstallableProgram, Posture, Promotion> Fork<P, Posture, Promotion> {
                     ForkSettlement::enter(&self.custody.environments, graph, &phase, &execution);
                 let observed = home_branch_observation(graph, self.custody.branch)
                     .map_err(ForkDenial::BranchObservation)?;
-                let custody = lock_branch_obligation_fence(graph, &observed).map_err(|_| {
+                let custody = lock_branch_obligation_fence(graph, &observed, &execution).map_err(|_| {
                     ForkDenial::BranchClose(
                         worth_query_execution::facade::product::WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
                     )

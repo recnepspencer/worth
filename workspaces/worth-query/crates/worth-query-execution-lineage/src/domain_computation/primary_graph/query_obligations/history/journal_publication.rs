@@ -26,6 +26,18 @@ impl QueryObligationPublication<'_> {
     pub(super) const fn history(&self) -> &QueryObligationHistory {
         self.lifecycle
     }
+    /// Advance the staged prefix before a custody decision, keeping this
+    /// driver held through the caller's retirement handoff.
+    pub fn settle_staged_prefix(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), QueryObligationDenial> {
+        if let Some(medium) = self.lifecycle.medium.get() {
+            self.settle_staged(medium.as_ref(), request, true)?;
+        }
+        Ok(())
+    }
+
     /// This carrier owns the original driver, never the token-state lock.
     /// Staged frames settle first, publishing the Home's stage if they must.
     pub fn finish_pending(

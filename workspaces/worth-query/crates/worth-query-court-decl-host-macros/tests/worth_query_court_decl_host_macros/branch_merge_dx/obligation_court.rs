@@ -35,6 +35,38 @@ fn refused<T>(outcome: Result<T, BranchDenial>) {
 }
 
 #[test]
+fn an_invariant_refused_atomic_run_leaves_its_child_branch_discardable() {
+    on_each_medium("refused-run-close", |room| {
+        let branch = room.cut(room.main(), "refused");
+        let before = room.revision(branch);
+        let writer = room.session().on_branch(branch);
+        let denial = writer
+            .run(EditStock {
+                edit: Edit::Receive(-1_000),
+                ..edit_intent()
+            })
+            .err()
+            .expect("the invariant refuses the atomic run");
+        assert_eq!(
+            denial.domain_refusal().expect("the domain rule ran").code(),
+            "stock.negative",
+        );
+        assert_eq!(room.revision(branch), before);
+        let session = room.session();
+        let branches = session.branches();
+        if room.path.is_some() {
+            assert!(
+                branches.has_open_obligations(branch).unwrap(),
+                "the Directory run left its original retention staged"
+            );
+        }
+        branches
+            .delete_branch(&named("refused"))
+            .expect("a released run leaves no open branch custody");
+    });
+}
+
+#[test]
 fn a_reopened_original_blocks_only_its_occurrence_until_withdrawn() {
     let room = Stockroom::open(Some(home_path("obligation-reopen")), 0);
     let [held, clear] = ["held", "clear"].map(|name| room.cut(room.main(), name));
