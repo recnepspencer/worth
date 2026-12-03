@@ -33,6 +33,16 @@ impl WorthQueryApplicationReadObservation {
         self.retained.branch_identity()
     }
 
+    pub fn branch_incarnation(&self) -> worth_runtime_world::facade::ProductBranchIncarnation {
+        self.retained.branch_incarnation()
+    }
+
+    pub fn reference_generation(
+        &self,
+    ) -> worth_runtime_world::facade::ProductBranchReferenceGeneration {
+        self.retained.reference_generation()
+    }
+
     pub fn selected_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
         self.retained.selected_commit()
     }

@@ -20,14 +20,39 @@ use worth_query_publication::facade::{
 };
 use worth_runtime_world::facade::{CompositeCommitIdentity, ProductBranchIdentity};
 
+use crate::application_home::branch_catalog::admit_workspace_head_read;
+use crate::program::InstallableProgram;
+
 use super::eligibility::{WorthQueryEligibilityDenial, WorthQueryEligibilityRoster};
 use super::{
-    QueryMarker, WorthQueryHostSession, WorthQueryPage, WorthQueryPageCursor,
-    WorthQuerySessionQuery,
+    QueryMarker, UndoDenial, UndoHeadToken, WorthQueryHostSession, WorthQueryPage,
+    WorthQueryPageCursor, WorthQuerySessionQuery,
 };
 
 /// Why [`WorthQueryHostSession::snapshot`] could not pin a basis.
 pub type WorthQuerySessionSnapshotDenial = WorthQueryApplicationReadObservationDenial;
+
+/// Why a snapshot could not pin the requested serving head.
+#[derive(Debug)]
+pub enum WorthQuerySnapshotAtHeadDenial {
+    /// The session cannot inspect the workspace head.
+    Disclosure(UndoDenial),
+    Snapshot(WorthQuerySessionSnapshotDenial),
+    /// The pinned head differs from the requested occurrence.
+    HeadMoved {
+        expected: UndoHeadToken,
+        actual: UndoHeadToken,
+    },
+}
+
+worth_query_admission::query_denial_report!(
+    WorthQuerySnapshotAtHeadDenial, "query.host.snapshot.head", "The requested workspace head could not be pinned.",
+    match {
+        Self::Disclosure(cause) => (forward cause),
+        Self::Snapshot(cause) => (forward cause),
+        Self::HeadMoved { .. } => (Conflict),
+    }
+);
 
 /// One committed basis pinned for several typed queries.
 ///
@@ -39,6 +64,7 @@ pub type WorthQuerySessionSnapshotDenial = WorthQueryApplicationReadObservationD
 pub struct WorthQuerySessionSnapshot<'session, 'home, Schema: ApplicationSchema, Program> {
     pub(crate) session: &'session WorthQueryHostSession<'home, Schema, Program>,
     pub(crate) observation: WorthQueryApplicationReadObservation,
+    pub(super) pinned_serving_head: bool,
 }
 
 impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
@@ -53,7 +79,32 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         Ok(WorthQuerySessionSnapshot {
             session: self,
             observation,
+            pinned_serving_head: true,
         })
+    }
+
+    /// Pins the current branch head only if it equals `expected` in every
+    /// axis, including reference generation. The comparison uses the pin
+    /// itself, so later commits cannot change the basis delivered on success.
+    /// Requires the same branch-read disclosure as the undo cursor.
+    pub fn snapshot_at_head(
+        &self,
+        expected: UndoHeadToken,
+    ) -> Result<WorthQuerySessionSnapshot<'_, 'home, Schema, Program>, WorthQuerySnapshotAtHeadDenial>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
+        let snapshot = self
+            .snapshot()
+            .map_err(WorthQuerySnapshotAtHeadDenial::Snapshot)?;
+        // Admit disclosure after pinning so a grant revoked by a commit
+        // cannot disclose the head that commit just installed.
+        admit_workspace_head_read(self).map_err(WorthQuerySnapshotAtHeadDenial::Disclosure)?;
+        let actual = UndoHeadToken::of_read(&snapshot.observation);
+        if actual != expected {
+            return Err(WorthQuerySnapshotAtHeadDenial::HeadMoved { expected, actual });
+        }
+        Ok(snapshot)
     }
 
     pub(crate) fn retain_read_observation(
@@ -87,6 +138,20 @@ impl<'home, Schema: ApplicationSchema, Program>
         let principal = self.session.call_principal();
         let request = self.session.request_as(&principal, &scope);
         body(&request.at(&self.observation))
+    }
+
+    /// The exact head pinned by this snapshot, even after the branch moves.
+    /// Historical snapshots selected by commit return `None`. This metadata
+    /// requires current branch-read disclosure, as the undo cursor does.
+    pub fn head_token(&self) -> Result<Option<UndoHeadToken>, UndoDenial>
+    where
+        Program: InstallableProgram<Schema = Schema>,
+    {
+        if !self.pinned_serving_head {
+            return Ok(None);
+        }
+        admit_workspace_head_read(self.session)?;
+        Ok(Some(UndoHeadToken::of_read(&self.observation)))
     }
 
     /// The commit every query of this snapshot reads.

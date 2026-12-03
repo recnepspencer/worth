@@ -3,7 +3,12 @@ use crate::application_home::{
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewDiscardDenial, WorthQueryPreviewForkDenial,
 };
 
-use super::request::BUSY;
+use crate::session::{
+    workspace::SessionWorkspaceDenial, WorkspaceGestureAdoptDenial,
+    WorthQueryPreviewSubscriptionDenial,
+};
+
+use super::request::{BUSY, SESSION_EXPIRED, STALE};
 use worth_query_execution::facade::product::WorthQueryExpectedProductBranchAdoptionDenial as AdoptionDenial;
 
 use super::summary::{
@@ -69,6 +74,39 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewDiscardDenial {
             Self::Advancement(cause) => cause.user_summary(),
             Self::Close(_) => BUSY,
             Self::ForeignHome => PREVIEW_UNSETTLED,
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for WorkspaceGestureAdoptDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::ParentBranchAdvanced { .. } => STALE,
+            Self::Adoption(cause) => cause.user_summary(),
+            Self::Fork(cause) => cause.user_summary(),
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for SessionWorkspaceDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::AuthenticationExpired => SESSION_EXPIRED,
+            Self::Preview(cause) => cause.user_summary(),
+            Self::Advancement(cause) => cause.user_summary(),
+            _ => return Summary::from_denial(self),
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for WorthQueryPreviewSubscriptionDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Preview(cause) => cause.user_summary(),
+            Self::Open(cause) => cause.user_summary(),
         }
         .with_report(self)
     }

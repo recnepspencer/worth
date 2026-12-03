@@ -97,6 +97,13 @@ impl WorthQueryApplicationReadObservation {
         self.product.observation().lifecycle_incarnation()
     }
 
+    /// The reference generation captured with this observation.
+    pub fn reference_generation(
+        &self,
+    ) -> worth_runtime_world::facade::ProductBranchReferenceGeneration {
+        self.product.observation().reference_generation()
+    }
+
     pub fn selected_commit(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity {
         self.product.selected_commit()
     }

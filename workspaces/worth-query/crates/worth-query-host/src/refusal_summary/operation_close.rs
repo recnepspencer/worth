@@ -6,6 +6,8 @@ use worth_query_execution::facade::product::WorthQueryProductBranchOwnerCleanupD
 use worth_query_execution::facade::query_obligations::QueryObligationDenial as Obligation;
 use worth_query_publication::facade::application_entry::WorthQueryOperationCloseDenial;
 
+use crate::session::SessionResourceCloseDenial;
+
 use super::request::{BUSY, INTERNAL, STORAGE, UNSUPPORTED, VERSION_MISMATCH};
 use super::summary::{WorthQueryRefusalSummary as Summary, WorthQueryUserFacingRefusal};
 
@@ -42,5 +44,11 @@ impl WorthQueryUserFacingRefusal for WorthQueryOperationCloseDenial {
             _ => return Summary::from_denial(self),
         };
         summary.with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for SessionResourceCloseDenial {
+    fn user_summary(&self) -> Summary {
+        Summary::from_denial(self)
     }
 }

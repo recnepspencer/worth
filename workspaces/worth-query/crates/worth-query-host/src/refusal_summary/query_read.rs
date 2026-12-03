@@ -8,6 +8,8 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryEntityResolutionRefusalKind as Refused,
 };
 
+use crate::session::SessionNamingReadDenial;
+
 use super::request::{
     AMBIGUOUS_KEY, BAD_INPUT, BUSY, CAPACITY, INTERNAL, MISSING_ITEM, PERMISSION, STALE, STORAGE,
 };
@@ -109,5 +111,14 @@ impl WorthQueryUserFacingRefusal for WorthQueryEntityResolutionDenial {
             ) => INTERNAL,
         }
         .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for SessionNamingReadDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Query(cause) => cause.user_summary().with_report(self),
+            Self::ProjectionDoesNotReadNames => Summary::from_denial(self),
+        }
     }
 }

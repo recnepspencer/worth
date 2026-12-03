@@ -126,6 +126,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
             operation_id: operation.to_owned(),
             branch_name,
             outcome: TransactionOutcome::Committed { revision: None },
+            resulting_head: None,
             changed_record_count: 0,
             emitted_effect_count: 0,
             aftermath_correlation_family: None,

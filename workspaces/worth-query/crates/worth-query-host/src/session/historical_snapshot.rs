@@ -107,6 +107,7 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         Ok(WorthQuerySessionSnapshot {
             session: self,
             observation,
+            pinned_serving_head: false,
         })
     }
 }

@@ -78,6 +78,7 @@ pub use crate::session::compute::{
     ComputeBudget, ComputeProgress, ManagedComputeDenial, ManagedComputeHandle, ManagedComputeJob,
     ManagedComputeStep, SessionCompute, WorthQueryDryRunReceipt,
 };
+pub use crate::session::snapshot::WorthQuerySnapshotAtHeadDenial;
 pub use crate::session::{
     GovernedManagedWatch, WorthQueryAutoIdempotencyKey, WorthQueryHostSession,
     WorthQueryLocalSessionDenial, WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession,
