@@ -72,11 +72,17 @@ impl WorthQueryBranchObligationFence<'_> {
 pub fn lock_branch_obligation_fence<'a, Schema: ApplicationSchema>(
     application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     branch: &ProductBranchObservation,
+    request: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<WorthQueryBranchObligationFence<'a>, Denial> {
     let driver = history(application)
         .map(QueryObligationHistory::lock_publication)
         .transpose()
         .map_err(|_| Denial::ObligationUnsettled)?;
+    if let Some(driver) = &driver {
+        driver
+            .settle_staged_prefix(request)
+            .map_err(|_| Denial::ObligationUnsettled)?;
+    }
     if branch_obligations_open(application, branch) {
         return Err(Denial::ObligationUnsettled);
     }

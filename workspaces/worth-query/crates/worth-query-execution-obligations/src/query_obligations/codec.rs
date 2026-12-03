@@ -170,11 +170,16 @@ impl Reader<'_> {
         Ok(head.try_into().expect("exact checked width"))
     }
 }
+pub(super) fn validate_frame_length(length: usize) -> Result<(), QueryObligationDenial> {
+    if length as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
+        return Err(QueryObligationDenial::MalformedFrame);
+    }
+    Ok(())
+}
+
 pub(super) fn decode(bytes: &[u8]) -> Result<QueryObligationFrame, QueryObligationDenial> {
     use QueryObligationDenial as Denial;
-    if bytes.len() as u64 > QUERY_OBLIGATION_FRAME_MAX_BYTES {
-        return Err(Denial::MalformedFrame);
-    }
+    validate_frame_length(bytes.len())?;
     let (payload, checksum) = bytes
         .split_at_checked(bytes.len().checked_sub(32).ok_or(Denial::MalformedFrame)?)
         .ok_or(Denial::MalformedFrame)?;

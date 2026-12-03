@@ -144,3 +144,68 @@ fn a_replayed_discharge_removes_only_its_prepared_settlement() {
     );
     assert!(ledger.output.accepted.is_empty());
 }
+
+#[test]
+fn large_accepted_groups_round_trip_and_oversized_frames_refuse() {
+    let home = HomeIdentity::from_observed_bytes([0x11; 16]).unwrap();
+    let owner =
+        DurableWorldOwnerIdentity::from_recorded(home, WorldOwnerSlotIdentity::from_recorded(1));
+    let mut ledger = QueryObligationLedger::empty(home);
+    let mut generations = QueryObligationPublicationGenerations::from_journal(&ledger);
+    let payload = vec![0xa5; 1024 * 1024];
+    let row = accepted_row(owner, 1, &payload);
+    let frame = ledger
+        .prepare(
+            QueryObligationRecord::AcceptedOutputGroup(vec![row.clone()]),
+            &mut generations,
+        )
+        .unwrap();
+    ledger
+        .readmit(QueryObligationFrame::readmit(frame.bytes()).unwrap())
+        .unwrap();
+    assert_eq!(ledger.output.accepted.values().next(), Some(&row));
+
+    let frame_overhead = frame.bytes().len() - payload.len();
+    let largest_payload = QUERY_OBLIGATION_FRAME_MAX_BYTES as usize - frame_overhead;
+    let at_limit = ledger
+        .prepare(
+            QueryObligationRecord::AcceptedOutputGroup(vec![accepted_row(
+                owner,
+                2,
+                &vec![0; largest_payload],
+            )]),
+            &mut generations,
+        )
+        .unwrap();
+    assert_eq!(
+        at_limit.bytes().len() as u64,
+        QUERY_OBLIGATION_FRAME_MAX_BYTES
+    );
+    assert!(QueryObligationFrame::readmit(at_limit.bytes()).is_ok());
+    let oversized = QueryObligationRecord::AcceptedOutputGroup(vec![accepted_row(
+        owner,
+        2,
+        &vec![0; largest_payload + 1],
+    )]);
+    let oversized_wire = crate::query_obligations::codec::encode(
+        home,
+        at_limit.position(),
+        frame.digest(),
+        at_limit.publication_generation(),
+        oversized.clone(),
+        None,
+    );
+    assert_eq!(
+        oversized_wire.bytes().len() as u64,
+        QUERY_OBLIGATION_FRAME_MAX_BYTES + 1
+    );
+    assert!(matches!(
+        QueryObligationFrame::readmit(oversized_wire.bytes()),
+        Err(QueryObligationDenial::MalformedFrame)
+    ));
+    assert!(matches!(
+        ledger.prepare(oversized, &mut generations),
+        Err(QueryObligationDenial::MalformedFrame)
+    ));
+    assert_eq!(ledger.position(), 1);
+}

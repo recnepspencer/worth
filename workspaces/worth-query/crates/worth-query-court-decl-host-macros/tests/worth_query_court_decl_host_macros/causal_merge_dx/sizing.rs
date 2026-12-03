@@ -31,6 +31,25 @@ pub struct Widen {
 #[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
 #[worth_query(
     schema = PartSchema, context = Desktop, namespace = PARTS, member,
+    input = WidenAndMeasureInput, operation = WidenAndMeasureOp, binding = WidenAndMeasureBinding,
+    delivery = PartWidenedAndMeasured, result = UnitApplicationValueBinding,
+    decision = ObservedTarget<Part>, program, principal_only,
+    access(
+        read_entities: [Part];
+        read_fields: [PartRow::COL.id];
+        reads_records: [PartFacts];
+        writes: [PartRow::COL.width];
+    )
+)]
+pub struct WidenAndMeasure {
+    #[worth_query(scope = PartRow::COL.id)]
+    pub part: u64,
+    pub width: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, WorthQueryAction)]
+#[worth_query(
+    schema = PartSchema, context = Desktop, namespace = PARTS, member,
     input = DeepenInput, operation = DeepenOp, binding = DeepenBinding,
     delivery = PartDeepened, result = UnitApplicationValueBinding,
     decision = ObservedTarget<Part>, program, principal_only,
@@ -95,6 +114,28 @@ impl OperationHandler<PartSchema, WidenBinding> for PartHandler {
         input: &Widen,
         part: ObservedTarget<Part>,
         writer: &mut CandidateWriter<'_, PartSchema, WidenBinding>,
+    ) -> Result<(), Failure> {
+        let edit = PartSize {
+            width: FieldEdit::Set(input.width),
+            depth: FieldEdit::Keep,
+        };
+        resize(edit, part, writer)
+    }
+}
+
+impl OperationHandler<PartSchema, WidenAndMeasureBinding> for PartHandler {
+    fn decide(
+        &self,
+        input: &WidenAndMeasure,
+        reader: &mut DecisionReader<'_, '_, '_, PartSchema, WidenAndMeasureBinding>,
+    ) -> Result<ObservedTarget<Part>, Failure> {
+        observed(input.part, reader)
+    }
+    fn build_candidate(
+        &self,
+        input: &WidenAndMeasure,
+        part: ObservedTarget<Part>,
+        writer: &mut CandidateWriter<'_, PartSchema, WidenAndMeasureBinding>,
     ) -> Result<(), Failure> {
         let edit = PartSize {
             width: FieldEdit::Set(input.width),

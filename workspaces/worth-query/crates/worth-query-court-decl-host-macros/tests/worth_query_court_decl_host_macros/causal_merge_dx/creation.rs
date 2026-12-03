@@ -58,6 +58,7 @@ impl OperationHandler<PartSchema, AddPartBinding> for PartHandler {
             id: input.part,
             width: input.width,
             depth: input.depth,
+            material: input.part.to_string(),
         };
         let created = part.for_fragment();
         let mut view = writer.fragment(Records).map_err(execution)?;

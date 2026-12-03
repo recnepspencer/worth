@@ -247,6 +247,19 @@ fn a_member_can_resume_pending_settlement_and_deliver_the_root_receipt() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
+pub(super) fn accepted_output_payload_lengths(workshop: &Workshop) -> Vec<usize> {
+    let application = workshop.home.runtime().runtime();
+    let (inner, _) = application.settlement_assembly_runtime_for_test();
+    inner
+        .installed_program_support()
+        .unwrap()
+        .lifecycle()
+        .accepted_outputs()
+        .into_iter()
+        .map(|row| row.payload.len())
+        .collect()
+}
+
 fn prepared_group_count(workshop: &Workshop) -> usize {
     let application = workshop.home.runtime().runtime();
     let (inner, _) = application.settlement_assembly_runtime_for_test();

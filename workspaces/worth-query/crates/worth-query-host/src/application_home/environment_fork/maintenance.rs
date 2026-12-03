@@ -167,7 +167,7 @@ impl<S: ApplicationSchema> ForkSettlement<'_, S> {
                     let head =
                         home_branch_observation(self.graph, home_product_branch(*occurrence))
                             .map_err(ForkDenial::BranchObservation)?;
-                    lock_branch_obligation_fence(self.graph, &head).map_err(|_| {
+                    lock_branch_obligation_fence(self.graph, &head, self.execution).map_err(|_| {
                         ForkDenial::BranchClose(
                             WorthQueryApplicationProductBranchCloseDenial::ObligationUnsettled,
                         )

@@ -94,6 +94,8 @@ pub struct PartRow {
     pub id: u64,
     pub width: u64,
     pub depth: u64,
+    #[worth_query(equality, unique)]
+    pub material: String,
 }
 
 #[derive(WorthQueryRecord)]
