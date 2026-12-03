@@ -8,6 +8,8 @@ use worth_signal::facade::{SignalGraph, SignalRuntime};
 mod background_upkeep;
 #[path = "readmission/checkpoint_accounting.rs"]
 mod checkpoint_accounting;
+#[path = "readmission/committed_backlog_drain.rs"]
+mod committed_backlog_drain;
 #[path = "readmission/discard_derived.rs"]
 mod discard_derived;
 #[path = "readmission/maintenance_allowance.rs"]

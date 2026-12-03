@@ -112,6 +112,7 @@ impl MaintenanceWorker {
         operation: &ApplicationHomeCheckpointOperation,
     ) -> Result<Option<Summary>, Denial> {
         let _active = self.activate()?;
+        operation.publish_committed_backlog()?;
         let mut outcome = None;
         let run = self.run(operation, Purpose::Advancement, &mut outcome);
         Self::settle(run, outcome)

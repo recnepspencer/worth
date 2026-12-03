@@ -26,6 +26,8 @@ pub enum ApplicationHomeCheckpointMaintenanceDenial {
     /// Uncovered WAL reached the hard bound and a completed background
     /// checkpoint did not bring it back under: debt is never laundered.
     BackpressureExceeded,
+    /// Upkeep could not publish the WAL-first committed backlog.
+    CommittedBacklog(worth_store::physical_runtime::PhysicalCommittedBacklogFailure),
 }
 #[derive(Debug, Default)]
 pub(super) struct CheckpointMaintenance {
@@ -51,10 +53,16 @@ impl CheckpointMaintenance {
         // The worker's own root admits its Arc/control bill before allocation.
         let installed = Arc::new(MaintenanceWorker::install(limits)?);
         if limits.maintenance_mode() == MaintenanceExecutionMode::BackgroundBounded {
+            let drain = operation
+                .delegate_committed_backlog_drain()
+                .ok_or(Denial::Maintenance(
+                    ApplicationHomeCheckpointMaintenanceDenial::Busy,
+                ))?;
             let upkeep = BackgroundUpkeep::start(
                 installed.clone(),
                 operation.upkeep_source(),
                 limits.hard_wal_backpressure_bytes().get(),
+                drain,
             )?;
             *self
                 .upkeep

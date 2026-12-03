@@ -13,7 +13,7 @@ pub(in crate::physical_runtime) use clean_reopen::{
     CheckpointCustodyCandidate, CleanReopenCheckpointCustody,
 };
 pub(in crate::physical_runtime) use committed_overlay::{
-    CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
+    CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
 };
 mod construction;
 mod displaced;

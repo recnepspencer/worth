@@ -59,7 +59,7 @@ impl RecordPublicationDirector {
                 PhysicalMutationProvenNoEffectCause::SourceChanged,
             ));
         }
-        let mut wal_first = match self.wal_first_admission(&prepared) {
+        let mut wal_first = match self.wal_first_admission(&prepared, attempt) {
             Ok(wal_first) => wal_first,
             Err(cause) => return Err(self.pre_effect_terminal(prepared, attempt, cause)),
         };

@@ -57,16 +57,21 @@ impl RecordPublicationDirector {
     pub(super) fn wal_first_admission(
         &self,
         prepared: &PreparedPhysicalMutation,
+        attempt: &PhysicalMutationAttempt,
     ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
         if !commits_wal_first(prepared) {
             return self
-                .publish_committed_chain()
-                .map(|_| false)
-                .map_err(|_| PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal);
+                .publish_before_append(
+                    attempt,
+                    PhysicalMutationProvenNoEffectCause::AdmissionDeniedBeforeGroupSeal,
+                )
+                .map(|()| false);
         }
         if self.committed_backlog_due() || !self.residency_holds_committed(prepared) {
-            self.publish_committed_chain()
-                .map_err(|_| PhysicalMutationProvenNoEffectCause::RetentionPressure)?;
+            self.publish_before_append(
+                attempt,
+                PhysicalMutationProvenNoEffectCause::RetentionPressure,
+            )?;
         }
         Ok(self.residency_holds_committed(prepared))
     }
@@ -79,6 +84,7 @@ impl RecordPublicationDirector {
     pub(super) fn wal_first_planned_admission(
         &self,
         planned: &PreparedPhysicalMutation,
+        attempt: &PhysicalMutationAttempt,
     ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
         let Some((data_frames, data_bytes)) = planned.planned_frame_count_and_bytes() else {
             return Ok(false);
@@ -89,9 +95,27 @@ impl RecordPublicationDirector {
         if self.residency_holds_exact(frames, bytes) {
             return Ok(true);
         }
-        self.publish_committed_chain()
-            .map_err(|_| PhysicalMutationProvenNoEffectCause::RetentionPressure)?;
+        self.publish_before_append(
+            attempt,
+            PhysicalMutationProvenNoEffectCause::RetentionPressure,
+        )?;
         Ok(self.residency_holds_exact(frames, bytes))
+    }
+
+    /// Publishes the committed chain before this commit's WAL append. A
+    /// background drain publishing it already is waited out with this
+    /// commit's own cancellation and deadline live; a stop refuses before any
+    /// effect, and a failed publication refuses with `failure`.
+    fn publish_before_append(
+        &self,
+        attempt: &PhysicalMutationAttempt,
+        failure: PhysicalMutationProvenNoEffectCause,
+    ) -> Result<(), PhysicalMutationProvenNoEffectCause> {
+        match self.publish_committed_chain_unless(|| self.pre_seal_denial(attempt)) {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(_)) => Err(failure),
+            Err(stop) => Err(stop),
+        }
     }
 
     /// Conservative pre-planning check for backlog flushing before planning.

@@ -31,6 +31,26 @@ pub(in crate::physical_runtime) struct CommittedPublicationGates {
     fenced: std::sync::Mutex<bool>,
     unfenced: std::sync::Condvar,
     publication: std::sync::Mutex<()>,
+    /// Chain publications holding or waiting for `publication`.
+    publishing: std::sync::Mutex<u32>,
+    settled: std::sync::Condvar,
+    /// One background drainer publishes the backlog off the commit path.
+    drain_delegated: std::sync::atomic::AtomicBool,
+}
+
+/// Held by the one background drainer of the committed backlog. While it
+/// lives, a WAL-first commit publishes the backlog itself only at the hard
+/// bound; dropping it restores inline publication at the soft bound.
+pub(in crate::physical_runtime) struct CommittedDrainDelegation(
+    std::sync::Arc<CommittedPublicationGates>,
+);
+
+impl Drop for CommittedDrainDelegation {
+    fn drop(&mut self) {
+        self.0
+            .drain_delegated
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 
 /// Keeps WAL-first installs out until dropped, from any thread: a checkpoint
@@ -38,6 +58,22 @@ pub(in crate::physical_runtime) struct CommittedPublicationGates {
 pub(in crate::physical_runtime) struct CommittedInstallFence(
     std::sync::Arc<CommittedPublicationGates>,
 );
+
+/// Serializes one chain publication; while it lives (or waits to) a hard-bound
+/// commit can observe the publication in flight and wait with its own stops.
+pub(in crate::physical_runtime) struct CommittedPublicationSerial<'a> {
+    gates: &'a CommittedPublicationGates,
+    _serial: std::sync::MutexGuard<'a, ()>,
+}
+
+impl Drop for CommittedPublicationSerial<'_> {
+    fn drop(&mut self) {
+        let mut publishing = lock_count(&self.gates.publishing);
+        *publishing = publishing.saturating_sub(1);
+        drop(publishing);
+        self.gates.settled.notify_all();
+    }
+}
 
 impl CommittedPublicationGates {
     fn wait_unfenced(&self) -> std::sync::MutexGuard<'_, bool> {
@@ -215,10 +251,70 @@ impl PhysicalCurrentRootOwner {
         CommittedInstallFence(std::sync::Arc::clone(&self.committed_gates))
     }
 
+    /// The single background drain delegation; `None` while one is held.
+    pub(in crate::physical_runtime) fn delegate_backlog_drain(
+        &self,
+    ) -> Option<CommittedDrainDelegation> {
+        use std::sync::atomic::Ordering;
+        self.committed_gates
+            .drain_delegated
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()?;
+        Some(CommittedDrainDelegation(std::sync::Arc::clone(
+            &self.committed_gates,
+        )))
+    }
+
+    pub(in crate::physical_runtime) fn backlog_drain_delegated(&self) -> bool {
+        self.committed_gates
+            .drain_delegated
+            .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     pub(in crate::physical_runtime) fn lock_committed_publication(
         &self,
-    ) -> std::sync::MutexGuard<'_, ()> {
-        lock(&self.committed_gates.publication)
+    ) -> CommittedPublicationSerial<'_> {
+        let gates = &*self.committed_gates;
+        *lock_count(&gates.publishing) += 1;
+        CommittedPublicationSerial {
+            gates,
+            _serial: lock(&gates.publication),
+        }
+    }
+
+    /// The publication serial, only while no chain publication holds it.
+    pub(in crate::physical_runtime) fn try_lock_committed_publication(
+        &self,
+    ) -> Option<CommittedPublicationSerial<'_>> {
+        let gates = &*self.committed_gates;
+        let serial = match gates.publication.try_lock() {
+            Ok(serial) => serial,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        *lock_count(&gates.publishing) += 1;
+        Some(CommittedPublicationSerial {
+            gates,
+            _serial: serial,
+        })
+    }
+
+    /// Waits up to `poll` for chain publications in flight to settle; returns
+    /// whether one still is.
+    pub(in crate::physical_runtime) fn await_committed_publication(
+        &self,
+        poll: std::time::Duration,
+    ) -> bool {
+        let gates = &*self.committed_gates;
+        let publishing = lock_count(&gates.publishing);
+        if *publishing == 0 {
+            return false;
+        }
+        let (publishing, _) = gates
+            .settled
+            .wait_timeout_while(publishing, poll, |publishing| *publishing > 0)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *publishing > 0
     }
 
     /// Settles a published delta's WAL reservation, candidate growth and
@@ -250,6 +346,12 @@ impl PhysicalCurrentRootOwner {
     pub(in crate::physical_runtime) fn committed_chain_bytes(&self) -> u64 {
         self.lock_publication_state().committed_chain_bytes()
     }
+}
+
+fn lock_count(mutex: &std::sync::Mutex<u32>) -> std::sync::MutexGuard<'_, u32> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn lock(mutex: &std::sync::Mutex<()>) -> std::sync::MutexGuard<'_, ()> {

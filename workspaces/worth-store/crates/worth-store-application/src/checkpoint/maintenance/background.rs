@@ -1,5 +1,10 @@
 //! One persistent Home-owned upkeep thread runs due checkpoints off the commit path.
 //!
+//! It also owns the Store's WAL-first committed backlog: a commit whose
+//! backlog reaches the soft bound wakes the thread, and a cycle that finds it
+//! there publishes it beside commits first. A commit publishes the backlog
+//! itself only at the hard bound, when writers outrun the drain.
+//!
 //! A commit that may have made a checkpoint due only raises `requested` and
 //! signals the thread: one lock, one notify, no allocation. Commits keep
 //! appending to the WAL while the checkpoint captures and encodes its
@@ -24,6 +29,7 @@ use crate::{
     ApplicationHomeCheckpointMaintenanceDenial as Maintenance,
 };
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use worth_store::physical_runtime::CommittedBacklogDrainLease;
 
 /// Consecutive unrelieving cycles a parked writer observes before refusing.
 const FAILED_CYCLES_BEFORE_REFUSAL: u32 = 2;
@@ -61,6 +67,9 @@ pub(super) struct BackgroundUpkeep {
     signal: Arc<UpkeepSignal>,
     worker: Arc<MaintenanceWorker>,
     thread: std::thread::JoinHandle<()>,
+    /// Soft-bound backlog publication belongs to this thread until it is
+    /// joined; commits then publish it inline again.
+    drain: CommittedBacklogDrainLease,
 }
 
 impl UpkeepSignal {
@@ -183,6 +192,7 @@ impl BackgroundUpkeep {
         worker: Arc<MaintenanceWorker>,
         source: UpkeepSource,
         hard: u64,
+        drain: CommittedBacklogDrainLease,
     ) -> Result<Self, Denial> {
         let signal = Arc::new(UpkeepSignal {
             state: Mutex::default(),
@@ -202,6 +212,7 @@ impl BackgroundUpkeep {
             signal,
             worker,
             thread,
+            drain,
         })
     }
 
@@ -216,6 +227,7 @@ impl BackgroundUpkeep {
             signal,
             worker,
             thread,
+            drain,
         } = self;
         {
             let mut state = signal.lock();
@@ -232,6 +244,7 @@ impl BackgroundUpkeep {
             return Ok(());
         }
         let joined = thread.join();
+        drop(drain);
         let panicked = joined.is_err() || signal.lock().panicked;
         if let Err(payload) = joined {
             contain(move || drop(payload));

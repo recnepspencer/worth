@@ -24,6 +24,7 @@ pub(crate) enum QueryJournalDenial {
     Execution(worth_execution::WorkCeilingDenial),
     Storage(String),
 }
+#[derive(Debug)]
 pub(crate) enum QueryJournalPublicationOutcome {
     Pending,
     Committed { position: u64, digest: [u8; 32] },

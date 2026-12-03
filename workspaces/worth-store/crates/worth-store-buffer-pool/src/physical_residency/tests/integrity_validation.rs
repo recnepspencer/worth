@@ -201,6 +201,37 @@ fn writeback_clean_publication_cannot_restore_dirty_validation() {
 }
 
 #[test]
+fn candidate_clean_publication_keeps_the_record_validating_its_bytes() {
+    let identity = store(208);
+    let (pool, candidate_clean, _writeback_clean) =
+        PhysicalResidencyPoolOwner::open(identity, limits(32, 2, 1, 512, 2))
+            .unwrap()
+            .into_parts();
+    let write = pool
+        .begin_foreground_write_operation(nonzero_bytes(candidate_batch_bytes(1)))
+        .unwrap();
+    let key = PhysicalFrameKey::new(identity, coordinate(1, 8));
+    let dirty = pool
+        .materialize_dirty_candidate(&write, key, |bytes| bytes.fill(9))
+        .unwrap();
+    dirty.expose_committed_candidate().unwrap();
+    // A reader validates the committed candidate before checkpoint writeback.
+    let reader = expect_hit(&pool, &write, key);
+    let record = validation(identity, 8, 0x0102_0304);
+    reader.commit_integrity_validation(record).unwrap();
+
+    let published = dirty
+        .complete_candidate_publication(&candidate_clean)
+        .unwrap();
+
+    assert_eq!(
+        published.resident_generation(),
+        reader.resident_generation()
+    );
+    assert_eq!(reader.integrity_validation(), Some(record));
+}
+
+#[test]
 fn candidate_clean_publication_starts_without_retained_validation() {
     let identity = store(207);
     let (pool, candidate_clean, _writeback_clean) =

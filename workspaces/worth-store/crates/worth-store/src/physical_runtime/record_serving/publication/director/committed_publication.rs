@@ -23,6 +23,18 @@ use crate::physical_runtime::{
 };
 use frame_writes::relink_to_retained_root;
 
+/// How often a commit waiting out a publication rechecks its own stops.
+const PUBLICATION_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Soft: half the checkpoint memory limit of committed resident bytes, or
+/// under half the dirty-frame ceiling left. Hard: the whole memory limit, or
+/// under a quarter of the ceiling left.
+#[derive(Clone, Copy)]
+enum BacklogBound {
+    Soft,
+    Hard,
+}
+
 /// The step at which checkpoint publication of the committed chain stopped.
 /// Any stop after the first write revokes serving: the committed root stays
 /// the readers' root, but no further root may be published over it.
@@ -45,6 +57,31 @@ impl RecordPublicationDirector {
         &self,
     ) -> Result<bool, CommittedPublicationFailure> {
         let _serial = self.root_owner.lock_committed_publication();
+        self.publish_holding_serial()
+    }
+
+    /// The same publication for a commit before its own WAL append. It takes
+    /// the serial only between publications; while a background drain holds
+    /// it, the commit waits with `stopped` rechecked every poll, and a stop
+    /// refuses before any effect.
+    pub(super) fn publish_committed_chain_unless<Stop>(
+        &self,
+        mut stopped: impl FnMut() -> Option<Stop>,
+    ) -> Result<Result<bool, CommittedPublicationFailure>, Stop> {
+        loop {
+            if let Some(_serial) = self.root_owner.try_lock_committed_publication() {
+                return Ok(self.publish_holding_serial());
+            }
+            if let Some(stop) = stopped() {
+                return Err(stop);
+            }
+            self.root_owner
+                .await_committed_publication(PUBLICATION_POLL);
+        }
+    }
+
+    /// The caller holds the committed-publication serial.
+    fn publish_holding_serial(&self) -> Result<bool, CommittedPublicationFailure> {
         // A collapse whose intermediate-root readers have since finished
         // releases the frames it held for them.
         self.root_owner.release_superseded_frames(None);
@@ -75,6 +112,18 @@ impl RecordPublicationDirector {
         }
     }
 
+    /// Chain publication for a background drainer, with its public failure.
+    pub(in crate::physical_runtime) fn publish_committed_backlog(
+        &self,
+    ) -> Result<bool, crate::physical_runtime::PhysicalCommittedBacklogFailure> {
+        use crate::physical_runtime::PhysicalCommittedBacklogFailure as Failure;
+        self.publish_committed_chain()
+            .map_err(|failure| match failure {
+                CommittedPublicationFailure::WalFlush => Failure::WalFlush,
+                _ => Failure::PublicationStopped,
+            })
+    }
+
     /// Fully flushes every WAL byte acknowledged without a full flush.
     pub(in crate::physical_runtime) fn flush_unflushed_wal(
         &self,
@@ -98,12 +147,39 @@ impl RecordPublicationDirector {
         Ok(fence)
     }
 
-    /// The soft backlog threshold: half the checkpoint memory limit of
-    /// committed resident bytes, or under half the pool's dirty-frame
-    /// ceiling left. The next WAL-first commit publishes the backlog before
-    /// its own WAL append, on its own worker, so no publication races a
-    /// caller's next read, preparation or checkpoint.
+    /// Whether the next WAL-first commit publishes the backlog before its
+    /// own WAL append, on its own worker. Inline, that is the soft bound;
+    /// while a background drainer holds the delegation, only the hard bound,
+    /// so a commit waits only when writers outrun the drain.
     pub(super) fn committed_backlog_due(&self) -> bool {
+        let bound = if self.root_owner.backlog_drain_delegated() {
+            BacklogBound::Hard
+        } else {
+            BacklogBound::Soft
+        };
+        self.committed_backlog_reaches(bound)
+    }
+
+    /// Whether the backlog has reached the soft bound at which a background
+    /// drainer publishes it.
+    pub(in crate::physical_runtime) fn committed_backlog_drain_due(&self) -> bool {
+        self.committed_backlog_reaches(BacklogBound::Soft)
+    }
+
+    pub(in crate::physical_runtime) fn committed_backlog_bytes(&self) -> u64 {
+        self.root_owner.committed_chain_bytes()
+    }
+
+    pub(in crate::physical_runtime) fn delegate_committed_backlog_drain(
+        &self,
+    ) -> Option<crate::physical_runtime::durability::CommittedDrainDelegation> {
+        self.root_owner.delegate_backlog_drain()
+    }
+
+    /// Committed resident bytes against the checkpoint memory limit, and the
+    /// pool's dirty-frame headroom against its ceiling. Bytes a collapse in
+    /// flight has taken are not counted: the pool headroom still sees them.
+    fn committed_backlog_reaches(&self, bound: BacklogBound) -> bool {
         let memory = self
             .durability
             .checkpoint_policy()
@@ -111,8 +187,13 @@ impl RecordPublicationDirector {
             .get()
             .get();
         let (headroom, limit) = self.residency.dirty_frame_headroom();
+        let (memory_share, headroom_share) = match bound {
+            BacklogBound::Soft => (memory / 2, limit / 2),
+            BacklogBound::Hard => (memory, limit / 4),
+        };
         self.root_owner.has_committed_chain()
-            && (self.root_owner.committed_chain_bytes() >= memory / 2 || headroom < limit / 2)
+            && (self.root_owner.committed_chain_bytes() >= memory_share
+                || headroom < headroom_share)
     }
 
     fn publish_taken_chain(
