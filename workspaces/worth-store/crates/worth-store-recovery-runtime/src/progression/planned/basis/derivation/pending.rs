@@ -12,6 +12,7 @@ pub(super) struct PendingProjectionBasis<'plan> {
 
 pub(super) fn admit<'plan>(
     selection: &PhysicalSourceSelection,
+    fates: &ReconciledOperationFates,
     redo: &'plan ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
     maximum_staging_bytes: u64,
@@ -22,7 +23,7 @@ pub(super) fn admit<'plan>(
         .checkpoint()
         .map(|checkpoint| checkpoint.checkpoint().source().identity());
     let source_generation = selection.root().selected().selector().root_generation();
-    let projections = pending_projections(redo, historical_consumed, allowance)?;
+    let projections = pending_projections(fates, redo, historical_consumed, allowance)?;
     let staging_generation = terminal_generation(source_generation, projections.iter().copied())?;
     // An unpublished run materializes only its terminal root. Member-local
     // allocation quotes describe roots this recovery never builds.
@@ -117,53 +118,70 @@ fn terminal_generation<'plan>(
 }
 
 fn pending_projections<'plan>(
+    fates: &ReconciledOperationFates,
     redo: &'plan ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
     allowance: &mut PlanningResidentAllowance,
 ) -> Result<Vec<&'plan worth_store_recovery_physics::PhysicalRedoProjection>, ExecutionBasisDenial>
 {
-    let pending = || {
-        redo.projections()
+    // The projections carry the input WAL fates. Page observation can promote
+    // those fates, so pending work uses the reconciled roster.
+    let mut indexed = allowance.reserve(fates.operations().len())?;
+    indexed.extend(
+        fates
+            .operations()
             .iter()
-            .filter(|projection| projection_pending(projection, historical_consumed))
-    };
-    let mut result = allowance.reserve(pending().count())?;
-    result.extend(pending());
+            .enumerate()
+            .map(|(ordinal, fate)| (fate.identity().idempotency(), ordinal, fate.fate())),
+    );
+    indexed.sort_unstable_by_key(|entry| (entry.0, entry.1));
+    let mut result = allowance.reserve(redo.projections().len())?;
+    for projection in redo.projections() {
+        let operation = projection.operation();
+        let index = indexed.partition_point(|entry| entry.0 < operation);
+        let fate = indexed
+            .get(index)
+            .filter(|entry| entry.0 == operation)
+            .ok_or(ExecutionBasisDenial::Invalid)?
+            .2;
+        if fate == worth_store_recovery_physics::RecoveryOperationFate::Indeterminate
+            && !historical_consumed.contains(operation)
+        {
+            result.push(projection);
+        }
+    }
+    let scratch = PlanningResidentAllowance::vector_bytes(&indexed)?;
+    drop(indexed);
+    allowance.release(scratch);
     Ok(result)
 }
 
 pub(crate) fn pending_candidate_generation(
     selection: &PhysicalSourceSelection,
+    fates: &ReconciledOperationFates,
     redo: &ImmutablePhysicalRedoPlan,
     historical_consumed: &HistoricalConsumedOperationSet,
+    allowance: &mut PlanningResidentAllowance,
 ) -> Result<Option<u64>, ExecutionBasisDenial> {
     let selected = selection.root().selected().selector().root_generation();
-    let mut pending = redo
-        .projections()
-        .iter()
-        .filter(|projection| projection_pending(projection, historical_consumed))
-        .peekable();
-    let has_projections = pending.peek().is_some();
+    let pending = pending_projections(fates, redo, historical_consumed, allowance)?;
     let mut has_copies = false;
     for copy in redo.source_copies() {
         has_copies |= source_copy_pending(selection, copy)?;
     }
-    if !has_projections && !has_copies {
-        return Ok(None);
-    }
-    let generation = terminal_generation(selected, pending)?;
-    if has_copies && selected.checked_add(1) != Some(generation) {
-        return Err(ExecutionBasisDenial::Invalid);
-    }
-    Ok(Some(generation))
-}
-
-fn projection_pending(
-    projection: &worth_store_recovery_physics::PhysicalRedoProjection,
-    historical_consumed: &HistoricalConsumedOperationSet,
-) -> bool {
-    projection.fate() == worth_store_recovery_physics::RecoveryOperationFate::Indeterminate
-        && !historical_consumed.contains(projection.operation())
+    let candidate = if pending.is_empty() && !has_copies {
+        None
+    } else {
+        let generation = terminal_generation(selected, pending.iter().copied())?;
+        if has_copies && selected.checked_add(1) != Some(generation) {
+            return Err(ExecutionBasisDenial::Invalid);
+        }
+        Some(generation)
+    };
+    let scratch = PlanningResidentAllowance::vector_bytes(&pending)?;
+    drop(pending);
+    allowance.release(scratch);
+    Ok(candidate)
 }
 
 fn pending_source_copies<'a>(

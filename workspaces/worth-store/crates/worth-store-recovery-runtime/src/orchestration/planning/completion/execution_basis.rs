@@ -68,15 +68,30 @@ pub(super) fn derive(
     let Some(historical_consumed) = basis.historical_consumed.as_ref() else {
         return Err(context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None));
     };
-    let candidate_generation =
-        match pending_candidate_generation(&context.selection, &basis.redo, historical_consumed) {
-            Ok(required) => required,
-            Err(_) => {
-                return Err(
-                    context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None)
-                )
-            }
-        };
+    let candidate_generation = match pending_candidate_generation(
+        &context.selection,
+        &basis.fates,
+        &basis.redo,
+        historical_consumed,
+        &mut allowance,
+    ) {
+        Ok(required) => required,
+        Err(ExecutionBasisDenial::RecoveryMemoryBytes { observed }) => {
+            let limit = RecoveryAllowance::declared(
+                &context.limits,
+                PhysicalRecoveryLimitDimension::RecoveryMemoryBytes,
+            )
+            .past(observed);
+            return Err(context.cost_denial_block(
+                basis.planning_counters_at_peak(observed),
+                worth_store_recovery_physics::RecoveryPlanCostDenial::RecoveryMemoryBytes,
+                limit,
+            ));
+        }
+        Err(_) => {
+            return Err(context.redo_block(basis.planning_counters_at_peak(allowance.peak()), None))
+        }
+    };
     let release_head_replay = match &basis.custody {
         crate::progression::PlanningCustody::PendingPrepared { replay, .. } => Some(replay.head()),
         _ => None,

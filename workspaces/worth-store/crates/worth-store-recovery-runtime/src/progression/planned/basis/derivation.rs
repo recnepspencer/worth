@@ -29,6 +29,7 @@ pub(crate) fn derive_execution_basis(
 ) -> Result<ExecutionBasis, ExecutionBasisDenial> {
     let pending = pending::admit(
         selection,
+        fates,
         redo,
         historical_consumed,
         maximum_staging_bytes,

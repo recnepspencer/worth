@@ -90,6 +90,7 @@ fn plan_with_group_decisions(
         PhysicalRedoGroupBinding::new(group_identity, [2; 32], 2, 2, [3; 32]).unwrap();
     let materialization = base.projections[0].materialization.clone();
     let first = PhysicalRedoProjection {
+        decision_range: 0..1,
         operation: [1; 32],
         group: first_group,
         fate: RecoveryOperationFate::Indeterminate,
@@ -97,6 +98,7 @@ fn plan_with_group_decisions(
         canonical_redo_sha256: base.projections[0].canonical_redo_sha256,
     };
     let second = PhysicalRedoProjection {
+        decision_range: 1..2,
         operation: [2; 32],
         group: second_group,
         fate: RecoveryOperationFate::Indeterminate,
