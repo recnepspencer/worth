@@ -40,6 +40,8 @@ pub struct RuntimeBridge {
     pub(crate) live_subscriptions: Arc<crate::subscription::live::BridgeLiveSubscriptionEngine>,
     pub(crate) signal_runtime_key: u64,
     pub(crate) signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody,
+    /// Idle request-lane Signal states lent to `fork_managed_request_lane`.
+    pub(crate) idle_request_lanes: Arc<crate::signal_runtime::IdleRequestLanes>,
     pub(crate) signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner,
     pub(crate) execution_basis_reservations:
         std::sync::Arc<crate::execution_basis::BridgeExecutionBasisReservationRegistry>,
@@ -85,12 +87,16 @@ impl RuntimeBridge {
     /// Signal execution is runtime-affine, so server requests that may execute
     /// on different worker threads must not share one live Signal runtime.
     /// The fork retains installed semantic configuration while minting fresh
-    /// Signal ownership and execution-basis reservations.
+    /// Signal ownership and execution-basis reservations. Its Signal state is
+    /// an idle one this Bridge's earlier lanes left, when one is idle.
     pub fn fork_managed_request_lane(&self) -> Self {
         let mut lane = self.clone();
         lane.signal_runtime_key = fresh_signal_runtime_key();
         lane.signal_runtime_custody =
-            crate::signal_runtime::BridgeSignalRuntimeCustody::affine(lane.signal_runtime_key);
+            crate::signal_runtime::BridgeSignalRuntimeCustody::request_lane(
+                lane.signal_runtime_key,
+                &self.idle_request_lanes,
+            );
         lane.live_subscriptions = Default::default();
         lane.signal_aspect_lowering_owner =
             worth_signal::facade::SignalAspectLoweringOwner::fresh();

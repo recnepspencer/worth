@@ -51,10 +51,11 @@ impl Clone for ContractValidatedAspectValue {
 }
 
 impl ContractValidatedAspectValue {
-    /// Newly admitted cell, cloned key and reachable immutable contract backing.
-    /// Payload storage is described separately by its concrete value owner.
-    pub fn admission_storage_bytes(contract: &AspectContract) -> Option<usize> {
-        Self::admission_cell_storage_bytes()?.checked_add(contract.key().as_str().len())
+    /// Newly admitted cell for a validated aspect value. The aspect key shares
+    /// the immutable contract's key text allocation, and payload storage is
+    /// described separately by its concrete value owner.
+    pub fn admission_storage_bytes(_contract: &AspectContract) -> Option<usize> {
+        Self::admission_cell_storage_bytes()
     }
 
     /// Actual admitted-value Arc cell, excluding its separately owned key and payload.
@@ -155,9 +156,16 @@ impl ContractValidatedAspectValue {
                 value.owned_allocation_capacity_bytes()
             }
         };
-        self.value
+        let key_bytes = if self
+            .value
             .key
-            .owned_allocation_capacity_bytes()
+            .shares_text_allocation(self.value.contract.key())
+        {
+            0
+        } else {
+            self.value.key.owned_allocation_capacity_bytes()
+        };
+        key_bytes
             .saturating_add(self.value.contract.owned_allocation_capacity_bytes())
             .saturating_add(value_bytes)
             .saturating_add(
@@ -173,6 +181,18 @@ impl ContractValidatedAspectValue {
     fn admission_cell_bytes() -> u64 {
         Self::admission_cell_storage_bytes()
             .expect("the fixed validated aspect Arc layout fits the address space") as u64
+    }
+
+    fn key_allocation_kind(&self) -> crate::aspects::FoundationalAllocationKind {
+        if self
+            .value
+            .key
+            .shares_text_allocation(self.value.contract.key())
+        {
+            crate::aspects::FoundationalAllocationKind::SchemaContract
+        } else {
+            crate::aspects::FoundationalAllocationKind::ValueBacking
+        }
     }
 
     pub(crate) fn visit_allocations(
@@ -193,9 +213,12 @@ impl ContractValidatedAspectValue {
         if !visitor.visit(observation) {
             return;
         }
-        self.value
-            .key
-            .visit_allocations(unique, self.value.birth_seq, visitor);
+        self.value.key.visit_allocations(
+            unique,
+            self.value.birth_seq,
+            self.key_allocation_kind(),
+            visitor,
+        );
         self.value.contract.visit_allocations(unique, visitor);
         match &self.value.kind {
             ContractValidatedAspectValueKind::Scalar(value) => {
@@ -233,10 +256,19 @@ impl ContractValidatedAspectValue {
         if !visitor.visit(observation) {
             return;
         }
-        self.value
-            .key
-            .visit_allocations(unique, self.value.birth_seq, visitor);
-        if !self.value.contract.shares_definition(&previous.value.contract) {
+        if !self.value.key.shares_text_allocation(&previous.value.key) {
+            self.value.key.visit_allocations(
+                unique,
+                self.value.birth_seq,
+                self.key_allocation_kind(),
+                visitor,
+            );
+        }
+        if !self
+            .value
+            .contract
+            .shares_definition(&previous.value.contract)
+        {
             self.value.contract.visit_allocations(unique, visitor);
         }
         match (&self.value.kind, &previous.value.kind) {

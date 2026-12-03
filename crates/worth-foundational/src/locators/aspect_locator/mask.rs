@@ -1,4 +1,5 @@
 use std::marker::PhantomData;
+use std::sync::Arc;
 
 use crate::aspects::{
     AspectKey, AspectMask, CanonicalFieldPath, DiagnosticMask, MutationMask, ProjectionMask,
@@ -10,7 +11,7 @@ use super::super::LocatorAuthority;
 pub struct AspectMaskLocator<Mode> {
     authority: LocatorAuthority,
     aspect_key: AspectKey,
-    paths: Vec<CanonicalFieldPath>,
+    paths: Arc<[CanonicalFieldPath]>,
     mode: PhantomData<Mode>,
 }
 
@@ -18,11 +19,9 @@ impl<Mode> AspectMaskLocator<Mode> {
     pub fn owned_allocation_capacity_bytes(&self) -> usize {
         self.aspect_key
             .owned_allocation_capacity_bytes()
-            .saturating_add(
-                self.paths
-                    .capacity()
-                    .saturating_mul(std::mem::size_of::<CanonicalFieldPath>()),
-            )
+            .saturating_add(crate::aspects::allocation_visitor::arc_slice_allocation_bytes::<
+                CanonicalFieldPath,
+            >(self.paths.len()))
             .saturating_add(
                 self.paths
                     .iter()
@@ -83,7 +82,7 @@ impl<Mode> AspectMaskLocator<Mode> {
         Self {
             authority,
             aspect_key,
-            paths: mask.paths().to_vec(),
+            paths: Arc::clone(mask.shared_paths()),
             mode: PhantomData,
         }
     }

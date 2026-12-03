@@ -149,12 +149,14 @@ impl RuntimeBridge {
             live_subscriptions,
             signal_runtime_key,
             signal_runtime_custody,
+            idle_request_lanes,
             signal_aspect_lowering_owner,
             execution_basis_reservations,
             correspondence_allocations,
             semantic_dependency_registry,
         } = self;
-        drop(live_subscriptions);
+        // Idle request-lane Signal states reference no Home source.
+        drop((live_subscriptions, idle_request_lanes));
         drop((
             committed_patch_source,
             snapshot_read_source,

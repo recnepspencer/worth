@@ -118,6 +118,11 @@ where
         true
     }
 
+    /// Whether no observer is registered.
+    pub fn is_empty(&self) -> bool {
+        self.registrations.is_empty()
+    }
+
     pub fn summary(&self) -> ObservationRegistrySummary {
         ObservationRegistrySummary {
             active_observer_count: self.registrations.len(),

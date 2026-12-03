@@ -7,7 +7,11 @@ use std::thread::ThreadId;
 use worth_signal::facade::{ObservationHandle, SignalGraph, SignalRuntime};
 
 mod declarations;
-pub(crate) use declarations::BridgeSignalState;
+pub(crate) mod idle_lanes;
+pub(crate) use declarations::{
+    atomic_execution_identity, BridgeSignalState, ATOMIC_EXECUTION_IDENTITY,
+};
+pub(crate) use idle_lanes::IdleRequestLanes;
 
 pub(crate) type BridgeSignalRuntime = SignalRuntime<(), (), (), (), ()>;
 
@@ -20,26 +24,46 @@ struct RuntimeLifetime {
     recipes: OnceLock<Arc<crate::correspondence::ScopedRecipeRegistry>>,
     state: Mutex<BridgeSignalState>,
     detached_observations: Mutex<Vec<ObservationHandle>>,
+    /// A request lane's loan from its installed Bridge's idle lanes.
+    lease: Option<idle_lanes::LaneLease>,
 }
 
 impl BridgeSignalRuntimeCustody {
     pub(crate) fn affine(key: u64) -> Self {
-        Self::new(key, Some(OnceLock::new()), BridgeSignalState::default())
+        Self::new(
+            key,
+            Some(OnceLock::new()),
+            BridgeSignalState::default(),
+            None,
+        )
+    }
+
+    /// An affine request lane whose state is lent by `lanes` and returns
+    /// there, when verifiably idle, once this custody's last owner drops.
+    pub(crate) fn request_lane(key: u64, lanes: &Arc<IdleRequestLanes>) -> Self {
+        let (state, lease) = lanes.lend();
+        Self::new(key, Some(OnceLock::new()), state, Some(lease))
     }
 
     pub(crate) fn conditional(key: u64, runtime: BridgeSignalRuntime) -> Self {
         let mut state = BridgeSignalState::default();
         state.runtime = Some(Box::new(runtime));
-        Self::new(key, None, state)
+        Self::new(key, None, state, None)
     }
 
-    fn new(key: u64, affinity: Option<OnceLock<ThreadId>>, state: BridgeSignalState) -> Self {
+    fn new(
+        key: u64,
+        affinity: Option<OnceLock<ThreadId>>,
+        state: BridgeSignalState,
+        lease: Option<idle_lanes::LaneLease>,
+    ) -> Self {
         Self(Arc::new(RuntimeLifetime {
             key,
             affinity,
             recipes: Default::default(),
             state: Mutex::new(state),
             detached_observations: Mutex::default(),
+            lease,
         }))
     }
 
@@ -153,6 +177,15 @@ impl BridgeSignalRuntimeCustody {
         self.0.recipes.get_or_init(Default::default)
     }
 
+    /// Leases this request lane's Signal state served before this one.
+    #[cfg(test)]
+    pub(crate) fn served_leases(&self) -> Option<u32> {
+        self.0
+            .lease
+            .as_ref()
+            .map(idle_lanes::LaneLease::served_leases)
+    }
+
     #[cfg(test)]
     pub(crate) fn state_probe(&self) -> impl Fn() -> Option<(bool, usize)> + use<> {
         let lifetime = Arc::downgrade(&self.0);
@@ -175,6 +208,25 @@ impl RuntimeLifetime {
             detached: &self.detached_observations,
         };
         operation(state.state.as_mut().expect("locked Signal state"))
+    }
+}
+
+impl Drop for RuntimeLifetime {
+    /// The last owner of a request lane offers its state back to the idle
+    /// lanes; `release_decision` drops anything not verifiably idle.
+    fn drop(&mut self) {
+        let Some(lease) = self.lease.take() else {
+            return;
+        };
+        let poisoned = self.state.is_poisoned() || self.detached_observations.is_poisoned();
+        let pending_observations = !self
+            .detached_observations
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty();
+        let state = std::mem::take(self.state.get_mut().unwrap_or_else(PoisonError::into_inner));
+        let facts = state.idle_facts(poisoned, pending_observations);
+        lease.release(state, facts);
     }
 }
 

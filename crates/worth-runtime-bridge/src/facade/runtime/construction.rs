@@ -39,6 +39,7 @@ impl RuntimeBridge {
             signal_runtime_key,
             live_subscriptions: Default::default(),
             signal_runtime_custody,
+            idle_request_lanes: Default::default(),
             signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner::fresh(),
             execution_basis_reservations: Default::default(),
             correspondence_allocations: Default::default(),

@@ -120,20 +120,13 @@ fn canonical_entry_for_mask_digest_entry(
 ) -> CanonicalBasisEntry {
     match entry {
         CanonicalDigestPreparationEntry::MaskWholeAspect { key, mode } => mask_entry(
-            key.as_str(),
-            format!("{}.whole", digest_mask_mode_name(mode)),
+            mask_locus(&key, mode, &["whole"]),
             CanonicalBasisValue::ExactText("whole".into()),
         ),
         CanonicalDigestPreparationEntry::MaskFieldPath { key, mode, path } => {
-            let path_text = path
-                .fields()
-                .iter()
-                .map(|field| field.as_str())
-                .collect::<Vec<_>>()
-                .join(".");
+            let path_text = dotted_path_text(path.fields());
             mask_entry(
-                key.as_str(),
-                format!("{}.field.{path_text}", digest_mask_mode_name(mode)),
+                mask_locus(&key, mode, &["field", &path_text]),
                 CanonicalBasisValue::ExactText(path_text.into()),
             )
         }
@@ -141,17 +134,51 @@ fn canonical_entry_for_mask_digest_entry(
     }
 }
 
-fn mask_entry(
-    aspect_key: &str,
-    locus: impl Into<String>,
-    value: CanonicalBasisValue,
-) -> CanonicalBasisEntry {
+fn mask_entry(locus: String, value: CanonicalBasisValue) -> CanonicalBasisEntry {
     CanonicalBasisEntry::new(
         CanonicalBasisDomain::AspectMask,
-        CanonicalBasisLocus::Named(format!("{aspect_key}.{}", locus.into()).into()),
+        CanonicalBasisLocus::Named(locus.into()),
         CanonicalBasisEntryKind::Mask,
         value,
     )
+}
+
+/// `{aspect}.{mode}` followed by `.{part}` for each part, built in one
+/// exactly sized buffer.
+fn mask_locus(aspect_key: &AspectKey, mode: CanonicalDigestMaskMode, parts: &[&str]) -> String {
+    let mode = digest_mask_mode_name(mode);
+    let mut locus = String::with_capacity(
+        aspect_key.as_str().len()
+            + 1
+            + mode.len()
+            + parts.iter().map(|part| 1 + part.len()).sum::<usize>(),
+    );
+    locus.push_str(aspect_key.as_str());
+    locus.push('.');
+    locus.push_str(mode);
+    for part in parts {
+        locus.push('.');
+        locus.push_str(part);
+    }
+    locus
+}
+
+/// Field keys joined by `.`, built in one exactly sized buffer.
+fn dotted_path_text(fields: &[crate::aspects::FieldKey]) -> String {
+    let mut text = String::with_capacity(
+        fields
+            .iter()
+            .map(|field| field.as_str().len() + 1)
+            .sum::<usize>()
+            .saturating_sub(1),
+    );
+    for (index, field) in fields.iter().enumerate() {
+        if index > 0 {
+            text.push('.');
+        }
+        text.push_str(field.as_str());
+    }
+    text
 }
 
 fn digest_mask_mode_name(mode: CanonicalDigestMaskMode) -> &'static str {
@@ -161,3 +188,7 @@ fn digest_mask_mode_name(mode: CanonicalDigestMaskMode) -> &'static str {
         CanonicalDigestMaskMode::Diagnostic => "diagnostic",
     }
 }
+
+#[cfg(test)]
+#[path = "mask_preparation_tests.rs"]
+mod tests;

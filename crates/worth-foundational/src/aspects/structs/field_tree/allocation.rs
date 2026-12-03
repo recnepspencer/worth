@@ -62,11 +62,7 @@ fn value_arc_bytes() -> u64 {
     arc_storage::<AspectValue>().expect("field value arc layout fits") as u64
 }
 
-fn visit_link(
-    link: &Link,
-    ancestor_unique: bool,
-    visitor: &mut dyn FoundationalAllocationVisitor,
-) {
+fn visit_link(link: &Link, ancestor_unique: bool, visitor: &mut dyn FoundationalAllocationVisitor) {
     let Some(node) = link else { return };
     let node_strong_count = Arc::strong_count(node);
     let node_unique = ancestor_unique && node_strong_count == 1;
@@ -91,9 +87,12 @@ fn visit_link(
         birth_seq: node.entry.key_birth_seq,
         kind: FoundationalAllocationKind::ValueBacking,
     }) {
-        node.entry
-            .key
-            .visit_allocations(key_unique, node.entry.key_birth_seq, visitor);
+        node.entry.key.visit_allocations(
+            key_unique,
+            node.entry.key_birth_seq,
+            FoundationalAllocationKind::ValueBacking,
+            visitor,
+        );
     }
     let value_strong_count = Arc::strong_count(&node.entry.value);
     let value_unique = node_unique && value_strong_count == 1;
@@ -147,10 +146,15 @@ fn visit_new_link(
             strong_count: key_strong_count,
             birth_seq: node.entry.key_birth_seq,
             kind: FoundationalAllocationKind::ValueBacking,
-        }) {
-            node.entry
-                .key
-                .visit_allocations(key_unique, node.entry.key_birth_seq, visitor);
+        }) && !previous
+            .is_some_and(|prior| node.entry.key.shares_text_allocation(&prior.entry.key))
+        {
+            node.entry.key.visit_allocations(
+                key_unique,
+                node.entry.key_birth_seq,
+                FoundationalAllocationKind::ValueBacking,
+                visitor,
+            );
         }
     }
     if !previous.is_some_and(|prior| Arc::ptr_eq(&node.entry.value, &prior.entry.value)) {
