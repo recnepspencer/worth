@@ -1,4 +1,3 @@
--- proof-mirror: crates/worth-relational/src/visibility/standing_point_read.rs:118-231 sha256:56ee45190b6d2fdc4c6e0aaa2b825077d3b43a4c860767ae81970155e84afdab
 import WarmPointRead.TimeM
 import WarmPointRead.Model
 import WarmPointRead.Refinement

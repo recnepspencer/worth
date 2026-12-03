@@ -7,7 +7,8 @@
     "WarmPointRead.Refinement",
     "WarmPointRead.InvalidationSoundness",
     "WarmPointRead.Counterexamples",
-    "WarmPointRead.StepBound"
+    "WarmPointRead.StepBound",
+    "WarmPointRead.CanonicalSelection"
   ],
   "allowed_axioms": [],
   "theorems": [
@@ -166,6 +167,38 @@
     {
       "name": "WarmPointRead.warm_hit_avoids_lowering_and_grant_scan",
       "type": "∀ (cm : WarmPointRead.ReadCostModel) (sys : WarmPointRead.Sys) (req : WarmPointRead.ReadRequest) (entry : WarmPointRead.StandingCacheEntry), WarmPointRead.CacheInvariant sys → sys.cache (WarmPointRead.requestCacheKey req) = some entry → WarmPointRead.standingCacheHit sys.auth req entry = true → (WarmPointRead.coldFullPathCosted cm sys.auth req).steps + (cm.planHandleCost + cm.factCheckCost) = (WarmPointRead.warmPointReadCosted cm sys req).steps + (cm.lowerPlanCost + cm.grantTableScanCost cm.grantTableSize) ∧ (cm.planHandleCost + cm.factCheckCost < cm.lowerPlanCost + cm.grantTableScanCost cm.grantTableSize → (WarmPointRead.warmPointReadCosted cm sys req).steps < (WarmPointRead.coldFullPathCosted cm sys.auth req).steps)"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.replaced_incarnation_refuses_old_pin",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (start commitId : Nat) (valueAt : Nat → Nat), world.principalActive = true → world.grantActive = true → WarmPointRead.CanonicalSelection.read (WarmPointRead.CanonicalSelection.recreateBranch (WarmPointRead.CanonicalSelection.deleteBranch world) start) (some ⟨world.lifecycleIncarnation, commitId⟩) valueAt = .denied .foreignIncarnation"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.live_head_and_pinned_commit_are_independent",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (undoTo redoTo : Nat) (valueAt : Nat → Nat) (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation), WarmPointRead.CanonicalSelection.read (WarmPointRead.CanonicalSelection.moveHead world undoTo) (some coordinate) valueAt = WarmPointRead.CanonicalSelection.read (WarmPointRead.CanonicalSelection.moveHead (WarmPointRead.CanonicalSelection.moveHead world undoTo) redoTo) (some coordinate) valueAt"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.pinned_read_obeys_principal_revocation",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head), WarmPointRead.CanonicalSelection.read { world with principalActive := false } (some coordinate) valueAt = .denied .revokedPrincipal"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.pinned_read_obeys_grant_revocation",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) (principal : world.principalActive = true), WarmPointRead.CanonicalSelection.read { world with grantActive := false } (some coordinate) valueAt = .denied .revokedGrant"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.pinned_read_obeys_policy_revocation",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) (principal : world.principalActive = true) (grant : world.grantActive = true) (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation), WarmPointRead.CanonicalSelection.read { world with policyAllowsRead := false } (some coordinate) valueAt = .denied .refusedPolicy"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.pinned_read_uses_current_disclosure",
+      "type": "∀ (world : WarmPointRead.CanonicalSelection.World) (coordinate : WarmPointRead.CanonicalSelection.Coordinate) (head : Nat) (valueAt : Nat → Nat) (atHead : world.head = some head) (principal : world.principalActive = true) (grant : world.grantActive = true) (policy : world.policyAllowsRead = true) (same : coordinate.lifecycleIncarnation = world.lifecycleIncarnation), WarmPointRead.CanonicalSelection.read { world with disclosesSecret := false } (some coordinate) valueAt = .projected coordinate (valueAt coordinate.commitId) none"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.replacing_pin_incarnation_changes_answer",
+      "type": "let observed := WarmPointRead.CanonicalSelection.recreateBranch (WarmPointRead.CanonicalSelection.deleteBranch WarmPointRead.CanonicalSelection.openWorld) 2; WarmPointRead.CanonicalSelection.read observed (some ⟨0, 1⟩) id ≠ WarmPointRead.CanonicalSelection.read observed (some ⟨observed.lifecycleIncarnation, 1⟩) id"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.bypassing_live_disclosure_changes_answer",
+      "type": "WarmPointRead.CanonicalSelection.read { WarmPointRead.CanonicalSelection.openWorld with disclosesSecret := false } (some ⟨0, 1⟩) id ≠ WarmPointRead.CanonicalSelection.read WarmPointRead.CanonicalSelection.openWorld (some ⟨0, 1⟩) id"
     }
   ]
 }

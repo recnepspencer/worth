@@ -11,10 +11,11 @@ mod original_fixed;
 mod program_support;
 mod single_wal_member;
 mod sustained_commits;
-mod warm_commit_allocations;
-mod warm_point_read_allocations;
-mod warm_point_read_standing_admission;
 pub(crate) mod temporal;
+mod warm_commit_allocations;
+mod warm_point_read_admission;
+mod warm_point_read_allocations;
+mod warm_point_read_determinism;
 mod workflow_configuration;
 use std::{
     sync::{

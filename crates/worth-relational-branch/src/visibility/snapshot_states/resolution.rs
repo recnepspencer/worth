@@ -46,6 +46,26 @@ pub fn resolve_snapshot_handle<'a>(
         })
 }
 
+/// Resolve the handle and its immutable data basis in the same owner lookup.
+pub fn resolve_snapshot_binding<'a>(
+    directory: impl Into<SnapshotReadDirectory<'a>>,
+    handle: &SnapshotHandle,
+) -> Option<(SnapshotHandle, VisibilitySnapshotBasis)> {
+    let directory = directory.into();
+    if handle.runtime_instance_id != directory.runtime_identity {
+        return None;
+    }
+    directory
+        .visibility
+        .active_reading_binding(directory.runtime_identity, handle.snapshot_id)
+        .or_else(|| {
+            directory
+                .visibility
+                .published_reading_binding(directory.runtime_identity, handle.snapshot_id)
+        })
+        .map(|(snapshot, basis, _policy)| (snapshot, basis))
+}
+
 pub fn resolve_snapshot_basis<'a>(
     directory: impl Into<SnapshotReadDirectory<'a>>,
     handle: &SnapshotHandle,

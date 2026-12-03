@@ -13,24 +13,25 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationSchema, ApplicationStructuredValueBinding},
 };
 use worth_query_execution::facade::primary_graph::{
-    BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
-    WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
-    WorthQueryApplicationReadObservation, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryPrincipalResolutionMode, WorthQueryProductQueryControls,
+    BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake, WorthQueryApplicationProjection,
+    WorthQueryApplicationQueryAccessContext, WorthQueryApplicationReadObservation,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
+    WorthQueryProductQueryControls,
 };
 
 use super::{WorthQueryApplicationRequest, WorthQueryApplicationRequestQueryDenial};
 
 pub(in crate::application_entry) mod admitted;
-mod continuation;
 mod collection;
+mod continuation;
 pub use collection::WorthQueryCollectionShapingDenial;
 mod governance;
 mod governed;
 mod governed_history;
 pub use governed_history::{
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
-    WorthQueryGovernedHistoryLimits, WorthQueryRetainedGovernedHistory, WorthQueryResolvedHistoryOccurrence,
+    WorthQueryGovernedHistoryLimits, WorthQueryResolvedHistoryOccurrence,
+    WorthQueryRetainedGovernedHistory,
 };
 mod live_admission;
 mod live_open;
@@ -39,7 +40,6 @@ mod retained_projection;
 pub use retained_projection::WorthQueryApplicationProjectionRetentionRequest;
 mod managed_index;
 mod projected;
-mod warm_point_read;
 pub use projected::{
     WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding, WorthQueryProjectedValue,
 };
@@ -211,6 +211,8 @@ where
                 <Intent::Binding as ApplicationQueryBinding<Schema>>::Query,
             >,
 {
-        self.execute_ordinary_in_advancement(phase)
+        self.with_admitted_query(phase, |application, binding, external, plan| {
+            admitted::execute_admitted_query(phase, application, binding, external, plan)
+        })
     }
 }

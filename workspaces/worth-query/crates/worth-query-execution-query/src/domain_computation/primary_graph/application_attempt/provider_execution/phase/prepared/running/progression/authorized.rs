@@ -10,27 +10,22 @@ use graph::application_attempt::{
 use graph::provider::WorthQueryProviderIdempotencyResolution;
 use graph::provider::WorthQueryProviderIdempotencyResolutionDenial as IdempotencyDenial;
 use graph::WorthQueryApplicationCommitDenialStage as ExecutionDenialStage;
-mod held;
-
-pub use held::{authorize_held_commit, readmit_if_basis_can_move, HeldCommitAuthorization};
-
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::derived_view::PredicatePreparationRetirement;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::SessionPrepareOutcomeInternalPort as _;
 
-fn resolve_authorized_provider_commit<'a, Schema, Operation, Input, Scope>(
+pub fn authorize_and_resolve_provider_commit<Schema, Operation, Input, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'_>,
     authority: &super::WorthQueryApplicationCommitProgressionAuthority<
-        'a,
+        '_,
         '_,
         Schema,
         Operation,
         Input,
         Scope,
     >,
-    held: HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
     dispatch_outbox: Option<
         crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord,
     >,
@@ -40,12 +35,11 @@ where
     Schema: worth_query_installation::facade::ApplicationSchema,
     Input: Clone + Send + Sync + 'static,
 {
-    let proof = match readmit_if_basis_can_move(execution, authority, &held) {
-        None => held,
-        Some(Ok(readmitted)) => readmitted,
-        Some(Err(outcome)) => {
+    let proof = match authority.admit_commit_authorization(execution) {
+        Ok(proof) => proof,
+        Err(denial) => {
             candidate.discard();
-            return outcome;
+            return progression_from_authorization_denial(denial, DenialStage::DecisionReadSet);
         }
     };
     match proof.govern(candidate, |candidate| {
@@ -63,37 +57,6 @@ where
             progression_from_authorization_denial(denial, DenialStage::DecisionReadSet)
         }
     }
-}
-
-pub fn authorize_and_resolve_provider_commit<'a, Schema, Operation, Input, Scope>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    candidate: crate::domain_computation::WorthQueryValidatedProviderCandidate<'_>,
-    authority: &super::WorthQueryApplicationCommitProgressionAuthority<
-        'a,
-        '_,
-        Schema,
-        Operation,
-        Input,
-        Scope,
-    >,
-    held: HeldCommitAuthorization<'a, Schema, Operation, Input, Scope>,
-    dispatch_outbox: Option<
-        crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord,
-    >,
-    allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-) -> WorthQueryProviderProgressionOutcome
-where
-    Schema: worth_query_installation::facade::ApplicationSchema,
-    Input: Clone + Send + Sync + 'static,
-{
-    resolve_authorized_provider_commit(
-        execution,
-        candidate,
-        authority,
-        held,
-        dispatch_outbox,
-        allocation_policy,
-    )
 }
 
 fn resolve_idempotency_under_authority<Schema, Operation, Input, Scope>(

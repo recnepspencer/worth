@@ -1,13 +1,4 @@
-use std::sync::{Arc, OnceLock};
-use worth_foundational::facade::CanonicalDigestId;
-use worth_query_execution::facade::{
-    causal_inspection::WorthQueryApplicationQueryObservation,
-    primary_graph::{
-        DeferredStandingObservation, StandingPointReadReceiptSummary,
-        WorthQueryApplicationQueryAccessReceipt,
-    },
-};
-use worth_query_installation::facade::WorthQueryInstalledApplicationQueryIdentity;
+use worth_query_execution::facade::primary_graph::WorthQueryApplicationQueryAccessReceipt;
 
 use super::WorthQueryApplicationQueryPublicationInspection;
 use super::WorthQueryPublishedApplicationBasis;
@@ -20,122 +11,6 @@ use crate::application_aftermath::WorthQueryPublishedCanonicalWork;
 pub enum WorthQueryPublishedApplicationQueryOmissionPosture {
     NoOmission,
     GovernedOmission,
-}
-
-enum PublicationObservation {
-    Eager(Option<WorthQueryApplicationQueryObservation>),
-    Deferred {
-        source: Arc<dyn DeferredStandingObservation>,
-        cache: OnceLock<Option<WorthQueryApplicationQueryObservation>>,
-    },
-}
-
-impl PublicationObservation {
-    fn get(&self) -> Option<&WorthQueryApplicationQueryObservation> {
-        match self {
-            Self::Eager(obs) => obs.as_ref(),
-            Self::Deferred { source, cache } => cache.get_or_init(|| source.observation()).as_ref(),
-        }
-    }
-}
-
-impl Clone for PublicationObservation {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Eager(obs) => Self::Eager(obs.clone()),
-            Self::Deferred { source, cache } => match cache.get() {
-                Some(obs) => Self::Eager(obs.clone()),
-                None => Self::Deferred {
-                    source: Arc::clone(source),
-                    cache: OnceLock::new(),
-                },
-            },
-        }
-    }
-}
-
-impl PartialEq for PublicationObservation {
-    fn eq(&self, other: &Self) -> bool {
-        self.get() == other.get()
-    }
-}
-
-impl Eq for PublicationObservation {}
-
-impl std::fmt::Debug for PublicationObservation {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PublicationObservation")
-            .finish_non_exhaustive()
-    }
-}
-
-enum ReceiptIdentityText {
-    Eager(Arc<str>),
-    Query {
-        identity: WorthQueryInstalledApplicationQueryIdentity,
-        rendered: OnceLock<String>,
-    },
-    Parameter {
-        identity: CanonicalDigestId,
-        rendered: OnceLock<String>,
-    },
-}
-
-impl ReceiptIdentityText {
-    fn as_str(&self) -> &str {
-        match self {
-            Self::Eager(text) => text,
-            Self::Query { identity, rendered } => {
-                rendered.get_or_init(|| identity.render_support_hex())
-            }
-            Self::Parameter { identity, rendered } => rendered.get_or_init(|| identity.render_hex()),
-        }
-    }
-}
-
-impl Clone for ReceiptIdentityText {
-    fn clone(&self) -> Self {
-        match self {
-            Self::Eager(text) => Self::Eager(Arc::clone(text)),
-            Self::Query { identity, rendered } => Self::Query {
-                identity: identity.clone(),
-                rendered: rendered
-                    .get()
-                    .map(|text| {
-                        let cell = OnceLock::new();
-                        let _ = cell.set(text.clone());
-                        cell
-                    })
-                    .unwrap_or_default(),
-            },
-            Self::Parameter { identity, rendered } => Self::Parameter {
-                identity: *identity,
-                rendered: rendered
-                    .get()
-                    .map(|text| {
-                        let cell = OnceLock::new();
-                        let _ = cell.set(text.clone());
-                        cell
-                    })
-                    .unwrap_or_default(),
-            },
-        }
-    }
-}
-
-impl PartialEq for ReceiptIdentityText {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_str() == other.as_str()
-    }
-}
-
-impl Eq for ReceiptIdentityText {}
-
-impl std::fmt::Debug for ReceiptIdentityText {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.as_str())
-    }
 }
 
 /// Publication-owned evidence derived from one completed application query.
@@ -164,9 +39,11 @@ impl std::fmt::Debug for ReceiptIdentityText {
 /// ```
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationQueryPublicationReceipt {
-    observation: PublicationObservation,
-    query_identity: ReceiptIdentityText,
-    parameter_binding_identity: ReceiptIdentityText,
+    observation: Option<
+        worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
+    >,
+    query_identity: String,
+    parameter_binding_identity: String,
     basis: WorthQueryPublishedApplicationBasis,
     result_count: usize,
     ordinary_work_units: usize,
@@ -180,17 +57,15 @@ pub struct WorthQueryApplicationQueryPublicationReceipt {
 impl WorthQueryApplicationQueryPublicationReceipt {
     pub(super) fn from_terminal(
         terminal: &WorthQueryApplicationQueryAccessReceipt,
-        observation: Option<WorthQueryApplicationQueryObservation>,
+        observation: Option<
+            worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
+        >,
     ) -> Self {
         let disclosure = WorthQueryPublishedApplicationDisclosure::capture(terminal.disclosure());
         Self {
-            observation: PublicationObservation::Eager(observation),
-            query_identity: ReceiptIdentityText::Eager(Arc::from(
-                terminal.query_identity().render_support_hex(),
-            )),
-            parameter_binding_identity: ReceiptIdentityText::Eager(Arc::from(
-                terminal.parameter_binding_identity().render_hex(),
-            )),
+            observation,
+            query_identity: terminal.query_identity().render_support_hex(),
+            parameter_binding_identity: terminal.parameter_binding_identity().render_hex(),
             basis: WorthQueryPublishedApplicationBasis::capture(terminal),
             result_count: terminal.result_count(),
             ordinary_work_units: terminal.total_work_units(),
@@ -204,45 +79,12 @@ impl WorthQueryApplicationQueryPublicationReceipt {
         }
     }
 
-    pub(super) fn from_standing_point_read(
-        summary: StandingPointReadReceiptSummary,
-        deferred_observation: Arc<dyn DeferredStandingObservation>,
-    ) -> Self {
-        Self {
-            observation: PublicationObservation::Deferred {
-                source: deferred_observation,
-                cache: OnceLock::new(),
-            },
-            query_identity: ReceiptIdentityText::Query {
-                identity: summary.query_identity,
-                rendered: OnceLock::new(),
-            },
-            parameter_binding_identity: ReceiptIdentityText::Parameter {
-                identity: summary.parameter_binding_identity,
-                rendered: OnceLock::new(),
-            },
-            basis: WorthQueryPublishedApplicationBasis::from_standing_point_read(
-                summary.runtime_instance_id,
-                summary.branch_name,
-                summary.snapshot_id,
-                summary.basis_version,
-            ),
-            result_count: 1,
-            ordinary_work_units: 1,
-            read_work: WorthQueryPublishedApplicationReadWork::standing_point_read(
-                summary.projected_field_count,
-            ),
-            authorization_work_units: 0,
-            disclosure: WorthQueryPublishedApplicationDisclosure::public_standing(),
-            publication_work: WorthQueryPublishedCanonicalWork::from_owner(
-                summary.publication_canonical_work,
-            ),
-            terminal_release: WorthQueryPublishedApplicationQueryTerminalRelease::standing_released(),
-        }
-    }
-
-    pub(super) fn observation(&self) -> Option<&WorthQueryApplicationQueryObservation> {
-        self.observation.get()
+    pub(super) fn observation(
+        &self,
+    ) -> Option<
+        &worth_query_execution::facade::causal_inspection::WorthQueryApplicationQueryObservation,
+    > {
+        self.observation.as_ref()
     }
 
     pub const fn inspect(&self) -> WorthQueryApplicationQueryPublicationInspection<'_> {
@@ -253,10 +95,10 @@ impl WorthQueryApplicationQueryPublicationReceipt {
         self.result_count
     }
     pub(super) fn query_identity(&self) -> &str {
-        self.query_identity.as_str()
+        &self.query_identity
     }
     pub(super) fn parameter_binding_identity(&self) -> &str {
-        self.parameter_binding_identity.as_str()
+        &self.parameter_binding_identity
     }
     pub(super) const fn basis(&self) -> &WorthQueryPublishedApplicationBasis {
         &self.basis

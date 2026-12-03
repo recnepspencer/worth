@@ -43,7 +43,7 @@ pub use one_shot::WorthQueryApplicationHistoryCaptureResult;
 mod installed_schema_currentness;
 pub mod live;
 pub mod managed_index;
-pub mod warm_point_read;
+pub mod reviewed_work_reuse;
 pub use managed_index::WatchSlot;
 pub use managed_index::{
     WorthQueryManagedIndex, WorthQueryManagedIndexCandidateWriter,
@@ -183,9 +183,6 @@ pub use resource_lifecycle::{
 pub use retained_read::WorthQueryApplicationReadObservation;
 
 pub use one_shot::{WorthQueryDependentPairReadContext, WorthQueryDerivedPairReadPlans};
-pub use warm_point_read::{
-    DeferredStandingObservation, StandingPointReadReceiptSummary, WarmPointReadFallback,
-};
 
 pub use observed_source::retained_dependencies::{
     WorthQueryRequiredSetCurrentnessDenial, WorthQueryRetainedQueryDependencies,

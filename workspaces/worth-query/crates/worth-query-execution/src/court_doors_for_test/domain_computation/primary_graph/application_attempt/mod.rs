@@ -103,10 +103,6 @@ pub mod provider_execution {
             }
             pub mod running {
                 pub mod progression {
-                    pub mod authorized {
-                        pub use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::authorized::authorize_held_commit;
-                        pub use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::authorized::readmit_if_basis_can_move;
-                    }
                     pub mod progressed {
                         pub use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::progressed::finish_application_commit;
                     }

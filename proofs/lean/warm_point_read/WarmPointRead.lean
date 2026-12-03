@@ -5,3 +5,5 @@ import WarmPointRead.Refinement
 import WarmPointRead.InvalidationSoundness
 import WarmPointRead.Counterexamples
 import WarmPointRead.StepBound
+
+import WarmPointRead.CanonicalSelection

@@ -121,9 +121,6 @@ pub mod runtime {
     #[cfg(test)]
     pub use crate::runtime::HarnessAuditMode;
     pub use crate::runtime::RelationalColdSymbolPlacementForTest;
-    pub use crate::visibility::standing_point_read::{
-        StandingPointReadOutcome, StandingPointReadRecord,
-    };
     pub use crate::runtime::{
         custom_invariant_inventory_digest, home_program_transition_body_digest,
         AdjacencyStructuralRevision, AdjacencyStructuralRevisionDenial, BoundedFrontierReadStop,

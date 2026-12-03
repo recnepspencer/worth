@@ -39,6 +39,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             Scope,
         >,
     ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
+        self.validate_retained_occurrence(retained, query.name())?;
         let Some(graph) = self.application().runtime.primary_graph() else {
             return Ok(());
         };
@@ -64,9 +65,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         ),
         WorthQueryApplicationQueryAdmissionDenial,
     > {
-        if self.product().branch_identity() != retained.product().branch_identity() {
-            return Err(foreign_basis(query_name));
-        }
+        self.validate_retained_occurrence(&retained, query_name)?;
         let security = self
             .application()
             .runtime
@@ -90,6 +89,21 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             )
             .with_original_settled_producer(producer),
         ))
+    }
+
+    fn validate_retained_occurrence(
+        &self,
+        retained: &Self,
+        query_name: &str,
+    ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
+        let current = self.product().observation();
+        let original = retained.product().observation();
+        if current.branch_identity() != original.branch_identity()
+            || current.lifecycle_incarnation() != original.lifecycle_incarnation()
+        {
+            return Err(foreign_basis(query_name));
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]

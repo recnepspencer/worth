@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryAuthenticationAdapterIdentity,
     WorthQueryPrincipalAttribute, WorthQueryRequestScope,
@@ -7,15 +6,8 @@ use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryExternalPrincipalIdentity,
 };
 
-use super::warm_point_read::{
-    DeferredStandingObservation, StandingPointReadDeferred, StandingPointReadReceiptSummary,
-};
 use super::WorthQueryApplicationQueryAccessReceipt;
 
-mod backing;
-use backing::DisclosedBacking;
-
-#[derive(Clone)]
 pub struct WorthQueryApplicationQueryRequestAffinity {
     principal: WorthQueryExternalPrincipalIdentity,
     adapter: WorthQueryAuthenticationAdapterIdentity,
@@ -44,24 +36,6 @@ impl WorthQueryApplicationQueryRequestAffinity {
         }
     }
 
-    pub(crate) fn from_standing(
-        principal: WorthQueryExternalPrincipalIdentity,
-        adapter: WorthQueryAuthenticationAdapterIdentity,
-        binding: ApplicationSchemaBindingIdentity,
-        attributes: Vec<WorthQueryPrincipalAttribute>,
-        valid_until: std::time::Instant,
-        request_scope: WorthQueryRequestScope,
-    ) -> Self {
-        Self {
-            principal,
-            adapter,
-            binding,
-            attributes,
-            valid_until,
-            request_scope,
-        }
-    }
-
     pub fn admits<Schema>(
         &self,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
@@ -81,16 +55,28 @@ impl WorthQueryApplicationQueryRequestAffinity {
 /// Query-admitted consumer shape. Construction is private to completed query
 /// lanes, after governed projection has replaced every protected slot with a
 /// typed disclosed-or-omitted value.
+///
+/// A consumer holding a terminal receipt still cannot construct an admitted
+/// result and bypass governed projection:
 pub struct WorthQueryAdmittedDisclosedApplicationResult<Query, QueryResult> {
     rows: Vec<QueryResult>,
-    backing: DisclosedBacking<Query>,
+    observed_sources: Vec<super::WorthQueryObservedSource<Query>>,
+    result_set_observation: Option<super::WorthQueryObservedResultSet<Query>>,
+    request_affinity: Option<WorthQueryApplicationQueryRequestAffinity>,
+    receipt: WorthQueryApplicationQueryAccessReceipt,
     window_progress: Option<super::root_window::WorthQueryApplicationRootWindowProgress>,
     row_projected_bytes: Vec<usize>,
 }
 
 /// Linear proof that one governed application query completed disclosure.
+///
+/// Demand progression consumes this proof before observing shared state, so a
+/// descriptive source receipt cannot stand in for a fresh disclosed read.
 pub struct WorthQueryApplicationOutputDemandDisclosure<Query> {
-    backing: DisclosedBacking<Query>,
+    observed_sources: Vec<super::WorthQueryObservedSource<Query>>,
+    result_set_observation: Option<super::WorthQueryObservedResultSet<Query>>,
+    request_affinity: Option<WorthQueryApplicationQueryRequestAffinity>,
+    receipt: WorthQueryApplicationQueryAccessReceipt,
 }
 
 /// Owner-issued pairing of disclosed projection values with their exact source
@@ -110,12 +96,10 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
     ) -> Self {
         Self {
             rows,
-            backing: DisclosedBacking::Eager {
-                observed_sources: Vec::new(),
-                result_set_observation: None,
-                request_affinity: None,
-                receipt,
-            },
+            observed_sources: Vec::new(),
+            result_set_observation: None,
+            request_affinity: None,
+            receipt,
             window_progress: None,
             row_projected_bytes: Vec::new(),
         }
@@ -132,26 +116,12 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
     ) -> Self {
         Self {
             rows,
-            backing: DisclosedBacking::Eager {
-                observed_sources,
-                result_set_observation: Some(result_set_observation),
-                request_affinity: Some(request_affinity),
-                receipt,
-            },
+            observed_sources,
+            result_set_observation: Some(result_set_observation),
+            request_affinity: Some(request_affinity),
+            receipt,
             window_progress,
             row_projected_bytes,
-        }
-    }
-
-    pub(crate) fn from_standing_point_read(
-        rows: Vec<QueryResult>,
-        deferred: Arc<StandingPointReadDeferred<Query>>,
-    ) -> Self {
-        Self {
-            rows,
-            backing: DisclosedBacking::StandingPointRead(deferred),
-            window_progress: None,
-            row_projected_bytes: Vec::new(),
         }
     }
 
@@ -168,7 +138,7 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
     ) -> Option<super::WorthQueryApplicationQueryComponents<'_, Schema, Set, QueryResult>> {
         super::component_result::inspect(
             &self.rows,
-            self.backing.result_set_observation()?,
+            self.result_set_observation.as_ref()?,
             reference,
         )
     }
@@ -184,7 +154,7 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
             Entity,
         >,
     ) -> Option<super::WorthQueryApplicationQueryOrbit<'_, Schema, Relation, QueryResult>> {
-        super::orbit_result::inspect(&self.rows, self.backing.result_set_observation()?, reference)
+        super::orbit_result::inspect(&self.rows, self.result_set_observation.as_ref()?, reference)
     }
 
     pub fn rows(&self) -> &[QueryResult] {
@@ -192,13 +162,15 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
     }
 
     pub fn result_set_observation(&self) -> Option<&super::WorthQueryObservedResultSet<Query>> {
-        self.backing.result_set_observation()
+        self.result_set_observation.as_ref()
     }
 
-    pub fn receipt(&self) -> &WorthQueryApplicationQueryAccessReceipt {
-        self.backing.receipt()
+    pub const fn receipt(&self) -> &WorthQueryApplicationQueryAccessReceipt {
+        &self.receipt
     }
 
+    /// Consumes the governed result at a downstream publication boundary.
+    /// The receipt remains execution-owned and must be projected before drop.
     pub(crate) fn into_parts(
         self,
     ) -> (
@@ -208,7 +180,10 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
         (
             self.rows,
             WorthQueryApplicationOutputDemandDisclosure {
-                backing: self.backing,
+                observed_sources: self.observed_sources,
+                result_set_observation: self.result_set_observation,
+                request_affinity: self.request_affinity,
+                receipt: self.receipt,
             },
         )
     }
@@ -216,18 +191,27 @@ impl<Query, QueryResult> WorthQueryAdmittedDisclosedApplicationResult<Query, Que
     pub fn into_output_demand_source(
         self,
     ) -> WorthQueryApplicationOutputDemandSource<Query, QueryResult> {
+        let window_progress = self.window_progress;
+        let row_projected_bytes = self.row_projected_bytes;
+        let disclosure = WorthQueryApplicationOutputDemandDisclosure {
+            observed_sources: self.observed_sources,
+            result_set_observation: self.result_set_observation,
+            request_affinity: self.request_affinity,
+            receipt: self.receipt,
+        };
         WorthQueryApplicationOutputDemandSource {
             rows: self.rows,
-            disclosure: WorthQueryApplicationOutputDemandDisclosure {
-                backing: self.backing,
-            },
-            window_progress: self.window_progress,
-            row_projected_bytes: self.row_projected_bytes,
+            disclosure,
+            window_progress,
+            row_projected_bytes,
         }
     }
 }
 
 impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryResult> {
+    /// Retains the actual completed query's source, parameters and observation
+    /// for a later freshly governed inspection. Receipt display fields cannot
+    /// manufacture this carrier.
     pub fn retain_inspection_observation(
         &self,
     ) -> Option<super::super::causal_inspection::WorthQueryApplicationQueryObservation> {
@@ -236,18 +220,7 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
         )
     }
 
-    pub fn standing_receipt_summary(
-        &self,
-    ) -> Option<(
-        StandingPointReadReceiptSummary,
-        Arc<dyn DeferredStandingObservation>,
-    )>
-    where
-        Query: 'static,
-    {
-        self.disclosure.backing.standing_receipt_summary()
-    }
-
+    /// Inspect the complete component slot already disclosed by this result.
     pub fn components<Schema, Slot, Set, Entity>(
         &self,
         reference: worth_query_declaration::facade::application_query::ApplicationQueryComponentRef<
@@ -260,11 +233,12 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
     ) -> Option<super::WorthQueryApplicationQueryComponents<'_, Schema, Set, QueryResult>> {
         super::component_result::inspect(
             &self.rows,
-            self.disclosure.backing.result_set_observation()?,
+            self.disclosure.result_set_observation.as_ref()?,
             reference,
         )
     }
 
+    /// Inspect the exact whole-orbit slot already disclosed by this result.
     pub fn orbit<Schema, Slot, Relation, Entity>(
         &self,
         reference: worth_query_declaration::facade::application_query::ApplicationQueryOrbitRef<
@@ -277,7 +251,7 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
     ) -> Option<super::WorthQueryApplicationQueryOrbit<'_, Schema, Relation, QueryResult>> {
         super::orbit_result::inspect(
             &self.rows,
-            self.disclosure.backing.result_set_observation()?,
+            self.disclosure.result_set_observation.as_ref()?,
             reference,
         )
     }
@@ -291,11 +265,11 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
     }
 
     pub fn result_set_observation(&self) -> Option<&super::WorthQueryObservedResultSet<Query>> {
-        self.disclosure.backing.result_set_observation()
+        self.disclosure.result_set_observation.as_ref()
     }
 
     pub fn into_result_set_observation(self) -> Option<super::WorthQueryObservedResultSet<Query>> {
-        self.disclosure.backing.into_result_set_observation()
+        self.disclosure.result_set_observation
     }
 
     pub(crate) fn into_single_source(
@@ -317,7 +291,7 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
     }
 
     pub fn receipt(&self) -> &WorthQueryApplicationQueryAccessReceipt {
-        self.disclosure.backing.receipt()
+        &self.disclosure.receipt
     }
 
     pub fn into_disclosure(self) -> WorthQueryApplicationOutputDemandDisclosure<Query> {
@@ -328,6 +302,9 @@ impl<Query, QueryResult> WorthQueryApplicationOutputDemandSource<Query, QueryRes
         self.rows
     }
 
+    /// Consumes a completed root-window query read into an owner-sealed page
+    /// pairing the exact projected rows, progress receipt, and measured row
+    /// byte sizes minted by that single execution.
     pub fn into_root_window_page(
         self,
     ) -> Option<super::root_window::WorthQueryApplicationRootWindowPage<QueryResult>> {
@@ -355,11 +332,11 @@ impl<Query> WorthQueryApplicationOutputDemandDisclosure<Query> {
         Option<WorthQueryApplicationQueryRequestAffinity>,
         WorthQueryApplicationQueryAccessReceipt,
     ) {
-        self.backing.into_parts()
+        (self.observed_sources, self.request_affinity, self.receipt)
     }
 
     pub fn observed_sources(&self) -> &[super::WorthQueryObservedSource<Query>] {
-        self.backing.observed_sources()
+        &self.observed_sources
     }
 }
 

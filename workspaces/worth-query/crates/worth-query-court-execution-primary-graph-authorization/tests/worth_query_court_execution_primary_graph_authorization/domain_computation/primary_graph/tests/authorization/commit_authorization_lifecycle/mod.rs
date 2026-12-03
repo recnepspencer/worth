@@ -213,7 +213,6 @@ fn commit_basis_cannot_be_revalidated_by_a_foreign_runtime() {
 fn assert_held_lane_readmission_denial(
     world: &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld,
     workflow_approval: Option<worth_query_execution::court_doors_for_test::domain_computation::authorization::workflow_approval_authority::WorthQueryWorkflowApprovalAuthorityBasis>,
-    expect_unchanged_fast_path: bool,
     while_lane_held: impl FnOnce(
         &worth_execution::ExecutionRequest<'_, '_>,
         worth_relational::facade::identity::EntityId,
@@ -280,20 +279,16 @@ fn assert_held_lane_readmission_denial(
                 &coordination, &product, &original_completion, aftermath_causality, &coupled_outputs,
             );
             let execution = phase.borrowed_request_for_test();
-            let held = pe::phase::prepared::running::progression::authorized::authorize_held_commit(&execution, &authority)
-                .unwrap_or_else(|_| panic!("initial held authorization must succeed"));
-            if expect_unchanged_fast_path {
-                assert!(pe::phase::prepared::running::progression::authorized::readmit_if_basis_can_move(&execution, &authority, &held).is_none());
-            }
+            authority
+                .check_commit_authorization_for_test(&execution)
+                .expect("initial held authorization must succeed");
             while_lane_held(&execution, mapping_id);
-            let Some(Err(pe::outcome::WorthQueryProviderProgressionOutcome::Denied(denial))) =
-                pe::phase::prepared::running::progression::authorized::readmit_if_basis_can_move(&execution, &authority, &held)
-            else {
-                panic!("moving basis in held lane must force readmission and deny");
-            };
+            let denial = authority
+                .check_commit_authorization_for_test(&execution)
+                .expect_err("fresh admission must deny after held-lane authority changes");
             assert_eq!(
-                denial.authorization_denial_kind(),
-                Some(WorthQueryOperationAuthorizationDenialKind::Refused(expected_refusal))
+                denial.kind(),
+                WorthQueryOperationAuthorizationDenialKind::Refused(expected_refusal)
             );
         })
         .expect("fixture host advancement");
@@ -325,7 +320,6 @@ fn observed_workflow_approval_expiring_in_held_lane_denies_with_capability_expir
     assert_held_lane_readmission_denial(
         &world,
         Some(basis),
-        false,
         |_execution, _mapping| world.authorization_time.hold(time(10_000)),
         AuthorizationRefusal::CapabilityExpired,
     );
@@ -341,7 +335,6 @@ fn non_lane_principal_revocation_in_held_lane_denies_with_stale_principal() {
     assert_held_lane_readmission_denial(
         &world,
         None,
-        true,
         |execution, mapping_id| disable_mapping(execution, &world, mapping_id),
         AuthorizationRefusal::StalePrincipal,
     );
