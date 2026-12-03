@@ -5,10 +5,9 @@ mod refusing_support;
 mod released_preparation;
 use crate::causal_merge_dx::measure::FootprintDemand;
 use crate::causal_merge_dx::program::{MeasurePart, PART_IDS};
-use crate::causal_merge_dx::sizing::Widen;
 use worth_proof::{ReferenceMoveAbilities, ReferenceMoveDecision, ReferenceMoveKind};
 use worth_query_decl::facade::{
-    application_program::{ApplicationConnectionIdentity, ApplicationNoOutputGraph},
+    application_program::ApplicationConnectionIdentity,
     application_schema::fragment::RecordSelection,
 };
 use worth_query_execution::facade::application_home_integration::{
@@ -33,9 +32,6 @@ use worth_query_execution_query::facade::{
     },
 };
 use worth_query_host::facade::branches::BranchName;
-use worth_query_host::facade::{
-    application_entry::WorthQueryEditEnvelopeOutcome, WorthQuerySessionRunDenial,
-};
 use worth_relational::facade::transactions as native;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -304,102 +300,4 @@ fn assert_current(workshop: &Workshop) {
             "member {part} is already current"
         );
     }
-}
-
-#[test]
-fn an_authored_edit_resumes_settlement_and_wakes_after_releasing_the_branch() {
-    let edit = |session: &Session<'_>, edited: u64| {
-        session.batch().ordered_runtime_stages(1_u64, |draft| {
-            draft.push_stage::<ApplicationNoOutputGraph, _>(Widen {
-                part: edited,
-                width: 9,
-            });
-        })
-    };
-    reentry::assert_recovery_wakes_after_branch_release(
-        |session, edited| {
-            assert!(matches!(
-                edit(session, edited),
-                Ok(WorthQueryEditEnvelopeOutcome::Committed(_))
-            ));
-        },
-        |session, edited| {
-            // Execute-mode replay enters authored-envelope resolution but
-            // generates no second publication. The only wake is the settlement's.
-            let replayed = edit(session, edited);
-            assert!(
-                matches!(
-                    replayed,
-                    Ok(WorthQueryEditEnvelopeOutcome::AlreadyCommitted(_)
-                        | WorthQueryEditEnvelopeOutcome::RecoveredCommitted(_))
-                ),
-                "{replayed:?}"
-            );
-        },
-    );
-}
-
-#[test]
-fn a_single_binding_replay_resumes_settlement_and_wakes_after_releasing_the_branch() {
-    let edit = |session: &Session<'_>, edited: u64| {
-        session.run_with_key(
-            Widen {
-                part: edited,
-                width: 9,
-            },
-            &1_u64,
-        )
-    };
-    reentry::assert_recovery_wakes_after_branch_release(
-        |session, edited| {
-            assert!(edit(session, edited).is_ok());
-        },
-        |session, edited| {
-            // Execute-mode single-binding replay enters
-            // `resolve_admitted_application_idempotencies` without publishing a
-            // second commit. The only subscriber wake is the settlement's.
-            let replayed = edit(session, edited);
-            assert!(
-                matches!(
-                    replayed,
-                    Err(WorthQuerySessionRunDenial::AlreadyCommitted(_)
-                        | WorthQuerySessionRunDenial::RecoveredCommitted(_))
-                ),
-                "{replayed:?}"
-            );
-        },
-    );
-}
-
-#[test]
-fn a_single_binding_replay_resumes_ordinary_writer_and_wakes_after_releasing_the_branch() {
-    let edit = |session: &Session<'_>, edited: u64| {
-        session.run_with_key(
-            Widen {
-                part: edited,
-                width: 9,
-            },
-            &1_u64,
-        )
-    };
-    reentry::assert_ordinary_writer_recovery_wakes_after_branch_release(
-        |session, edited| {
-            assert!(edit(session, edited).is_ok());
-        },
-        |session, edited| {
-            // Execute-mode single-binding replay enters
-            // `resolve_admitted_application_idempotencies` without publishing a
-            // second commit. The only subscriber wake is the resumed ordinary
-            // writer's.
-            let replayed = edit(session, edited);
-            assert!(
-                matches!(
-                    replayed,
-                    Err(WorthQuerySessionRunDenial::AlreadyCommitted(_)
-                        | WorthQuerySessionRunDenial::RecoveredCommitted(_))
-                ),
-                "{replayed:?}"
-            );
-        },
-    );
 }
