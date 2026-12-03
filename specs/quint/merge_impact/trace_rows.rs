@@ -5,7 +5,7 @@ pub(super) fn seeded_impact_trace(name: &str, kind: &str, preview: impl Fn(bool,
     let mut states = vec![String::from(
         r#"{"kind":"Naming","changed":false,"whole":false,"extended":false,"declared":false,"reported":false}"#,
     )];
-    for seed in 0..128 {
+    for seed in 0..256 {
         DstRunner::run(&Spec::new(Seed::new(seed), 0, 1), |_, runner| {
             let rng = runner.rng();
             let changed = rng.pick(&[false, true]);
