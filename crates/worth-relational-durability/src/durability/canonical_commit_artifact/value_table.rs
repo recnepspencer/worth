@@ -186,6 +186,7 @@ fn scan_parts<'a, E>(
         let mut cursor = Cursor::for_frame(part);
         let mut local = 0;
         while local < part.len() {
+            let remaining = pending.checked_sub(1).ok_or(Failure::Malformed)?;
             let token = token(&mut cursor, &part[local..], references)?;
             let (length, children) = match token {
                 Token::Literal {
@@ -193,10 +194,7 @@ fn scan_parts<'a, E>(
                 } => (original.len(), children),
                 Token::Reference { original, .. } => (original.len(), 0),
             };
-            pending = pending
-                .checked_sub(1)
-                .and_then(|rest| rest.checked_add(children))
-                .ok_or(Failure::Malformed)?;
+            pending = remaining.checked_add(children).ok_or(Failure::Malformed)?;
             let end = offset.checked_add(length).ok_or(Failure::Malformed)?;
             uncharged += length;
             let charge = if uncharged >= WORK_BYTES {

@@ -1,5 +1,5 @@
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:54-91 sha256:5e78fd3c4f81e9541b0ca9461f8476e8dcce987cdfb29097e164ce4201fb294e
--- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:113-217 sha256:c85191840f7b7e6ab12873d8a9a692d57874e2f9ff3d6e45d30a0998fcb277d9
+-- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table.rs:113-215 sha256:46d8163b4c6f9fc6af890dbac7cc4e4a8f4e5fcc1ae11ac4d983d5b869d4e987
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/bulk.rs:17-37 sha256:75b13098970560578b019bcbd9855bdccd21fdf9b453879f23213ab3b67e7fed
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/encode.rs:20-59 sha256:30cd0d6a45f2715bedcae59ea3c8cdced9d10b7c3d7a4f91b5b680240d504c95
 -- proof-mirror: crates/worth-relational-durability/src/durability/canonical_commit_artifact/value_table/decode.rs:6-59 sha256:7c5a43964e52db2e2fc51ad634c1300f776c5aa3eb7b5f0277f5774e6d4111bb
