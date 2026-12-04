@@ -15,6 +15,7 @@ use crate::physical_runtime::AchievedDurability;
 use sha2::{Digest, Sha256};
 use worth_store_physical_format::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES;
 
+pub(in crate::physical_runtime::ordered_journal) mod plan;
 pub(in crate::physical_runtime::ordered_journal) mod publish;
 
 /// Entries staged for one durable publication.
@@ -78,10 +79,11 @@ impl OrderedJournalBundlePublished {
 
 /// A bundle that did not report every entry durable.
 ///
-/// Only `Indeterminate`, `UnresolvedDuplicate` and `CompletedWithoutRecords`
-/// may have had an effect; each leaves every staged journal unresolved until
-/// recovery establishes its fate. Every other failure is proven to have no
-/// effect on any staged journal.
+/// Only `Indeterminate`, `UnresolvedDuplicate`, `CompletedWithoutRecords` and
+/// a `CohortLeaderLost` whose effect is possible may have had an effect;
+/// each leaves every staged journal unresolved until recovery establishes
+/// its fate. Every other failure is proven to have no effect on any staged
+/// journal.
 #[non_exhaustive]
 pub enum OrderedJournalBundleFailure {
     Empty,
@@ -118,6 +120,12 @@ pub enum OrderedJournalBundleFailure {
     /// Entries staged ahead of a led publication were not published, so the
     /// lead, which follows them in WAL order, was not written either.
     StagedPredecessor,
+    /// The WAL group commit leader carrying this bundle unwound before
+    /// delivering its answer. With `effect_possible` the cohort's shared
+    /// WAL member may be durable and every staged journal stays unresolved.
+    CohortLeaderLost {
+        effect_possible: bool,
+    },
 }
 
 impl OrderedJournalBundleFailure {
@@ -125,7 +133,12 @@ impl OrderedJournalBundleFailure {
     pub fn proven_no_effect(&self) -> bool {
         !matches!(
             self,
-            Self::Indeterminate(_) | Self::UnresolvedDuplicate | Self::CompletedWithoutRecords
+            Self::Indeterminate(_)
+                | Self::UnresolvedDuplicate
+                | Self::CompletedWithoutRecords
+                | Self::CohortLeaderLost {
+                    effect_possible: true
+                }
         )
     }
 }
@@ -168,6 +181,10 @@ impl std::fmt::Debug for OrderedJournalBundleFailure {
                 .field("detail", detail)
                 .finish(),
             Self::StagedPredecessor => f.write_str("StagedPredecessor"),
+            Self::CohortLeaderLost { effect_possible } => f
+                .debug_struct("CohortLeaderLost")
+                .field("effect_possible", effect_possible)
+                .finish(),
         }
     }
 }

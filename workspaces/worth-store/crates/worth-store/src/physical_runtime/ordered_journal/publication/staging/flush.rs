@@ -1,7 +1,7 @@
 //! Publishing staged entries: alone, ahead of another writer, or as the
 //! prefix of a led publication's single WAL member.
 use super::super::admission::{admit_home_writer, AdmissionReservation};
-use super::super::bundle::publish::PlannedBundle;
+use super::super::bundle::plan::PlannedBundle;
 use super::*;
 use crate::physical_runtime::ordered_journal::frame::MAXIMUM_HEADER_BYTES;
 use std::sync::Arc;
@@ -369,18 +369,20 @@ impl ServingPhysicalRuntime {
         };
         match bundle.plan(deadline) {
             Ok(PlannedBundle::Durable(published)) => Ok(Ok(published)),
-            Ok(PlannedBundle::Append {
-                append,
-                receipts,
-                record_bytes,
-                heads,
-            }) if record_bytes <= self.ordered_journal_batch_bytes() => {
-                Ok(bundle.execute_planned(append, &receipts, heads, interruption))
+            Ok(PlannedBundle::Append(planned))
+                if planned.record_bytes <= self.ordered_journal_batch_bytes() =>
+            {
+                Ok(bundle.execute_planned(
+                    planned.append,
+                    &planned.receipts,
+                    planned.heads,
+                    interruption,
+                ))
             }
-            Ok(PlannedBundle::Append { record_bytes, .. }) => {
+            Ok(PlannedBundle::Append(planned)) => {
                 let failure = Failure::Batch(
                     crate::physical_runtime::RecordAppendDenial::BatchByteLimitExceeded {
-                        required_bytes: record_bytes,
+                        required_bytes: planned.record_bytes,
                         maximum_bytes: self.ordered_journal_batch_bytes(),
                     },
                 );

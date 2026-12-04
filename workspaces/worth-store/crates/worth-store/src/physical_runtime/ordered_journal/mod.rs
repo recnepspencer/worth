@@ -273,6 +273,8 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     in_flight: Option<publication::StagedInFlight>,
     /// Owners publish each entry as its own WAL member.
     coalescing_disabled: bool,
+    /// Concurrent bundle publications' WAL group commit cohorts.
+    group_commit: std::sync::Arc<publication::GroupCommitQueue>,
     pub(in crate::physical_runtime) growth: std::sync::Arc<JournalGrowthTally>,
     heads: head_memo::JournalHeadMemo,
 }
