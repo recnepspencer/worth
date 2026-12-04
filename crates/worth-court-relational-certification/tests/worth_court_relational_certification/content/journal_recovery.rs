@@ -28,7 +28,7 @@ fn content_controlled_journal_seed_admits_the_canonical_omitted_history_tail() {
         .next()
         .unwrap()
         .unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     let key = b"\xa9canonical";
     let map = bytes
         .windows(key.len())
@@ -136,9 +136,10 @@ fn content_decoded_journal_reconstructs_the_native_owner_without_a_checkpoint() 
         .next()
         .unwrap()
         .unwrap();
-    let transport =
-        RelationalCanonicalCommitArtifact::from_untrusted_bytes(artifact.as_bytes().to_vec())
-            .unwrap();
+    let transport = RelationalCanonicalCommitArtifact::from_untrusted_bytes(
+        crate::canonical_commit_frame::logical_frame(artifact.as_bytes()),
+    )
+    .unwrap();
     let (mut target, _) = fixture();
     let source =
         RelationalDurableRecoverySource::new(None, vec![transport], vec![], Arc::new(NoBacking));
@@ -177,7 +178,7 @@ fn content_decoded_journal_omission_refuses_before_selecting_a_root() {
         .next()
         .unwrap()
         .unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     let key = b"\xa7content\x81\xa7records";
     let start = bytes
         .windows(key.len())

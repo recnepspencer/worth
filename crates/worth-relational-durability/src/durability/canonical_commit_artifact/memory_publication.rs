@@ -24,7 +24,7 @@ impl Artifact {
         let payload_len = prepared
             .payload_len(position)
             .ok_or(Denial::FrameSizeOverflow)?;
-        let frame_len = bounded_frame_len(payload_len)?;
+        let frame_len = frame_len(payload_len)?;
         request
             .consult()
             .map_err(MemoryFramePreparationDenial::Request)?;
@@ -69,46 +69,51 @@ impl Artifact {
         Ok(artifact)
     }
 }
-/// Store the canonical dedup coding when it is strictly smaller; the header
-/// keeps the prepared logical digest.
+/// Normalize and seal the original memory publication under its request.
 fn code(
     frame: worth_execution::ExecutionImmutableBytes,
     header: &CanonicalCommitArtifactHeader,
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<worth_execution::ExecutionImmutableBytes, MemoryFramePreparationDenial> {
-    use super::coded_frame::{emit_coded_payload, plan_seal};
-    use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
+    use super::{
+        normalized_frame,
+        value_table::{Failure, Normalization, Work},
+    };
     let logical = &frame.bytes()[HEADER_LEN..];
-    let scratch = plan_scratch_bytes(logical.len()).ok_or(Denial::FrameSizeOverflow)?;
-    let _scratch = request
-        .reserve_retained_memory(scratch)
-        .map_err(MemoryFramePreparationDenial::Request)?;
     let poll = |_| {
         request
             .consult()
             .map_err(MemoryFramePreparationDenial::Request)
     };
-    let Some(plan) = DedupPlan::build(logical, poll)? else {
-        return Ok(frame);
-    };
-    let seal = plan_seal(&plan, logical, header, poll)?;
-    let payload_len = plan.payload_len();
-    let mut coded =
-        ExecutionRequestArrayBuilder::<u8>::allocate(*request, HEADER_LEN + payload_len)
-            .map_err(denial::allocation)?;
+    let plan = Normalization::build(logical, |work| match work {
+        Work::Scan(bytes) => poll(bytes as u64).map(|()| None),
+        Work::Reserve(bytes) => request
+            .reserve_retained_memory(bytes)
+            .map_err(MemoryFramePreparationDenial::Request),
+    })
+    .map_err(|failure| match failure {
+        Failure::Request(cause) => cause,
+        Failure::Malformed => {
+            super::frame_encoding::normalization_denial(Failure::Malformed).into()
+        }
+        Failure::Allocation => {
+            super::frame_encoding::normalization_denial(Failure::Allocation).into()
+        }
+    })?;
+    let seal = normalized_frame::seal(&plan, logical, header, poll)?;
+    let payload_len = normalized_frame::payload_len(&plan);
+    let total = frame_len(payload_len)?;
+    let mut coded = ExecutionRequestArrayBuilder::<u8>::allocate(*request, total)
+        .map_err(denial::allocation)?;
     coded
         .extend_from_slice(&header.emit(payload_len as u64))
         .map_err(denial::allocation)?;
-    let mut emitted_since_poll = 0_usize;
-    emit_coded_payload(&plan, logical, &seal, |bytes| {
-        emitted_since_poll += bytes.len();
-        if emitted_since_poll >= 4096 {
-            request
-                .consult()
-                .map_err(MemoryFramePreparationDenial::Request)?;
-            emitted_since_poll = 0;
+    normalized_frame::emit(&plan, logical, &seal, |bytes| {
+        for part in bytes.chunks(4096) {
+            poll(part.len() as u64)?;
+            coded.extend_from_slice(part).map_err(denial::allocation)?;
         }
-        coded.extend_from_slice(bytes).map_err(denial::allocation)
+        Ok::<_, MemoryFramePreparationDenial>(())
     })?;
     request
         .consult()
@@ -116,17 +121,8 @@ fn code(
     coded.seal_immutable_bytes().map_err(denial::allocation)
 }
 
-fn bounded_frame_len(payload: usize) -> Result<usize, Denial> {
-    let observed = HEADER_LEN
+fn frame_len(payload: usize) -> Result<usize, Denial> {
+    HEADER_LEN
         .checked_add(payload)
-        .ok_or(Denial::FrameSizeOverflow)?;
-    if observed
-        > contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES
-    {
-        return Err(Denial::SizeLimit {
-            observed,
-            maximum: contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES,
-        });
-    }
-    Ok(observed)
+        .ok_or(Denial::FrameSizeOverflow)
 }

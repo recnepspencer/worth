@@ -85,24 +85,21 @@ impl OrderedJournal<'_> {
         maximum_payload_bytes: u64,
     ) -> Result<OrderedJournalPayload, OrderedJournalReadFailure> {
         let reader = self.reader()?;
-        let entry = self.locate(&reader, position)?;
-        if entry.payload_bytes > maximum_payload_bytes {
-            return Err(OrderedJournalReadFailure::LimitExceeded {
-                payload_bytes: entry.payload_bytes,
-            });
-        }
-        let limit = MAXIMUM_HEADER_BYTES as u64 + entry.payload_bytes;
-        let bytes = read_record(&reader, persisted(entry.record), limit)?;
-        let header = JournalRecordHeader::decode(
-            &bytes,
-            self.name,
-            persisted(entry.record),
-            Some(bytes.len() as u64),
-        )
-        .map_err(|_| OrderedJournalReadFailure::Damaged)?;
-        let payload = bytes[header.encoded_bytes()..].to_vec();
-        if header.position != position || header.verify_payload(&payload).is_err() {
-            return Err(OrderedJournalReadFailure::Damaged);
+        let mut stream = self.open_entry_stream(&reader, None, position, maximum_payload_bytes)?;
+        let entry = stream.entry();
+        let mut payload = Vec::new();
+        let mut scratch = [0; 64 * 1024];
+        loop {
+            let read = stream.read_next(&mut scratch)?;
+            if read == 0 {
+                break;
+            }
+            payload
+                .try_reserve(read)
+                .map_err(|_| OrderedJournalReadFailure::LimitExceeded {
+                    payload_bytes: entry.payload_bytes,
+                })?;
+            payload.extend_from_slice(&scratch[..read]);
         }
         Ok(OrderedJournalPayload {
             entry,
@@ -219,9 +216,8 @@ impl OrderedJournal<'_> {
         position: u64,
     ) -> Result<OrderedJournalEntry, OrderedJournalReadFailure> {
         let entry = self.entry_from(reader, anchor.record(), position)?;
-        let limit = MAXIMUM_HEADER_BYTES as u64 + entry.payload_bytes;
-        let bytes = read_record(reader, anchor.record(), limit)?;
-        if <[u8; 32]>::from(Sha256::digest(&bytes)) != anchor.record_payload_sha256() {
+        let digest = hash_record(reader, anchor.record())?;
+        if digest != anchor.record_payload_sha256() {
             return Err(OrderedJournalReadFailure::Damaged);
         }
         Ok(entry)
@@ -302,26 +298,21 @@ pub(super) fn read_header_controlled(
     }
 }
 
-/// Reads a whole record, refusing one longer than its header declared.
-fn read_record(
+fn hash_record(
     reader: &PhysicalRecordReader,
     record: PersistedRecordIdentity,
-    maximum_bytes: u64,
-) -> Result<Vec<u8>, OrderedJournalReadFailure> {
+) -> Result<[u8; 32], OrderedJournalReadFailure> {
     let mut session = open(reader, record)?;
-    let mut bytes = Vec::new();
-    let mut chunk = vec![0; 64 * 1024];
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 64 * 1024];
     loop {
         let read = session
-            .read_next(&mut chunk)
+            .read_next(&mut buffer)
             .map_err(OrderedJournalReadFailure::Stream)?;
         if read == 0 {
-            return Ok(bytes);
+            return Ok(digest.finalize().into());
         }
-        if bytes.len() as u64 + read as u64 > maximum_bytes {
-            return Err(OrderedJournalReadFailure::Damaged);
-        }
-        bytes.extend_from_slice(&chunk[..read]);
+        digest.update(&buffer[..read]);
     }
 }
 

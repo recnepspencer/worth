@@ -41,12 +41,6 @@ pub(crate) struct StoreJournalMedium {
     checkpoint_selection: Arc<dyn crate::section::RelationalCheckpointSelectionSource>,
 }
 
-/// The largest append batch a Home's Relational journal publishes, and so the
-/// largest canonical commit one transaction can make durable. Half of the
-/// Home's 64 MiB WAL segment, the share anchored records already reserve, so
-/// one commit's redo always fits a segment beside its group.
-pub const MAXIMUM_CANONICAL_COMMIT_BYTES: u32 = 32 << 20;
-
 impl StoreJournalMedium {
     pub(crate) fn new(
         serving: Arc<ServingPhysicalRuntime>,

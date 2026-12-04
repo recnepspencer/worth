@@ -232,7 +232,7 @@ fn embedded_checkpoint_preserves_ignored_unknown_nested_fields_without_retaining
 }
 
 #[test]
-fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
+fn frame_refuses_a_retired_merge_slot_after_wire_verification() {
     use contracts::durability::canonical_commit_artifact::{
         borrowed_payload::BorrowedPayload, frame::CanonicalCommitArtifactHeader,
         payload_digest::RelationalCanonicalCommitArtifactDigestOwnerPort as _,
@@ -242,7 +242,14 @@ fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
     let host = worth_harness::facade::execution_fixture::serial_request();
     let request = ExecutionRequest::serial(&host);
     let source = source_artifact();
-    let (mut header, payload) = CanonicalCommitArtifactHeader::verify(source.as_bytes()).unwrap();
+    let (mut header, stored) = CanonicalCommitArtifactHeader::verify(source.as_bytes()).unwrap();
+    let payload = request
+        .run_native_with_checkpoint(|context| {
+            super::normalized_frame::expand(&header, stored, &request, context).unwrap()
+        })
+        .unwrap()
+        .0;
+    let payload = payload.bytes();
     let body = BorrowedPayload(payload)
         .field("canonical", &request)
         .unwrap()
@@ -268,8 +275,19 @@ fn ordinary_v11_frame_refuses_even_empty_legacy_merge_slots() {
         leaf("canonical"),
         leaf("original_inputs"),
     );
-    let mut frame = header.emit(payload.len() as u64).to_vec();
-    frame.extend_from_slice(&payload);
+    let plan = super::value_table::Normalization::build(&payload, |_| Ok::<_, ()>(None))
+        .ok()
+        .unwrap();
+    let seal =
+        super::normalized_frame::seal(&plan, &payload, &header, |_| Ok::<_, ()>(())).unwrap();
+    let mut frame = header
+        .emit(super::normalized_frame::payload_len(&plan) as u64)
+        .to_vec();
+    super::normalized_frame::emit(&plan, &payload, &seal, |bytes| {
+        frame.extend_from_slice(bytes);
+        Ok::<_, ()>(())
+    })
+    .unwrap();
     let frame = Frame::copy_frame_original(&frame, &request)
         .unwrap_or_else(|_| panic!("the malformed body must pass framing and digest verification"));
     assert!(matches!(
@@ -319,8 +337,7 @@ fn prepared_payload_capture_refuses_cancelled_request_and_releases_memory() {
     stop.cancel();
     let host = SerialRequest::from_memory(budget.clone(), stop.token(), None);
     let request = ExecutionRequest::serial(&host);
-    let outcome =
-        PreparedOriginalCanonicalPayload::capture(Arc::new(canonical_source()), &request);
+    let outcome = PreparedOriginalCanonicalPayload::capture(Arc::new(canonical_source()), &request);
     assert!(outcome.is_err());
     assert_eq!(budget.charged_memory_bytes(), 0);
 }

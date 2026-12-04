@@ -2,10 +2,8 @@ use super::manifest_capture::CapturedManifest;
 use crate::durability::data::DurableCheckpoint;
 use crate::durability::data::NativeCheckpointSectionBytes;
 use contracts::durability::data::native_checkpoint_capture_denial::RelationalNativeCheckpointCaptureDenial;
-use worth_execution::ExecutionRequestArrayBuilder;
 use worth_execution::{ExecutionAllocationPolicy, ExecutionImmutableBytes};
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_storage::internal_port::storage::data::checkpoint_member::RelationalCheckpointMember;
 pub mod writer;
 pub(crate) use writer::CheckpointEncodingControl;
 
@@ -71,10 +69,7 @@ pub(crate) fn populate_expanded_canonical_members(
         )
         .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
     let mut rows = Vec::with_capacity(checkpoint.envelopes.len());
-    let mut payloads =
-        ExecutionRequestArrayBuilder::allocate(*execution, checkpoint.envelopes.len()).map_err(
-            contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-        )?;
+    let mut payloads = crate::durability::checkpoint_history::payload::CanonicalPayloads::default();
     for commit in &checkpoint.envelopes {
         let prepared =
             crate::durability::canonical_commit_artifact::PreparedOriginalCanonicalPayload::capture(
@@ -96,32 +91,18 @@ pub(crate) fn populate_expanded_canonical_members(
                     cause,
                 ) => cause.into(),
             })?;
-        let bytes = artifact.into_bytes();
-        let member = worth_relational_storage::internal_port::storage::data::member_frame::locator(
-            bytes.bytes(),
-        );
-        rows.push(
-            crate::durability::checkpoint_history::inventory::CanonicalCheckpointMember {
-                position: commit.position(),
-                member,
-            },
-        );
-        payloads
-            .push(RelationalCheckpointMember::New {
-                locator: member,
-                bytes,
-            })
-            .map_err(
-                contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-            )?;
+        rows.push(crate::durability::checkpoint_history::payload::capture(
+            commit.position(),
+            artifact.into_bytes(),
+            &mut payloads,
+            execution,
+        )?);
     }
     captured.manifest.canonical_members =
         crate::durability::checkpoint_history::inventory::CanonicalCheckpointMembers::from_reserved(
             rows, memory,
         );
-    captured.canonical_payloads = Some(payloads.seal().map_err(
-        contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop,
-    )?);
+    captured.canonical_payloads = Some(payloads);
     Ok(())
 }
 
@@ -149,7 +130,7 @@ pub(crate) fn encode_captured(
         captured
             .members
             .into_values()
-            .chain(canonical.into_iter().flat_map(IntoIterator::into_iter)),
+            .chain(canonical.iter().flat_map(|rows| rows.values().cloned())),
     )?;
     let (bytes, sections) = super::complete_encoding::encode_in_stage(&captured.manifest, control)?;
     Ok((bytes, sections, members, captured.publications))

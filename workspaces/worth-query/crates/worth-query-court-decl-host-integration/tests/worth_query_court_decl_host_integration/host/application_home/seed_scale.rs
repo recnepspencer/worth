@@ -1,9 +1,8 @@
 //! A Directory Home bootstrap seed of ten thousand rows, bound without any
 //! explicit `commit_seed_batch`, opens, serves an ordinary commit, closes
 //! gracefully and reopens with every seeded row and the edit readable and
-//! further commits admitted. The final seed flush commits principals, relations
-//! and anchored rows first and then commits relation-free rows in bounded
-//! batches, so no single canonical commit has to carry the whole seed.
+//! further commits admitted. The final seed flush publishes the principals,
+//! entities, and relations in a single canonical commit.
 use super::correction_material::program::{sized_request, Home};
 use super::correction_material::undeclared_aftermath::{edit_label, read_open_account_label};
 use super::*;

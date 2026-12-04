@@ -74,6 +74,10 @@ pub(super) fn journal(failure: Journal) -> Fate<Medium> {
 pub(super) fn bundle(failure: Bundle) -> Fate<Medium> {
     match failure {
         Bundle::Journal { failure, .. } => journal(failure),
+        Bundle::ChunkWrite(failure) => match journal(*failure) {
+            Fate::ProvenNoEffect { detail } | Fate::Indeterminate { detail } => no_effect(detail),
+            Fate::Committed => unreachable!("failure cannot report commitment"),
+        },
         Bundle::OriginalRequestStopped(stop) => no_effect(Stop::Request(
             worth_execution::WorkCeilingDenial::Stopped(stop).into(),
         )),

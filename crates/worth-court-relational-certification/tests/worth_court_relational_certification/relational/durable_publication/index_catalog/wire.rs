@@ -32,7 +32,7 @@ fn replace_delta_scalar(body: &mut [u8], key: &str, old: u8, new: u8) {
     body[offset] = new;
 }
 pub(super) fn assert_malformed_deltas(execution: &ExecutionRequest<'_, '_>, artifact: &Artifact) {
-    let body = &artifact.as_bytes()[66..];
+    let body = &crate::canonical_commit_frame::logical_payload(artifact.as_bytes());
     assert!(
         Artifact::readmit(&reseal(artifact, body), execution).is_ok(),
         "current resealed original counterpart"
@@ -96,7 +96,7 @@ fn valid_delta_shape_still_refuses_source_identity_gap_and_conflicting_overlap()
         }
         let result = create_entity_outcome(execution, &runtime, "actual-tail");
         let artifact = medium.offered().pop().unwrap();
-        let mut changed = artifact.as_bytes()[66..].to_vec();
+        let mut changed = crate::canonical_commit_frame::logical_payload(artifact.as_bytes());
         if conflict {
             let (_, value, end) = delta_span(&changed);
             let offset = value

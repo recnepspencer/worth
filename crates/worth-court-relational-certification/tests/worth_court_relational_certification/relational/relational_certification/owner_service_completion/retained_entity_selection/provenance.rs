@@ -32,7 +32,8 @@ fn rehashed_selection_artifacts_refuse_wrong_source_identity_predecessor_and_rec
         .find(|artifact| artifact.commit_id() == selected.commit.commit_id)
         .unwrap();
     RelationalCanonicalCommitArtifact::readmit(artifact.as_bytes(), execution).unwrap();
-    let original = artifact.as_bytes();
+    let logical = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
+    let original = logical.as_slice();
     let head = value_after(original, 66, b"source_head");
     let entity = value_after(original, head, b"entity");
     let before = value_after(original, 66, b"branch_cell_checkpoint");

@@ -13,21 +13,17 @@
 //! | 18..26 | `CommitId` (`u64`)                      |
 //! | 26..58 | v8 composite payload commitment         |
 //! | 58..66 | payload length (`u64`)                  |
-//! | 66..   | payload: logical map or its coding      |
+//! | 66..   | payload: seal, length and table      |
 //!
 //! Version 8 carries `{position, canonical, original_inputs}`. The canonical
 //! projection and exact schema/policy input DATA have separate SHA-256 leaves;
 //! the composite commitment also binds the header position and commit. See
 //! `payload_digest` for its exact domain-separated grammar.
 //!
-//! Version 14 writes `SchemaAuthoritySnapshotParts` positionally (interning
-//! each kind's schema against the primary schema) and may store the logical
-//! MessagePack map as its canonical deduplicated coding (`payload_dedup`):
-//! each repeated run of a commit's authored values is stored once. The
-//! commitment always covers the LOGICAL leaves; a coded payload is sealed to
-//! the header, expanded under the readmitting request, and refused unless it
-//! is exactly the canonical coding of bytes whose commitment the header
-//! records. Pre-v14 frames are refused with `UnsupportedVersion`.
+//! Version 14 projects schema authority snapshots positionally and stores
+//! the logical payload through one normalized table of scalars and byte
+//! suffixes. First uses declare values and later uses name their index. The
+//! stored tokens are sealed to the header and expanded under the request.
 
 use worth_relational_contracts::internal_port as contracts;
 pub mod body_read;
@@ -66,8 +62,8 @@ impl RelationalCanonicalCommitArtifactOwnerPort for RelationalCanonicalCommitArt
 }
 
 pub mod checkpoint_body;
-pub mod coded_frame;
 pub mod decoded_quote;
+mod normalized_frame;
 pub(crate) use decoded_quote::schema_image::{
     prepare as prepare_schema_image_decode, SchemaImageDecodeAdmission,
 };
@@ -81,13 +77,13 @@ pub mod prepared_payload;
 pub use prepared_payload::PreparedOriginalCanonicalPayload;
 pub mod frame_encoding;
 mod frame_reference_encoding;
-pub mod payload_dedup;
 pub mod payload_wire;
 pub mod readmission;
 pub mod request_agreement;
 pub mod request_encoding;
 #[cfg(test)]
 pub mod shared_readmission_tests;
+mod value_table;
 pub mod verified_frame;
 
 pub mod retained_export;
@@ -127,8 +123,9 @@ impl RelationalCanonicalCommitArtifact {
         worth_foundational::facade::BoundaryProtocolIdentity::new(
             "worth.relational.canonical-commit",
         );
-    /// The only artifact format version this build writes and readmits; any
-    /// other version is refused, never reinterpreted.
+    /// The artifact format version this build writes. It also readmits
+    /// version 12 logical frames; any other version is refused, never
+    /// reinterpreted.
     pub const FORMAT_VERSION: u16 = frame::FORMAT_VERSION;
 
     /// Accept bytes from an untrusted medium after checking the frame only:

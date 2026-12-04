@@ -85,7 +85,7 @@ fn content_corruption_refuses_even_after_an_independent_outer_digest_repair() {
         .next()
         .unwrap()
         .unwrap();
-    let mut bytes = artifact.as_bytes().to_vec();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(artifact.as_bytes());
     let start = bytes
         .windows(super::expected::FRAME.len())
         .position(|bytes| bytes == super::expected::FRAME)

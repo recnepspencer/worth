@@ -62,7 +62,7 @@ fn an_artifact_whose_frame_is_damaged_is_refused_at_the_read() {
     };
     assert!(matches!(
         refusal,
-        crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifactFrameRefusal::DigestMismatch { .. }
+        crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifactFrameRefusal::SealMismatch
     ));
 }
 

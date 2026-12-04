@@ -15,6 +15,16 @@ impl ServingPhysicalRuntime {
             )
     }
 
+    /// Retain the exact same protected root for an owned stream that resolves
+    /// successive records without acquiring a reader of a newer root.
+    pub(in crate::physical_runtime) fn retain_record_reader(
+        &self,
+        reader: &PhysicalRecordReader,
+    ) -> PhysicalRecordReader {
+        assert!(self.owns_reader(reader));
+        self.reader_from_captured_root(reader.current_root.clone(), reader.protection.clone())
+    }
+
     pub(in crate::physical_runtime) fn recovery_retained_record_reader(
         &self,
     ) -> Result<Option<PhysicalRecordReader>, PhysicalReadProtectionDenial> {

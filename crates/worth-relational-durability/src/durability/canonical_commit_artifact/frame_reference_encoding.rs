@@ -6,16 +6,17 @@ use contracts::durability::canonical_commit_artifact::payload_digest::{
 use worth_execution::{ExecutionAllocationPolicy, ExecutionByteBuffer};
 use worth_relational_contracts::internal_port as contracts;
 
-use super::coded_frame::{emit_coded_payload, plan_seal};
-use super::payload_dedup::{plan_scratch_bytes, DedupPlan};
 use super::payload_wire::ArtifactPayloadRef;
 use super::verified_frame::VerifiedCanonicalCommitFrame;
+use super::{
+    normalized_frame,
+    value_table::{Normalization, Work},
+};
 use crate::durability::artifact_payload_emission::{count_payload, emit_payload};
 use contracts::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial;
 use contracts::durability::canonical_commit_artifact::frame::{
     CanonicalCommitArtifactHeader, DIGEST_OFFSET, HEADER_LEN,
 };
-use contracts::durability::canonical_commit_artifact::frame_contract::MAXIMUM_ARTIFACT_BYTES;
 use worth_relational_branch::internal_port::history::data::positioned_canonical_commit::PositionedCanonicalCommit;
 
 pub(super) fn encode(
@@ -28,12 +29,6 @@ pub(super) fn encode(
     let frame_len = HEADER_LEN
         .checked_add(payload_len)
         .ok_or(RelationalCanonicalCommitArtifactEncodeDenial::FrameSizeOverflow)?;
-    if frame_len > MAXIMUM_ARTIFACT_BYTES {
-        return Err(RelationalCanonicalCommitArtifactEncodeDenial::SizeLimit {
-            observed: frame_len,
-            maximum: MAXIMUM_ARTIFACT_BYTES,
-        });
-    }
     let declared_len = u64::try_from(payload_len)
         .map_err(|_| RelationalCanonicalCommitArtifactEncodeDenial::FrameSizeOverflow)?;
     let unsealed = CanonicalCommitArtifactHeader {
@@ -65,22 +60,19 @@ pub(super) fn encode(
     frame.overwrite(DIGEST_OFFSET, digest.as_bytes())?;
     let header = CanonicalCommitArtifactHeader { digest, ..unsealed };
     let logical = &frame.bytes()[HEADER_LEN..];
-    let _scratch = policy.reserve_memory(
-        plan_scratch_bytes(logical.len())
-            .ok_or(RelationalCanonicalCommitArtifactEncodeDenial::FrameSizeOverflow)?,
-    )?;
-    let Some(plan) = DedupPlan::build(logical, |_| Ok::<_, std::convert::Infallible>(()))
-        .unwrap_or_else(|never| match never {})
-    else {
-        return Ok(VerifiedCanonicalCommitFrame {
-            bytes: frame.seal()?,
-            header,
-        });
-    };
-    let seal = plan_seal(&plan, logical, &header, |_| policy.check_live())?;
-    let mut coded = ExecutionByteBuffer::allocate(HEADER_LEN + plan.payload_len(), policy)?;
-    coded.extend_from_slice(&header.emit(plan.payload_len() as u64))?;
-    emit_coded_payload(&plan, logical, &seal, |bytes| {
+    let plan = Normalization::build(logical, |work| match work {
+        Work::Scan(_) => policy.check_live().map(|()| None).map_err(Into::into),
+        Work::Reserve(bytes) => policy.reserve_memory(bytes).map_err(Into::into),
+    })
+    .map_err(super::frame_encoding::normalization_denial)?;
+    let seal = normalized_frame::seal(&plan, logical, &header, |_| policy.check_live())?;
+    let payload_len = normalized_frame::payload_len(&plan);
+    let total = HEADER_LEN
+        .checked_add(payload_len)
+        .ok_or(RelationalCanonicalCommitArtifactEncodeDenial::FrameSizeOverflow)?;
+    let mut coded = ExecutionByteBuffer::allocate(total, policy)?;
+    coded.extend_from_slice(&header.emit(payload_len as u64))?;
+    normalized_frame::emit(&plan, logical, &seal, |bytes| {
         coded.extend_from_slice(bytes)
     })?;
     Ok(VerifiedCanonicalCommitFrame {

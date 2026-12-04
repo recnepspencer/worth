@@ -162,8 +162,6 @@ impl PreparedPrimaryGraphMeaning {
         graph: WorthQueryPrimaryGraph,
         product_world_resources: crate::domain_computation::execution_runtime::product_world::WorthQueryProductWorldResources,
     ) -> WorthQueryPrimaryGraphBootstrap<Schema> {
-        let invariant_anchored_entity_kinds =
-            collect_invariant_anchored_entity_kinds(installed, graph.layout_ref());
         WorthQueryPrimaryGraphBootstrap {
             installed_operations: installed.installed_view().retain_operation_catalog(),
             value_bindings: installed.value_bindings().clone(),
@@ -197,35 +195,8 @@ impl PreparedPrimaryGraphMeaning {
             program_activation: None,
             invariant_installation_receipt: self.invariant_installation_receipt,
             expected_invariant_inventory_digest: self.expected_invariant_inventory_digest,
-            invariant_anchored_entity_kinds,
             seed_admission_time: None,
             _schema: PhantomData,
         }
     }
-}
-
-fn collect_invariant_anchored_entity_kinds<Schema: ApplicationSchema>(
-    installed: &WorthQueryInstalledApplicationSchema<Schema>,
-    layout: &WorthQueryPrimaryGraphLayout,
-) -> BTreeSet<KindId> {
-    use worth_query_declaration::facade::application_schema::{
-        ApplicationInvariantEnforcement, ApplicationInvariantScopeTarget,
-    };
-    installed
-        .invariants()
-        .descriptors()
-        .filter(|descriptor| {
-            descriptor.enforcement() == ApplicationInvariantEnforcement::BlockCommit
-        })
-        .flat_map(|descriptor| {
-            descriptor
-                .read_closure()
-                .iter()
-                .chain(descriptor.applicability().iter())
-        })
-        .filter_map(|target| match target {
-            ApplicationInvariantScopeTarget::Entity(name) => layout.entity_kind(name),
-            ApplicationInvariantScopeTarget::Relation(_) => None,
-        })
-        .collect()
 }

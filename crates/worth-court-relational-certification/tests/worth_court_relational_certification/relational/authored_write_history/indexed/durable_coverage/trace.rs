@@ -54,11 +54,20 @@ impl<'a> Trace<'a> {
         self
     }
 
-    pub(super) fn postings(mut self, index: DerivedIndexId, span: usize, commits: &[CommitId]) -> Self {
+    pub(super) fn postings(
+        mut self,
+        index: DerivedIndexId,
+        span: usize,
+        commits: &[CommitId],
+    ) -> Self {
         let ordinals = commits
             .iter()
             .map(|commit| {
-                let ordinal = self.history.commits.iter().position(|known| known == commit);
+                let ordinal = self
+                    .history
+                    .commits
+                    .iter()
+                    .position(|known| known == commit);
                 (ordinal.expect("a posting names a history commit") + 1).to_string()
             })
             .collect::<Vec<_>>();
@@ -89,10 +98,13 @@ fn packet(medium: &TestDurableMedium, commit: CommitId) -> (&'static str, u64) {
         .into_iter()
         .find(|artifact| artifact.commit_id() == commit)
         .expect("each history commit is durable");
-    let packet = fields(field(&artifact.as_bytes()[66..], "canonical"))
-        .get("authored_index_writes")
-        .expect("the canonical body names its index writes")
-        .to_vec();
+    let packet = fields(field(
+        &crate::canonical_commit_frame::logical_payload(artifact.as_bytes()),
+        "canonical",
+    ))
+    .get("authored_index_writes")
+    .expect("the canonical body names its index writes")
+    .to_vec();
     if packet[0] != 0x81 {
         let unit: String = rmp_serde::from_slice(&packet).unwrap();
         assert_eq!(unit, "Unavailable", "the only unit packet");

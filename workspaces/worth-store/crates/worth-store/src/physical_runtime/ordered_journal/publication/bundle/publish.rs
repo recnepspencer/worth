@@ -19,8 +19,7 @@ use worth_store_physical_format::MAXIMUM_RECORD_ANCHORS;
 
 type Failure = OrderedJournalBundleFailure;
 
-/// One journal appending in this batch: its anchor's expected generation,
-/// the position its last staged entry reaches, and that entry's frame.
+/// The selected generation and framed head of one journal in the batch.
 struct JournalChain {
     name: OrderedJournalName,
     expected_generation: u64,
@@ -147,7 +146,7 @@ impl OrderedJournalBundle<'_> {
         deadline: PhysicalMutationDeadline,
     ) -> Result<PlannedBundle, Failure> {
         let placement = self.entries[0].1.placement;
-        let mut order: Vec<usize> = (0..self.entries.len()).collect();
+        let mut order: Vec<_> = (0..self.entries.len()).collect();
         order.sort_unstable_by_key(|&idx| (self.entries[idx].0, self.entries[idx].1.position));
         let mut records = Vec::with_capacity(self.entries.len());
         let mut receipts = Vec::with_capacity(self.entries.len());
@@ -158,33 +157,44 @@ impl OrderedJournalBundle<'_> {
         for &staging_idx in &order {
             let (name, publication) = &self.entries[staging_idx];
             let journal = OrderedJournal::new(self.runtime, *name);
-            let digest: [u8; 32] = Sha256::digest(&publication.payload).into();
+            let (payload_bytes, digest) = publication.payload_identity();
             let refused = |failure| Failure::Journal {
                 journal: *name,
                 failure,
             };
             keys.push((*name, publication.position, digest));
+            let receipt = (
+                staging_idx,
+                *name,
+                publication.position,
+                digest,
+                payload_bytes,
+            );
             if let Some(chain) = chains.last_mut().filter(|chain| chain.name == *name) {
                 // A later entry of a journal already appending in this batch.
                 let ordinal = chain.record_index as u64 + 1;
                 let (header, record) = journal
-                    .frame_in_batch_successor(&chain.header, ordinal, &publication.payload)
+                    .frame_in_batch_successor(
+                        &chain.header,
+                        ordinal,
+                        &publication.payload,
+                        publication.chunked,
+                    )
                     .map_err(refused)?;
                 records.push(record);
-                receipts.push((
-                    staging_idx,
-                    *name,
-                    publication.position,
-                    digest,
-                    publication.payload.len() as u64,
-                ));
+                receipts.push(receipt);
                 chain.header = header;
                 chain.record_index = records.len() - 1;
                 chain.next_generation = publication.position;
                 continue;
             }
             let plan = journal
-                .plan_successor(publication.position, &publication.payload, digest)
+                .plan_successor(
+                    publication.position,
+                    &publication.payload,
+                    digest,
+                    publication.chunked,
+                )
                 .map_err(refused)?;
             selected_anchors = plan.selected_anchors;
             match plan.successor {
@@ -197,13 +207,7 @@ impl OrderedJournalBundle<'_> {
                     header,
                 } => {
                     records.push(record);
-                    receipts.push((
-                        staging_idx,
-                        *name,
-                        publication.position,
-                        digest,
-                        publication.payload.len() as u64,
-                    ));
+                    receipts.push(receipt);
                     chains.push(JournalChain {
                         name: *name,
                         expected_generation,

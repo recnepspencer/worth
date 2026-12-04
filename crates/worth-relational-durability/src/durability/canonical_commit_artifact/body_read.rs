@@ -21,9 +21,12 @@ pub(super) fn readmit_canonical_body(
     context: &mut MapKernelContext<'_, '_>,
     input: Option<ExecutionImmutableBytes>,
 ) -> Result<PositionedCanonicalCommit, Refusal> {
-    match super::coded_frame::expand_stored(header, payload, execution, context)? {
-        None => readmit_logical_body(header, payload, execution, context, input),
-        Some(logical) => {
+    use super::normalized_frame::{expand, LogicalPayload};
+    match expand(header, payload, execution, context)? {
+        LogicalPayload::Borrowed(bytes) => {
+            readmit_logical_body(header, bytes, execution, context, input)
+        }
+        LogicalPayload::Expanded(logical) => {
             drop(input);
             readmit_logical_body(
                 header,

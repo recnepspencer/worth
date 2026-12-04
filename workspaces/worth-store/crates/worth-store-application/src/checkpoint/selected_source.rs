@@ -22,6 +22,7 @@ struct HomeReadCut {
 struct VerifiedHomeRead {
     membership: AnchoredRecordReadMembership,
     bytes: worth_execution::ExecutionImmutableBytes,
+    expanded: Option<worth_execution::ExecutionImmutableBytes>,
 }
 impl SelectedHomeSource {
     pub(crate) fn capture(
@@ -122,10 +123,9 @@ impl SelectedHomeSource {
             .try_lock()
             .map_err(|_| Denial::ReadSourceBusy)?;
         let manifest = read::selected(&mut cut, serving, request)?;
-        let anchor_generation = cut
-            .selected
-            .as_ref()
-            .map_or(0, |read| read.membership.membership().version().generation());
+        let anchor_generation = cut.selected.as_ref().map_or(0, |read| {
+            read.membership.membership().version().generation()
+        });
         Ok((manifest, anchor_generation))
     }
     pub(crate) fn journal_head(

@@ -84,7 +84,7 @@ fn content_cold_envelope_preserves_a_literal_version_refusal_without_poisoning_h
         )
         .unwrap();
     let mut backing = Source::capture(&runtime, &execution, &checkpoint, older_position, None);
-    let (old_member, mut bytes) = checkpoint
+    let (old_member, bytes) = checkpoint
         .members()
         .iter()
         .find_map(|member| match member {
@@ -102,6 +102,7 @@ fn content_cold_envelope_preserves_a_literal_version_refusal_without_poisoning_h
         .expect("the actual checkpoint owns the older canonical member");
     assert_eq!(old_member.sha256, <[u8; 32]>::from(Sha256::digest(&bytes)));
     let previous_digest: [u8; 32] = bytes[26..58].try_into().unwrap();
+    let mut bytes = crate::canonical_commit_frame::logical_frame(&bytes);
     let at = bytes
         .windows(super::expected::FRAME.len())
         .position(|word| word == super::expected::FRAME)

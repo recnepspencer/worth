@@ -13,6 +13,7 @@ pub(super) struct PreparedHomeCheckpoint {
     pub(super) payload: crate::frame_encoding::EncodedHomeFrame,
     pub(super) members: Vec<AnchoredRecordMember>,
     pub(super) member_memory: Option<ExecutionMemoryReservation>,
+    pub(super) transport_memory: Option<ExecutionMemoryReservation>,
     pub(super) generation: u64,
     pub(super) identity: super::owner::HomeManifestPublication,
 }
@@ -21,6 +22,7 @@ pub(super) struct PreparedHomeInput {
     pub(super) payload: crate::frame_encoding::EncodedHomeFrame,
     pub(super) members: Vec<AnchoredRecordMember>,
     pub(super) member_memory: Option<ExecutionMemoryReservation>,
+    pub(super) transport_memory: Option<ExecutionMemoryReservation>,
     pub(super) generation: u64,
     pub(super) identity: super::owner::HomeManifestPublication,
 }
@@ -40,6 +42,7 @@ impl PreparedHomeCheckpoint {
                 payload: self.payload,
                 members: self.members,
                 member_memory: self.member_memory,
+                transport_memory: self.transport_memory,
                 generation: self.generation,
                 identity: self.identity,
             },
@@ -161,6 +164,7 @@ fn capture_after_world(
         (&signal, forks),
         previous.as_ref(),
         anchor_generation,
+        serving.ordered_journal_batch_bytes(),
         execution,
     )
 }
@@ -192,10 +196,11 @@ fn frame(
     ),
     previous: Option<&super::SelectedHomeManifest>,
     generation: u64,
+    maximum_inline_bytes: u64,
     execution: &ExecutionRequest<'_, '_>,
 ) -> Result<PreparedHomeCheckpoint, ApplicationHomeCheckpointDenial> {
     use ApplicationHomeCheckpointDenial as Denial;
-    let (members, member_memory) = native
+    let (mut members, member_memory) = native
         .prepare_members(
             previous.map_or(&[], |manifest| manifest.members()),
             execution,
@@ -218,6 +223,8 @@ fn frame(
         )
     })
     .map_err(Denial::Execution)?;
+    let (payload, transport_memory) =
+        super::manifest_transport::prepare(payload, &mut members, maximum_inline_bytes, execution)?;
     let identity = publication_identity(&payload.bytes, generation, execution)?;
     Ok(PreparedHomeCheckpoint {
         native,
@@ -225,6 +232,7 @@ fn frame(
         payload,
         members,
         member_memory,
+        transport_memory,
         generation,
         identity,
     })
