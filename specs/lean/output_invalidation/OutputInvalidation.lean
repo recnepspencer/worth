@@ -33,6 +33,7 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:2c09f40a18d7aeb2bc206a88c3c55e3db07cb45cb3170fbeafa4bee7c430035e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-103 sha256:992005ae8860e2423a839d6127a682633c6fa619f2f1b90affb7d7e8d7d085f4
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-64 sha256:118eec713805cfdf9f86aaab6cc55fd63f6e48d4044fd9aa131c2d6004a64c08
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:100-147 sha256:2c1b16f3b5b821975fe729bd71fdd70ae8a377c2aaf3af7eba79dd1975287d18
 
 import Std
 
