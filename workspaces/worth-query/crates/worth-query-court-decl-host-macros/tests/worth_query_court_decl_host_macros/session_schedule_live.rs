@@ -284,3 +284,46 @@ fn retiring_a_named_branch_closes_its_watch_while_history_is_retained() {
         drop(pinned);
     }
 }
+
+#[test]
+fn discarding_a_preview_closes_its_live_signal_clock() {
+    use worth_query_host::facade::{
+        product::WorthQueryApplicationProductBranchCloseDenial, PreviewMode,
+        WorthQueryApplicationHome, WorthQueryPreviewDiscardDenial,
+    };
+
+    let clock = WorthQueryAdmissionClock::system();
+    let directory = TestDirectory::new("preview-clock-release");
+    for home in [
+        WorthQueryApplicationHome::open_memory(config(&clock)).unwrap(),
+        WorthQueryApplicationHome::open_directory(directory.path(), config(&clock)).unwrap(),
+    ] {
+        let preview = home
+            .fork_preview("clock-preview", PreviewMode::RelationalOnly)
+            .unwrap();
+        let session = home
+            .local_session(owner(), &clock)
+            .unwrap()
+            .on_branch(preview.branch().unwrap());
+        let pin = session.pin_snapshot().unwrap();
+        let watch = session
+            .live()
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_clock::<Recurrence>()
+            .unwrap();
+        assert!(watch.check_open().is_ok());
+
+        let failure = preview.discard(&home).unwrap_err();
+        assert!(matches!(
+            failure.denial(),
+            WorthQueryPreviewDiscardDenial::Close(
+                WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending(_)
+            )
+        ));
+        assert!(matches!(
+            watch.check_open(),
+            Err(SessionLiveClockDenial::BranchClosed)
+        ));
+        drop(pin);
+    }
+}
