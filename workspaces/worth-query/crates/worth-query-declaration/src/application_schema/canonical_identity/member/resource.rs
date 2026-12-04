@@ -120,6 +120,13 @@ fn append_value(
         let canonical = canonical.parts();
         basis.text(format!("{prefix}.codec.protocol"), &canonical.protocol);
         basis.text(format!("{prefix}.codec.shape"), &canonical.shape);
+        if let Some(format) = &canonical.record_format {
+            basis.text(format!("{prefix}.codec.record"), format.record.as_str());
+            basis.u64(
+                format!("{prefix}.codec.version"),
+                u64::from(format.version.get()),
+            );
+        }
         basis.bool(
             format!("{prefix}.codec.admission"),
             canonical.supports_admission,

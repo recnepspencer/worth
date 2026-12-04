@@ -47,3 +47,6 @@ mod unified_query_literal_contract;
 
 #[cfg(test)]
 mod canonical_refusal_tests;
+
+#[cfg(test)]
+mod native_document_contract;

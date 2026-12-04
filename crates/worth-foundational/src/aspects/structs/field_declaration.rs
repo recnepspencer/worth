@@ -73,6 +73,7 @@ pub struct FieldDeclaration {
     absence: AbsenceLaw,
     evolution: AspectEvolutionPolicy,
     codec: Option<crate::CanonicalDigestId>,
+    record_format: Option<crate::value_shape::CanonicalRecordFormat>,
 }
 
 impl FieldDeclaration {
@@ -94,6 +95,7 @@ impl FieldDeclaration {
             absence,
             evolution,
             codec: None,
+            record_format: None,
         })
     }
 
@@ -121,7 +123,27 @@ impl FieldDeclaration {
     /// This description grants neither decoding nor migration authority.
     pub fn with_codec(mut self, codec: crate::CanonicalDigestId) -> Self {
         self.codec = Some(codec);
+        self.record_format = None;
         self
+    }
+
+    /// Describe a canonical record codec using the domain's declared format.
+    pub fn with_record_codec(
+        mut self,
+        codec: crate::CanonicalDigestId,
+        format: crate::value_shape::CanonicalRecordFormat,
+    ) -> Self {
+        self.codec = Some(codec);
+        self.record_format = Some(format);
+        self
+    }
+
+    pub const fn record_format(&self) -> Option<&crate::value_shape::CanonicalRecordFormat> {
+        self.record_format.as_ref()
+    }
+
+    pub fn has_same_codec(&self, other: &Self) -> bool {
+        self.codec == other.codec && self.record_format == other.record_format
     }
 
     pub const fn codec(&self) -> Option<crate::CanonicalDigestId> {

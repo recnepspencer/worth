@@ -23,6 +23,13 @@ pub use worth_query_execution::facade::application_inspection as causal_inspecti
 pub mod audit;
 pub use worth_query_execution::facade::{application_contribution, application_discovery};
 pub use worth_query_execution::facade::{application_installation, application_invariants};
+/// Native checkpoint refusal facts carried by Query installation denials.
+pub mod checkpoint_recovery {
+    pub use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+    pub use worth_query_execution::facade::primary_graph::{
+        DurabilityError, RecoveryFailureClass, RelationalRecoveryStop,
+    };
+}
 pub mod application_naming;
 pub mod local_calendar;
 pub mod ordered_index;

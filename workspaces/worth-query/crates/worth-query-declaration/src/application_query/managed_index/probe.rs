@@ -66,10 +66,10 @@ impl ApplicationManagedIndexProbeMeaning {
                     return false;
                 }
                 match parts.protocol.as_str() {
-                    "worth.canonical-json.v1" => {
+                    _ if parts.is_structured_json() => {
                         self.parts.scalar_family == ScalarAspectType::String
                     }
-                    "worth.domain-binary.v1" => {
+                    "worth.domain-binary.v1" if parts.record_format.is_none() => {
                         self.parts.scalar_family == ScalarAspectType::InlineBytes
                             && parts.maximum_wire_bytes.is_some_and(|bytes| {
                                 (1..=InlineBytes::MAXIMUM_LENGTH as u64).contains(&bytes)

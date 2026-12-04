@@ -1,16 +1,32 @@
 //! Complete descriptive codec identity; typed installation remains the authority.
-use super::{ApplicationCanonicalValueContract, ValueDecodeBounds, ValueShape, WireProtocol};
+use super::{
+    ApplicationCanonicalValueContract, CanonicalRecordFormat, ValueDecodeBounds, ValueShape,
+    WireProtocol,
+};
 use crate::archive_decode_authority::ArchiveDecodeAuthority;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ApplicationCanonicalValueReferenceParts {
     pub protocol: String,
     pub shape: String,
+    pub record_format: Option<CanonicalRecordFormat>,
     pub maximum_wire_bytes: Option<u64>,
     pub maximum_string_bytes: Option<u64>,
     pub maximum_sequence_length: Option<u64>,
     pub maximum_depth: Option<u64>,
     pub supports_admission: bool,
+}
+
+impl ApplicationCanonicalValueReferenceParts {
+    pub(crate) fn is_structured_json(&self) -> bool {
+        match self.protocol.as_str() {
+            "worth.canonical-json.v1" => self.record_format.is_none(),
+            ApplicationCanonicalValueReference::NATIVE_DOCUMENT_PROTOCOL => {
+                self.record_format.is_some()
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Shape text is the existing ValueShape serializer's complete projection.
@@ -21,6 +37,7 @@ pub struct ApplicationCanonicalValueReference {
 }
 
 impl ApplicationCanonicalValueReference {
+    pub const NATIVE_DOCUMENT_PROTOCOL: &'static str = "worth.native-document-json.v1";
     pub fn from_untrusted_parts(
         _: ArchiveDecodeAuthority,
         parts: ApplicationCanonicalValueReferenceParts,
@@ -45,10 +62,13 @@ impl ApplicationCanonicalValueContract {
         reference: &ApplicationCanonicalValueReference,
     ) -> Option<Self> {
         let parts = reference.parts();
-        let protocol = match parts.protocol.as_str() {
-            "worth.canonical-json.v1" => WireProtocol::StructuredCanonical,
-            "worth.domain-canonical-json.v1" => WireProtocol::DomainCanonical,
-            "worth.domain-binary.v1" => WireProtocol::DomainBinary,
+        let protocol = match (parts.protocol.as_str(), &parts.record_format) {
+            ("worth.canonical-json.v1", None) => WireProtocol::StructuredCanonical,
+            ("worth.domain-canonical-json.v1", None) => WireProtocol::DomainCanonical,
+            ("worth.domain-binary.v1", None) => WireProtocol::DomainBinary,
+            (ApplicationCanonicalValueReference::NATIVE_DOCUMENT_PROTOCOL, Some(format)) => {
+                WireProtocol::NativeDocument(format.clone())
+            }
             _ => return None,
         };
         let width = portable_bound(parts.maximum_wire_bytes)?;
@@ -85,6 +105,7 @@ impl ApplicationCanonicalValueContract {
         ApplicationCanonicalValueReference {
             parts: ApplicationCanonicalValueReferenceParts {
                 protocol: self.wire_protocol().to_owned(),
+                record_format: self.record_format().cloned(),
                 shape: serde_json::to_string(self.shape())
                     .expect("descriptive ValueShape contains only serializable grammar"),
                 maximum_wire_bytes: bounds.maximum_wire_bytes().map(|value| value as u64),

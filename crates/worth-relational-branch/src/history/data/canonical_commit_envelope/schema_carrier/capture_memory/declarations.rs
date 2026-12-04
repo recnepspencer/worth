@@ -51,6 +51,9 @@ pub(super) fn contract(
         )?;
         for field in shape.fields() {
             memory.text(field.key().as_str())?;
+            if let Some(format) = field.record_format() {
+                memory.add(format.record.owned_retained_bytes())?;
+            }
         }
     }
     Ok(())

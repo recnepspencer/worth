@@ -128,11 +128,12 @@ pub(super) fn contract(
             value.fields(request, |variant, value| {
                 if variant == "Struct" {
                     let count = value.elements(request, |value| {
-                        value.fields(request, |field, value| {
-                            if field == "key" {
-                                add(&mut bytes, text(value, request)?)?;
+                        value.fields(request, |field, value| match field {
+                            "key" => add(&mut bytes, text(value, request)?),
+                            "record_format" if value.is_map() => {
+                                add(&mut bytes, text(value.field("record", request)?, request)?)
                             }
-                            Ok(())
+                            _ => Ok(()),
                         })
                     })?;
                     let backing = PortableAspectContract::decode_field_roster_storage_bytes(

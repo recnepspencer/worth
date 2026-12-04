@@ -2,6 +2,7 @@ mod application_operation_contract;
 mod application_query;
 mod application_schema;
 mod artifact_contract;
+mod canonical_record_format;
 mod conditional_application_operation;
 mod decode_budget;
 mod domain_operation;

@@ -1,3 +1,5 @@
+use crate::facade::WorthQueryInstalledApplicationSchemaContractCatalog;
+use std::sync::Arc;
 use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId};
 use worth_proof::{AdmittedApplicationHomeBinding, AuthorityMarker};
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
@@ -18,11 +20,21 @@ use crate::facade::{WorthQueryInstalledApplicationSchema, WorthQueryProgramSuppo
 #[derive(Debug)]
 pub struct WorthQueryHomeBindingAdmission {
     description: ApplicationHomeBinding,
+    native_contracts: Arc<WorthQueryInstalledApplicationSchemaContractCatalog>,
 }
 
 impl AuthorityMarker for WorthQueryHomeBindingAdmission {}
 
 impl WorthQueryHomeBindingAdmission {
+    pub fn into_description_and_native_contracts(
+        self,
+    ) -> (
+        ApplicationHomeBinding,
+        Arc<WorthQueryInstalledApplicationSchemaContractCatalog>,
+    ) {
+        (self.description, self.native_contracts)
+    }
+
     pub fn into_description(self) -> ApplicationHomeBinding {
         self.description
     }
@@ -71,7 +83,10 @@ impl<Schema: ApplicationSchema> WorthQueryInstalledApplicationSchema<Schema> {
             return Err(Denial::DescriptionMismatch);
         }
         Ok(AdmittedApplicationHomeBinding::from_owner(
-            WorthQueryHomeBindingAdmission { description },
+            WorthQueryHomeBindingAdmission {
+                description,
+                native_contracts: self.retain_native_contracts(),
+            },
         ))
     }
 }

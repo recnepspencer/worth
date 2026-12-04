@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 
 use crate::errors::data::{ErrorContext, ErrorOperation, RelationalSubsystem, SuggestedFix};
 use crate::history::data::history_policy::HistoryDriftClass;
@@ -11,6 +12,12 @@ use crate::schema::data::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RecoveryFailureClass {
     SchemaMismatch,
+    /// A retained canonical record was written in a different format.
+    RequiredRecordFormat {
+        record: BoundaryProtocolIdentity,
+        found: BoundaryProtocolVersion,
+        required: BoundaryProtocolVersion,
+    },
     /// The runtime declares a schema registry other than the one its
     /// recovered main branch head records (D5). Only a durable schema
     /// transition changes the schema a home serves.
@@ -235,6 +242,9 @@ pub struct DurabilityError {
 impl DurabilityError {
     pub fn new(class: RecoveryFailureClass, detail: impl Into<String>) -> Self {
         let suggested_fix = match class {
+            RecoveryFailureClass::RequiredRecordFormat { .. } => {
+                Some(SuggestedFix::ValidateSchemaRegistration)
+            }
             RecoveryFailureClass::CheckpointSizeOverflow
             | RecoveryFailureClass::CheckpointAllocationUnavailable
             | RecoveryFailureClass::UnsupportedRetainedEntitySelectionReplay
@@ -264,6 +274,7 @@ impl DurabilityError {
             | RecoveryFailureClass::ReplayFailure
             | RecoveryFailureClass::UnsupportedRetainedEntitySelectionReplay
             | RecoveryFailureClass::UnsupportedOwnedGraphSelectionReplay
+            | RecoveryFailureClass::RequiredRecordFormat { .. }
             | RecoveryFailureClass::SchemaMismatch
             | RecoveryFailureClass::DeclaredSchemaMismatch
             | RecoveryFailureClass::ProfileMismatch

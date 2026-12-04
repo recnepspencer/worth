@@ -109,6 +109,7 @@ fn digest_basis_for_contract_shape(
                         key: contract.key().clone(),
                         field: field.key().clone(),
                         codec,
+                        record_format: field.record_format().cloned(),
                     },
                 )
             }));

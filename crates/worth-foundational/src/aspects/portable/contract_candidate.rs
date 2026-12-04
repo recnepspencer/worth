@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+mod field_declaration;
 mod field_roster_storage;
+use field_declaration::{readmit_struct_shape, PortableFieldDeclaration};
 
 use crate::aspects::{
     aspects, AbsenceLaw, AspectContract, AspectContractRevision, AspectEquivalenceBasis,
     AspectEvolutionPolicy, AspectIdentity, AspectKey, AspectMaskContract, AspectShape,
-    FieldDeclaration, FieldKey, FieldRequirement, StructAspectShape,
 };
 use crate::values::ScalarAspectType;
 
@@ -136,81 +137,6 @@ impl PortableAspectShape {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct PortableFieldDeclaration {
-    key: FieldKey,
-    value_type: ScalarAspectType,
-    requirement: PortableFieldRequirement,
-    absence: AbsenceLaw,
-    evolution: PortableAspectEvolution,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    codec: Option<crate::CanonicalDigestId>,
-}
-
-impl PortableFieldDeclaration {
-    fn from_declaration(field: &FieldDeclaration) -> Self {
-        Self {
-            key: field.key().clone(),
-            value_type: field.value_type(),
-            requirement: field.requirement().into(),
-            absence: field.absence(),
-            evolution: field.evolution().into(),
-            codec: field.codec(),
-        }
-    }
-}
-
-fn readmit_struct_shape(
-    fields: &[PortableFieldDeclaration],
-) -> Result<StructAspectShape, PortableAspectContractDenial> {
-    let declarations = fields
-        .iter()
-        .map(|field| {
-            FieldDeclaration::new(
-                field.key.clone(),
-                field.value_type,
-                field.requirement.into(),
-                field.absence,
-                field.evolution.into(),
-            )
-            .map(|declaration| match field.codec {
-                Some(codec) => declaration.with_codec(codec),
-                None => declaration,
-            })
-            .ok_or(PortableAspectContractDenial::InvalidFieldDeclaration)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    StructAspectShape::new(declarations)
-        .ok_or(PortableAspectContractDenial::DuplicateFieldDeclaration)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum PortableFieldRequirement {
-    Required,
-    Optional,
-    Defaulted,
-}
-
-impl From<FieldRequirement> for PortableFieldRequirement {
-    fn from(value: FieldRequirement) -> Self {
-        match value {
-            FieldRequirement::Required => Self::Required,
-            FieldRequirement::Optional => Self::Optional,
-            FieldRequirement::Defaulted => Self::Defaulted,
-        }
-    }
-}
-
-impl From<PortableFieldRequirement> for FieldRequirement {
-    fn from(value: PortableFieldRequirement) -> Self {
-        match value {
-            PortableFieldRequirement::Required => Self::Required,
-            PortableFieldRequirement::Optional => Self::Optional,
-            PortableFieldRequirement::Defaulted => Self::Defaulted,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PortableAspectMaskContract {
     projection: bool,
@@ -310,6 +236,7 @@ pub enum PortableAspectContractDenial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aspects::{FieldDeclaration, FieldKey, FieldRequirement, StructAspectShape};
 
     #[test]
     fn scalar_contract_survives_serialization_and_exact_readmission() {
@@ -357,6 +284,50 @@ mod tests {
         let candidate = PortableAspectContract::from_contract(&contract);
 
         assert_eq!(candidate.readmit().unwrap(), contract);
+    }
+
+    #[test]
+    fn readmitted_document_contract_counts_owned_record_identity() {
+        use crate::facade::{
+            BoundaryProtocolIdentity, BoundaryProtocolVersion, CanonicalDigestId,
+            CanonicalRecordFormat,
+        };
+
+        let field = declaration("document", FieldRequirement::Required, AbsenceLaw::Required)
+            .with_record_codec(
+                CanonicalDigestId::new([1; 32]),
+                CanonicalRecordFormat {
+                    record: BoundaryProtocolIdentity::new("contracts.retained-document"),
+                    version: BoundaryProtocolVersion::new(1),
+                },
+            );
+        let original = AspectContract::struct_aspect(
+            key("document"),
+            AspectIdentity(44),
+            AspectContractRevision(1),
+            StructAspectShape::new([field]).unwrap(),
+        );
+        let bytes = serde_json::to_vec(&PortableAspectContract::from_contract(&original)).unwrap();
+        let decoded: PortableAspectContract = serde_json::from_slice(&bytes).unwrap();
+        let readmitted = decoded.readmit().unwrap();
+        let AspectShape::Struct(shape) = readmitted.shape() else {
+            unreachable!("readmitted document contract is a struct");
+        };
+        let record = &shape.fields()[0].record_format().unwrap().record;
+        let record_bytes = record.owned_retained_bytes();
+        assert!(record_bytes >= record.as_str().len());
+        let mut borrowed = decoded;
+        let PortableAspectShape::Struct(fields) = &mut borrowed.shape else {
+            unreachable!("portable document contract is a struct");
+        };
+        fields[0].record_format.as_mut().unwrap().record =
+            BoundaryProtocolIdentity::new("contracts.retained-document");
+        let borrowed = borrowed.readmit().unwrap();
+        assert_eq!(borrowed, readmitted);
+        assert_eq!(
+            readmitted.owned_retained_bytes() - borrowed.owned_retained_bytes(),
+            record_bytes,
+        );
     }
 
     #[test]

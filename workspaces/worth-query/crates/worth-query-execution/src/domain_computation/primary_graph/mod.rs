@@ -37,7 +37,7 @@ pub(crate) mod application_query;
 pub(crate) mod application_resource;
 pub(crate) mod application_runtime;
 pub(crate) mod attempt_ports;
-mod bootstrap;
+pub(crate) mod bootstrap;
 pub(crate) mod bootstrap_publication;
 pub(crate) mod causal_inspection;
 pub(crate) mod conditional_operation;

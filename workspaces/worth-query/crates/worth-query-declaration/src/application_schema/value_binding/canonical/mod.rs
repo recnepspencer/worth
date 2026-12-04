@@ -9,8 +9,9 @@ pub use worth_foundational::facade::{
     decode_canonical_value, decode_canonical_value_with_admission,
     decode_delegated_canonical_value, decode_delegated_canonical_value_with_admission,
     encode_canonical_value, encode_delegated_canonical_value, encode_stored_canonical_value,
-    BinaryValueDelegate, BinaryValueWriter, CanonicalDocumentCodec, CanonicalValue,
-    ValueCodecDenial, ValueDecodeAdmission, ValueDecodeBounds, ValueShape, ValueShapeDefinition,
+    BinaryValueDelegate, BinaryValueWriter, BoundaryProtocolIdentity, BoundaryProtocolVersion,
+    CanonicalDocumentCodec, CanonicalRecordFormat, CanonicalValue, ValueCodecDenial,
+    ValueDecodeAdmission, ValueDecodeBounds, ValueShape, ValueShapeDefinition,
 };
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -21,9 +22,10 @@ pub struct ApplicationCanonicalValueContract {
     supports_admission: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 enum WireProtocol {
     StructuredCanonical,
+    NativeDocument(CanonicalRecordFormat),
     DomainCanonical,
     DomainBinary,
 }
@@ -50,12 +52,28 @@ impl ApplicationCanonicalValueContract {
             supports_admission: definition.supports_admission(),
         }
     }
+    pub fn document<Codec: CanonicalDocumentCodec>() -> Self {
+        let mut contract = Self::of::<Codec>(Codec::BOUNDS);
+        contract.protocol = WireProtocol::NativeDocument(Codec::FORMAT);
+        contract
+    }
+
+    pub const fn record_format(&self) -> Option<&CanonicalRecordFormat> {
+        match &self.protocol {
+            WireProtocol::NativeDocument(format) => Some(format),
+            _ => None,
+        }
+    }
+
     pub const fn supports_admission(&self) -> bool {
         self.supports_admission
     }
     pub const fn wire_protocol(&self) -> &'static str {
         match self.protocol {
             WireProtocol::StructuredCanonical => "worth.canonical-json.v1",
+            WireProtocol::NativeDocument(_) => {
+                ApplicationCanonicalValueReference::NATIVE_DOCUMENT_PROTOCOL
+            }
             WireProtocol::DomainCanonical => "worth.domain-canonical-json.v1",
             WireProtocol::DomainBinary => "worth.domain-binary.v1",
         }
@@ -91,7 +109,10 @@ impl ApplicationCanonicalValueContract {
         }
     }
     pub const fn is_domain_value(&self) -> bool {
-        !matches!(self.protocol, WireProtocol::StructuredCanonical)
+        matches!(
+            self.protocol,
+            WireProtocol::DomainCanonical | WireProtocol::DomainBinary
+        )
     }
     pub const fn scalar_family(&self) -> worth_foundational::facade::ScalarAspectType {
         match self.protocol {
