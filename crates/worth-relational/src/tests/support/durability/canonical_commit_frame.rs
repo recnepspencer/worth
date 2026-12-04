@@ -161,7 +161,7 @@ fn byte_suffix(input: &[u8]) -> Option<(usize, usize)> {
 
 pub(crate) fn logical_canonical_payload(frame: &[u8]) -> Vec<u8> {
     assert_eq!(&frame[..8], b"WRTHRCCA");
-    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 14);
+    assert_eq!(u16::from_le_bytes(frame[8..10].try_into().unwrap()), 15);
     let payload = table_tokens(&frame[PAYLOAD_START + 40..], true);
     assert_eq!(
         u64::from_le_bytes(
