@@ -289,7 +289,7 @@ Ensures 2-parent merges, restores, and cherry-picks never orphan owned children 
 - **Tie in when:** Adding new index domains or structural parent-child relations — consume merge footprint deltas and defer watch wakes until after merge locks release.
 
 ### Portable Offline Review Archives, Lifecycle Hooks & Deep Platform Tie-Ins
-Exports and imports verifiable offline review-packet, branch-delta, and binary-payload archives across air-gapped Homes that share an authenticated common frontier (rejecting unrelated histories or tampered bundles fail-closed), isolates occurrence-bound caches across branches, wires merge-session and fork leases into close custody, and closes cross-engine merge seams (LCA frontier-pin protection against reclamation, aftermath recovery custody, relation-owned edge payloads, change streams and async writebacks across 2-parent merges, active gesture guards, and maintained Orbit/`ComponentSet`/Summary parity).
+Exports and imports verifiable offline review-packet, branch-delta, and binary-payload archives across air-gapped Homes that share an authenticated common frontier (rejecting unrelated histories or tampered bundles fail-closed), carries the authored changes of picks and reverts, isolates occurrence-bound caches across branches, wires merge-session and fork leases into close custody, and closes cross-engine merge seams (LCA frontier-pin protection against reclamation, aftermath recovery custody, relation-owned edge payloads, change streams and async writebacks across 2-parent merges, active gesture guards, and maintained Orbit/`ComponentSet`/Summary parity).
 - **Tie in when:** Adding any cross-Home transfer or engine-level sidecar — verify 2-parent merge, fork-discard, and offline archive parity from day one.
 
 ---

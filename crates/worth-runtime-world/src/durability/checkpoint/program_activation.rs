@@ -1,5 +1,6 @@
 //! Read-only program facts from the same protected owner image and tails.
-use super::{WorldCheckpointImage, WorldCheckpointReadSource};
+use super::{WorldCheckpointCoverage, WorldCheckpointImage, WorldCheckpointReadSource};
+mod protected_cut;
 use crate::durability::{
     WorldDurableHomeBinding, WorldDurableMediumBinding, WorldReadmissionDenial, WorldRecord,
 };
@@ -10,6 +11,8 @@ use worth_foundational::facade::DurableCompositeCommitIdentity;
 pub struct WorldProgramActivationHistory {
     pub(super) image: WorldCheckpointImage,
     _source: Box<dyn WorldCheckpointReadSource>,
+    selected_digest: Option<[u8; 32]>,
+    selected_coverage: WorldCheckpointCoverage,
     binding: Arc<WorldDurableMediumBinding>,
 }
 /// The lifecycle disposition retained by this checkpoint and its admitted tail.
@@ -26,25 +29,6 @@ pub struct WorldProgramActivationHistoryEntry<'a> {
     binding: &'a WorldDurableHomeBinding,
 }
 impl WorldProgramActivationHistory {
-    pub(super) fn capture(
-        binding: Arc<WorldDurableMediumBinding>,
-        request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Self, WorldReadmissionDenial> {
-        let source = binding
-            .capture_checkpoint_source(request)
-            .map_err(WorldReadmissionDenial::Medium)?;
-        let (image, _) = WorldCheckpointImage::read_protected_source(
-            source.as_ref(),
-            binding.binding(),
-            request,
-            None,
-        )?;
-        Ok(Self {
-            image,
-            _source: source,
-            binding,
-        })
-    }
     /// Whether durable history retirement removed this commit from live ancestry.
     pub fn is_retired(&self, commit: DurableCompositeCommitIdentity) -> bool {
         commit.owner() == self.binding.binding().owner()

@@ -78,6 +78,14 @@ impl BranchGroupState {
         }
     }
 
+    pub(crate) fn reclaim_unselected(&self, commits: &[CommitId]) -> Result<Self, Cause> {
+        let mut retained = self.settled_in(None)?;
+        for groups in retained.schemes.values_mut() {
+            groups.reclaim_unselected(commits)?;
+        }
+        Ok(retained)
+    }
+
     pub(crate) fn settled_in(&self, store: Option<&ColdNamingStore>) -> Result<Self, Cause> {
         let mut settled = self.fork(self.base.clone());
         let resident = self.history.hidden_are_resident();

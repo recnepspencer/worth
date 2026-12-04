@@ -20,6 +20,7 @@ pub(in crate::physical_runtime) use publication_charge::ReconstructedPublication
 pub(super) mod request;
 pub(super) mod residency_policy;
 pub(super) mod transition;
+mod transition_routes;
 
 pub(in crate::physical_runtime) use transition::{initialize, open};
 #[cfg(test)]

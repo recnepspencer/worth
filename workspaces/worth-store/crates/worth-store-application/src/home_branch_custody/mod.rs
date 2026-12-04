@@ -19,6 +19,7 @@ mod record_decode;
 mod session_state;
 mod undo;
 mod vocabulary;
+mod wire;
 
 pub use catalog::HomeBranchCustody;
 pub use denial::HomeBranchCustodyDenial;

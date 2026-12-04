@@ -19,6 +19,7 @@ pub enum ApplicationHomeCheckpointDenial {
     PayloadMember(worth_store::physical_runtime::AnchoredRecordMemberReadFailure),
     WorldSectionRequired,
     Forks(Box<crate::HomeForkDenial>),
+    BranchCustody(Box<crate::HomeBranchCustodyDenial>),
     SignalSectionRequired,
     Signal(Box<worth_signal::facade::durability::SignalDurableAdvanceDenial>),
     CoverageAheadOfJournal,

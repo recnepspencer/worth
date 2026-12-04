@@ -11,6 +11,7 @@ impl Denial {
                 cause: ApplicationHomeReclamationFailure::Execution(cause),
                 ..
             } => Some(cause),
+            Self::BranchCustody(cause) => Some(cause.as_ref()),
             Self::World(cause) => Some(cause),
             Self::WorldReadmission(cause) => Some(cause),
             Self::Payload(worth_execution::ExecutionRequestArrayDenial::Request(cause)) => {

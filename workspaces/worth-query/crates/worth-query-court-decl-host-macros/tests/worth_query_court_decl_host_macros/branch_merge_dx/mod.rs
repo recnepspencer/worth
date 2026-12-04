@@ -3,6 +3,7 @@
 mod aggregate_reading_court;
 mod archive_trace;
 pub(crate) mod archive_transport;
+mod branch_custody_checkpoint;
 mod cherry_pick_court;
 mod created_apart_court;
 mod diagnostics_court;
@@ -22,7 +23,7 @@ mod live_merge_court;
 mod merge_history_court;
 mod merge_scaling;
 mod merge_undo_court;
-mod naming;
+pub(crate) mod naming;
 mod obligation_court;
 mod occurrence_reading_court;
 mod patch_standing_court;

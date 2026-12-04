@@ -20,19 +20,32 @@ impl SegmentMembershipReader<'_> {
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Vec<RecordSegmentPageManifestEntry>, ManifestLookupFailure> {
         let mut entries = Vec::new();
-        let Some(root) = self.root.segment_root() else {
-            return Ok(entries);
+        self.visit_segment_entries(allocation, segment, counters, |entry| entries.push(entry))?;
+        Ok(entries)
+    }
+
+    pub(in crate::physical_runtime::record_serving) fn visit_segment_entries(
+        &self,
+        allocation: &worth_store_buffer_pool::OperationAllocationGrant,
+        segment: PhysicalSegmentId,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+        mut visit: impl FnMut(RecordSegmentPageManifestEntry),
+    ) -> Result<(), ManifestLookupFailure> {
+        let Some(root) = self
+            .root
+            .segment_root()
+            .filter(|root| spans_segment(*root, segment))
+        else {
+            return Ok(());
         };
-        let mut pending = vec![root];
-        while let Some(reference) = pending.pop() {
-            if !spans_segment(reference, segment) {
-                continue;
-            }
+        let mut first = Some(root);
+        let mut pending = Vec::new();
+        while let Some(reference) = first.take().or_else(|| pending.pop()) {
             match self.read_block(allocation, reference, counters)? {
-                PhysicalSegmentMembershipBlock::Leaf { entries: leaf, .. } => entries.extend(
-                    leaf.into_iter()
-                        .filter(|entry| entry.page_cell().segment_id() == segment),
-                ),
+                PhysicalSegmentMembershipBlock::Leaf { entries, .. } => entries
+                    .into_iter()
+                    .filter(|entry| entry.page_cell().segment_id() == segment)
+                    .for_each(&mut visit),
                 PhysicalSegmentMembershipBlock::Branch { children, .. } => pending.extend(
                     children
                         .into_iter()
@@ -41,7 +54,7 @@ impl SegmentMembershipReader<'_> {
                 ),
             }
         }
-        Ok(entries)
+        Ok(())
     }
 }
 
@@ -56,9 +69,8 @@ impl SegmentMembershipReader<'_> {
         minimum: u64,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<PhysicalSegmentId>, ManifestLookupFailure> {
-        let reaches = |reference: &SegmentManifestBlockReference| {
-            reference.last().segment().get() >= minimum
-        };
+        let reaches =
+            |reference: &SegmentManifestBlockReference| reference.last().segment().get() >= minimum;
         let Some(mut reference) = self.root.segment_root().filter(|root| reaches(root)) else {
             return Ok(None);
         };

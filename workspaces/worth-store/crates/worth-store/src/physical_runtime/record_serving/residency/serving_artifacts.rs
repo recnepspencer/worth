@@ -66,17 +66,24 @@ impl<'media> ServingRecordArtifacts<'media> {
         &self,
         limit: usize,
     ) -> Result<std::collections::BTreeSet<u64>, ArtifactTreeFailure> {
-        Ok(self
-            .tree
-            .root_directory_names(limit)?
-            .iter()
-            .filter_map(|name| {
-                let generation = name.strip_prefix("root-")?.strip_suffix(".manifest")?;
-                let generation = u64::from_str_radix(generation, 16).ok()?;
-                (RecordArtifactFile::RootManifest { generation }.file_name() == *name)
-                    .then_some(generation)
-            })
-            .collect())
+        let mut roots = std::collections::BTreeSet::new();
+        self.tree.visit_root_directory(limit, |name| {
+            let Some(raw) = name
+                .strip_prefix("root-")
+                .and_then(|rest| rest.strip_suffix(".manifest"))
+            else {
+                return;
+            };
+            if raw.len() == 16
+                && raw
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                && let Ok(generation) = u64::from_str_radix(raw, 16)
+            {
+                roots.insert(generation);
+            }
+        })?;
+        Ok(roots)
     }
 
     /// Bytes a displaced generation still occupies, or `None` once retirement

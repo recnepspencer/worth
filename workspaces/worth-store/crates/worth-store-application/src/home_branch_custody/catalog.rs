@@ -2,17 +2,15 @@
 use super::import_vocabulary::HomeImportedReview;
 use super::ledger::CustodyLedger;
 use super::occurrences::HomeMergeOccurrence;
-use super::record::{self, CustodyRecord, MAXIMUM_FRAME_BYTES};
-use super::record_decode::decode;
+use super::record::CustodyRecord;
 use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCustodyPrincipal, HomePromotionEntry,
     HomePromotionIntent, HomePromotionKey, HomeReviewEntry, HomeReviewId, HomeReviewOpening,
 };
 use super::HomeBranchCustodyDenial as Denial;
-use crate::query_journal::{ApplicationQueryJournal, QueryJournalPublicationOutcome as Physical};
+use crate::query_journal::ApplicationQueryJournal;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
@@ -25,18 +23,24 @@ pub struct HomeBranchCustody {
     home: HomeIdentity,
     pub(crate) review_frontiers: crate::home_retention::review::ReviewFrontierOwner,
     journal: Option<ApplicationQueryJournal>,
+    serving: Weak<ServingPhysicalRuntime>,
     state: Mutex<Option<CustodyState>>,
+    selected: Mutex<Option<crate::checkpoint::SelectedHomeSource>>,
     recorded: Condvar,
 }
 
 #[derive(Default)]
 struct CustodyState {
     ledger: CustodyLedger,
+    memory: Vec<worth_execution::ExecutionMemoryReservation>,
     /// The one record whose physical fate its request did not learn.
-    unresolved: Option<CustodyRecord>,
+    unresolved: Option<publication::PendingCustodyRecord>,
     review_pin_releases: BTreeSet<PinId>,
 }
 
+mod audit;
+mod checkpoint;
+mod publication;
 mod review_frontiers;
 mod transitions;
 
@@ -53,13 +57,16 @@ impl HomeBranchCustody {
         serving: &Arc<ServingPhysicalRuntime>,
         home: HomeIdentity,
         forks: Arc<crate::HomeForkCatalog>,
+        selected: crate::checkpoint::SelectedHomeSource,
     ) -> Self {
         let journal = ApplicationQueryJournal::new(serving, super::HOME_BRANCH_CUSTODY_JOURNAL);
         Self {
             home,
             journal: Some(journal),
+            serving: Arc::downgrade(serving),
             review_frontiers: crate::home_retention::review::ReviewFrontierOwner::Directory(forks),
             state: Mutex::new(None),
+            selected: Mutex::new(Some(selected)),
             recorded: Condvar::new(),
         }
     }
@@ -68,36 +75,12 @@ impl HomeBranchCustody {
         Self {
             home,
             journal: None,
+            serving: Weak::new(),
             review_frontiers: crate::home_retention::review::ReviewFrontierOwner::Memory(retention),
             state: Mutex::new(Some(CustodyState::default())),
+            selected: Mutex::new(None),
             recorded: Condvar::new(),
         }
-    }
-
-    /// Fold the whole recorded custody, once, before the Home serves.
-    pub fn readmit(&self, request: &ExecutionRequest<'_, '_>) -> Result<(), Denial> {
-        let mut slot = self.state();
-        let Some(journal) = &self.journal else {
-            return Ok(());
-        };
-        if slot.is_some() {
-            return Ok(());
-        }
-        let mut ledger = CustodyLedger::default();
-        loop {
-            let position = ledger.position().checked_add(1).ok_or(Denial::Malformed)?;
-            let Some(frame) = journal.read_frame(request, position, MAXIMUM_FRAME_BYTES)? else {
-                break;
-            };
-            let record = decode(self.home, position, &frame)?;
-            ledger.apply(position, record::digest(&frame), record)?;
-        }
-        journal.admit_prefix(ledger.position(), ledger.digest(), request)?;
-        *slot = Some(CustodyState {
-            ledger,
-            ..CustodyState::default()
-        });
-        Ok(())
     }
 
     /// Service requires the recorded custody, and nothing of unknown fate.
@@ -176,36 +159,6 @@ impl HomeBranchCustody {
         self.read(|ledger| Ok(ledger.undone_merges(branch)))
     }
 
-    /// Audit records from index `after` on, at most `limit` of them.
-    pub fn audit_after(&self, after: usize, limit: usize) -> Result<Vec<HomeBranchAudit>, Denial> {
-        self.read(|ledger| {
-            let audit = ledger.audit();
-            let start = after.min(audit.len());
-            let end = start.saturating_add(limit).min(audit.len());
-            Ok(audit[start..end].to_vec())
-        })
-    }
-
-    pub fn audit_len(&self) -> Result<usize, Denial> {
-        self.read(|ledger| Ok(ledger.audit().len()))
-    }
-
-    /// Wait until an audit record past index `seen` exists, or `timeout` passes.
-    /// Answers how many audit records there are.
-    pub fn wait_for_audit(&self, seen: usize, timeout: Duration) -> Result<usize, Denial> {
-        let slot = self.state();
-        let (slot, _) = self
-            .recorded
-            .wait_timeout_while(slot, timeout, |state| {
-                state
-                    .as_ref()
-                    .is_some_and(|state| state.ledger.audit().len() <= seen)
-            })
-            .unwrap_or_else(PoisonError::into_inner);
-        let state = slot.as_ref().ok_or(Denial::OwnerUnavailable)?;
-        Ok(state.ledger.audit().len())
-    }
-
     /// Record a review transition and answer the review's revision after it.
     fn transition(
         &self,
@@ -275,72 +228,6 @@ impl HomeBranchCustody {
         Ok(())
     }
 
-    fn settle_unresolved(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        state: &mut CustodyState,
-    ) -> Result<(), Denial> {
-        if let Some(earlier) = state.unresolved.take() {
-            let frontier = match &earlier {
-                CustodyRecord::ReviewOpened { frontier_pin, .. }
-                | CustodyRecord::ReviewImported { frontier_pin, .. } => Some(*frontier_pin),
-                CustodyRecord::RedoTipPinned { tip, .. } => Some(tip.frontier_pin),
-                _ => None,
-            };
-            match self.write(request, state, earlier) {
-                Ok(_) => {}
-                Err(cause) => {
-                    if state.unresolved.is_none() {
-                        state.review_pin_releases.extend(frontier);
-                    }
-                    if !matches!(cause, Denial::RecordNotWritten) {
-                        self.drain_review_frontiers(state);
-                        return Err(cause);
-                    }
-                }
-            }
-        }
-        self.drain_review_frontiers(state);
-        Ok(())
-    }
-
-    /// Write one record at the next position and fold it. A record whose fate
-    /// this request did not learn stays with the catalog, to be settled first.
-    fn write(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        state: &mut CustodyState,
-        record: CustodyRecord,
-    ) -> Result<u64, Denial> {
-        let position = (state.ledger.position().checked_add(1)).ok_or(Denial::Malformed)?;
-        let frame = record::encode(self.home, position, &record);
-        if let Some(journal) = &self.journal {
-            match settle(journal, request, position, &frame) {
-                Ok(()) => {}
-                Err(cause @ (Denial::Execution(_) | Denial::PublicationUnresolved)) => {
-                    state.unresolved = Some(record);
-                    return Err(cause);
-                }
-                Err(cause) => return Err(cause),
-            }
-        }
-        let released = match &record {
-            CustodyRecord::ReviewCancelled { review, .. }
-            | CustodyRecord::SettlementLanded { review, .. } => {
-                Some(state.ledger.review(*review)?.frontier_pin)
-            }
-            CustodyRecord::RedoTipReleased { branch } => state
-                .ledger
-                .undo()
-                .redo_tip(*branch)
-                .map(|tip| tip.frontier_pin),
-            _ => None,
-        };
-        (state.ledger).apply(position, record::digest(&frame), record)?;
-        state.review_pin_releases.extend(released);
-        Ok(position)
-    }
-
     pub(super) fn read<T>(
         &self,
         read: impl FnOnce(&CustodyLedger) -> Result<T, Denial>,
@@ -350,29 +237,5 @@ impl HomeBranchCustody {
 
     fn state(&self) -> MutexGuard<'_, Option<CustodyState>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// Drive one record to its fate on the calling request.
-fn settle(
-    journal: &ApplicationQueryJournal,
-    request: &ExecutionRequest<'_, '_>,
-    position: u64,
-    frame: &[u8],
-) -> Result<(), Denial> {
-    loop {
-        match journal.advance(request, position, frame) {
-            Physical::Committed { .. } => return Ok(()),
-            Physical::ProvenNoEffect { position, digest } => {
-                journal.acknowledge_no_effect(position, digest)?;
-                return Err(Denial::RecordNotWritten);
-            }
-            Physical::Refused(cause) => return Err(cause.into()),
-            Physical::Unresolved => return Err(Denial::PublicationUnresolved),
-            Physical::Pending => {
-                request.consult().map_err(Denial::Execution)?;
-                std::thread::yield_now();
-            }
-        }
     }
 }

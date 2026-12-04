@@ -144,15 +144,25 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             .map_err(BranchDenial::ReviewArchive)?;
         let delta = decode_review_branch_delta(archive.sections().branch_delta, limits)
             .map_err(BranchDenial::ReviewArchive)?;
+        let topology = super::import_authoring::reserve_topology(
+            self.execution,
+            delta.frontiers.len(),
+            delta.commits.len(),
+            delta
+                .commits
+                .iter()
+                .map(|commit| commit.authored_bodies.len())
+                .sum(),
+        )?;
         let frontiers = self.admit_frontiers(&target, &packet, &delta)?;
         let source = self.admit_source(&delta)?;
         if self.installed(name)?.is_some() {
             return Err(BranchDenial::BranchAlreadyExists);
         }
         drop(target);
-        let mut opened = Vec::new();
+        let mut opened = Vec::with_capacity(delta.commits.len());
         let imported = self
-            .author_archive(&delta, &source, frontiers, (name, &mut opened))
+            .author_archive(&delta, &source, (frontiers, topology), (name, &mut opened))
             .and_then(|(history, from)| {
                 let import = (authenticated, key, *source.root());
                 self.record_import(&packet, (into, from), &history, import)

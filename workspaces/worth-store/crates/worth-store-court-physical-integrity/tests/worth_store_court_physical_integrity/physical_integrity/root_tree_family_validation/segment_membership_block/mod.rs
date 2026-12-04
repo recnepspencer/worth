@@ -18,7 +18,7 @@ fn clean_leaf_and_branch_seal_membership_projections_and_recursive_child_scope()
     assert_eq!(leaf_validated.entries().unwrap().len(), 1);
     assert!(leaf_validated.children().is_none());
     assert!(leaf_validated.matches_input(leaf_artifact));
-    let leaf_record = leaf_validated.into_validation_record();
+    let leaf_record = leaf_validated.into_parts().0;
     assert!(leaf_record.matches_scope(leaf_scope));
     let foreign_store_scope = segment_scope(
         crate::support::root_tree_family_validation::store(8),
@@ -26,14 +26,15 @@ fn clean_leaf_and_branch_seal_membership_projections_and_recursive_child_scope()
         &leaf_bytes,
         SEGMENT_BLOCK_OFFSET,
     );
-    let foreign_store_record =
-        validate_intact(leaf_artifact, foreign_store_scope).into_validation_record();
+    let foreign_store_record = validate_intact(leaf_artifact, foreign_store_scope)
+        .into_parts()
+        .0;
     assert_ne!(
         leaf_record.exact_scope_digest(),
         foreign_store_record.exact_scope_digest()
     );
     let shifted_scope = segment_scope(store, &leaf, &leaf_bytes, SEGMENT_BLOCK_OFFSET + 512);
-    let shifted_record = validate_intact(leaf_artifact, shifted_scope).into_validation_record();
+    let shifted_record = validate_intact(leaf_artifact, shifted_scope).into_parts().0;
     assert_ne!(
         leaf_record.exact_scope_digest(),
         shifted_record.exact_scope_digest()

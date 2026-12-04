@@ -1,5 +1,7 @@
 //! A Home whose parts carry stable names and whose owner governs its branches.
 mod actions;
+mod archive_meter;
+pub(crate) mod cold_readmission;
 mod groups;
 mod history_refusal;
 mod index_loss;
@@ -14,6 +16,9 @@ use std::path::Path;
 use std::time::Duration;
 
 use actions::{EditPartBinding, PartEdited, PartEditor, Piece};
+use archive_meter::{
+    Meter, MeterEditor, MeterSet, ReadMeterBinding, ReadMeterQuery, SetMeterBinding,
+};
 use groups::{
     part_value_filter, Assembly, ReadFilteredPartBinding, ReadFilteredPartQuery,
     ReadPlainPartBinding, ReadPlainPartQuery,
@@ -59,7 +64,7 @@ pub struct PartSchema;
     fragment,
     name = "branch_merge_naming",
     bindings = Codecs,
-    members(Owner, Mapping, Part)
+    members(Owner, Mapping, Part, Meter)
 )]
 pub struct Records;
 
@@ -245,6 +250,8 @@ worth_query_application_program! {
             definition: ReadFilteredPartQuery::definition().where_filter(part_value_filter());
         };
         action edit(EditPartBinding, PartEdited, PartEditor) as EditPartAction {};
+        action set_meter(SetMeterBinding, MeterSet, MeterEditor) as SetMeterAction {};
+        query(ReadMeterBinding) { definition: ReadMeterQuery::definition(); };
     }
 }
 
@@ -291,6 +298,7 @@ impl worth_query_host::InstallableProgram for PartProgram {
                 1,
             ))
             .creating(governs())
+            .deleting(governs())
             .merging(governs())
             .disclosing(numbered(), governs())
             .reaching(PartRow::COL.part_number, |number: String| {
@@ -321,12 +329,12 @@ fn identity(name: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(PartIssuer, name).unwrap()
 }
 
-fn open(
+pub(crate) fn open(
     path: Option<&Path>,
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryApplicationHome<PartSchema, PartProgram> {
     let build = ApplicationBuildIdentity::parse("4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4b").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(PartEditor),))
+    let config = WorthQueryHomeConfig::new(build, (PartRuntime::new(PartEditor, MeterEditor),))
         .with_clock(clock.clone())
         .with_initial_state(|_, graph, installed| {
             let binding = installed

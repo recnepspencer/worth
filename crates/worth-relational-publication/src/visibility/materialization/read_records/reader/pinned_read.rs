@@ -19,7 +19,7 @@ use crate::mvcc::publication::application_publication::coupled_assembly::touch_p
 
 mod aggregate_membership;
 pub mod aggregate_reads;
-use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::LineageNamingBasisBinding;
+use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::pinned_naming_basis::PinnedBranchNamingBasis;
 pub mod candidate;
 mod content;
 pub mod derived_source;
@@ -41,7 +41,7 @@ pub use contracts::indexes::data::applied_candidate_qualification::RelationalApp
 /// only snapshot-backed pins expose snapshot and packet-plan doors.
 #[derive(Clone, Debug)]
 pub struct RelationalPinnedRead<Snapshot = SnapshotHandle> {
-    pub(super) aggregate_naming: Option<LineageNamingBasisBinding>,
+    pub(super) aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
     pub(super) coupled_chain: Option<Arc<RelationalCoupledChainOverlay>>,
     pub(super) applied_changes: Option<candidate::changes::SharedAppliedReadChanges>,
     pub(super) current_version: contracts::identity::data::primitives::VersionId,
@@ -343,7 +343,7 @@ pub trait RelationalPinnedReadOwnerPort<Snapshot>: Sized {
         basis: ResidentVisibilitySnapshotBasis,
         context: QueryPlanContextId,
         indexes: BTreeMap<DerivedIndexId, PinnedIndex>,
-        aggregate_naming: Option<LineageNamingBasisBinding>,
+        aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
     ) -> Self;
 
     fn resident_basis(&self) -> &ResidentVisibilitySnapshotBasis;
@@ -357,7 +357,7 @@ impl<Snapshot> RelationalPinnedReadOwnerPort<Snapshot> for RelationalPinnedRead<
         basis: ResidentVisibilitySnapshotBasis,
         context: QueryPlanContextId,
         indexes: BTreeMap<DerivedIndexId, PinnedIndex>,
-        aggregate_naming: Option<LineageNamingBasisBinding>,
+        aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
     ) -> Self {
         Self {
             current_version,

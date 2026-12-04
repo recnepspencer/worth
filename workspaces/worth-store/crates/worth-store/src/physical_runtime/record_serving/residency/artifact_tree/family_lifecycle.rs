@@ -7,11 +7,17 @@ impl PhysicalRecordArtifactTree<'_> {
     pub(in crate::physical_runtime::record_serving) fn inventory(
         &self,
     ) -> Result<RecordFamilyInventory, ArtifactTreeFailure> {
-        let family = self.tree.directory_exists(&self.record_family)?;
-        let staging = self.tree.directory_exists(&self.record_staging)?;
+        let family = self
+            .tree
+            .directory_exists(&self.directories.record_family)?;
+        let staging = self
+            .tree
+            .directory_exists(&self.directories.record_staging)?;
         if !family && !staging {
-            let other_store_artifacts = self.tree.directory_has_entries(&self.families)?
-                || self.tree.directory_has_entries(&self.staging)?;
+            let other_store_artifacts = self
+                .tree
+                .directory_has_entries(&self.directories.families)?
+                || self.tree.directory_has_entries(&self.directories.staging)?;
             return Ok(if other_store_artifacts {
                 RecordFamilyInventory::Residue
             } else {
@@ -32,16 +38,19 @@ impl PhysicalRecordArtifactTree<'_> {
         &self,
     ) -> Result<(), RecordFamilyCreationFailure> {
         self.tree
-            .create_directory(&self.record_family)
+            .create_directory(&self.directories.record_family)
             .map_err(RecordFamilyCreationFailure::BeforeEffect)?;
-        self.synchronize_created_directory_parent(&self.families)?;
-        self.create_and_publish_directory(&self.record_staging, &self.staging)?;
+        self.synchronize_created_directory_parent(&self.directories.families)?;
+        self.create_and_publish_directory(
+            &self.directories.record_staging,
+            &self.directories.staging,
+        )?;
         for directory in self.family_directories() {
             self.tree
                 .create_directory(directory)
                 .map_err(RecordFamilyCreationFailure::AfterEffect)?;
         }
-        self.synchronize_created_directory_parent(&self.record_family)
+        self.synchronize_created_directory_parent(&self.directories.record_family)
     }
 
     fn all_family_directories_exist(&self) -> Result<bool, ArtifactTreeFailure> {
@@ -55,11 +64,11 @@ impl PhysicalRecordArtifactTree<'_> {
 
     fn family_directories(&self) -> [&ArtifactTreeDirectory; 5] {
         [
-            &self.root_manifests,
-            &self.page_segments,
-            &self.segment_manifests,
-            &self.arenas,
-            &self.free_space_manifests,
+            &self.directories.root_manifests,
+            &self.directories.page_segments,
+            &self.directories.segment_manifests,
+            &self.directories.arenas,
+            &self.directories.free_space_manifests,
         ]
     }
 

@@ -193,11 +193,12 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
   source has that the target does not, and the content those commits name,
   under whole-product disclosure. It answers the bytes and the digest to send
   by a path the importer trusts, and records an audit entry. Existing relation
-  payload edits travel as authored data. The importing Home recomputes
+  payload edits, cherry-picks, and reverts travel as authored changes. The
+  importing Home validates their canonical Native bodies and recomputes
   producer-owned outputs according to its installed merge policy. Encoding
   and admission charge the request's memory budget. A source whose history
-  picks, reverts, was imported, or touches workflow or persistently named
-  records refuses `ReviewSourceNotPortable`.
+  was imported or touches workflow or persistently named records refuses
+  `ReviewSourceNotPortable`.
 - `import_review_archive(bytes, digest)` admits an archive only under a digest
   the caller trusts and the target's own program epoch. The Home must retain
   the exact history it stands on, at the reviewed target head: an unrelated
@@ -213,7 +214,9 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
   `replay_review_archive`; the import never replays them.
 - A merge session and its conflict choices apply only in the Home that issued
   them. Keep the review ID and call `resume_review(..)` after a Directory Home
-  reopens.
+  reopens. A checkpoint can retire a cancelled review once one of its branches
+  is deleted. Imported reviews retain their origin receipt for duplicate
+  detection, and the audit log retains its original sequence.
 - A merge, a pick and a revert cover the whole product, so each needs the read and
   merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
   judged over the whole.

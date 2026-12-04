@@ -4,7 +4,10 @@ use crate::durability::{
     WorldDurableMediumBinding, WorldDurableMediumDenial as Denial, WorldReadmissionDenial,
 };
 use std::sync::{Arc, Weak};
-use worth_execution::{ExecutionRequest, MapKernelContext};
+use worth_execution::{ExecutionOrderedMap, ExecutionRequest, MapKernelContext};
+use worth_foundational::facade::DurableProductBranchIncarnation;
+
+use crate::durability::readmission::AdmittedWorldBranchRetirement;
 
 #[derive(Clone, Debug)]
 pub struct WorldCheckpointPort {
@@ -73,6 +76,7 @@ impl WorldCheckpointPort {
             binding,
             source,
             subject,
+            retired_branches: image.retired_branches,
         };
         prepared
             .validate_publication()
@@ -87,6 +91,8 @@ pub struct PreparedWorldCheckpoint {
     binding: Arc<WorldDurableMediumBinding>,
     source: Box<dyn WorldCheckpointReadSource>,
     subject: WorldCheckpointSubject,
+    retired_branches:
+        ExecutionOrderedMap<DurableProductBranchIncarnation, AdmittedWorldBranchRetirement>,
 }
 impl std::fmt::Debug for PreparedWorldCheckpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -96,6 +102,16 @@ impl std::fmt::Debug for PreparedWorldCheckpoint {
     }
 }
 impl PreparedWorldCheckpoint {
+    /// The captured durable roster says this exact branch incarnation was
+    /// retired. Archived branches still retain their history and custody.
+    pub fn is_branch_retired(&self, ordinal: u64) -> bool {
+        let branch =
+            DurableProductBranchIncarnation::from_recorded(self.binding.binding().owner(), ordinal);
+        self.retired_branches
+            .get(&branch)
+            .is_some_and(|closed| !closed.is_archived())
+    }
+
     pub fn validate_previous_selected(
         &self,
         bytes: &[u8],

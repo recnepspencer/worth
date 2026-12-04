@@ -165,18 +165,18 @@ fn build_group_header(cut: &[u8], pos: u64, commit: u64, meaning: u8, body: &[u8
 }
 
 fn assemble_waphckp1(tags: [u16; 3], sections: [&[u8]; 3]) -> Vec<u8> {
-    let mut waph = b"WAPHCKP1\x04\x00\x00\x00\x04\x00".to_vec();
+    let mut waph = b"WAPHCKP1\x05\x00\x00\x00\x04\x00".to_vec();
     for (tag, section) in tags.into_iter().zip(sections) {
         waph.extend_from_slice(&tag.to_le_bytes());
         waph.extend_from_slice(&(section.len() as u64).to_le_bytes());
     }
     waph.extend_from_slice(&5_u16.to_le_bytes());
-    waph.extend_from_slice(&56_u64.to_le_bytes());
+    waph.extend_from_slice(&192_u64.to_le_bytes());
     for section in sections {
         waph.extend_from_slice(section);
     }
-    waph.extend_from_slice(b"WFORKS01");
-    waph.extend_from_slice(&[0; 48]);
+    waph.extend_from_slice(&56_u64.to_le_bytes());
+    waph.extend_from_slice(&[b"WFORKS01".as_slice(), &[0; 48], b"WCUSTD01", &[0; 120]].concat());
     waph
 }
 

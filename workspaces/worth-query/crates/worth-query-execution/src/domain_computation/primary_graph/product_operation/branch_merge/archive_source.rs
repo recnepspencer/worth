@@ -153,9 +153,6 @@ impl<'range> Closure<'range> {
         let mut outside = ExecutionOrderedMap::default();
         for entry in range.commits().iter().rev() {
             let commit = entry.commit();
-            if entry.patch().is_some() {
-                return Err(unportable(Unportable::Patch));
-            }
             let mainline = entry.mainline();
             let mut depth = 0;
             for parent in [Some(mainline.identity()), commit.parent().merged_source()]
@@ -233,7 +230,9 @@ impl Portable<'_> {
     }
 
     /// Recover the complete native span even when World has spliced an ordinary
-    /// commit out. Branch creation alone has an empty native span.
+    /// commit out. Branch creation alone has an empty native span. A World
+    /// patch travels as the Native change it actually published. The importer
+    /// reauthors that change and the review packet seals the resulting delta.
     fn span(
         &self,
         runtime: &RelationalRuntime,
@@ -379,7 +378,7 @@ pub(super) fn array_denial(cause: ExecutionRequestArrayDenial) -> Denial {
     }
 }
 
-fn map_denial(cause: ExecutionOrderedMapDenial) -> Denial {
+pub(super) fn map_denial(cause: ExecutionOrderedMapDenial) -> Denial {
     match cause {
         ExecutionOrderedMapDenial::Request(cause) => Denial::Read(cause.into()),
         ExecutionOrderedMapDenial::Allocation(cause) => allocation_denial(cause),

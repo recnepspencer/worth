@@ -7,13 +7,14 @@ use super::vocabulary::{
     HomeBranchAudit, HomeCommitProvenance, HomeCommitProvenanceKind, HomeCustodyPrincipal,
     HomePromotionIntent, HomeReviewId, HomeReviewOpening, MAXIMUM_TEXT_BYTES,
 };
+use super::wire::Frame;
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::HomeIdentity;
 use worth_runtime_world::facade::PinId;
 
 pub(super) const MAGIC: &[u8; 8] = b"WRTHBRCU";
-pub(super) const VERSION: u16 = 5;
-const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8;
+pub(super) const VERSION: u16 = 6;
+const HEADER_BYTES: usize = MAGIC.len() + 2 + 16 + 8 + 8;
 pub(super) const CHECKSUM_BYTES: usize = 32;
 
 /// The most a frame holds: an imported review's opening, audit, sides and
@@ -119,16 +120,70 @@ pub(super) enum CustodyRecord {
     },
 }
 
+impl CustodyRecord {
+    pub(super) const fn audit(&self) -> Option<&HomeBranchAudit> {
+        match self {
+            Self::ReviewImported { audit, .. }
+            | Self::SettlementLanded { audit, .. }
+            | Self::NavigationAudit { audit, .. }
+            | Self::Audit(audit) => Some(audit),
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn digest(frame: &[u8]) -> [u8; 32] {
     Sha256::digest(frame).into()
 }
 
-pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) -> Vec<u8> {
-    let mut out = Frame(Vec::new());
+pub(super) fn encode(
+    home: HomeIdentity,
+    position: u64,
+    audit_count: u64,
+    record: &CustodyRecord,
+) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(encoded_size(home, position, audit_count, record));
+    emit(
+        home,
+        position,
+        audit_count,
+        record,
+        &mut Frame::Write(&mut bytes),
+    );
+    let checksum = Sha256::digest(&bytes);
+    bytes.extend_from_slice(&checksum);
+    bytes
+}
+
+pub(super) fn encoded_size(
+    home: HomeIdentity,
+    position: u64,
+    audit_count: u64,
+    record: &CustodyRecord,
+) -> usize {
+    let mut size = 0;
+    emit(
+        home,
+        position,
+        audit_count,
+        record,
+        &mut Frame::Measure(&mut size),
+    );
+    size + CHECKSUM_BYTES
+}
+
+fn emit(
+    home: HomeIdentity,
+    position: u64,
+    audit_count: u64,
+    record: &CustodyRecord,
+    out: &mut Frame<'_>,
+) {
     out.bytes(MAGIC);
     out.bytes(&VERSION.to_le_bytes());
     out.bytes(&home.bytes());
     out.u64(position);
+    out.u64(audit_count);
     match record {
         CustodyRecord::ReviewOpened {
             opening,
@@ -136,7 +191,7 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         } => {
             out.tag(0);
             out.u64(frontier_pin.ordinal());
-            encode_opening(opening, &mut out);
+            encode_opening(opening, out);
         }
         CustodyRecord::ReviewImported {
             opening,
@@ -146,9 +201,9 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         } => {
             out.tag(17);
             out.u64(frontier_pin.ordinal());
-            encode_opening(opening, &mut out);
-            encode_import(import, &mut out);
-            encode_audit(audit, &mut out);
+            encode_opening(opening, out);
+            encode_import(import, out);
+            encode_audit(audit, out);
         }
         CustodyRecord::ReviewResolved {
             review,
@@ -201,12 +256,12 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         } => {
             out.review(16, *review, *revision);
             out.u64(*commit);
-            encode_audit(audit, &mut out);
+            encode_audit(audit, out);
         }
         CustodyRecord::SettlementVoided { review } => out.review(7, *review, 0),
         CustodyRecord::PromotionAllocated(intent) => {
             out.tag(8);
-            encode_intent(intent, &mut out);
+            encode_intent(intent, out);
         }
         CustodyRecord::PromotionBegun {
             promotion,
@@ -245,7 +300,7 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
         }
         CustodyRecord::Audit(audit) => {
             out.tag(13);
-            encode_audit(audit, &mut out);
+            encode_audit(audit, out);
         }
         CustodyRecord::NavigationAudit {
             incarnation,
@@ -255,7 +310,7 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             out.tag(21);
             out.u64(*incarnation);
             out.u64(*revision);
-            encode_audit(audit, &mut out);
+            encode_audit(audit, out);
         }
         CustodyRecord::UndoStepRecorded(step) => {
             out.tag(18);
@@ -272,12 +327,14 @@ pub(super) fn encode(home: HomeIdentity, position: u64, record: &CustodyRecord) 
             out.u64(*branch);
         }
     }
-    let checksum = Sha256::digest(&out.0);
-    out.bytes(&checksum);
-    out.0
+}
+pub(super) fn audit_digest(audit: &HomeBranchAudit) -> [u8; 32] {
+    let mut bytes = Vec::new();
+    encode_audit(audit, &mut Frame::Write(&mut bytes));
+    digest(&bytes)
 }
 
-fn encode_audit(audit: &HomeBranchAudit, out: &mut Frame) {
+pub(super) fn encode_audit(audit: &HomeBranchAudit, out: &mut Frame<'_>) {
     out.principal(&audit.principal);
     out.text(&audit.operation);
     out.text(&audit.branch);
@@ -286,7 +343,7 @@ fn encode_audit(audit: &HomeBranchAudit, out: &mut Frame) {
     out.text(audit.refusal.as_deref().unwrap_or(""));
 }
 
-fn encode_import(import: &HomeReviewImport, out: &mut Frame) {
+pub(super) fn encode_import(import: &HomeReviewImport, out: &mut Frame<'_>) {
     out.bytes(&import.archive);
     out.bytes(&import.root);
     out.bytes(&(import.commits.len() as u32).to_le_bytes());
@@ -299,7 +356,7 @@ fn encode_import(import: &HomeReviewImport, out: &mut Frame) {
     }
 }
 
-fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {
+pub(super) fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame<'_>) {
     for value in [
         opening.target_branch,
         opening.target_revision,
@@ -317,7 +374,7 @@ fn encode_opening(opening: &HomeReviewOpening, out: &mut Frame) {
     out.bytes(&opening.sealed.unwrap_or([0; 32]));
 }
 
-fn encode_intent(intent: &HomePromotionIntent, out: &mut Frame) {
+pub(super) fn encode_intent(intent: &HomePromotionIntent, out: &mut Frame<'_>) {
     for value in [
         intent.fork,
         intent.fork_branch,
@@ -339,47 +396,5 @@ pub(super) const fn kind_tag(kind: HomeCommitProvenanceKind) -> u8 {
         HomeCommitProvenanceKind::Revert => 2,
         HomeCommitProvenanceKind::Promote => 3,
         HomeCommitProvenanceKind::Reapply => 4,
-    }
-}
-
-struct Frame(Vec<u8>);
-
-impl Frame {
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.0.extend_from_slice(bytes);
-    }
-
-    fn tag(&mut self, tag: u8) {
-        self.0.push(tag);
-    }
-
-    fn u64(&mut self, value: u64) {
-        self.bytes(&value.to_le_bytes());
-    }
-
-    fn optional_u64(&mut self, value: Option<u64>) {
-        self.tag(u8::from(value.is_some()));
-        self.u64(value.unwrap_or(0));
-    }
-
-    fn text(&mut self, text: &str) {
-        self.bytes(&(text.len() as u32).to_le_bytes());
-        self.bytes(text.as_bytes());
-    }
-
-    fn principal(&mut self, principal: &HomeCustodyPrincipal) {
-        self.text(principal.issuer());
-        self.text(principal.subject());
-    }
-
-    fn review(&mut self, tag: u8, review: HomeReviewId, revision: u64) {
-        self.tag(tag);
-        self.u64(review.0);
-        self.u64(revision);
-    }
-
-    fn promotion(&mut self, tag: u8, promotion: u64) {
-        self.tag(tag);
-        self.u64(promotion);
     }
 }

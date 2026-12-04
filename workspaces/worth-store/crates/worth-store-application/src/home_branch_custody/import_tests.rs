@@ -44,7 +44,7 @@ fn an_imported_review_is_proposed_with_its_sides_and_audited_in_one_frame() {
     let opening = opening(2, 3);
     let sides = vec![(0, 1), (1, 0)];
     let written = imported(opening.clone(), import(sides.clone()));
-    let frame = encode(home(), 1, &written);
+    let frame = encode(home(), 1, 1, &written);
     for end in 0..frame.len() {
         assert!(matches!(
             decode(home(), 1, &frame[..end]),

@@ -8,6 +8,9 @@ use super::super::residency::serving_artifacts::ServingRecordArtifacts;
 use super::bootstrap::{backend_before_effect, BootstrapTransitionFailure, RecordBootstrapDenial};
 use crate::physical_runtime::durability::{DisplacedArtifact, RetiredArtifact};
 
+mod membership_cache;
+use membership_cache::SegmentMemberships;
+
 /// A root step that advanced the tail segment to its next generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::physical_runtime::record_serving) struct SegmentDisplacement {
@@ -45,9 +48,9 @@ pub(super) fn retained_displaced_segments<'reader>(
         .iter()
         .chain(std::iter::once(current))
         .collect::<Vec<_>>();
-    let candidates = collect_segment_candidates(&roots, |next, segment| {
-        let reader = membership(next);
-        sealed_generations(&reader, allocation, segment)
+    let mut generations = SegmentMemberships::new(allocation);
+    let candidates = collect_segment_candidates(&roots, |next, segment, push| {
+        generations.for_each_sealed(|| membership(next), allocation, next, segment, push)
     })?;
     let mut displaced = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -68,8 +71,8 @@ pub(super) fn retained_displaced_segments<'reader>(
         else {
             continue;
         };
-        let names = |root: &'reader DurablePhysicalRootManifest| {
-            names_generation(&membership(root), allocation, root, key)
+        let mut names = |root: &'reader DurablePhysicalRootManifest| {
+            generations.names(|| membership(root), allocation, root, key)
         };
         if names(current)? {
             continue;
@@ -102,7 +105,8 @@ fn collect_segment_candidates<'reader, E>(
     mut sealed_for_segment: impl FnMut(
         &'reader DurablePhysicalRootManifest,
         u64,
-    ) -> Result<std::collections::BTreeSet<u64>, E>,
+        &mut dyn FnMut(u64),
+    ) -> Result<(), E>,
 ) -> Result<Vec<(usize, (u64, u64))>, E> {
     let mut candidates = Vec::new();
     let mut lower_segment = 1_u64;
@@ -134,49 +138,12 @@ fn collect_segment_candidates<'reader, E>(
             continue;
         }
         for segment in lower_segment..=upper_segment {
-            for generation in sealed_for_segment(next, segment)? {
+            sealed_for_segment(next, segment, &mut |generation| {
                 candidates.push((born + 1, (segment, generation)));
-            }
+            })?;
         }
     }
     Ok(candidates)
-}
-
-/// The data generations `membership` names for `segment`, each once.
-fn sealed_generations(
-    membership: &SegmentMembershipReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    segment: u64,
-) -> Result<std::collections::BTreeSet<u64>, BootstrapTransitionFailure> {
-    let segment = PhysicalSegmentId::from_raw(segment).map_err(|_| current_root_damaged())?;
-    let mut discovery = ManifestDiscoveryCounterSnapshot::default();
-    Ok(membership
-        .segment_entries(allocation, segment, &mut discovery)
-        .map_err(membership_failure)?
-        .iter()
-        .map(|entry| entry.data_generation())
-        .collect())
-}
-
-/// Whether `root` reads generation `key` of its segment: as its inline tail
-/// or through any membership entry.
-fn names_generation(
-    membership: &SegmentMembershipReader<'_>,
-    allocation: &worth_store_buffer_pool::OperationAllocationGrant,
-    root: &DurablePhysicalRootManifest,
-    (segment, generation): (u64, u64),
-) -> Result<bool, BootstrapTransitionFailure> {
-    if root.last_inline_segment().is_some_and(|tail| {
-        tail.segment_id().get() == segment && tail.generation().get() == generation
-    }) {
-        return Ok(true);
-    }
-    let charge = SegmentDisplacement {
-        source_root: root.generation(),
-        segment_id: segment,
-        generation,
-    };
-    Ok(!unread_by_current_root(membership, allocation, &charge)?)
 }
 
 /// The tail generation `before` read and `after` superseded, if any. A step

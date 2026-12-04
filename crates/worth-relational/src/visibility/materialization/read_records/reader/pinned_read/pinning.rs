@@ -139,7 +139,7 @@ impl VisibilityReadContext<'_> {
     fn settled_aggregate_naming(
         &self,
         basis: &ResidentVisibilitySnapshotBasis,
-    ) -> Option<worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::LineageNamingBasisBinding>{
+    ) -> Option<std::sync::Arc<worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::pinned_naming_basis::PinnedBranchNamingBasis>>{
         let selected = basis.basis();
         if !selected
             .projection_root()
@@ -157,7 +157,11 @@ impl VisibilityReadContext<'_> {
         {
             return None;
         }
-        Some(self.runtime.lineage.naming_basis_binding())
+        Some(std::sync::Arc::new(
+            self.runtime
+                .lineage
+                .pin_branch_naming(selected.branch_id(), commit),
+        ))
     }
 
     fn pin_indexes<E>(

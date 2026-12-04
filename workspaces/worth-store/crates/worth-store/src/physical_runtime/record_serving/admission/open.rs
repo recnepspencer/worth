@@ -20,6 +20,7 @@ use super::super::{
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy, RecordBootstrapDenial,
 };
 use super::integrity_denial::{classify_catalog, classify_root};
+use super::transition_routes::TransitionRoutes;
 
 #[derive(Clone)]
 pub(super) struct CurrentRootAdmission<'a> {
@@ -175,6 +176,7 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
         },
         allocation,
     )?;
+    let mut routes = TransitionRoutes::new(allocation, &prior_roots, &current_root);
     // Rewrites and anchor advances that release records both remove extent
     // routes, so every retained transition is compared.
     {
@@ -202,6 +204,7 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
                     bootstrap.access,
                 )
             },
+            &mut routes,
             allocation,
         )?);
     }
@@ -211,8 +214,9 @@ pub(in crate::physical_runtime::record_serving) fn load_current_root(
         &admission,
         bootstrap.format,
         bootstrap.access,
-        &[prior_roots.as_slice(), std::slice::from_ref(&current_root)].concat(),
+        prior_roots.iter().chain(std::iter::once(&current_root)),
         &root_lengths,
+        &mut routes,
     )?;
     let free_space =
         super::current_free_space::load_free_space_manifest(&admission, &current_root)?;

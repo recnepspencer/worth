@@ -101,6 +101,14 @@ impl SchemeGroups {
         self.member_owner.settle(id, store, resident)
     }
 
+    pub(super) fn reclaim_unselected(&mut self, commits: &[CommitId]) -> Result<(), Cause> {
+        let id = &self.id;
+        self.live.reclaim_unselected(id, commits)?;
+        self.members.reclaim_unselected(id, commits)?;
+        self.retired.reclaim_unselected(id, commits)?;
+        self.member_owner.reclaim_unselected(id, commits)
+    }
+
     pub const fn rule(&self) -> AggregateContinuityRule {
         self.rule
     }

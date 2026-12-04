@@ -6,6 +6,8 @@ use worth_runtime_world::facade::*;
 use worth_signal::facade::{SignalGraph, SignalRuntime};
 #[path = "readmission/background_upkeep.rs"]
 mod background_upkeep;
+#[path = "readmission/branch_custody_checkpoint.rs"]
+mod branch_custody_checkpoint;
 #[path = "readmission/checkpoint_accounting.rs"]
 mod checkpoint_accounting;
 #[path = "readmission/committed_backlog_drain.rs"]

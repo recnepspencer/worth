@@ -3,9 +3,9 @@ use super::*;
 
 fn literal() -> Vec<u8> {
     vec![
-        87, 65, 80, 72, 67, 75, 80, 49, 4, 0, 0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0,
-        0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0xaa, 0xbb,
-        0xcc, 0xdd, 0xee,
+        87, 65, 80, 72, 67, 75, 80, 49, 5, 0, 0, 0, 4, 0, 1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 0,
+        0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 5, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0xaa, 0xbb,
+        0xcc, 0xdd, 1, 0, 0, 0, 0, 0, 0, 0, 0xee, 0xff,
     ]
 }
 #[test]
@@ -16,8 +16,15 @@ fn literal_owner_directory_preserves_all_opaque_sections() {
     assert_eq!(sections.world, &[0xccu8]);
     assert_eq!(sections.signal, &[0xddu8]);
     assert_eq!(sections.forks, &[0xeeu8]);
+    assert_eq!(sections.branch_custody, &[0xff]);
     let mut written = Vec::new();
-    emit(&[&[0xaa, 0xbb]], &[0xcc], &[0xdd], &[0xee], &mut written);
+    emit(
+        &[&[0xaa, 0xbb]],
+        &[0xcc],
+        &[0xdd],
+        (&[0xee], &[0xff]),
+        &mut written,
+    );
     assert_eq!(written, bytes);
     // A Relational section kept in parts frames byte-identically.
     let mut parted = Vec::new();
@@ -25,7 +32,7 @@ fn literal_owner_directory_preserves_all_opaque_sections() {
         &[&[0xaa], &[], &[0xbb]],
         &[0xcc],
         &[0xdd],
-        &[0xee],
+        (&[0xee], &[0xff]),
         &mut parted,
     );
     assert_eq!(parted, bytes);
@@ -34,7 +41,7 @@ fn literal_owner_directory_preserves_all_opaque_sections() {
 #[test]
 fn old_missing_empty_duplicate_and_unrecognized_owners_refuse() {
     let mut old = literal();
-    old[8] = 1;
+    old[8] = 4;
     assert!(matches!(
         decode(&old),
         Err(HomeManifestDenial::UnsupportedVersion(_))

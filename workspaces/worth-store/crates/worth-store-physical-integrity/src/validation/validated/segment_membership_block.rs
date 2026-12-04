@@ -82,8 +82,13 @@ impl<'media> IntegrityValidatedSegmentMembershipBlock<'media> {
         self.block.children()
     }
 
-    pub fn into_validation_record(self) -> PhysicalIntegrityValidationRecord {
-        self.validation_record
+    pub fn into_parts(
+        self,
+    ) -> (
+        PhysicalIntegrityValidationRecord,
+        PhysicalSegmentMembershipBlock,
+    ) {
+        (self.validation_record, self.block)
     }
 
     pub fn matches_input(&self, input: UntrustedPhysicalArtifact<'media>) -> bool {
