@@ -20,6 +20,16 @@ pub(super) fn field(target: &mut Vec<u8>, bytes: &[u8]) {
     target.extend_from_slice(bytes);
 }
 
+/// Writes a field once, then fills its reserved little-endian length.
+pub(super) fn write_delimited(target: &mut Vec<u8>, write: impl FnOnce(&mut Vec<u8>)) {
+    let prefix = target.len();
+    target.extend_from_slice(&[0; 8]);
+    let start = target.len();
+    write(target);
+    let length = (target.len() - start) as u64;
+    target[prefix..start].copy_from_slice(&length.to_le_bytes());
+}
+
 pub(super) struct Cursor<'a> {
     remaining: &'a [u8],
 }

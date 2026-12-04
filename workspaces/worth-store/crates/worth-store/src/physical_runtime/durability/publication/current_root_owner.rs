@@ -116,9 +116,7 @@ pub(super) struct PhysicalCurrentRootState {
     current_root: DurablePhysicalRootManifest,
     record_anchor_snapshot: Arc<arc_swap::ArcSwap<worth_store_physical_format::RecordAnchorTable>>,
     durable_root: DurablePhysicalRootManifest,
-    committed: std::collections::VecDeque<CommittedRootDelta>,
-    /// Resident bytes of a taken chain whose publication has not ended.
-    taken_bytes: u64,
+    committed: committed_overlay::CommittedOverlay,
     superseded: Vec<SupersededCommittedFrames>,
     /// Frames of a failed collapse the committed root still reads.
     unpublished: Vec<crate::physical_runtime::record_serving::StagedCandidateFrame>,

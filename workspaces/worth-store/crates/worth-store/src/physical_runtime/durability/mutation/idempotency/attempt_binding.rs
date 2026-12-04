@@ -104,39 +104,28 @@ impl PhysicalMutationAttemptBinding<WalAllocated> {
         self.state.redo_digest
     }
 
-    pub(in crate::physical_runtime) fn encode_persisted(&self) -> Vec<u8> {
-        let lease = self.key.lease();
-        let mutation = self.mutation;
-        let range = self.state.member.lsn_range();
-        let mut bytes = Vec::with_capacity(320);
-        write_field(
-            &mut bytes,
-            worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN,
-        );
-        write_field(&mut bytes, &self.key.identity().bytes());
-        write_field(&mut bytes, &lease.store_identity().bytes());
-        write_field(&mut bytes, &lease.policy_identity().bytes());
-        bytes.extend_from_slice(&lease.issuance_generation().get().to_le_bytes());
-        bytes.extend_from_slice(&lease.expiry_generation().get().to_le_bytes());
-        write_field(&mut bytes, &self.key.caller_material().bytes());
-        write_field(&mut bytes, &self.fingerprint.bytes());
-        write_field(&mut bytes, &mutation.store_identity().bytes());
-        bytes.extend_from_slice(&mutation.runtime_identity().get().to_le_bytes());
-        bytes.extend_from_slice(&mutation.lifecycle_generation().to_le_bytes());
-        bytes.extend_from_slice(&mutation.operation_identity().get().to_le_bytes());
-        write_field(&mut bytes, &self.state.group.group_identity().bytes());
-        bytes.extend_from_slice(&self.state.group.ordinal().get().to_le_bytes());
-        bytes.extend_from_slice(&self.state.group.member_count().get().to_le_bytes());
-        write_field(&mut bytes, &self.state.group.membership_digest());
-        write_field(&mut bytes, &self.state.member.member_identity().bytes());
-        bytes.extend_from_slice(&range.start().get().to_le_bytes());
-        bytes.extend_from_slice(&range.end_exclusive().get().to_le_bytes());
-        write_field(&mut bytes, &self.state.redo_digest);
-        bytes
-    }
-}
+    /// The v1 binding has a fixed-width field roster. The WAL member
+    /// reserves this prefix before writing the redo whose digest it binds.
+    pub(in crate::physical_runtime) const PERSISTED_BYTES: usize = 11 * 8
+        + worth_store_wal::PHYSICAL_MUTATION_ATTEMPT_BINDING_DOMAIN.len()
+        + 8 * 32
+        + 2 * 16
+        + 7 * 8
+        + 2 * 4;
 
-fn write_field(target: &mut Vec<u8>, field: &[u8]) {
-    target.extend_from_slice(&(field.len() as u64).to_le_bytes());
-    target.extend_from_slice(field);
+    pub(in crate::physical_runtime) fn write_persisted(&self, mut target: &mut [u8]) {
+        super::persisted_binding::AttemptBindingFields {
+            key: &self.key,
+            fingerprint: self.fingerprint,
+            mutation: self.mutation,
+            group: self.group_binding(),
+            member: self.member(),
+            redo_digest: self.redo_digest(),
+        }
+        .write(&mut target);
+        assert!(
+            target.is_empty(),
+            "the v1 binding fills its exact reserved field"
+        );
+    }
 }

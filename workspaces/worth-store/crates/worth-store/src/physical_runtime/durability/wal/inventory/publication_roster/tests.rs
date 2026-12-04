@@ -289,13 +289,15 @@ fn decode_metadata_refuses_gapped_page_exceeding_reopen_allocation_grant() {
     )
     .unwrap();
     let targets = [CanonicalVec::try_from_sorted(vec![claim]).unwrap()];
-    let redo = CanonicalRedoRecords::from_prepared_records(
+    let mut redo_bytes = Vec::new();
+    CanonicalRedoRecords::from_prepared_records(
         vec![vec![5; 32]],
         range_lsn(),
         &targets,
         &projection,
+        &mut redo_bytes,
     );
-    let redo_bytes = redo.encoded();
+    let redo_bytes = redo_bytes.as_slice();
     assert!(
         redo_bytes.len() < 4_096,
         "gapped 64 KiB member must stay compact on wire"

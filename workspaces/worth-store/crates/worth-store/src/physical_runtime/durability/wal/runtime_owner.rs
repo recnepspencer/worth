@@ -36,6 +36,7 @@ struct PlannedMaintenanceFrame {
 }
 
 pub(super) struct PhysicalWalRuntimeState {
+    pub(super) frame_scratch: crate::physical_runtime::ordered_journal::WalFrameScratch,
     pub(super) record_format: worth_store_physical_format::PhysicalRecordFormatDeclaration,
     pub(super) copy_obligations: Vec<super::RetainedExtentCopyObligation>,
     pub(super) reopened_checkpoint_cutoff: u64,
@@ -83,6 +84,7 @@ impl PhysicalWalRuntimeOwner {
     ) -> Self {
         Self {
             shared: Arc::new(Mutex::new(PhysicalWalRuntimeState {
+                frame_scratch: Default::default(),
                 record_format: inventory.record_format,
                 copy_obligations: inventory.copy_obligations,
                 reopened_checkpoint_cutoff: inventory.checkpoint_cutoff,
@@ -273,25 +275,6 @@ impl PhysicalWalRuntimeOwner {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         std::mem::take(&mut state.reopened_publication_groups)
-    }
-
-    pub(in crate::physical_runtime) fn reopened_wal_segments(&self) -> Vec<((u64, u64), u64)> {
-        self.shared
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .segments
-            .entries()
-            .iter()
-            .map(|entry| {
-                (
-                    (
-                        entry.identity().segment().get(),
-                        entry.identity().generation().get(),
-                    ),
-                    entry.byte_count(),
-                )
-            })
-            .collect()
     }
 
     pub(in crate::physical_runtime) fn observation(&self) -> super::PhysicalWalObservation {

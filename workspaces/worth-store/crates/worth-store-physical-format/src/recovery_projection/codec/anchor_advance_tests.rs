@@ -215,3 +215,45 @@ fn decode_anchor_advances_charges_entry_budget() {
     };
     assert!(PersistedPhysicalRecoveryProjection::decode(&encoded, exact, format()).is_ok());
 }
+
+#[test]
+fn tag_eleven_keeps_canonical_wire_bytes() {
+    // Exact vectors from the previous tag-11 writer, including a full-width
+    // name, canonical sorting, generation spans and the release sequence.
+    for (count, released, fixture) in [
+        (
+            1,
+            vec![],
+            include_bytes!("anchor_advance/tag11-one-advance.bin").as_slice(),
+        ),
+        (
+            crate::MAXIMUM_BATCH_RECORD_ANCHOR_ADVANCES as u64,
+            vec![record(90), record(91)],
+            include_bytes!("anchor_advance/tag11-full-advances-with-releases.bin").as_slice(),
+        ),
+    ] {
+        let advances = (1..=count)
+            .rev()
+            .map(|i| {
+                let name = if i == 1 {
+                    "a0123456789012345678901234567890".to_owned()
+                } else {
+                    format!("court.{i}")
+                };
+                advance(&name, i - 1, i + 2, i)
+            })
+            .collect();
+        let anchored = PersistedRecordAnchorAdvances::new(advances, 12, released).unwrap();
+        let value = projection(
+            count,
+            PersistedPhysicalRecoveryOperation::RecordAnchorsAdvanced(anchored),
+        )
+        .unwrap();
+        assert_eq!(value.encode(), fixture);
+        let mut member = vec![0xA5; 13];
+        value.append_delimited_in_redo_member(&mut member, RedoMemberRecords::new(&|_| None));
+        assert_eq!(&member[..13], &[0xA5; 13]);
+        assert_eq!(&member[13..21], &(fixture.len() as u64).to_le_bytes());
+        assert_eq!(&member[21..], fixture);
+    }
+}

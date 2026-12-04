@@ -22,8 +22,12 @@ use crate::physical_runtime::{
 
 use super::{nonempty, restore_admitted_vec, ReservedPhysicalWalGroupMembers};
 use crate::physical_runtime::durability::wal::PhysicalWalReservationDenial;
+use crate::physical_runtime::ordered_journal::{WalFrameScratch, WalGroupScratch};
+
 mod blob_semantic;
 mod declared_identity;
+mod payload_prefix;
+use payload_prefix::MemberPayloadPrefix;
 mod recovery_projection;
 use recovery_projection::recovery_projection;
 
@@ -36,6 +40,7 @@ pub(super) fn plan_group(
     mut next_lsn: LogSequenceNumber,
     artifact: ArtifactTreeFile,
     first_disposition: PhysicalWalFrameWriteDisposition,
+    frame_scratch: &mut WalFrameScratch,
 ) -> Result<
     ReservedPhysicalWalGroupMembers,
     (
@@ -45,7 +50,7 @@ pub(super) fn plan_group(
 > {
     let mut pending = admitted.into_iter();
     let mut planned = Vec::new();
-    let mut anchors = std::collections::BTreeSet::new();
+    let mut scratch = frame_scratch.group();
     let mut first = true;
     while let Some((prepared, group)) = pending.next() {
         let disposition = if first {
@@ -60,7 +65,7 @@ pub(super) fn plan_group(
             next_lsn,
             artifact.clone(),
             disposition,
-            &mut anchors,
+            &mut scratch,
         ) {
             Ok(member) => {
                 frontier = member.mutation().resulting_frontier();
@@ -111,7 +116,7 @@ fn plan_member(
     start: LogSequenceNumber,
     artifact: ArtifactTreeFile,
     disposition: PhysicalWalFrameWriteDisposition,
-    anchors: &mut std::collections::BTreeSet<worth_store_physical_format::RecordAnchorName>,
+    scratch: &mut WalGroupScratch<'_>,
 ) -> Result<
     WalBarrierMember<WalRangeReservedPhysicalMutation>,
     (
@@ -148,12 +153,12 @@ fn plan_member(
         mut root,
         context,
     } = prepared.into_parts();
-    // A group member claims every anchor it advances, or none: one already
-    // claimed name refuses the member before any of its names is recorded.
+    // A conflicting claim ends this reservation attempt, dropping all
+    // scratch claims before any member reaches the writer.
     let advances = root.recovery_record_anchor_advances();
     if advances
         .iter()
-        .any(|advance| anchors.contains(&advance.name()))
+        .any(|advance| !scratch.claim(advance.name()))
     {
         let prepared = PreparedPhysicalMutation::from_planned_parts(PlannedPhysicalMutationParts {
             admission,
@@ -167,7 +172,6 @@ fn plan_member(
             PhysicalWalReservationDenial::RecordAnchorConflict,
         ));
     }
-    anchors.extend(advances.iter().map(|advance| advance.name()));
     let data = match data.bind(lsn_range) {
         Ok(data) => data,
         Err((data, denial)) => {
@@ -222,34 +226,28 @@ fn plan_member(
     if let PersistedPhysicalRecoveryOperation::DedupeQuarantined(binding) = projection.operation() {
         root.set_latest_blob_quarantine(binding.record());
     }
-    let redo = match data.redo_targets() {
-        Some(targets) => CanonicalRedoRecords::from_prepared_records(
-            prepared_bytes,
-            lsn_range,
-            targets,
-            &projection,
-        ),
-        None if data.root_only().is_some() => CanonicalRedoRecords::without_records(&projection),
-        None => CanonicalRedoRecords::from_source_copy(lsn_range, &projection),
-    };
-    let redo = match data.rewrite() {
-        Some(rewrite) => redo.with_encoded_payload(
-            rewrite
-                .with_group(group.group_identity().bytes())
-                .with_page_lsn(lsn_range.start().get())
-                .encode(),
-        ),
-        None => redo,
-    };
     let member = PhysicalWalMemberBasis::new(
         group.member_identity(),
         binding.mutation_identity(),
         lsn_range,
     );
-    let binding = binding.allocate_wal(group, member, &redo);
-    let payload = encode_member_payload(&binding, &redo);
-    let declared_identity = declared_member_identity(&binding);
-    let frame = match plan_wal_frame_append(frontier, lsn_range, &declared_identity, &payload) {
+    let (binding, redo, frame) = scratch.encode_member(|payload| {
+        let mut prefix = MemberPayloadPrefix::reserve(payload);
+        let redo = write_redo_member(
+            prefix.payload(),
+            &data,
+            prepared_bytes,
+            &projection,
+            group,
+            lsn_range,
+        );
+        let binding = binding.allocate_wal(group, member, &redo);
+        let payload = prefix.seal(&binding, &redo);
+        let declared_identity = declared_member_identity(&binding);
+        let frame = plan_wal_frame_append(frontier, lsn_range, declared_identity.as_str(), payload);
+        (binding, redo, frame)
+    });
+    let frame = match frame {
         Ok(frame) => frame,
         Err(denial) => {
             let prepared = release_planning(binding, redo, data, root, context);
@@ -326,30 +324,41 @@ fn release_reserved_member(
     )
 }
 
-fn encode_member_payload(
-    binding: &AllocatedPhysicalMutationAttemptBinding,
-    redo: &CanonicalRedoRecords,
-) -> Vec<u8> {
-    let persisted_binding = binding.encode_persisted();
-    let mut payload = Vec::with_capacity(
-        16_usize
-            .saturating_add(persisted_binding.len())
-            .saturating_add(redo.encoded().len()),
-    );
-    write_field(&mut payload, &persisted_binding);
-    write_field(&mut payload, redo.encoded());
-    payload
+fn write_redo_member(
+    payload: &mut Vec<u8>,
+    data: &crate::physical_runtime::durability::WalBoundPhysicalDataPlan,
+    records: Vec<Vec<u8>>,
+    projection: &worth_store_physical_format::PersistedPhysicalRecoveryProjection,
+    group: PhysicalDurabilityGroupMemberBinding,
+    range: WalLsnRange,
+) -> CanonicalRedoRecords {
+    let redo = match data.redo_targets() {
+        Some(targets) => CanonicalRedoRecords::from_prepared_records(
+            records, range, targets, projection, payload,
+        ),
+        None if data.root_only().is_some() => {
+            CanonicalRedoRecords::without_records(projection, payload)
+        }
+        None => CanonicalRedoRecords::from_source_copy(range, projection, payload),
+    };
+    match data.rewrite() {
+        Some(rewrite) => redo.replace_written_payload(
+            &rewrite
+                .with_group(group.group_identity().bytes())
+                .with_page_lsn(range.start().get())
+                .encode(),
+            payload,
+        ),
+        None => redo,
+    }
 }
 
-fn declared_member_identity(binding: &AllocatedPhysicalMutationAttemptBinding) -> String {
+fn declared_member_identity(
+    binding: &AllocatedPhysicalMutationAttemptBinding,
+) -> declared_identity::DeclaredMemberIdentity {
     declared_identity::render(
         binding.group_binding().group_identity().bytes(),
         binding.member().member_identity().bytes(),
         binding.fingerprint().bytes(),
     )
-}
-
-fn write_field(target: &mut Vec<u8>, field: &[u8]) {
-    target.extend_from_slice(&(field.len() as u64).to_le_bytes());
-    target.extend_from_slice(field);
 }

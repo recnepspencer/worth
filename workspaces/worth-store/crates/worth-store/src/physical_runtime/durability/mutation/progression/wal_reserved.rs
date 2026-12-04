@@ -111,6 +111,7 @@ impl WalRangeReservedPhysicalMutation {
     ) -> crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding {
         crate::physical_runtime::durability::PersistedPhysicalMutationAttemptBinding::from_allocated(
             &self.basis.binding,
+            self.encoded_attempt_binding(),
         )
     }
 
@@ -182,6 +183,20 @@ impl WalRangeReservedPhysicalMutation {
 
     pub fn encoded_frame(&self) -> &[u8] {
         self.basis.frame.frame().encoded_frame()
+    }
+
+    fn encoded_attempt_binding(&self) -> &[u8] {
+        use worth_store_physical_format::wal_frame::WAL_FRAME_V1_HEADER_BYTES;
+        let start = WAL_FRAME_V1_HEADER_BYTES + 8;
+        let end = start + AllocatedPhysicalMutationAttemptBinding::PERSISTED_BYTES;
+        &self.encoded_frame()[start..end]
+    }
+
+    pub(in crate::physical_runtime) fn encoded_redo(&self) -> &[u8] {
+        use worth_store_physical_format::wal_frame::WAL_FRAME_V1_FOOTER_BYTES;
+        let frame = self.encoded_frame();
+        let end = frame.len() - WAL_FRAME_V1_FOOTER_BYTES;
+        &frame[end - self.redo().encoded_bytes()..end]
     }
 
     pub const fn resulting_frontier(&self) -> WalAppendFrontier {
