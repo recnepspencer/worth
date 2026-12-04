@@ -13,12 +13,12 @@ use crate::history::data::coordinates::CommitId;
 use crate::publication::patch::data::PatchStreamPosition;
 
 pub(super) const MAGIC: [u8; 8] = *b"WRTHRCCA";
-// Version 12 carries field-authoring edits in the merged intent plan.
-// Version 13 may store that same logical payload deduplicated (`coded_payload`).
-pub const FORMAT_VERSION: u16 = 13;
-/// Version 12 frames carry only logical payloads and remain readable.
-pub const OLDEST_READABLE_VERSION: u16 = 12;
-const VERSION_OFFSET: usize = 8;
+// Version 14 writes each schema authority snapshot positionally, naming a
+// kind's schema only when it differs from the primary schema. Its payload may
+// be stored logically or deduplicated (`coded_payload`). Older versions are
+// refused as unsupported, never reinterpreted.
+pub const FORMAT_VERSION: u16 = 14;
+pub const OLDEST_READABLE_VERSION: u16 = FORMAT_VERSION;
 use crate::durability::positioned_frame::{
     PositionedFrameHeader, PositionedFrameRefusal, PositionedFrameSpec,
 };
@@ -131,17 +131,6 @@ impl CanonicalCommitArtifactHeader {
 
     pub fn inspect(frame: &[u8]) -> Result<(Self, &[u8]), Refusal> {
         let (header, payload) = SPEC.inspect(frame).map_err(frame_refusal)?;
-        // Only version 13 introduced coded carriage; an older frame claiming
-        // it is malformed, never reinterpreted.
-        let version = u16::from_le_bytes([frame[VERSION_OFFSET], frame[VERSION_OFFSET + 1]]);
-        if version < FORMAT_VERSION
-            && matches!(
-                StoredCanonicalPayload::classify(payload)?,
-                StoredCanonicalPayload::Coded { .. }
-            )
-        {
-            return Err(Refusal::InvalidPayloadShape);
-        }
         Ok((
             Self {
                 position: PatchStreamPosition(header.first),
@@ -220,7 +209,7 @@ fn content_artifact_ceiling_includes_header_and_refuses_before_payload_or_digest
 
 #[test]
 fn only_readable_artifact_versions_are_admitted_before_payload_checks() {
-    for version in [10, 11, FORMAT_VERSION + 1] {
+    for version in [10, 11, 12, 13, FORMAT_VERSION + 1] {
         let mut frame = MAGIC.to_vec();
         frame.extend(version.to_le_bytes());
         assert!(matches!(
@@ -228,12 +217,10 @@ fn only_readable_artifact_versions_are_admitted_before_payload_checks() {
             Err(Refusal::UnsupportedVersion(_))
         ));
     }
-    for version in [OLDEST_READABLE_VERSION, FORMAT_VERSION] {
-        let mut readable = MAGIC.to_vec();
-        readable.extend(version.to_le_bytes());
-        assert!(matches!(
-            CanonicalCommitArtifactHeader::verify(&readable),
-            Err(Refusal::TruncatedHeader { .. })
-        ));
-    }
+    let mut readable = MAGIC.to_vec();
+    readable.extend(FORMAT_VERSION.to_le_bytes());
+    assert!(matches!(
+        CanonicalCommitArtifactHeader::verify(&readable),
+        Err(Refusal::TruncatedHeader { .. })
+    ));
 }
