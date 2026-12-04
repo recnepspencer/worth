@@ -54,7 +54,8 @@ impl SettlementPublication {
             Self::Readmitted => None,
             Self::Completed(partition) => partition,
         };
-        let mut affected = super::super::selection_publication::record(state, identity, stable)?;
+        let mut affected =
+            super::super::selection_publication::record(state, identity, partition, stable)?;
         if let Some(partition) = partition {
             let available =
                 super::super::output_availability::record_completion(state, identity, partition)?;

@@ -13,7 +13,7 @@ use super::invalidation::mark_state::MarkState;
 use super::invalidation::output_availability::observation::{
     bind_owner, publication_admission_stop, SourcePublicationReader,
 };
-use super::invalidation::selection_publication::{publication, SelectionPublication};
+use super::invalidation::selection_publication::{late_after, publication, SelectionPublication};
 use super::invalidation::SourceInvalidationOwner;
 use super::{
     ProductCoordinate, RecordedSettlementIdentity, SemanticSource, SharedOutputLineage,
@@ -33,6 +33,17 @@ struct SelectedCandidate {
 }
 
 type Frontier = Vec<SelectedCandidate>;
+
+/// The witness a reader saw for one family source in its selected image.
+#[derive(PartialEq, Eq)]
+struct ObservedPublication {
+    source: SemanticSource,
+    witness: Option<Arc<SelectionPublication>>,
+    /// Partitions of this source the reader's wave replaced with its own
+    /// applied output, which that wave's commit then publishes.
+    overlaid: Vec<[u8; 32]>,
+}
+
 type Replacement = (Option<TypeId>, [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -74,7 +85,7 @@ pub(crate) struct SelectedFamilyFrontier {
     coordinate: ProductCoordinate,
     replaced: Vec<Replacement>,
     selected: PositionedRelationalSnapshot,
-    publications: Vec<(SemanticSource, Option<Arc<SelectionPublication>>)>,
+    publications: Vec<ObservedPublication>,
     candidates: Frontier,
     excluded: Vec<usize>,
     owner: Weak<dyn SourcePublicationReader>,
@@ -95,9 +106,13 @@ impl SelectedFamilyFrontier {
         let mut publications: Vec<_> = resolution
             .sources
             .iter()
-            .map(|source| (source.clone(), publication(image, source).cloned()))
+            .map(|(source, overlaid)| ObservedPublication {
+                source: source.clone(),
+                witness: publication(image, source).cloned(),
+                overlaid: overlaid.clone(),
+            })
             .collect();
-        publications.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        publications.sort_unstable_by(|a, b| a.source.cmp(&b.source));
         let candidates = resolution
             .candidates
             .iter()
@@ -149,8 +164,8 @@ impl SelectedFamilyFrontier {
         }
         let permits_equal_outputs = !answer.entities().is_empty() && self.excluded.is_empty();
         if !permits_equal_outputs
-            && self.publications.iter().any(|(source, expected)| {
-                publication(state.as_deref(), source) != expected.as_ref()
+            && self.publications.iter().any(|observed| {
+                publication(state.as_deref(), &observed.source) != observed.witness.as_ref()
             })
         {
             return Ok(false);
@@ -162,8 +177,8 @@ impl SelectedFamilyFrontier {
         let generation = if historical {
             self.publications
                 .iter()
-                .filter_map(|(source, _)| {
-                    publication(state.as_deref(), source)
+                .filter_map(|observed| {
+                    publication(state.as_deref(), &observed.source)
                         .and_then(|witness| witness.generation_on(self.coordinate.occurrence))
                 })
                 .fold(self.coordinate.generation, u64::max)
@@ -268,22 +283,36 @@ impl ObservedCurrentOutput {
     }
 
     pub(crate) fn sources(&self) -> impl Iterator<Item = &SemanticSource> {
-        self.frontier
-            .iter()
-            .flat_map(|frontier| frontier.publications.iter().map(|(source, _)| source))
+        self.frontier.iter().flat_map(|frontier| {
+            frontier
+                .publications
+                .iter()
+                .map(|observed| &observed.source)
+        })
     }
 
-    pub(crate) fn publication_changed(
+    /// Whether `image` published `source` after this reader saw it. The one
+    /// exception is the publication the registrant's own commit made of a
+    /// partition the reader's wave replaced: the answer already includes that
+    /// output. Any other publication, including a second one, is late.
+    pub(crate) fn publication_late(
         &self,
         source: &SemanticSource,
         image: &super::invalidation::mark_state::MarkState,
+        registrant: ProductCoordinate,
     ) -> bool {
         self.frontier.as_ref().is_some_and(|frontier| {
             frontier
                 .publications
-                .binary_search_by(|(key, _)| key.cmp(source))
+                .binary_search_by(|observed| observed.source.cmp(source))
                 .is_ok_and(|index| {
-                    publication(Some(image), source) != frontier.publications[index].1.as_ref()
+                    let observed = &frontier.publications[index];
+                    late_after(
+                        publication(Some(image), source),
+                        observed.witness.as_ref(),
+                        &observed.overlaid,
+                        registrant,
+                    )
                 })
         })
     }

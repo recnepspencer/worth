@@ -127,7 +127,12 @@ impl WorthQueryApplicationOutputLineage {
                     .binding_identity(*output_binding)
                     .expect("output family binding is installed"),
             };
-            sources.push(source.clone());
+            let overlaid: Vec<_> = replaced
+                .iter()
+                .filter(|(binding, _)| binding.is_none_or(|binding| binding == *output_binding))
+                .map(|(_, partition)| *partition)
+                .collect();
+            sources.push((source.clone(), overlaid.clone()));
             if !self.by_source.contains_key(&source) {
                 continue;
             }
@@ -144,12 +149,7 @@ impl WorthQueryApplicationOutputLineage {
                     execution
                         .consult()
                         .map_err(|stop| CompanionPreflightStop::Execution(stop.into()))?;
-                    if partition.is_some_and(|partition| {
-                        replaced.iter().any(|(binding, replaced)| {
-                            binding.is_none_or(|binding| binding == *output_binding)
-                                && *replaced == partition
-                        })
-                    }) {
+                    if partition.is_some_and(|partition| overlaid.contains(&partition)) {
                         continue;
                     }
                     if seen.insert(partition) {

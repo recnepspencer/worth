@@ -8,9 +8,9 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage/marking.rs:8-67 sha256:7278c9975a5dd234d25d1bd7d3cfa0cb4ad7a843ff33e0af46681d3c6aa84faa
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage/registration.rs:48-93 sha256:ba0ab854aa949af319732ddc6b4f58375d6281f6a7d33a50f44be83519d0edec
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage.rs:140-184 sha256:a2a6c2a7a66433d0dd363d131c7ba9557668499cbd53ac4338c6bc03d0135c9c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:61-205 sha256:1491bdfab8094ba3a797743948f37ccc87a96cca70959605cd200513ee46a188
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:209-240 sha256:efc6e7f46174b2649a4daadbf26b6710cf1347c15f901493ca9d9d3c5f2ce492
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:242-273 sha256:fff7fac3563f56a8f8328025d629db20f04e9b00444f784787cdf5bd6dcea3ab
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:61-206 sha256:f455281cb6109a208fc8bb30aa83db2111a0acb5885c87b714f9f8d3b1adfdb9
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:210-241 sha256:efc6e7f46174b2649a4daadbf26b6710cf1347c15f901493ca9d9d3c5f2ce492
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:243-274 sha256:fff7fac3563f56a8f8328025d629db20f04e9b00444f784787cdf5bd6dcea3ab
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/postings.rs:28-107 sha256:f35bc4b0ea00b25282388b3165045bc7230cd33da51c25c5170121b37b751962
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/posting_bindings.rs:24-79 sha256:de0b640e8832d5d48964fa222f84fd947b751bbd3c2aed0fd9ecd1b05502856e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/posting_removal.rs:5-80 sha256:01262ee5ec834c9e0aaf6bf37dcaf0addd6bdd000a709fb4b34ae9bcaec95842
@@ -29,14 +29,15 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/cardinality.rs:4-24 sha256:fd6c7d61f90bab97a54aae5930e48ca973c18db2002253e0f73381c72c4e04b1
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/correspondences.rs:14-205 sha256:1cf2ab7ae6b681d9dc1dedfe75f678fa6656dd8d596d58c78570b14bcbce2663
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/selection_fact.rs:14-53 sha256:535dc83d0c10a72307304ee01e29c1959210a166b3b4ee2ba6bbfd7a6efaf766
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:85-347 sha256:870bfa44ec23e2908ca08edb2ea38f536cc7fbfca69d792caf0699279c68d2ea
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:2c09f40a18d7aeb2bc206a88c3c55e3db07cb45cb3170fbeafa4bee7c430035e
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-151 sha256:08545c2b30ae156a9f7c5ab6bb5430e577d40351d8b27738cb0cfa15b9687af5
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-65 sha256:2fa379bf75ba5312508cce8fb5b4105fbd077b58e2361877caf682492f41ad43
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:37-45 sha256:d08ca46dfe9e25ca1cf2c731a4c1b1ffd8eddc9fd8163ab4fb57c6f7849b1d90
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:96-376 sha256:b894da3f386ef63cf2ed922b1ff53a9a8396f531ec7d8442db4924ef3688265c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:fb1373356910e45a0a5d6fe462089206523af45f29cf4facaae0aaaa07846744
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-196 sha256:68873196eb33c04fa6d8ab61dedb11446950b387db407d717d0da51506df8314
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-66 sha256:cd3ebcde2f1b466152b19d35c8bfbe331f5fd0936c0e8d8433c685bcb65269b6
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/publication.rs:100-147 sha256:2c1b16f3b5b821975fe729bd71fdd70ae8a377c2aaf3af7eba79dd1975287d18
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/provider/application_attempt_state/commit_preparation/relational_commit/evidence_seal/postcommit_currentness/resolution.rs:22-38 sha256:a87146007629e4029be9feeba80486c1666f136e7d7063cdfbaa996f773489be
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/candidate_verification.rs:146-190 sha256:7fa0e7112369837e3472b43a2b9de3fdce3be242849a57e8bafb492a47426777
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:158-210 sha256:953e90e61683e6eddc55d8e8592345a8e67240f70f391cc71798bf10014d15e4
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:203-255 sha256:b124b7948df867a4da6362bbf7b8e7c0e1f59efcdf57c3a7edf3ddcab8a9618d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:27-42 sha256:0d4244f3cf80a9d7f9699ba45e2bb36e110bb97f0f09fe6391d510b6fea64213
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/input_cutoff/verification.rs:122-355 sha256:b675de01c701dd3cb29b8a7b49ac261680d1b633459c8312474694ebcb7e45c1
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/input_cutoff/verification/owned.rs:75-166 sha256:6f105a692d341cfd1b0cad2dcefb6a62d4d2196293a062911379dae084c0fe17
@@ -484,20 +485,33 @@ def selectFamily (currentEntities : List Nat) : Selection :=
   | [entity] => .unique entity
   | first :: second :: remaining => .ambiguous first second remaining
 
+/-- `placed` is a completion that names its commit generation and source
+partition (`Completed(Some(partition))`). A plain completion or readmission
+names no partition, so no reader can have overlaid it. -/
 inductive FamilyPublication where
   | completion (settlement entity : Nat)
   | readmission (settlement entity : Nat)
+  | placed (settlement entity generation partition : Nat)
   deriving Repr
 
 def incomingSettlement : FamilyPublication → Nat
-  | .completion settlement _ | .readmission settlement _ => settlement
+  | .completion settlement _ | .readmission settlement _ | .placed settlement _ _ _ => settlement
 
 def incomingEntity : FamilyPublication → Nat
-  | .completion _ entity | .readmission _ entity => entity
+  | .completion _ entity | .readmission _ entity | .placed _ entity _ _ => entity
 
+/-- The (generation, partition) a completion published, when it named one. -/
+def incomingOrigin : FamilyPublication → Option (Nat × Nat)
+  | .placed _ _ generation partition => some (generation, partition)
+  | .completion _ _ | .readmission _ _ => none
+
+/-- `revision` counts this source's publications in one image, so it stands
+for the fresh witness identity, and `revision - 1` for the witness it replaced
+(`SelectionPublication::previous`). -/
 structure PublicationWitness where
   settlement : Nat
   revision : Nat
+  origin : Option (Nat × Nat)
   deriving DecidableEq, Repr
 
 structure FamilyImage where
@@ -512,7 +526,8 @@ def publishFamily (prior : FamilyImage) (groups : List SettlementGroup)
   let old := prior.current_output_publications key
   if old.map PublicationWitness.settlement = some (incomingSettlement event) then prior
   else
-    let witness := ⟨incomingSettlement event, (old.map PublicationWitness.revision).getD 0 + 1⟩
+    let witness := ⟨incomingSettlement event, (old.map PublicationWitness.revision).getD 0 + 1,
+      incomingOrigin event⟩
     { image := applyDelivery (settlementBucket groups) (queryBucket []) prior.image (.exact [key])
       current_output_publications := fun source =>
         if source = key then some witness else prior.current_output_publications source
@@ -590,11 +605,11 @@ theorem repeatedSettlementDoesNotReuseWitness (first second entity key : Nat)
     let a := publishFamily initialFamily [] key (.completion first entity)
     let b := publishFamily a [] key (.completion second entity)
     let again := publishFamily b [] key (.readmission first entity)
-    a.current_output_publications key = some ⟨first, 1⟩ ∧
-    again.current_output_publications key = some ⟨first, 3⟩ ∧
+    a.current_output_publications key = some ⟨first, 1, none⟩ ∧
+    again.current_output_publications key = some ⟨first, 3, none⟩ ∧
     compareFamily a again key = false := by
-  simp [initialFamily, publishFamily, incomingSettlement, incomingEntity, distinct, Ne.symm distinct,
-    compareFamily]
+  simp [initialFamily, publishFamily, incomingSettlement, incomingEntity, incomingOrigin, distinct,
+    Ne.symm distinct, compareFamily]
 
 theorem retirementMarksFamilySelection (prior : FamilyImage) {groups : List SettlementGroup}
     {group : SettlementGroup} {lifecycleKey : Key} {row : Row} {ordinal : Ordinal}
@@ -615,6 +630,124 @@ theorem retirementRemovesLastMember (prior : FamilyImage) (key lifecycleKey reti
     selectFamily (retireFamily prior [] lifecycleKey retired).currentEntities = .missing ∧
     compareFamily prior (retireFamily prior [] lifecycleKey retired) key = false := by
   simp [retireFamily, members, compareFamily, selectFamily, distinctMembers]
+
+/-! Registration-time lateness (`mark_late_observations`).
+
+A reader records the witness it saw for a family source and the partitions of
+that source its own wave replaced by applied output. Its settlement registers
+at the commit `registrant` generation. The observation is late in an image
+when the image's witness differs from the one it saw, unless that witness is
+the first publication after the observed one and was made by the registrant's
+own commit for a partition the reader overlaid: the reader's answer already
+includes that output. Lateness compares witnesses of one image only. -/
+structure SourceObservation where
+  witness : Option PublicationWitness
+  overlaid : List Nat
+
+def publishesOverlay (current : PublicationWitness) (observation : SourceObservation)
+    (registrant : Nat) : Bool :=
+  current.revision == (observation.witness.map PublicationWitness.revision).getD 0 + 1 &&
+    current.origin.any fun (generation, partition) =>
+      generation == registrant && observation.overlaid.contains partition
+
+def lateAtBirth (image : FamilyImage) (key : Key) (observation : SourceObservation)
+    (registrant : Nat) : Bool :=
+  decide (image.current_output_publications key ≠ observation.witness) &&
+    !(image.current_output_publications key).any fun current =>
+      publishesOverlay current observation registrant
+
+theorem publishedWitness (prior : FamilyImage) (groups : List SettlementGroup) (key : Key)
+    (event : FamilyPublication)
+    (new : (prior.current_output_publications key).map PublicationWitness.settlement ≠
+      some (incomingSettlement event)) :
+    (publishFamily prior groups key event).current_output_publications key =
+      some ⟨incomingSettlement event,
+        ((prior.current_output_publications key).map PublicationWitness.revision).getD 0 + 1,
+        incomingOrigin event⟩ := by
+  unfold publishFamily
+  rw [ite_eq_right_iff.mpr (fun h => absurd h new)] <;> first | rfl | skip
+  simp
+
+theorem unchangedWitnessIsNotLate (image : FamilyImage) (key : Key) (overlaid : List Nat)
+    (registrant : Nat) :
+    lateAtBirth image key ⟨image.current_output_publications key, overlaid⟩ registrant = false := by
+  simp [lateAtBirth]
+
+/-- The restored-chain regression: the registrant's own commit published the
+partition its reader overlaid, after the reader observed the prior witness. -/
+theorem ownOverlaidPublicationIsNotLate (prior : FamilyImage) (groups : List SettlementGroup)
+    (key : Key) (settlement entity generation partition : Nat) (overlaid : List Nat)
+    (republished : (prior.current_output_publications key).map PublicationWitness.settlement ≠
+      some settlement)
+    (covered : partition ∈ overlaid) :
+    lateAtBirth (publishFamily prior groups key (.placed settlement entity generation partition)) key
+      ⟨prior.current_output_publications key, overlaid⟩ generation = false := by
+  unfold lateAtBirth
+  rw [publishedWitness prior groups key (.placed settlement entity generation partition) republished]
+  simp [publishesOverlay, incomingSettlement, incomingOrigin, covered]
+
+theorem foreignPartitionPublicationIsLate (prior : FamilyImage) (groups : List SettlementGroup)
+    (key : Key) (settlement entity generation partition : Nat) (overlaid : List Nat)
+    (republished : (prior.current_output_publications key).map PublicationWitness.settlement ≠
+      some settlement)
+    (uncovered : partition ∉ overlaid) :
+    lateAtBirth (publishFamily prior groups key (.placed settlement entity generation partition)) key
+      ⟨prior.current_output_publications key, overlaid⟩ generation = true := by
+  unfold lateAtBirth
+  rw [publishedWitness prior groups key (.placed settlement entity generation partition) republished]
+  cases h : prior.current_output_publications key with
+  | none => simp [publishesOverlay, incomingSettlement, incomingOrigin, uncovered]
+  | some seen =>
+    have fresh : (⟨settlement, seen.revision + 1, some (generation, partition)⟩ :
+        PublicationWitness) ≠ seen := fun same => by
+      have := congrArg PublicationWitness.revision same
+      simp at this
+    simp [publishesOverlay, incomingSettlement, incomingOrigin, uncovered, fresh]
+
+theorem otherCommitPublicationIsLate (prior : FamilyImage) (groups : List SettlementGroup)
+    (key : Key) (settlement entity generation partition registrant : Nat) (overlaid : List Nat)
+    (republished : (prior.current_output_publications key).map PublicationWitness.settlement ≠
+      some settlement)
+    (other : generation ≠ registrant) :
+    lateAtBirth (publishFamily prior groups key (.placed settlement entity generation partition)) key
+      ⟨prior.current_output_publications key, overlaid⟩ registrant = true := by
+  unfold lateAtBirth
+  rw [publishedWitness prior groups key (.placed settlement entity generation partition) republished]
+  cases h : prior.current_output_publications key with
+  | none => simp [publishesOverlay, incomingSettlement, incomingOrigin, other]
+  | some seen =>
+    have fresh : (⟨settlement, seen.revision + 1, some (generation, partition)⟩ :
+        PublicationWitness) ≠ seen := fun same => by
+      have := congrArg PublicationWitness.revision same
+      simp at this
+    simp [publishesOverlay, incomingSettlement, incomingOrigin, other, fresh]
+
+/-- #828's re-publication property survives: after the reader saw `first`,
+the registrant's own commit republishing `first` behind an intervening
+`second` is still a change, because the family's membership moved between. -/
+theorem republicationAfterOverlayIsLate (first second entity generation partition key : Nat)
+    (distinct : first ≠ second) :
+    let seen := publishFamily initialFamily [] key (.completion first entity)
+    let moved := publishFamily seen [] key (.placed second entity generation partition)
+    let again := publishFamily moved [] key (.placed first entity generation partition)
+    lateAtBirth again key ⟨seen.current_output_publications key, [partition]⟩ generation = true := by
+  simp [initialFamily, publishFamily, incomingSettlement, incomingEntity, incomingOrigin, distinct,
+    Ne.symm distinct, lateAtBirth, publishesOverlay]
+
+/-- Two own-commit publications of overlaid partitions still make the reader
+late: only the single publication directly after its witness is anticipated. -/
+theorem secondOverlaidPublicationIsLate (first second third entity generation partition key : Nat)
+    (firstSecond : first ≠ second) (secondThird : second ≠ third) :
+    let seen := publishFamily initialFamily [] key (.completion first entity)
+    let once := publishFamily seen [] key (.placed second entity generation partition)
+    let twice := publishFamily once [] key (.placed third entity generation partition)
+    lateAtBirth twice key ⟨seen.current_output_publications key, [partition]⟩ generation = true := by
+  simp [initialFamily, publishFamily, incomingSettlement, incomingEntity, incomingOrigin, firstSecond,
+    secondThird, lateAtBirth, publishesOverlay]
+
+/-- Rust-emitted lateness vectors replay their publication sequence here. -/
+def replayFamily (key : Key) (events : List FamilyPublication) : FamilyImage :=
+  events.foldl (fun prior event => publishFamily prior [] key event) initialFamily
 
 def replayReadmissions (groups : List SettlementGroup) (key : Key) (events : List (Nat × Nat)) :
     FamilyImage :=

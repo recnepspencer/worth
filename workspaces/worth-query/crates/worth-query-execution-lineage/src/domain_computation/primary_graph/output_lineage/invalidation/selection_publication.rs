@@ -1,6 +1,6 @@
 //! Native publication witness for the binding and scope of a family member.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use im::OrdSet;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
@@ -11,7 +11,7 @@ use super::mark_state::MarkState;
 use super::source_alignment::SnapshotAlignedMarkState;
 use super::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::output_lineage::{
-    RecordedSettlementIdentity, SemanticSource,
+    ProductCoordinate, RecordedSettlementIdentity, SemanticSource,
 };
 
 /// One installed publication event. The same settlement can be readmitted
@@ -19,6 +19,11 @@ use crate::domain_computation::primary_graph::output_lineage::{
 #[derive(Debug)]
 pub(crate) struct SelectionPublication {
     settlement: Arc<RecordedSettlementIdentity>,
+    /// The source partition a completion published; absent for readmission.
+    partition: Option<[u8; 32]>,
+    /// The witness this event replaced in the same image. A weak link keeps
+    /// only that allocation, so its address stays unique while it is held.
+    previous: Option<Weak<SelectionPublication>>,
 }
 
 pub(crate) type SelectionPublications = im::OrdMap<SemanticSource, Arc<SelectionPublication>>;
@@ -30,6 +35,29 @@ impl SelectionPublication {
     ) -> Option<u64> {
         let coordinate = self.settlement.coordinate();
         (coordinate.occurrence == occurrence).then_some(coordinate.generation)
+    }
+
+    /// Whether this is the first publication after `observed` in its image,
+    /// made by the `registrant`'s own commit for a partition the reader's
+    /// wave replaced with that commit's applied output.
+    pub(crate) fn publishes_overlay(
+        &self,
+        observed: Option<&Arc<Self>>,
+        overlaid: &[[u8; 32]],
+        registrant: ProductCoordinate,
+    ) -> bool {
+        let follows_observed = match (&self.previous, observed) {
+            (None, None) => true,
+            (Some(previous), Some(observed)) => {
+                std::ptr::eq(previous.as_ptr(), Arc::as_ptr(observed))
+            }
+            _ => false,
+        };
+        follows_observed
+            && self.settlement.coordinate() == registrant
+            && self
+                .partition
+                .is_some_and(|partition| overlaid.contains(&partition))
     }
 }
 
@@ -44,20 +72,21 @@ impl PartialEq for SelectionPublication {
 pub(crate) fn record(
     state: &mut MarkState,
     identity: &Arc<RecordedSettlementIdentity>,
+    partition: Option<[u8; 32]>,
     stable: bool,
 ) -> Result<OrdSet<Arc<RecordedSettlementIdentity>>, CompanionPreflightStop> {
     let source = identity.source();
-    if state
-        .current_output_publications
-        .get(source)
-        .is_some_and(|event| &event.settlement == identity)
-    {
+    let previous = state.current_output_publications.get(source);
+    if previous.is_some_and(|event| &event.settlement == identity) {
         return Ok(OrdSet::new());
     }
+    let previous = previous.map(Arc::downgrade);
     state.current_output_publications.insert(
         source.clone(),
         Arc::new(SelectionPublication {
             settlement: Arc::clone(identity),
+            partition,
+            previous,
         }),
     );
     let mut work = super::logical_marking::WorthQueryNativeMarkingWork::default();
@@ -112,6 +141,19 @@ impl SourceInvalidationOwner {
     }
 }
 
+/// Whether a reader that saw `observed` is late where `current` is installed.
+/// Only the registrant's own publication of an overlaid partition, directly
+/// after the observed witness, is already part of the reader's answer.
+pub(crate) fn late_after(
+    current: Option<&Arc<SelectionPublication>>,
+    observed: Option<&Arc<SelectionPublication>>,
+    overlaid: &[[u8; 32]],
+    registrant: ProductCoordinate,
+) -> bool {
+    current != observed
+        && !current.is_some_and(|current| current.publishes_overlay(observed, overlaid, registrant))
+}
+
 pub(crate) fn publication<'state>(
     state: Option<&'state MarkState>,
     source: &SemanticSource,
@@ -121,8 +163,11 @@ pub(crate) fn publication<'state>(
 
 /// Publication can precede settlement registration, even at the same Native
 /// position. The selection keys are ordered before the other posting keys.
+/// Lateness is judged in this image only: the registrant's own commit may
+/// already have published the output its reader overlaid.
 pub(crate) fn mark_late_observations(
     state: &MarkState,
+    registrant: ProductCoordinate,
     facts: &crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
     projection: &super::settlement::PostingProjection,
     verified: Option<(&SelectionPublications, usize)>,
@@ -142,7 +187,7 @@ pub(crate) fn mark_late_observations(
                 continue;
             }
             if let Some(Fact::CurrentOutput { observation }) = facts.get(*ordinal)
-                && observation.publication_changed(source, state)
+                && observation.publication_late(source, state, registrant)
             {
                 dirty.insert(*ordinal);
             }
@@ -176,7 +221,7 @@ impl SourceInvalidationOwner {
         let image = cell.read_image();
         let mut state = (*image.payload().current).clone();
         let installed = (|| {
-            let affected = record(&mut state, identity, false).ok()?;
+            let affected = record(&mut state, identity, None, false).ok()?;
             let cues =
                 super::derived::completion_cues::PreparedCompletionCues::prepare(&state, &affected)
                     .ok()?;
