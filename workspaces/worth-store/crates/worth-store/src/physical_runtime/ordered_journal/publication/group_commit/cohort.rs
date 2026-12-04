@@ -6,6 +6,7 @@ use super::super::admission::AdmissionReservation;
 use super::super::bundle::plan::{BatchPlanner, BundleAddition, BundleAdditionRefusal};
 use super::queue::{CohortMember, LeaderTenure};
 use super::*;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 type Tenure<'queue> = LeaderTenure<'queue, QueuedBundle, GroupCommitMemberOutcome>;
@@ -34,6 +35,9 @@ impl ServingPhysicalRuntime {
     pub(super) fn publish_cohort(&self, tenure: &mut Tenure<'_>, writer: &AdmissionReservation) {
         let cohort = tenure.take_cohort();
         let cohort = self.refuse_ended_members(tenure, cohort);
+        if cohort.is_empty() {
+            return;
+        }
         let single = (cohort.len() == 1).then(|| cohort[0].item.interruption.clone());
         // Entries staged before the cohort stay ahead of it in WAL order;
         // when they were not published, no member is written.
@@ -92,11 +96,28 @@ impl ServingPhysicalRuntime {
             admitted: Vec::new(),
         };
         let mut deferred = Vec::new();
+        let mut deferred_journals = BTreeSet::new();
         for mut member in cohort {
             let bundle = OrderedJournalBundle {
                 runtime: self,
                 entries: std::mem::take(&mut member.item.entries),
             };
+            // Preserve per-journal FIFO across capacity/placement deferrals:
+            // once any journal is deferred to the next cohort, every later
+            // member touching it (and transitively its co-staged journals)
+            // rides behind it rather than jumping ahead against stale heads.
+            if bundle
+                .entries
+                .iter()
+                .any(|(journal, _)| deferred_journals.contains(journal))
+            {
+                for (journal, _) in &bundle.entries {
+                    deferred_journals.insert(journal.clone());
+                }
+                member.item.entries = bundle.into_entries();
+                deferred.push(member);
+                continue;
+            }
             let placement = batch.entries.first().map(|(_, first)| first.placement);
             let admission = match bundle.refuse_unresolved() {
                 Err(failure) => Err(BundleAdditionRefusal::Refused(failure)),
@@ -135,6 +156,9 @@ impl ServingPhysicalRuntime {
                     );
                 }
                 Err(BundleAdditionRefusal::BatchInteraction(_)) => {
+                    for (journal, _) in &bundle.entries {
+                        deferred_journals.insert(journal.clone());
+                    }
                     member.item.entries = bundle.into_entries();
                     deferred.push(member);
                 }

@@ -1,8 +1,8 @@
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:282-305 sha256:ce124801edaedabb47bd00fe65c34f5ea3f2f0617f8d5c511df756779c0d1060
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:324-331 sha256:72e93689ff368e5cd747ee72df5c518ff3e386fa65b3156440b09aa8236ea30c
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:352-376 sha256:b01e534a56bb9472273bf028c62e974802ac2ff70ecc78797b1ba0c2e47517f8
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:84-150 sha256:276f4450fcd891c4bc72a5c7a0803a183c038b786edad07299faf7bd2e154d93
--- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:199-221 sha256:e02c30f763fd3ef008d742bc1779ebf52f76ab781489f1efed39d97403bebef8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:292-315 sha256:ce124801edaedabb47bd00fe65c34f5ea3f2f0617f8d5c511df756779c0d1060
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:334-341 sha256:72e93689ff368e5cd747ee72df5c518ff3e386fa65b3156440b09aa8236ea30c
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/queue.rs:362-386 sha256:b01e534a56bb9472273bf028c62e974802ac2ff70ecc78797b1ba0c2e47517f8
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:88-174 sha256:ac64dda48c7b79def6c0929b1b4a09ea8fe04e1ee43b7c978497b5b3eb1d96d6
+-- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/group_commit/cohort.rs:223-245 sha256:e02c30f763fd3ef008d742bc1779ebf52f76ab781489f1efed39d97403bebef8
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/ordered_journal/publication/bundle/plan.rs:147-162 sha256:05230314cb92749e9bfd6e3131c8a216289b4065056ed6a0895037af27f0ea98
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/durability/grouping/wal_barrier/acknowledgement.rs:30-56 sha256:fb0eb68cc685c488161183eae33df7d1b7137c78d4963667bea00e092f751b16
 /-
@@ -468,6 +468,66 @@ def releaseForgetful (q : Queue) (own : Nat) (_taken : List Nat) : Queue :=
 
 theorem forgetful_release_mutant_hangs :
     5 ∉ (releaseForgetful ⟨[], [], true, none⟩ 0 [0, 5]).answered := by
+  decide
+
+/-! ## Deferred-journal FIFO preservation under capacity/placement deferral -/
+
+/-- A member paired with whether it fits the current batch's capacity/placement. -/
+structure BoundedMember where
+  member : Member
+  fits : Bool
+deriving Repr, DecidableEq
+
+/-- `admit_members` with deferred-journal tracking: once any member on journal `j`
+is deferred due to batch capacity/placement (`fits = false`, when the batch is
+non-empty), every subsequent member touching `j` is also deferred so it cannot
+jump ahead of or hit a false `PositionGap` against stale durable state. -/
+def admitBounded (d : Durable) (batchNonEmpty : Bool) (chain : Nat → Option Nat)
+    (deferredJs : List Nat) : List BoundedMember → List (Member × Verdict)
+  | [] => []
+  | bm :: rest =>
+    if bm.member.journal ∈ deferredJs then
+      (bm.member, .defer) :: admitBounded d batchNonEmpty chain deferredJs rest
+    else if batchNonEmpty && !bm.fits then
+      (bm.member, .defer) ::
+        admitBounded d batchNonEmpty chain (bm.member.journal :: deferredJs) rest
+    else
+      let v := judge d chain bm.member
+      let nextChain := extend chain bm.member v
+      let nextNonEmpty := batchNonEmpty || decide (v = .accept)
+      let nextDeferred := if v = .defer then bm.member.journal :: deferredJs else deferredJs
+      (bm.member, v) :: admitBounded d nextNonEmpty nextChain nextDeferred rest
+
+/-- Any member whose journal is already in `deferredJs` is deferred untouched. -/
+theorem deferred_journal_defers_later_same_journal (d : Durable) (ne : Bool)
+    (chain : Nat → Option Nat) (deferredJs : List Nat) (bm : BoundedMember)
+    (rest : List BoundedMember) (hmem : bm.member.journal ∈ deferredJs) :
+    (admitBounded d ne chain deferredJs (bm :: rest)).head? = some (bm.member, .defer) := by
+  simp [admitBounded, hmem]
+
+/-- Mutant: forgets `deferredJs` after a capacity/placement deferral. -/
+def admitBoundedWithoutDeferredTracking (d : Durable) (batchNonEmpty : Bool)
+    (chain : Nat → Option Nat) : List BoundedMember → List (Member × Verdict)
+  | [] => []
+  | bm :: rest =>
+    if batchNonEmpty && !bm.fits then
+      (bm.member, .defer) :: admitBoundedWithoutDeferredTracking d batchNonEmpty chain rest
+    else
+      let v := judge d chain bm.member
+      let nextChain := extend chain bm.member v
+      let nextNonEmpty := batchNonEmpty || decide (v = .accept)
+      (bm.member, v) :: admitBoundedWithoutDeferredTracking d nextNonEmpty nextChain rest
+
+/-- On `[A@1(fits), B@1(deferred by cap), B@2(fits)]`, tracking `deferred_journals`
+defers `B@2` behind `B@1`, whereas the mutant without tracking falsely refuses
+`B@2` with `PositionGap` against stale durable head `0`. -/
+theorem mutant_no_deferred_journal_tracking_violates_fifo :
+    let cohort : List BoundedMember :=
+      [⟨⟨0, 1, 10⟩, true⟩, ⟨⟨1, 1, 20⟩, false⟩, ⟨⟨1, 2, 21⟩, true⟩]
+    (admitBounded court false (fun _ => none) [] cohort).map Prod.snd =
+        [.accept, .defer, .defer] ∧
+      (admitBoundedWithoutDeferredTracking court false (fun _ => none) cohort).map Prod.snd =
+        [.accept, .defer, .refuse] := by
   decide
 
 end GroupCommitBounds

@@ -170,6 +170,9 @@ impl<T, O> CohortQueue<T, O> {
             state.leading = true;
             return CohortAdmission::Lead(LeaderTenure::new(self, ticket));
         }
+        if state.waiting.len() >= state.policy.max_batch_bundles.get() {
+            self.changed.notify_all();
+        }
         loop {
             if let Some(settlement) = state.settled.remove(&ticket) {
                 return CohortAdmission::Left(settlement.into_exit());
@@ -258,22 +261,29 @@ impl<'queue, T, O> LeaderTenure<'queue, T, O> {
     }
 
     /// Waits up to the policy's linger for the queue to fill one cohort.
-    /// With the default zero linger it returns without waiting.
-    pub(in crate::physical_runtime::ordered_journal) fn linger(&self, now: &dyn Fn() -> Instant) {
+    /// Respects cancellation and caps linger below the leader's own expiry.
+    pub(in crate::physical_runtime::ordered_journal) fn linger(
+        &self,
+        expiry: Instant,
+        controls: &WaitControls<'_>,
+    ) {
         let mut state = self.queue.lock();
         let linger = Duration::from_micros(u64::from(state.policy.max_leader_linger_us));
-        if linger.is_zero() {
+        if linger.is_zero() || (controls.stopped)().is_some() {
             return;
         }
-        let until = now() + linger;
-        while state.waiting.len() < state.policy.max_batch_bundles.get() && now() < until {
-            let remaining = until.saturating_duration_since(now());
-            state = self
-                .queue
-                .changed
-                .wait_timeout(state, remaining)
-                .unwrap_or_else(|p| p.into_inner())
-                .0;
+        let now = (controls.now)();
+        let cap = expiry.saturating_duration_since(now) / 2;
+        let effective = linger.min(cap);
+        if effective.is_zero() {
+            return;
+        }
+        let until = now + effective;
+        while state.waiting.len() < state.policy.max_batch_bundles.get()
+            && (controls.stopped)().is_none()
+            && (controls.now)() < until
+        {
+            state = self.queue.wait_until(state, controls, Some(until));
         }
     }
 

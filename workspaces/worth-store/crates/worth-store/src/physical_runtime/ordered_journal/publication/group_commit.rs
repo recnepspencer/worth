@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
 mod cohort;
 mod queue;
 #[cfg(test)]
+mod queue_linger_tests;
+#[cfg(test)]
 mod queue_tests;
 
 use queue::{CohortAdmission, CohortQueue, MemberExit, QueueRefusal, WaitControls};
@@ -182,11 +184,15 @@ impl ServingPhysicalRuntime {
         let remaining = expiry.saturating_duration_since((controls.now)());
         let writer = match (controls.stopped)() {
             Some(stop) => Err(Failure::OriginalRequestStopped(stop)),
-            None => PhysicalMutationDeadline::after_milliseconds(remaining.as_millis() as u64)
-                .ok_or(Failure::WriterBusy)
-                .and_then(|deadline| {
-                    super::admission::admit_home_writer(self, &[], deadline, interruption)
-                }),
+            None if remaining.is_zero() => Err(Failure::WriterBusy),
+            None => {
+                let millis = u64::try_from(remaining.as_millis())
+                    .unwrap_or(u64::MAX)
+                    .max(1);
+                let deadline = PhysicalMutationDeadline::after_milliseconds(millis)
+                    .expect("positive remaining duration yields a non-zero millisecond deadline");
+                super::admission::admit_home_writer(self, &[], deadline, interruption)
+            }
         };
         let writer = match writer {
             Ok(writer) => writer,
@@ -195,7 +201,7 @@ impl ServingPhysicalRuntime {
                 return Err(failure);
             }
         };
-        tenure.linger(controls.now);
+        tenure.linger(expiry, controls);
         self.publish_cohort(&mut tenure, &writer);
         drop(writer);
         drop(tenure);

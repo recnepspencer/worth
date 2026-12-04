@@ -87,7 +87,8 @@ fn an_uncontended_submitter_leads_at_once_and_a_zero_linger_never_waits() {
         panic!("an empty queue elects its first submitter");
     };
     // The default zero linger returns before it can sample a clock or wait.
-    tenure.linger(&|| panic!("a zero linger never consults the clock"));
+    let panic_clock = || panic!("a zero linger never consults the clock");
+    tenure.linger(far(&now), &controls(&panic_clock));
     let cohort = tenure.take_cohort();
     assert_eq!(cohort.iter().map(|m| m.item).collect::<Vec<_>>(), [7]);
     tenure.settle(cohort[0].ticket, 70);
@@ -116,7 +117,7 @@ fn a_configured_linger_waits_for_followers_at_least_its_window() {
         panic!("an empty queue elects its first submitter");
     };
     let started = now();
-    tenure.linger(&now);
+    tenure.linger(far(&now), &controls(&now));
     assert!(now() - started >= Duration::from_millis(30));
 }
 
@@ -301,15 +302,13 @@ fn a_full_queue_refuses_a_submitter_whose_deadline_elapses_waiting_for_room() {
     });
     let clock = clock();
     let now = || clock.now();
-    let _tenure = match queue.submit(0, 1, far(&now), &controls(&now)) {
-        CohortAdmission::Lead(tenure) => tenure,
-        CohortAdmission::Left(_) => panic!("an empty queue elects its first submitter"),
+    let CohortAdmission::Lead(mut tenure) = queue.submit(0, 1, far(&now), &controls(&now)) else {
+        panic!("an empty queue elects its first submitter");
     };
     std::thread::scope(|threads| {
         threads.spawn(|| {
             let now = || clock.now();
-            let short = now() + Duration::from_millis(40);
-            let _ = queue.submit(1, 1, short, &controls(&now));
+            let _ = queue.submit(1, 1, far(&now), &controls(&now));
         });
         await_queued(&queue, 2);
         let short = now() + Duration::from_millis(20);
@@ -318,6 +317,9 @@ fn a_full_queue_refuses_a_submitter_whose_deadline_elapses_waiting_for_room() {
             CohortAdmission::Left(MemberExit::Refused(QueueRefusal::DeadlineElapsed))
         ));
         assert!(queue.queued() <= 2, "the refused submitter never queued");
+        for member in tenure.take_cohort() {
+            tenure.settle(member.ticket, member.item);
+        }
     });
 }
 
