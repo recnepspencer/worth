@@ -151,6 +151,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
                         .chain(link.retirement_target())
                 }));
             }
+            programs.extend(body.scope_delete_target());
             programs.extend(
                 body.retirements()
                     .iter()

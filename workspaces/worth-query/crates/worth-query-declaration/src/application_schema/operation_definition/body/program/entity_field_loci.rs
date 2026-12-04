@@ -13,6 +13,7 @@ impl ApplicationOperationBodyProgram {
     pub fn has_only_entity_field_loci(&self) -> bool {
         let Self {
             explicit_scope: _,
+            deletes_scope: _,
             scope_fields,
             creation,
             requirements: _,

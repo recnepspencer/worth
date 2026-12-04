@@ -279,3 +279,29 @@ fn version_five_creation_flag_preserves_recipe_and_rejects_an_invalid_flag() {
         Kind::UnsupportedRecordVariant
     );
 }
+
+#[test]
+fn scope_deletion_survives_portable_roundtrip() {
+    let body = ApplicationOperationBodyProgram::from_untrusted_in_scope(
+        ARCHIVE_DECODE,
+        "Note".to_owned(),
+        Vec::new(),
+        None,
+        Vec::new(),
+    )
+    .with_untrusted_scope_deletion(ARCHIVE_DECODE, true);
+    let mut output = BinaryOutput::with_capacity(128);
+    write(&mut output, &body).unwrap();
+    let bytes = output.into_bytes();
+    let mut input = BinaryInput::new(&bytes);
+    let mut budget = RecordDecodeAttempt::begin(
+        Default::default(),
+        bytes.len() as u64,
+        WorthQueryPackageArchiveLimits::DEFAULT,
+    )
+    .unwrap();
+    let decoded = decode(&mut input, &mut budget).unwrap();
+    assert!(decoded.deletes_scope());
+    assert_eq!(decoded.scope_entity(), Some("Note"));
+    assert_eq!(decoded, body);
+}

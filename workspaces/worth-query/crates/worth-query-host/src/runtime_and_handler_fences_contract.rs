@@ -3,6 +3,24 @@
 //! methods, and disclosure/source-expectation constructors stay inaccessible
 //! through the public Host facade.
 //!
+//! Program-typed Homes lend governed Sessions:
+//!
+//! ```
+//! use worth_query_host::{Home, InstallableProgram};
+//! fn active_branch<P: InstallableProgram>(home: &Home<P>) {
+//!     let _ = home.active_branch();
+//! }
+//! ```
+//!
+//! The same Home does not expose a raw runtime:
+//!
+//! ```compile_fail,E0599
+//! use worth_query_host::{Home, InstallableProgram};
+//! fn raw_runtime<P: InstallableProgram>(home: &Home<P>) {
+//!     let _ = home.runtime();
+//! }
+//! ```
+//!
 //! Internal `product_world` modules and ports are not exported on Host `runtime`:
 //!
 //! ```compile_fail,E0432

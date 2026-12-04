@@ -13,6 +13,7 @@ impl<Schema, Binding> OperationBodyHandler<Schema, Binding> {
     ) -> Result<(), Denial> {
         let Self {
             body: _,
+            scope_deletion: _,
             values: _,
             external_emission: _,
             effect_emission: _,

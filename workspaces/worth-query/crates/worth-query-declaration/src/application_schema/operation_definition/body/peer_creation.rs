@@ -51,6 +51,7 @@ impl<S, O, I, E> ApplicationOperationBodyCreationBuilder<S, O, I, E> {
             || peer.program.succession().is_some()
             || peer.program.external_emission().is_some()
             || peer.program.effect_emission().is_some()
+            || peer.program.deletes_scope()
             || !peer.program.retirements().is_empty()
             || !peer.program.path_input_expectations().is_empty()
             || !peer.program.path_value_assignments().is_empty()

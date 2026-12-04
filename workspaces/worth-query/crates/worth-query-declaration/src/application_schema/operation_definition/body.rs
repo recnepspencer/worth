@@ -140,6 +140,7 @@ pub enum ApplicationOperationBodyAuthoringDenial {
     InvalidWorkflowEnrollment,
     InvalidWorkflowSuccession,
     InvalidSelectionRetirement,
+    InvalidScopeDeletion,
     InvalidReferenceReplacement,
     /// A conditional exact-edge toggle needs a readable identity, a bool input and no other claim on its relation.
     InvalidReferenceToggle,

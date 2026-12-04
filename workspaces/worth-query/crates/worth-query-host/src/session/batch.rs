@@ -39,6 +39,8 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 impl<Schema: ApplicationSchema, Program> SessionBatch<'_, '_, Schema, Program> {
     /// Executes runtime stages in authoring order, with each stage reading
     /// the preceding stages' writes. The key names that order as intent.
+    /// A refused stage discards the entire batch before publication. The
+    /// ordinary effect conflict rules still apply to overlapping writes.
     pub fn ordered(mut self) -> Self {
         self.ordered = true;
         self

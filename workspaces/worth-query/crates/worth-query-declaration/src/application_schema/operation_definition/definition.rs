@@ -54,3 +54,14 @@ impl<Schema, Operation, Input> ApplicationOperationDefinition<Schema, Operation,
         Ok(self)
     }
 }
+
+impl<Schema, Operation, Input> From<ApplicationOperationDefinition<Schema, Operation, Input>>
+    for Result<
+        ApplicationOperationDefinition<Schema, Operation, Input>,
+        super::ApplicationOperationBodyAuthoringDenial,
+    >
+{
+    fn from(definition: ApplicationOperationDefinition<Schema, Operation, Input>) -> Self {
+        Ok(definition)
+    }
+}

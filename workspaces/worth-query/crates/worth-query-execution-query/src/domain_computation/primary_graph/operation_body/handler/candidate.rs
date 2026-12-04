@@ -24,6 +24,11 @@ where
                 return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
             }
         };
+        if let Some(delete) = &self.scope_deletion
+            && let Err(cause) = writer.body_delete_scope(delete, &target)
+        {
+            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+        }
         if let Err(cause) = writer.body_references(&target, &self.body, decision.references) {
             return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
         }

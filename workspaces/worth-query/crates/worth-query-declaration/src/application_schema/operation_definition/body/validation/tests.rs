@@ -213,3 +213,50 @@ fn portable_optional_clear_refuses_a_required_field() {
     *presence = ApplicationFieldPresence::Optional;
     assert_eq!(validate_operation_bodies(&members), Ok(()));
 }
+
+#[test]
+fn portable_scope_deletion_requires_the_exact_declared_delete_target() {
+    let scope = "Note".to_owned();
+    let operation = "Remove".to_owned();
+    let body = ApplicationOperationBodyProgram::from_untrusted_in_scope(
+        ARCHIVE_DECODE,
+        scope.clone(),
+        Vec::new(),
+        None,
+        Vec::new(),
+    )
+    .with_untrusted_scope_deletion(ARCHIVE_DECODE, true);
+    let mut members = vec![
+        ApplicationSchemaMember::Entity {
+            entity: scope.clone(),
+        },
+        ApplicationSchemaMember::Operation {
+            operation: operation.clone(),
+            input_type: WorthQueryPortableTypeIdentity::from_untrusted(
+                ARCHIVE_DECODE,
+                "worth.rust.unit".to_owned(),
+            ),
+        },
+        ApplicationSchemaMember::OperationDecisionRead {
+            operation: operation.clone(),
+            target: crate::application_schema::ApplicationOperationDecisionReadTarget::Entity {
+                entity: scope.clone(),
+            },
+        },
+        ApplicationSchemaMember::OperationBody {
+            operation: operation.clone(),
+            body,
+        },
+    ];
+    assert_eq!(
+        validate_operation_bodies(&members),
+        Err(ApplicationSchemaDeclarationDenial::program_body_dependency(
+            &operation
+        )),
+    );
+    members.push(ApplicationSchemaMember::OperationProgram {
+        operation,
+        target: ApplicationOperationProgramTarget::Delete { entity: scope },
+    });
+    assert_eq!(validate_operation_bodies(&members), Ok(()));
+}

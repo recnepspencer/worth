@@ -2,6 +2,7 @@
 
 use crate::archive_decode_authority::ArchiveDecodeAuthority;
 mod creation;
+mod deletion;
 mod entity_field_loci;
 mod query_context;
 
@@ -12,6 +13,7 @@ pub use super::scope_field::ApplicationOperationBodyScopeField;
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct ApplicationOperationBodyProgram {
     pub(super) explicit_scope: Option<String>,
+    deletes_scope: bool,
     pub(super) scope_fields: Vec<ApplicationOperationBodyScopeField>,
     pub(super) creation: Option<ApplicationOperationBodyCreation>,
     pub(super) requirements: Vec<super::ApplicationOperationBodyRequirementProgram>,
@@ -36,6 +38,7 @@ impl ApplicationOperationBodyProgram {
     ) -> Self {
         Self {
             explicit_scope: None,
+            deletes_scope: false,
             scope_fields,
             creation: None,
             requirements: Vec::new(),
@@ -57,6 +60,7 @@ impl ApplicationOperationBodyProgram {
     ) -> Self {
         Self {
             explicit_scope: None,
+            deletes_scope: false,
             scope_fields,
             creation,
             requirements: Vec::new(),
@@ -79,6 +83,7 @@ impl ApplicationOperationBodyProgram {
     ) -> Self {
         Self {
             explicit_scope: None,
+            deletes_scope: false,
             scope_fields,
             creation,
             requirements,
@@ -107,6 +112,7 @@ impl ApplicationOperationBodyProgram {
         .then_some(scope);
         Self {
             explicit_scope,
+            deletes_scope: false,
             scope_fields,
             creation,
             requirements,
@@ -192,7 +198,8 @@ impl ApplicationOperationBodyProgram {
     }
     /// Creation changes no existing scope field; guards and requirements may read it.
     pub fn is_creation_only(&self) -> bool {
-        self.creation.is_some()
+        !self.deletes_scope
+            && self.creation.is_some()
             && self.reference_inputs.is_empty()
             && self.path_value_assignments.is_empty()
             && self

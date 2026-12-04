@@ -35,6 +35,8 @@ mod determinism;
 mod diamond_readiness;
 #[path = "worth_query_court_decl_host_macros/domain_refusal_dx/mod.rs"]
 mod domain_refusal_dx;
+#[path = "worth_query_court_decl_host_macros/embedded_home/mod.rs"]
+mod embedded_home;
 #[path = "worth_query_court_decl_host_macros/exclusive_case_dx/mod.rs"]
 mod exclusive_case_dx;
 #[path = "worth_query_court_decl_host_macros/execution_authority.rs"]

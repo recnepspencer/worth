@@ -15,7 +15,7 @@ pub(crate) fn validate_operation_bodies(
         let ApplicationSchemaMember::OperationBody { operation, body } = member else {
             continue;
         };
-        if !body.has_only_entity_field_loci() {
+        if !body.has_only_entity_field_loci() || !body.has_valid_scope_deletion() {
             return Err(ApplicationSchemaDeclarationDenial::program_body_dependency(
                 operation,
             ));
@@ -31,6 +31,17 @@ pub(crate) fn validate_operation_bodies(
         )) || (body.scope_fields().is_empty() && !crate::application_schema::application_operation_decision_read_targets(members, operation)
             .any(|target| matches!(target, crate::application_schema::ApplicationOperationDecisionReadTarget::Entity { entity } if entity == scope))) {
             return Err(ApplicationSchemaDeclarationDenial::decision_read_body_dependency(operation));
+        }
+        if let Some(delete) = body.scope_delete_target()
+            && !members.iter().any(|member| {
+                matches!(member,
+                ApplicationSchemaMember::OperationProgram { operation: candidate, target }
+                    if candidate == operation && target == &delete)
+            })
+        {
+            return Err(ApplicationSchemaDeclarationDenial::program_body_dependency(
+                operation,
+            ));
         }
         super::requirement::validate_requirements(operation, body, members)?;
         super::retirement::validate(operation, body, members)?;
@@ -163,6 +174,7 @@ pub(crate) fn validate_operation_bodies(
             && body.reference_inputs().is_empty()
             && body.path_value_assignments().is_empty()
             && body.creation().is_none()
+            && !body.deletes_scope()
             && body.outputs().is_empty()
             && body.external_emission().is_none()
             && body.effect_emission().is_none()
