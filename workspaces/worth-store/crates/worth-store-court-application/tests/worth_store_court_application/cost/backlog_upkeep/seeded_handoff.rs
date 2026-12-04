@@ -9,10 +9,12 @@ use worth_execution::{
     SerialMemoryBudget, SerialRequest, WorkCeilingDenial,
 };
 use worth_store::physical_runtime::{
-    production::PhysicalMutationCheckpoint, PhysicalCommittedBacklogFailure,
+    production::PhysicalMutationCheckpoint, PhysicalCommittedBacklogFailure, ServingPhysicalRuntime,
 };
 
-use super::super::{publication_stopped, with_backlog, Denial};
+use worth_store_application::ApplicationHomeCheckpointOperation;
+
+use super::{publication_stopped, with_backlog, Denial};
 
 const SEEDS: u64 = 256;
 const RESULT_LIMIT: Duration = Duration::from_secs(5);
