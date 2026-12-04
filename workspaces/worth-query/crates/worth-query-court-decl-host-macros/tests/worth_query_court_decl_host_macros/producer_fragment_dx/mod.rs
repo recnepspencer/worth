@@ -3,6 +3,7 @@
 mod capture_court;
 mod create_sketch;
 mod decision;
+mod directory_reopen;
 mod element;
 mod operation;
 mod predecessor_court;
