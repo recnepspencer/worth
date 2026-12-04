@@ -17,6 +17,9 @@ mod exact_position;
 mod graph_walk;
 mod history_retirement;
 mod mainline;
+pub(crate) use mainline::{
+    CheckpointMainlineEntry, MainlineIndex, MainlinePoint, MainlinePredecessor,
+};
 mod merge_base;
 mod merge_reach;
 pub use merge_base::{
@@ -151,6 +154,7 @@ pub(super) struct CompositeHistoryCatalogState {
     // Only a populated slot is an installed occurrence.
     entries: HashMap<CompositeCommitIdentity, Arc<OnceLock<CompositeHistoryCatalogEntry>>>,
     by_ordinal: HashMap<u64, CompositeCommitIdentity>,
+    checkpoint_index: Option<worth_execution::ExecutionOrderedMap<u64, CheckpointMainlineEntry>>,
     externally_retained_ordinals: HashSet<u64>,
     inspection_order: BTreeSet<CompositeCommitIdentity>,
     publication_revision: Arc<PublicationRevision>,
@@ -195,6 +199,7 @@ impl CompositeHistoryCatalog {
                 limits: contract,
                 entries: HashMap::new(),
                 by_ordinal: HashMap::new(),
+                checkpoint_index: None,
                 externally_retained_ordinals: HashSet::new(),
                 inspection_order: BTreeSet::new(),
                 publication_revision: Arc::new(PublicationRevision::default()),

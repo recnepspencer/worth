@@ -61,6 +61,9 @@ where
     custody.history = Some(root.state.history.clone());
     custody.branches = Some(root.state.branches.clone());
     custody.recovery = Some(root.state.recovery.clone());
+    root.state
+        .history
+        .bind_checkpoint_index(recovered.selected_mainline.clone());
     let result = (|| {
         let signal = root
             .state
@@ -391,5 +394,6 @@ where
         binding.mark_checkpoint_origin_installed();
         Ok(())
     })();
+    root.state.history.clear_checkpoint_index();
     result.map_err(|cause| custody.refuse(cause))
 }

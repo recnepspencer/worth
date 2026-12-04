@@ -5,7 +5,7 @@ use crate::durability::checkpoint::{
 };
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
 
-pub(super) fn insert<K: Ord + Clone, V: Clone>(
+pub(in crate::durability) fn insert<K: Ord + Clone, V: Clone>(
     map: &mut ExecutionOrderedMap<K, V>,
     key: &K,
     value: &V,

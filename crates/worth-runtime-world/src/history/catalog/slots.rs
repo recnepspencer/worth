@@ -53,7 +53,23 @@ impl ReservedHistorySlots {
         marks_root: bool,
     ) {
         let identity = entry.identity().clone();
-        entry.mainline = super::mainline::MainlineIndex::install(state, &entry, installed_parent);
+        let parent = installed_parent.map(|(parent, distance)| (parent.ordinal(), distance as u64));
+        let checkpoint = state
+            .checkpoint_index
+            .as_ref()
+            .and_then(|index| index.get(&identity.ordinal()))
+            .filter(|row| {
+                row.parent == parent
+                    && row.records_provenance == entry.commit().ancestry().takes_no_fold()
+            })
+            .map(|row| row.index);
+        entry.mainline = match checkpoint {
+            Some(index) => {
+                super::counters::lock_counters(&state.counters).record_checkpoint_index_reuse();
+                index
+            }
+            None => super::mainline::MainlineIndex::install(state, &entry, installed_parent),
+        };
         let mut reachability = lock_index(&state.reachability);
         reachability.install_reserved_slot(&self.reachability);
         if let Some((parent, _)) = installed_parent {

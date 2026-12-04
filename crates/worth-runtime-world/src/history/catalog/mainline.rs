@@ -9,17 +9,17 @@ use crate::identity::CompositeCommitIdentity;
 /// A first-parent coordinate. Depth counts original first-parent edges,
 /// including ordinary positions spliced out by retirement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct MainlinePoint {
-    pub(super) ordinal: u64,
-    pub(super) depth: u64,
+pub(crate) struct MainlinePoint {
+    pub(crate) ordinal: u64,
+    pub(crate) depth: u64,
 }
 
-#[derive(Debug, Default)]
-pub(super) struct MainlineIndex {
-    pub(super) depth: u64,
-    jump: Option<MainlinePoint>,
-    pub(super) previous_provenance: Option<MainlinePoint>,
-    pub(super) last_merge: Option<MainlinePoint>,
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
+pub(crate) struct MainlineIndex {
+    pub(crate) depth: u64,
+    pub(crate) jump: Option<MainlinePoint>,
+    pub(crate) previous_provenance: Option<MainlinePoint>,
+    pub(crate) last_merge: Option<MainlinePoint>,
 }
 
 impl MainlineIndex {
@@ -28,39 +28,61 @@ impl MainlineIndex {
         entry: &CompositeHistoryCatalogEntry,
         parent: Option<(&CompositeCommitIdentity, usize)>,
     ) -> Self {
-        let (depth, jump, previous_provenance, inherited_merge) =
-            parent.map_or((0, None, None, None), |(identity, distance)| {
-                let parent = state.entries[identity].get().expect("installed parent");
-                let at = parent.mainline.point(identity.ordinal());
-                let depth = at.depth + distance as u64;
-                let jump = if distance == 1 {
-                    jump_from(state, at, &parent.mainline)
+        let predecessor = parent.map(|(identity, distance)| {
+            let parent = state.entries[identity].get().expect("installed parent");
+            MainlinePredecessor {
+                ordinal: identity.ordinal(),
+                index: parent.mainline,
+                records_provenance: parent.commit().ancestry().takes_no_fold(),
+                distance: distance as u64,
+            }
+        });
+        Self::successor(
+            entry.identity().ordinal(),
+            entry.commit().parent().merged_source().is_some(),
+            predecessor,
+            |ordinal| super::mainline::entry(state, ordinal).map(|at| at.mainline),
+        )
+        .expect("admitted first-parent depth")
+    }
+
+    pub(crate) fn successor(
+        ordinal: u64,
+        merges: bool,
+        parent: Option<MainlinePredecessor>,
+        indexed: impl FnOnce(u64) -> Option<MainlineIndex>,
+    ) -> Option<Self> {
+        let (depth, jump, previous_provenance, inherited_merge) = match parent {
+            None => (0, None, None, None),
+            Some(parent) => {
+                let at = parent.index.point(parent.ordinal);
+                let depth = at.depth.checked_add(parent.distance)?;
+                let jump = if parent.distance == 1 {
+                    jump_from(at, &parent.index, indexed)
                 } else {
                     // A horizon splice is one retained edge with the recorded
                     // original distance. Later children can use it directly.
                     at
                 };
-                let previous = if parent.commit().ancestry().takes_no_fold() {
+                let previous = if parent.records_provenance {
                     Some(at)
                 } else {
-                    parent.mainline.previous_provenance
+                    parent.index.previous_provenance
                 };
-                (depth, Some(jump), previous, parent.mainline.last_merge)
-            });
-        let last_merge = if entry.commit().parent().merged_source().is_some() {
-            Some(MainlinePoint {
-                ordinal: entry.identity().ordinal(),
-                depth,
-            })
+                (depth, Some(jump), previous, parent.index.last_merge)
+            }
+        };
+        let last_merge = if merges {
+            Some(MainlinePoint { ordinal, depth })
         } else {
             inherited_merge
         };
-        Self {
+        Some(Self {
             depth,
             jump,
             previous_provenance,
             last_merge,
-        }
+        })
     }
 
     fn point(&self, ordinal: u64) -> MainlinePoint {
@@ -71,18 +93,33 @@ impl MainlineIndex {
     }
 }
 
+/// A row checked against the exact World checkpoint parent and horizon.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CheckpointMainlineEntry {
+    pub(crate) records_provenance: bool,
+    pub(crate) parent: Option<(u64, u64)>,
+    pub(crate) index: MainlineIndex,
+}
+
+pub(crate) struct MainlinePredecessor {
+    pub(crate) ordinal: u64,
+    pub(crate) index: MainlineIndex,
+    pub(crate) records_provenance: bool,
+    pub(crate) distance: u64,
+}
+
 /// Join two consecutive equal-length jumps and the new edge. On a dense
 /// chain jump sizes are 1, 3, 7, ... and the remaining suffix is a skew-binary
 /// decomposition. Insertion reads at most two predecessor indexes.
 fn jump_from(
-    state: &CompositeHistoryCatalogState,
     parent: MainlinePoint,
     index: &MainlineIndex,
+    indexed: impl FnOnce(u64) -> Option<MainlineIndex>,
 ) -> MainlinePoint {
     let Some(one) = index.jump else {
         return parent;
     };
-    let Some(two) = entry(state, one.ordinal).and_then(|entry| entry.mainline.jump) else {
+    let Some(two) = indexed(one.ordinal).and_then(|entry| entry.jump) else {
         return parent;
     };
     if crate::history::dag::joined_jump(parent.depth, one.depth, two.depth) {
@@ -225,4 +262,19 @@ fn parent(
         ordinal: parent.ordinal(),
         depth,
     })
+}
+
+impl CompositeHistoryCatalog {
+    pub(crate) fn bind_checkpoint_index(
+        &self,
+        index: worth_execution::ExecutionOrderedMap<u64, CheckpointMainlineEntry>,
+    ) {
+        let mut state = super::lock_state(&self.state);
+        assert!(state.entries.is_empty());
+        assert!(state.checkpoint_index.replace(index).is_none());
+    }
+
+    pub(crate) fn clear_checkpoint_index(&self) {
+        super::lock_state(&self.state).checkpoint_index.take();
+    }
 }
