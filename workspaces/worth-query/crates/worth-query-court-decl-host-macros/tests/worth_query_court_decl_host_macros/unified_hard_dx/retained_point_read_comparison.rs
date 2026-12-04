@@ -1,4 +1,4 @@
-//! Compare ordinary and explicitly limited reads on the same admitted basis.
+//! Compare ordinary reads and cold pinned reads of the same admitted truth.
 use std::num::NonZeroUsize;
 
 use worth_query_host::facade::{
@@ -16,7 +16,7 @@ use super::super::retained_basis_cursor_disclosure_query::{
 };
 use super::super::retained_basis_cursor_disclosure_schema::HiddenSchema;
 use super::super::retained_point_disclosure::{VaultPointRead, VaultPointRow};
-use super::{Pin, Session};
+use super::{Pin, Runtime, Session};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Refusal {
@@ -26,6 +26,7 @@ pub(super) enum Refusal {
 }
 
 pub(super) fn compared(
+    graph: &Runtime,
     reader: &Session<'_>,
     pin: Option<&Pin>,
     disclosure: u64,
@@ -49,8 +50,8 @@ pub(super) fn compared(
         };
     let scope = reader.fresh_scope();
     let request = reader.request(&scope);
-    let observe = |limit| {
-        let result = match pin {
+    let observe = |basis: Option<&Pin>, limit| {
+        let result = match basis {
             Some(pin) => read(request.at(pin).query(point()), limit),
             None => read(request.query(point()), limit),
         };
@@ -78,7 +79,23 @@ pub(super) fn compared(
                 other => panic!("unexpected query denial: {other:?}"),
             })
     };
-    let actual = observe(None);
-    assert_eq!(actual, observe(Some(NonZeroUsize::MIN)));
+    let actual = observe(pin, None);
+    // A retained observation disables live-head principal and Native scope
+    // custody reuse. Pin the current head when there is no caller pin.
+    let current;
+    let oracle_pin = match pin {
+        Some(pin) => pin,
+        None => {
+            current = graph
+                .with_host_advancement(|phase| request.retain_read(&phase))
+                .expect("host phase")
+                .expect("pin the live head for the oracle");
+            &current
+        }
+    };
+    assert_eq!(actual, observe(Some(oracle_pin), Some(NonZeroUsize::MIN)));
+    if let Ok((_, version)) = &actual {
+        assert_eq!(*version, oracle_pin.relational_snapshot_version().as_u64());
+    }
     actual
 }

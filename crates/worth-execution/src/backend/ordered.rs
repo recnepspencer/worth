@@ -30,11 +30,25 @@ pub(crate) enum OrderedStep<S, O> {
     Complete(S, O),
 }
 
+pub(crate) enum OrderedIdentities<'a> {
+    Single(&'a PartitionIdentity),
+    Canonical(&'a CanonicalUniqueVec<PartitionIdentity>),
+}
+
+impl<'a> OrderedIdentities<'a> {
+    pub(crate) fn as_slice(&self) -> &'a [PartitionIdentity] {
+        match self {
+            Self::Single(identity) => std::slice::from_ref(*identity),
+            Self::Canonical(identities) => identities.as_slice(),
+        }
+    }
+}
+
 /// A sequential dependency chain under the same accounting authority as map.
 /// Each step sees only the preceding committed state and returns a replacement.
 pub(crate) fn run_ordered<S, O, E, F>(
     lease: Option<&ExecutionResourceLease<'_>>,
-    identities: &CanonicalUniqueVec<PartitionIdentity>,
+    identities: OrderedIdentities<'_>,
     initial: S,
     max_state_bytes: u64,
     max_output_bytes: u64,
@@ -66,7 +80,7 @@ where
 
 pub(crate) fn run_ordered_until<S, O, E, F>(
     lease: Option<&ExecutionResourceLease<'_>>,
-    identities: &CanonicalUniqueVec<PartitionIdentity>,
+    identities: OrderedIdentities<'_>,
     initial: S,
     max_state_bytes: u64,
     max_output_bytes: u64,

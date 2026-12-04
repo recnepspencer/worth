@@ -10,8 +10,10 @@ use worth_query_declaration::facade::application_schema::{
 use super::exclusion_groups::WorthQueryInstalledAspectExclusionGroup;
 use super::WorthQueryInstalledApplicationValueBinding;
 
-type InstalledBindingsMap =
-    BTreeMap<ApplicationFieldBindingLocus, Arc<WorthQueryInstalledApplicationValueBinding>>;
+type InstalledBindings = Vec<(
+    ApplicationFieldBindingLocus,
+    Arc<WorthQueryInstalledApplicationValueBinding>,
+)>;
 
 trait FragmentCatalogBacking: Send + Sync + UnwindSafe + RefUnwindSafe {
     fn as_catalog(&self) -> &FragmentCatalog;
@@ -34,11 +36,11 @@ impl FormatsBacking for super::content::Formats {
 }
 
 trait InstalledBindingsBacking: Send + Sync + UnwindSafe + RefUnwindSafe {
-    fn as_bindings(&self) -> &InstalledBindingsMap;
+    fn as_bindings(&self) -> &InstalledBindings;
 }
 
-impl InstalledBindingsBacking for InstalledBindingsMap {
-    fn as_bindings(&self) -> &InstalledBindingsMap {
+impl InstalledBindingsBacking for InstalledBindings {
+    fn as_bindings(&self) -> &InstalledBindings {
         self
     }
 }
@@ -58,7 +60,7 @@ impl Default for WorthQueryInstalledApplicationValueBindingCatalog {
             fragments: Arc::new(FragmentCatalog::default()),
             exclusion_groups: Arc::default(),
             content_formats: Arc::new(super::content::Formats::default()),
-            bindings: Arc::new(InstalledBindingsMap::default()),
+            bindings: Arc::new(InstalledBindings::default()),
         }
     }
 }
@@ -88,7 +90,7 @@ impl WorthQueryInstalledApplicationValueBindingCatalog {
         FormatsBacking::as_formats(&*self.content_formats)
     }
 
-    fn bindings_ref(&self) -> &InstalledBindingsMap {
+    fn bindings_ref(&self) -> &InstalledBindings {
         InstalledBindingsBacking::as_bindings(&*self.bindings)
     }
 
@@ -111,7 +113,9 @@ impl WorthQueryInstalledApplicationValueBindingCatalog {
         >,
         fragments: FragmentCatalog,
     ) -> Self {
-        let bindings: InstalledBindingsMap = bindings
+        // The catalogue's immutable lookup uses the same canonical field
+        // order as the installing BTreeMap.
+        let bindings: InstalledBindings = bindings
             .into_iter()
             .map(|(key, value)| (key, Arc::new(value)))
             .collect();
@@ -181,19 +185,25 @@ impl WorthQueryInstalledApplicationValueBindingCatalog {
         aspect: &str,
         field: &str,
     ) -> Option<&WorthQueryInstalledApplicationValueBinding> {
-        let locus = match owner {
-            ApplicationFieldBindingOwnerKind::Entity => {
-                ApplicationFieldBindingLocus::new(name, aspect, field)
-            }
-            ApplicationFieldBindingOwnerKind::Relation => {
-                ApplicationFieldBindingLocus::for_relation(name, aspect, field)
-            }
-        };
-        self.bindings_ref().get(&locus).map(Arc::as_ref)
+        self.find_field(owner, name, aspect, field).map(Arc::as_ref)
     }
 
-    /// Inspect the existing immutable catalogue after funding its lookup and
-    /// temporary key storage through the caller's request authority.
+    fn find_field(
+        &self,
+        owner: ApplicationFieldBindingOwnerKind,
+        entity: &str,
+        aspect: &str,
+        field: &str,
+    ) -> Option<&Arc<WorthQueryInstalledApplicationValueBinding>> {
+        let bindings = self.bindings_ref();
+        let sought = (entity, aspect, field, owner);
+        let index = bindings
+            .binary_search_by(|(locus, _)| locus.coordinate().cmp(&sought))
+            .ok()?;
+        Some(&bindings[index].1)
+    }
+
+    /// Inspect the existing immutable catalogue after funding its lookup.
     pub fn field_admitted<E>(
         &self,
         entity: &str,
@@ -279,28 +289,17 @@ impl WorthQueryInstalledApplicationValueBindingCatalog {
             .ok_or(AdmittedFieldBindingStop::AccountingOverflow)?;
         let count = self.bindings_ref().len();
         let levels = usize::BITS.saturating_sub(count.max(1).leading_zeros()) as usize;
-        let comparisons = count
-            .min(11)
-            .checked_mul(levels)
+        // Binary search can compare the selected locus once more at the end.
+        let comparisons = levels
+            .checked_add(1)
             .ok_or(AdmittedFieldBindingStop::AccountingOverflow)?;
         let work = comparisons
             .checked_mul(per_key)
-            .and_then(|n| n.checked_add(input))
             .and_then(|n| n.checked_add(2))
             .and_then(|n| u64::try_from(n).ok())
             .ok_or(AdmittedFieldBindingStop::AccountingOverflow)?;
-        let bytes =
-            u64::try_from(input).map_err(|_| AdmittedFieldBindingStop::AccountingOverflow)?;
-        prepare(work, bytes).map_err(AdmittedFieldBindingStop::Admission)?;
-        let locus = match owner {
-            ApplicationFieldBindingOwnerKind::Entity => {
-                ApplicationFieldBindingLocus::new(entity, aspect, field)
-            }
-            ApplicationFieldBindingOwnerKind::Relation => {
-                ApplicationFieldBindingLocus::for_relation(entity, aspect, field)
-            }
-        };
-        Ok(self.bindings_ref().get(&locus))
+        prepare(work, 0).map_err(AdmittedFieldBindingStop::Admission)?;
+        Ok(self.find_field(owner, entity, aspect, field))
     }
 
     pub fn content_formats(&self) -> impl ExactSizeIterator<Item = &worth_query_declaration::facade::application_schema::ApplicationContentBindingRecipe>{
@@ -309,7 +308,9 @@ impl WorthQueryInstalledApplicationValueBindingCatalog {
     pub fn bindings(
         &self,
     ) -> impl ExactSizeIterator<Item = &WorthQueryInstalledApplicationValueBinding> {
-        self.bindings_ref().values().map(Arc::as_ref)
+        self.bindings_ref()
+            .iter()
+            .map(|(_, binding)| binding.as_ref())
     }
 
     pub fn len(&self) -> usize {

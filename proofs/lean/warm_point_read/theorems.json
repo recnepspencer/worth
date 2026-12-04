@@ -55,6 +55,14 @@
     {
       "name": "WarmPointRead.CanonicalSelection.substituting_scope_custody_changes_history_selection",
       "type": "∀ (current pinned : WarmPointRead.CanonicalSelection.NativeReadKey), current.version ≠ pinned.version → current.version ≠ (WarmPointRead.CanonicalSelection.chooseNativeRead pinned (some current)).version"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.borrowed_key_preserves_canonical_index_lookup",
+      "type": "∀ (capacity : Nat) (encoded : List UInt8) (seek : List UInt8 → Option Nat), seek (WarmPointRead.CanonicalSelection.borrowedComparisonKey capacity encoded) = seek encoded"
+    },
+    {
+      "name": "WarmPointRead.CanonicalSelection.dropping_the_spill_can_change_the_selected_entity",
+      "type": "WarmPointRead.CanonicalSelection.borrowedComparisonKey 2 [7, 0, 2] ≠ [7, 0, 1] ∧ ([7, 0, 2] : List UInt8).take 2 = ([7, 0, 1] : List UInt8).take 2"
     }
   ]
 }

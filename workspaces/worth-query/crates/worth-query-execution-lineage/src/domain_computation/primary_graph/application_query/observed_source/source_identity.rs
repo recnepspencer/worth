@@ -106,10 +106,11 @@ impl Drop for WorthQueryObservedSourceMeaning {
 
 struct WorthQueryObservedSourceMeaningRegistryState {
     next_ordinal: u64,
-    inline: Option<(
+    // One row and its distinct result-set source are the common scalar pair.
+    inline: [Option<(
         WorthQueryObservedSourceCoordinate,
         material_storage::CoordinateMeanings,
-    )>,
+    )>; 2],
     meanings: BTreeMap<WorthQueryObservedSourceCoordinate, material_storage::CoordinateMeanings>,
 }
 
@@ -125,7 +126,7 @@ impl WorthQueryObservedSourceMeaningRegistry {
             runtime_authority,
             state: Arc::new(Mutex::new(WorthQueryObservedSourceMeaningRegistryState {
                 next_ordinal: 1,
-                inline: None,
+                inline: [None, None],
                 meanings: BTreeMap::new(),
             })),
         }

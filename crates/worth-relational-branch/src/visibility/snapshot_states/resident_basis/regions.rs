@@ -2,14 +2,16 @@
 use crate::identity::data::PartitionId;
 use crate::storage::residency::{Full, Head, RelationalResidencyLease};
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 enum AcceptedRegion {
     Head(RelationalResidencyLease<Head>),
     Full(RelationalResidencyLease<Full>),
 }
+/// Point leases need no whole-region roster. Initialize it at the first
+/// retained Head or Full demand, while point reads can observe it empty.
 #[derive(Default)]
-pub(super) struct ReadRegionCustody(Mutex<BTreeMap<PartitionId, AcceptedRegion>>);
+pub(super) struct ReadRegionCustody(OnceLock<Mutex<BTreeMap<PartitionId, AcceptedRegion>>>);
 impl std::fmt::Debug for ReadRegionCustody {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         out.debug_struct("ReadRegionCustody")
@@ -18,7 +20,10 @@ impl std::fmt::Debug for ReadRegionCustody {
 }
 impl ReadRegionCustody {
     pub(super) fn has_head(&self, id: PartitionId) -> bool {
-        self.0
+        let Some(regions) = self.0.get() else {
+            return false;
+        };
+        regions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&id)
@@ -28,7 +33,10 @@ impl ReadRegionCustody {
             })
     }
     pub(super) fn has_full(&self, id: PartitionId) -> bool {
-        self.0
+        let Some(regions) = self.0.get() else {
+            return false;
+        };
+        regions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&id)
@@ -39,6 +47,7 @@ impl ReadRegionCustody {
     }
     pub(super) fn retain_head(&self, id: PartitionId, lease: RelationalResidencyLease<Head>) {
         self.0
+            .get_or_init(Mutex::default)
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .entry(id)
@@ -47,6 +56,7 @@ impl ReadRegionCustody {
     pub(super) fn retain_full(&self, id: PartitionId, lease: RelationalResidencyLease<Full>) {
         let mut regions = self
             .0
+            .get_or_init(Mutex::default)
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !matches!(regions.get(&id), Some(AcceptedRegion::Full(_))) {

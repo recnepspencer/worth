@@ -10,6 +10,10 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/principal_read_reuse.rs:40-62 sha256:453db0515469fd83dd41c139c75e4f6bb077d7244365a1280685257c24eec8e8
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/resolution/selected_product.rs:285-294 sha256:bbc7f3b029cef25574ad7ee643165bf48de07b40faa8103762d8bb96014ea86d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/application_disclosure/decision/governance.rs:235-260 sha256:45a8d39538cbdb49f6c455d38ec17be7879bada645267130f14db27788853e9e
+-- proof-mirror: crates/worth-relational-contracts/src/aspect_wire/aspect_value_canonical_codec/writing.rs:31-55 sha256:fc4f21f03453ae50a6ecaed914b02115b3b8178a82145fc053857392caf030b7
+-- proof-mirror: crates/worth-relational-contracts/src/indexes/data/entry_map.rs:31-42 sha256:0365cf56f9b4c91339869f65ba323abe0356e82b9110b921f43dfb1b6544b63a
+-- proof-mirror: crates/worth-relational-indexes/src/indexes/access/prepared_entity_field_lookup.rs:118-169 sha256:0f7fcd31a1381f8c1db0c1abfa7eaacb0d5c6662944b436295931fc5cc5f3bbf
+-- proof-mirror: crates/worth-relational-contracts/src/storage/data/authoritative_field_comparison_key.rs:63-66 sha256:1c34cbe6b7c0ebcf3c67f5c40e15c1ce9a4d398ef77b54ca0d46401e413a0244
 /-!
 Exact point-read selection through ordinary admission. A pinned read carries
 an occurrence and commit; authorization and disclosure come from the live
@@ -186,5 +190,19 @@ theorem substituting_scope_custody_changes_history_selection (current pinned : N
     (different : current.version ≠ pinned.version) :
     current.version ≠ (chooseNativeRead pinned (some current)).version := by
   simpa [scope_custody_preserves_native_selection] using different
+
+/-- A key's inline prefix and its spill preserve one complete canonical emission. -/
+def borrowedComparisonKey (capacity : Nat) (encoded : List UInt8) : List UInt8 :=
+  encoded.take capacity ++ encoded.drop capacity
+
+theorem borrowed_key_preserves_canonical_index_lookup
+    (capacity : Nat) (encoded : List UInt8) (seek : List UInt8 → Option Nat) :
+    seek (borrowedComparisonKey capacity encoded) = seek encoded := by
+  simp [borrowedComparisonKey]
+
+theorem dropping_the_spill_can_change_the_selected_entity :
+    borrowedComparisonKey 2 [7, 0, 2] ≠ [7, 0, 1] ∧
+    ([7, 0, 2] : List UInt8).take 2 = ([7, 0, 1] : List UInt8).take 2 := by
+  decide
 
 end WarmPointRead.CanonicalSelection

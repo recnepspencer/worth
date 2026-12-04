@@ -20,11 +20,15 @@ module CanonicalPointReadTrace {
     MatchesReference,
     world.lifecycleIncarnation == state.lifecycleIncarnation,
     world.head == state.head,
-    (state.took == "LiveRead" or state.took == "PinnedRead") implies and {
+    if (state.took == "LiveRead" or state.took == "PinnedRead") and {
       answer.denial == state.denial,
       answer.commitId == state.selected,
       answer.value == state.value,
+      // Pin the reported value to the selected truth even if a lookup
+      // forwards a different posting. Denied reads name no commit.
+      if (state.denial == "") world.values.get(state.selected) == state.value
+      else state.selected == 0,
       state.secret >= 0 implies answer.secret == (state.secret == 1),
-    },
+    } else true,
   }
 }

@@ -90,6 +90,10 @@ impl WorthQueryExecutionResourceSupport {
         self.capacity.capacity_subject_identity()
     }
 
+    pub(super) fn shared_identity(&self) -> &Arc<str> {
+        &self.identity
+    }
+
     pub(super) fn capacity(&self) -> &Arc<dyn WorthQueryExecutionCapacityPort> {
         &self.capacity
     }

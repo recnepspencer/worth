@@ -87,7 +87,7 @@ impl WorthQueryApplicationBasisRegistry {
             WorthQueryApplicationBasisIdentity::new(
                 basis.identity().runtime_instance_id(),
                 snapshot.snapshot_id(),
-                basis.descriptor().clone(),
+                Arc::clone(basis.shared_descriptor()),
                 WorthQueryApplicationBasisSelectionIdentity::Relational,
             ),
             basis,

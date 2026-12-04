@@ -29,6 +29,11 @@ impl SnapshotHandle {
         &self.branch_id
     }
 
+    /// Retain the descriptive branch name without retaining snapshot authority.
+    pub fn shared_branch_id(&self) -> &std::sync::Arc<BranchId> {
+        &self.branch_id
+    }
+
     pub const fn snapshot_id(&self) -> SnapshotId {
         self.snapshot_id
     }

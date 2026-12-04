@@ -182,3 +182,38 @@ module ReusesRevokedPrincipal {
 module SubstitutesScopeSnapshotForPinnedRead {
   import CanonicalPointRead(CHECK_INCARNATION = true, APPLY_CURRENT_DISCLOSURE = true, CHECK_PRINCIPAL_REVISION = true, CHECK_SCOPE_SNAPSHOT = false).* from "./CanonicalPointRead"
 }
+
+// The stack-backed encoder produces the complete key even when two valid
+// keys share the entire inline prefix. Exact record verification still
+// rejects a key that selected a different posting.
+module NativeFieldSeek {
+  const COMPARE_COMPLETE_KEY: bool
+  val first = [7, 0, 1]
+  val second = [7, 0, 2]
+  val missing = [7, 0, 3]
+  val indexed = Map(first -> 1, second -> 2, missing -> 0)
+
+  var found: int
+  var expected: int
+
+  action init = all { found' = 0, expected' = 0 }
+  action step = {
+    nondet key = oneOf(Set(first, second, missing))
+    val compared = if (COMPARE_COMPLETE_KEY) key else first
+    val candidate = indexed.get(compared)
+    all {
+      expected' = indexed.get(key),
+      found' = if (candidate != 0 and compared != key) -1 else candidate,
+    }
+  }
+
+  val MatchesOwnedKey = found == expected
+}
+
+module NativeFieldSeekSafety {
+  import NativeFieldSeek(COMPARE_COMPLETE_KEY = true).* from "./CanonicalPointRead"
+}
+
+module TruncatesNativeFieldKey {
+  import NativeFieldSeek(COMPARE_COMPLETE_KEY = false).* from "./CanonicalPointRead"
+}

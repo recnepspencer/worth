@@ -31,6 +31,29 @@ pub struct SourceFacts {
     pub allocation: Option<Arc<SourceFactsAllocation>>,
 }
 
+impl SourceFacts {
+    /// One direct scope root has a single canonical entity fact. There is no
+    /// frontier to deduplicate or order before retaining that fact.
+    pub fn for_entity(
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        allocation: Option<&Arc<SourceFactsAllocation>>,
+        entity: EntityId,
+    ) -> Result<Self, worth_relational::facade::transactions::RelationalExecutionDenialCause> {
+        if let Some(allocation) = allocation {
+            allocation.claim_slice::<EntityId>(execution, 1)?;
+        }
+        let entities = builder::collect_facts(std::iter::once(entity))?;
+        Ok(Self {
+            entities,
+            aspects: Vec::new(),
+            adjacencies: Vec::new(),
+            walks: None,
+            derived: None,
+            allocation: allocation.cloned(),
+        })
+    }
+}
+
 impl PartialEq for SourceFacts {
     fn eq(&self, other: &Self) -> bool {
         self.entities == other.entities

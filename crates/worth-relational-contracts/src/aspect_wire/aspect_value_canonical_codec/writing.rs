@@ -26,6 +26,34 @@ pub fn encode_aspect_value(value: &AspectValue) -> Vec<u8> {
     bytes
 }
 
+/// Lend one body's exact canonical bytes. Short comparisons use the stack;
+/// larger values use request-local backing for the same encoding.
+pub(crate) fn with_encoded_aspect_value<R>(
+    value: &AspectValue,
+    read: impl FnOnce(&[u8]) -> R,
+) -> R {
+    struct ComparisonBytes(smallvec::SmallVec<[u8; 64]>);
+
+    impl CanonicalAspectOutput for ComparisonBytes {
+        type Error = std::convert::Infallible;
+
+        fn bytes(&mut self, bytes: &[u8]) -> Result<(), Self::Error> {
+            self.0.extend_from_slice(bytes);
+            Ok(())
+        }
+
+        fn length(&mut self, length: usize) -> Result<(), Self::Error> {
+            self.u32_le(length as u32)
+        }
+    }
+
+    let mut bytes = ComparisonBytes(smallvec::SmallVec::with_capacity(
+        encoded_aspect_value_len(value).unwrap_or(0),
+    ));
+    let Ok(()) = write_aspect_value(&mut bytes, value);
+    read(&bytes.0)
+}
+
 /// Exact canonical key backing length before encoding allocates its Vec.
 pub fn encoded_aspect_value_len(value: &AspectValue) -> Option<usize> {
     let text = |text: &str| {

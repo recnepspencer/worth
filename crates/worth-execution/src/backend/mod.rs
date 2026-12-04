@@ -51,7 +51,8 @@ pub use meter::{
     ExecutionWorkLoanDenial, KernelContext, KernelFailure, KernelStop,
 };
 pub(crate) use ordered::{
-    ordered_memory_requirement, run_ordered, run_ordered_until, OrderedOutcome, OrderedStep,
+    ordered_memory_requirement, run_ordered, run_ordered_until, OrderedIdentities, OrderedOutcome,
+    OrderedStep,
 };
 pub use port::BatchStop;
 pub(crate) use port::{

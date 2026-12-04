@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{
     WorthQueryAdmittedExecutionResourcePlan, WorthQueryAdmittedWorkflowResourcePlan,
     WorthQueryExecutionCapacityReservation, WorthQueryExecutionResourceSupport,
@@ -9,12 +11,12 @@ pub(crate) use graph_identity::WorthQueryGraphCapacityReservationIdentityExhaust
 pub struct WorthQueryCapacityReservedExecutionResourcePlan {
     resources: WorthQueryAdmittedExecutionResourcePlan,
     provider_reservations: Vec<Box<dyn WorthQueryExecutionCapacityReservation>>,
-    release_identity: String,
+    release_identity: Arc<str>,
 }
 
 pub(crate) struct WorthQueryReservedGraphProviderCapacity {
     identity: WorthQueryGraphCapacityReservationIdentity,
-    support_identity: String,
+    support_identity: Arc<str>,
     reservation: Box<dyn WorthQueryExecutionCapacityReservation>,
 }
 
@@ -107,7 +109,7 @@ pub enum WorthQueryExecutionCapacityReservationScope {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryExecutionCapacityReleaseReceipt {
     graph_reservation: Option<WorthQueryGraphCapacityReservationIdentity>,
-    resource_plan_identity: String,
+    resource_plan_identity: Arc<str>,
     scope: WorthQueryExecutionCapacityReservationScope,
     released_reservation_count: usize,
 }
@@ -132,7 +134,7 @@ impl WorthQueryExecutionCapacityReleaseReceipt {
 pub fn reserve_execution_resource_plan(
     mut resources: WorthQueryAdmittedExecutionResourcePlan,
 ) -> Option<WorthQueryCapacityReservedExecutionResourcePlan> {
-    let release_identity = resources.identity().to_owned();
+    let release_identity = resources.identity().into();
     resources.record_capacity_reservation_check();
     let provider_reservations = reserve_plans(std::iter::once(&resources))?;
     resources.record_capacity_reservation();
@@ -164,7 +166,7 @@ pub(crate) fn reserve_graph_provider_capacity(
     };
     Ok(Some(WorthQueryReservedGraphProviderCapacity {
         identity,
-        support_identity: support.identity().to_owned(),
+        support_identity: Arc::clone(support.shared_identity()),
         reservation,
     }))
 }
@@ -176,17 +178,14 @@ pub(crate) fn reserve_graph_provider_capacity_admitted<Stop>(
     Option<WorthQueryReservedGraphProviderCapacity>,
     WorthQueryCapacityReservationAdmissionStop<Stop>,
 > {
-    // The capacity implementation owns its atomic/Arc/Box quote. The support
-    // owner knows the exact copied identity that the reservation retains.
+    // The capacity implementation owns its atomic/Arc/Box quote. The
+    // installed support identity needs only a shared retain.
     admit(3, 0).map_err(WorthQueryCapacityReservationAdmissionStop::Admission)?;
-    let identity_bytes = u64::try_from(support.identity().len())
-        .map_err(|_| WorthQueryCapacityReservationAdmissionStop::AccountingOverflow)?;
     let (reservation_work, reservation_bytes) = support
         .capacity()
         .reservation_preflight_cost()
         .ok_or(WorthQueryCapacityReservationAdmissionStop::AccountingOverflow)?;
-    admit(identity_bytes, identity_bytes)
-        .map_err(WorthQueryCapacityReservationAdmissionStop::Admission)?;
+    admit(1, 0).map_err(WorthQueryCapacityReservationAdmissionStop::Admission)?;
     admit(reservation_work, reservation_bytes)
         .map_err(WorthQueryCapacityReservationAdmissionStop::Admission)?;
     reserve_graph_provider_capacity(support)
@@ -209,7 +208,7 @@ fn release_reservations(
     drop(reservations);
     WorthQueryExecutionCapacityReleaseReceipt {
         graph_reservation: None,
-        resource_plan_identity: resource_plan_identity.to_owned(),
+        resource_plan_identity: resource_plan_identity.into(),
         scope,
         released_reservation_count,
     }

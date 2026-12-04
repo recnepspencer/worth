@@ -11,7 +11,8 @@ use worth_foundational::facade::{AspectKey, FieldKey};
 use worth_relational::facade::{identity::EntityId, runtime::VisibilityProjectionView};
 use {
     crate::domain_computation::primary_graph::{
-        source_facts::SourceFactsBuilder, structural_walk::StructuralWalkDependencies,
+        source_facts::{SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
+        structural_walk::StructuralWalkDependencies,
         WorthQueryPrimaryGraphLayout,
     },
     worth_query_execution_contracts::facade::SourceFactReadDenial,
@@ -26,9 +27,7 @@ pub struct RootPathSourceBuilder {
 impl RootPathSourceBuilder {
     pub fn for_material_source(
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        allocation: Option<
-            &Arc<crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation>,
-        >,
+        allocation: Option<&Arc<SourceFactsAllocation>>,
     ) -> Result<Self, WorthQueryApplicationReadExecutionDenial> {
         let mut source = Self::default();
         if let Some(allocation) = allocation {
@@ -197,4 +196,17 @@ fn source_denial(
             subject,
         ),
     }
+}
+
+pub(super) fn direct_root_source(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    entity: EntityId,
+    allocation: Option<&Arc<SourceFactsAllocation>>,
+) -> Result<Arc<WorthQueryObservedRootSelection>, WorthQueryApplicationReadExecutionDenial> {
+    let denied = |cause| relational_read_denial(cause, "source witness allocation");
+    let facts = SourceFacts::for_entity(execution, allocation, entity).map_err(denied)?;
+    facts
+        .admit_container::<WorthQueryObservedRootSelection>(execution)
+        .map_err(denied)?;
+    Ok(Arc::new(WorthQueryObservedRootSelection::new(facts, None)))
 }

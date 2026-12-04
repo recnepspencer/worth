@@ -20,6 +20,7 @@ mod comparison;
 use comparison::{compared, Refusal};
 
 type Home = WorthQueryApplicationHome<HiddenSchema, HiddenOrderProgram>;
+type Runtime = WorthQueryPrimaryGraphApplicationRuntime<HiddenSchema>;
 type Session<'home> = WorthQueryHostSession<'home, HiddenSchema, HiddenOrderProgram>;
 type Pin = WorthQueryApplicationReadObservation;
 
@@ -77,7 +78,20 @@ fn exercise(seed: u64) {
         .unwrap()
         .unwrap();
     let mut events = vec![step("Init", 1, 1), step("Pin", 1, 1)];
-    check(&reader, Some(&pin), 2, true, 1, &mut events);
+    check(graph, &reader, Some(&pin), 2, true, 1, &mut events);
+    let check_views = |disclosure, visible, head, events: &mut Vec<Value>| {
+        for pinned in [seed % 2 == 0, seed % 2 != 0] {
+            check(
+                graph,
+                &reader,
+                pinned.then_some(&pin),
+                disclosure,
+                visible,
+                head,
+                events,
+            );
+        }
+    };
 
     let edit = |disclosure, active| {
         owner
@@ -97,7 +111,7 @@ fn exercise(seed: u64) {
     restricted["argument"] = json!(2);
     events.push(restricted);
     assert_eq!(
-        compared(&reader, Some(&pin), 2),
+        compared(graph, &reader, Some(&pin), 2),
         Err(Refusal::Authority(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing,
@@ -105,7 +119,7 @@ fn exercise(seed: u64) {
         ))
     );
     for _ in 0..1 + ((seed ^ (seed >> 2)) % 3) {
-        check_views(&reader, &pin, 1, false, 2, seed, &mut events);
+        check_views(1, false, 2, &mut events);
         let undone = owner
             .undo()
             .undo(owner.undo().cursor().unwrap().head)
@@ -115,7 +129,7 @@ fn exercise(seed: u64) {
             before.selected_commit()
         );
         events.push(step("Undo", 1, 1));
-        check_views(&reader, &pin, 2, true, 1, seed, &mut events);
+        check_views(2, true, 1, &mut events);
         let redone = owner.undo().redo(undone.current_head).unwrap();
         assert_eq!(
             redone.current_head.selected_commit(),
@@ -123,12 +137,13 @@ fn exercise(seed: u64) {
         );
         events.push(step("Redo", 1, 2));
     }
-    check_views(&reader, &pin, 1, false, 2, seed, &mut events);
+    check_views(1, false, 2, &mut events);
 
     edit(3, 1);
     events.push(step("RevokePolicy", 1, 2));
     for pinned in [false, true] {
         expect_refused(
+            graph,
             &reader,
             pinned.then_some(&pin),
             3,
@@ -144,6 +159,7 @@ fn exercise(seed: u64) {
     events.push(step("RevokeGrant", 1, 2));
     for pinned in [false, true] {
         expect_refused(
+            graph,
             &reader,
             pinned.then_some(&pin),
             1,
@@ -163,6 +179,7 @@ fn exercise(seed: u64) {
     events.push(step("RevokePrincipal", 1, 2));
     for pinned in [false, true] {
         expect_refused(
+            graph,
             &reader,
             pinned.then_some(&pin),
             1,
@@ -193,13 +210,13 @@ fn exercise(seed: u64) {
     assert_eq!(new_pin.branch_identity(), pin.branch_identity());
     assert_ne!(new_pin.branch_incarnation(), pin.branch_incarnation());
     assert_eq!(
-        compared(&replacement, Some(&pin), 2),
+        compared(graph, &replacement, Some(&pin), 2),
         Err(Refusal::RetiredPin)
     );
     let mut event = step("PinnedRead", 2, 1);
     event["denial"] = json!("ForeignBasis");
     events.push(event);
-    let (rows, version) = compared(&replacement, None, 2).unwrap();
+    let (rows, version) = compared(graph, &replacement, None, 2).unwrap();
     assert_eq!(version, new_pin.relational_snapshot_version().as_u64());
     assert_eq!(
         rows,
@@ -224,28 +241,8 @@ fn exercise(seed: u64) {
     write_trace(seed, events);
 }
 
-fn check_views(
-    reader: &Session<'_>,
-    pin: &Pin,
-    disclosure: u64,
-    visible: bool,
-    head: u64,
-    seed: u64,
-    events: &mut Vec<Value>,
-) {
-    for pinned in [seed % 2 == 0, seed % 2 != 0] {
-        check(
-            reader,
-            pinned.then_some(pin),
-            disclosure,
-            visible,
-            head,
-            events,
-        );
-    }
-}
-
 fn expect_refused(
+    graph: &Runtime,
     reader: &Session<'_>,
     pin: Option<&Pin>,
     disclosure: u64,
@@ -253,7 +250,7 @@ fn expect_refused(
     expected: Refusal,
     events: &mut Vec<Value>,
 ) {
-    assert_eq!(compared(reader, pin, disclosure), Err(expected));
+    assert_eq!(compared(graph, reader, pin, disclosure), Err(expected));
     let mut event = step(read_action(pin.is_some()), 1, 2);
     event["denial"] = json!(denial);
     events.push(event);
@@ -284,6 +281,7 @@ fn principal(home: &Home, name: &str) -> WorthQueryAuthenticatedExternalPrincipa
 }
 
 fn check(
+    graph: &Runtime,
     reader: &Session<'_>,
     pin: Option<&Pin>,
     disclosure: u64,
@@ -292,7 +290,7 @@ fn check(
     events: &mut Vec<Value>,
 ) {
     let (rows, version) =
-        compared(reader, pin, disclosure).expect("grant admits the selected view");
+        compared(graph, reader, pin, disclosure).expect("grant admits the selected view");
     if let Some(pin) = pin {
         assert_eq!(version, pin.relational_snapshot_version().as_u64());
     }
