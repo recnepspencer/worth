@@ -20,11 +20,14 @@ pub(super) fn resolve(
             continue;
         };
         let mut selected = None;
+        let mut rejected = None;
+        let mut candidates = 0;
         for candidate in snapshot
             .entity_kinds
             .iter()
             .filter(|candidate| &candidate.kind_name == entity)
         {
+            candidates += 1;
             let actual = source
                 .entity_registration(candidate.kind_id)
                 .map_err(relational_schema_denial)?;
@@ -36,17 +39,19 @@ pub(super) fn resolve(
                 actual.kind_id,
                 contracts.by_entity.get(entity).cloned().unwrap_or_default(),
             )?;
-            if expected
+            let expected = expected
                 .entity_registration(actual.kind_id)
-                .map_err(relational_schema_denial)?
-                == actual
-                && selected.replace(actual.clone()).is_some()
-            {
-                return Err(invalid_member("ambiguous original application entity role"));
+                .map_err(relational_schema_denial)?;
+            if let Some(denial) = registration_mismatch::entity(actual, expected) {
+                rejected = Some(denial);
+            } else if selected.replace(actual.clone()).is_some() {
+                return Err(registration_mismatch::mismatch(format!(
+                    "entity {entity}: ambiguous original application role"
+                )));
             }
         }
-        let selected = selected
-            .ok_or_else(|| invalid_member("original application entity role is missing"))?;
+        let selected =
+            selected.ok_or_else(|| unresolved("entity", entity, candidates, rejected))?;
         entities.insert(entity.clone(), selected.kind_id);
         physical = physical
             .register_entity_kind(selected)
@@ -63,11 +68,14 @@ pub(super) fn resolve(
             continue;
         };
         let mut selected = None;
+        let mut rejected = None;
+        let mut candidates = 0;
         for candidate in snapshot
             .relation_kinds
             .iter()
             .filter(|candidate| &candidate.kind_name == relation)
         {
+            candidates += 1;
             let actual = source
                 .relation_registration(candidate.kind_id)
                 .map_err(relational_schema_denial)?;
@@ -87,22 +95,38 @@ pub(super) fn resolve(
                     .cloned()
                     .unwrap_or_default(),
             )?;
-            if expected
+            let expected = expected
                 .relation_registration(actual.kind_id)
-                .map_err(relational_schema_denial)?
-                == actual
-                && selected.replace(actual.kind_id).is_some()
-            {
-                return Err(invalid_member(
-                    "ambiguous original application relation role",
-                ));
+                .map_err(relational_schema_denial)?;
+            if let Some(denial) = registration_mismatch::relation(actual, expected) {
+                rejected = Some(denial);
+            } else if selected.replace(actual.kind_id).is_some() {
+                return Err(registration_mismatch::mismatch(format!(
+                    "relation {relation}: ambiguous original application role"
+                )));
             }
         }
         relations.insert(
             relation.clone(),
-            selected
-                .ok_or_else(|| invalid_member("original application relation role is missing"))?,
+            selected.ok_or_else(|| unresolved("relation", relation, candidates, rejected))?,
         );
     }
     Ok((entities, relations))
+}
+
+fn unresolved(
+    class: &str,
+    kind: &str,
+    candidates: usize,
+    rejected: Option<WorthQuerySchemaLayoutDenial>,
+) -> WorthQuerySchemaLayoutDenial {
+    match (candidates, rejected) {
+        (_, None) => registration_mismatch::mismatch(format!(
+            "{class} {kind}: kind missing from stored registration"
+        )),
+        (1, Some(denial)) => denial,
+        (_, Some(_)) => registration_mismatch::mismatch(format!(
+            "{class} {kind}: no stored candidate matches the installed registration"
+        )),
+    }
 }
