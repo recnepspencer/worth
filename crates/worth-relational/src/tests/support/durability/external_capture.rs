@@ -112,30 +112,18 @@ impl OwnedOutputFixture {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         medium: Option<&Arc<OwnedTestDurableMedium>>,
     ) -> Self {
-        Self::publish_with(execution, medium, |_| {})
-    }
-
-    /// Publish the same deterministic birth after `edit` changes its request.
-    pub(crate) fn publish_with(
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        medium: Option<&Arc<OwnedTestDurableMedium>>,
-        edit: impl FnOnce(
-            &mut crate::mvcc::publication::application_publication::RequiredOutputPublication,
-        ),
-    ) -> Self {
         let (runtime, receipt) = owned_output_runtime(medium);
         let (owner, installed) = receipt.issue_application_publication_owner();
         let installed =
             installed.with_source_scope_owned_producers([("owned".to_owned(), KindId(1))]);
         let source = create_entity(execution, &runtime, "owned-source");
-        let (born, output) = publish_owned_birth_with(
+        let (born, output) = publish_owned_birth(
             execution,
             &runtime,
             &installed,
             &owner,
             source,
             "owned-output",
-            edit,
         );
         Self {
             runtime,
@@ -169,18 +157,6 @@ pub(crate) fn publish_owned_birth(
     source: crate::identity::data::EntityId,
     key: &str,
 ) -> (CommitResult, crate::identity::data::EntityId) {
-    publish_owned_birth_with(execution, runtime, installed, owner, source, key, |_| {})
-}
-
-fn publish_owned_birth_with(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    installed: &crate::mvcc::publication::application_publication::RelationalInstalledApplicationPublicationAuthority,
-    owner: &worth_proof::InstalledApplicationPublicationOwner,
-    source: crate::identity::data::EntityId,
-    key: &str,
-    edit: impl FnOnce(&mut crate::mvcc::publication::application_publication::RequiredOutputPublication),
-) -> (CommitResult, crate::identity::data::EntityId) {
     let target = crate::transactions::data::CreatedEntityRef {
         partition_id: PartitionId::main(),
         kind_id: KindId(1),
@@ -198,7 +174,6 @@ fn publish_owned_birth_with(
     {
         meaning.source_scope = source;
     }
-    edit(&mut birth);
     let born = publish_owned_output(execution, runtime, installed, batch_create(key), birth);
     let output = born.created_entity(&target).unwrap();
     (born, output)

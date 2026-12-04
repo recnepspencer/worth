@@ -8,6 +8,7 @@ pub(crate) mod ownership {
     pub use worth_relational_publication::internal_port::publication::ownership::*;
     // Runtime owns the certification name used by its existing Query callers.
     pub use worth_relational_publication::internal_port::publication::ownership::CurrentOwnershipLocalityObservation as CurrentOwnershipLocalityForTest;
+    pub use worth_relational_publication::internal_port::publication::ownership::OriginEntryIntegrityObservation as OriginEntryIntegrityForTest;
 }
 pub(crate) use worth_relational_branch::internal_port::publication::{data, patch};
 pub(crate) use worth_relational_contracts::internal_port::publication::close_custody;
