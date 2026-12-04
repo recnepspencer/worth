@@ -156,7 +156,7 @@ fn same_transcript([alike, hidden]: &Pair) -> String {
     seen
 }
 
-pub(super) fn preview(room: &Stockroom, into: &str, from: &str) -> PreviewOutcome {
+pub(crate) fn preview(room: &Stockroom, into: &str, from: &str) -> PreviewOutcome {
     let session = room.session_of("counsel");
     let preview =
         session

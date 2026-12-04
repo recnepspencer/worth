@@ -62,3 +62,24 @@ pub fn dependency_weight() -> DependencyWeight {
 #[derive(WorthQueryRelation)]
 #[worth_query(to = Owner, from = Owner, reference(StockSchema, Records))]
 pub struct GovernsFor;
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = ItemView, root = Item, scope = ItemRow::COL.sku, root_path(DependsOn), limits = 16,
+)]
+pub struct ReadDependencies {
+    #[worth_query(scope)]
+    pub sku: String,
+}
+
+#[derive(Clone, Debug, WorthQuery)]
+#[worth_query(
+    schema = StockSchema, context = Desktop, namespace = STOCK, member,
+    result = ItemView, root = Item, scope = ComponentRow::COL.component_key,
+    root_path(OwnedBy), limits = 1,
+)]
+pub struct ReadComponentOwner {
+    #[worth_query(scope)]
+    pub component_key: String,
+}
