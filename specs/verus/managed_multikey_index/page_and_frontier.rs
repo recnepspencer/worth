@@ -1,6 +1,6 @@
 //! proof-mirror: crates/worth-relational-indexes/src/multikey_postings/bm25_topk.rs:136-303 sha256:a27ddc508808bc76101c939ced3df21e5b71dad728e2dfb397de80a3a415b9fb
 //! proof-mirror: crates/worth-relational-indexes/src/multikey_postings/posting_tree.rs:57-137 sha256:a5532312bbbaeec7df36038d19af57a589d26f1911051acda4c220237743af1a
-//! proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:139-316 sha256:3a25855edbe564e4531b914bbac862c55eda0b190afbf3bba71b0d098dd2c3e1
+//! proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:151-334 sha256:0a2f4324923aa0daa4df5666658df8555a2d8f8df075b7333ac3deddbd871b16
 use vstd::prelude::*;
 
 verus! {

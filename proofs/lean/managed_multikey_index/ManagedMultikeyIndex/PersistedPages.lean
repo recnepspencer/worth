@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:83-316 sha256:e392ea4551f7fe1ee83490ad3eee89b24a2cd8dd606503ff80f6b9da75148e6f
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/persisted_pages.rs:30-334 sha256:d6b3a08161448da21ee5afcec3faf821784fe568b9d44468bba415a2f9fde43f
 import ManagedMultikeyIndex.TimeM
 import ManagedMultikeyIndex.CanonicalEmit
 import ManagedMultikeyIndex.PostingList
@@ -48,6 +48,36 @@ structure IndexStamp where
 /-- Collision-resistance / sound-commitment hypothesis for `commit`. -/
 def CommitInjective (commit : OrderedPostingIndex → Digest) : Prop :=
   ∀ p1 p2, commit p1 = commit p2 → p1 = p2
+
+/-- Metadata used to route and bound a leaf before loading its body. -/
+structure PostingHeader where
+  key : Key
+  ordinal : Nat
+  low : RowId
+  high : RowId
+  maxTf : Nat
+  minLength : Nat
+  count : Nat
+  bodyDigest : Digest
+  deriving DecidableEq, Repr
+
+structure ManifestCommitmentInput where
+  stamp : IndexStamp
+  postings : List PostingHeader
+  documents : List Digest
+  deriving DecidableEq, Repr
+
+/-- Changing a routing or scoring header cannot preserve the original root
+    commitment, even when every leaf identity and body remains available.
+    Injectivity is the modeled cryptographic collision-resistance assumption. -/
+theorem rejects_changed_posting_directory
+    (commit : ManifestCommitmentInput → Digest)
+    (collisionFree : ∀ first second, commit first = commit second → first = second)
+    (original : ManifestCommitmentInput) (changed : List PostingHeader)
+    (different : changed ≠ original.postings) :
+    commit { original with postings := changed } ≠ commit original := by
+  intro accepted
+  exact different (congrArg ManifestCommitmentInput.postings (collisionFree _ _ accepted))
 
 /-- Persisted derived index root loaded on cold reopen. Integrity is checked by
     recomputing `commit img.pages` against `img.storedDigest`. -/

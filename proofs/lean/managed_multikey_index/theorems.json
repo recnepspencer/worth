@@ -195,6 +195,10 @@
     {
       "name": "ManagedMultikeyIndex.PersistedPages.bounded_append_keeps_wire_limit",
       "type": "∀ (encoded incoming output : Nat), encoded ≤ ManagedMultikeyIndex.PersistedPages.maxPageBytes → ManagedMultikeyIndex.PersistedPages.appendBounded encoded incoming = some output → output ≤ ManagedMultikeyIndex.PersistedPages.maxPageBytes"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PersistedPages.rejects_changed_posting_directory",
+      "type": "∀ (commit : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput → ManagedMultikeyIndex.PersistedPages.Digest), (∀ (first second : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput), commit first = commit second → first = second) → ∀ (original : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput) (changed : List ManagedMultikeyIndex.PersistedPages.PostingHeader), changed ≠ original.postings → commit { original with postings := changed } ≠ commit original"
     }
   ]
 }

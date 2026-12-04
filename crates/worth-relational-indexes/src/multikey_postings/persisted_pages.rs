@@ -11,7 +11,7 @@ use std::{ops::Bound, sync::Arc};
 
 use super::bm25_topk::Bm25BlockSummary;
 use super::posting_index::{
-    summarize_entries, MultikeyPostingIndex, PostingBlock, RowDocMeta, POSTING_BLOCK_SIZE,
+    MultikeyPostingIndex, PostingBlock, PostingEntry, RowDocMeta, POSTING_BLOCK_SIZE,
 };
 use super::posting_tree::PostingTree;
 
@@ -27,27 +27,31 @@ pub struct PersistedMultikeyIndexStamp {
     pub domain_version: u32,
 }
 
-/// One sealed persisted posting page for a single key block.
+/// Routing and scoring metadata that can be authenticated without loading a leaf.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct PersistedPostingPage<K, R> {
+pub struct PersistedPostingPageHeader<K, R> {
     pub key: K,
     pub block_ordinal: u32,
+    pub bounds: (R, R),
     pub summary: Bm25BlockSummary,
-    pub payload: Vec<u8>,
     pub sha256: [u8; 32],
-    #[serde(skip)]
-    _marker: std::marker::PhantomData<R>,
 }
 
-/// Persisted sealed root manifest + sealed posting pages + doc metadata.
+/// Authenticated routing metadata and page identities, independent of page residency.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct PersistedMultikeyIndexRoot<K, R> {
+pub struct PersistedMultikeyIndexManifest<K, R> {
     pub stamp: PersistedMultikeyIndexStamp,
-    pub page_digests: Vec<[u8; 32]>,
-    pub docs_pages: Vec<Vec<u8>>,
+    pub posting_headers: Vec<PersistedPostingPageHeader<K, R>>,
     pub docs_digests: Vec<[u8; 32]>,
     pub root_digest: [u8; 32],
-    pub pages: Vec<PersistedPostingPage<K, R>>,
+}
+
+/// An owned checkpoint image, with posting and document bodies in manifest order.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PersistedMultikeyIndexRoot<K, R> {
+    pub manifest: PersistedMultikeyIndexManifest<K, R>,
+    pub docs_pages: Vec<Vec<u8>>,
+    pub posting_pages: Vec<Vec<u8>>,
 }
 
 /// Authoritative reopen context established from the durable data root.
@@ -88,22 +92,28 @@ where
     K: Ord + Clone + Serialize,
     R: Copy + Ord + Serialize,
 {
-    let mut pages = Vec::new();
-    let mut page_digests = Vec::new();
+    let mut posting_pages = Vec::new();
+    let mut posting_headers = Vec::new();
     for (key, blocks) in index.key_blocks((Bound::Unbounded, Bound::Unbounded)) {
         for (ordinal, block) in blocks.enumerate() {
             let ordinal = u32::try_from(ordinal).map_err(|error| error.to_string())?;
-            let payload = encode_page(&(key, ordinal, block))?;
-            let digest = Sha256::digest(&payload).into();
-            page_digests.push(digest);
-            pages.push(PersistedPostingPage {
+            let payload = encode_page(&block.entries)?;
+            let first = block
+                .entries
+                .first()
+                .expect("stored posting block is nonempty");
+            let last = block
+                .entries
+                .last()
+                .expect("stored posting block is nonempty");
+            posting_headers.push(PersistedPostingPageHeader {
                 key: key.clone(),
                 block_ordinal: ordinal,
+                bounds: (first.row_id, last.row_id),
                 summary: block.summary,
-                payload,
-                sha256: digest,
-                _marker: std::marker::PhantomData,
+                sha256: Sha256::digest(&payload).into(),
             });
+            posting_pages.push(payload);
         }
     }
     let mut docs_pages = Vec::new();
@@ -122,14 +132,16 @@ where
         .iter()
         .map(|page| Sha256::digest(page).into())
         .collect();
-    let root_digest = compute_root_digest(&stamp, &page_digests, &docs_digests)?;
+    let root_digest = compute_root_digest(&stamp, &posting_headers, &docs_digests)?;
     Ok(PersistedMultikeyIndexRoot {
-        stamp,
-        page_digests,
+        manifest: PersistedMultikeyIndexManifest {
+            stamp,
+            posting_headers,
+            docs_digests,
+            root_digest,
+        },
         docs_pages,
-        docs_digests,
-        root_digest,
-        pages,
+        posting_pages,
     })
 }
 
@@ -148,16 +160,16 @@ where
     let Some(root) = persisted else {
         return PersistedIndexReopenOutcome::Rebuilding;
     };
-    if !validate_root_stamp_and_commitment(ctx, root) {
+    if !root.manifest.admits(ctx) {
         return PersistedIndexReopenOutcome::Rebuilding;
     }
     let Some(mut index) = decode_index(root) else {
         return PersistedIndexReopenOutcome::Rebuilding;
     };
 
-    let mut covered = root.stamp.basis_version;
+    let mut covered = root.manifest.stamp.basis_version;
     for delta in wal_deltas {
-        if delta.basis_version <= root.stamp.basis_version {
+        if delta.basis_version <= root.manifest.stamp.basis_version {
             continue;
         }
         if delta.basis_version > ctx.authoritative_data_basis {
@@ -184,14 +196,14 @@ where
     K: Clone + Ord + for<'de> Deserialize<'de>,
     R: Copy + Ord + for<'de> Deserialize<'de>,
 {
-    if root.pages.len() != root.page_digests.len()
-        || root.docs_pages.len() != root.docs_digests.len()
+    if root.posting_pages.len() != root.manifest.posting_headers.len()
+        || root.docs_pages.len() != root.manifest.docs_digests.len()
     {
         return None;
     }
     let mut index = MultikeyPostingIndex::new();
     let mut previous = None;
-    for (page, digest) in root.docs_pages.iter().zip(&root.docs_digests) {
+    for (page, digest) in root.docs_pages.iter().zip(&root.manifest.docs_digests) {
         let rows: Vec<(R, RowDocMeta)> = decode_page(page, digest)?;
         if rows.is_empty() || rows.len() > POSTING_BLOCK_SIZE {
             return None;
@@ -206,7 +218,12 @@ where
         }
     }
 
-    let mut pages = root.pages.iter().zip(&root.page_digests).peekable();
+    let mut pages = root
+        .manifest
+        .posting_headers
+        .iter()
+        .zip(&root.posting_pages)
+        .peekable();
     while let Some((first, _)) = pages.peek() {
         let key = first.key.clone();
         if index
@@ -218,18 +235,17 @@ where
         }
         let mut blocks: Vec<Arc<PostingTree<R>>> = Vec::new();
         while pages.peek().is_some_and(|(page, _)| page.key == key) {
-            let (page, digest) = pages.next()?;
-            let (encoded_key, encoded_ordinal, block): (K, u32, PostingBlock<R>) =
-                decode_page(&page.payload, digest)?;
-            if encoded_key != key
-                || encoded_ordinal != page.block_ordinal
-                || encoded_ordinal as usize != blocks.len()
-                || page.sha256 != *digest
-                || page.summary != block.summary
-                || block.entries.is_empty()
-                || block.entries.len() > POSTING_BLOCK_SIZE
-                || block.summary != summarize_entries(&block.entries)
+            let (header, bytes) = pages.next()?;
+            let entries: Vec<PostingEntry<R>> = decode_page(bytes, &header.sha256)?;
+            if header.block_ordinal as usize != blocks.len()
+                || entries.first()?.row_id != header.bounds.0
+                || entries.last()?.row_id != header.bounds.1
+                || entries.len() > POSTING_BLOCK_SIZE
             {
+                return None;
+            }
+            let block = PostingBlock::from_entries(entries);
+            if header.summary != block.summary {
                 return None;
             }
             let mut previous = blocks.last().map(|last| last.bounds.1);
@@ -253,34 +269,36 @@ where
     Some(index)
 }
 
-/// Validate the complete authority stamp and the ordered content commitment.
-pub fn validate_root_stamp_and_commitment<K, R>(
-    ctx: &AuthorityReopenContext,
-    root: &PersistedMultikeyIndexRoot<K, R>,
-) -> bool {
-    if root.stamp.branch_incarnation != ctx.expected_incarnation
-        || root.stamp.branch_lineage != ctx.expected_lineage
-        || root.stamp.domain_identity != ctx.expected_domain_identity
-        || root.stamp.domain_version != ctx.expected_domain_version
-        || root.stamp.basis_version > ctx.authoritative_data_basis
-    {
-        return false;
+impl<K: Serialize, R: Serialize> PersistedMultikeyIndexManifest<K, R> {
+    /// Validate the authority stamp and routing commitments before reading page bodies.
+    pub fn admits(&self, ctx: &AuthorityReopenContext) -> bool {
+        if self.stamp.branch_incarnation != ctx.expected_incarnation
+            || self.stamp.branch_lineage != ctx.expected_lineage
+            || self.stamp.domain_identity != ctx.expected_domain_identity
+            || self.stamp.domain_version != ctx.expected_domain_version
+            || self.stamp.basis_version > ctx.authoritative_data_basis
+        {
+            return false;
+        }
+        let Ok(expected) =
+            compute_root_digest(&self.stamp, &self.posting_headers, &self.docs_digests)
+        else {
+            return false;
+        };
+        expected == self.root_digest
     }
-    let Ok(expected) = compute_root_digest(&root.stamp, &root.page_digests, &root.docs_digests)
-    else {
-        return false;
-    };
-    expected == root.root_digest
 }
 
-fn compute_root_digest(
+fn compute_root_digest<K: Serialize, R: Serialize>(
     stamp: &PersistedMultikeyIndexStamp,
-    page_digests: &[[u8; 32]],
+    posting_headers: &[PersistedPostingPageHeader<K, R>],
     docs_digests: &[[u8; 32]],
 ) -> Result<[u8; 32], String> {
-    let bytes = rmp_serde::to_vec(&(stamp, page_digests, docs_digests))
-        .map_err(|e| format!("encode root commitment: {e}"))?;
-    Ok(Sha256::digest(&bytes).into())
+    let mut hash = Sha256::new();
+    hash.update(b"worth.relational.multikey-root.v1\0");
+    rmp_serde::encode::write(&mut hash, &(stamp, posting_headers, docs_digests))
+        .map_err(|error| format!("encode root commitment: {error}"))?;
+    Ok(hash.finalize().into())
 }
 
 fn encode_page<T: Serialize>(value: &T) -> Result<Vec<u8>, String> {

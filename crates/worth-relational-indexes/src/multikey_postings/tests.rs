@@ -185,6 +185,9 @@ fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
         domain_version: 1,
     };
     let sealed = seal_persisted_pages(&index_v5, stamp).expect("seal succeeds");
+    let bytes = rmp_serde::to_vec(&sealed).expect("encode the sealed image");
+    let sealed: PersistedMultikeyIndexRoot<u32, u64> =
+        rmp_serde::from_slice(&bytes).expect("decode the sealed image");
 
     // 1. Clean reopen at matching basis (0 WAL deltas).
     let ctx_v5 = AuthorityReopenContext {
@@ -257,18 +260,26 @@ fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
 
     // 5. Corrupted page payload -> Rebuilding (digest mismatch).
     let mut corrupt_page = sealed.clone();
-    corrupt_page.pages[0].payload[0] ^= 0xFF;
+    corrupt_page.posting_pages[0][0] ^= 0xFF;
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&corrupt_page), &[]),
         PersistedIndexReopenOutcome::Rebuilding
     );
 
     let mut relabeled = sealed.clone();
-    relabeled.pages[0].key = 999;
+    relabeled.manifest.posting_headers[0].key = 999;
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&relabeled), &[]),
         PersistedIndexReopenOutcome::Rebuilding
     );
+    let mut understated = sealed.manifest.clone();
+    understated.posting_headers[0].summary.max_tf = 0;
+    assert!(
+        !understated.admits(&ctx_v5),
+        "an understated BM25 bound must be refused before reading the leaf"
+    );
+    assert!(sealed.manifest.admits(&ctx_v5));
+
     let wrong_lineage = AuthorityReopenContext {
         expected_lineage: [2; 32],
         ..ctx_v5.clone()
@@ -284,7 +295,7 @@ fn persisted_pages_clean_reopen_wal_catchup_and_fail_closed_rebuilding() {
 
     // 6. Corrupted root digest -> Rebuilding.
     let mut corrupt_root = sealed;
-    corrupt_root.root_digest[0] ^= 0x01;
+    corrupt_root.manifest.root_digest[0] ^= 0x01;
     assert_eq!(
         reopen_persisted_pages(&ctx_v5, Some(&corrupt_root), &[]),
         PersistedIndexReopenOutcome::Rebuilding

@@ -79,16 +79,22 @@ impl Image {
             },
         )
         .unwrap();
-        if corrupt && let Some(page) = sealed.pages.first_mut() {
+        if corrupt && let Some(page) = sealed.manifest.posting_headers.first_mut() {
             page.sha256[0] ^= 1;
         }
         match reopen_persisted_pages(&context, Some(&sealed), &[]) {
             PersistedIndexReopenOutcome::Ready(reopened) => {
-                assert!(!corrupt || sealed.pages.is_empty(), "damaged page admitted");
+                assert!(
+                    !corrupt || sealed.posting_pages.is_empty(),
+                    "damaged page admitted"
+                );
                 self.index = reopened;
             }
             PersistedIndexReopenOutcome::Rebuilding => {
-                assert!(corrupt && !sealed.pages.is_empty(), "intact root rejected");
+                assert!(
+                    corrupt && !sealed.posting_pages.is_empty(),
+                    "intact root rejected"
+                );
                 self.index = Index::rebuild(self.table.iter().filter_map(|(&row, doc)| {
                     doc.disclosed().map(|(terms, len)| (row, terms, len))
                 }));

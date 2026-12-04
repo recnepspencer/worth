@@ -29,8 +29,8 @@ pub use bm25_topk::{
 pub use canonical_emit::canonicalize_emit;
 pub use persisted_pages::{
     reopen_persisted_pages, seal_persisted_pages, AuthorityReopenContext,
-    PersistedIndexReopenOutcome, PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp,
-    PersistedPostingPage, WalRowDelta,
+    PersistedIndexReopenOutcome, PersistedMultikeyIndexManifest, PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp,
+    PersistedPostingPageHeader, WalRowDelta,
 };
 pub use posting_index::{
     MultikeyPostingIndex, PostingBlock, PostingEntry, RowDocMeta, POSTING_BLOCK_SIZE,
