@@ -1,4 +1,5 @@
 //! Own one applied proposal round while the transaction keeps unique authority.
+use super::proposal_sequence::ReservedProposalCoordinates;
 use super::proposal_source::RelationalProposalSource;
 use crate::authority::commit::phases::applied_mutation::AppliedDraftCustody;
 use crate::authority::commit::phases::prepare::PreparedWorkingStateScope;
@@ -48,6 +49,7 @@ impl RelationalPreparationRuntime {
                 &basis,
             );
         let source = RelationalProposalSource::Transaction;
+        let mut reserved = ReservedProposalCoordinates::default();
         crate::storage::residency::probe_head(
             execution,
             &selected.with_symbol_admission(&self.services.symbols),
@@ -81,6 +83,7 @@ impl RelationalPreparationRuntime {
                                 None,
                                 symbols,
                                 round,
+                                &mut reserved,
                             )
                             .map(|candidate| candidate.into_inner().into_staged_partitions())
                         })
@@ -111,6 +114,7 @@ impl RelationalPreparationRuntime {
             crate::branch::root_selection::SelectedRelationalBranchState::from_admitted_basis(
                 &basis,
             );
+        let mut reserved = ReservedProposalCoordinates::default();
         let (mut answer, round) = crate::storage::residency::probe_head(
             execution,
             &selected.with_symbol_admission(&self.services.symbols),
@@ -127,6 +131,7 @@ impl RelationalPreparationRuntime {
                     source,
                     read,
                     context,
+                    &mut reserved,
                 );
                 (answer, round)
             },
@@ -179,6 +184,7 @@ impl RelationalPreparationRuntime {
         source: &RelationalProposalSource,
         selected: crate::branch::SelectedRelationalBranchRead<'_>,
         context: Option<&dyn crate::validation::candidate_source::ManagedIndexSourceContextFactory>,
+        reserved: &mut ReservedProposalCoordinates,
     ) -> Result<CommitPhaseBacking<PreparedProposalRound>, TransactionCommitError> {
         let basis = transaction.basis.clone();
         crate::authority::commit::preparation::probe_symbol_rounds(
@@ -197,6 +203,7 @@ impl RelationalPreparationRuntime {
                         context,
                         symbols,
                         round,
+                        reserved,
                     )?;
                     super::proposal_candidate::validate(
                         execution, selected, round, candidate, storage,

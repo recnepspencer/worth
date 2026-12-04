@@ -50,7 +50,7 @@ pub struct PendingRecordAllocations {
 }
 
 impl PendingRecordAllocations {
-    pub fn new(
+    pub(super) fn new(
         authority: RecordIdentitySubsystem,
         expected: Option<Vec<CanonicalRecordAllocation>>,
     ) -> Self {
@@ -94,7 +94,7 @@ impl PendingRecordAllocations {
         let (reservation, generation, expected_decision) = match self.expected.as_mut() {
             Some(expected) => {
                 let decision = expected
-                    .pop_front()
+                    .front()
                     .ok_or(RecordAllocationDenial::ReplayEvidenceMissing { ordinal })?;
                 if decision.ordinal() != ordinal {
                     return Err(RecordAllocationDenial::ReplayEvidenceUnexpected {
@@ -122,7 +122,7 @@ impl PendingRecordAllocations {
                     generation,
                     origin,
                 )?;
-                (reservation, generation, Some(decision))
+                (reservation, generation, expected.pop_front())
             }
             None => {
                 let (reservation, generation, origin) =
@@ -190,8 +190,30 @@ impl PendingRecordAllocations {
     /// released by its own drop: an append slot stays burned, a reclaimed
     /// slot returns to reuse at its spent generation.
     pub fn commit(mut self) {
+        self.expected = None;
         for reservation in &mut self.reservations {
             reservation.consume();
         }
+    }
+}
+
+impl Drop for PendingRecordAllocations {
+    fn drop(&mut self) {
+        let Some(expected) = self.expected.take() else {
+            return;
+        };
+        // Cold preparation can discard an applied draft and start again.
+        // Restage the same durable evidence without burning the reservations.
+        for reservation in &mut self.reservations {
+            reservation.return_to_replay();
+        }
+        let mut live = std::mem::take(&mut self.canonical);
+        live.extend(expected);
+        let mut state = self.authority.lock();
+        debug_assert!(state.staged_replay_allocations.is_none());
+        state.staged_replay_allocations = Some(StagedReplayAllocations {
+            live,
+            cancelled: std::mem::take(&mut self.cancelled),
+        });
     }
 }

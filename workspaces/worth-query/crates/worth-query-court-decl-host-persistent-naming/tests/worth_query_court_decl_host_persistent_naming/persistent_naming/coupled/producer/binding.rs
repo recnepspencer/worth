@@ -115,6 +115,7 @@ macro_rules! producer_binding {
         }
         pub struct Provider;
         producer!(Producer, $identity, $posture, $role, $ownership);
+        producer!(SourceOwned, $identity, $posture, $role, SourceScopeCascade);
         pub fn declare(
             schema: ApplicationSchemaDeclarationBuilder<Schema>,
         ) -> ApplicationSchemaDeclarationBuilder<Schema> {

@@ -4,7 +4,6 @@
 //! these worlds bind the two phases to producers that may (`Observing`), whose
 //! publications a source scope owns; every other world's are independent.
 use super::*;
-use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_query_decl::facade::application_naming::{
@@ -44,22 +43,13 @@ impl ApplicationOperationAuthorization<Schema> for ReadMemberNames {
     type Mode = PrincipalOnly;
 }
 
-thread_local! {
-    static INSTALLING: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether the installation running on this thread reads earlier bases.
-pub(super) fn installing() -> bool {
-    INSTALLING.with(Cell::get)
-}
-
 /// The seeded world on a Memory and on a Directory Home, whose producer reads
 /// earlier bases.
 pub(super) fn homes() -> [World; 2] {
-    INSTALLING.with(|installing| installing.set(true));
-    let homes = crate::persistent_naming::projection_reads::homes();
-    INSTALLING.with(|installing| installing.set(false));
-    homes
+    installation::with_producers(
+        installation::PiecesProducers::Observing,
+        crate::persistent_naming::projection_reads::homes,
+    )
 }
 
 pub(super) fn declare(
