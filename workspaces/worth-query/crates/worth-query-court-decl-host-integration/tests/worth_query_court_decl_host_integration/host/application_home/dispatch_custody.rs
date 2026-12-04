@@ -1,6 +1,7 @@
 //! External dispatch custody on a real Directory Home: the attempt is durable
 //! before the contact and its one observation is durable when the dispatch
 //! returns. Every recorded fate here is issued by the actual Home.
+mod commit_record_atomicity;
 mod compensation_original;
 mod inbound_custody;
 mod omitted_capabilities;

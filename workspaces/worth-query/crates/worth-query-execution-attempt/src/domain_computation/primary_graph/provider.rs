@@ -39,7 +39,6 @@ pub mod correction_idempotency;
 pub use correction_idempotency::CorrectionIdempotencyObservation;
 pub mod decision_facts;
 pub use decision_facts::PrimaryDecisionReadSetComparison;
-pub mod dispatch_outbox;
 pub mod evidence_window;
 pub mod fault_port;
 pub use fault_port::WorthQueryCommitAnswerPauseForTest;
@@ -234,49 +233,6 @@ impl WorthQueryPrimaryGraphProvider {
             product,
             has_output_settlement,
         )
-    }
-
-    pub fn bind_application_aftermath_causality_intent(
-        &self,
-        batch: worth_relational::facade::transactions::WorkerIntentBatch,
-        causality: &crate::domain_computation::application_aftermath::WorthQueryPendingAftermathCausality,
-        outcome_identity: super::application_attempt::WorthQueryApplicationCommitOutcomeIdentity,
-        mutation_partition: worth_relational::facade::identity::PartitionId,
-    ) -> worth_relational::facade::transactions::WorkerIntentBatch {
-        batch.push(aftermath_causality::aftermath_causality_create_intent(
-            self.graph.layout_ref().provider_aftermath_causality(),
-            causality,
-            outcome_identity,
-            mutation_partition,
-        ))
-    }
-
-    pub fn bind_application_dispatch_outbox(
-        &self,
-        mut batch: worth_relational::facade::transactions::WorkerIntentBatch,
-        basis: dispatch_outbox::WorthQueryDispatchOutboxBasis<'_>,
-        mutation_partition: worth_relational::facade::identity::PartitionId,
-    ) -> Result<
-        (
-            worth_relational::facade::transactions::WorkerIntentBatch,
-            Option<
-                crate::domain_computation::application_aftermath::WorthQueryPendingDispatchOutbox,
-            >,
-        ),
-        &'static str,
-    > {
-        let record = dispatch_outbox::derive_dispatch_outbox_record(basis)
-            .map_err(|_| "external-effect correlation derivation failed")?;
-        let pending =
-            crate::domain_computation::application_aftermath::bind_dispatch_outbox_create_intent(
-                Some(self.graph.layout_ref().provider_dispatch_outbox()),
-                record.as_ref(),
-                mutation_partition,
-            );
-        if let Some((intent, _)) = &pending {
-            batch = batch.push(intent.clone());
-        }
-        Ok((batch, pending.map(|(_, pending)| pending)))
     }
 
     pub fn observe_branch_commit_contention_for_test(

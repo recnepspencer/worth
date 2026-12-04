@@ -11,7 +11,7 @@ use super::touch_keys;
 use crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership;
 use im::OrdSet;
 use std::sync::Arc;
-use worth_query_execution_contracts::facade::FullVerificationReason;
+use worth_query_execution_kernel::facade::CommitChanges;
 use worth_relational::facade::history::CommitId;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_relational::facade::mvcc::PublicationCompanionPreflight;
@@ -19,13 +19,10 @@ pub mod affected;
 pub use affected::mark_keys;
 pub use affected::propagate;
 pub fn selectors(
+    changes: CommitChanges<'_>,
     context: &PublicationCompanionPreflight<'_>,
 ) -> Result<Option<Arc<[FactPostingKey]>>, CompanionPreflightStop> {
-    let Some(touches) = context
-        .canonical_commit()
-        .descriptive_touches()
-        .exact_touches()
-    else {
+    let CommitChanges::Exact { touches, lineage } = changes else {
         return Ok(None);
     };
     let mut keys = Vec::new();
@@ -36,7 +33,7 @@ pub fn selectors(
             Ok(())
         })?;
     }
-    for event in context.canonical_commit().lineage_events() {
+    for event in lineage {
         context.checkpoint()?;
         touch_keys::visit_lineage(event, |key| {
             keys.push(key);

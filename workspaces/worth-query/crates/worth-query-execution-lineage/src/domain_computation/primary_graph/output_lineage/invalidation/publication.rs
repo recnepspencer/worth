@@ -29,12 +29,67 @@ pub fn collect_consumed_output_upstream<'a>(
     Ok(upstream)
 }
 
+impl super::super::PreparedOutputLineageSlot {
+    /// Record the performed output and install its postings before releasing
+    /// the settlement it displaced.
+    pub fn settle_published_output(
+        self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        owner: &SourceInvalidationOwner,
+        lineage: &super::super::SharedOutputLineage,
+        runtime: &RelationalRuntime,
+        snapshot: &SnapshotHandle,
+        application: &mut WorthQueryPrimaryGraphCommittedApplication,
+        consumed: Arc<[crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputEvidence]>,
+        prerequisites: Option<crate::domain_computation::primary_graph::application_output_demand::PreparedPrerequisiteClaims>,
+    ) {
+        let recorded = self.record(application, Arc::clone(&consumed));
+        let identity = recorded.identity;
+        application.retain_exact_output_settlement(Arc::clone(&identity));
+        let work_membership = prerequisites
+            .as_ref()
+            .and_then(|claims| claims.work_membership());
+        let superseded = prerequisites.map(|claims| claims.publish(Arc::clone(&identity)));
+        let result = register_completed(
+            execution,
+            owner,
+            application,
+            recorded.computation_source,
+            recorded.computation_registration,
+            &consumed,
+            runtime,
+            snapshot,
+            Arc::clone(&identity),
+            work_membership.clone(),
+            recorded
+                .output_witness
+                .as_ref()
+                .and_then(|witness| witness.get()),
+        );
+        if let Err(reason) = result {
+            owner.retain_output_selection_visibility(snapshot.branch_id(), &identity);
+            lineage
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .require_settlement_verification(&identity, reason);
+            if let Some(membership) = work_membership {
+                drop(membership.mark_local_required(identity));
+            }
+        }
+        match (superseded, recorded.displaced) {
+            (Some(superseded), displaced) => superseded.retire(displaced, owner),
+            (None, Some(displaced)) => drop(owner.retire_released([displaced])),
+            (None, None) => {}
+        }
+    }
+}
+
 /// Successful World effect is already authoritative here. Failure to retain
 /// derived evidence records its typed full-verification requirement, and a
 /// stop records that the registration is incomplete; neither can turn that
 /// performed effect into a no-effect refusal. A commit whose facts
 /// could not be rebased retains none, so no settlement is registered for it.
-pub fn register_completed(
+fn register_completed(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     owner: &SourceInvalidationOwner,
     application: &WorthQueryPrimaryGraphCommittedApplication,
@@ -47,13 +102,11 @@ pub fn register_completed(
     work_membership: Option<Arc<crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership>>,
     output_witness: Option<&super::super::SealedNativeOutputWitness>,
 ) -> Result<(), FullVerificationReason> {
-    let facts = application
-        .commit_evidence()
-        .rebased_source_facts()
-        .map_err(|failed| failed.reason)?;
+    let rebased = &application.commit_evidence().observed_source_facts;
+    let facts = rebased.retained().map_err(|failed| failed.reason)?;
     let facts = super::super::RetainedSourceFacts::retain(computation_source, facts)
-        .with_payload_bytes(application.commit_evidence().source_payload_bytes())
-        .with_posting_continuation(application.commit_evidence().posting_continuation());
+        .with_payload_bytes(rebased.payload_bytes())
+        .with_posting_continuation(rebased.posting_continuation());
     let read_basis = runtime
         .read_truth()
         .positioned_snapshot(snapshot)

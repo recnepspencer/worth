@@ -7,6 +7,7 @@ pub use worth_query_execution_lineage::facade::domain_computation::application_a
 };
 pub use worth_query_execution_obligations::facade::aftermath::correction_material;
 pub mod commit_causality;
+pub(crate) mod commit_records;
 pub use commit_causality::ApplicationCommitCausality;
 pub mod causal_fact;
 pub use worth_query_execution_obligations::facade::aftermath::derivation_failure;

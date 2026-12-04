@@ -27,8 +27,8 @@ pub(super) fn finish_writer(
         application: mut completed,
         emitted_effect_count,
         outcome_identity,
-        mut required_prerequisites,
-        mut prepared_lineage_slot,
+        required_prerequisites,
+        prepared_lineage_slot,
         ..
     } = *root;
     let committed_product_publication = completed.committed_product_publication().clone();
@@ -67,64 +67,22 @@ pub(super) fn finish_writer(
         outstanding.commit(commit_id, completed.committed_product_publication());
     }
     pending.release_before(runtime);
-    assert!(
-        required_prerequisites.is_none() || prepared_lineage_slot.is_some(),
-        "managed publication must carry a prepared output lineage slot"
-    );
-    let recorded = prepared_lineage_slot
-        .take()
-        .map(|slot| slot.record(&completed, Arc::clone(&consumed_outputs)));
-    let settlement_identity = recorded
-        .as_ref()
-        .map(|recorded| Arc::clone(&recorded.identity));
-    if let Some(identity) = settlement_identity.as_ref() {
-        completed.retain_exact_output_settlement(Arc::clone(identity));
-    }
-    let work_membership = required_prerequisites
-        .as_ref()
-        .and_then(|prerequisites| prerequisites.work_membership());
-    let superseded = required_prerequisites.take().map(|prerequisites| {
-        prerequisites.publish(Arc::clone(
-            settlement_identity
-                .as_ref()
-                .expect("managed producer publication records its exact output settlement"),
-        ))
-    });
-    if let Some(identity) = settlement_identity {
-        let failure_membership = work_membership.clone();
-        let owner = &provider.graph.source_owner_ref().invalidation_owner;
-
-        let registration_result = crate::domain_computation::primary_graph::output_lineage::invalidation::register_completed(execution, owner, &completed, recorded.as_ref().expect("performed lineage was recorded").computation_source, recorded.as_ref().expect("performed lineage was recorded").computation_registration, &consumed_outputs, runtime, after, Arc::clone(&identity), work_membership, recorded
-                .as_ref()
-                .and_then(|recorded| recorded.output_witness.as_ref())
-                .and_then(|witness| witness.get()));
-        if let Err(reason) = registration_result {
-            owner.retain_output_selection_visibility(after.branch_id(), &identity);
-            provider
-                .graph
-                .output_lineage_ref()
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .require_settlement_verification(&identity, reason);
-            if let Some(membership) = failure_membership {
-                let prior = membership.mark_local_required(Arc::clone(&identity));
-                drop(prior);
-            }
-        }
-    }
-    // The newest row is registered: the generation it displaced retires,
-    // with whatever its demand supersedes when a demand manages it.
-    let owner = &provider.graph.source_owner_ref().invalidation_owner;
-    let displaced = recorded.and_then(|recorded| recorded.displaced);
-    match (superseded, displaced) {
-        (Some(superseded), displaced) => {
-            // Committed discovery cannot refuse and orphan the displaced settlement.
-            superseded.retire(displaced, owner);
-        }
-        (None, Some(displaced)) => {
-            drop(owner.retire_released([displaced]));
-        }
-        (None, None) => {}
+    if let Some(slot) = prepared_lineage_slot {
+        slot.settle_published_output(
+            execution,
+            &provider.graph.source_owner_ref().invalidation_owner,
+            provider.graph.output_lineage_ref(),
+            runtime,
+            after,
+            &mut completed,
+            consumed_outputs,
+            required_prerequisites,
+        );
+    } else {
+        assert!(
+            required_prerequisites.is_none(),
+            "managed publication must carry a prepared output lineage slot"
+        );
     }
     (completed, original_completion)
 }

@@ -25,14 +25,14 @@ use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::transactions::{CreateIntent, EntitySpec, MutationIntent};
 
+use crate::domain_computation::application_aftermath::commit_records::{
+    derive_dispatch_outbox_record, DispatchOutboxBasis,
+};
 use crate::domain_computation::application_aftermath::{
     WorthQueryDispatchOutboxLayout, WorthQueryDispatchOutboxRecord,
 };
 use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationCommitOutcomeIdentity, WorthQueryApplicationIdempotencyBinding,
-};
-use crate::domain_computation::primary_graph::provider::dispatch_outbox::{
-    derive_dispatch_outbox_record, WorthQueryDispatchOutboxBasis,
 };
 use crate::domain_computation::primary_graph::schema_layout::planned_field_locator;
 
@@ -86,7 +86,7 @@ fn declared_outbox_projection() -> OutboxProjectionEvidence {
         .expect("a declared external effect projects some payload");
 
     let outcome = WorthQueryApplicationCommitOutcomeIdentity::mint().expect("outcome identity");
-    let record = derive_dispatch_outbox_record(WorthQueryDispatchOutboxBasis {
+    let record = derive_dispatch_outbox_record(&DispatchOutboxBasis {
         external_effect: &contract,
         external_payload: Some(&projected),
         operation_slot: "notify-death",
@@ -199,7 +199,7 @@ fn assert_correlation_projection(evidence: &OutboxProjectionEvidence) {
 /// or caller-chosen payload.
 #[test]
 fn a_declared_lane_with_no_projected_payload_derives_nothing() {
-    let failure = derive_dispatch_outbox_record(WorthQueryDispatchOutboxBasis {
+    let failure = derive_dispatch_outbox_record(&DispatchOutboxBasis {
         external_effect: &installed_contract(),
         external_payload: None,
         operation_slot: "notify-death",
@@ -221,7 +221,7 @@ fn a_declared_lane_with_no_projected_payload_derives_nothing() {
 /// R8.4: an operation that declares no lane pays for no outbox row.
 #[test]
 fn an_undeclared_lane_derives_and_persists_nothing() {
-    let record = derive_dispatch_outbox_record(WorthQueryDispatchOutboxBasis {
+    let record = derive_dispatch_outbox_record(&DispatchOutboxBasis {
         external_effect: &InstalledExternalEffectContract::None,
         external_payload: Some(NOTICE),
         operation_slot: "release-estate",

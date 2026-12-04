@@ -1,17 +1,15 @@
 //! Relational persistence and owner reads for Query aftermath causal facts.
 
 use crate::domain_computation::application_aftermath::CommittedAftermathCausalityExt;
-use std::collections::BTreeMap;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 
+use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_relational::facade::identity::VersionId;
 use worth_relational::facade::indexes::{BoundedEntityFieldLookupRequest, BoundedIndexParityMode};
 use worth_relational::facade::runtime::{ProjectionAspectRequirement, ProjectionAspectScope};
 use worth_relational::facade::storage::RecordLifecycleState;
-use worth_relational::facade::transactions::{
-    AspectFieldPatch, CreateIntent, EntitySpec, MutationIntent, RecordRef,
-};
+use worth_relational::facade::transactions::RecordRef;
 
 use super::WorthQueryPrimaryGraphProvider;
 pub mod canonical_record;
@@ -27,47 +25,6 @@ use crate::domain_computation::application_aftermath::{
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcomeIdentity;
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryAftermathCausalityLayout;
 pub use canonical_record::WorthQueryCanonicalCorrectionFact;
-
-pub(super) fn aftermath_causality_create_intent(
-    layout: &WorthQueryAftermathCausalityLayout,
-    pending: &WorthQueryPendingAftermathCausality,
-    outcome_identity: WorthQueryApplicationCommitOutcomeIdentity,
-    mutation_partition: worth_relational::facade::identity::PartitionId,
-) -> MutationIntent {
-    let key = pending.key();
-    let mut fields = BTreeMap::from([
-        (
-            layout.key_locator.clone(),
-            AspectValue::String(InternedString::from(key.clone())),
-        ),
-        (
-            layout.role_locator.clone(),
-            AspectValue::UInt64(pending.role().code()),
-        ),
-        (
-            layout.parent_branch_locator.clone(),
-            AspectValue::String(InternedString::from(pending.parent().branch_id.0.clone())),
-        ),
-        (
-            layout.parent_commit_locator.clone(),
-            AspectValue::UInt64(pending.parent().commit_id.0),
-        ),
-        (
-            layout.outcome_identity_locator.clone(),
-            AspectValue::UInt64(outcome_identity.get()),
-        ),
-    ]);
-    source_fields::append(layout, pending, &mut fields);
-    lineage_fields::append(layout, pending, &mut fields);
-    MutationIntent::Create(CreateIntent::Entity(EntitySpec {
-        partition_id: mutation_partition,
-        kind_id: layout.entity_kind,
-        client_key: worth_relational::facade::symbols::ClientKey::raw(format!(
-            "worth-query-aftermath-causality:{key}"
-        )),
-        fields: AspectFieldPatch::from(fields),
-    }))
-}
 
 impl WorthQueryPrimaryGraphProvider {
     /// Reads the co-committed relation through an already open snapshot of

@@ -252,8 +252,9 @@ fn external_and_inbound_no_aftermath_handlers_refuse_when_required_capabilities_
     let outbox_count = || {
         home.primary_graph()
             .primary_provider_for_test()
-            .committed_dispatch_outbox_count_for_test(&execution)
+            .native_commit_and_outbox_count_for_test(&execution)
             .unwrap()
+            .1
     };
     let before_commit = selected_commit();
     assert_eq!(

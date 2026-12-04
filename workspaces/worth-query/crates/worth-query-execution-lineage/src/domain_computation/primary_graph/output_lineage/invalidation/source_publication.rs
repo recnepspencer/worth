@@ -5,6 +5,9 @@ use super::source_alignment::RetainedTouchDelivery;
 use super::SourceInvalidationOwner;
 use crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership;
 use std::sync::Arc;
+use worth_query_execution_kernel::facade::{
+    prepare_publication, CommitChange, CommitPublication, CommitPublicationConsumer,
+};
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 use worth_relational::facade::mvcc::PreparedPublicationCompanionEffect;
 use worth_relational::facade::mvcc::PublicationCompanionPreflight;
@@ -41,11 +44,20 @@ impl RelationalPublicationCompanion for SourceInvalidationOwner {
             return Err(CompanionPreflightStop::ForeignCell);
         }
         context.checkpoint()?;
+        prepare_publication(context, self)
+    }
+}
+
+impl CommitPublicationConsumer for SourceInvalidationOwner {
+    fn stage_publication(
+        &self,
+        publication: CommitPublication<'_, '_>,
+    ) -> Result<PreparedPublicationCompanionEffect, CompanionPreflightStop> {
+        let (CommitChange { commit, changes }, context) = publication.into_parts();
         let cell = self.selected_cell(context)?;
         let reserved = cell.reserve_preflight(context)?;
         let observed = reserved.current();
-        let keys = delivery::selectors(context)?;
-        let commit = context.canonical_commit().commit.commit_id;
+        let keys = delivery::selectors(changes, context)?;
         let delivery::MarkedDelivery {
             state,
             report,

@@ -97,7 +97,7 @@ pub enum RebasedSourceFacts {
 }
 
 impl RebasedSourceFacts {
-    pub fn posting_continuation(
+    pub(crate) fn posting_continuation(
         &self,
     ) -> Option<
         crate::domain_computation::primary_graph::output_lineage::invalidation::PostingContinuation,
@@ -111,7 +111,7 @@ impl RebasedSourceFacts {
         }
     }
 
-    pub fn payload_bytes(&self) -> Option<u64> {
+    pub(crate) fn payload_bytes(&self) -> Option<u64> {
         match self {
             Self::Cached { payload_bytes, .. } => Some(*payload_bytes),
             _ => None,

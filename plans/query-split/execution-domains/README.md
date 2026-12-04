@@ -113,6 +113,32 @@ reachable callers.
 The commit-plan change removes 10 erasures or downcasts and five forwarding
 sites, and reduces the kernel-to-composition edge from 146 references to 145.
 
+## Step 3F typed commit effects
+
+The kernel issues two phase-specific loans through its commit-effects contract.
+During writer registration, aftermath contributes causality and dispatch
+records to the writer's existing native batch. The contributor owns the
+record encoding and returns the pending dispatch identity to application
+registration. Native validation and the original WAL member cover the
+whole batch.
+
+During Native publication preflight, the kernel emits the borrowed canonical
+touches and lineage events together with the candidate that can install the
+prepared effect. The outputs domain resolves postings and stages the marks
+through that candidate. It also completes performed output lineage and
+retires displaced settlements under the existing branch coordination.
+
+Both dispatches use stack values and borrow existing custody. Three Quint
+mutants independently remove record staging, atomic flushing, or record
+recovery, and the commit/outbox court emits ITF observations around the
+World compare and after successful publication. The Lean invalidation model
+equates the emitted change stream with direct marking.
+
+On the same source resolver, K2 reduces kernel-to-outputs references from
+145 to 144 and kernel-to-aftermath references from 127 to 126. Total kernel
+upward references shrink from 901 to 899. The split public baseline drops
+11 entries.
+
 ## Step 2B upward type reference inventory
 
 The source resolver reports 498 remaining definitions. Each list below

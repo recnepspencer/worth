@@ -88,11 +88,11 @@ impl WorthQueryPrimaryGraphProvider {
     }
 
     #[doc(hidden)]
-    pub fn committed_dispatch_outbox_count_for_test(
+    pub fn native_commit_and_outbox_count_for_test(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
-        usize,
+        (Option<worth_relational::facade::history::CommitId>, usize),
         worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial,
     > {
         use worth_query_execution_contracts::facade::WorthQueryCommittedDispatchOutboxReadDenial as Denial;
@@ -110,7 +110,7 @@ impl WorthQueryPrimaryGraphProvider {
                 .bounded_entities_of_kind(execution, layout.entity_kind, usize::MAX)
                 .map_err(|_| Denial::Malformed)?
                 .map_err(|_| Denial::Malformed)?;
-            Ok(outboxes.records().len())
+            Ok((basis.observation().commit_id(), outboxes.records().len()))
         })
     }
 }
