@@ -3,6 +3,17 @@ use super::{CatalogState, Denial, HomeForkCatalog, HomeForkId};
 use worth_execution::ExecutionRequest;
 
 impl HomeForkCatalog {
+    pub(crate) fn checkpoint(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<crate::frame_encoding::EncodedHomeFrame, Denial> {
+        self.readmit(request)?;
+        let mut slot = self.state();
+        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
+        self.settle_unresolved(request, state)?;
+        state.ledger.checkpoint(request)
+    }
+
     /// Only declarations and retirements that still need settlement. The
     /// ordinary fully settled path is independent of catalog history size.
     pub fn unsettled_forks(

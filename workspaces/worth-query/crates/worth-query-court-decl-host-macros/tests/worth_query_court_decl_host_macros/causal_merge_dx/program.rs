@@ -235,6 +235,7 @@ impl worth_query_host::InstallableProgram for PartProgram {
         Some(
             BranchAuthorization::reading(governs())
                 .creating(governs())
+                .deleting(governs())
                 .merging(governs()),
         )
     }

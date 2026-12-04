@@ -8,18 +8,19 @@ mod reclamation;
 mod retention;
 
 pub(crate) use catalog::{AncestorSelectionPath, HistoryTraversalControl};
+pub(crate) use catalog::{
+    CheckpointMainlineEntry, CompositeHistoryCatalog, MainlineIndex, MainlinePoint,
+    MainlinePredecessor, PendingDurableHistoryRetirement, ReservedCompositeCommitCapacity,
+    RetainedExactHistoryPosition, RetiredHistoryEntries, RuntimeWorldHistoryCatalogContract,
+};
 pub use catalog::{
     CompositeAncestorSelectionDenial, CompositeHistoryCatalogDenial, CompositeHistoryTraversal,
     CompositeMergeBaseDenial, DirectedPatchDenial, FastForwardRelation, PatchStanding,
-    PatchStandingReport, RetainedCommitRange, RetainedCompositeAncestor, RetainedDirectedPatch,
-    RetainedFastForward, RetainedMergeBases, RetainedRangeCommit,
-    RuntimeWorldFundedPublicationPage, RuntimeWorldPerformedPublicationProtection,
-    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
-    RuntimeWorldPublicationRow,
-};
-pub(crate) use catalog::{
-    CompositeHistoryCatalog, PendingDurableHistoryRetirement, ReservedCompositeCommitCapacity,
-    RetainedExactHistoryPosition, RetiredHistoryEntries, RuntimeWorldHistoryCatalogContract,
+    PatchStandingReport, RetainedCommitProvenance, RetainedCommitRange, RetainedCompositeAncestor,
+    RetainedDirectedPatch, RetainedFastForward, RetainedMergeBases, RetainedProvenanceKind,
+    RetainedRangeCommit, RuntimeWorldFundedPublicationPage,
+    RuntimeWorldPerformedPublicationProtection, RuntimeWorldPublicationCursor,
+    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
 };
 pub(crate) use catalog::{CompositeHistoryCatalogEntry, InstalledRootCommitRollback};
 pub(crate) use catalog::{MemoryOriginalRegistration, MemoryOriginalSlot};

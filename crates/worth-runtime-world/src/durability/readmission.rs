@@ -15,6 +15,7 @@ pub(crate) use creation::{
 };
 mod dependency_order;
 mod journal;
+pub(in crate::durability) use journal::insert;
 mod navigation;
 mod occurrence;
 mod occurrence_admission;

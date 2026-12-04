@@ -30,10 +30,6 @@ use worth_runtime_world::facade::{
     SignalBranchCreationPlan,
 };
 
-/// Ancestry one lookup may read before it refuses.
-const LOOKUP_COMMITS: NonZeroUsize = NonZeroUsize::new(4096).unwrap();
-/// Ancestry one walk to a named commit may read before it refuses.
-const ANCESTOR_COMMITS: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
 const LOOKUP_PAGE: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 #[derive(Debug)]
@@ -151,6 +147,15 @@ pub fn observe_branch_revision<S: ApplicationSchema>(
     if head.reference_generation().get() == revision {
         return Ok(head);
     }
+    let port = home_world_ports(application).branch_port();
+    match port.observe_mainline_revision(execution, &head, revision) {
+        Ok(observed) => return Ok(observed),
+        Err(RuntimeWorldServiceDenial::Denied(CompositeMergeBaseDenial::HistoryUnavailable)) => {
+            // A retirement splice can remove a jump's landing point while
+            // retaining the requested revision. Consult the retained edges.
+        }
+        Err(cause) => return Err(Denial::Ancestry(cause)),
+    }
     find_in_ancestry(application, execution, branch, |observed| {
         Ok(observed.reference_generation().get() == revision)
     })
@@ -189,7 +194,7 @@ pub fn observe_ancestor<S: ApplicationSchema>(
 ) -> Result<ProductBranchObservation, Denial> {
     home_world_ports(application)
         .branch_port()
-        .observe_ancestor(execution, head, commit, ANCESTOR_COMMITS)
+        .observe_ancestor(execution, head, commit)
         .map_err(|cause| match cause {
             RuntimeWorldServiceDenial::Denied(CompositeMergeBaseDenial::EmptyIntersection) => {
                 Denial::NotAnAncestor
@@ -207,7 +212,7 @@ pub fn merge_bases<S: ApplicationSchema>(
 ) -> Result<Vec<CompositeCommitIdentity>, Denial> {
     let bases = home_world_ports(application)
         .branch_port()
-        .merge_bases(execution, one, other, ANCESTOR_COMMITS)
+        .merge_bases(execution, one, other)
         .map_err(Denial::Ancestry)?;
     Ok(bases.commits().map(|base| *base.identity()).collect())
 }
@@ -246,7 +251,7 @@ fn disclose<S>(
 
 /// Visit `branch`'s history from its head, along first parents, while `visit`
 /// asks for more, to the branch's first commit or the base retirement removed.
-/// A walk that stops short of those, past the lookup bound, at a commit a
+/// A walk that stops short of those, at a commit a
 /// retirement in flight fences, or at one it cannot read, is
 /// `HistoryUnavailable`: it never answers as if it had read what it did not.
 pub fn walk_branch_history<S: ApplicationSchema>(
@@ -259,7 +264,6 @@ pub fn walk_branch_history<S: ApplicationSchema>(
     let mut page = port
         .trace_product_branch_ancestry(execution, branch.occurrence(), Some(LOOKUP_PAGE))
         .map_err(Denial::Observation)?;
-    let mut read = 0;
     loop {
         for index in 0..page.visited_count() {
             let observed = match port.observe_product_branch_history_entry(&page, index) {
@@ -275,7 +279,6 @@ pub fn walk_branch_history<S: ApplicationSchema>(
                 return Ok(());
             }
         }
-        read += page.visited_count();
         if page.is_complete() || page.visited_count() == 0 {
             return Ok(());
         }
@@ -287,9 +290,6 @@ pub fn walk_branch_history<S: ApplicationSchema>(
         // Retirement already removed the base: retained history ends here.
         if page.stops_at_retired_base() {
             return Ok(());
-        }
-        if read >= LOOKUP_COMMITS.get() {
-            return Err(Denial::HistoryUnavailable);
         }
         // A parent that was readable when the page ended and is not now was
         // fenced since: what lies past it was not read.
@@ -313,7 +313,6 @@ fn find_in_ancestry<S: ApplicationSchema>(
     let mut page = port
         .trace_product_branch_ancestry(execution, branch.occurrence(), Some(LOOKUP_PAGE))
         .map_err(Denial::Observation)?;
-    let mut read = 0;
     loop {
         for index in 0..page.visited_count() {
             let observed = port
@@ -323,8 +322,7 @@ fn find_in_ancestry<S: ApplicationSchema>(
                 return Ok(observed);
             }
         }
-        read += page.visited_count();
-        if page.is_complete() || page.visited_count() == 0 || read >= LOOKUP_COMMITS.get() {
+        if page.is_complete() || page.visited_count() == 0 {
             return Err(Denial::HistoryUnavailable);
         }
         // A parent retirement removed, or one a retirement in flight fences,

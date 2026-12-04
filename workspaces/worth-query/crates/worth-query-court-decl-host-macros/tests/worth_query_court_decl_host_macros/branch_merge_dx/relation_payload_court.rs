@@ -269,3 +269,35 @@ fn an_edge_another_homes_decision_read_is_refused_even_when_its_ids_collide() {
         "the two Homes' edges collide"
     );
 }
+
+#[test]
+fn a_portable_review_replays_updates_to_existing_relation_payloads() {
+    in_memory(|room| {
+        pin(&room);
+        let main = room.main();
+        let side = room.cut(main, "edge-source");
+        room.edit(side, "bolt", Edit::PinWeight("heavy".into(), 9));
+        room.edit(
+            side,
+            "bolt",
+            Edit::PinCaption("heavy".into(), "archived".into()),
+        );
+        let proposal = super::reviewing::proposed(propose(&room, main, side, "edge archive"));
+        let archive = room
+            .session()
+            .branches()
+            .export_review_archive(proposal.id())
+            .unwrap();
+        proposal
+            .cancel(&room.session())
+            .map_err(|(_, denial)| denial)
+            .unwrap();
+        room.session()
+            .branches()
+            .delete_branch(&named("edge-source"))
+            .unwrap();
+
+        super::review_archive_court::approve_imported(&room, &archive);
+        assert_eq!(read(&room, main), (9, "archived".into()));
+    });
+}

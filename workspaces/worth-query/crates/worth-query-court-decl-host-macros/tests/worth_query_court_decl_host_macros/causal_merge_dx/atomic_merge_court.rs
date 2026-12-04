@@ -73,7 +73,7 @@ fn reviewed_merge_has_one_composite_commit_after_reopen() {
                 "width": part(&session, 2).width,
                 "depth": part(&session.clone().on_branch(side), 2).depth,
                 "area": 0,
-                "commits": branches.open_change_stream(main, Some(at.clone())).unwrap().commits().len(),
+                "commits": branches.open_change_stream(main, Some(&at)).unwrap().commits().len(),
             }));
         }
         let MergeOutcome::Merged {
@@ -91,7 +91,7 @@ fn reviewed_merge_has_one_composite_commit_after_reopen() {
                 "MergeReturned",
                 &session,
                 branches
-                    .open_change_stream(main, Some(at.clone()))
+                    .open_change_stream(main, Some(&at))
                     .unwrap()
                     .commits()
                     .len(),
@@ -107,7 +107,7 @@ fn reviewed_merge_has_one_composite_commit_after_reopen() {
             revision
         );
         let commits = branches
-            .open_change_stream(session.branch(), Some(at))
+            .open_change_stream(session.branch(), Some(&at))
             .unwrap()
             .commits()
             .len();

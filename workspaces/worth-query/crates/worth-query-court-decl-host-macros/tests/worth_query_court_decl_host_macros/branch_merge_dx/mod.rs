@@ -32,9 +32,9 @@ mod policy_declaration_court;
 pub(crate) mod program;
 mod pruned_history_court;
 mod record_lifecycle_court;
-mod refused_commit_court;
 mod reference_court;
 mod reference_workflow_court;
+mod refused_commit_court;
 mod relation_payload_court;
 mod restored_record_court;
 mod retained_merge_court;
@@ -67,14 +67,14 @@ use schema::*;
 type Session<'home> = WorthQueryHostSession<'home, StockSchema, StockProgram>;
 
 /// A stockroom on one medium, whose owner governs its branches.
-struct Stockroom {
+pub(crate) struct Stockroom {
     home: StockHome,
     clock: WorthQueryAdmissionClock,
     path: Option<PathBuf>,
 }
 
 /// Run `court` on a Memory Home.
-fn in_memory(court: impl FnOnce(Stockroom)) {
+pub(crate) fn in_memory(court: impl FnOnce(Stockroom)) {
     court(Stockroom::open(None, 0));
 }
 
@@ -118,7 +118,7 @@ impl Stockroom {
         }
     }
 
-    fn session(&self) -> Session<'_> {
+    pub(crate) fn session(&self) -> Session<'_> {
         self.session_of("owner")
     }
 
@@ -127,12 +127,12 @@ impl Stockroom {
         self.home.session(principal)
     }
 
-    fn main(&self) -> Branch {
+    pub(crate) fn main(&self) -> Branch {
         self.session().branch()
     }
 
     /// Cut `name` from the head of `from`.
-    fn cut(&self, from: Branch, name: &str) -> Branch {
+    pub(crate) fn cut(&self, from: Branch, name: &str) -> Branch {
         let session = self.session();
         let branches = session.branches();
         let head = branches.observe(from).expect("the head is observed");
@@ -153,7 +153,7 @@ impl Stockroom {
 
     /// Each edit is its own request, with a key no other edit of any branch
     /// uses.
-    fn edit(&self, branch: Branch, sku: &str, edit: Edit) {
+    pub(crate) fn edit(&self, branch: Branch, sku: &str, edit: Edit) {
         static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
         let key = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
         self.edit_with_key(branch, sku, edit, key);
@@ -186,7 +186,7 @@ impl Stockroom {
         }
     }
 
-    fn on_hand(&self, branch: Branch, sku: &str) -> i64 {
+    pub(crate) fn on_hand(&self, branch: Branch, sku: &str) -> i64 {
         self.item(branch, sku).expect("the item is there").on_hand
     }
 
@@ -227,7 +227,7 @@ impl Stockroom {
     }
 
     /// Merge what must have no conflict.
-    fn merged(&self, into: Branch, from: Branch) -> MergePreview {
+    pub(crate) fn merged(&self, into: Branch, from: Branch) -> MergePreview {
         match self.merge(into, from) {
             Ok(MergeOutcome::Merged { merged, .. }) => merged,
             other => panic!("the branches merge: {other:?}"),

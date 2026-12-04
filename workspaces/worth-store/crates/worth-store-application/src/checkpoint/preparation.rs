@@ -73,7 +73,9 @@ pub(super) fn prepare_attempt(
     let mut captured = None;
     execution
         .prepare_native(|_| {
-            captured = Some(capture_in_scope(serving, execution, world, signal, native));
+            captured = Some(capture_in_scope(
+                serving, owner, execution, world, signal, native,
+            ));
             // Execution still sees domain refusal as refusal. Its carrier need
             // not copy the retained physical failure or prepared owner.
             match captured.as_ref().expect("capture just completed") {
@@ -94,6 +96,7 @@ struct CaptureRefused;
 
 fn capture_in_scope(
     serving: &ServingPhysicalRuntime,
+    owner: &super::owner::HomeCheckpointOwner,
     execution: &ExecutionRequest<'_, '_>,
     world: &worth_runtime_world::facade::WorldCheckpointPort,
     signal: &worth_signal::facade::durability::SignalAuthoredCheckpointPort,
@@ -110,14 +113,25 @@ fn capture_in_scope(
     let signal = signal
         .capture(execution)
         .map_err(|cause| Denial::Signal(Box::new(cause)))?;
-    capture_after_world(serving, execution, world, signal, native)
+    let forks = owner
+        .forks
+        .get()
+        .and_then(std::sync::Weak::upgrade)
+        .ok_or_else(|| Denial::Forks(Box::new(crate::HomeForkDenial::OwnerUnavailable)))?;
+    let forks = forks
+        .checkpoint(execution)
+        .map_err(|cause| Denial::Forks(Box::new(cause)))?;
+    capture_after_world(serving, execution, world, (signal, &forks.bytes), native)
 }
 
 fn capture_after_world(
     serving: &ServingPhysicalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     world: worth_runtime_world::facade::PreparedWorldCheckpoint,
-    signal: worth_signal::facade::durability::SignalAuthoredHomeImage,
+    (signal, forks): (
+        worth_signal::facade::durability::SignalAuthoredHomeImage,
+        &[u8],
+    ),
     native: impl FnOnce(
         worth_foundational::facade::HomeIdentity,
         [u64; 3],
@@ -144,7 +158,7 @@ fn capture_after_world(
     frame(
         native,
         world,
-        &signal,
+        (&signal, forks),
         previous.as_ref(),
         anchor_generation,
         execution,
@@ -172,7 +186,10 @@ fn validate_previous(
 fn frame(
     native: PreparedCompleteRelationalSection,
     world: worth_runtime_world::facade::PreparedWorldCheckpoint,
-    signal: &worth_signal::facade::durability::SignalAuthoredHomeImage,
+    (signal, forks): (
+        &worth_signal::facade::durability::SignalAuthoredHomeImage,
+        &[u8],
+    ),
     previous: Option<&super::SelectedHomeManifest>,
     generation: u64,
     execution: &ExecutionRequest<'_, '_>,
@@ -188,6 +205,7 @@ fn frame(
         .checked_add(native.admission_section_len())
         .and_then(|size| size.checked_add(world.bytes().len()))
         .and_then(|size| size.checked_add(signal.as_bytes().len()))
+        .and_then(|size| size.checked_add(forks.len()))
         .filter(|size| *size <= 1 << 30)
         .ok_or(Denial::SizeLimit)?;
     let payload = crate::frame_encoding::encode(size, execution, |bytes| {
@@ -195,6 +213,7 @@ fn frame(
             &native.admission_section(),
             world.bytes(),
             signal.as_bytes(),
+            forks,
             bytes,
         )
     })

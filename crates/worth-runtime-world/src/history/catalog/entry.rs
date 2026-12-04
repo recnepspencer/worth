@@ -8,6 +8,7 @@ pub(crate) struct CompositeHistoryCatalogEntry {
     pub(super) pins: crate::retention::HistoryRetentionObligation,
     pub(super) commit: Option<Arc<CompositeRuntimeWorldCommit>>,
     pub(super) publication: Option<crate::history::PublicationEvidence>,
+    pub(super) mainline: super::mainline::MainlineIndex,
     pub(super) metadata_charge: HistoryMetadataCharge,
 }
 

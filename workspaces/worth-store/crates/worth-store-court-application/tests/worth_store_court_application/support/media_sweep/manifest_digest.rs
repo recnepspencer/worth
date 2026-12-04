@@ -1,5 +1,5 @@
 //! Deterministic SHA-256 digest covering every continuation-relevant section
-//! inside a `WAPHCKP1` v3 `home.checkpoint` payload (Relational `WRTHRCS1` +
+//! inside a `WAPHCKP1` v4 `home.checkpoint` payload (Relational `WRTHRCS1` +
 //! `WRTHCAI1`, World companion `WRWMREG1`, World `WWRLDCP1`, and Signal
 //! `WSIGOWNR`).
 
@@ -18,15 +18,15 @@ pub(crate) struct CheckpointDigestSummary {
     pub(crate) world_record_digests: [BTreeMap<u64, [u8; 32]>; 2],
 }
 
-/// Verify the full `WAPHCKP1` v3 checkpoint envelope — Relational (`WSRCAI01`
+/// Verify the full `WAPHCKP1` v4 checkpoint envelope — Relational (`WSRCAI01`
 /// -> `WRTHRCS1` + `WRTHCAI1` + `WRWMREG1`), World (`WWRLDCP1`), and Signal
-/// (`WSIGOWNR`) — and hash all deterministic bytes across all three sections,
+/// (`WSIGOWNR`) — and hash all deterministic bytes across all four sections,
 /// normalizing only per-home `HomeIdentity` and per-runtime
 /// `runtime_instance_id` values. Any malformed frame, checksum mismatch,
 /// typed cut binding mismatch, or unsupported non-empty World table fails
 /// closed (`None`) so World continuation executes unconditionally.
 pub(crate) fn relational_manifest_digest(bytes: &[u8]) -> Option<CheckpointDigestSummary> {
-    let (native, world, signal) = parse_waphckp1_sections(bytes)?;
+    let (native, world, signal, forks) = parse_waphckp1_sections(bytes)?;
     let (header_cut, bindings, source, image, companion) = parse_wsrcai01(native)?;
     let (source_cut, cp, init_and_orig) = parse_wrthrcs1_checkpoint(source)?;
     if !cp.starts_with(b"WORTH-REL-CHK28\n") {
@@ -38,6 +38,14 @@ pub(crate) fn relational_manifest_digest(bytes: &[u8]) -> Option<CheckpointDiges
     hasher.update(&bytes[14..16]);
     hasher.update(&bytes[24..26]);
     hasher.update(&bytes[34..36]);
+    hasher.update(&bytes[44..46]);
+    // Fork domains and journal digests depend on the Home. The sweep
+    // can compare only the canonical empty snapshot across independent Homes.
+    if forks.len() != 56 || &forks[..8] != b"WFORKS01" || !forks[8..].iter().all(|byte| *byte == 0)
+    {
+        return None;
+    }
+    hasher.update(forks);
     hasher.update(header_cut);
     hasher.update(source_cut);
     hash_normalized_relational_bytes(cp, &mut hasher).filter(|&n| n > 0)?;
@@ -61,28 +69,31 @@ pub(crate) fn relational_manifest_digest(bytes: &[u8]) -> Option<CheckpointDiges
     })
 }
 
-fn parse_waphckp1_sections(bytes: &[u8]) -> Option<(&[u8], &[u8], &[u8])> {
-    if bytes.len() < 44 || &bytes[..8] != b"WAPHCKP1" {
+fn parse_waphckp1_sections(bytes: &[u8]) -> Option<(&[u8], &[u8], &[u8], &[u8])> {
+    if bytes.len() < 54 || &bytes[..8] != b"WAPHCKP1" {
         return None;
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
     let count = u16::from_le_bytes(bytes[12..14].try_into().ok()?);
-    if version != 3 || count != 3 {
+    if version != 4 || count != 4 {
         return None;
     }
     let native_len = u64_le(bytes, 16)?;
     let world_len = u64_le(bytes, 26)?;
     let signal_len = u64_le(bytes, 36)?;
-    let native_end = 44usize.checked_add(native_len)?;
+    let fork_len = u64_le(bytes, 46)?;
+    let native_end = 54usize.checked_add(native_len)?;
     let world_end = native_end.checked_add(world_len)?;
-    let total = world_end.checked_add(signal_len)?;
+    let signal_end = world_end.checked_add(signal_len)?;
+    let total = signal_end.checked_add(fork_len)?;
     if native_len == 0 || world_len == 0 || signal_len == 0 || total != bytes.len() {
         return None;
     }
     Some((
-        &bytes[44..native_end],
+        &bytes[54..native_end],
         &bytes[native_end..world_end],
-        &bytes[world_end..total],
+        &bytes[world_end..signal_end],
+        &bytes[signal_end..total],
     ))
 }
 

@@ -6,6 +6,7 @@ use worth_store_testkit_application_oracle::{home_opening, world_home};
 
 mod adversarial_reopen;
 mod archive;
+mod checkpoint_navigation;
 mod disposal;
 mod horizon_fidelity;
 mod quiescent_kill;

@@ -1,13 +1,16 @@
 //! Portable export of sealed reviews from the Home that holds their history.
 
+use std::sync::Arc;
+
+use worth_execution::{ExecutionMemoryReservation, ExecutionOrderedMap, ExecutionOrderedMapDenial};
 use worth_query_execution::facade::application_home_integration::{
-    capture_review_archive_source, WorthQueryReviewArchiveFrontier,
+    capture_review_archive_source, WorthQueryReviewArchiveFrontier, WorthQueryReviewArchiveSource,
 };
 use worth_query_package_archive::facade::{
     encode_review_archive, encode_review_branch_delta, review_archive_address,
-    WorthQueryArchiveBranchDelta, WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin,
-    WorthQueryArchiveContent, WorthQueryArchiveFrontier, WorthQueryPackageArchiveLimits,
-    WorthQueryReviewArchiveSections,
+    review_archive_encoded_len, review_branch_delta_encoded_len, WorthQueryArchiveBranchDelta,
+    WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin, WorthQueryArchiveContent,
+    WorthQueryArchiveFrontier, WorthQueryPackageArchiveLimits, WorthQueryReviewArchiveSections,
 };
 use worth_store_application::{HomeBranchAudit, HomeReviewPhase};
 
@@ -35,15 +38,29 @@ impl ReviewArchiveDigest {
 
 /// A portable review: the bytes to carry, and the digest to send by a path the
 /// importer trusts.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ReviewArchive {
-    bytes: Vec<u8>,
+    backing: Arc<ReviewArchiveBacking>,
     digest: ReviewArchiveDigest,
 }
 
+#[derive(Debug)]
+struct ReviewArchiveBacking {
+    bytes: Vec<u8>,
+    _memory: Option<ExecutionMemoryReservation>,
+}
+
+impl PartialEq for ReviewArchive {
+    fn eq(&self, other: &Self) -> bool {
+        self.digest == other.digest && self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for ReviewArchive {}
+
 impl ReviewArchive {
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+        &self.backing.bytes
     }
 
     pub const fn digest(&self) -> ReviewArchiveDigest {
@@ -91,10 +108,22 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         }
         let imported = self
             .custody()
-            .imported_reviews(self.execution)?
-            .into_iter()
-            .flat_map(|prior| prior.import.commits)
-            .collect();
+            .with_imported_reviews(self.execution, |imports| {
+                let mut imported = ExecutionOrderedMap::default();
+                for prior in imports {
+                    for ordinal in &prior.import.commits {
+                        if !imported.contains_key(ordinal) {
+                            imported.insert_cloned_native_for_request(
+                                ordinal,
+                                &(),
+                                *self.execution,
+                            )?;
+                        }
+                    }
+                }
+                Ok(imported)
+            })?;
+        let imported = imported.map_err(archive_map_denial)?;
         let source = capture_review_archive_source(
             self.graph,
             self.phase,
@@ -103,39 +132,25 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
             &imported,
         )
         .map_err(BranchDenial::Merge)?;
-        let origin = |commit| WorthQueryArchiveCommitOrigin {
-            home_domain: source.home.bytes(),
-            commit,
-        };
-        let frontier = |held: &WorthQueryReviewArchiveFrontier| WorthQueryArchiveFrontier {
-            origin: origin(held.ordinal),
-            fingerprint: held.fingerprint,
-        };
-        let delta = WorthQueryArchiveBranchDelta {
-            target: frontier(&source.target),
-            frontiers: source.frontiers.iter().map(frontier).collect(),
-            commits: source
-                .commits
-                .iter()
-                .map(|commit| WorthQueryArchiveCommit {
-                    origin: origin(commit.ordinal),
-                    mainline: origin(commit.mainline),
-                    merged_source: commit.merged_source.map(origin),
-                    authored_bodies: (commit.artifacts.iter())
-                        .map(|artifact| artifact.as_bytes())
-                        .collect(),
-                })
-                .collect(),
-            content: source
-                .content
-                .values()
-                .map(|frame| WorthQueryArchiveContent {
-                    identity: frame.identity(),
-                    frame: frame.bytes(),
-                })
-                .collect(),
-        };
+        let _transport_memory = self
+            .execution
+            .reserve_retained_memory(transport_backing(&source)?)
+            .map_err(archive_memory_denial)?;
+        let delta = transport_delta(&source);
         let limits = WorthQueryPackageArchiveLimits::DEFAULT;
+        let delta_bytes =
+            review_branch_delta_encoded_len(&delta, limits).map_err(BranchDenial::ReviewArchive)?;
+        let packet_bytes = packet.canonical_len();
+        let archive_bytes = review_archive_encoded_len(packet_bytes, delta_bytes, limits)
+            .map_err(BranchDenial::ReviewArchive)?;
+        let _sections = self
+            .execution
+            .reserve_retained_memory(delta_bytes as u64 + 2 * packet_bytes as u64)
+            .map_err(archive_memory_denial)?;
+        let memory = self
+            .execution
+            .reserve_retained_memory(archive_bytes as u64)
+            .map_err(archive_memory_denial)?;
         let branch_delta =
             encode_review_branch_delta(&delta, limits).map_err(BranchDenial::ReviewArchive)?;
         let bytes = encode_review_archive(
@@ -149,8 +164,101 @@ impl<P: InstallableProgram> BranchOperation<'_, '_, P> {
         .map_err(BranchDenial::ReviewArchive)?;
         let digest = review_archive_address(&bytes).ok_or(BranchDenial::ReviewUnreadable)?;
         Ok(ReviewArchive {
-            bytes,
+            backing: Arc::new(ReviewArchiveBacking {
+                bytes,
+                _memory: memory,
+            }),
             digest: ReviewArchiveDigest(digest),
         })
+    }
+}
+
+fn transport_backing(source: &WorthQueryReviewArchiveSource) -> Result<u64, BranchDenial> {
+    use std::mem::size_of;
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as MergeDenial;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+    let rows = source.commits.len() * size_of::<WorthQueryArchiveCommit<'_>>()
+        + source.frontiers.len() * size_of::<WorthQueryArchiveFrontier>()
+        + source.content.len() * size_of::<WorthQueryArchiveContent<'_>>();
+    let bytes = source.commits.iter().try_fold(rows, |bytes, commit| {
+        bytes.checked_add(commit.artifacts.len().checked_mul(size_of::<&[u8]>())?)
+    });
+    bytes
+        .map(|bytes| bytes as u64)
+        .ok_or(BranchDenial::Merge(MergeDenial::Read(
+            RelationalExecutionDenialCause::MemoryOverflow,
+        )))
+}
+
+fn transport_delta(source: &WorthQueryReviewArchiveSource) -> WorthQueryArchiveBranchDelta<'_> {
+    let origin = |commit| WorthQueryArchiveCommitOrigin {
+        home_domain: source.home.bytes(),
+        commit,
+    };
+    let frontier = |held: &WorthQueryReviewArchiveFrontier| WorthQueryArchiveFrontier {
+        origin: origin(held.ordinal),
+        fingerprint: held.fingerprint,
+    };
+    WorthQueryArchiveBranchDelta {
+        target: frontier(&source.target),
+        frontiers: source.frontiers.iter().map(frontier).collect(),
+        commits: source
+            .commits
+            .iter()
+            .map(|commit| WorthQueryArchiveCommit {
+                origin: origin(commit.ordinal),
+                mainline: origin(commit.mainline),
+                merged_source: commit.merged_source.map(origin),
+                authored_bodies: (commit.artifacts.iter())
+                    .map(|artifact| artifact.as_bytes())
+                    .collect(),
+            })
+            .collect(),
+        content: source
+            .content
+            .values()
+            .map(|frame| WorthQueryArchiveContent {
+                identity: frame.identity(),
+                frame: frame.bytes(),
+            })
+            .collect(),
+    }
+}
+
+pub(super) fn archive_memory_denial(cause: worth_execution::WorkCeilingDenial) -> BranchDenial {
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial;
+    BranchDenial::Merge(WorthQueryBranchMergeDenial::Read(cause.into()))
+}
+
+pub(super) fn archive_array_denial(
+    cause: worth_execution::ExecutionRequestArrayDenial,
+) -> BranchDenial {
+    use worth_execution::{
+        ExecutionAllocationDenialClass as Class, ExecutionRequestArrayDenial as Array,
+    };
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as Denial;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+    match cause {
+        Array::Request(cause) => archive_memory_denial(cause),
+        Array::Allocation(cause) => match cause.classify() {
+            Class::Request(cause) => archive_memory_denial(cause),
+            _ => BranchDenial::Merge(Denial::Read(
+                RelationalExecutionDenialCause::AllocationFailed,
+            )),
+        },
+    }
+}
+
+fn archive_map_denial(cause: ExecutionOrderedMapDenial) -> BranchDenial {
+    use worth_query_execution::facade::branch_merge::WorthQueryBranchMergeDenial as Merge;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Read;
+    match cause {
+        ExecutionOrderedMapDenial::Request(cause) => archive_memory_denial(cause),
+        ExecutionOrderedMapDenial::CapacityOverflow => {
+            BranchDenial::Merge(Merge::Read(Read::MemoryOverflow))
+        }
+        ExecutionOrderedMapDenial::Allocation(cause) => archive_array_denial(
+            worth_execution::ExecutionRequestArrayDenial::Allocation(cause),
+        ),
     }
 }

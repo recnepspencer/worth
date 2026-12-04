@@ -22,15 +22,20 @@ fn invalid_home2_with_real_ordinary_native(
     // Independent Home2 transport framing. The Native section is ACTUAL ordinary
     // producer output, not a fabricated Complete capture or a format-marker claim.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
+    let forks = home.context.forks.checkpoint(request).unwrap();
     let mut bytes = b"WAPHCKP1".to_vec();
-    bytes.extend_from_slice(&3u32.to_le_bytes());
-    bytes.extend_from_slice(&3u16.to_le_bytes());
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(&4u16.to_le_bytes());
     for (tag, body) in [
         (1u16, ordinary_native.bytes()),
         (4u16, world_image.bytes()),
         (
             worth_foundational::facade::DurableOwnerFamily::Signal.tag(),
             signal_image.as_bytes(),
+        ),
+        (
+            worth_foundational::facade::DurableOwnerFamily::Query.tag(),
+            forks.bytes.as_slice(),
         ),
     ] {
         bytes.extend_from_slice(&tag.to_le_bytes());
@@ -39,6 +44,7 @@ fn invalid_home2_with_real_ordinary_native(
     bytes.extend_from_slice(ordinary_native.bytes());
     bytes.extend_from_slice(world_image.bytes());
     bytes.extend_from_slice(signal_image.as_bytes());
+    bytes.extend_from_slice(&forks.bytes);
     let published = home
         .context
         .serving
@@ -93,15 +99,20 @@ fn home2_with_real_complete_native(
     // neither constructs Native Complete authority nor certifies selection.
     let signal_image = signal.capture_authored_home_image(request).unwrap();
     let native_section = ordinary_native.admission_section().concat();
+    let forks = home.context.forks.checkpoint(request).unwrap();
     let mut bytes = b"WAPHCKP1".to_vec();
-    bytes.extend_from_slice(&3u32.to_le_bytes());
-    bytes.extend_from_slice(&3u16.to_le_bytes());
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(&4u16.to_le_bytes());
     for (tag, body) in [
         (1u16, native_section.as_slice()),
         (4u16, world_image.bytes()),
         (
             worth_foundational::facade::DurableOwnerFamily::Signal.tag(),
             signal_image.as_bytes(),
+        ),
+        (
+            worth_foundational::facade::DurableOwnerFamily::Query.tag(),
+            forks.bytes.as_slice(),
         ),
     ] {
         bytes.extend_from_slice(&tag.to_le_bytes());
@@ -110,6 +121,7 @@ fn home2_with_real_complete_native(
     bytes.extend_from_slice(&native_section);
     bytes.extend_from_slice(world_image.bytes());
     bytes.extend_from_slice(signal_image.as_bytes());
+    bytes.extend_from_slice(&forks.bytes);
     let published = home
         .context
         .serving

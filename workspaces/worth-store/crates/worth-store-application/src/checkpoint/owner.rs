@@ -42,6 +42,7 @@ pub(super) struct HomeCheckpointOwnerState {
 pub(crate) struct HomeCheckpointOwner {
     pub(super) maintenance: super::maintenance::CheckpointMaintenance,
     pub(super) state: Mutex<HomeCheckpointOwnerState>,
+    pub(crate) forks: std::sync::OnceLock<std::sync::Weak<crate::HomeForkCatalog>>,
     pub(super) world_cache: Mutex<Option<world_cache::CachedWorldSection>>,
 }
 
@@ -113,20 +114,14 @@ impl HomeCheckpointOwner {
             .acknowledged_native
     }
     pub(super) fn acknowledge_native(&self, coverage: [u64; 2]) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         state.acknowledged_native = coverage;
         state.derived_discarded = false;
     }
     pub(crate) fn begin_discard(
         &self,
     ) -> Result<DiscardSlotGuard<'_>, super::ApplicationHomeCheckpointDenial> {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         match &state.slot {
             CheckpointSlot::Idle => {
                 state.slot = CheckpointSlot::Discarding;
@@ -144,7 +139,10 @@ impl HomeCheckpointOwner {
         }
     }
     pub(crate) fn is_derived_discarded(&self) -> bool {
-        self.state.lock().unwrap_or_else(|e| e.into_inner()).derived_discarded
+        self.state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .derived_discarded
     }
     pub(crate) fn is_discard_unresolved(&self) -> bool {
         matches!(
@@ -195,10 +193,7 @@ impl HomeCheckpointOwner {
         let funding = request
             .reserve_retained_memory(quote as u64)
             .map_err(super::ApplicationHomeCheckpointDenial::Execution)?;
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         match &state.slot {
             CheckpointSlot::Checkpoint(attempt) => {
                 return Err(super::ApplicationHomeCheckpointDenial::RecoveryRequired(
@@ -236,10 +231,7 @@ impl HomeCheckpointOwner {
         Ok((attempt, driver))
     }
     pub(super) fn clear(&self, attempt: &Arc<HomeCheckpointAttempt>) {
-        let mut state = self
-            .state
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
         if let CheckpointSlot::Checkpoint(current) = &state.slot
             && Arc::ptr_eq(current, attempt)
         {

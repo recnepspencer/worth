@@ -66,6 +66,44 @@ pub fn encode_review_branch_delta(
     delta: &WorthQueryArchiveBranchDelta<'_>,
     limits: Limits,
 ) -> Result<Vec<u8>, Denial> {
+    let size = review_branch_delta_encoded_len(delta, limits)?;
+    check_parent_closure(delta)?;
+    check_content_order(&delta.content)?;
+    let mut out = BinaryOutput::with_capacity(size);
+    out.raw_bytes(MAGIC);
+    out.u32(delta.frontiers.len() as u32);
+    out.u32(delta.commits.len() as u32);
+    out.u32(delta.content.len() as u32);
+    for frontier in std::iter::once(&delta.target).chain(&delta.frontiers) {
+        write_origin(&mut out, frontier.origin);
+        out.raw_bytes(&frontier.fingerprint);
+    }
+    for commit in &delta.commits {
+        write_origin(&mut out, commit.origin);
+        write_origin(&mut out, commit.mainline);
+        out.raw_bytes(&[u8::from(commit.merged_source.is_some())]);
+        if let Some(merged_source) = commit.merged_source {
+            write_origin(&mut out, merged_source);
+        }
+        out.u32(commit.authored_bodies.len() as u32);
+        for body in &commit.authored_bodies {
+            out.u32(body.len() as u32);
+            out.raw_bytes(body);
+        }
+    }
+    for content in &delta.content {
+        out.raw_bytes(&content.identity.0);
+        out.u32(content.frame.len() as u32);
+        out.raw_bytes(content.frame);
+    }
+    Ok(out.into_bytes())
+}
+
+/// Exact transport backing required by the encoder.
+pub fn review_branch_delta_encoded_len(
+    delta: &WorthQueryArchiveBranchDelta<'_>,
+    limits: Limits,
+) -> Result<usize, Denial> {
     check_counts(
         delta.frontiers.len(),
         delta.commits.len(),
@@ -99,36 +137,7 @@ pub fn encode_review_branch_delta(
         })
         .ok_or_else(|| Denial::new(Kind::LogicalByteBudgetExceeded))?;
     check_bytes(size, limits)?;
-    check_parent_closure(delta)?;
-    check_content_order(&delta.content)?;
-    let mut out = BinaryOutput::with_capacity(size as usize);
-    out.raw_bytes(MAGIC);
-    out.u32(delta.frontiers.len() as u32);
-    out.u32(delta.commits.len() as u32);
-    out.u32(delta.content.len() as u32);
-    for frontier in std::iter::once(&delta.target).chain(&delta.frontiers) {
-        write_origin(&mut out, frontier.origin);
-        out.raw_bytes(&frontier.fingerprint);
-    }
-    for commit in &delta.commits {
-        write_origin(&mut out, commit.origin);
-        write_origin(&mut out, commit.mainline);
-        out.raw_bytes(&[u8::from(commit.merged_source.is_some())]);
-        if let Some(merged_source) = commit.merged_source {
-            write_origin(&mut out, merged_source);
-        }
-        out.u32(commit.authored_bodies.len() as u32);
-        for body in &commit.authored_bodies {
-            out.u32(body.len() as u32);
-            out.raw_bytes(body);
-        }
-    }
-    for content in &delta.content {
-        out.raw_bytes(&content.identity.0);
-        out.u32(content.frame.len() as u32);
-        out.raw_bytes(content.frame);
-    }
-    Ok(out.into_bytes())
+    usize::try_from(size).map_err(|_| Denial::new(Kind::LogicalByteBudgetExceeded))
 }
 
 pub fn decode_review_branch_delta(

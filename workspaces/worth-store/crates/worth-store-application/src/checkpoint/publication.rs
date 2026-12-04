@@ -17,6 +17,7 @@ pub enum ApplicationHomeCheckpointDenial {
     ReadSourceBusy,
     Payload(worth_execution::ExecutionRequestArrayDenial),
     WorldSectionRequired,
+    Forks(Box<crate::HomeForkDenial>),
     SignalSectionRequired,
     Signal(Box<worth_signal::facade::durability::SignalDurableAdvanceDenial>),
     CoverageAheadOfJournal,

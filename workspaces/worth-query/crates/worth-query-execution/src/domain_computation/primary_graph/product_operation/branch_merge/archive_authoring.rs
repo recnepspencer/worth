@@ -19,6 +19,7 @@ use super::policies::FieldRef;
 use super::records::{reference_to, referenced, rename_references, CommitRecords, Fields};
 use super::settlement::CreatedRecords;
 use super::WorthQueryBranchMergeDenial as Denial;
+use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 
 /// The records of this Home that stand for those an archive's Home created.
 /// Every other identity is of the shared base, and names one record in both.
@@ -106,8 +107,8 @@ fn creation_key(record: &RecordRef) -> String {
 /// already created, and carries that identity.
 pub(super) fn author(
     records: &WorthQueryImportedRecords,
-    held: &CommitRecords<'_>,
-    merged: Option<&CommitRecords<'_>>,
+    (held, merged): (&CommitRecords<'_>, Option<&CommitRecords<'_>>),
+    layout: &WorthQueryPrimaryGraphLayout,
     change: &[RelationalAuthoredRecord],
 ) -> Result<Option<WorkerIntentBatch>, Denial> {
     let created = change
@@ -120,6 +121,7 @@ pub(super) fn author(
         .collect();
     let mut authoring = Authoring {
         records,
+        layout,
         held,
         merged,
         created,
@@ -147,6 +149,7 @@ pub(super) fn author(
 struct Authoring<'a, 'held> {
     records: &'a WorthQueryImportedRecords,
     held: &'a CommitRecords<'held>,
+    layout: &'a WorthQueryPrimaryGraphLayout,
     merged: Option<&'a CommitRecords<'held>>,
     /// Entities this change creates, by their archived identities.
     created: BTreeSet<EntityId>,
@@ -214,24 +217,62 @@ impl Authoring<'_, '_> {
             self.intents.delete_relation(&held);
             return Ok(());
         }
-        // An archive carries no payload rewrite of an existing relation: export
-        // refuses one as `RelationPayload`.
-        let moved = one.endpoints.iter().filter(|(from, to)| {
+        self.retarget_relation(&held, one)?;
+        self.rewrite_relation_payload(&held, one)
+    }
+
+    fn retarget_relation(
+        &mut self,
+        held: &super::records::RelationState,
+        one: &RelationalAuthoredRecord,
+    ) -> Result<(), Denial> {
+        let mut moved = one.endpoints.iter().filter(|(from, to)| {
             (self.records.entity(*from), self.records.entity(*to)) != (held.from, held.to)
         });
-        let [(from, to)] = moved.collect::<Vec<_>>()[..] else {
-            return Err(Denial::RecordUnreadable);
-        };
-        if !one.aspects.is_empty() {
-            return Err(Denial::RecordUnreadable);
+        if let Some(&(from, to)) = moved.next() {
+            if moved.next().is_some() {
+                return Err(Denial::RecordUnreadable);
+            }
+            self.intents
+                .retarget_imported(UpdateRelationEndpointsIntent {
+                    relation_id: held.id,
+                    kind_id: held.kind,
+                    source: self.endpoint(from),
+                    target: self.endpoint(to),
+                });
         }
-        self.intents
-            .retarget_imported(UpdateRelationEndpointsIntent {
-                relation_id: held.id,
-                kind_id: held.kind,
-                source: self.endpoint(*from),
-                target: self.endpoint(*to),
-            });
+        Ok(())
+    }
+
+    fn rewrite_relation_payload(
+        &mut self,
+        held: &super::records::RelationState,
+        one: &RelationalAuthoredRecord,
+    ) -> Result<(), Denial> {
+        if one.aspects.is_empty() {
+            return Ok(());
+        }
+        let mut fields = held.fields.clone();
+        let mut changes = BTreeMap::new();
+        let mut aspects = BTreeSet::new();
+        for (aspect, authored) in &one.aspects {
+            aspects.insert(aspect.clone());
+            self.aspect_changes(aspect, authored, &held.fields, &mut changes)?;
+        }
+        for (field, value) in changes {
+            match value {
+                Some(value) => {
+                    fields.insert(field, value);
+                }
+                None => {
+                    fields.remove(&field);
+                }
+            }
+        }
+        let name = super::describe::relation_name(self.layout, held.kind);
+        let patch =
+            super::relation_payload::portable_relation_patch(self.layout, &name, &fields, aspects)?;
+        self.intents.update_relation_payload(held.id, patch);
         Ok(())
     }
 

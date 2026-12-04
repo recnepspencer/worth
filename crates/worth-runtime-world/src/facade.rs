@@ -87,8 +87,8 @@ pub mod commit_dag {
 pub use crate::history::{
     CommitParentEdge, CompositeMergeBaseDenial, DirectedPatchDenial, DirectedPatchId, EventId,
     FastForwardRelation, MergeParents, PatchDirection, PatchStanding, PatchStandingReport,
-    RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward, RetainedMergeBases,
-    RetainedRangeCommit,
+    RetainedCommitProvenance, RetainedCommitRange, RetainedDirectedPatch, RetainedFastForward,
+    RetainedMergeBases, RetainedProvenanceKind, RetainedRangeCommit,
 };
 
 pub use crate::history::{

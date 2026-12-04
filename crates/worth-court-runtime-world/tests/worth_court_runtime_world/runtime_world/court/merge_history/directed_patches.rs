@@ -22,7 +22,7 @@ fn origins(
     other: &ProductBranchObservation,
 ) -> Vec<CompositeCommitIdentity> {
     let port = court.world.branch_port();
-    let bases = port.merge_bases(request, head, other, WIDE).unwrap();
+    let bases = port.merge_bases(request, head, other).unwrap();
     let below = bases.commits().next().unwrap();
     let range = port.exclusive_range(request, head, below, WIDE).unwrap();
     let origins = range.origins().iter();
@@ -69,7 +69,7 @@ fn a_pick_carries_the_events_of_its_commit_and_a_revert_authors_its_own() {
     );
     let named = {
         let port = court.world.branch_port();
-        let bases = port.merge_bases(&request, &picked, &side, WIDE).unwrap();
+        let bases = port.merge_bases(&request, &picked, &side).unwrap();
         let below = bases.commits().next().unwrap();
         let range = port
             .exclusive_range(&request, &picked, below, WIDE)

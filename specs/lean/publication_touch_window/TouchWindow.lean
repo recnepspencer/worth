@@ -1,5 +1,5 @@
 -- proof-mirror: crates/worth-runtime-bridge/src/subscription/live/touches.rs:271-279 sha256:6f2ae7ca6ab17e91b6dde0445a221ca7063d5089420d94fa603856f1d2b1d342
--- proof-mirror: crates/worth-relational-publication/src/publication/touch_window.rs:186-244 sha256:7bdc5df1719ebf54df7f1b73a0d4d9b6507c141091d923753666cebbe0ae3aa7
+-- proof-mirror: crates/worth-relational-publication/src/publication/touch_window.rs:187-245 sha256:7bdc5df1719ebf54df7f1b73a0d4d9b6507c141091d923753666cebbe0ae3aa7
 /-
 One successful page consumes an ordered prefix of an already selected window.
 It can cross irrelevant publications at capacity but leaves the next relevant

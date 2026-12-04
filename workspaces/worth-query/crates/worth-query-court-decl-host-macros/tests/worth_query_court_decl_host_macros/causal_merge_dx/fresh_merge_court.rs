@@ -73,7 +73,7 @@ fn atomic_derived_merge_uses_fresh_operation_and_refuses_history() {
                 revision
             );
             let commits = branches
-                .open_change_stream(session.branch(), Some(checkpoint))
+                .open_change_stream(session.branch(), Some(&checkpoint))
                 .unwrap()
                 .commits()
                 .len();

@@ -50,7 +50,7 @@ fn build_envelope(opts: EnvelopeOptions<'_>) -> Vec<u8> {
     source_payload.extend_from_slice(&cp);
     let source = framed(b"WRTHRCS1", 3, &source_payload);
 
-    let mut world_payload = vec![0u8; 229 + 48];
+    let mut world_payload = vec![0u8; 229 + 56];
     world_payload[0..4].copy_from_slice(&1u32.to_le_bytes());
     world_payload[4..20].copy_from_slice(&opts.home_id);
     if opts.fault == Fault::WorldCovDigest {
@@ -58,7 +58,7 @@ fn build_envelope(opts: EnvelopeOptions<'_>) -> Vec<u8> {
     }
     let mut world = vec![0u8; 52];
     world[..8].copy_from_slice(b"WWRLDCP1");
-    world[8..12].copy_from_slice(&1u32.to_le_bytes());
+    world[8..12].copy_from_slice(&4u32.to_le_bytes());
     world[12..20].copy_from_slice(&(world_payload.len() as u64).to_le_bytes());
     world[20..52].copy_from_slice(&Sha256::digest(&world_payload));
     if opts.fault == Fault::WorldChecksum {
@@ -165,14 +165,18 @@ fn build_group_header(cut: &[u8], pos: u64, commit: u64, meaning: u8, body: &[u8
 }
 
 fn assemble_waphckp1(tags: [u16; 3], sections: [&[u8]; 3]) -> Vec<u8> {
-    let mut waph = b"WAPHCKP1\x03\x00\x00\x00\x03\x00".to_vec();
+    let mut waph = b"WAPHCKP1\x04\x00\x00\x00\x04\x00".to_vec();
     for (tag, section) in tags.into_iter().zip(sections) {
         waph.extend_from_slice(&tag.to_le_bytes());
         waph.extend_from_slice(&(section.len() as u64).to_le_bytes());
     }
+    waph.extend_from_slice(&5_u16.to_le_bytes());
+    waph.extend_from_slice(&56_u64.to_le_bytes());
     for section in sections {
         waph.extend_from_slice(section);
     }
+    waph.extend_from_slice(b"WFORKS01");
+    waph.extend_from_slice(&[0; 48]);
     waph
 }
 
@@ -186,9 +190,12 @@ fn mutate_real_world_nonterminal_pos1_digest(real_waph: &[u8]) -> Vec<u8> {
     let tags = [14, 24, 34].map(|o| u16::from_le_bytes(real_waph[o..o + 2].try_into().unwrap()));
     let n_len = u64_at(real_waph, 16);
     let w_len = u64_at(real_waph, 26);
-    let native_orig = &real_waph[44..44 + n_len];
-    let mut world = real_waph[44 + n_len..44 + n_len + w_len].to_vec();
-    let signal = &real_waph[44 + n_len + w_len..];
+    let s_len = u64_at(real_waph, 36);
+    let native_end = 54 + n_len;
+    let world_end = native_end + w_len;
+    let native_orig = &real_waph[54..native_end];
+    let mut world = real_waph[native_end..world_end].to_vec();
+    let signal = &real_waph[world_end..world_end + s_len];
 
     let (pos_off, digest_off) = match world[52 + 228] {
         1 => (52 + 229, 52 + 237),

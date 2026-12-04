@@ -5,7 +5,7 @@ use worth_relational::facade::history::BranchId;
 use worth_runtime_world::facade::*;
 mod retirement_request;
 
-fn create(
+pub(super) fn create(
     f: &Fixture,
     request: &ExecutionRequest<'_, '_>,
     source: &ProductBranchObservation,
@@ -49,7 +49,10 @@ fn create(
         )
         .unwrap()
 }
-fn root(f: &mut Fixture, request: &ExecutionRequest<'_, '_>) -> ProductBranchObservation {
+pub(super) fn root(
+    f: &mut Fixture,
+    request: &ExecutionRequest<'_, '_>,
+) -> ProductBranchObservation {
     worth_testkit_relational::durable_publication::create_entity(
         request,
         &f.native,

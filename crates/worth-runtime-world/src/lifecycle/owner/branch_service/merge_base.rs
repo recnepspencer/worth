@@ -18,32 +18,91 @@ where
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
+    fn observe_mainline_revision(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        revision: u64,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
+        use CompositeMergeBaseDenial as Denial;
+        self.owner_identity()
+            .admit_branch_authority(head.lifecycle_incarnation().owner_identity())
+            .map_err(|_| Denial::HistoryUnavailable)?;
+        let cell = self
+            .state
+            .branches
+            .branch_cell_by_lifecycle(head.lifecycle_incarnation())
+            .filter(|cell| !cell.is_retired_or_retiring())
+            .ok_or(Denial::HistoryUnavailable)?;
+        if revision < cell.initial_generation().get() {
+            return Err(Denial::HistoryUnavailable);
+        }
+        let distance = head
+            .reference_generation()
+            .get()
+            .checked_sub(revision)
+            .ok_or(Denial::HistoryUnavailable)?;
+        let commit =
+            self.state
+                .history
+                .mainline_position(request, head.selected_commit(), distance)?;
+        let branch = (head.branch_identity(), head.lifecycle_incarnation());
+        let generation = crate::identity::ProductBranchReferenceGeneration::readmitted(revision);
+        history::observe_retained(self, branch, generation, commit)
+            .map_err(|_| Denial::HistoryUnavailable)
+    }
+
+    fn provenance_since(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        after_revision: u64,
+    ) -> Result<
+        worth_execution::ExecutionArray<crate::history::RetainedCommitProvenance>,
+        CompositeMergeBaseDenial,
+    > {
+        self.owner_identity()
+            .admit_branch_authority(head.lifecycle_incarnation().owner_identity())
+            .map_err(|_| CompositeMergeBaseDenial::HistoryUnavailable)?;
+        let cell = self
+            .state
+            .branches
+            .branch_cell_by_lifecycle(head.lifecycle_incarnation())
+            .filter(|cell| !cell.is_retired_or_retiring())
+            .ok_or(CompositeMergeBaseDenial::HistoryUnavailable)?;
+        let floor = cell.initial_generation().get().saturating_sub(1);
+        self.state.history.provenance_since(
+            request,
+            head.selected_commit(),
+            head.reference_generation().get(),
+            after_revision.max(floor),
+        )
+    }
+
     fn observe_archive_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         (domain, ordinal): (HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
         if domain != self.event_domain() {
             return Err(CompositeMergeBaseDenial::EmptyIntersection);
         }
         let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
-        self.observe_ancestor(request, head, &commit, budget)
+        self.observe_ancestor(request, head, &commit)
     }
 
     fn archived_commit(
         &self,
         request: &ExecutionRequest<'_, '_>,
         (domain, ordinal): (HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial> {
         if domain != self.event_domain() {
             return Ok(None);
         }
         let commit = CompositeCommitIdentity::issued(self.owner_identity(), ordinal);
         let history = &self.state.history;
-        match history.maximal_common_ancestors(request, &commit, &commit, budget) {
+        match history.maximal_common_ancestors(request, &commit, &commit) {
             Ok(itself) => Ok(Some(itself)),
             Err(CompositeMergeBaseDenial::HistoryUnavailable) => Ok(None),
             Err(cause) => Err(cause),
@@ -79,12 +138,10 @@ where
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         commit: &CompositeCommitIdentity,
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial> {
         use CompositeMergeBaseDenial as Denial;
         let history = &self.state.history;
-        let bases =
-            history.maximal_common_ancestors(request, head.selected_commit(), commit, budget)?;
+        let bases = history.maximal_common_ancestors(request, head.selected_commit(), commit)?;
         // A commit is the only base of itself and what descends from it.
         let ancestor = bases.named(commit).ok_or(Denial::EmptyIntersection)?;
         let observed = history::observe_retained(
@@ -101,13 +158,11 @@ where
         request: &ExecutionRequest<'_, '_>,
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
-        budget: NonZeroUsize,
     ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial> {
         self.state.history.maximal_common_ancestors(
             request,
             target.selected_commit(),
             source.selected_commit(),
-            budget,
         )
     }
 
@@ -236,7 +291,7 @@ where
         if line.relation() != FastForward {
             return Err(Denial::EmptyIntersection);
         }
-        let itself = history.maximal_common_ancestors(request, commit, commit, budget)?;
+        let itself = history.maximal_common_ancestors(request, commit, commit)?;
         let step = itself.named(commit).ok_or(Denial::HistoryUnavailable)?;
         history::observe_retained(
             self,

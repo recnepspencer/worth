@@ -3,10 +3,11 @@
 
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::durability::{
-    canonical_commit_authored_change, ReadmittedCanonicalCommit, RelationalAuthoredChangeRefusal,
-    RelationalAuthoredFate, RelationalAuthoredRecord,
+    canonical_commit_authored_change, ReadmittedCanonicalCommit, RelationalAuthoredChange,
+    RelationalAuthoredChangeRefusal,
 };
 use worth_relational::facade::identity::KindId;
+use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::RecordRef;
 
 use super::emergency_elevation::{refuse_transfer, ElevationKinds};
@@ -30,46 +31,34 @@ pub enum WorthQueryUnportableSource {
     Change(RelationalAuthoredChangeRefusal),
     /// A reference names a record created in the same commit.
     UnresolvedReference,
-    /// A commit rewrote the fields an existing relation carries.
-    RelationPayload,
 }
 
 /// The application records `commit` authored. Platform records are the Home's
 /// that recorded them; a commit recomputes its own, as a merge does.
 pub(super) fn portable_change(
+    runtime: &RelationalRuntime,
     execution: &ExecutionRequest<'_, '_>,
     layout: &WorthQueryPrimaryGraphLayout,
     elevation: &ElevationKinds,
     commit: &ReadmittedCanonicalCommit,
-) -> Result<Vec<RelationalAuthoredRecord>, Denial> {
+) -> Result<RelationalAuthoredChange, Denial> {
     let mut refused = None;
     let authored =
-        canonical_commit_authored_change(execution, commit, |record, kind| {
-            match carries(layout, elevation, record, kind) {
-                Ok(carried) => carried,
-                Err(denial) => {
-                    refused.get_or_insert(denial);
-                    false
-                }
+        canonical_commit_authored_change(runtime, execution, commit, |record, kind| match carries(
+            layout, elevation, record, kind,
+        ) {
+            Ok(carried) => carried,
+            Err(denial) => {
+                refused.get_or_insert(denial);
+                false
             }
         });
     match (refused, authored) {
         (Some(denial), _) => Err(denial),
-        (None, Ok(records)) if records.iter().any(rewrites_relation_payload) => {
-            Err(unportable(WorthQueryUnportableSource::RelationPayload))
-        }
         (None, Ok(records)) => Ok(records),
         (None, Err(RelationalAuthoredChangeRefusal::Request(cause))) => Err(Denial::Read(cause)),
         (None, Err(cause)) => Err(unportable(WorthQueryUnportableSource::Change(cause))),
     }
-}
-
-/// An existing relation whose fields a commit changed. Creations and removals
-/// carry their fields whole.
-fn rewrites_relation_payload(record: &RelationalAuthoredRecord) -> bool {
-    matches!(record.record, RecordRef::Relation(_))
-        && record.fate == RelationalAuthoredFate::Updated
-        && !record.aspects.is_empty()
 }
 
 pub(super) const fn unportable(cause: WorthQueryUnportableSource) -> Denial {
