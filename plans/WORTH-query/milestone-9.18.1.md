@@ -192,10 +192,9 @@ public facade and guide, and Proprietary SDK adoption are verified.
 
 - The invariant reader, the operation (decision) reader and declared-query
   receipts report their reads through one documented public type. The invariant
-  side already counts its reads in `WorthQueryInvariantProjectionWork`
-  (`invariant_projection/work.rs`). It becomes reachable and documented through
-  `worth-query-host`'s facade, and is listed in
-  `tools/boundary-check/snapshots/facades.toml`.
+  side already counts its reads in
+  [`WorthQueryInvariantProjectionWork`](../../workspaces/worth-query/crates/worth-query-execution-contracts/src/read_observation.rs).
+  It becomes reachable and documented through `worth-query-host`'s facade.
 - `WorthQueryApplicationInvariantProjectionReader` is documented as a public
   read surface:
   - its methods;

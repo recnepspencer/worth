@@ -614,9 +614,8 @@ tree no longer names the Bridge.
 - The DX review of the change source names, and of the Bridge-side facade
   path, is recorded in the phase closeout.
 - The closeout names a destination for every remaining `RA/**` file.
-- The change source module's public items have rustdoc. Relational has no
-  entries in `tools/boundary-check/snapshots/facades.toml` today, and this
-  milestone adds none. The Bridge entries added in Phase 4 are snapshotted.
+- The change source module's public items have rustdoc. Review the Bridge
+  facade source for the entry points added in Phase 4.
 
 ### Phase 4: The flip (one commit)
 
@@ -771,9 +770,7 @@ tree no longer names the Bridge.
   - `RelationalBridgeRecordIdentityParts` stays a Bridge type re-exported
     through `worth_query_host::facade::primary_graph`, with its primitive
     constructors;
-  - the `GroupedTruth` and `BridgeSource` variants keep their names (D9);
-  - the Query entries in `tools/boundary-check/snapshots/facades.toml` do
-    not move.
+  - the `GroupedTruth` and `BridgeSource` variants keep their names (D9).
 
 ## Acceptance Evidence
 
@@ -986,8 +983,6 @@ Phase 4 is complete.
   `declaration_relational_routing/lower.rs` name
   `worth_runtime_bridge::facade::RuntimeBridgeRelationalSource`. Neither
   digest is pinned; both are computed from these strings.
-- `tools/boundary-check/snapshots/facades.toml` does not change: it lists no
-  Bridge path, and `RelationalBridgeRecordIdentityParts` keeps its name.
 
 Hunks that are not a move or a path rewrite:
 
