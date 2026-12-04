@@ -31,6 +31,9 @@ pub(super) fn verify_and_finalize(
         final_heads,
         final_inventory,
     } = final_obs;
+    let wal_owned_bytes = final_inventory
+        .owned_heap_bytes()
+        .ok_or(Denial::BoundExceeded)?;
     let (media, historical_fingerprint) = if claim.ordered_history().is_some() {
         if !claim.historical_batches().is_empty() {
             return Err(Denial::CertificateRoster);
@@ -43,6 +46,7 @@ pub(super) fn verify_and_finalize(
             &sample,
             checkpoint,
             &final_heads,
+            wal_owned_bytes,
         )?;
         let mut read_allocation =
             crate::physical_runtime::PhysicalRecoveryReadAllocation::for_coordination(coordination)
@@ -69,6 +73,7 @@ pub(super) fn verify_and_finalize(
                     &projection,
                     &sample,
                     checkpoint,
+                    wal_owned_bytes,
                 )?;
                 verify_historical_batch(
                     media,
@@ -94,6 +99,9 @@ pub(super) fn verify_and_finalize(
         &projection,
         &sample,
         checkpoint,
+        wal_fingerprint
+            .owned_heap_bytes()
+            .ok_or(Denial::BoundExceeded)?,
     )?;
     let mut controls_fingerprint = final_controls.into_fingerprint()?;
     controls_fingerprint.extend(final_heads.into_fingerprint()?)?;

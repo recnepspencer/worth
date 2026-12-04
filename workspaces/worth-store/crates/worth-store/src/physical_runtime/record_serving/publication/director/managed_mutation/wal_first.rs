@@ -20,31 +20,7 @@ use crate::physical_runtime::{
     WalDurablePhysicalMutation,
 };
 
-/// Plain record appends commit WAL-first. Rewrites, copies, Blob control
-/// records, released heads and duplicate retries keep per-commit root
-/// publication, which first publishes any committed chain.
-fn commits_wal_first(prepared: &PreparedPhysicalMutation) -> bool {
-    prepared.disposition()
-        != crate::physical_runtime::record_serving::publication::PhysicalMutationAdmissionDisposition::DuplicateUnresolved
-        && prepared.blob_record_kind().is_none()
-        && !prepared.data_is_planned()
-        && !prepared.selected_segment_rewrite()
-        && prepared.rewrite_pages() == 0
-        && prepared.rewrite_anchor().is_none()
-        && prepared.extent_rewrite_source().is_none()
-        && prepared.extent_copy_source().is_none()
-        && prepared.sealed_page_repack().is_none()
-        && prepared.released_drop_basis().is_none()
-        && prepared.released_control_placement().is_none()
-}
-
-/// Pages a WAL-first commit holds resident beside its data frames: the
-/// successor root's frames (a path copy per manifest tree, the root and
-/// free-space manifests, both selectors and the catalog).
-const COMMITTED_ROOT_PAGES: u64 = 24;
-
-/// Extent chunk framing overhead per page (`48 + 64` bytes in `extent_placement`).
-const EXTENT_CHUNK_OVERHEAD: u64 = 112;
+mod successor_frames;
 
 impl RecordPublicationDirector {
     /// Whether `prepared` commits WAL-first. Anything else publishes the
@@ -59,7 +35,7 @@ impl RecordPublicationDirector {
         prepared: &PreparedPhysicalMutation,
         attempt: &PhysicalMutationAttempt,
     ) -> Result<bool, PhysicalMutationProvenNoEffectCause> {
-        if !commits_wal_first(prepared) {
+        if !prepared.commits_wal_first() {
             return self
                 .publish_before_append(
                     attempt,
@@ -67,13 +43,13 @@ impl RecordPublicationDirector {
                 )
                 .map(|()| false);
         }
-        if self.committed_backlog_due() || !self.residency_holds_committed(prepared) {
+        if self.committed_backlog_due() {
             self.publish_before_append(
                 attempt,
                 PhysicalMutationProvenNoEffectCause::RetentionPressure,
             )?;
         }
-        Ok(self.residency_holds_committed(prepared))
+        Ok(true)
     }
 
     /// Re-verifies WAL-first dirty-frame and resident-byte headroom against
@@ -90,8 +66,13 @@ impl RecordPublicationDirector {
             return Ok(false);
         };
         let page = u64::from(self.format.declaration().page_size().bytes());
-        let frames = data_frames.saturating_add(COMMITTED_ROOT_PAGES);
-        let bytes = data_bytes.saturating_add(COMMITTED_ROOT_PAGES.saturating_mul(page));
+        let root = planned
+            .planned_root()
+            .expect("data and root are planned together");
+        let (selected, free) = self.root_owner.snapshot();
+        let root_frames = successor_frames::bound(&selected, &free, root);
+        let frames = data_frames.saturating_add(root_frames);
+        let bytes = data_bytes.saturating_add(root_frames.saturating_mul(page));
         if self.residency_holds_exact(frames, bytes) {
             return Ok(true);
         }
@@ -116,20 +97,6 @@ impl RecordPublicationDirector {
             Ok(Err(_)) => Err(failure),
             Err(stop) => Err(stop),
         }
-    }
-
-    /// Conservative pre-planning check for backlog flushing before planning.
-    fn residency_holds_committed(&self, prepared: &PreparedPhysicalMutation) -> bool {
-        let page = u64::from(self.format.declaration().page_size().bytes());
-        let chunk_payload = page.saturating_sub(EXTENT_CHUNK_OVERHEAD).max(1);
-        let records = u64::from(prepared.resources().record_count());
-        let pages = prepared
-            .resources()
-            .payload_bytes()
-            .div_ceil(chunk_payload)
-            .saturating_add(records)
-            .saturating_add(COMMITTED_ROOT_PAGES);
-        self.residency_holds_exact(pages, pages.saturating_mul(page))
     }
 
     fn residency_holds_exact(&self, frames: u64, bytes: u64) -> bool {
@@ -163,6 +130,7 @@ impl RecordPublicationDirector {
         attempt.enter(PhysicalMutationProgressPhase::CurrentRootAdvance);
         let (group, members, mut candidate, transition) = staged.root.into_parts();
         let metadata_bytes = candidate.retained_routing_metadata_bytes();
+        let allocations = candidate.unreached_allocations();
         candidate.commit_arena_reservations();
         let (source_root, free_space, root, _artifacts, _observation) = candidate.into_root_parts();
         let member = members
@@ -186,6 +154,7 @@ impl RecordPublicationDirector {
                 root,
                 metadata_bytes,
                 frames: staged.frames,
+                allocations,
             },
             free_space,
             transition,

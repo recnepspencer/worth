@@ -48,11 +48,11 @@ fn a_retained_unreached_write_leaves_a_record_that_requires_inspection() {
     });
 }
 
-fn unreached(
+fn unreached<'journal>(
     media: &worth_store_physical_backend::QualifiedFilesystemMedia,
-    journal: &PhysicalEffectJournal,
+    journal: &'journal PhysicalEffectJournal,
     operation: u64,
-) -> super::super::PreparedPhysicalEffect {
+) -> super::super::PreparedPhysicalEffect<'journal> {
     journal
         .prepare(
             media,

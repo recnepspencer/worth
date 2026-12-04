@@ -77,6 +77,20 @@ impl PhysicalExecutorCommand {
         )?))
     }
 
+    pub(in crate::physical_runtime) fn new_artifact_in_extent(
+        work: ResourceAdmittedPhysicalWork,
+        payload: impl Into<Box<[u8]>>,
+        allocation: crate::physical_runtime::record_serving::arena::UnreachedExtentAllocation,
+    ) -> Result<Self, PhysicalExecutorCommandDenial> {
+        require_family(&work, PhysicalWorkOperationFamily::ArtifactPublication)?;
+        let mut command = PhysicalWriteExecutorCommand::new(work, payload)?;
+        if !allocation.admits(command.coordinate) {
+            return Err(PhysicalExecutorCommandDenial::ArtifactCommandRequiresArtifactScope);
+        }
+        command.extent_allocation = Some(allocation);
+        Ok(Self::NewArtifact(command))
+    }
+
     pub fn publication_effect(
         work: ResourceAdmittedPhysicalWork,
         effect: PhysicalPublicationEffect,
@@ -149,6 +163,7 @@ impl PhysicalWriteExecutorCommand {
         Ok(Self {
             work,
             retirement_retry: None,
+            extent_allocation: None,
             coordinate,
             payload,
             payload_digest,

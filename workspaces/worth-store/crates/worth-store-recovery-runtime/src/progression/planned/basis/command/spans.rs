@@ -17,13 +17,83 @@ pub(super) struct CommandShape {
     pub(super) largest_payload: u64,
 }
 
-pub(super) fn group_end(spans: &[Span<'_>], start: usize) -> usize {
-    let artifact = spans[start].artifact;
-    let mut end = start + 1;
-    while end < spans.len() && spans[end].artifact == artifact {
-        end += 1;
+pub(super) fn visit_commands(
+    spans: &[Span<'_>],
+    source_artifacts: &[RecordArtifactFile],
+    protected_ranges: &[ExtentArenaRange],
+    destination_ranges: &[ExtentArenaRange],
+    mut visit: impl FnMut(RecordArtifactFile, u64, u64, &[Span<'_>]) -> Result<(), ExecutionBasisDenial>,
+) -> Result<(), ExecutionBasisDenial> {
+    let mut destinations = destination_ranges.iter().copied().peekable();
+    let mut protected = protected_ranges.iter().copied().peekable();
+    let mut start = 0;
+    while let Some(first) = spans.get(start) {
+        let artifact = first.artifact;
+        if let RecordArtifactFile::ExtentArena { arena } = artifact {
+            let range = destinations.next().ok_or(ExecutionBasisDenial::Invalid)?;
+            if range.arena().get() != arena
+                || destinations
+                    .peek()
+                    .is_some_and(|next| range.overlaps(*next))
+            {
+                return Err(ExecutionBasisDenial::Invalid);
+            }
+            while protected.peek().is_some_and(|prior| {
+                prior.arena() < range.arena()
+                    || (prior.arena() == range.arena() && prior.end() <= range.offset())
+            }) {
+                protected.next();
+            }
+            if protected.peek().is_some_and(|prior| range.overlaps(*prior)) {
+                return Err(ExecutionBasisDenial::Invalid);
+            }
+            let mut end = start;
+            let mut prior_end = range.offset();
+            while let Some(span) = spans
+                .get(end)
+                .filter(|span| span.artifact == artifact && span.offset < range.end())
+            {
+                prior_end = span_end(span, prior_end)?;
+                if prior_end > range.end() {
+                    return Err(ExecutionBasisDenial::Invalid);
+                }
+                end += 1;
+            }
+            if end == start {
+                return Err(ExecutionBasisDenial::Invalid);
+            }
+            visit(artifact, range.offset(), range.length(), &spans[start..end])?;
+            start = end;
+        } else {
+            if source_artifacts.binary_search(&artifact).is_ok() {
+                return Err(ExecutionBasisDenial::Invalid);
+            }
+            let mut end = start;
+            let mut length = 0;
+            while let Some(span) = spans.get(end).filter(|span| span.artifact == artifact) {
+                if span.offset != length {
+                    return Err(ExecutionBasisDenial::Invalid);
+                }
+                length = span_end(span, length)?;
+                end += 1;
+            }
+            visit(artifact, 0, length, &spans[start..end])?;
+            start = end;
+        }
     }
-    end
+    if destinations.next().is_some() {
+        return Err(ExecutionBasisDenial::Invalid);
+    }
+    Ok(())
+}
+
+fn span_end(span: &Span<'_>, prior_end: u64) -> Result<u64, ExecutionBasisDenial> {
+    if span.offset < prior_end || span.bytes.is_empty() {
+        return Err(ExecutionBasisDenial::Invalid);
+    }
+    span.offset
+        .checked_add(span.bytes.len() as u64)
+        .ok_or(ExecutionBasisDenial::Invalid)
 }
 
 pub(super) fn analyze(
@@ -32,93 +102,18 @@ pub(super) fn analyze(
     protected_ranges: &[ExtentArenaRange],
     destination_ranges: &[ExtentArenaRange],
 ) -> Result<CommandShape, ExecutionBasisDenial> {
-    if spans
-        .windows(2)
-        .any(|pair| (pair[0].artifact, pair[0].offset) == (pair[1].artifact, pair[1].offset))
-    {
-        return Err(ExecutionBasisDenial::Invalid);
-    }
     let mut shape = CommandShape {
         count: 0,
         payload_bytes: 0,
         largest_payload: 0,
     };
-    let mut start = 0;
-    while start < spans.len() {
-        let end = group_end(spans, start);
-        let artifact = spans[start].artifact;
-        if let RecordArtifactFile::ExtentArena { arena } = artifact {
-            for (index, range) in destination_ranges.iter().enumerate() {
-                if range.arena().get() != arena {
-                    continue;
-                }
-                if range.length() == 0
-                    || usize::try_from(range.length()).is_err()
-                    || protected_ranges
-                        .iter()
-                        .any(|protected| protected.overlaps(*range))
-                    || destination_ranges[..index]
-                        .iter()
-                        .any(|other| other.arena().get() == arena && other.overlaps(*range))
-                {
-                    return Err(ExecutionBasisDenial::Invalid);
-                }
-                let mut prior_end = range.offset();
-                for span in &spans[start..end] {
-                    if span.offset < range.offset() || span.offset >= range.end() {
-                        continue;
-                    }
-                    let frame_end = span
-                        .offset
-                        .checked_add(
-                            u64::try_from(span.bytes.len())
-                                .map_err(|_| ExecutionBasisDenial::Invalid)?,
-                        )
-                        .ok_or(ExecutionBasisDenial::Invalid)?;
-                    if span.offset < prior_end || frame_end > range.end() {
-                        return Err(ExecutionBasisDenial::Invalid);
-                    }
-                    prior_end = frame_end;
-                }
-                shape.add(range.length())?;
-            }
-            for span in &spans[start..end] {
-                let frame_end = span
-                    .offset
-                    .checked_add(
-                        u64::try_from(span.bytes.len())
-                            .map_err(|_| ExecutionBasisDenial::Invalid)?,
-                    )
-                    .ok_or(ExecutionBasisDenial::Invalid)?;
-                if !destination_ranges.iter().any(|range| {
-                    range.arena().get() == arena
-                        && span.offset >= range.offset()
-                        && frame_end <= range.end()
-                }) {
-                    return Err(ExecutionBasisDenial::Invalid);
-                }
-            }
-        } else {
-            if source_artifacts.contains(&artifact) {
-                return Err(ExecutionBasisDenial::Invalid);
-            }
-            let mut length = 0_u64;
-            for span in &spans[start..end] {
-                if span.bytes.is_empty() || span.offset != length {
-                    return Err(ExecutionBasisDenial::Invalid);
-                }
-                length = length
-                    .checked_add(
-                        u64::try_from(span.bytes.len())
-                            .map_err(|_| ExecutionBasisDenial::Invalid)?,
-                    )
-                    .ok_or(ExecutionBasisDenial::Invalid)?;
-            }
-            usize::try_from(length).map_err(|_| ExecutionBasisDenial::Invalid)?;
-            shape.add(length)?;
-        }
-        start = end;
-    }
+    visit_commands(
+        spans,
+        source_artifacts,
+        protected_ranges,
+        destination_ranges,
+        |_, _, length, _| shape.add(length),
+    )?;
     Ok(shape)
 }
 

@@ -1,8 +1,6 @@
 //! Fresh Serving bytes are read through the same native-backed C4 WAL engine.
 
-use super::{
-    SelectedWalMediaFingerprint, WalSegmentArtifactIdentity, MAX_WAL_BYTES, MAX_WAL_SEGMENTS,
-};
+use super::{SelectedWalMediaFingerprint, WalSegmentArtifactIdentity, MAX_WAL_SEGMENTS};
 use crate::physical_runtime::{
     FundedRecoveryWalObservations, FundedRecoveryWalReadFailure, PhysicalRecoveryReadAllocation,
     RecoveryWalArtifactView as Artifact, RecoveryWalDiscoveryFailureView as Discovery,
@@ -22,8 +20,12 @@ impl SelectedWalMediaFingerprint {
         media: &QualifiedFilesystemMedia,
         window: &mut PhysicalRecoveryReadAllocation<'_>,
     ) -> Result<bool, FundedRecoveryWalReadFailure> {
-        let read =
-            window.read_selected_serving_wal_payloads(media, MAX_WAL_SEGMENTS, MAX_WAL_BYTES, self);
+        let read = window.read_selected_serving_wal_payloads(
+            media,
+            MAX_WAL_SEGMENTS,
+            self.wal_bytes,
+            self,
+        );
         match read {
             Ok(RecoverySelectedWalReadOutcome::Observed(mut observed)) => {
                 Ok(self.matches_observations(&mut observed))
@@ -50,7 +52,7 @@ impl SelectedWalMediaFingerprint {
         {
             return false;
         }
-        let mut remaining = MAX_WAL_BYTES;
+        let mut remaining = self.wal_bytes;
         for artifact in artifacts {
             if artifact.entry_type() != NamespaceEntryType::RegularFile {
                 return false;
@@ -107,7 +109,7 @@ impl RecoveryWalReadSelection for SelectedWalMediaFingerprint {
         }
         entries
             .iter()
-            .try_fold(MAX_WAL_BYTES, |remaining, entry| {
+            .try_fold(self.wal_bytes, |remaining, entry| {
                 remaining.checked_sub(self.expected_file_length(entry.name())?)
             })
             .is_some()

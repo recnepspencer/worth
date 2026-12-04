@@ -19,23 +19,29 @@ fn validate_inline_allocation_truth(
     let mut segments = selected_segments(selected)?;
     // Groups are visited in WAL order: a WAL-first chain's later group
     // allocates on top of the pages its predecessors already used.
-    let mut pending_groups = Vec::new();
+    let mut groups: BTreeMap<_, Vec<&PhysicalRedoProjection>> = BTreeMap::new();
+    let mut wal_order = Vec::new();
     for projection in &plan.projections {
         let group = projection.group.group_identity();
-        if operation_requires_apply(plan, projection.operation) && !pending_groups.contains(&group)
-        {
-            pending_groups.push(group);
+        let members = groups.entry(group).or_default();
+        if members.is_empty() {
+            wal_order.push(group);
         }
+        members.push(projection);
     }
-    for group in pending_groups {
-        let operations = plan
-            .projections
+    for group in wal_order {
+        let members = &groups[&group];
+        let mut decisions = members
             .iter()
-            .filter(|projection| projection.group.group_identity() == group)
-            .map(|projection| projection.operation)
-            .collect::<BTreeSet<_>>();
-        let touched = extend_target_pages(plan, &operations, &mut segments)?;
-        validate_group_allocations(plan, group, &segments, &touched, new_segment_truth)?;
+            .flat_map(|projection| &plan.decisions[projection.decision_range.clone()]);
+        if !decisions
+            .clone()
+            .any(|decision| decision.kind == PhysicalRedoDecisionKind::Apply)
+        {
+            continue;
+        }
+        let touched = extend_target_pages(&plan.records, &mut decisions, &mut segments)?;
+        validate_group_allocations(members, &segments, &touched, new_segment_truth)?;
     }
     Ok(())
 }
@@ -59,24 +65,14 @@ fn selected_segments(
     Ok(segments)
 }
 
-fn operation_requires_apply(plan: &ImmutablePhysicalRedoPlan, operation: [u8; 32]) -> bool {
-    plan.decisions.iter().any(|decision| {
-        decision.operation == operation && decision.kind == PhysicalRedoDecisionKind::Apply
-    })
-}
-
-fn extend_target_pages(
-    plan: &ImmutablePhysicalRedoPlan,
-    operations: &BTreeSet<[u8; 32]>,
+fn extend_target_pages<'a>(
+    records: &[PhysicalRedoRecord],
+    decisions: impl Iterator<Item = &'a PhysicalRedoDecision>,
     segments: &mut BTreeMap<u64, (u32, BTreeSet<u64>)>,
 ) -> Result<BTreeSet<u64>, PhysicalRedoPlanningDenial> {
     let mut touched = BTreeSet::new();
-    for decision in &plan.decisions {
-        if !operations.contains(&decision.operation) {
-            continue;
-        }
-        let target = plan
-            .records
+    for decision in decisions {
+        let target = records
             .get(decision.record_index as usize)
             .and_then(|record| record.targets().get(decision.target_index as usize))
             .ok_or(PhysicalRedoPlanningDenial::InvalidRecoveryProjection)?;
@@ -94,16 +90,13 @@ fn extend_target_pages(
 }
 
 fn validate_group_allocations(
-    plan: &ImmutablePhysicalRedoPlan,
-    group: [u8; 32],
+    members: &[&PhysicalRedoProjection],
     segments: &BTreeMap<u64, (u32, BTreeSet<u64>)>,
     touched: &BTreeSet<u64>,
     new_segment_truth: Option<(u64, u32)>,
 ) -> Result<(), PhysicalRedoPlanningDenial> {
-    let allocations = plan
-        .projections
+    let allocations = members
         .iter()
-        .filter(|projection| projection.group.group_identity() == group)
         .flat_map(|projection| projection.materialization.root_state().inline_allocations());
     let mut admitted = BTreeSet::new();
     for allocation in allocations {

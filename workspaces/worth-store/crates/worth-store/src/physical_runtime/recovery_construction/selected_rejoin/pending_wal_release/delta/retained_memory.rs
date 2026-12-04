@@ -5,16 +5,10 @@ use worth_store_physical_format::PersistedPhysicalRecoveryProjection;
 use worth_store_recovery_physics::VerifiedPendingWalReleaseCustody;
 
 use super::super::{controls::Controls, selection::Selection};
-use super::{wal_inventory, Denial, MAX_TRANSITION_MEMORY};
+use super::{Denial, MAX_TRANSITION_MEMORY};
 use crate::physical_runtime::StoreRecoveryBindingFreshnessSample;
 
 const DISCOVERY_HEADROOM: u64 = 64 << 20;
-// `observe_claim` drops the first WAL inventory before calling this budget.
-// The final inventory owns at most MAX_WAL_BYTES of encoded frames: its budget
-// grants the read that whole, so a longer inventory is refused unread. The extra
-// allowance covers 65,536 frame structs, names, map nodes and its fingerprint.
-const FINAL_WAL_INVENTORY_HEADROOM: u64 = wal_inventory::MAX_WAL_BYTES + (32 << 20);
-
 pub(in crate::physical_runtime::recovery_construction::selected_rejoin::pending_wal_release) fn retained_memory(
     selected: &Selection,
     controls: &Controls,
@@ -22,6 +16,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin::pending_
     projection: &PersistedPhysicalRecoveryProjection,
     sample: &StoreRecoveryBindingFreshnessSample,
     checkpoint: &crate::physical_runtime::SharedRecoveryCheckpoint,
+    wal_owned_bytes: u64,
 ) -> Result<u64, Denial> {
     let bytes = selected
         .retained_memory_bytes()
@@ -31,7 +26,7 @@ pub(in crate::physical_runtime::recovery_construction::selected_rejoin::pending_
         .saturating_add(projection_memory(projection))
         .saturating_add(sample_memory(sample)?)
         .saturating_add(DISCOVERY_HEADROOM)
-        .saturating_add(FINAL_WAL_INVENTORY_HEADROOM)
+        .saturating_add(wal_owned_bytes)
         .saturating_add(8 << 20);
     (bytes < MAX_TRANSITION_MEMORY)
         .then_some(bytes)

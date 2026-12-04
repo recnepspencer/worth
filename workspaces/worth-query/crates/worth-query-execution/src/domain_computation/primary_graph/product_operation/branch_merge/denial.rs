@@ -15,6 +15,10 @@ use worth_runtime_world::facade::{
 pub enum WorthQueryBranchMergeDenial {
     /// The required canonical naming history could not be read.
     NamingHistoryUnavailable,
+    /// The naming index will reach this basis once its publication settles.
+    SettlementInFlight {
+        basis: worth_relational::facade::history::CommitId,
+    },
     /// A commit of either side derived records of the application beside what its
     /// author wrote. Derived output is recomputed, never merged.
     DerivedOutputMergeNotYetAdmitted,
@@ -258,6 +262,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryBranchMergeDenial, "query.execution.branch_merge", "The merge was refused.",
     match {
         Self::NamingHistoryUnavailable => (code "query.execution.branch_merge.naming_history_unavailable", InvalidInput),
+        Self::SettlementInFlight { .. } => (code "query.execution.branch_merge.settlement_in_flight", Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
         Self::DerivedOutputMergeNotYetAdmitted => (code "query.execution.branch_merge.derived_output_merge_not_yet_admitted", InvalidInput),
         Self::DerivedOutputDependsOnHistory { .. } => (code "query.execution.branch_merge.derived_output_depends_on_history", InvalidInput),
         Self::DerivedOutputAuthored => (code "query.execution.branch_merge.derived_output_authored", Conflict),

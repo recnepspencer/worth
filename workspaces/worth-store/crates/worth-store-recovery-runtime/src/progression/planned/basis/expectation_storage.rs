@@ -7,7 +7,6 @@ pub(crate) struct ExpectationPayload {
     pub(super) checkpoint: Option<PhysicalCheckpointIdentity>,
     pub(super) source_generation: u64,
     pub(super) staging_generation: u64,
-    pub(super) deferred_root_steps: u64,
     pub(super) plan_identity: [u8; 32],
     pub(super) root_protocol: worth_store::physical_runtime::RecoveryRootProtocolPublicationPlan,
     pub(super) current_selector: worth_store_physical_format::DurableRootSelector,

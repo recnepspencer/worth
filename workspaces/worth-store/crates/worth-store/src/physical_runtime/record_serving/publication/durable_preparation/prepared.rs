@@ -1,4 +1,6 @@
 mod execution;
+#[path = "prepared/wal_first.rs"]
+mod wal_first;
 use worth_store_physical_format::{
     BlobRecordKind, DurableExtentRecordPlacement, DurableInlineRecordPlacement,
     SelectedRecordContentClass,
@@ -270,15 +272,6 @@ impl PreparedPhysicalMutation {
     pub const fn resources(&self) -> PhysicalMutationResourceShape {
         self.resources
     }
-    pub(in crate::physical_runtime) fn planned_frame_count_and_bytes(&self) -> Option<(u64, u64)> {
-        match self.data.as_ref() {
-            PreparedPhysicalMutationData::Planned { data, .. } => {
-                Some(data.frame_count_and_bytes())
-            }
-            PreparedPhysicalMutationData::Unplanned { .. } => None,
-        }
-    }
-
     pub const fn disposition(&self) -> PhysicalMutationAdmissionDisposition {
         if self.admission.is_fresh() {
             PhysicalMutationAdmissionDisposition::Fresh

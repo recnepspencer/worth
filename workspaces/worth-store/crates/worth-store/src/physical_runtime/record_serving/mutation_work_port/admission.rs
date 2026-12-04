@@ -33,11 +33,17 @@ impl CanonicalRecordMutationPort {
         stage: RecordPublicationStage,
         coordinate: RecordFrameCoordinate,
         payload: impl Into<Box<[u8]>>,
+        allocation: Option<super::super::arena::UnreachedExtentAllocation>,
     ) -> Result<PreparedCanonicalRecordMutation, CanonicalRecordMutationFailure> {
         let work = self.admit_range(stage, coordinate)?;
         let identity = work.intent().identity();
-        let command = PhysicalExecutorCommand::new_artifact(work, payload)
-            .map_err(|failure| CanonicalRecordMutationFailure::command(identity, failure))?;
+        let command = match allocation {
+            Some(allocation) => {
+                PhysicalExecutorCommand::new_artifact_in_extent(work, payload, allocation)
+            }
+            None => PhysicalExecutorCommand::new_artifact(work, payload),
+        }
+        .map_err(|failure| CanonicalRecordMutationFailure::command(identity, failure))?;
         Ok(self.prepared(
             command,
             crate::physical_runtime::PhysicalWorkRecoveryTarget::Range(coordinate),

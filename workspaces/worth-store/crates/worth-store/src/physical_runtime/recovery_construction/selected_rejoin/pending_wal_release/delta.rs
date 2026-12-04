@@ -15,7 +15,7 @@ use worth_store_recovery_physics::{
 
 use super::super::{
     control_frames::{SelectedArtifactSlice, SelectedControlMediaFingerprint},
-    tier, wal_fate, wal_inventory, SelectedMediaRejoinDenial as Denial, MAX_DISCOVERY_BYTES,
+    tier, wal_fate, SelectedMediaRejoinDenial as Denial, MAX_DISCOVERY_BYTES,
     MAX_DISCOVERY_ENTRIES,
 };
 use super::{
@@ -67,6 +67,7 @@ pub(super) fn verify(
     projection: &PersistedPhysicalRecoveryProjection,
     sample: &StoreRecoveryBindingFreshnessSample,
     checkpoint: &crate::physical_runtime::SharedRecoveryCheckpoint,
+    wal_owned_bytes: u64,
 ) -> Result<AdmittedRecoveryFilesystemMedia, Denial> {
     let format = reopen.format();
     let mut discovery = media
@@ -83,7 +84,15 @@ pub(super) fn verify(
         selected.free.clone(),
     );
     drop(selected);
-    let retained = retained_memory(prior, controls, claim, projection, sample, checkpoint)?;
+    let retained = retained_memory(
+        prior,
+        controls,
+        claim,
+        projection,
+        sample,
+        checkpoint,
+        wal_owned_bytes,
+    )?;
     let mut remaining = MAX_TRANSITION_MEMORY
         .checked_sub(retained)
         .ok_or(Denial::BoundExceeded)?;

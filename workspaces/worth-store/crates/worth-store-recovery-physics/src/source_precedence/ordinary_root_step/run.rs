@@ -183,6 +183,7 @@ impl VerifiedOrdinaryRootRun {
         {
             return Err(Denial::InvalidMember);
         }
+        let mut operations = Vec::with_capacity(count);
         let mut previous: Option<VerifiedOrdinaryRunMember> = None;
         for (index, (member, projection)) in members.clone().enumerate() {
             let source_generation = source.root.generation().checked_add(index as u64);
@@ -195,15 +196,17 @@ impl VerifiedOrdinaryRootRun {
                 || previous.is_some_and(|previous| {
                     member.lsn_range.start().get() < previous.lsn_range.end_exclusive().get()
                 })
-                || members
-                    .clone()
-                    .take(index)
-                    .any(|(earlier, _)| earlier.operation == member.operation)
             {
                 return Err(Denial::InvalidMember);
             }
+            operations.push(member.operation);
             previous = Some(member);
         }
+        operations.sort_unstable();
+        if operations.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(Denial::InvalidMember);
+        }
+        drop(operations);
         let source_topology =
             transcript(source, format, maximum_entries).map_err(|_| Denial::InvalidSource)?;
         let result_topology =
@@ -252,7 +255,8 @@ impl VerifiedOrdinaryRootRun {
 }
 
 /// The single-step charge over every member, plus the member roster the run
-/// keeps. No allocation precedes it.
+/// keeps and the operation identities sorted to verify uniqueness.
+/// No allocation precedes it.
 fn run_charge<'p>(
     source: ReleasedInventoryView<'_>,
     result: ReleasedInventoryView<'_>,
@@ -263,7 +267,10 @@ fn run_charge<'p>(
     let roster = u64::try_from(count)
         .ok()
         .and_then(|count| {
-            count.checked_mul(std::mem::size_of::<VerifiedOrdinaryRunMember>() as u64)
+            count.checked_mul(
+                (std::mem::size_of::<VerifiedOrdinaryRunMember>() + std::mem::size_of::<[u8; 32]>())
+                    as u64,
+            )
         })
         .ok_or(OrdinaryRootStepDenial::SizeOverflow)?;
     scratch_charge(source, result, projections, limit)?

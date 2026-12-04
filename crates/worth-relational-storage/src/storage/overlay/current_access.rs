@@ -50,6 +50,9 @@ pub trait CurrentPartitionAccess: Sync {
         Box::new(self.partition_ids().into_iter())
     }
 
+    /// When `Some`, lists every partition whose `has_touched_*_slots` is true,
+    /// so touched-scoped readers visit these partitions without enumerating
+    /// the world.
     fn touched_partition_ids(&self) -> Option<Vec<PartitionId>> {
         None
     }

@@ -31,7 +31,6 @@ pub struct PhysicalRecoveryPlatformAuthority {
     record_format: PhysicalRecordFormatDeclaration,
     residency_policy: AdmittedPhysicalRecordResidencyPolicy,
     durability: Option<ConfiguredPhysicalDurabilityDeclaration>,
-    continuation: super::continuation::RecoveryContinuation,
 }
 
 #[cfg(test)]
@@ -63,14 +62,7 @@ impl PhysicalRecoveryPlatformAuthority {
         let Some(freshness) = PhysicalRecoveryFreshnessPort::admit(&media) else {
             return Err(PhysicalRecoveryPlatformAdmissionError::FreshnessUnavailable);
         };
-        Self::from_qualified_media(
-            root,
-            configuration,
-            limits,
-            media,
-            freshness,
-            super::continuation::ContinuationFreshness::Production,
-        )
+        Self::from_qualified_media(root, configuration, limits, media, freshness)
     }
 
     #[cfg(any(test, feature = "certification-test-authority"))]
@@ -80,31 +72,21 @@ impl PhysicalRecoveryPlatformAuthority {
         limits: PhysicalRecoveryLimits,
         schedule: worth_store::physical_runtime::certification::MediaFaultSchedule,
     ) -> Result<Self, PhysicalRecoveryPlatformAdmissionError> {
-        let media = QualifiedRecoveryFilesystemMedia::qualify_existing_for_certification(
-            &root,
-            schedule.clone(),
-        )
-        .map_err(PhysicalRecoveryPlatformAdmissionError::BackendQualification)?;
+        let media =
+            QualifiedRecoveryFilesystemMedia::qualify_existing_for_certification(&root, schedule)
+                .map_err(PhysicalRecoveryPlatformAdmissionError::BackendQualification)?;
         let Some(freshness) = PhysicalRecoveryFreshnessPort::admit_for_certification(&media) else {
             return Err(PhysicalRecoveryPlatformAdmissionError::FreshnessUnavailable);
         };
-        Self::from_qualified_media(
-            root,
-            configuration,
-            limits,
-            media,
-            freshness,
-            super::continuation::ContinuationFreshness::Certification,
-        )
+        Self::from_qualified_media(root, configuration, limits, media, freshness)
     }
 
-    pub(super) fn from_qualified_media(
+    fn from_qualified_media(
         root: PathBuf,
         configuration: PhysicalRecoveryStaticConfiguration,
         limits: PhysicalRecoveryLimits,
         media: QualifiedRecoveryFilesystemMedia,
         freshness: worth_store::physical_runtime::PhysicalRecoveryFreshnessAuthority,
-        freshness_admission: super::continuation::ContinuationFreshness,
     ) -> Result<Self, PhysicalRecoveryPlatformAdmissionError> {
         let Some(registered_session) = freshness.register_session() else {
             drop(media);
@@ -118,13 +100,6 @@ impl PhysicalRecoveryPlatformAuthority {
             }
         };
         let session_identity = session.identity();
-        let continuation = super::continuation::RecoveryContinuation {
-            root: root.clone(),
-            configuration: configuration.clone(),
-            limits,
-            media: media.continuation(),
-            freshness: freshness_admission,
-        };
         let binding = entry_binding(
             root.clone(),
             media.root_ownership_identity(),
@@ -147,13 +122,7 @@ impl PhysicalRecoveryPlatformAuthority {
             record_format,
             residency_policy,
             durability,
-            continuation,
         })
-    }
-
-    /// What a further pass needs when this pass defers WAL-first root steps.
-    pub(crate) fn continuation(&self) -> super::continuation::RecoveryContinuation {
-        self.continuation.clone()
     }
 
     pub fn qualified_backend_profile(&self) -> &QualifiedPhysicalBackendProfile {

@@ -1,3 +1,4 @@
+import SemanticGit.Conformance.ImpactPreview
 import SemanticGit.Conformance.AtomicDerivedSettlement
 import SemanticGit.Conformance.WorkspaceUndo
 import SemanticGit.Conformance.MergeAlgebra
@@ -322,6 +323,10 @@ def checkArchiveAuditTrace (path : String) : IO (Except String Nat) := do
     return cases.length
 
 def main (args : List String) : IO UInt32 := do
+  if let "impact-preview" :: paths := args then
+    match ← SemanticGit.Conformance.ImpactPreview.check paths with
+    | .error why => IO.eprintln s!"REFUTED: {why}"; return 1
+    | .ok count => IO.println s!"conformance OK: {count} naming and workflow impact previews"; return 0
   if let ["settlement-producer-dispatch", dir] := args then
     match ← SemanticGit.Conformance.AtomicDerivedSettlement.checkProducerDispatch dir with
     | .error why => IO.eprintln s!"REFUTED: {why}"; return 1

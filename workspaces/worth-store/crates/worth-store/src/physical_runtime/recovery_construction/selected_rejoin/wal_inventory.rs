@@ -21,14 +21,9 @@ use worth_store_physical_backend::{
 };
 use worth_store_physical_format::store_namespace::NamespaceEntryType;
 const MAX_WAL_SEGMENTS: std::num::NonZeroU64 = std::num::NonZeroU64::new(4_096).unwrap();
-/// Encoded WAL bytes one selected rejoin may read: the recovery WAL budget an
-/// application Home declares (512 MiB), which covers its 256 MiB retained WAL
-/// tail and the active segment. Every raw byte and admitted frame is still
-/// charged to the coordination's recovery allocation, so resident memory, not
-/// a narrower byte ceiling, bounds what a rejoin admits.
-pub(super) const MAX_WAL_BYTES: u64 = 512 << 20;
 const MAX_WAL_FRAMES: usize = 65_536;
 pub(super) struct AdmittedWalInventory {
+    wal_bytes: u64,
     frames: WalRoster<IntegrityAdmittedRecoveryWalFrame>,
     artifacts: WalRoster<WalArtifactFingerprint>,
 }
@@ -40,12 +35,14 @@ struct WalArtifactFingerprint {
 }
 /// The roster retains its actual native owner through the Serving handoff.
 pub(in crate::physical_runtime) struct SelectedWalMediaFingerprint {
+    wal_bytes: u64,
     artifacts: WalRoster<WalArtifactFingerprint>,
 }
 impl AdmittedWalInventory {
     pub(super) fn into_fingerprint(self) -> SelectedWalMediaFingerprint {
         drop(self.frames);
         SelectedWalMediaFingerprint {
+            wal_bytes: self.wal_bytes,
             artifacts: self.artifacts,
         }
     }
@@ -57,11 +54,16 @@ impl AdmittedWalInventory {
         drop(self.frames);
         resident.release(discarded);
         Ok(SelectedWalMediaFingerprint {
+            wal_bytes: self.wal_bytes,
             artifacts: self.artifacts,
         })
     }
     pub(super) fn frames(&self) -> &[IntegrityAdmittedRecoveryWalFrame] {
         &self.frames
+    }
+    pub(super) fn owned_heap_bytes(&self) -> Option<u64> {
+        self.frame_memory()?
+            .checked_add(self.artifacts.owned_heap_bytes()?)
     }
     fn frame_memory(&self) -> Option<u64> {
         self.frames
@@ -98,7 +100,7 @@ pub(super) fn admit_complete_inventory(
     admit_complete(
         discovery,
         coordination,
-        SelectedWalInventoryBudget::complete(),
+        SelectedWalInventoryBudget::new(coordination.wal_byte_limit()),
         None,
     )
 }
@@ -110,7 +112,7 @@ pub(super) fn admit_complete_inventory_with_resident(
     admit_complete(
         discovery,
         coordination,
-        SelectedWalInventoryBudget::complete(),
+        SelectedWalInventoryBudget::new(coordination.wal_byte_limit()),
         Some(resident),
     )
 }
@@ -148,6 +150,7 @@ fn admit_complete(
         &mut raw,
         resident.as_deref_mut(),
         &mut released,
+        budget.whole(),
     );
     drop(raw);
     drop(window);

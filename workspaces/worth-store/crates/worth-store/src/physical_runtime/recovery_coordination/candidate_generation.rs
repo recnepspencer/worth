@@ -26,17 +26,18 @@ pub struct RecoveryCandidateGeneration(CandidateGeneration);
 enum CandidateGeneration {
     /// The selected root's successor, which only recovery's own selector
     /// replacement publishes.
-    Successor { selected: u64 },
+    Successor { selected: u64, terminal: u64 },
     /// The selected root, republished exactly as recovery admitted it.
     Republication { selected: u64 },
 }
 
 impl RecoveryCandidateGeneration {
-    /// The successor of the `selected` root generation.
-    pub const fn successor(selected: u64) -> Option<Self> {
-        match selected.checked_add(1) {
-            Some(_) => Some(Self(CandidateGeneration::Successor { selected })),
-            None => None,
+    /// The terminal generation of the WAL chain over the selected root.
+    pub const fn successor(selected: u64, terminal: u64) -> Option<Self> {
+        if terminal > selected {
+            Some(Self(CandidateGeneration::Successor { selected, terminal }))
+        } else {
+            None
         }
     }
 
@@ -48,14 +49,14 @@ impl RecoveryCandidateGeneration {
     /// The generation the command's candidates carry.
     pub const fn generation(self) -> u64 {
         match self.0 {
-            CandidateGeneration::Successor { selected } => selected + 1,
+            CandidateGeneration::Successor { terminal, .. } => terminal,
             CandidateGeneration::Republication { selected } => selected,
         }
     }
 
     const fn selected(self) -> u64 {
         match self.0 {
-            CandidateGeneration::Successor { selected }
+            CandidateGeneration::Successor { selected, .. }
             | CandidateGeneration::Republication { selected } => selected,
         }
     }

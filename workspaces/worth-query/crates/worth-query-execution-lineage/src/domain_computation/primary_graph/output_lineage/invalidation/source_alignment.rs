@@ -10,7 +10,7 @@ use super::super::RecordedSettlementIdentity;
 
 use super::mark_state::FullVerificationReason;
 use super::mark_state::MarkState;
-use super::mark_state::SettlementCurrentness;
+use super::mark_state::{SettlementCurrentness, SettlementMarks};
 
 pub enum EqualOutputCurrentness {
     NoConsequence,
@@ -160,35 +160,69 @@ impl<'selected> SnapshotAlignedMarkState<'selected> {
         settlement: &RecordedSettlementIdentity,
         read_basis: ReadBasis,
     ) -> SettlementCurrentness<'_> {
+        let row = match self.admit_row(settlement, read_basis) {
+            Ok(row) => row,
+            Err(currentness) => return currentness,
+        };
+        if let Some(reason) = row.verification_requirement {
+            return SettlementCurrentness::FullVerificationRequired(reason);
+        }
+        if !row.pending_upstream.is_empty() {
+            return SettlementCurrentness::PendingUpstream(&row.pending_upstream);
+        }
+        if !row.dirty_ordinals.is_empty() {
+            return SettlementCurrentness::Dirty(&row.dirty_ordinals);
+        }
+        SettlementCurrentness::Clean
+    }
+
+    /// The native touch footprint includes dirty ordinals and pending upstream
+    /// identities. A discontinuity or a missing retained row cannot establish
+    /// disjointness. Read this from the positioned mark image without reopening
+    /// currentness or copying its postings for every candidate.
+    pub fn may_need_recomputation(&self, settlement: &RecordedSettlementIdentity) -> bool {
+        self.admit_row(settlement, ReadBasis::Retained)
+            .map_or(true, |row| {
+                row.verification_requirement.is_some()
+                    || !row.dirty_ordinals.is_empty()
+                    || !row.pending_upstream.is_empty()
+            })
+    }
+
+    fn admit_row(
+        &self,
+        settlement: &RecordedSettlementIdentity,
+        read_basis: ReadBasis,
+    ) -> Result<&SettlementMarks, SettlementCurrentness<'_>> {
         let Some(row) = self.state.settlements.get(settlement) else {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::MissingSettlement,
-            );
+            ));
         };
         if row.facts.for_comparison().is_none() {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::ComputationSuperseded,
-            );
+            ));
         }
         let basis = &row.read_basis;
         if basis.runtime_instance_id() != self.selected.runtime_instance_id() {
-            return SettlementCurrentness::Foreign;
+            return Err(SettlementCurrentness::Foreign);
         }
         if basis.branch_id() != self.selected.branch_id() {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::DifferentBranch,
-            );
+            ));
         }
         if self.observed_position < basis.position() {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::BeforeReadBasis,
-            );
+            ));
         }
         if read_basis == ReadBasis::Superseded {
             // Authentic paired equality replaces this row's source proof.
             // Its old delivery epoch and requirements cannot veto the
             // terminal; provenance still precedes this consequence.
-            return SettlementCurrentness::Clean;
+            return Err(SettlementCurrentness::Clean);
         }
         let retained_at_current = basis.position() == self.current_position
             && basis.root_id() == self.current_root_id
@@ -202,27 +236,18 @@ impl<'selected> SnapshotAlignedMarkState<'selected> {
                         && historical.commit_id == basis.commit_id()
                 });
         if !retained_at_current && !retained_in_history {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 FullVerificationReason::RetainedDeliveryGap,
-            );
+            ));
         }
         if row.delivery_epoch != self.state.delivery_epoch {
-            return SettlementCurrentness::FullVerificationRequired(
+            return Err(SettlementCurrentness::FullVerificationRequired(
                 self.state
                     .last_discontinuity
                     .unwrap_or(FullVerificationReason::RetainedDeliveryGap),
-            );
+            ));
         }
-        if let Some(reason) = row.verification_requirement {
-            return SettlementCurrentness::FullVerificationRequired(reason);
-        }
-        if !row.pending_upstream.is_empty() {
-            return SettlementCurrentness::PendingUpstream(&row.pending_upstream);
-        }
-        if !row.dirty_ordinals.is_empty() {
-            return SettlementCurrentness::Dirty(&row.dirty_ordinals);
-        }
-        SettlementCurrentness::Clean
+        Ok(row)
     }
 
     pub fn computation_payload_bytes(&self, identity: &RecordedSettlementIdentity) -> Option<u64> {

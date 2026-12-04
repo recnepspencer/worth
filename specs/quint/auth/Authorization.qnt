@@ -2,8 +2,8 @@
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/gesture.rs:202-284 sha256:8ec3e7dfdc2cdef10c7ba4e5b670c5957398cd53b2a970ec20863a15a0cc5525
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/schedule.rs:118-166 sha256:42660b917745ba5954e36a3040ce6895aa6f3460faca724035f2e5c177f1a3a5
 // proof-mirror: workspaces/worth-query/crates/worth-query-host/src/temporal_contribution/catch_up.rs:186-335 sha256:fd284f2704fa7e6261982b9ed559dbcc561f7fdc0ccf342d9c0b9329a308b139
-// proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:17-38 sha256:f636576ff66767b77d0061e46864fbc2f31ef4b505d256160d0b8c8f1c9d3506
-// proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:40-109 sha256:9d231529763c8e66ea5042a0216cb5c77805fc897d263f17785bfe003eef0ca4
+// proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:19-40 sha256:f636576ff66767b77d0061e46864fbc2f31ef4b505d256160d0b8c8f1c9d3506
+// proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:42-116 sha256:33d5a6a2383c60b55ca86f1f7ad216e88e4aad2728a1745a6d9c11f416f1f46c
 // Modal gestures, Home clock admission and resource-pinned capabilities.
 module Authorization {
   const CHECK_ADOPT_EXPIRY: bool

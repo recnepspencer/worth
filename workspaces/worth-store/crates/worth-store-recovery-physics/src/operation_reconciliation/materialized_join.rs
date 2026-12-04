@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use super::{ReconciledOperationFate, ReconciledOperationFates, RecoveryOperationFate};
 use crate::{ImmutablePhysicalRedoPlan, VerifiedOrderedRootEdge, VerifiedOrderedRootHistory};
 use worth_store_physical_format::PersistedPhysicalRecoveryOperation;
@@ -7,27 +9,29 @@ pub fn reconcile_materialized_operation_fates(
     redo: &ImmutablePhysicalRedoPlan,
     history: Option<&VerifiedOrderedRootHistory>,
 ) -> ReconciledOperationFates {
+    let mut materialized = redo.materialized_operations();
+    if let Some(history) = history {
+        extend_published_repacks(redo, history, &mut materialized);
+    }
+    materialized.sort_unstable();
     let operations = fates
         .into_operations()
         .into_vec()
         .into_iter()
-        .map(|fate| promote_if_fully_materialized(fate, redo, history))
+        .map(|fate| promote_if_fully_materialized(fate, &materialized))
         .collect::<Vec<_>>();
     ReconciledOperationFates::from_operations(operations)
 }
 
 fn promote_if_fully_materialized(
     fate: ReconciledOperationFate,
-    redo: &ImmutablePhysicalRedoPlan,
-    history: Option<&VerifiedOrderedRootHistory>,
+    materialized: &[[u8; 32]],
 ) -> ReconciledOperationFate {
     if fate.fate() != RecoveryOperationFate::Indeterminate {
         return fate;
     }
     let identity = fate.identity().idempotency();
-    if redo.operation_group_is_fully_materialized(identity)
-        || history.is_some_and(|history| published_repack(identity, redo, history))
-    {
+    if materialized.binary_search(&identity).is_ok() {
         fate.with_fate(RecoveryOperationFate::DurableUnacknowledged)
     } else {
         fate
@@ -36,23 +40,31 @@ fn promote_if_fully_materialized(
 
 // A membership-only repack has no page decisions. Its own serialized root
 // step must appear in the independently verified checkpoint-to-selected walk.
-fn published_repack(
-    operation: [u8; 32],
+fn extend_published_repacks(
     redo: &ImmutablePhysicalRedoPlan,
     history: &VerifiedOrderedRootHistory,
-) -> bool {
-    let Some(projection) = redo.projections().iter().find(|projection| {
-        projection.operation() == operation
-            && projection.group().member_count() == 1
+    materialized: &mut Vec<[u8; 32]>,
+) {
+    let mut repacks = BTreeMap::new();
+    for projection in redo.projections() {
+        if projection.group().member_count() == 1
             && projection.materialization().operation()
                 == &PersistedPhysicalRecoveryOperation::SealedPagesVacated
-    }) else {
-        return false;
-    };
-    history.edges().iter().any(|edge| {
-        matches!(edge, VerifiedOrderedRootEdge::Ordinary(step)
-            if step.operation() == operation
-                && step.group() == projection.group()
-                && Some(step.redo_sha256()) == projection.semantics_admitted_redo_sha256())
-    })
+        {
+            repacks.entry(projection.operation()).or_insert(projection);
+        }
+    }
+    if repacks.is_empty() {
+        return;
+    }
+    for edge in history.edges() {
+        if let VerifiedOrderedRootEdge::Ordinary(step) = edge
+            && repacks.get(&step.operation()).is_some_and(|projection| {
+                step.group() == projection.group()
+                    && Some(step.redo_sha256()) == projection.semantics_admitted_redo_sha256()
+            })
+        {
+            materialized.push(step.operation());
+        }
+    }
 }

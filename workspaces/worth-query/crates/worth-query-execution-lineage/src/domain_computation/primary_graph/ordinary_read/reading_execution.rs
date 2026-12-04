@@ -177,7 +177,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                 key,
                 KeptReading {
                     basis,
-                    footprint: Arc::new(footprint),
+                    footprint: Some(Arc::new(footprint)),
                     value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
                 },
             );

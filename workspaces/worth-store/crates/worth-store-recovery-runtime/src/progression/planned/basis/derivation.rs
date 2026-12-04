@@ -46,7 +46,6 @@ pub(crate) fn derive_execution_basis(
     let materialization = materialization::collect(&pending, allowance)?;
     let actions = actions::derive(
         redo,
-        &pending.deferred,
         &materialization,
         pending.staging_generation,
         allowance,
@@ -81,11 +80,4 @@ pub(crate) fn derive_execution_basis(
     )
 }
 
-pub(crate) fn requires_successor_candidate(
-    selection: &PhysicalSourceSelection,
-    fates: &ReconciledOperationFates,
-    redo: &ImmutablePhysicalRedoPlan,
-    historical_consumed: &HistoricalConsumedOperationSet,
-) -> Result<bool, ExecutionBasisDenial> {
-    pending::has_pending_projection(selection, fates, redo, historical_consumed)
-}
+pub(crate) use pending::pending_candidate_generation;

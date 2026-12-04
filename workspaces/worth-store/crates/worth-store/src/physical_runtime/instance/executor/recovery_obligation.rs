@@ -26,8 +26,10 @@ impl PhysicalWorkExecutor {
         dispatched: &DispatchedPhysicalWork,
         target: PhysicalWorkRecoveryTarget,
         payload_digest: Option<[u8; 32]>,
-    ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
-    {
+    ) -> Result<
+        crate::physical_runtime::work::PreparedPhysicalEffect<'_>,
+        PhysicalWorkPreEffectDenial,
+    > {
         self.prepare_exposed_recovery(
             dispatched,
             target,
@@ -45,8 +47,10 @@ impl PhysicalWorkExecutor {
         dispatched: &DispatchedPhysicalWork,
         coordinate: RecordFrameCoordinate,
         payload_digest: [u8; 32],
-    ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
-    {
+    ) -> Result<
+        crate::physical_runtime::work::PreparedPhysicalEffect<'_>,
+        PhysicalWorkPreEffectDenial,
+    > {
         let exposure = match dispatched.intent().durability() {
             PhysicalWorkDurabilityRequirement::ArtifactRangeWrite(
                 ArtifactRangeWriteDurabilityRequirement::BufferedWrite,
@@ -67,8 +71,10 @@ impl PhysicalWorkExecutor {
         target: PhysicalWorkRecoveryTarget,
         payload_digest: Option<[u8; 32]>,
         exposure: PhysicalEffectExposure,
-    ) -> Result<crate::physical_runtime::work::PreparedPhysicalEffect, PhysicalWorkPreEffectDenial>
-    {
+    ) -> Result<
+        crate::physical_runtime::work::PreparedPhysicalEffect<'_>,
+        PhysicalWorkPreEffectDenial,
+    > {
         self.recovery
             .prepare(
                 &self.media,
@@ -84,7 +90,7 @@ impl PhysicalWorkExecutor {
     /// Settles the obligation of an effect refused before it started.
     pub(super) fn abandon_effect_recovery(
         &self,
-        prepared: crate::physical_runtime::work::PreparedPhysicalEffect,
+        prepared: crate::physical_runtime::work::PreparedPhysicalEffect<'_>,
     ) -> PhysicalEffectRecoveryObligation {
         if self.recovery.abandon(&self.media, prepared).is_ok() {
             PhysicalEffectRecoveryObligation::Cleared
@@ -95,7 +101,7 @@ impl PhysicalWorkExecutor {
 
     pub(super) fn finish_effect_recovery(
         &self,
-        prepared: crate::physical_runtime::work::PreparedPhysicalEffect,
+        prepared: crate::physical_runtime::work::PreparedPhysicalEffect<'_>,
         physical: PhysicalEffectRecoveryObligation,
     ) -> PhysicalEffectRecoveryObligation {
         match physical {

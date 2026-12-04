@@ -1,9 +1,11 @@
 use crate::contracts::diagnostics::data::artifacts::DiagnosticCode;
+use crate::contracts::identity::data::primitives::PartitionId;
 use crate::contracts::storage::data::read_records::RecordLifecycleState;
 use crate::contracts::validation::data::execution::InvariantClass;
 use crate::contracts::validation::data::results::storage_inconsistency::StorageInconsistencyScan;
 use crate::contracts::validation::data::results::{InvariantViolation, InvariantViolationFields};
 use crate::contracts::validation::data::rules::RecordKindTag;
+use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
 use worth_relational_storage::internal_port::storage::substrate::record_arena::kinds::{
     EntityRecordKind, RecordKind, RelationRecordKind,
 };
@@ -12,7 +14,7 @@ use worth_relational_storage::internal_port::storage::substrate::record_arena::s
 use super::super::super::context::InvariantExecutionContext;
 use super::super::common::{storage_inconsistency_violation, StorageInconsistencyContext};
 
-pub(super) fn evaluate_live_record_sidecar_rule(
+pub(crate) fn evaluate_live_record_sidecar_rule(
     context: &InvariantExecutionContext<'_, '_>,
     class: InvariantClass,
     kind: &RecordKindTag,
@@ -42,41 +44,38 @@ pub(super) fn evaluate_live_record_sidecar_rule(
 fn evaluate_live_record_sidecar<K: RecordKind>(
     context: &InvariantExecutionContext<'_, '_>,
     class: InvariantClass,
-    touched_slots: impl Fn(
-        &dyn worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess,
-        crate::contracts::identity::data::primitives::PartitionId,
-    ) -> Option<Vec<usize>>,
-    has_touched_slots: impl Fn(
-        &dyn worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess,
-        crate::contracts::identity::data::primitives::PartitionId,
-    ) -> bool,
+    touched_slots: impl Fn(&dyn CurrentPartitionAccess, PartitionId) -> Option<Vec<usize>>,
+    has_touched_slots: impl Fn(&dyn CurrentPartitionAccess, PartitionId) -> bool,
     has_required_sidecar: impl Fn(&SlotView<'_, K>) -> bool,
     missing_label: &str,
     count_scans: impl Fn(&InvariantExecutionContext<'_, '_>, usize),
 ) -> Option<InvariantViolation> {
-    let mut has_touched_surface = context.partition_access().touched_partition_ids().is_some();
-    for partition_id in context.partition_access().partition_ids_iter() {
+    let access = context.partition_access();
+    let scope = sidecar_scan_scope(access, &has_touched_slots, || context.checkpoint(1))?;
+    let partitions: Box<dyn Iterator<Item = PartitionId> + '_> = match &scope {
+        SidecarScanScope::Touched(partitions) => Box::new(partitions.iter().copied()),
+        SidecarScanScope::TouchedWithinWorld | SidecarScanScope::World => {
+            access.partition_ids_iter()
+        }
+    };
+    for partition_id in partitions {
         if !context.checkpoint(1) {
             return None;
         }
-        if has_touched_slots(context.partition_access(), partition_id) {
-            has_touched_surface = true;
-            break;
-        }
-    }
-
-    for partition_id in context.partition_access().partition_ids_iter() {
-        if !context.checkpoint(1) {
-            return None;
-        }
-        let has_touched_partition = has_touched_slots(context.partition_access(), partition_id);
-        if has_touched_surface && !has_touched_partition {
+        let has_touched_partition = has_touched_slots(access, partition_id);
+        if scope.has_touched_surface() && !has_touched_partition {
             continue;
         }
-        let Some(partition) = context
-            .partition_access()
-            .get_current_partition(partition_id)
-        else {
+        let Some(partition) = access.get_current_partition(partition_id) else {
+            // A touched partition the world does not list is not scanned,
+            // exactly as when this scan enumerated the world's partitions.
+            if matches!(scope, SidecarScanScope::Touched(_))
+                && !access
+                    .partition_ids_iter()
+                    .any(|listed| listed == partition_id)
+            {
+                continue;
+            }
             if !context.claim_result(4096) {
                 return None;
             }
@@ -98,58 +97,114 @@ fn evaluate_live_record_sidecar<K: RecordKind>(
             ) {
                 return None;
             }
-            touched_slots(context.partition_access(), partition_id)
+            touched_slots(access, partition_id)
         } else {
             None
         };
-        if let Some(slots) = touched_slots_for_partition {
+        let outcome = if let Some(slots) = touched_slots_for_partition {
             count_scans(context, slots.len());
-            for slot in slots {
-                if !context.checkpoint(1) {
-                    return None;
-                }
-                if !context.check_result_peak(4096) {
-                    return None;
-                }
-                if let Some(violation) = sidecar_violation_for_slot(
-                    class,
-                    partition,
-                    slot,
-                    &has_required_sidecar,
-                    missing_label,
-                ) {
-                    if !context.claim_result(4096) {
-                        return None;
-                    }
-                    return Some(violation);
-                }
-            }
-        } else if !has_touched_surface {
+            first_slot_violation(
+                context,
+                class,
+                partition,
+                slots,
+                &has_required_sidecar,
+                missing_label,
+            )
+        } else if !scope.has_touched_surface() {
             let arena = partition.arena::<K>();
             count_scans(context, arena.slot_count());
-            for slot in arena.occupied_slots_iter() {
-                if !context.checkpoint(1) {
-                    return None;
-                }
-                if !context.check_result_peak(4096) {
-                    return None;
-                }
-                if let Some(violation) = sidecar_violation_for_slot(
-                    class,
-                    partition,
-                    slot,
-                    &has_required_sidecar,
-                    missing_label,
-                ) {
-                    if !context.claim_result(4096) {
-                        return None;
-                    }
-                    return Some(violation);
-                }
-            }
+            let slots = arena.occupied_slots_iter();
+            first_slot_violation(
+                context,
+                class,
+                partition,
+                slots,
+                &has_required_sidecar,
+                missing_label,
+            )
+        } else {
+            SlotScan::Clean
+        };
+        match outcome {
+            SlotScan::Clean => {}
+            SlotScan::Stopped => return None,
+            SlotScan::Violation(violation) => return Some(violation),
         }
     }
     None
+}
+
+/// One partition's slot scan: clean, stopped by the request, or a violation.
+enum SlotScan {
+    Clean,
+    Stopped,
+    Violation(InvariantViolation),
+}
+
+fn first_slot_violation<K: RecordKind>(
+    context: &InvariantExecutionContext<'_, '_>,
+    class: InvariantClass,
+    partition: worth_relational_storage::internal_port::storage::residency::views::RelationalRegionHeadView<'_>,
+    slots: impl IntoIterator<Item = usize>,
+    has_required_sidecar: &impl Fn(&SlotView<'_, K>) -> bool,
+    missing_label: &str,
+) -> SlotScan {
+    for slot in slots {
+        if !context.checkpoint(1) || !context.check_result_peak(4096) {
+            return SlotScan::Stopped;
+        }
+        if let Some(violation) =
+            sidecar_violation_for_slot(class, partition, slot, has_required_sidecar, missing_label)
+        {
+            if !context.claim_result(4096) {
+                return SlotScan::Stopped;
+            }
+            return SlotScan::Violation(violation);
+        }
+    }
+    SlotScan::Clean
+}
+
+/// The partitions one sidecar scan visits, decided before any slot work.
+#[derive(Debug, PartialEq, Eq)]
+enum SidecarScanScope {
+    /// The proposal's touched partitions, ascending. The scan never
+    /// enumerates the world, so its cost is independent of partition count.
+    Touched(Vec<PartitionId>),
+    /// A source without a touched list reports touched slots: the world's
+    /// partitions are enumerated, but only touched ones are scanned.
+    TouchedWithinWorld,
+    /// No touched surface: every occupied slot of every partition.
+    World,
+}
+
+impl SidecarScanScope {
+    fn has_touched_surface(&self) -> bool {
+        !matches!(self, Self::World)
+    }
+}
+
+/// `None` when `checkpoint` stops the discovery.
+fn sidecar_scan_scope(
+    access: &dyn CurrentPartitionAccess,
+    has_touched_slots: impl Fn(&dyn CurrentPartitionAccess, PartitionId) -> bool,
+    mut checkpoint: impl FnMut() -> bool,
+) -> Option<SidecarScanScope> {
+    if let Some(mut touched) = access.touched_partition_ids() {
+        touched.sort_unstable();
+        touched.dedup();
+        return Some(SidecarScanScope::Touched(touched));
+    }
+    for partition_id in access.partition_ids_iter() {
+        if !checkpoint() {
+            return None;
+        }
+        if has_touched_slots(access, partition_id) {
+            return Some(SidecarScanScope::TouchedWithinWorld);
+        }
+    }
+    Some(SidecarScanScope::World)
 }
 
 fn sidecar_violation_for_slot<K: RecordKind>(
@@ -179,3 +234,7 @@ fn sidecar_violation_for_slot<K: RecordKind>(
     }
     None
 }
+
+#[cfg(test)]
+#[path = "live_record_sidecars/scan_scope_tests.rs"]
+mod scan_scope_tests;

@@ -15,7 +15,7 @@ pub(super) fn seal(
     validated_manifest_cleanup: Option<crate::orchestration::ValidatedManifestResidueCleanup>,
     successor_candidate: Option<RecoveryObservedSuccessorCandidate>,
     pending: PendingProjectionBasis<'_>,
-    staging: RecoveryStagingLayoutPlan,
+    mut staging: RecoveryStagingLayoutPlan,
     maximum_manifest_entries: u64,
     maximum_staging_bytes: u64,
     allowance: &mut PlanningResidentAllowance,
@@ -73,6 +73,24 @@ pub(super) fn seal(
         )
         .map_err(candidate_denial)?
     };
+    if pending.source_generation.checked_add(1) != Some(pending.staging_generation) {
+        let root_bytes = candidate
+            .artifacts
+            .iter()
+            .try_fold(0_u64, |bytes, artifact| {
+                bytes.checked_add(artifact.bytes.len() as u64)
+            })
+            .ok_or(ExecutionBasisDenial::Invalid)?;
+        staging.allocated_bytes = staging
+            .allocated_bytes
+            .checked_add(root_bytes)
+            .ok_or(ExecutionBasisDenial::Invalid)?;
+        if staging.allocated_bytes > maximum_staging_bytes {
+            return Err(ExecutionBasisDenial::StagingBytes {
+                observed: staging.allocated_bytes,
+            });
+        }
+    }
     if let Some(cleanup) = validated_manifest_cleanup
         && !candidate_root_matches_cleanup(
             &candidate.root,
@@ -111,7 +129,6 @@ pub(super) fn seal(
     let checkpoint = pending.checkpoint;
     let source_generation = pending.source_generation;
     let staging_generation = pending.staging_generation;
-    let deferred_root_steps = pending.deferred_root_steps;
     drop(pending);
     allowance.release(discarded_pending_bytes);
     let mut publication_inner = allowance.reserve::<RecoveryPublicationPlanBody>(1)?;
@@ -123,7 +140,6 @@ pub(super) fn seal(
         checkpoint,
         source_generation,
         staging_generation,
-        deferred_root_steps,
         actions,
         plan_identity,
         root_protocol: worth_store::physical_runtime::RecoveryRootProtocolPublicationPlan::from_catalog_candidate(

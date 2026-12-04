@@ -632,7 +632,15 @@
     },
     {
       "name": "SemanticGit.CausalMergeSoundness.SelectedInOrderSelectsNothingUnchanged",
-      "type": "∀ (changed : List Bool) (parents : List (List Nat)), (∀ b ∈ changed, b = false) → ∀ b ∈ SemanticGit.CausalMergeSoundness.selectedInOrder changed parents, b = false"
+      "type": "∀ (changed : List Bool) (parents : List (List Nat)) (selected : List Bool), (∀ b ∈ changed, b = false) → SemanticGit.CausalMergeSoundness.selectedInOrder changed parents = some selected → ∀ b ∈ selected, b = false"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.impact_preview_sound_for_naming_and_extended_reads",
+      "type": "∀ (reads : SemanticGit.CausalMergeSoundness.ImpactContract) (target result : SemanticGit.CausalMergeSoundness.ImpactVersions) (kind : SemanticGit.CausalMergeSoundness.ImpactKind), SemanticGit.CausalMergeSoundness.ImpactVersions.version target kind ≠ SemanticGit.CausalMergeSoundness.ImpactVersions.version result kind → (reads.extended = true ∨ reads.producer = true ∨ SemanticGit.CausalMergeSoundness.declaresImpactRead reads kind) → kind ∈ SemanticGit.CausalMergeSoundness.disclosedImpact SemanticGit.CausalMergeSoundness.seesImpact reads target result"
+    },
+    {
+      "name": "SemanticGit.CausalMergeSoundness.impact_preview_dropping_naming_loses_a_declared_read",
+      "type": "let reads : SemanticGit.CausalMergeSoundness.ImpactContract := ⟨false, true, false, false⟩; let target : SemanticGit.CausalMergeSoundness.ImpactVersions := ⟨0, 0⟩; let result : SemanticGit.CausalMergeSoundness.ImpactVersions := ⟨1, 0⟩; SemanticGit.CausalMergeSoundness.disclosedImpact SemanticGit.CausalMergeSoundness.seesImpact reads target result = [.naming] ∧ SemanticGit.CausalMergeSoundness.disclosedImpact SemanticGit.CausalMergeSoundness.dropsNaming reads target result = []"
     },
     {
       "name": "SemanticGit.CausalMergeSoundness.SetAsideOnlyFreshProducerCommits",

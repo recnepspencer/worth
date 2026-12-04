@@ -175,7 +175,7 @@ fn tiny_original_ceiling_denies_provider_before_entries_then_adequate_owner_read
         .unwrap()
         .admit_coordination(
             &media,
-            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096)
+            PhysicalRecoveryCoordinationCapacity::admit(2, 4096, 2, 4096, 1 << 20)
                 .unwrap()
                 .with_recovery_allocation_bytes(ORIGINAL)
                 .unwrap(),

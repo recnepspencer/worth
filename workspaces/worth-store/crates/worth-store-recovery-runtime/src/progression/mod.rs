@@ -10,7 +10,7 @@ mod selected;
 mod staged;
 
 pub(crate) use planned::{
-    derive_execution_basis, requires_successor_candidate, verified_historical_release_transition,
+    derive_execution_basis, pending_candidate_generation, verified_historical_release_transition,
     ExecutionBasis, ExecutionBasisDenial, ExecutionBasisState, ExpectationPayload,
     PlannedStateBacking, PlanningMemoryDenial, PlanningResidentAllowance,
     RecoveryObservedCandidateArtifact, RecoveryObservedSuccessorCandidate,

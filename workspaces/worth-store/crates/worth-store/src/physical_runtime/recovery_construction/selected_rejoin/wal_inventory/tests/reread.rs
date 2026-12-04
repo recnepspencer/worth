@@ -17,14 +17,18 @@ fn final_reread_native_denial_preserves_initial_fingerprint_and_retry_moves_fing
     let ports = owner.ports().clone();
     let observer = ports.allocation_events();
     let dimension = Dimension::OperationScope(Scope::Recovery);
-    let mut first_discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut first_discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     let first = admit_complete_inventory(&mut first_discovery, &coordination).unwrap();
     assert_eq!(first.frames.len(), 1);
     let first = first.into_fingerprint();
     let first_bytes = (first.artifacts.capacity() * size_of::<WalArtifactFingerprint>()) as u64;
     assert_eq!(fixture::active(&ports), SERVING_BACKING_BYTES + first_bytes);
     let media = first_discovery.finish();
-    let mut discovery = media.bounded_discovery(64, MAX_WAL_BYTES).unwrap();
+    let mut discovery = media
+        .bounded_discovery(64, coordination.wal_byte_limit())
+        .unwrap();
     let held = ports
         .begin_operation(
             Scope::Recovery,

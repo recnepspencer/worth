@@ -243,11 +243,15 @@ impl RecordPublicationDirector {
                 let written = match frame.role() {
                     CandidateFrameRole::RootSelectorCandidate if relink => {
                         match relink_to_retained_root(frame.bytes(), retained.generation()) {
-                            Some(bytes) => self.write_staged_frame(frame, Some(bytes)),
+                            Some(bytes) => self.write_staged_frame(
+                                frame,
+                                Some(bytes),
+                                &chain[index].allocations,
+                            ),
                             None => Err((CommittedPublicationFailure::FrameWriteback, Some(frame))),
                         }
                     }
-                    _ => self.write_staged_frame(frame, None),
+                    _ => self.write_staged_frame(frame, None, &chain[index].allocations),
                 };
                 if let Err((failure, returned)) = written {
                     let unwritten = returned.into_iter().chain(pending.into_iter().flatten());

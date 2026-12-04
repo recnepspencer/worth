@@ -33,13 +33,53 @@ fn a_family_that_reads_no_changed_family_is_not_affected() {
 
 #[test]
 fn families_that_read_each_other_are_all_affected_once_one_is() {
-    let consumes = [vec![1], vec![0], vec![]];
+    let consumes = [vec![1], vec![0], vec![0], vec![], vec![3], vec![5]];
     assert_eq!(
-        affected(&[vec![], vec![2], vec![]], &consumes),
-        [true, true, true]
+        affected(
+            &[vec![], vec![2], vec![], vec![], vec![], vec![]],
+            &consumes
+        ),
+        [true, true, true, false, false, false]
     );
     assert_eq!(
-        affected(&[vec![], vec![], vec![]], &consumes),
-        [false, false, false]
+        affected(&[vec![], vec![], vec![], vec![], vec![], vec![]], &consumes),
+        [false, false, false, false, false, false]
     );
+}
+
+#[test]
+fn extended_reads_see_naming_and_unrelated_workflow_changes() {
+    use super::super::change::{WorthQueryNamingChange, WorthQuerySemanticChange as Change};
+    use super::super::conflict::WorthQueryMergedEntity;
+    use super::ImpactReadScope;
+    use crate::domain_computation::primary_graph::workflow::merge::WorkflowHistoryChange;
+    use worth_foundational::facade::AggregateIdentity;
+    use worth_relational::facade::lineage::PersistentNameKey;
+
+    let changes = [
+        Change::Naming {
+            name: PersistentNameKey::Group(AggregateIdentity::from_bytes([0; 32])),
+            change: WorthQueryNamingChange::GroupRepartitioned,
+        },
+        Change::Workflow {
+            workflow: "inspect-document".into(),
+            subject: Some(WorthQueryMergedEntity {
+                kind: Some("Document".into()),
+                key: None,
+                identity: None,
+            }),
+            change: WorkflowHistoryChange::Enrolled,
+        },
+    ];
+    for extended in [false, true] {
+        let scope = ImpactReadScope {
+            extended,
+            projects_names: false,
+            produces: false,
+        };
+        let actual = changes
+            .each_ref()
+            .map(|change| scope.sees(change, |kind| kind == "Part", |_, _, _| false, |_| false));
+        assert_eq!(actual, [extended, extended], "[naming, unrelated workflow]");
+    }
 }
