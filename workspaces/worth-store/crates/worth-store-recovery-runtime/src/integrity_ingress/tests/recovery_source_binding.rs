@@ -24,9 +24,11 @@ use super::super::{
 fn exact_c4_incarnation_and_scope_gate_typed_projection() {
     let parent = tempfile::tempdir().expect("test parent");
     let root = parent.path().join("recovery-source-binding");
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.clone()).expect("declared root"))
-            .expect("ordinary runtime admission");
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.clone())
+            .expect("declared root"),
+    )
+    .expect("ordinary runtime admission");
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let media = match runtime.try_admit_filesystem_media(admission).into_raw() {

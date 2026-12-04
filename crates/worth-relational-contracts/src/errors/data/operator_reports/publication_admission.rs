@@ -59,7 +59,7 @@ fn home_disposition(denial: &Home) -> (DenialClass, Disposition) {
 
 fn encoding_disposition(denial: &Encoding) -> (DenialClass, Disposition) {
     match denial {
-        Encoding::FrameSizeOverflow | Encoding::SizeLimit { .. } => (Exhausted, CorrectInput),
+        Encoding::FrameSizeOverflow => (Exhausted, CorrectInput),
         Encoding::Request(cause) => (cause.denial_class(), cause.disposition()),
         Encoding::Allocation(denial) => match denial.classify() {
             ExecutionAllocationDenialClass::Request(cause) => {

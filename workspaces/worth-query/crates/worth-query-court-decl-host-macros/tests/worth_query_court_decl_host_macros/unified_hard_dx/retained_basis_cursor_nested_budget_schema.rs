@@ -117,8 +117,8 @@ worth_query_query_binding!(
     principal_entity Principal,
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
-    scope ProjectKey,
-    field ProjectFactsValue::select_project_key(),
+    scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("project_key") }>>::Selector,
+    field ProjectFactsValue::COL.project_key,
     value tag_scope,
     limits results 16
 );
@@ -131,7 +131,7 @@ worth_query_structured_value_binding!(pub NestedChildBinding for () {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = DaymarkSchema, root = Project, namespace = NESTED_NS)]
 pub struct ProjectWithTasksRow {
-    #[worth_query(field = ProjectKey)]
+    #[worth_query(field = ProjectFactsValue::COL.project_key)]
     pub project_key: u64,
     #[worth_query(relation = Contains, nested = NestedChildBinding)]
     pub tasks: Vec<TaskRow>,
@@ -144,7 +144,7 @@ pub struct ProjectWithTasksRow {
     namespace = NESTED_NS,
     result = ProjectWithTasksRow,
     root = Project,
-    scope = ProjectKey,
+    scope = ProjectFactsValue::COL.project_key,
     order_by(ProjectWithTasksRow::project_key(), Ascending),
     limits = 8,
 )]
@@ -188,7 +188,7 @@ impl PredicatedOutlineQuery {
         .relation_where_absent(
             ProjectWithTasksRow::tasks::<Self>(),
             TaskRow::result_shape_builder::<Self, NestedChildBinding>(),
-            TaskFactsValue::select_due_date(),
+            TaskFactsValue::COL.due_date,
         )
         .build();
         ApplicationQueryDefinitionBuilder::declare(Self::reference())
@@ -224,8 +224,8 @@ worth_query_query_binding!(
     principal_entity Principal,
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
-    scope ProjectKey,
-    field ProjectFactsValue::select_project_key(),
+    scope <ProjectFactsValue as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("project_key") }>>::Selector,
+    field ProjectFactsValue::COL.project_key,
     value pred_scope,
     limits results 8
 );

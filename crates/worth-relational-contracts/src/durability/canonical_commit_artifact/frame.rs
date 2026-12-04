@@ -2,23 +2,18 @@
 //! verification order is cost-ordered and version-first so bytes from any
 //! other format version refuse as unknown rather than as malformed.
 
-use super::coded_payload::StoredCanonicalPayload;
-use super::frame_contract::MAXIMUM_ARTIFACT_BYTES;
 use super::frame_refusal::RelationalCanonicalCommitArtifactFrameRefusal as Refusal;
 use super::payload_digest::RelationalCanonicalCommitArtifactDigest as Digest;
-use super::payload_digest::{
-    RelationalCanonicalCommitArtifactDigestOwnerPort as _, RequestDigestDenial,
-};
+#[cfg(test)]
+use super::payload_digest::RelationalCanonicalCommitArtifactDigestOwnerPort as _;
+use super::payload_digest::RequestDigestDenial;
+use super::value_table_payload;
 use crate::history::data::coordinates::CommitId;
 use crate::publication::patch::data::PatchStreamPosition;
 
 pub(super) const MAGIC: [u8; 8] = *b"WRTHRCCA";
-// Version 12 carries field-authoring edits in the merged intent plan.
-// Version 13 may store that same logical payload deduplicated (`coded_payload`).
-pub const FORMAT_VERSION: u16 = 13;
-/// Version 12 frames carry only logical payloads and remain readable.
-pub const OLDEST_READABLE_VERSION: u16 = 12;
-const VERSION_OFFSET: usize = 8;
+/// Version 14 carries one normalized commit value table.
+pub const FORMAT_VERSION: u16 = 14;
 use crate::durability::positioned_frame::{
     PositionedFrameHeader, PositionedFrameRefusal, PositionedFrameSpec,
 };
@@ -27,11 +22,9 @@ pub use crate::durability::positioned_frame::{DIGEST_OFFSET, HEADER_LEN};
 const SPEC: PositionedFrameSpec = PositionedFrameSpec {
     magic: MAGIC,
     version: FORMAT_VERSION,
-    oldest_version: OLDEST_READABLE_VERSION,
-    maximum_frame: Some(MAXIMUM_ARTIFACT_BYTES),
+    oldest_version: FORMAT_VERSION,
+    maximum_frame: None,
 };
-#[cfg(test)]
-const LENGTH_OFFSET: usize = HEADER_LEN - 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanonicalCommitArtifactHeader {
@@ -59,21 +52,14 @@ impl CanonicalCommitArtifactHeader {
     /// covers. Nothing after the declared payload is accepted.
     ///
     /// Cost: O(1) header checks, then one SHA-256 pass over the payload.
-    /// A coded payload proves its seal here; its logical digest is proven by
+    /// The stored payload proves its seal here. Its logical digest is proven by
     /// the funded expansion that precedes readmission.
     pub fn verify(frame: &[u8]) -> Result<(Self, &[u8]), Refusal> {
         let (header, payload) = Self::inspect(frame)?;
-        match StoredCanonicalPayload::classify(payload)? {
-            StoredCanonicalPayload::Logical(payload) => {
-                let computed = Digest::of_payload(header.position.0, header.commit_id.0, payload)?;
-                header.require_digest(computed)?;
-            }
-            StoredCanonicalPayload::Coded { seal, operations } => {
-                header
-                    .require_seal(seal, operations, |_| Ok::<_, std::convert::Infallible>(()))
-                    .unwrap_or_else(|never| match never {})?;
-            }
-        }
+        let (seal, body) = value_table_payload::split(payload)?;
+        header
+            .require_seal(seal, body, |_| Ok::<_, std::convert::Infallible>(()))
+            .unwrap_or_else(|never| match never {})?;
         Ok((header, payload))
     }
 
@@ -83,33 +69,22 @@ impl CanonicalCommitArtifactHeader {
         payload: &[u8],
         context: &mut worth_execution::MapKernelContext<'_, '_>,
     ) -> Result<(), RequestDigestDenial> {
-        match StoredCanonicalPayload::classify(payload).map_err(RequestDigestDenial::Inner)? {
-            StoredCanonicalPayload::Logical(payload) => {
-                let computed = Digest::of_payload_for_request(
-                    self.position.0,
-                    self.commit_id.0,
-                    payload,
-                    context,
-                )?;
-                self.require_digest(computed)
-                    .map_err(RequestDigestDenial::Inner)
-            }
-            StoredCanonicalPayload::Coded { seal, operations } => self
-                .require_seal(seal, operations, |bytes| {
-                    crate::execution::request_stage::checkpoint(context, bytes)
-                        .map_err(|cause| RequestDigestDenial::Request(cause.into()))
-                })?
-                .map_err(RequestDigestDenial::Inner),
-        }
+        let (seal, body) =
+            value_table_payload::split(payload).map_err(RequestDigestDenial::Inner)?;
+        self.require_seal(seal, body, |bytes| {
+            crate::execution::request_stage::checkpoint(context, bytes)
+                .map_err(|cause| RequestDigestDenial::Request(cause.into()))
+        })?
+        .map_err(RequestDigestDenial::Inner)
     }
 
     fn require_seal<E>(
         &self,
-        seal: &[u8; super::coded_payload::SEAL_LEN],
+        seal: &[u8; value_table_payload::SEAL_LEN],
         operations: &[u8],
         charge: impl FnMut(u64) -> Result<(), E>,
     ) -> Result<Result<(), Refusal>, E> {
-        super::coded_payload::require_coded_seal(
+        value_table_payload::require_seal(
             self.position.0,
             self.commit_id.0,
             &self.digest,
@@ -131,17 +106,6 @@ impl CanonicalCommitArtifactHeader {
 
     pub fn inspect(frame: &[u8]) -> Result<(Self, &[u8]), Refusal> {
         let (header, payload) = SPEC.inspect(frame).map_err(frame_refusal)?;
-        // Only version 13 introduced coded carriage; an older frame claiming
-        // it is malformed, never reinterpreted.
-        let version = u16::from_le_bytes([frame[VERSION_OFFSET], frame[VERSION_OFFSET + 1]]);
-        if version < FORMAT_VERSION
-            && matches!(
-                StoredCanonicalPayload::classify(payload)?,
-                StoredCanonicalPayload::Coded { .. }
-            )
-        {
-            return Err(Refusal::InvalidPayloadShape);
-        }
         Ok((
             Self {
                 position: PatchStreamPosition(header.first),
@@ -185,42 +149,33 @@ fn frame_refusal(cause: PositionedFrameRefusal) -> Refusal {
             declared,
             available,
         },
-        PositionedFrameRefusal::SizeLimit {
-            declared_payload,
-            maximum_frame,
-        } => Refusal::SizeLimit {
-            declared_payload,
-            maximum_frame,
-        },
+        PositionedFrameRefusal::SizeLimit { .. } => {
+            unreachable!("canonical commit framing has no fixed byte ceiling")
+        }
     }
 }
 
 #[test]
-fn content_artifact_ceiling_includes_header_and_refuses_before_payload_or_digest() {
-    let mut header = CanonicalCommitArtifactHeader {
+fn large_declared_payload_requires_the_actual_bytes() {
+    let header = CanonicalCommitArtifactHeader {
         position: PatchStreamPosition(1),
         commit_id: CommitId(1),
         digest: Digest::unsealed(),
+    };
+    for declared in [32 << 20, 256 << 20, u64::MAX] {
+        assert_eq!(
+            CanonicalCommitArtifactHeader::verify(&header.emit(declared)).unwrap_err(),
+            Refusal::TruncatedPayload {
+                declared,
+                available: 0
+            }
+        );
     }
-    .emit((MAXIMUM_ARTIFACT_BYTES - HEADER_LEN) as u64);
-    assert!(matches!(
-        CanonicalCommitArtifactHeader::verify(&header),
-        Err(Refusal::TruncatedPayload { .. })
-    ));
-    let excessive = (MAXIMUM_ARTIFACT_BYTES - HEADER_LEN + 1) as u64;
-    header[LENGTH_OFFSET..].copy_from_slice(&excessive.to_le_bytes());
-    assert_eq!(
-        CanonicalCommitArtifactHeader::verify(&header).unwrap_err(),
-        Refusal::SizeLimit {
-            declared_payload: excessive,
-            maximum_frame: MAXIMUM_ARTIFACT_BYTES
-        }
-    );
 }
 
 #[test]
 fn only_readable_artifact_versions_are_admitted_before_payload_checks() {
-    for version in [10, 11, FORMAT_VERSION + 1] {
+    for version in [10, 11, 12, 13, FORMAT_VERSION + 1] {
         let mut frame = MAGIC.to_vec();
         frame.extend(version.to_le_bytes());
         assert!(matches!(
@@ -228,9 +183,9 @@ fn only_readable_artifact_versions_are_admitted_before_payload_checks() {
             Err(Refusal::UnsupportedVersion(_))
         ));
     }
-    for version in [OLDEST_READABLE_VERSION, FORMAT_VERSION] {
+    {
         let mut readable = MAGIC.to_vec();
-        readable.extend(version.to_le_bytes());
+        readable.extend(FORMAT_VERSION.to_le_bytes());
         assert!(matches!(
             CanonicalCommitArtifactHeader::verify(&readable),
             Err(Refusal::TruncatedHeader { .. })

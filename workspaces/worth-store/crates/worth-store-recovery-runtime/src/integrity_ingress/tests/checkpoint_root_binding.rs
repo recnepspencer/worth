@@ -21,7 +21,11 @@ fn exact_checkpoint_root_absence_and_corruption_stop_before_owner_projection() {
     for scenario in ["intact", "absent", "checksum"] {
         let parent = tempfile::tempdir().unwrap();
         let root = parent.path().join(scenario);
-        let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(&root).unwrap()).unwrap();
+        let runtime = PhysicalStore::admit(
+            PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), &root)
+                .unwrap(),
+        )
+        .unwrap();
         let TransitionOutcome::Success(media) = runtime
             .try_admit_filesystem_media(FilesystemMediaAdmission::production(
                 FilesystemAccessPosture::CoordinatedServiceAccount,

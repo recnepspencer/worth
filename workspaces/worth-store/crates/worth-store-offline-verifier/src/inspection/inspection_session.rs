@@ -341,7 +341,11 @@ impl OfflineInspectionSession {
         );
         let elapsed = self
             .elapsed_before_resume
-            .checked_add(self.started_at.elapsed())
+            .checked_add(
+                worth_execution::MonotonicClock::system()
+                    .now()
+                    .duration_since(self.started_at),
+            )
             .ok_or(OfflineInspectionCheckpointCodecDenial::SizeLimitExceeded)?;
         let partial_source = if self.offset > 0 {
             Some(CheckpointSourceIdentity::from_source(

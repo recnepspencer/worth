@@ -60,14 +60,14 @@ pub struct Lot;
 pub struct MappingOwner;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -77,7 +77,7 @@ pub struct MappingRow {
 
 /// `state` is `OK`, `EXPIRED` or `MISLABELED`; `quantity` is the units on hand.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = LotFacts, fragment = Records, entity = Lot)]
 pub struct LotRow {
     #[worth_query(equality, unique, read_only)]
     pub lot_id: u64,
@@ -93,10 +93,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in StockSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(STOCK, idempotency),
@@ -109,9 +109,9 @@ worth_query_principal_binding! {
 pub struct LotView {
     #[worth_query(field = LotRow::COL.lot_id)]
     pub id: u64,
-    #[worth_query(field = State)]
+    #[worth_query(field = LotRow::COL.state)]
     pub state: String,
-    #[worth_query(field = Quantity)]
+    #[worth_query(field = LotRow::COL.quantity)]
     pub quantity: u64,
     #[worth_query(field = FieldSelection<Records, Lot, LotFacts, u64>, column = "Schedule.Day")]
     pub schedule_day: Option<u64>,
@@ -137,7 +137,7 @@ pub struct ReadLot {
     delivery = LotReceived, body, program, reads(Lot)
 )]
 pub struct ReceiveLot {
-    #[worth_query(scope = LotId)]
+    #[worth_query(scope = LotRow::COL.lot_id)]
     pub lot: u64,
     pub quantity: u64,
 }
@@ -146,7 +146,7 @@ pub fn receive_lot_operation(
 ) -> ApplicationOperationDefinition<StockSchema, ReceiveLotOp, ReceiveLot> {
     ReceiveLotOp::reference()
         .typed_body()
-        .assign_input(LotFacts::quantity(), ReceiveLot::quantity_input())
+        .assign_input(LotRow::COL.quantity, ReceiveLot::quantity_input())
         .finish_pure_definition()
         .expect("receive lot body admits")
 }
@@ -160,12 +160,12 @@ pub fn receive_lot_operation(
     result = UnitApplicationValueBinding, decision = ShipDecision, program,
     access(
         read_entities: [Lot];
-        read_fields: [LotFacts::lot_id(), LotFacts::state(), LotFacts::quantity()];
-        writes: [LotFacts::quantity()];
+        read_fields: [LotRow::COL.lot_id, LotRow::COL.state, LotRow::COL.quantity];
+        writes: [LotRow::COL.quantity];
     )
 )]
 pub struct ShipLot {
-    #[worth_query(scope = LotId)]
+    #[worth_query(scope = LotRow::COL.lot_id)]
     pub lot: u64,
     pub quantity: u64,
 }
@@ -175,5 +175,3 @@ pub struct ShipDecision {
     pub target: WorthQueryInvariantMutationTarget<StockSchema, Lot>,
     pub remaining: u64,
 }
-
-impl worth_query_decl::facade::application_schema::OperationWrites<ShipLotOp> for Quantity {}

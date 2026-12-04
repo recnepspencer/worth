@@ -12,8 +12,14 @@ use worth_store::physical_runtime::{
 use worth_store_physical_backend::FilesystemAccessPosture;
 
 pub fn media(root: &std::path::Path) -> MediaOwnedPhysicalRuntime {
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.to_path_buf()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.to_path_buf(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
     match runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

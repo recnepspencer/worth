@@ -25,14 +25,14 @@ impl InstallableProgram for Program {
     }
 }
 
-fn operates() -> WorthQueryEligibilityQuestion<Schema, Context, FireAuthorization, Id> {
+fn operates() -> WorthQueryEligibilityQuestion<Schema, Context, FireAuthorization, <RuleIdentityRecord as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("id") }>>::Selector>{
     WorthQueryEligibilityQuestion::new(
         Context,
         ApplicationAbilityRef::<Schema, FireAuthorization, Rule>::from_schema_identifiers(
             "RunFixtureOperations",
             Rule::reference().name(),
         ),
-        RuleIdentity::id(),
+        RuleIdentityRecord::COL.id,
         "hub".to_owned(),
     )
 }

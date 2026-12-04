@@ -6,6 +6,8 @@ use crate::physical_runtime::{
 };
 use std::sync::Arc;
 
+mod extents;
+pub use extents::{encode_anchored_extent_descriptor, ANCHORED_RECORD_EXTENT_BYTES};
 mod retirement;
 pub use retirement::{
     AnchoredRecordReadRetirement, AnchoredRecordReadRetirementDenial,
@@ -20,6 +22,7 @@ pub use retirement::{
 #[derive(Clone)]
 pub struct AnchoredRecordReadMembership {
     backing: Arc<ReadMembershipBacking>,
+    extent_commitment: Option<(u64, [u8; 32])>,
 }
 struct ReadMembershipBacking {
     membership: AnchoredRecordMembership,
@@ -69,6 +72,7 @@ impl AnchoredRecordReadMembership {
         // The controlled open already reserved this exact allocation. EOF
         // conversion performs one honest allocation, with no request refresh.
         Self {
+            extent_commitment: None,
             backing: Arc::new(ReadMembershipBacking {
                 membership,
                 _session: session,

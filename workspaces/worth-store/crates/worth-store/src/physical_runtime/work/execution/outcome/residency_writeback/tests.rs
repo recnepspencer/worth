@@ -18,8 +18,11 @@ use crate::physical_runtime::{
 #[test]
 fn writeback_settlement_rejects_wrong_bytes_and_accepts_exact_physical_receipt() {
     let root = tempfile::tempdir().unwrap();
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let owned = match runtime.try_admit_filesystem_media(admission).into_raw() {

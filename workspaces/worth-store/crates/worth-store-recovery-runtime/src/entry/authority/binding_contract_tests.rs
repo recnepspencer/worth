@@ -121,7 +121,11 @@ fn semantic_comparator_rejects_each_axis_without_mutating_an_authority() {
 
 fn initialize_store(root: &std::path::Path) {
     let runtime = PhysicalStore::admit(
-        PhysicalRuntimeAdmission::new(root.to_path_buf()).expect("declared root"),
+        PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root.to_path_buf(),
+        )
+        .expect("declared root"),
     )
     .expect("ordinary runtime admission");
     let admission =

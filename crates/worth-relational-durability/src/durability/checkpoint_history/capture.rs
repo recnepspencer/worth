@@ -1,5 +1,5 @@
 //! Freeze original canonical bytes of uncovered commits into singleton members.
-use super::inventory::{CanonicalCheckpointMember, CanonicalCheckpointMembers};
+use super::{inventory::CanonicalCheckpointMembers, payload};
 use crate::durability::data::*;
 use crate::durability::log::native_checkpoint_codec::CapturedManifest;
 use worth_execution::ExecutionRequest;
@@ -26,58 +26,27 @@ pub(crate) fn capture(
     let memory = CanonicalCheckpointMembers::reserve(count, request)
         .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
     let mut rows = Vec::with_capacity(count);
-    let mut payloads = worth_execution::ExecutionRequestArrayBuilder::allocate(*request, count)
-        .map_err(array_capture_stop)?;
+    let mut payloads = payload::CanonicalPayloads::default();
     for row in carried {
         contracts::execution::request_custody::check_request(request)
             .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
-        let member = if may_carry(row.member) {
-            RelationalCheckpointMember::Carried {
-                locator: row.member,
+        for &locator in row.physical_members() {
+            if payloads.contains_key(&locator) {
+                continue;
             }
-        } else {
-            let source = captured
-                .prior_source
-                .as_ref()
-                .or(captured.cold_source.as_ref())
-                .ok_or_else(|| corrupt("carried canonical member has no source"))?;
-            let bytes = source.read_member(row.member, row.member.length).map_err(|cause| {
-                contracts::storage::data::storage_unavailable::RelationalStorageUnavailable {
-                    subject:
-                        contracts::storage::data::storage_unavailable::RelationalStorageSubject::Envelope(
-                            row.position,
-                        ),
-                    cause,
-                }
-            })?;
-            let actual =
-                worth_relational_storage::internal_port::storage::data::member_frame::locator_for_request(
-                    request,
-                    &bytes,
-                )
-                .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
-            if actual != row.member {
-                return Err(
-                    contracts::storage::data::storage_unavailable::RelationalStorageUnavailable {
-                        subject:
-                            contracts::storage::data::storage_unavailable::RelationalStorageSubject::Envelope(
-                                row.position,
-                            ),
-                        cause:
-                            contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause::IntegrityMismatch,
-                    }
-                    .into(),
-                );
-            }
-            RelationalCheckpointMember::New {
-                locator: row.member,
-                bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(
-                    std::sync::Arc::new(bytes.into_boxed_slice()),
-                ),
-            }
-        };
-        rows.push(*row);
-        payloads.push(member).map_err(array_capture_stop)?;
+            let member = if may_carry(locator) {
+                RelationalCheckpointMember::Carried { locator }
+            } else {
+                let source = captured
+                    .prior_source
+                    .as_ref()
+                    .or(captured.cold_source.as_ref())
+                    .ok_or_else(|| corrupt("carried canonical member has no source"))?;
+                copy_prior_member(source.as_ref(), request, row.position, locator)?
+            };
+            payload::insert(&mut payloads, &member, request)?;
+        }
+        rows.push(row.clone());
     }
     // A prior standalone Inline directory has no journal prefix. Select the
     // actual Journal issuer from its cells, independently of selected members.
@@ -115,27 +84,16 @@ pub(crate) fn capture(
         {
             return Err(corrupt("original canonical artifact differs from captured index").into());
         }
-        let bytes = artifact.into_bytes();
-        let member =
-            worth_relational_storage::internal_port::storage::data::member_frame::locator_for_request(
-                request,
-                bytes.bytes(),
-            )
-            .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
-        rows.push(CanonicalCheckpointMember {
-            position: entry.position,
-            member,
-        });
-        payloads
-            .push(RelationalCheckpointMember::New {
-                locator: member,
-                bytes,
-            })
-            .map_err(array_capture_stop)?;
+        rows.push(payload::capture(
+            entry.position,
+            artifact.into_bytes(),
+            &mut payloads,
+            request,
+        )?);
     }
     captured.manifest.canonical_members = CanonicalCheckpointMembers::from_reserved(rows, memory);
     super::inventory::validate(&captured.manifest, request).map_err(capture_stop)?;
-    captured.canonical_payloads = Some(payloads.seal().map_err(array_capture_stop)?);
+    captured.canonical_payloads = Some(payloads);
     // A capture without commits has no canonical placement to publish, so it
     // retains no publication, as its empty member inventory retains nothing.
     captured.canonical_publication = (count > 0)
@@ -150,6 +108,38 @@ pub(crate) fn capture(
         .transpose()?;
     Ok(())
 }
+fn copy_prior_member(
+    source: &dyn worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableColdSource,
+    request: &ExecutionRequest<'_, '_>,
+    position: contracts::publication::patch::data::patch_position::PatchStreamPosition,
+    locator: worth_relational_storage::internal_port::durability::medium::cold_source::RelationalDurableMemberLocator,
+) -> Result<RelationalCheckpointMember, RelationalNativeCheckpointCaptureDenial> {
+    use contracts::storage::data::storage_unavailable::{
+        RelationalStorageSubject, RelationalStorageUnavailable, RelationalStorageUnavailableCause,
+    };
+    let unavailable = |cause| RelationalStorageUnavailable {
+        subject: RelationalStorageSubject::Envelope(position),
+        cause,
+    };
+    let bytes = source
+        .read_member(locator, locator.length)
+        .map_err(unavailable)?;
+    let actual =
+        worth_relational_storage::internal_port::storage::data::member_frame::locator_for_request(
+            request, &bytes,
+        )
+        .map_err(RelationalNativeCheckpointCaptureDenial::Request)?;
+    if actual != locator {
+        return Err(unavailable(RelationalStorageUnavailableCause::IntegrityMismatch).into());
+    }
+    Ok(RelationalCheckpointMember::New {
+        locator,
+        bytes: worth_execution::ExecutionImmutableBytes::from_external_bytes(std::sync::Arc::new(
+            bytes.into_boxed_slice(),
+        )),
+    })
+}
+
 fn corrupt(detail: &str) -> DurabilityError {
     DurabilityError::new(RecoveryFailureClass::CorruptCheckpoint, detail)
 }

@@ -58,7 +58,8 @@ pub struct BridgeConditionalDenial {
     reentry_counters: super::BridgeConditionalReentryCounters,
     signal_counters: worth_signal::facade::SignalConditionalDecisionCounters,
     semantic_observation_reads: usize,
-    previous_value_denial: Option<Box<worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial>>,
+    previous_value_denial:
+        Option<Box<worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial>>,
 }
 
 impl BridgeConditionalDenial {
@@ -162,3 +163,5 @@ impl BridgeConditionalDenial {
 #[cfg(test)]
 #[path = "denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+mod report;

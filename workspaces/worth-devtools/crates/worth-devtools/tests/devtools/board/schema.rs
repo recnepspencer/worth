@@ -44,19 +44,39 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 }
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(MemberFacts), relations(Staffs), reference(BoardSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(MemberFacts),
+    relations(Staffs),
+    reference(BoardSchema, Records)
+)]
 pub struct Member;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(MappingFacts), relations(MappingMember), reference(BoardSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(MappingFacts),
+    relations(MappingMember),
+    reference(BoardSchema, Records)
+)]
 pub struct Mapping;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(SprintFacts), relations(Plans), reference(BoardSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(SprintFacts),
+    relations(Plans),
+    reference(BoardSchema, Records)
+)]
 pub struct Sprint;
 
 #[derive(Clone, Copy, WorthQuerySchema)]
-#[worth_query(entity, aspects(TaskFacts), relations(Cites, Blocks), reference(BoardSchema, Records))]
+#[worth_query(
+    entity,
+    aspects(TaskFacts),
+    relations(Cites, Blocks),
+    reference(BoardSchema, Records)
+)]
 pub struct Task;
 
 /// A memo has no unique key of its own.
@@ -103,14 +123,14 @@ pub struct Cites;
 pub struct Blocks;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member)]
 pub struct MemberRow {
     #[worth_query(equality, unique, read_only)]
     pub member_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -119,7 +139,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SprintFacts, fragment = Records, entity = Sprint, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SprintFacts, fragment = Records, entity = Sprint)]
 pub struct SprintRow {
     #[worth_query(equality, unique, read_only)]
     pub sprint_id: String,
@@ -127,7 +147,7 @@ pub struct SprintRow {
 
 /// `hours` is a MonotonicCounter, never disclosed to a contractor.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task)]
 pub struct TaskRow {
     #[worth_query(equality, unique, read_only)]
     pub task_id: String,
@@ -136,7 +156,7 @@ pub struct TaskRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemoFacts, fragment = Records, entity = Memo, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MemoFacts, fragment = Records, entity = Memo)]
 pub struct MemoRow {
     pub text: String,
 }
@@ -147,10 +167,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub MemberBinding in BoardSchema, mapping Mapping => Member {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingMember,
-        principal: MemberId = MemberFacts::member_id(),
+        principal: MemberRow::COL.member_id,
     }
     context pub Desk {
         idempotency: u64 = worth_query_identity!(BOARD, idempotency),
@@ -161,9 +181,9 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = BoardSchema, root = Task, namespace = BOARD, member)]
 pub struct TaskView {
-    #[worth_query(field = TaskId)]
+    #[worth_query(field = TaskRow::COL.task_id)]
     pub id: String,
-    #[worth_query(field = Label)]
+    #[worth_query(field = TaskRow::COL.label)]
     pub label: String,
 }
 
@@ -171,7 +191,7 @@ pub struct TaskView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
-    result = TaskView, root = Task, scope = SprintId, root_path(Plans),
+    result = TaskView, root = Task, scope = SprintRow::COL.sprint_id, root_path(Plans),
     order_by(TaskView::id(), Ascending), live = whole_result, limits = 64,
 )]
 pub struct ReadSprint {

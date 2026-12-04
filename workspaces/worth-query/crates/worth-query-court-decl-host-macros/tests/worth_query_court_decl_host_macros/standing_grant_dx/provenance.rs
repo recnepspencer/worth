@@ -23,7 +23,11 @@ worth_query_disclosure_classification!(GrantEvidence);
 worth_query_disclosure_classification!(GrantEvidenceMetadata);
 
 /// The disclosure value evidence rules and the evidence request share.
-fn quality() -> ApplicationEncodedScalarValue<<Purpose as fragment::RecordSelection>::Binding> {
+fn quality() -> ApplicationEncodedScalarValue<
+    <<RoleGrantRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("purpose") },
+    >>::Selector as fragment::RecordSelection>::Binding,
+> {
     ApplicationEncodedScalarValue::try_new(GrantPurpose::Quality).expect("the purpose encodes")
 }
 
@@ -37,10 +41,10 @@ impl ApplicationCapabilityRequest<QmsSchema, EvidenceCapability> for SiteRequest
         ApplicationCapabilityRequestProjectionDenial,
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
-            application_capability_selector(SiteFacts::site_id(), &*self.site)?,
-            application_capability_request_value(&RoleGrantFacts::role(), REVIEW)?,
+            application_capability_selector(SiteRow::COL.site_id, &*self.site)?,
+            application_capability_request_value(&RoleGrantRow::COL.role, REVIEW)?,
             application_capability_request_value(
-                &RoleGrantFacts::purpose(),
+                &RoleGrantRow::COL.purpose,
                 GrantPurpose::Quality,
             )?,
             ApplicationCapabilityRequestContext::new(site_roles::SiteContext::reference()),
@@ -58,7 +62,7 @@ impl ApplicationCapabilityRequest<QmsSchema, EvidenceCapability> for SiteRequest
 )]
 #[worth_query(schema = QmsSchema, root = RoleGrant, namespace = QMS, member)]
 pub struct AssignedGrantRow {
-    #[worth_query(field = GrantId)]
+    #[worth_query(field = RoleGrantRow::COL.grant_id)]
     pub grant_id: String,
 }
 
@@ -66,7 +70,7 @@ pub struct AssignedGrantRow {
 #[worth_query(schema = QmsSchema, context = Desktop, namespace = QMS, member,
     result = AssignedGrantRow, root = RoleGrant, limits = 1)]
 pub struct AssignedGrant {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub grant: String,
 }
@@ -101,7 +105,7 @@ fn assigned_grant_query(
         GrantEvidence,
         EvidenceCapability::reference(),
     )
-    .use_field_by(RoleGrantFacts::grant_id(), quality(), influence.clone())
+    .use_field_by(RoleGrantRow::COL.grant_id, quality(), influence.clone())
     .expect("the grant id is governed")
     .disclose_field_by(
         AssignedGrantRow::grant_id::<AssignedGrantQuery>(),
@@ -118,7 +122,7 @@ fn assigned_grant_query(
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public()
         .parameter(AssignedGrantQuery::grant())
-        .where_equal(RoleGrantFacts::grant_id(), AssignedGrantQuery::grant())
+        .where_equal(RoleGrantRow::COL.grant_id, AssignedGrantQuery::grant())
         .root_path(
             ApplicationQueryRootPath::from(Site::reference()).reverse(GrantSite::reference()),
         )
@@ -143,11 +147,10 @@ fn inspection() -> ApplicationQueryInspectionDefinition<QmsSchema, AssignedGrant
 /// discloses quality-purpose evidence.
 fn evidence_contract(
 ) -> ApplicationCapabilityContract<QmsSchema, EvidenceCapability, InspectEvidenceOp, SiteRequest> {
-    let grant = |field, value| application_capability_grant_value(field, value);
     let disclose =
         ApplicationCapabilityDisclosureRule::permit([ApplicationCapabilityScopeGuard::requiring(
             [
-                ApplicationCapabilityAcceptedValues::one_of(RoleGrantFacts::purpose(), [quality()])
+                ApplicationCapabilityAcceptedValues::one_of(RoleGrantRow::COL.purpose, [quality()])
                     .expect("the purpose is accepted"),
             ],
         )]);
@@ -159,19 +162,21 @@ fn evidence_contract(
         RoleGrant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        grant(RoleGrantFacts::role(), REVIEW.to_owned()).expect("the role encodes"),
+        application_capability_grant_value(RoleGrantRow::COL.role, REVIEW.to_owned())
+            .expect("the role encodes"),
         ApplicationCapabilityRelationBinding::from_reference(GrantSite::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
-        ApplicationCapabilityFieldDimension::bound(RoleGrantFacts::purpose())
+        ApplicationCapabilityFieldDimension::bound(RoleGrantRow::COL.purpose)
             .expect("the purpose bounds the field"),
-        application_capability_grant_value(RoleGrantFacts::purpose(), GrantPurpose::Quality)
+        application_capability_grant_value(RoleGrantRow::COL.purpose, GrantPurpose::Quality)
             .expect("the purpose encodes"),
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
         ApplicationCapabilityMagnitudeDimension::not_applicable(),
         ApplicationCapabilityCardinalityDimension::One,
         ApplicationCapabilityCurrentnessDefinition::standing(
-            grant(RoleGrantFacts::grant_status(), ACTIVE.to_owned()).expect("the status encodes"),
+            application_capability_grant_value(RoleGrantRow::COL.grant_status, ACTIVE.to_owned())
+                .expect("the status encodes"),
             ApplicationCapabilityValidityDefinition::unbounded(),
         ),
         site_roles::SiteContext::reference(),
@@ -218,7 +223,7 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(operation, 64)
-        .operation_read_field(operation, SiteFacts::site_id())
+        .operation_read_field(operation, SiteRow::COL.site_id)
         .capability(evidence_contract())
         .application_query(assigned_grant_query())
         .application_query_binding::<AssignedGrantBinding>()

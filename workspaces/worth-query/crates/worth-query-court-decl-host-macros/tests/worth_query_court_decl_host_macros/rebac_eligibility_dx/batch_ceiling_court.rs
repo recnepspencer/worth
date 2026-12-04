@@ -15,16 +15,29 @@ use super::access::ApproverSelfService;
 use super::program::{identity, open};
 use super::*;
 
-fn approve_scopes() -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, Approve, DocumentId> {
-    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentFacts::document_id())
+fn approve_scopes() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    Approve,
+    <DocumentRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("document_id") },
+    >>::Selector,
+> {
+    WorthQueryScopeEligibilityQuestion::new(Qms, Approve::reference(), DocumentRow::COL.document_id)
 }
 
-fn self_service_scopes(
-) -> WorthQueryScopeEligibilityQuestion<QmsSchema, Qms, ApproverSelfService, OperatorId> {
+fn self_service_scopes() -> WorthQueryScopeEligibilityQuestion<
+    QmsSchema,
+    Qms,
+    ApproverSelfService,
+    <OperatorRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { worth_query_decl::facade::application_schema::fragment::column_member("operator_id") },
+    >>::Selector,
+> {
     WorthQueryScopeEligibilityQuestion::new(
         Qms,
         ApproverSelfService::reference(),
-        OperatorFacts::operator_id(),
+        OperatorRow::COL.operator_id,
     )
 }
 
@@ -55,7 +68,7 @@ fn operators_agree(session: &Session<'_>, operators: &[u64]) -> Vec<Verdict> {
             let question = WorthQueryEligibilityQuestion::new(
                 Qms,
                 ApproverSelfService::reference(),
-                OperatorFacts::operator_id(),
+                OperatorRow::COL.operator_id,
                 *operator,
             );
             let point = session

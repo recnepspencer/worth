@@ -51,8 +51,9 @@ mod payload_stream;
 pub use payload_stream::AnchoredRecordPayloadStream;
 mod read_membership;
 pub use read_membership::{
-    AnchoredRecordReadMembership, AnchoredRecordReadRetirement, AnchoredRecordReadRetirementDenial,
-    AnchoredRecordReadRetirementProgress, RetiredAnchoredRecordReadMembership,
+    encode_anchored_extent_descriptor, AnchoredRecordReadMembership, AnchoredRecordReadRetirement,
+    AnchoredRecordReadRetirementDenial, AnchoredRecordReadRetirementProgress,
+    RetiredAnchoredRecordReadMembership, ANCHORED_RECORD_EXTENT_BYTES,
 };
 mod protected_membership;
 pub use protected_membership::AnchoredRecordProtectedMembership;

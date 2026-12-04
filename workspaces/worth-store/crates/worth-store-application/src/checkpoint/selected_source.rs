@@ -22,6 +22,7 @@ struct HomeReadCut {
 struct VerifiedHomeRead {
     membership: AnchoredRecordReadMembership,
     bytes: worth_execution::ExecutionImmutableBytes,
+    expanded: Option<worth_execution::ExecutionImmutableBytes>,
 }
 impl SelectedHomeSource {
     pub(crate) fn capture(

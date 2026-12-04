@@ -86,8 +86,10 @@ impl OwnedTestDurableMedium {
             .entries
             .get_mut(&position.0)
             .expect("medium holds the original frame");
-        bytes[18] ^= 0xff;
-        super::reseal_canonical_commit_frame(bytes);
+        let mut logical = super::logical_canonical_frame(bytes);
+        logical[18] ^= 0xff;
+        super::reseal_canonical_commit_frame(&mut logical);
+        *bytes = logical.into_boxed_slice();
     }
 
     pub(crate) fn drop_artifact(&self, position: PatchStreamPosition) {

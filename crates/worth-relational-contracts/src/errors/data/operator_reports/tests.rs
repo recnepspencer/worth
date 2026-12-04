@@ -39,17 +39,14 @@ fn report_preserves_typed_causes_without_disclosing_authored_values() {
 }
 
 #[test]
-fn oversized_canonical_artifact_reports_exhaustion_and_preserves_its_cause() {
+fn unrepresentable_canonical_artifact_reports_exhaustion_and_preserves_its_cause() {
     use crate::durability::canonical_commit_artifact::encode_denial::RelationalCanonicalCommitArtifactEncodeDenial as Encode;
     use crate::errors::data::{ErrorContext, ErrorOperation, RelationalSubsystem};
     use crate::mvcc::publication::outcome::refusals::RelationalPublicationDenial;
     use crate::transactions::data::commit_log::CommitLog;
 
     let error = RelationalError::from(TransactionCommitError::PublicationDenied {
-        denial: RelationalPublicationDenial::CanonicalArtifactEncoding(Encode::SizeLimit {
-            observed: 11,
-            maximum: 10,
-        }),
+        denial: RelationalPublicationDenial::CanonicalArtifactEncoding(Encode::FrameSizeOverflow),
         context: ErrorContext::new(RelationalSubsystem::Publication, ErrorOperation::Publish),
         commit_log: CommitLog::new(),
     });
@@ -60,10 +57,7 @@ fn oversized_canonical_artifact_reports_exhaustion_and_preserves_its_cause() {
     let encoding = error.source().unwrap().source().unwrap().source().unwrap();
     assert!(matches!(
         encoding.downcast_ref::<Encode>(),
-        Some(Encode::SizeLimit {
-            observed: 11,
-            maximum: 10
-        })
+        Some(Encode::FrameSizeOverflow)
     ));
 }
 

@@ -103,7 +103,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let context = context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
+        let context =
+            context::prepare_with_mode(execution, self, binding, &mut plan, allocation, true)?;
         let read = self.read_managed_parent::<B>(
             execution,
             plan,
@@ -279,13 +280,13 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                     None,
                     ReadInterruption::Query(plan.controls.request_scope()),
                 )?;
-                if ResultValue::<S, B>::PROJECTS_PERSISTENT_NAMES {
+                if ResultValue::<S, B>::NAME_REQUIREMENT.reads_names() {
                     read_execution::persistent_names::observe_persistent_names(
                         runtime,
                         execution,
                         plan,
                         &mut raw,
-                        ResultValue::<S, B>::PROJECTS_GROUP_NAMES,
+                        ResultValue::<S, B>::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok(raw)

@@ -18,7 +18,7 @@ use super::{at, temp_home_path};
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = QmsSchema, root = RoleGrant, namespace = QMS, member)]
 pub struct SiteGrantRow {
-    #[worth_query(field = GrantId)]
+    #[worth_query(field = RoleGrantRow::COL.grant_id)]
     pub grant_id: String,
 }
 
@@ -27,7 +27,7 @@ pub struct SiteGrantRow {
 #[worth_query(schema = QmsSchema, context = Desktop, namespace = QMS, member,
     result = SiteGrantRow, root = RoleGrant, limits = 16)]
 pub struct SiteGrants {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
 }
 

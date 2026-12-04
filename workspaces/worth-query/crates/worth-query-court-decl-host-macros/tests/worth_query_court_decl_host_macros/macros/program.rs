@@ -97,19 +97,19 @@ pub fn seed(
     for project in [1_u64, 2] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Project::reference(), key("project", project))
-                .field(ProjectFactsValue::select_key(), project),
+                .field(ProjectFactsValue::COL.key, project),
         )?;
     }
     for (task, project, title, notes, due) in TASKS {
         let mut seed = WorthQueryApplicationEntitySeed::new(Task::reference(), key("task", task))
-            .field(TaskFactsValue::select_key(), task)
-            .field(TaskFactsValue::select_title(), title.to_owned())
-            .field(TaskFactsValue::select_done(), false);
+            .field(TaskFactsValue::COL.key, task)
+            .field(TaskFactsValue::COL.title, title.to_owned())
+            .field(TaskFactsValue::COL.done, false);
         if let Some(notes) = notes {
-            seed = seed.field(TaskFactsValue::select_notes(), notes.to_owned());
+            seed = seed.field(TaskFactsValue::COL.notes, notes.to_owned());
         }
         if let Some(due) = due {
-            seed = seed.field(TaskFactsValue::select_due(), day(due));
+            seed = seed.field(TaskFactsValue::COL.due, day(due));
         }
         graph.bind_entity(seed)?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(

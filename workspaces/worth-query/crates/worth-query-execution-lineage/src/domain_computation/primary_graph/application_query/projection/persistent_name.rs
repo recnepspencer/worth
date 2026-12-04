@@ -21,7 +21,7 @@ impl<Schema, Query> WorthQueryApplicationProjectionRow<'_, Schema, Query> {
     /// `PersistentNameKindMismatch` when its name belongs to another kind
     /// than `Entity`, and `PersistentNamesUnavailable` when the read did not
     /// observe names (see
-    /// `WorthQueryApplicationProjection::PROJECTS_PERSISTENT_NAMES`).
+    /// `WorthQueryApplicationProjection::NAME_REQUIREMENT`).
     ///
     /// Complexity: O(log observed records); no further read.
     pub fn name<Entity>(

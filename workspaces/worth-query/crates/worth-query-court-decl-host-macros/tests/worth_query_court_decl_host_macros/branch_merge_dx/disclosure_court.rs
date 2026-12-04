@@ -182,7 +182,7 @@ fn hidden_edits_are_not_seen(pair: &Pair) {
     ] {
         assert!(!seen.contains(withheld), "counsel is not shown {withheld}");
     }
-    let wider = reviewable().column(ItemFacts::shelf());
+    let wider = reviewable().column(ItemRow::COL.shelf);
     let [denied, also_denied] = pair.each_ref().map(|room| transcript(room, &wider));
     assert_eq!(denied, also_denied);
     for room in pair {

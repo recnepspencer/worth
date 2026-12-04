@@ -20,14 +20,14 @@ use super::schema::*;
     access(
         include: [super::posting::stock_posting_access];
         read_entities: [Lot];
-        read_fields: [LotFacts::lot_id(), LotFacts::lot_quantity(), BinFacts::on_hand()];
-        writes: [BinFacts::on_hand(), MovementFacts::movement_id(), MovementFacts::moved()];
+        read_fields: [LotRow::COL.lot_id, LotRow::COL.lot_quantity, BinRow::COL.on_hand];
+        writes: [BinRow::COL.on_hand, MovementRow::COL.movement_id, MovementRow::COL.moved];
         creates: [Movement];
         links: [BinMovements];
     )
 )]
 pub struct Receive {
-    #[worth_query(scope = BinId)]
+    #[worth_query(scope = BinRow::COL.bin_id)]
     pub bin: u64,
     pub lot: u64,
     pub movement: u64,
@@ -48,11 +48,11 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, ReceiveBinding>,
     ) -> Result<ReceiveDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let observed = reader
-            .resolve_entity(BinFacts::bin_id(), input.bin)
+            .resolve_entity(BinRow::COL.bin_id, input.bin)
             .and_then(|bin| {
-                let lot = reader.resolve_entity(LotFacts::lot_id(), input.lot)?;
-                let quantity = reader.field(&lot, LotFacts::lot_quantity())?;
-                let on_hand = reader.field(&bin, BinFacts::on_hand())?;
+                let lot = reader.resolve_entity(LotRow::COL.lot_id, input.lot)?;
+                let quantity = reader.field(&lot, LotRow::COL.lot_quantity)?;
+                let on_hand = reader.field(&bin, BinRow::COL.on_hand)?;
                 Ok(ReceiveDecision {
                     target: reader.write_target(&bin)?,
                     on_hand: on_hand.unwrap_or_default(),
@@ -76,18 +76,18 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
             WorthQueryApplicationEntityKey::new(key.clone()).expect("movement keys are valid");
         let written = writer.projected_entity(&decision.target).and_then(|bin| {
             let total = decision.on_hand + decision.quantity;
-            writer.write_field(&bin, BinFacts::on_hand(), total)?;
+            writer.write_field(&bin, BinRow::COL.on_hand, total)?;
             let movement =
                 writer.create_entity_in_context(&bin, Movement::reference(), entity_key)?;
-            writer.initialize_field(&movement, MovementFacts::movement_id(), input.movement)?;
-            writer.initialize_field(&movement, MovementFacts::moved(), decision.quantity)?;
+            writer.initialize_field(&movement, MovementRow::COL.movement_id, input.movement)?;
+            writer.initialize_field(&movement, MovementRow::COL.moved, decision.quantity)?;
             writer.link(BinMovements::reference(), key, &bin, &movement)
         });
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
-
-impl worth_query_decl::facade::application_schema::OperationWrites<ReceiveOp> for OnHand {}

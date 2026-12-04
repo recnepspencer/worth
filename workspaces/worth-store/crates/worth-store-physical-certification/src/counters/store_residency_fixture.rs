@@ -48,7 +48,8 @@ pub(crate) fn observe_real_store_residency(
 
 fn serving_runtime(root: &std::path::Path, allocation_bytes: NonZeroU64) -> ServingPhysicalRuntime {
     let runtime = PhysicalStore::admit(
-        PhysicalRuntimeAdmission::new(root).expect("temporary Store root should declare"),
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root)
+            .expect("temporary Store root should declare"),
     )
     .expect("temporary Store runtime should admit");
     let media = match runtime

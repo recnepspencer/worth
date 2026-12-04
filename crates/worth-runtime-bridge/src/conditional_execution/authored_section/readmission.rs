@@ -18,6 +18,7 @@ use worth_signal::facade::durability::{
 pub(in crate::conditional_execution) mod backing;
 mod claims;
 mod definitions;
+mod report;
 
 /// Fresh program bindings supply live authority; durable bytes supply meaning.
 pub trait BridgeAuthoredInstallationBindings {

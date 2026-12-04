@@ -206,3 +206,8 @@ pub(crate) mod inline_type_budget;
 pub use observed_source::retained_parameters::WorthQueryRetainedObservedParameters;
 
 mod retained_read_runtime;
+
+pub use projection::{
+    DerivedEntityNames, DerivedGroupNames, DerivedNoNames, DerivedProjectionNames,
+    ProjectionNameRequirement, ProjectionNames, ProjectsPersistentNames,
+};

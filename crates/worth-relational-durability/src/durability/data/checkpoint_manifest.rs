@@ -186,7 +186,12 @@ impl RelationalCheckpointManifestDraft {
                 .map(|bucket| bucket.pages.len())
                 .sum::<usize>()
             + self.lineage_events.len()
-            + self.canonical_members.entries().len()
+            + self
+                .canonical_members
+                .entries()
+                .iter()
+                .map(|row| row.physical_members().len())
+                .sum::<usize>()
             + self.record_identity.pages.len()
             + self.commits.pages.len()
             + naming_members.len();
@@ -232,7 +237,7 @@ impl RelationalCheckpointManifestDraft {
                     cause.into(),
                 )
             })?;
-            members.push(row.member);
+            members.extend_from_slice(row.physical_members());
         }
         members.push(self.derived_indexes);
         members.extend(self.managed_indexes);

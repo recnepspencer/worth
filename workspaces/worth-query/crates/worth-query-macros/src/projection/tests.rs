@@ -152,10 +152,9 @@ fn a_name_slot_projects_the_root_name_and_refuses_slot_keys() {
         expanded.contains("alias : __worth_proj_row . optional_name :: < Task > () ?"),
         "{expanded}"
     );
+    assert!(expanded.contains("DerivedEntityNames"), "{expanded}");
     assert!(
-        expanded.contains(
-            "const PROJECTS_PERSISTENT_NAMES : bool = true || < TaskRow > :: PROJECTS_PERSISTENT_NAMES ;"
-        ),
+        expanded.contains("TaskRow as :: worth_query_host"),
         "{expanded}"
     );
     assert!(expanded.contains("\"heading\""), "{expanded}");
@@ -172,20 +171,6 @@ fn a_name_slot_projects_the_root_name_and_refuses_slot_keys() {
         grouped.contains("zone : __worth_proj_row . optional_group_name () ?"),
         "{grouped}"
     );
-    assert!(
-        grouped.contains("const PROJECTS_PERSISTENT_NAMES : bool = true ;"),
-        "{grouped}"
-    );
-    assert!(
-        grouped.contains("const PROJECTS_GROUP_NAMES : bool = true ;"),
-        "{grouped}"
-    );
-    assert!(
-        expanded.contains(
-            "const PROJECTS_GROUP_NAMES : bool = false || < TaskRow > :: PROJECTS_GROUP_NAMES ;"
-        ),
-        "a row naming only its record projects no group name of its own: {expanded}"
-    );
     // A name is not a result slot: no marker, selector or shape member.
     assert!(!expanded.contains("struct Name ;"), "{expanded}");
     assert!(!expanded.contains("fn name < __WorthProjQ >"), "{expanded}");
@@ -193,14 +178,13 @@ fn a_name_slot_projects_the_root_name_and_refuses_slot_keys() {
     let plain = expansion(&format!(
         "{HEADER} struct Row {{ #[worth_query(field = Title)] title: String }}"
     ));
+
     assert!(
-        plain.contains("const PROJECTS_PERSISTENT_NAMES : bool = false ;"),
-        "{plain}"
+        grouped.contains("type Names = :: worth_query_host"),
+        "{grouped}"
     );
-    assert!(
-        plain.contains("const PROJECTS_GROUP_NAMES : bool = false ;"),
-        "{plain}"
-    );
+    assert!(grouped.contains("DerivedGroupNames"), "{grouped}");
+    assert!(plain.contains("DerivedNoNames"), "{plain}");
 
     for (keys, expected) in [
         (

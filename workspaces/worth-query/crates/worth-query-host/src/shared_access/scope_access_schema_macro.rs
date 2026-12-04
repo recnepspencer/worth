@@ -105,7 +105,6 @@ macro_rules! __worth_query_scope_access_schema {
                     aspect = ScopeGrantFacts,
                     fragment = ScopeGrantRecords,
                     entity = ScopeGrant,
-                    legacy_aliases
                 )]
         pub struct ScopeGrantRow {
             #[worth_query(equality, unique)]

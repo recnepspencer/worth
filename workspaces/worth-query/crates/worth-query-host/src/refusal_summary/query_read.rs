@@ -118,7 +118,6 @@ impl WorthQueryUserFacingRefusal for SessionNamingReadDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::Query(cause) => cause.user_summary().with_report(self),
-            Self::ProjectionDoesNotReadNames => Summary::from_denial(self),
         }
     }
 }

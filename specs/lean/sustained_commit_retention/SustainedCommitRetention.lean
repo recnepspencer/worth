@@ -23,8 +23,8 @@ atomic execution holds a process-local lease until completion, with no
 journal transition on the clean path.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:31-33 sha256:31a8908f0d39e1ac08542c00e29cce73adad004ab0373179c2e50950f353c25a
--- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:46-52 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:30-37 sha256:b4afc944dd6e4d01e8f4f39a8f4b638c6c557dab1b64f1096847be6bd0cfa187
+-- proof-mirror: workspaces/worth-store/crates/worth-store-application/src/open/physical_admission/profile.rs:47-53 sha256:f635e2f5d18e99e9a584a3df5d155dc8a1dec61d079962614fcce541d47d143d
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:79-81 sha256:15a383e633cb44df67b7b6691e52a686fe882ba399343c7fcb757537aa0f865c
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/reconstruction.rs:83-86 sha256:6680a5f6e47d7d5db3e74c888e1949fa8acc9752f2144ab5634690fc661e8988
 -- proof-mirror: workspaces/worth-store/crates/worth-store/src/physical_runtime/record_serving/arena/allocation.rs:233-250 sha256:48387946beb9953ae249cddb095e58557a3014436c69faa7dc5d1d94342f8f0d

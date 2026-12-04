@@ -22,16 +22,16 @@ type Denial = WorthQueryOperationBodyDenial;
     result = UnitApplicationValueBinding, decision = AssignDecision, program,
     access(
         read_entities: [Site, Operator, Document];
-        read_fields: [SiteFacts::site_id(), OperatorFacts::operator_id(),
-            DocumentFacts::document_id()];
-        writes: [AssignmentFacts::assignment_id(), AssignmentFacts::role(),
-            AssignmentFacts::active()];
+        read_fields: [SiteRow::COL.site_id, OperatorRow::COL.operator_id,
+            DocumentRow::COL.document_id];
+        writes: [AssignmentRow::COL.assignment_id, AssignmentRow::COL.role,
+            AssignmentRow::COL.active];
         creates: [Assignment];
         links: [Holds, Covers];
     )
 )]
 pub struct AssignDocumentRole {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub assignment: String,
     pub operator: u64,
@@ -52,14 +52,15 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, AssignDocumentRoleBinding>,
     ) -> Result<AssignDecision, HandlerFailure<Denial>> {
         (|| {
-            let operator = reader.resolve_entity(OperatorFacts::operator_id(), input.operator)?;
+            let operator = reader.resolve_entity(OperatorRow::COL.operator_id, input.operator)?;
             let document =
-                reader.resolve_entity(DocumentFacts::document_id(), input.document.clone())?;
+                reader.resolve_entity(DocumentRow::COL.document_id, input.document.clone())?;
             Ok::<_, HandlerExecutionDenial>(AssignDecision {
                 operator: reader.mutation_target(&operator)?,
                 document: reader.mutation_target(&document)?,
             })
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -75,9 +76,9 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
                 .map_err(HandlerExecutionDenial::new)?;
             let assignment = writer.create_entity(Assignment::reference(), key)?;
             let id = &input.assignment;
-            writer.initialize_field(&assignment, AssignmentFacts::assignment_id(), id.clone())?;
-            writer.initialize_field(&assignment, AssignmentFacts::role(), input.role.clone())?;
-            writer.initialize_field(&assignment, AssignmentFacts::active(), true)?;
+            writer.initialize_field(&assignment, AssignmentRow::COL.assignment_id, id.clone())?;
+            writer.initialize_field(&assignment, AssignmentRow::COL.role, input.role.clone())?;
+            writer.initialize_field(&assignment, AssignmentRow::COL.active, true)?;
             writer.link(
                 Holds::reference(),
                 format!("holds-{id}"),
@@ -91,7 +92,8 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
                 &document,
             )?;
             Ok::<_, HandlerExecutionDenial>(())
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 
@@ -105,13 +107,13 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
     decision = WorthQueryInvariantMutationTarget<QmsSchema, Assignment>, program,
     access(
         read_entities: [Site, Assignment];
-        read_fields: [SiteFacts::site_id(), AssignmentFacts::assignment_id(),
-            AssignmentFacts::active()];
-        writes: [AssignmentFacts::active()];
+        read_fields: [SiteRow::COL.site_id, AssignmentRow::COL.assignment_id,
+            AssignmentRow::COL.active];
+        writes: [AssignmentRow::COL.active];
     )
 )]
 pub struct RevokeAssignment {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub assignment: String,
 }
@@ -122,13 +124,15 @@ impl OperationHandler<QmsSchema, RevokeAssignmentBinding> for RevokeAssignmentHa
         &self,
         input: &RevokeAssignment,
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, RevokeAssignmentBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<QmsSchema, Assignment>, HandlerFailure<Denial>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<QmsSchema, Assignment>, HandlerFailure<Denial>>
+    {
         (|| {
             let assignment = reader
-                .resolve_entity(AssignmentFacts::assignment_id(), input.assignment.clone())?;
-            reader.field(&assignment, AssignmentFacts::active())?;
+                .resolve_entity(AssignmentRow::COL.assignment_id, input.assignment.clone())?;
+            reader.field(&assignment, AssignmentRow::COL.active)?;
             reader.mutation_target(&assignment)
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -139,9 +143,10 @@ impl OperationHandler<QmsSchema, RevokeAssignmentBinding> for RevokeAssignmentHa
     ) -> Result<(), HandlerFailure<Denial>> {
         (|| {
             let assignment = writer.projected_entity(&assignment)?;
-            writer.write_field(&assignment, AssignmentFacts::active(), false)?;
+            writer.write_field(&assignment, AssignmentRow::COL.active, false)?;
             Ok::<_, HandlerExecutionDenial>(())
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 
@@ -155,14 +160,14 @@ impl OperationHandler<QmsSchema, RevokeAssignmentBinding> for RevokeAssignmentHa
     decision = WorthQueryInvariantMutationTarget<QmsSchema, Site>, program,
     access(
         read_entities: [Site];
-        read_fields: [SiteFacts::site_id()];
-        writes: [DocumentFacts::document_id(), DocumentFacts::approved()];
+        read_fields: [SiteRow::COL.site_id];
+        writes: [DocumentRow::COL.document_id, DocumentRow::COL.approved];
         creates: [Document];
         links: [Publishes];
     )
 )]
 pub struct PublishDocument {
-    #[worth_query(scope = SiteId)]
+    #[worth_query(scope = SiteRow::COL.site_id)]
     pub site: String,
     pub document: String,
 }
@@ -175,9 +180,10 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, PublishDocumentBinding>,
     ) -> Result<WorthQueryInvariantMutationTarget<QmsSchema, Site>, HandlerFailure<Denial>> {
         (|| {
-            let site = reader.resolve_entity(SiteFacts::site_id(), input.site.clone())?;
+            let site = reader.resolve_entity(SiteRow::COL.site_id, input.site.clone())?;
             reader.mutation_target(&site)
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -192,8 +198,8 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
                 .map_err(HandlerExecutionDenial::new)?;
             let document = writer.create_entity(Document::reference(), key)?;
             let id = input.document.clone();
-            writer.initialize_field(&document, DocumentFacts::document_id(), id.clone())?;
-            writer.initialize_field(&document, DocumentFacts::approved(), false)?;
+            writer.initialize_field(&document, DocumentRow::COL.document_id, id.clone())?;
+            writer.initialize_field(&document, DocumentRow::COL.approved, false)?;
             writer.link(
                 Publishes::reference(),
                 format!("publishes-{id}"),
@@ -201,8 +207,7 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
                 &document,
             )?;
             Ok::<_, HandlerExecutionDenial>(())
-        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
+        })()
+        .map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
-
-impl worth_query_decl::facade::application_schema::OperationWrites<RevokeAssignmentOp> for Active {}

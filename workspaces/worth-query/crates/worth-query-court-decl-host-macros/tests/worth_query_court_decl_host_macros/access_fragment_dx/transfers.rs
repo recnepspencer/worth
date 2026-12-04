@@ -22,7 +22,7 @@ use super::schema::*;
     ];)
 )]
 pub struct Ship {
-    #[worth_query(scope = BinId)]
+    #[worth_query(scope = BinRow::COL.bin_id)]
     pub bin: u64,
     pub quantity: u64,
     pub movement: u64,
@@ -42,9 +42,9 @@ impl OperationHandler<StockSchema, ShipBinding> for Shipper {
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, ShipBinding>,
     ) -> Result<ShipDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let observed = reader
-            .resolve_entity(BinFacts::bin_id(), input.bin)
+            .resolve_entity(BinRow::COL.bin_id, input.bin)
             .and_then(|bin| {
-                let on_hand = reader.field(&bin, BinFacts::on_hand())?;
+                let on_hand = reader.field(&bin, BinRow::COL.on_hand)?;
                 Ok((reader.write_target(&bin)?, on_hand.unwrap_or_default()))
             });
         match observed {
@@ -66,18 +66,25 @@ impl OperationHandler<StockSchema, ShipBinding> for Shipper {
         let entity_key =
             WorthQueryApplicationEntityKey::new(key.clone()).expect("movement keys are valid");
         let written = writer.projected_entity(&decision.target).and_then(|bin| {
-            writer.write_field(&bin, BinFacts::on_hand(), decision.remaining)?;
+            writer.write_field(&bin, BinRow::COL.on_hand, decision.remaining)?;
             let movement =
                 writer.create_entity_in_context(&bin, Movement::reference(), entity_key)?;
-            writer.initialize_field(&movement, MovementFacts::movement_id(), input.movement)?;
-            writer.initialize_field(&movement, MovementFacts::moved(), input.quantity)?;
+            writer.initialize_field(&movement, MovementRow::COL.movement_id, input.movement)?;
+            writer.initialize_field(&movement, MovementRow::COL.moved, input.quantity)?;
             writer.link(BinMovements::reference(), key, &bin, &movement)
         });
         match written {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<ShipOp> for OnHand {}
+impl worth_query_decl::facade::application_schema::OperationWrites<ShipOp>
+    for <BinRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<
+        { ::worth_query_decl::facade::application_schema::fragment::column_member("on_hand") },
+    >>::WriteMarker
+{
+}

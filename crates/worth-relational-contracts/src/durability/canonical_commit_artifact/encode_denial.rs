@@ -17,10 +17,6 @@ pub enum RelationalCanonicalCommitArtifactEncodeDenial {
     },
     /// Header plus payload length is not representable.
     FrameSizeOverflow,
-    SizeLimit {
-        observed: usize,
-        maximum: usize,
-    },
     /// The counting pass and the emitting pass disagreed on payload length.
     CountEmissionMismatch {
         counted: usize,
@@ -55,10 +51,6 @@ impl std::fmt::Display for RelationalCanonicalCommitArtifactEncodeDenial {
                     "canonical commit artifact payload encoding: {detail}"
                 )
             }
-            Self::SizeLimit { observed, maximum } => write!(
-                formatter,
-                "canonical artifact size {observed} exceeds {maximum}"
-            ),
             Self::FrameSizeOverflow => {
                 formatter.write_str("canonical commit artifact size is not representable")
             }

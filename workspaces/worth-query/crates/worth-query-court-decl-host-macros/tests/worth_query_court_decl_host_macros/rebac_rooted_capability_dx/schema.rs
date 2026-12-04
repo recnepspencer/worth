@@ -221,14 +221,14 @@ pub struct ReviewDoc;
 pub struct Reviewer;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = UserFacts, fragment = Records, entity = User)]
 pub struct UserRow {
     #[worth_query(equality, unique, read_only)]
     pub user_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -237,14 +237,14 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = FolderFacts, fragment = Records, entity = Folder, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = FolderFacts, fragment = Records, entity = Folder)]
 pub struct FolderRow {
     #[worth_query(equality, unique, read_only)]
     pub folder_id: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = DocumentFacts, fragment = Records, entity = Document)]
 pub struct DocumentRow {
     #[worth_query(equality, unique, read_only)]
     pub doc_id: String,
@@ -254,7 +254,7 @@ pub struct DocumentRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = GrantFacts, fragment = Records, entity = Grant)]
 pub struct GrantRow {
     #[worth_query(equality, unique, read_only)]
     pub grant_id: String,
@@ -275,7 +275,7 @@ pub struct GrantRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ElevationFacts, fragment = Records, entity = Elevation, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ElevationFacts, fragment = Records, entity = Elevation)]
 pub struct ElevationRow {
     #[worth_query(equality, unique, read_only)]
     pub elevation_id: String,
@@ -291,7 +291,7 @@ pub struct ElevationRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = ReviewFacts, fragment = Records, entity = Review, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = ReviewFacts, fragment = Records, entity = Review)]
 pub struct ReviewRow {
     #[worth_query(equality, unique, read_only)]
     pub review_id: String,
@@ -308,10 +308,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub UserBinding in RootedSchema, mapping Mapping => User {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingUser,
-        principal: UserId = UserFacts::user_id(),
+        principal: UserRow::COL.user_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(ROOTED, idempotency),

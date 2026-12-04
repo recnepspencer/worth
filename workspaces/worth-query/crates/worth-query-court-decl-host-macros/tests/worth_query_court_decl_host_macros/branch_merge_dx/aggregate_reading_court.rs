@@ -31,7 +31,7 @@ impl Reading<StockSchema> for ItemMovementCensus {
         (): &(),
     ) -> Result<Self::Observation, String> {
         let census = reader
-            .summarize_exclusive_incoming(Moves::reference(), MovementFacts::quantity(), item)
+            .summarize_exclusive_incoming(Moves::reference(), MovementRow::COL.quantity, item)
             .map_err(|cause| format!("{cause:?}"))?;
         Ok((*census.value(), census.source_count()))
     }

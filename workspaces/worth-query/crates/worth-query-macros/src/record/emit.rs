@@ -3,8 +3,7 @@
 use super::grammar::RecordDeclaration;
 use crate::{facade_paths::fragment, grammar::Header};
 use proc_macro2::TokenStream;
-use quote::{quote, quote_spanned};
-use syn::spanned::Spanned;
+use quote::quote;
 use syn::DeriveInput;
 
 pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenStream {
@@ -39,7 +38,6 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
             }
         }
     });
-    let legacy = selections(input, record);
     let columns = super::selectors::columns(&header, record);
     let aspect_marker = if header.generics.params.is_empty() {
         quote!(#vis struct #aspect;)
@@ -74,102 +72,6 @@ pub(super) fn record(input: &DeriveInput, record: &RecordDeclaration) -> TokenSt
             }
         }
         #declared
-        #legacy
         #columns
-    }
-}
-
-/// The opted-in aliases: one per column, plus zero-string typed selectors on both the row
-/// (`Row::select_<field>()`, `Row::<FIELD>`) and its aspect marker
-/// (`Aspect::<field>()`, and `Aspect::<FIELD>` when distinct from field names).
-/// An application uses only some of them, so unused items never warn.
-fn selections(input: &DeriveInput, record: &RecordDeclaration) -> TokenStream {
-    if !record.legacy_aliases {
-        return TokenStream::new();
-    }
-    let Some((fragment_type, entity)) = &record.selections else {
-        return TokenStream::new();
-    };
-    let (frag, row, vis, aspect) = (fragment(), &input.ident, &input.vis, &record.aspect);
-    let columns: Vec<_> = record
-        .columns
-        .iter()
-        .filter_map(|column| {
-            let sel = column.selection.as_ref()?;
-            Some((column, sel))
-        })
-        .collect();
-    let aliases = columns
-        .iter()
-        .filter(|(_, sel)| &sel.alias != row && &sel.alias != aspect)
-        .map(|(column, sel)| {
-            let (alias, stored) = (&sel.alias, &column.stored);
-            quote_spanned! {stored.span()=>
-                #[allow(dead_code)]
-                #vis type #alias = #frag::FieldSelection<#fragment_type, #entity, #aspect, #stored>;
-            }
-        });
-    let row_selectors = columns.iter().map(|(column, sel)| {
-        let (name, select_fn, const_name, stored) = (
-            &column.column,
-            &sel.select_fn,
-            &sel.const_name,
-            &column.stored,
-        );
-        let alias = &sel.alias;
-        let alias = if alias == row || alias == aspect {
-            quote!(#frag::FieldSelection<#fragment_type, #entity, #aspect, #stored>)
-        } else {
-            quote!(#alias)
-        };
-        let const_item = (const_name != "COL").then(|| {
-            quote! {
-                #[allow(dead_code, non_upper_case_globals)]
-                #vis const #const_name: #alias = <#alias>::at(#name);
-            }
-        });
-        quote! {
-            #const_item
-            #[allow(dead_code, non_snake_case)]
-            #vis const fn #select_fn() -> #alias {
-                <#alias>::at(#name)
-            }
-        }
-    });
-    let aspect_selectors = columns.iter().map(|(column, sel)| {
-        let (name, member, const_name, stored) = (
-            &column.column,
-            &column.member,
-            &sel.const_name,
-            &column.stored,
-        );
-        let alias = &sel.alias;
-        let alias = if alias == row || alias == aspect {
-            quote!(#frag::FieldSelection<#fragment_type, #entity, #aspect, #stored>)
-        } else {
-            quote!(#alias)
-        };
-        let const_item = sel.emit_aspect_const.then(|| {
-            quote! {
-                #[allow(dead_code, non_upper_case_globals)]
-                #vis const #const_name: #alias = <#alias>::at(#name);
-            }
-        });
-        quote! {
-            #const_item
-            #[allow(dead_code, non_snake_case)]
-            #vis const fn #member() -> #alias {
-                <#alias>::at(#name)
-            }
-        }
-    });
-    quote! {
-        #(#aliases)*
-        impl #row {
-            #(#row_selectors)*
-        }
-        impl #aspect {
-            #(#aspect_selectors)*
-        }
     }
 }

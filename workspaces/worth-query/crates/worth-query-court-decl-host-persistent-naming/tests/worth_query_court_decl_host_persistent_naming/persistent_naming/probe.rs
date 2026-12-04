@@ -162,9 +162,9 @@ pub struct Intent {
 }
 worth_query_structured_value_binding!(pub Input for Intent { identity: "persistent-naming.probe.v1" });
 worth_query_operation!(pub ProbeNames for Schema, input Input; access {
-    read_entities: [Model, Member]; read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_modelvalue(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
-        ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];
-    read_relations: [Seam, ModelMember]; writes: [ModelFactsRow::select_modelvalue()];
+    read_entities: [Model, Member]; read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.modelvalue, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey"),
+        ModelFactsRow::COL.held_target, ModelFactsRow::COL.held_anchor];
+    read_relations: [Seam, ModelMember]; writes: [ModelFactsRow::COL.modelvalue];
 });
 fn scope(_: &Intent) -> String {
     "a".into()
@@ -174,7 +174,7 @@ worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
     idempotency String, identity "persistent-naming.probe-key.v1", decision WorthQueryInvariantMutationTarget<Schema, Model>, denial edit::DenialBinding,
     handler identity "persistent-naming.probe-handler.v1", program required, outputs NoApplicationMutationOutputs,
     principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ModelKey, field ModelFactsRow::select_modelkey(), value scope,
+    scope ModelFactsRow::COL.modelkey, value scope,
 );
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
@@ -185,8 +185,8 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>>
     {
         let result = (|| {
-            let model = reader.resolve_entity(ModelFactsRow::select_modelkey(), "a".to_owned())?;
-            reader.field(&model, ModelFactsRow::select_modelvalue())?;
+            let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, "a".to_owned())?;
+            reader.field(&model, ModelFactsRow::COL.modelvalue)?;
             let mut observed = Vec::new();
             let mut refused = None;
             let mut live = Vec::new();
@@ -223,7 +223,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map(|probe| probe.held.clone())
                 .unwrap_or_default();
             // What model `a`'s own record holds, resolved like any held name.
-            if let Some(target) = reader.field(&model, ModelFactsRow::select_held_target())? {
+            if let Some(target) = reader.field(&model, ModelFactsRow::COL.held_target)? {
                 held.push(Held {
                     label: "stored-target".into(),
                     name: target.name(),
@@ -231,7 +231,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     scope: Scope::Anywhere,
                 });
             }
-            if let Some(anchor) = reader.field(&model, ModelFactsRow::select_held_anchor())? {
+            if let Some(anchor) = reader.field(&model, ModelFactsRow::COL.held_anchor)? {
                 held.push(Held {
                     label: "stored-anchor".into(),
                     name: anchor,
@@ -244,8 +244,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .iter()
                 .any(|held| !matches!(held.scope, Scope::Anywhere))
             {
-                let other =
-                    reader.resolve_entity(ModelFactsRow::select_modelkey(), "b".to_owned())?;
+                let other = reader.resolve_entity(ModelFactsRow::COL.modelkey, "b".to_owned())?;
                 models.insert("b".to_owned(), other);
             }
             let owned = |candidates: &[NameCandidate<Member, _>]| {
@@ -364,7 +363,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         writer: &mut CandidateWriter<'_, Schema, Binding>,
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = writer.projected_entity(&model).and_then(|model| {
-            writer.write_field(&model, ModelFactsRow::select_modelvalue(), input.value)
+            writer.write_field(&model, ModelFactsRow::COL.modelvalue, input.value)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
@@ -388,4 +387,4 @@ pub fn declare(
         .application_mutation_binding::<Binding>()
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<ProbeNames> for ModelValue {}
+impl worth_query_decl::facade::application_schema::OperationWrites<ProbeNames> for <ModelFactsRow as worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ worth_query_decl::facade::application_schema::fragment::column_member("modelvalue") }>>::WriteMarker {}

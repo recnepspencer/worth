@@ -64,7 +64,11 @@ pub fn advance_with_ordinary_appends(root: &Path, span: bool) {
             .unwrap()
     };
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let worth_proof::TransitionOutcome::Success(media) = runtime

@@ -46,10 +46,11 @@ pub(super) fn retire_batch(
         receipt.retirement = BlobReclaimRetirement::Completed;
         return;
     }
-    let started = worth_execution::MonotonicClock::system().now();
+    let clock = runtime.monotonic_clock();
+    let started = clock.now();
     let duration = Duration::from_millis(budget.deadline().signal_deadline().get());
     for _ in 0..budget.maximum_work() {
-        if started.elapsed() >= duration {
+        if clock.now().duration_since(started) >= duration {
             break;
         }
         let retired = match runtime.retire_displaced_artifact() {

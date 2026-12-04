@@ -88,8 +88,7 @@ impl WorthQueryPrincipalRegistryRefusal {
 /// key column scopes every onboarding: who may onboard into it is the
 /// `onboarding` ability, which must be scoped to that entity and have an
 /// installed policy. Each column is a record's nominal `Row::COL.field`
-/// selector, or, for a record declaring `legacy_aliases`, its alias and
-/// accessor: `principal: Operator => OperatorId = OperatorFacts::operator_id()`.
+/// selector.
 /// The module contains:
 ///
 /// - `PrincipalAccount` with `PrincipalAccountFacts { external_identity,
@@ -126,14 +125,6 @@ impl WorthQueryPrincipalRegistryRefusal {
 macro_rules! worth_query_principal_registry {
     // Each column lowers to its selection type, its selector value, and (for
     // the directory) what the actions' `scope` key names.
-    (@directory $head:tt $principal:tt
-        $Directory:ident => $DirectoryKey:ident = $DirectoryFacts:ident :: $directory_id:ident (),
-        onboarding: $Onboarding:ident $(,)?
-    ) => {
-        $crate::worth_query_principal_registry!(@lower $head $principal [
-            $Directory [$DirectoryKey] [$DirectoryFacts::$directory_id()] [$DirectoryKey]
-        ] $Onboarding);
-    };
     (@directory $head:tt $principal:tt
         $Directory:ident => $DirectoryRow:ident :: COL . $directory_column:ident,
         onboarding: $Onboarding:ident $(,)?
@@ -180,20 +171,6 @@ macro_rules! worth_query_principal_registry {
                 $Directory, [$($DirectoryKey)+], [$($directory_id)+], [$($directory_scope)+]
             );
         }
-    };
-    (
-        $vis:vis mod $module:ident for $Schema:ident {
-            context: $Context:ident $context:tt,
-            principal: $Principal:ident => $PrincipalKey:ident =
-                $PrincipalFacts:ident :: $principal_id:ident (),
-            directory: $($directory:tt)+
-        }
-    ) => {
-        $crate::worth_query_principal_registry!(@directory
-            [$vis $module $Schema $Context $context]
-            [$Principal [$PrincipalKey] [$PrincipalFacts::$principal_id()]]
-            $($directory)+
-        );
     };
     (
         $vis:vis mod $module:ident for $Schema:ident {

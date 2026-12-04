@@ -26,7 +26,7 @@ pub(crate) struct CapturedManifest<M = RelationalCheckpointManifestDraft> {
     pub(crate) canonical_publication:
         Option<crate::durability::checkpoint_history::publication::CanonicalCheckpointPublication>,
     pub(crate) canonical_payloads:
-        Option<worth_execution::ExecutionArray<RelationalCheckpointMember>>,
+        Option<crate::durability::checkpoint_history::payload::CanonicalPayloads>,
     pub(crate) envelope_cells: worth_execution::ExecutionOrderedMap<
         contracts::publication::patch::data::patch_position::PatchStreamPosition,
         Arc<worth_relational_branch::internal_port::history::commit::envelope_residency::RelationalCommitEnvelopeResidency>,

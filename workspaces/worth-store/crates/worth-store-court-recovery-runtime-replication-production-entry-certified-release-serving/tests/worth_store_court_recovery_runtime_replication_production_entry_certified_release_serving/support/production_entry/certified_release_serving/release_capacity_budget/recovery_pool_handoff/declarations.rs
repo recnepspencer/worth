@@ -91,7 +91,10 @@ pub(crate) fn open_with_policy(
     use std::num::NonZeroU32;
     use worth_store::physical_runtime::*;
     let access = PhysicalRecordAccessPolicy::builder().admit(format).unwrap();
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let worth_proof::TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

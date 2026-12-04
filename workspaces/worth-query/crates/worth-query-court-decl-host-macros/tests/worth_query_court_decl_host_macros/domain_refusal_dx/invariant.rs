@@ -61,9 +61,9 @@ fn resolve(
 ) -> Result<Rule, String> {
     Ok(Rule {
         lot: resolver.typed_entity(Lot::reference()).ok_or("lot")?,
-        lot_id: resolver.typed_field(LotFacts::lot_id()).ok_or("lot id")?,
+        lot_id: resolver.typed_field(LotRow::COL.lot_id).ok_or("lot id")?,
         quantity: resolver
-            .typed_field(LotFacts::quantity())
+            .typed_field(LotRow::COL.quantity)
             .ok_or("quantity")?,
     })
 }

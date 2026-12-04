@@ -46,8 +46,9 @@ pub(super) fn project(
         }
         impl #projection_parameters #graph::primary_graph::WorthQueryApplicationProjection<#schema_alias, #q_ty> for #row #arguments
         where #bounds #(#predicates,)* {
-            const PROJECTS_PERSISTENT_NAMES: bool = <#row #arguments>::PROJECTS_PERSISTENT_NAMES;
-            const PROJECTS_GROUP_NAMES: bool = <#row #arguments>::PROJECTS_GROUP_NAMES;
+            const NAME_REQUIREMENT: #graph::primary_graph::ProjectionNameRequirement =
+                <<Self as #graph::primary_graph::DerivedProjectionNames>::Names
+                    as #graph::primary_graph::ProjectionNames>::REQUIREMENT;
             fn project(#row_local: &#graph::primary_graph::WorthQueryApplicationProjectionRow<'_, #schema_alias, #q_ty>) -> ::core::result::Result<Self, #graph::primary_graph::WorthQueryApplicationProjectionDenial> {
                 Self::project_row(#row_local)
             }

@@ -48,7 +48,7 @@ macro_rules! workflow_control {
                 <BodyDenial as ApplicationStructuredValueBinding>::Value;
             type DenialBinding = BodyDenial;
             type Output = NoApplicationMutationOutputs;
-            type ScopeBinding = ApplicationMutationFieldScope<CompanyId>;
+            type ScopeBinding = ApplicationMutationFieldScope<<CompanyRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("company_id") }>>::Selector>;
             type PrincipalBinding = ContextBinding;
             type Mapping = ContextMapping;
             type Principal = ContextPrincipal;
@@ -65,8 +65,8 @@ macro_rules! workflow_control {
                 worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
 
-            fn scope_field() -> CompanyId {
-                CompanyFacts::company_id()
+            fn scope_field() -> <CompanyRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("company_id") }>>::Selector {
+                CompanyRow::COL.company_id
             }
 
             fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -118,8 +118,8 @@ impl ApplicationMutationIntent<BirthSchema> for Author {
     fn input(&self) -> &CompanyControl {
         &self.0
     }
-    fn scope_binding(&self) -> ApplicationMutationFieldScope<CompanyId> {
-        ApplicationMutationFieldScope::new(CompanyFacts::company_id(), self.0.company.clone())
+    fn scope_binding(&self) -> ApplicationMutationFieldScope<<CompanyRow as ::worth_query_decl::facade::application_schema::fragment::RecordColumnMember<{ ::worth_query_decl::facade::application_schema::fragment::column_member("company_id") }>>::Selector>{
+        ApplicationMutationFieldScope::new(CompanyRow::COL.company_id, self.0.company.clone())
     }
 }
 
@@ -144,6 +144,6 @@ pub fn declare(
     schema
         .operation(pure(author))
         .operation_projection_work_budget(author, 64)
-        .operation_read_field(author, CompanyFacts::company_id())
+        .operation_read_field(author, CompanyRow::COL.company_id)
         .application_mutation_binding::<AuthorBinding>()
 }

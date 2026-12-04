@@ -85,6 +85,8 @@ impl OrderedJournalBundlePublished {
 #[non_exhaustive]
 pub enum OrderedJournalBundleFailure {
     Empty,
+    /// A provisional chunk failed before the journal manifest was submitted.
+    ChunkWrite(Box<OrderedJournalPublicationFailure>),
     /// One journal refused its entry before any effect.
     Journal {
         journal: OrderedJournalName,
@@ -130,6 +132,7 @@ impl std::fmt::Debug for OrderedJournalBundleFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Empty => f.write_str("Empty"),
+            Self::ChunkWrite(cause) => f.debug_tuple("ChunkWrite").field(cause).finish(),
             Self::Journal { journal, failure } => f
                 .debug_struct("Journal")
                 .field("journal", journal)

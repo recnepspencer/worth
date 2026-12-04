@@ -35,8 +35,11 @@ pub(super) struct Fixture {
 
 pub(super) fn world() -> (Fixture, PhysicalResidencyOwner) {
     let root = tempfile::tempdir().unwrap();
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let media = match runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

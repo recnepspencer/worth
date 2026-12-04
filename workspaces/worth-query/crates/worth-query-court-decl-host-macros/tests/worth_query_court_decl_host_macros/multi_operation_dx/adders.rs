@@ -33,16 +33,15 @@ macro_rules! adder_actions {
             result = UnitApplicationValueBinding, decision = AddDecision, program,
             access(
                 read_entities: [Counter];
-                read_fields: [CounterFacts::counter_id(), CounterFacts::value()];
-                writes: [CounterFacts::value()];
+                read_fields: [CounterRow::COL.counter_id, CounterRow::COL.value];
+                writes: [CounterRow::COL.value];
             )
         )]
         pub struct $Action {
-            #[worth_query(scope = CounterCounterId)]
+            #[worth_query(scope = CounterRow::COL.counter_id)]
             pub counter: u64,
         }
 
-        impl worth_query_decl::facade::application_schema::OperationWrites<$Op> for Value {}
 
         impl OperationHandler<BoardSchema, $Binding> for Adder {
             fn decide(
@@ -51,10 +50,10 @@ macro_rules! adder_actions {
                 reader: &mut DecisionReader<'_, '_, '_, BoardSchema, $Binding>,
             ) -> Result<AddDecision, HandlerFailure<Denial>> {
                 let observed = reader
-                    .resolve_entity(CounterFacts::counter_id(), input.counter)
+                    .resolve_entity(CounterRow::COL.counter_id, input.counter)
                     .and_then(|counter| {
                         let target = reader.write_target(&counter)?;
-                        let value = reader.field(&counter, CounterFacts::value())?;
+                        let value = reader.field(&counter, CounterRow::COL.value)?;
                         Ok((target, value.unwrap_or_default()))
                     });
                 match observed {
@@ -73,7 +72,7 @@ macro_rules! adder_actions {
                 writer: &mut CandidateWriter<'_, BoardSchema, $Binding>,
             ) -> Result<(), HandlerFailure<Denial>> {
                 let written = writer.projected_entity(&decision.target).and_then(|counter| {
-                    writer.write_field(&counter, CounterFacts::value(), decision.next)
+                    writer.write_field(&counter, CounterRow::COL.value, decision.next)
                 });
                 match written {
                     Ok(()) => Ok(()),

@@ -23,7 +23,7 @@ fn hidden_in_source(room: &Stockroom) {
 }
 
 fn refused_alike(pair: &Pair) {
-    let wider = || reviewable().column(ItemFacts::shelf());
+    let wider = || reviewable().column(ItemRow::COL.shelf);
     let pinned = DisclosureScope::new().relation(Pinned::reference());
     for scope in [&wider(), &pinned] {
         let [seen, other] = pair.each_ref().map(|room| transcript(room, scope));
@@ -101,7 +101,7 @@ fn a_scope_needs_what_reading_it_reads() {
         let session = room.session_of("counsel");
         let branches = session.branches();
         let (from, to) = (reference("base"), reference("source"));
-        let titles = DisclosureScope::new().column(ItemFacts::title());
+        let titles = DisclosureScope::new().column(ItemRow::COL.title);
         let diff = branches.diff_within(&titles, &from, &to).expect("granted");
         let shown = format!("{:?}", diff.changes());
         assert!(shown.contains("hex bolt") && !shown.contains("OnHand"));

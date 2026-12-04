@@ -44,29 +44,19 @@ impl CertificationPhysicalExecutionRelease {
     }
 
     pub fn await_resumption(&self) -> bool {
-        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
-        let mut progress = self
+        let progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        while progress.arrivals.get(self.arrival_index) != Some(&ArrivalProgress::Resumed) {
-            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
-                return false;
-            };
-            let (next, wait) = self
-                .shared
-                .changed
-                .wait_timeout(progress, remaining)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            progress = next;
-            if wait.timed_out()
-                && progress.arrivals.get(self.arrival_index) != Some(&ArrivalProgress::Resumed)
-            {
-                return false;
-            }
-        }
-        true
+        let (progress, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(progress, Duration::from_secs(5), |progress| {
+                progress.arrivals.get(self.arrival_index) != Some(&ArrivalProgress::Resumed)
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !(progress.arrivals.get(self.arrival_index) != Some(&ArrivalProgress::Resumed))
     }
 }
 
@@ -162,27 +152,19 @@ impl CertificationPhysicalExecutionPauseGate {
         if expected == 0 {
             return true;
         }
-        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
-        let mut progress = self
+        let progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        while progress.arrivals.len() < expected {
-            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
-                return false;
-            };
-            let (next, wait) = self
-                .shared
-                .changed
-                .wait_timeout(progress, remaining)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            progress = next;
-            if wait.timed_out() && progress.arrivals.len() < expected {
-                return false;
-            }
-        }
-        true
+        let (progress, _) = self
+            .shared
+            .changed
+            .wait_timeout_while(progress, Duration::from_secs(5), |progress| {
+                progress.arrivals.len() < expected
+            })
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !(progress.arrivals.len() < expected)
     }
 
     pub fn release_arrival(

@@ -54,7 +54,10 @@ fn a_historical_root_is_charged_its_entry_before_it_is_read() {
 }
 
 fn store_with_root(root: &std::path::Path, format: PhysicalRecordFormatDeclaration) {
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

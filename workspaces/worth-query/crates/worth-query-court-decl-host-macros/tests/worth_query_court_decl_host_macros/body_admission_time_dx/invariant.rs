@@ -66,14 +66,14 @@ fn resolve(
     Ok(Rule {
         ticket: resolver.typed_entity(Ticket::reference()).ok_or("ticket")?,
         created_at: resolver
-            .typed_field(TicketFacts::created_at())
+            .typed_field(TicketRow::COL.created_at)
             .ok_or("created")?,
         entry: resolver.typed_entity(Entry::reference()).ok_or("entry")?,
         opened_at: resolver
-            .typed_field(EntryFacts::opened_at())
+            .typed_field(EntryRow::COL.opened_at)
             .ok_or("opened")?,
         desk: resolver.typed_entity(Desk::reference()).ok_or("desk")?,
-        noted_at: resolver.typed_field(DeskFacts::noted_at()).ok_or("noted")?,
+        noted_at: resolver.typed_field(DeskRow::COL.noted_at).ok_or("noted")?,
     })
 }
 

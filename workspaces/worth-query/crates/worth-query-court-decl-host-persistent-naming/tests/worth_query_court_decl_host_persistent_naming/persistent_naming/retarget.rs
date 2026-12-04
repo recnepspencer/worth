@@ -51,12 +51,12 @@ const RETARGET: ApplicationIdentityNamespace =
     input = RetargetInput, operation = RetargetMember, binding = Binding,
     result = edit::ResultBinding, decision = Decision,
     access(read_entities: [Model, Member];
-        read_fields: [ModelFactsRow::select_modelkey(), ModelFactsRow::select_held_target(),
-            ModelFactsRow::select_held_anchor(), select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
+        read_fields: [ModelFactsRow::COL.modelkey, ModelFactsRow::COL.held_target,
+            ModelFactsRow::COL.held_anchor, select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey")];
         read_relations: [ModelMember];
-        writes: [ModelFactsRow::select_held_target(), ModelFactsRow::select_held_anchor()];))]
+        writes: [ModelFactsRow::COL.held_target, ModelFactsRow::COL.held_anchor];))]
 pub struct Retarget {
-    #[worth_query(scope = ModelKey)]
+    #[worth_query(scope = ModelFactsRow::COL.modelkey)]
     pub model: String,
     pub target: NamedTarget<Member>,
     /// Keys what the decision resolved (`resolved`).
@@ -87,10 +87,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
-            let model =
-                reader.resolve_entity(ModelFactsRow::select_modelkey(), input.model.clone())?;
-            reader.field(&model, ModelFactsRow::select_held_target())?;
-            reader.field(&model, ModelFactsRow::select_held_anchor())?;
+            let model = reader.resolve_entity(ModelFactsRow::COL.modelkey, input.model.clone())?;
+            reader.field(&model, ModelFactsRow::COL.held_target)?;
+            reader.field(&model, ModelFactsRow::COL.held_anchor)?;
             let names = reader.reader();
             let answer = names
                 .resolve(&input.target.name(), input.target.selection())
@@ -130,9 +129,9 @@ impl OperationHandler<Schema, Binding> for Handler {
     ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = writer.projected_entity(&decision.model).and_then(|model| {
             let target = Some(input.target.clone());
-            writer.write_optional_field(&model, ModelFactsRow::select_held_target(), target)?;
+            writer.write_optional_field(&model, ModelFactsRow::COL.held_target, target)?;
             let anchor = Some(decision.anchor);
-            writer.write_optional_field(&model, ModelFactsRow::select_held_anchor(), anchor)
+            writer.write_optional_field(&model, ModelFactsRow::COL.held_anchor, anchor)
         });
         match result {
             Ok(()) => Ok(edit::Edited),
@@ -308,6 +307,3 @@ fn a_named_target_input_refuses_stored_text_of_another_kind() {
         "a member target never decodes as a seam target"
     );
 }
-
-impl worth_query_decl::facade::application_schema::OperationWrites<RetargetMember> for HeldTarget {}
-impl worth_query_decl::facade::application_schema::OperationWrites<RetargetMember> for HeldAnchor {}

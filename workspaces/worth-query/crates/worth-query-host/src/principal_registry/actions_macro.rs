@@ -28,8 +28,8 @@ macro_rules! __worth_query_principal_registry_actions {
             access(
                 read_entities: [$Directory, PrincipalAccount, $Principal];
                 read_fields: [$($directory_id)+,
-                    PrincipalAccountFacts::external_identity(), $($principal_id)+];
-                writes: [PrincipalAccountFacts::external_identity(), PrincipalAccountFacts::status(),
+                    PrincipalAccountRow::COL.external_identity, $($principal_id)+];
+                writes: [PrincipalAccountRow::COL.external_identity, PrincipalAccountRow::COL.status,
                     $($principal_id)+];
                 creates: [PrincipalAccount, $Principal];
                 links: [PrincipalAccountTarget, PrincipalDirectory];
@@ -70,7 +70,7 @@ macro_rules! __worth_query_principal_registry_actions {
                         input.directory.clone(),
                     )?;
                     let account = reader.resolve_optional_entity(
-                        PrincipalAccountFacts::external_identity(),
+                        PrincipalAccountRow::COL.external_identity,
                         input.identity.clone(),
                     )?;
                     if account.is_some() {
@@ -124,12 +124,12 @@ macro_rules! __worth_query_principal_registry_actions {
                     let account = writer.create_entity(PrincipalAccount::reference(), account_key)?;
                     writer.initialize_field(
                         &account,
-                        PrincipalAccountFacts::external_identity(),
+                        PrincipalAccountRow::COL.external_identity,
                         input.identity.clone(),
                     )?;
                     writer.initialize_field(
                         &account,
-                        PrincipalAccountFacts::status(),
+                        PrincipalAccountRow::COL.status,
                         WorthQueryPrincipalMappingStatus::Enabled,
                     )?;
                     let directory = writer.projected_entity(&decision.directory)?;
@@ -159,9 +159,9 @@ macro_rules! __worth_query_principal_registry_actions {
             access(
                 read_entities: [$Directory, PrincipalAccount, $Principal];
                 read_fields: [$($directory_id)+,
-                    PrincipalAccountFacts::external_identity(), PrincipalAccountFacts::status()];
+                    PrincipalAccountRow::COL.external_identity, PrincipalAccountRow::COL.status];
                 read_relations: [PrincipalAccountTarget, PrincipalDirectory];
-                writes: [PrincipalAccountFacts::status()];
+                writes: [PrincipalAccountRow::COL.status];
             )
         )]
         pub struct SetPrincipalStatus {
@@ -171,8 +171,6 @@ macro_rules! __worth_query_principal_registry_actions {
             pub enabled: bool,
         }
 
-        impl $crate::facade::declaration::application_schema::OperationWrites<SetPrincipalStatusOperation>
-            for Status {}
 
         /// Assigns one account's status.
         pub struct SetPrincipalStatusHandler;
@@ -186,7 +184,7 @@ macro_rules! __worth_query_principal_registry_actions {
             ) -> RegistryResult<$crate::facade::primary_graph::WorthQueryInvariantMutationTarget<$Schema, PrincipalAccount>> {
                 use $crate::facade::principal_registry::WorthQueryPrincipalRegistryRefusal as Refusal;
                 let account = match reader.resolve_optional_entity(
-                    PrincipalAccountFacts::external_identity(),
+                    PrincipalAccountRow::COL.external_identity,
                     input.identity.clone(),
                 ) {
                     ::core::result::Result::Ok(::core::option::Option::Some(account)) => account,
@@ -220,7 +218,7 @@ macro_rules! __worth_query_principal_registry_actions {
                     }
                 }
                 (|| {
-                    reader.field(&account, PrincipalAccountFacts::status())?;
+                    reader.field(&account, PrincipalAccountRow::COL.status)?;
                     reader.mutation_target(&account)
                 })()
                 .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
@@ -239,7 +237,7 @@ macro_rules! __worth_query_principal_registry_actions {
                     } else {
                         WorthQueryPrincipalMappingStatus::Disabled
                     };
-                    writer.write_field(&account, PrincipalAccountFacts::status(), status)?;
+                    writer.write_field(&account, PrincipalAccountRow::COL.status, status)?;
                     ::core::result::Result::Ok(())
                 })()
                 .map_err($crate::facade::primary_graph::HandlerFailure::Execution)

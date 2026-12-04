@@ -116,14 +116,14 @@ pub struct Plans;
 pub struct Cites;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MemberFacts, fragment = Records, entity = Member)]
 pub struct MemberRow {
     #[worth_query(equality, unique, read_only)]
     pub member_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -132,7 +132,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = SprintFacts, fragment = Records, entity = Sprint, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = SprintFacts, fragment = Records, entity = Sprint)]
 pub struct SprintRow {
     #[worth_query(equality, unique, read_only)]
     pub sprint_id: String,
@@ -140,7 +140,7 @@ pub struct SprintRow {
 
 /// `hours` is never disclosed to a contractor.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task)]
 pub struct TaskRow {
     #[worth_query(equality, unique, read_only)]
     pub task_id: String,
@@ -153,20 +153,20 @@ pub mod notes {
     use super::*;
 
     #[derive(WorthQueryRecord)]
-    #[worth_query(bindings = Codecs, aspect = TaskNotes, fragment = Records, entity = Task, legacy_aliases)]
+    #[worth_query(bindings = Codecs, aspect = TaskNotes, fragment = Records, entity = Task)]
     pub struct TaskNotesRow {
         pub label: String,
     }
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MemoFacts, fragment = Records, entity = Memo, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MemoFacts, fragment = Records, entity = Memo)]
 pub struct MemoRow {
     pub text: String,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = BudgetFacts, fragment = Records, entity = Budget, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = BudgetFacts, fragment = Records, entity = Budget)]
 pub struct BudgetRow {
     #[worth_query(equality, unique, read_only)]
     pub budget_id: String,
@@ -192,10 +192,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub MemberBinding in BoardSchema, mapping Mapping => Member {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingMember,
-        principal: MemberId = MemberFacts::member_id(),
+        principal: MemberRow::COL.member_id,
     }
     context pub Desk {
         idempotency: u64 = worth_query_identity!(BOARD, idempotency),
@@ -208,13 +208,13 @@ worth_query_principal_binding! {
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = OpenTaskInput, operation = OpenTaskOp, binding = OpenTaskBinding,
-    scope = MemberId, scope_const = super::program::OWNER,
+    scope = MemberRow::COL.member_id, scope_const = super::program::OWNER,
     delivery = TaskOpened, result = UnitApplicationValueBinding,
     decision = super::handler::OpenDecision, program, principal_only,
     access(
         read_entities: [Sprint];
-        read_fields: [SprintFacts::sprint_id()];
-        writes: [TaskFacts::task_id(), TaskFacts::label(), TaskFacts::hours(), TaskNotes::label()];
+        read_fields: [SprintRow::COL.sprint_id];
+        writes: [TaskRow::COL.task_id, TaskRow::COL.label, TaskRow::COL.hours, notes::TaskNotesRow::COL.label];
         creates: [Task];
         links: [Plans];
     )
@@ -231,13 +231,13 @@ pub struct OpenTask {
 #[worth_query(
     schema = BoardSchema, context = Desk, namespace = BOARD, member,
     input = RelabelInput, operation = RelabelOp, binding = RelabelBinding,
-    scope = MemberId, scope_const = super::program::OWNER,
+    scope = MemberRow::COL.member_id, scope_const = super::program::OWNER,
     delivery = TaskRelabelled, result = UnitApplicationValueBinding,
     decision = super::handler::RelabelDecision, program, principal_only,
     access(
         read_entities: [Task];
-        read_fields: [TaskFacts::task_id(), TaskFacts::label()];
-        writes: [TaskFacts::label()];
+        read_fields: [TaskRow::COL.task_id, TaskRow::COL.label];
+        writes: [TaskRow::COL.label];
     )
 )]
 pub struct Relabel {
@@ -245,5 +245,4 @@ pub struct Relabel {
     pub label: String,
 }
 
-impl OperationWrites<RelabelOp> for Label {}
 impl OperationWrites<OpenTaskOp> for Points {}

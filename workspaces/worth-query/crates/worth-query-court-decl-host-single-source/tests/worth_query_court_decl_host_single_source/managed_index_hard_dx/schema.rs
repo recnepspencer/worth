@@ -73,7 +73,7 @@ pub struct MappingTarget;
 pub struct ContainsAsset;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = ExternalIdentity, fragment = ShopFloor, entity = ExternalMapping, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = ExternalIdentity, fragment = ShopFloor, entity = ExternalMapping)]
 pub struct ExternalIdentityRow {
     #[worth_query(equality)]
     pub external_id: WorthQueryExternalPrincipalIdentity,
@@ -81,19 +81,19 @@ pub struct ExternalIdentityRow {
     pub status: WorthQueryPrincipalMappingStatus,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = ShopFloor, entity = Principal, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = PrincipalFacts, fragment = ShopFloor, entity = Principal)]
 pub struct PrincipalFactsRow {
     #[worth_query(equality, read_only)]
     pub principal_id: u64,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = ShopFloor, entity = Floor, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = FloorFacts, fragment = ShopFloor, entity = Floor)]
 pub struct FloorFactsRow {
     #[worth_query(column = "FloorId", equality, read_only)]
     pub floor_id: String,
 }
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = ShopCodecs, aspect = AssetFacts, fragment = ShopFloor, entity = Asset, legacy_aliases)]
+#[worth_query(bindings = ShopCodecs, aspect = AssetFacts, fragment = ShopFloor, entity = Asset)]
 pub struct AssetFactsRow {
     #[worth_query(equality)]
     pub asset_key: u64,
@@ -115,33 +115,33 @@ pub struct AssetFactsRow {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryProjection)]
 #[worth_query(schema = ShopFloorSchema, root = Asset, namespace = ROW_NS)]
 pub struct AssetRow {
-    #[worth_query(field = AssetKey)]
+    #[worth_query(field = AssetFactsRow::COL.asset_key)]
     pub key: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = AssetFactsRow::COL.title)]
     pub title: String,
-    #[worth_query(field = StartMin)]
+    #[worth_query(field = AssetFactsRow::COL.start_min)]
     pub start_min: i64,
-    #[worth_query(field = EndMin)]
+    #[worth_query(field = AssetFactsRow::COL.end_min)]
     pub end_min: i64,
-    #[worth_query(field = MinX)]
+    #[worth_query(field = AssetFactsRow::COL.min_x)]
     pub min_x: i64,
-    #[worth_query(field = MinY)]
+    #[worth_query(field = AssetFactsRow::COL.min_y)]
     pub min_y: i64,
-    #[worth_query(field = MinZ)]
+    #[worth_query(field = AssetFactsRow::COL.min_z)]
     pub min_z: i64,
-    #[worth_query(field = MaxX)]
+    #[worth_query(field = AssetFactsRow::COL.max_x)]
     pub max_x: i64,
-    #[worth_query(field = MaxY)]
+    #[worth_query(field = AssetFactsRow::COL.max_y)]
     pub max_y: i64,
-    #[worth_query(field = MaxZ)]
+    #[worth_query(field = AssetFactsRow::COL.max_z)]
     pub max_z: i64,
-    #[worth_query(field = FminX)]
+    #[worth_query(field = AssetFactsRow::COL.fmin_x)]
     pub fmin_x: CanonicalF64,
-    #[worth_query(field = FminY)]
+    #[worth_query(field = AssetFactsRow::COL.fmin_y)]
     pub fmin_y: CanonicalF64,
-    #[worth_query(field = FmaxX)]
+    #[worth_query(field = AssetFactsRow::COL.fmax_x)]
     pub fmax_x: CanonicalF64,
-    #[worth_query(field = FmaxY)]
+    #[worth_query(field = AssetFactsRow::COL.fmax_y)]
     pub fmax_y: CanonicalF64,
 }
 worth_query_structured_value_binding!(pub AssetRowBinding for AssetRow { identity: "hard_dx.asset_row.v1" });
@@ -162,16 +162,16 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityRow::select_external_id(),
+                    ExternalIdentityRow::COL.external_id,
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    ExternalIdentityRow::select_status(),
+                    ExternalIdentityRow::COL.status,
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalFactsRow::select_principal_id(),
+                    PrincipalFactsRow::COL.principal_id,
                 ),
             },
         )
@@ -215,7 +215,7 @@ impl ApplicationBindingContext<ShopFloorSchema> for ShopContext {
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = SRC_NS,
-    result = AssetRowBinding, root = Asset, scope = FloorId, limits = 64)]
+    result = AssetRowBinding, root = Asset, scope = FloorFactsRow::COL.floor_id, limits = 64)]
 pub struct AssetSource {
     #[worth_query(scope)]
     pub floor: String,
@@ -236,7 +236,7 @@ pub struct TitlePrefixIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = PREFIX_NS,
-    scope = FloorId, managed_index = TitlePrefixIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, managed_index = TitlePrefixIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindByTitlePrefix {
     #[worth_query(scope)]
     pub floor: String,
@@ -261,7 +261,7 @@ pub struct FocusIntervalIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = INTERVAL_NS,
-    scope = FloorId, managed_index = FocusIntervalIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, managed_index = FocusIntervalIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindByFocusWindow {
     #[worth_query(scope)]
     pub floor: String,
@@ -284,7 +284,7 @@ pub struct EquipmentBox2DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = BOX2D_NS,
-    scope = FloorId, managed_index = EquipmentBox2DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, managed_index = EquipmentBox2DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindEquipmentInBox2D {
     #[worth_query(scope)]
     pub floor: String,
@@ -310,7 +310,7 @@ pub struct RouteBox3DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = BOX3D_NS,
-    scope = FloorId, managed_index = RouteBox3DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, managed_index = RouteBox3DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindRoutesInBox3D {
     #[worth_query(scope)]
     pub floor: String,
@@ -333,7 +333,7 @@ pub struct FloatBox2DIndex;
 
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(schema = ShopFloorSchema, context = ShopContext, namespace = FBOX2D_NS,
-    scope = FloorId, managed_index = FloatBox2DIndex, lanes = OneShotAndLive, limits = 64)]
+    scope = FloorFactsRow::COL.floor_id, managed_index = FloatBox2DIndex, lanes = OneShotAndLive, limits = 64)]
 pub struct FindInFloatBox2D {
     #[worth_query(scope)]
     pub floor: String,

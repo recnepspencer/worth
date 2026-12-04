@@ -9,9 +9,6 @@ use worth_store::physical_runtime::{OrderedJournalResolution, ServingPhysicalRun
 
 use crate::recovered_history::RelationalStoreJournalRefusal;
 
-/// The largest artifact a resolution reads back.
-const MAXIMUM_ARTIFACT_BYTES: u64 = 256 << 20;
-
 /// What the journal says about one position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -49,9 +46,7 @@ pub(crate) fn resolve(
         OrderedJournalResolution::Unresolved => return Ok(RelationalStoreCommitFate::Unresolved),
         OrderedJournalResolution::Committed(_) | OrderedJournalResolution::Conflict(_) => {}
     }
-    let payload = journal
-        .read(position.0, MAXIMUM_ARTIFACT_BYTES)
-        .map_err(unreadable)?;
+    let payload = journal.read(position.0, u64::MAX).map_err(unreadable)?;
     let artifact = RelationalCanonicalCommitArtifact::from_untrusted_bytes(payload.into_bytes())
         .map_err(|refusal| RelationalStoreJournalRefusal::ArtifactFrame {
             position: position.0,

@@ -33,7 +33,10 @@ pub(super) fn open(
 }
 
 fn admit_media(root: &Path) -> MediaOwnedPhysicalRuntime {
-    let admitted = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let admitted = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     match admitted
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

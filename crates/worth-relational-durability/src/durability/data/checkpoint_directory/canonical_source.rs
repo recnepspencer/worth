@@ -23,7 +23,7 @@ impl SelectedCanonicalDirectory for RelationalCheckpointDirectory {
             .commit_index
             .at_position(entry.position)
             .map_err(Ack::Storage)?;
-        if indexed.as_ref() != Some(entry) || row.length < 66 {
+        if indexed.as_ref() != Some(entry) || row.member.length < 66 {
             return Err(Ack::Storage(Cause::IntegrityMismatch));
         }
         Ok(())

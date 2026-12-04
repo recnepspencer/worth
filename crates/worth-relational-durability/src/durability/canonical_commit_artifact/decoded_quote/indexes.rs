@@ -186,9 +186,17 @@ pub(super) fn comparison_key(
     let mut bytes = OwnerAllocation::default();
     value.fields(request, |field, value| {
         if field == "canonical_value_bytes" {
+            let mut octets = value.octets(request)?;
+            let count = octets.len();
+            octets.skip(count)?;
+            octets.finish()?;
+            let backing = vector_storage::<u8>(count)?;
             add(
                 &mut bytes,
-                vector::<u8>(value, request, |_| Ok(OwnerAllocation::default()))?,
+                OwnerAllocation {
+                    retained: backing,
+                    transient: backing,
+                },
             )?;
         }
         Ok(())

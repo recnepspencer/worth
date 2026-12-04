@@ -38,12 +38,12 @@ impl ApplicationCapabilityRequest<QmsSchema, CountersignCapability> for Counters
         ApplicationCapabilityRequestProjectionDenial,
     > {
         let amount =
-            application_capability_request_value(&RoleGrantFacts::amount_limit(), self.amount)?;
+            application_capability_request_value(&RoleGrantRow::COL.amount_limit, self.amount)?;
         Ok(ApplicationCapabilityRequestProjection::new(
-            application_capability_selector(SiteFacts::site_id(), &*self.site)?,
-            application_capability_request_value(&RoleGrantFacts::role(), COUNTERSIGN)?,
+            application_capability_selector(SiteRow::COL.site_id, &*self.site)?,
+            application_capability_request_value(&RoleGrantRow::COL.role, COUNTERSIGN)?,
             application_capability_request_value(
-                &RoleGrantFacts::purpose(),
+                &RoleGrantRow::COL.purpose,
                 GrantPurpose::Quality,
             )?,
             ApplicationCapabilityRequestContext::new(site_roles::SiteContext::reference()),
@@ -80,7 +80,7 @@ fn contract() -> Result<
         ),
     );
     let currentness = ApplicationCapabilityCurrentnessDefinition::standing(
-        application_capability_grant_value(RoleGrantFacts::grant_status(), ACTIVE)?,
+        application_capability_grant_value(RoleGrantRow::COL.grant_status, ACTIVE)?,
         ApplicationCapabilityValidityDefinition::unbounded(),
     );
     Ok(ApplicationCapabilityContractBuilder::new(
@@ -89,14 +89,14 @@ fn contract() -> Result<
         RoleGrant::reference(),
     )
     .target(ApplicationCapabilityTargetDefinition::new(
-        application_capability_grant_value(RoleGrantFacts::role(), COUNTERSIGN)?,
+        application_capability_grant_value(RoleGrantRow::COL.role, COUNTERSIGN)?,
         ApplicationCapabilityRelationBinding::from_reference(GrantSite::reference()),
         ApplicationCapabilityRelationDimension::not_applicable(),
         ApplicationCapabilityFieldDimension::not_applicable(),
-        application_capability_grant_value(RoleGrantFacts::purpose(), GrantPurpose::Quality)?,
+        application_capability_grant_value(RoleGrantRow::COL.purpose, GrantPurpose::Quality)?,
     ))
     .constraints(ApplicationCapabilityConstraintDefinition::new(
-        ApplicationCapabilityMagnitudeDimension::bound(RoleGrantFacts::amount_limit())?,
+        ApplicationCapabilityMagnitudeDimension::bound(RoleGrantRow::COL.amount_limit)?,
         ApplicationCapabilityCardinalityDimension::One,
         currentness,
         site_roles::SiteContext::reference(),
@@ -126,6 +126,6 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(operation, 64)
-        .operation_read_field(operation, SiteFacts::site_id())
+        .operation_read_field(operation, SiteRow::COL.site_id)
         .capability(contract().expect("the countersign contract declares"))
 }

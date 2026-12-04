@@ -16,12 +16,17 @@ fn checkpoint_restores_exact_derived_meaning_instead_of_rebinding_a_changed_reci
     let empty_text = serde_json::to_value(&empty).unwrap();
     assert_eq!(
         empty_text,
-        serde_json::json!({
-            "primary_schema_id":null, "primary_schema_version_id":null,
-            "entity_kinds":[], "relation_kinds":[],
-            "derived_relations":[], "projected_member_domains":[],
-            "content_formats":{"fields":[], "formats":[]}
-        }),
+        serde_json::json!([
+            null,
+            null,
+            [],
+            [],
+            [],
+            [],
+            {"fields": [], "formats": []},
+            [],
+            []
+        ]),
         "physical-only snapshot carries every current authority block"
     );
     assert_eq!(

@@ -262,7 +262,7 @@ fn commit_encoding(
         Denial::Allocation(allocation) => execution::allocation_posture(allocation),
         Denial::Readmission(stop) => recovery_stop_posture(stop),
         Denial::StorageUnavailable(_) => (Unavailable, Escalate),
-        Denial::FrameSizeOverflow | Denial::SizeLimit { .. } => (Exhausted, CorrectInput),
+        Denial::FrameSizeOverflow => (Exhausted, CorrectInput),
         Denial::Frame(_)
         | Denial::PayloadEncoding { .. }
         | Denial::CountEmissionMismatch { .. } => (Defect, Escalate),

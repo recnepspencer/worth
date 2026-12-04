@@ -34,7 +34,7 @@ fn inventory(
     let question = WorthQueryAuthorityQuestion::new(
         Desktop,
         identity(subject),
-        SiteFacts::site_id(),
+        super::schema::SiteRow::COL.site_id,
         "north".to_owned(),
         ViewAuditors::reference(),
     );

@@ -22,7 +22,10 @@ const PARSER_BYTES: u64 = 512 - 128;
 fn persisted_read_and_parser_records_share_original_native_ceiling_until_disposal() {
     let parent = tempfile::tempdir().unwrap();
     let root = parent.path().join("parser-read-pressure");
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(&root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), &root).unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(media) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

@@ -173,13 +173,13 @@ where
         let (raw, authorization_work, read_proof) =
             execute_authorized_read(execution, self, &plan, |runtime, graph, plan| {
                 let mut raw = read_bounded_root_rows(runtime, execution, graph, plan, spent)?;
-                if QueryResult::PROJECTS_PERSISTENT_NAMES {
+                if QueryResult::NAME_REQUIREMENT.reads_names() {
                     observe_persistent_names(
                         runtime,
                         execution,
                         plan,
                         &mut raw,
-                        QueryResult::PROJECTS_GROUP_NAMES,
+                        QueryResult::NAME_REQUIREMENT.reads_groups(),
                     );
                 }
                 Ok(raw)

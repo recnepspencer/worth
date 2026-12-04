@@ -18,8 +18,11 @@ fn a_selected_member_one_byte_longer_is_stale_for_serving() {
         .into_fingerprint();
     // Relinquish the recovery media before admitting the Serving media owner.
     drop(discovery.finish());
-    let runtime =
-        PhysicalStore::admit(PhysicalRuntimeAdmission::new(root.path()).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root.path())
+            .unwrap(),
+    )
+    .unwrap();
     let TransitionOutcome::Success(runtime) = runtime
         .try_admit_filesystem_media(FilesystemMediaAdmission::production(
             FilesystemAccessPosture::CoordinatedServiceAccount,

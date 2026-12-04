@@ -57,7 +57,11 @@ fn paused_file_sync_is_not_a_completed_barrier() {
             )])
         .unwrap();
     let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(&root).unwrap(),
+        worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+            worth_execution::MonotonicClock::system(),
+            &root,
+        )
+        .unwrap(),
     )
     .unwrap();
     let media = match runtime

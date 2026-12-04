@@ -139,7 +139,11 @@ impl PreparedFaultMediaAdmission {
             activations,
         } = self;
         let runtime = worth_store::physical_runtime::PhysicalStore::admit(
-            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(root).unwrap(),
+            worth_store::physical_runtime::PhysicalRuntimeAdmission::new(
+                worth_execution::MonotonicClock::system(),
+                root,
+            )
+            .unwrap(),
         )
         .unwrap();
         let worth_proof::TransitionOutcome::Success(media) =
@@ -223,9 +227,19 @@ pub fn prepared_store(
 }
 
 pub fn serve(root: &Path, stage: &str) -> ServingPhysicalRuntime {
-    let outcome = worth_store_recovery_runtime::WorthStoreRecovery::recover(
+    serve_with_request(
+        root,
+        stage,
         crate::production_entry::certified_release_serving::recovery_request::request(root),
-    );
+    )
+}
+
+pub fn serve_with_request(
+    root: &Path,
+    stage: &str,
+    request: worth_store_recovery_runtime::PhysicalRecoveryOpenRequest,
+) -> ServingPhysicalRuntime {
+    let outcome = worth_store_recovery_runtime::WorthStoreRecovery::recover(request);
     let worth_store_recovery_runtime::PhysicalRecoveryOutcome::Recovered(handoff) = outcome else {
         panic!("{stage} did not recover: {outcome:?}");
     };

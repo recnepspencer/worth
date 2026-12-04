@@ -12,16 +12,16 @@ use super::schema::*;
 fn an_expansion_past_the_limit_names_the_authored_path_and_its_conditions() {
     let set = Path::from_principal(User::reference())
         .forward(UserAssignments::reference())
-        .when(AssignmentFacts::role().one_of([
+        .when(AssignmentRow::COL.role.one_of([
             StaffRole::Reviewer,
             StaffRole::Manager,
             StaffRole::Auditor,
         ]))
-        .when(AssignmentFacts::level().ne(0))
+        .when(AssignmentRow::COL.level.ne(0))
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
-        .when(CaseFacts::author_id().ne_actor(UserFacts::user_id()))
-        .when(CaseFacts::case_id().ne(9))
+        .when(CaseRow::COL.author_id.ne_actor(UserRow::COL.user_id))
+        .when(CaseRow::COL.case_id.ne(9))
         .allow(Case::reference());
     match set.into_paths() {
         Err(RuleDenial::ExpansionLimit {
@@ -46,7 +46,7 @@ fn an_expansion_past_the_limit_names_the_authored_path_and_its_conditions() {
 fn an_empty_set_and_a_non_queryable_field_refuse_by_condition() {
     let empty = Path::from_principal(User::reference())
         .forward(UserAssignments::reference())
-        .when(AssignmentFacts::role().one_of([]))
+        .when(AssignmentRow::COL.role.one_of([]))
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
         .allow(Case::reference());
@@ -58,7 +58,7 @@ fn an_empty_set_and_a_non_queryable_field_refuse_by_condition() {
         .forward(UserAssignments::reference())
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
-        .when(CaseFacts::note().eq(1))
+        .when(CaseRow::COL.note.eq(1))
         .allow(Case::reference());
     assert!(matches!(
         unindexed.into_paths(),
@@ -72,7 +72,7 @@ fn a_deny_condition_on_an_optional_field_is_refused_because_absence_would_fail_o
         .forward(UserAssignments::reference())
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
-        .when(CaseFacts::escalated_by().eq(5))
+        .when(CaseRow::COL.escalated_by.eq(5))
         .deny(Case::reference());
     match deny.into_paths() {
         Err(RuleDenial::DenyConditionOnOptionalField { path, condition }) => {
@@ -89,7 +89,7 @@ fn a_deny_condition_on_an_optional_field_is_refused_because_absence_would_fail_o
         .forward(UserAssignments::reference())
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
-        .when(CaseFacts::escalated_by().eq(5))
+        .when(CaseRow::COL.escalated_by.eq(5))
         .allow(Case::reference());
     assert!(allow.into_paths().is_ok());
 }
@@ -120,7 +120,7 @@ fn a_role_less_ability_is_refused_by_name_instead_of_installed_for_nobody() {
             |_: BoardAbility, roles: &[StaffRole]| {
                 Path::from_principal(User::reference())
                     .forward(UserAssignments::reference())
-                    .when(AssignmentFacts::role().one_of(roles.iter().copied()))
+                    .when(AssignmentRow::COL.role.one_of(roles.iter().copied()))
                     .forward(AssignmentSite::reference())
                     .reverse(CaseSite::reference())
                     .allow(Case::reference())

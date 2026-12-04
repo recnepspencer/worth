@@ -99,7 +99,7 @@ pub struct MappingRow {
 /// A part's shape is its base plus the shapes it is built from, up to its cap.
 #[derive(WorthQueryRecord)]
 #[worth_query(
-    bindings = Codecs, aspect = PartFacts, fragment = Records, entity = Part, legacy_aliases
+    bindings = Codecs, aspect = PartFacts, fragment = Records, entity = Part
 )]
 pub struct PartRow {
     #[worth_query(equality, unique, read_only)]
@@ -161,7 +161,6 @@ pub struct Edit {
     pub verb: Verb,
 }
 /// Both written fields are the same selection type.
-impl OperationWrites<EditOp> for Shape {}
 
 /// Refreshing a part rebuilds it.
 impl From<u64> for Edit {
@@ -253,13 +252,13 @@ impl OperationHandler<PartSchema, EditBinding> for PartEditor {
         match (input.verb, other) {
             (Verb::SetBase(base), _) => {
                 writer
-                    .write_field(&part, PartFacts::base(), base)
+                    .write_field(&part, PartRow::COL.base, base)
                     .map_err(execution)?;
-                writer.write_field(&part, PartFacts::shape(), edited.shape)
+                writer.write_field(&part, PartRow::COL.shape, edited.shape)
             }
             (Verb::Rebuild, _) => {
                 self.0.lock().unwrap().push(input.part);
-                writer.write_field(&part, PartFacts::shape(), edited.shape)
+                writer.write_field(&part, PartRow::COL.shape, edited.shape)
             }
             (Verb::BuildFrom(id), Some(source)) => {
                 let link = format!("depends-{}-{id}", input.part);

@@ -186,14 +186,14 @@ fn grant(
     let grant = format!("grant-{grantee}-{company}-{action}");
     graph.bind_entity(
         WorthQueryApplicationEntitySeed::new(Grant::reference(), key(&grant))
-            .field(GrantFacts::grant_id(), grant.clone())
-            .field(GrantFacts::action(), action.to_owned())
-            .field(GrantFacts::purpose(), "purchase-request".to_owned())
-            .field(GrantFacts::status(), "active".to_owned())
-            .field(GrantFacts::workflow(), company.to_owned())
-            .field(GrantFacts::not_before(), 0_u64)
-            .field(GrantFacts::not_after(), u64::MAX)
-            .field(GrantFacts::delegation_limit(), 0_u64),
+            .field(GrantRow::COL.grant_id, grant.clone())
+            .field(GrantRow::COL.action, action.to_owned())
+            .field(GrantRow::COL.purpose, "purchase-request".to_owned())
+            .field(GrantRow::COL.status, "active".to_owned())
+            .field(GrantRow::COL.workflow, company.to_owned())
+            .field(GrantRow::COL.not_before, 0_u64)
+            .field(GrantRow::COL.not_after, u64::MAX)
+            .field(GrantRow::COL.delegation_limit, 0_u64),
     )?;
     graph.bind_relation(WorthQueryApplicationRelationSeed::new(
         Grantee::reference(),
@@ -230,7 +230,7 @@ fn seed(
     for company in [COMPANY, OTHER_COMPANY] {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Company::reference(), key(company))
-                .field(CompanyFacts::company_id(), company.to_owned()),
+                .field(CompanyRow::COL.company_id, company.to_owned()),
         )?;
     }
     let commands = [AUTHOR, START, REVIEW, ADVANCE, OPEN, APPROVE];
@@ -266,7 +266,7 @@ impl worth_query_host::InstallableProgram for BirthProgram {
             WorthQueryEligibilityQuestion::new(
                 Desktop,
                 GovernWorkspace::reference(),
-                OwnerFacts::owner_id(),
+                OwnerRow::COL.owner_id,
                 1_u64,
             )
         };

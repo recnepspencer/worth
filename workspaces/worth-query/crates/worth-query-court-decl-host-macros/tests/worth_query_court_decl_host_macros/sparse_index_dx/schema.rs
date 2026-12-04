@@ -74,14 +74,14 @@ pub struct MappingOwner;
 pub struct InboxTasks;
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = OwnerFacts, fragment = Records, entity = Owner)]
 pub struct OwnerRow {
     #[worth_query(equality, read_only)]
     pub owner_id: u64,
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = MappingFacts, fragment = Records, entity = Mapping)]
 pub struct MappingRow {
     #[worth_query(equality)]
     pub external_identity: WorthQueryExternalPrincipalIdentity,
@@ -90,7 +90,7 @@ pub struct MappingRow {
 }
 
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = InboxFacts, fragment = Records, entity = Inbox, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = InboxFacts, fragment = Records, entity = Inbox)]
 pub struct InboxRow {
     #[worth_query(equality, unique, read_only)]
     pub inbox_id: String,
@@ -98,7 +98,7 @@ pub struct InboxRow {
 
 /// Title and focus block are plain `Option<T>` fields: no sentinel values.
 #[derive(WorthQueryRecord)]
-#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task, legacy_aliases)]
+#[worth_query(bindings = Codecs, aspect = TaskFacts, fragment = Records, entity = Task)]
 pub struct TaskRow {
     #[worth_query(equality, unique, read_only)]
     pub task_id: u64,
@@ -114,10 +114,10 @@ worth_query_structured_value_binding!(pub BodyDenial for WorthQueryOperationBody
 
 worth_query_principal_binding! {
     pub OwnerBinding in SparseSchema, mapping Mapping => Owner {
-        identity: MappingFacts::external_identity(),
-        status: MappingFacts::mapping_status(),
+        identity: MappingRow::COL.external_identity,
+        status: MappingRow::COL.mapping_status,
         target: MappingOwner,
-        principal: OwnerId = OwnerFacts::owner_id(),
+        principal: OwnerRow::COL.owner_id,
     }
     context pub Desktop {
         idempotency: u64 = worth_query_identity!(SPARSE, idempotency),
@@ -128,13 +128,13 @@ worth_query_principal_binding! {
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = SparseSchema, root = Task, namespace = SPARSE, member)]
 pub struct TaskView {
-    #[worth_query(field = TaskId)]
+    #[worth_query(field = TaskRow::COL.task_id)]
     pub id: u64,
-    #[worth_query(field = Title)]
+    #[worth_query(field = TaskRow::COL.title)]
     pub title: Option<String>,
-    #[worth_query(field = FocusStart)]
+    #[worth_query(field = TaskRow::COL.focus_start)]
     pub focus_start: Option<CanonicalTimestamp>,
-    #[worth_query(field = FocusEnd)]
+    #[worth_query(field = TaskRow::COL.focus_end)]
     pub focus_end: Option<CanonicalTimestamp>,
 }
 
@@ -142,7 +142,7 @@ pub struct TaskView {
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    result = TaskView, root = Task, scope = InboxId, root_path(InboxTasks),
+    result = TaskView, root = Task, scope = InboxRow::COL.inbox_id, root_path(InboxTasks),
     order_by(TaskView::id(), Ascending), live = whole_result, limits = 64,
 )]
 pub struct ReadInbox {
@@ -161,7 +161,7 @@ pub struct TitleIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxId, managed_index = TitleIndex, lanes = OneShotAndLive,
+    scope = InboxRow::COL.inbox_id, managed_index = TitleIndex, lanes = OneShotAndLive,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct FindTitle {
@@ -183,7 +183,7 @@ pub struct FocusIndex;
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = SparseSchema, context = Desktop, namespace = SPARSE, member,
-    scope = InboxId, managed_index = FocusIndex, lanes = OneShotAndLive,
+    scope = InboxRow::COL.inbox_id, managed_index = FocusIndex, lanes = OneShotAndLive,
     order_by(TaskView::id(), Ascending), limits = 64,
 )]
 pub struct ReadFocus {
@@ -200,7 +200,7 @@ pub struct ReadFocus {
     body, program, reads(Inbox), creates(Task), links(InboxTasks)
 )]
 pub struct AddTask {
-    #[worth_query(scope = InboxId)]
+    #[worth_query(scope = InboxRow::COL.inbox_id)]
     pub inbox: String,
     pub id: u64,
     pub title: Option<String>,
@@ -215,7 +215,7 @@ pub struct AddTask {
     delivery = TaskEdited, body, program, reads(Task)
 )]
 pub struct EditTask {
-    #[worth_query(scope = TaskId)]
+    #[worth_query(scope = TaskRow::COL.task_id)]
     pub id: u64,
     pub title: Option<String>,
     pub start: Option<CanonicalTimestamp>,
@@ -227,10 +227,10 @@ pub fn add_task_operation() -> ApplicationOperationDefinition<SparseSchema, AddT
         .typed_body()
         .in_scope(Inbox::reference())
         .create_in_scope(Task::reference(), "task")
-        .initialize_input(TaskFacts::task_id(), AddTask::id_input())
-        .initialize_optional_input(TaskFacts::title(), AddTask::title_input())
-        .initialize_optional_input(TaskFacts::focus_start(), AddTask::start_input())
-        .initialize_optional_input(TaskFacts::focus_end(), AddTask::end_input())
+        .initialize_input(TaskRow::COL.task_id, AddTask::id_input())
+        .initialize_optional_input(TaskRow::COL.title, AddTask::title_input())
+        .initialize_optional_input(TaskRow::COL.focus_start, AddTask::start_input())
+        .initialize_optional_input(TaskRow::COL.focus_end, AddTask::end_input())
         .link_from_scope(InboxTasks::reference(), "inbox-task")
         .finish_pure_definition()
         .expect("add task body admits")
@@ -239,9 +239,9 @@ pub fn add_task_operation() -> ApplicationOperationDefinition<SparseSchema, AddT
 pub fn edit_task_operation() -> ApplicationOperationDefinition<SparseSchema, EditTaskOp, EditTask> {
     EditTaskOp::reference()
         .typed_body()
-        .assign_optional_input(TaskFacts::title(), EditTask::title_input())
-        .assign_optional_input(TaskFacts::focus_start(), EditTask::start_input())
-        .assign_optional_input(TaskFacts::focus_end(), EditTask::end_input())
+        .assign_optional_input(TaskRow::COL.title, EditTask::title_input())
+        .assign_optional_input(TaskRow::COL.focus_start, EditTask::start_input())
+        .assign_optional_input(TaskRow::COL.focus_end, EditTask::end_input())
         .finish_pure_definition()
         .expect("edit task body admits")
 }

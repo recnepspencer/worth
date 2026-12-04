@@ -95,7 +95,7 @@ fn read(
 ) -> Result<Observed, HandlerExecutionDenial> {
     let member_key =
         || select_field::<_, _, _, String, _, _>(Storage, Member, MemberFacts, "MemberKey");
-    let model_key = || ModelFactsRow::select_modelkey();
+    let model_key = || ModelFactsRow::COL.modelkey;
     let member = reader.resolve_entity(member_key(), plan.member.clone())?;
     let owner = reader.resolve_entity(model_key(), plan.owner.clone())?;
     let other = reader.resolve_entity(model_key(), plan.other.clone())?;

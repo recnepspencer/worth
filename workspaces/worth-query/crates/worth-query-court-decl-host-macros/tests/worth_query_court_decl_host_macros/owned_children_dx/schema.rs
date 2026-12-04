@@ -171,7 +171,6 @@ pub struct MappingRow {
     aspect = SketchFacts,
     fragment = Records,
     entity = Sketch,
-    legacy_aliases
 )]
 pub struct SketchRow {
     #[worth_query(equality, unique, read_only)]
@@ -185,7 +184,6 @@ pub struct SketchRow {
     aspect = ElementFacts,
     fragment = Records,
     entity = Element,
-    legacy_aliases
 )]
 pub struct ElementRow {
     #[worth_query(equality)]
@@ -313,7 +311,3 @@ pub struct EditSketch {
     pub sketch: u64,
     pub verb: Verb,
 }
-
-impl OperationWrites<EditSketchOp> for ElementKey {}
-impl OperationWrites<EditSketchOp> for Note {}
-impl OperationWrites<EditSketchOp> for Stamp {}

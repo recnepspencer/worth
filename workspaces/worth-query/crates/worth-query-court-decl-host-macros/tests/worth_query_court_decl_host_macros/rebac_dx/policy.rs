@@ -16,8 +16,8 @@ fn at_case_site(
 ) -> ApplicationAuthorizationPathSet<RebacSchema, User, Case> {
     Path::from_principal(User::reference())
         .forward(UserAssignments::reference())
-        .when(AssignmentFacts::role().one_of(roles.iter().copied()))
-        .when(AssignmentFacts::level().ge(minimum_level))
+        .when(AssignmentRow::COL.role.one_of(roles.iter().copied()))
+        .when(AssignmentRow::COL.level.ge(minimum_level))
         .forward(AssignmentSite::reference())
         .reverse(CaseSite::reference())
         .allow(Case::reference())
@@ -34,10 +34,10 @@ pub fn case_rule(ability: CaseAbility, roles: &[StaffRole]) -> Rule {
         CaseAbility::Annotate => Rule::new().path(
             Path::from_principal(User::reference())
                 .forward(UserAssignments::reference())
-                .when(AssignmentFacts::role().one_of(roles.iter().copied()))
+                .when(AssignmentRow::COL.role.one_of(roles.iter().copied()))
                 .forward(AssignmentSite::reference())
                 .reverse(CaseSite::reference())
-                .when(CaseFacts::author_id().ne_actor(UserFacts::user_id()))
+                .when(CaseRow::COL.author_id.ne_actor(UserRow::COL.user_id))
                 .allow(Case::reference()),
         ),
     }

@@ -367,7 +367,10 @@ fn identity(media: &QualifiedFilesystemMedia, operation: u64) -> PhysicalWorkIde
 }
 
 fn with_media(root: &std::path::Path, body: impl FnOnce(&QualifiedFilesystemMedia)) {
-    let runtime = PhysicalStore::admit(PhysicalRuntimeAdmission::new(root).unwrap()).unwrap();
+    let runtime = PhysicalStore::admit(
+        PhysicalRuntimeAdmission::new(worth_execution::MonotonicClock::system(), root).unwrap(),
+    )
+    .unwrap();
     let admission =
         FilesystemMediaAdmission::production(FilesystemAccessPosture::CoordinatedServiceAccount);
     let owned = match runtime.try_admit_filesystem_media(admission).into_raw() {

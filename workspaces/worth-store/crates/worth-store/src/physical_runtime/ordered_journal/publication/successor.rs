@@ -36,6 +36,7 @@ impl OrderedJournal<'_> {
         position: u64,
         payload: &[u8],
         digest: [u8; 32],
+        chunked: Option<chunks::ChunkedPayload>,
     ) -> Result<PlannedJournalSuccessor, Failure> {
         let reader = self.reader().map_err(Failure::Read)?;
         let selected_anchors = reader.selected_record_anchors().iter().count();
@@ -73,7 +74,7 @@ impl OrderedJournal<'_> {
             None => None,
         };
         drop(reader);
-        let header = JournalRecordHeader::successor(
+        let mut header = JournalRecordHeader::successor(
             self.name,
             head_header
                 .as_ref()
@@ -82,6 +83,7 @@ impl OrderedJournal<'_> {
         )
         .filter(|header| header.position == position)
         .ok_or(Failure::Read(OrderedJournalReadFailure::Damaged))?;
+        set_chunked_payload(&mut header, chunked);
         Ok(PlannedJournalSuccessor {
             successor: JournalSuccessor::Next {
                 record: header.encode_record(payload),
@@ -99,14 +101,24 @@ impl OrderedJournal<'_> {
         predecessor: &JournalRecordHeader,
         ordinal: u64,
         payload: &[u8],
+        chunked: Option<chunks::ChunkedPayload>,
     ) -> Result<(JournalRecordHeader, Vec<u8>), Failure> {
-        let header = JournalRecordHeader::successor(
+        let mut header = JournalRecordHeader::successor(
             self.name,
             Some((predecessor, SpineRecord::InBatch(ordinal))),
             payload,
         )
         .ok_or(Failure::Read(OrderedJournalReadFailure::Damaged))?;
+        set_chunked_payload(&mut header, chunked);
         let record = header.encode_record(payload);
         Ok((header, record))
+    }
+}
+
+fn set_chunked_payload(header: &mut JournalRecordHeader, chunked: Option<chunks::ChunkedPayload>) {
+    if let Some(chunked) = chunked {
+        header.chunk_count = chunked.count;
+        header.payload_bytes = chunked.payload_bytes;
+        header.payload_sha256 = worth_foundational::CanonicalDigestId::new(chunked.digest);
     }
 }

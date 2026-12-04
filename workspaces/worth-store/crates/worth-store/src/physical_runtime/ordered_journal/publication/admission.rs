@@ -94,7 +94,7 @@ impl OrderedJournal<'_> {
     ) -> OrderedJournalPublicationStart {
         let patience =
             std::time::Duration::from_millis(publication.deadline.signal_deadline().get());
-        let clock = worth_execution::MonotonicClock::system();
+        let clock = self.runtime.monotonic_clock();
         let deadline = clock.now() + patience;
         let (mut publication, mut interruption) = (Some(publication), interruption.map(Arc::new));
         loop {
@@ -151,7 +151,11 @@ impl OrderedJournal<'_> {
             {
                 return Err(Failure::StagedPredecessor.into());
             }
-            if let Some(position) = self.runtime.ordered_journal_state().unresolved_first(self.name) {
+            if let Some(position) = self
+                .runtime
+                .ordered_journal_state()
+                .unresolved_first(self.name)
+            {
                 return Err(Failure::Unresolved { position }.into());
             }
         }
@@ -170,7 +174,8 @@ impl OrderedJournal<'_> {
             digest,
             bytes: publication.payload.len() as u64,
         };
-        let planned = self.plan_successor(publication.position, &publication.payload, digest)?;
+        let planned =
+            self.plan_successor(publication.position, &publication.payload, digest, None)?;
         let (record, expected_generation) = match planned.successor {
             JournalSuccessor::AlreadyCommitted(entry) => {
                 return Ok(OrderedJournalPublicationStart::AlreadyCommitted(
@@ -250,11 +255,11 @@ impl ServingPhysicalRuntime {
             && active.state().live
         {
             drop(state);
-            active.wait_until(deadline);
+            active.wait_until(self.monotonic_clock(), deadline);
             return;
         }
         if state.admitting {
-            let now = worth_execution::MonotonicClock::system().now();
+            let now = self.monotonic_clock().now();
             if let Some(remaining) = deadline.checked_duration_since(now) {
                 let done = Arc::clone(&state.admitting_done);
                 let _ = done
@@ -277,7 +282,7 @@ pub(super) fn admit_home_writer(
     deadline: PhysicalMutationDeadline,
     interruption: Option<&worth_execution::ExecutionInterruptionView>,
 ) -> Result<AdmissionReservation, OrderedJournalBundleFailure> {
-    let clock = worth_execution::MonotonicClock::system();
+    let clock = runtime.monotonic_clock();
     let until = clock.now() + std::time::Duration::from_millis(deadline.signal_deadline().get());
     let owner = runtime.ordered_journal_owner();
     loop {

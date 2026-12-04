@@ -29,8 +29,8 @@ fn ambiguous_resolve_on_an_unowned_entity_kind_reports_empty_owners() {
                     entity(Storage, Badge),
                     WorthQueryApplicationEntityKey::new(key).unwrap(),
                 )
-                .field(BadgeFactsRow::select_badgekey(), key.to_owned())
-                .field(BadgeFactsRow::select_badgevalue(), 0)
+                .field(BadgeFactsRow::COL.badgekey, key.to_owned())
+                .field(BadgeFactsRow::COL.badgevalue, 0)
                 .persistent_name("authored");
                 graph.bind_entity(seed)?;
             }

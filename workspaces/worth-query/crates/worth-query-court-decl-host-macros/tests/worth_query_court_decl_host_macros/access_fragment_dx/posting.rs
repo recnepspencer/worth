@@ -8,10 +8,10 @@ worth_query_access_fragment! {
     stock_posting_access {
         read_entities: [crate::access_fragment_dx::schema::Bin];
         read_fields: [
-            crate::access_fragment_dx::schema::BinFacts::bin_id(),
-            crate::access_fragment_dx::schema::BinFacts::on_hand(),
+            crate::access_fragment_dx::schema::BinRow::COL.bin_id,
+            crate::access_fragment_dx::schema::BinRow::COL.on_hand,
         ];
-        writes: [crate::access_fragment_dx::schema::BinFacts::on_hand()];
+        writes: [crate::access_fragment_dx::schema::BinRow::COL.on_hand];
     }
 }
 pub(crate) use stock_posting_access;
@@ -20,11 +20,11 @@ worth_query_access_fragment! {
     /// Records a movement linked from its bin. It repeats the on-hand read
     /// and write of `stock_posting_access`, which register once.
     movement_record_access {
-        read_fields: [crate::access_fragment_dx::schema::BinFacts::on_hand()];
+        read_fields: [crate::access_fragment_dx::schema::BinRow::COL.on_hand];
         writes: [
-            crate::access_fragment_dx::schema::BinFacts::on_hand(),
-            crate::access_fragment_dx::schema::MovementFacts::movement_id(),
-            crate::access_fragment_dx::schema::MovementFacts::moved(),
+            crate::access_fragment_dx::schema::BinRow::COL.on_hand,
+            crate::access_fragment_dx::schema::MovementRow::COL.movement_id,
+            crate::access_fragment_dx::schema::MovementRow::COL.moved,
         ];
         creates: [crate::access_fragment_dx::schema::Movement];
         links: [crate::access_fragment_dx::schema::BinMovements];
