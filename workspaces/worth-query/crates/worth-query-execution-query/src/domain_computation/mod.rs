@@ -3,7 +3,6 @@ pub use worth_query_execution_foundation::facade::domain_computation::{
     application_contract_admission, application_outcome_identity, artifact_identity,
     evidence_material,
 };
-pub mod execution_observation;
 pub mod product_publication {
     pub use worth_query_execution_lineage::facade::domain_computation::product_publication::*;
     pub mod discovery;
@@ -14,8 +13,8 @@ pub mod product_publication {
 pub use worth_query_execution_contracts::facade::runtime_time;
 pub use worth_query_execution_diagnostics::facade::evidence_identity;
 pub use worth_query_execution_runtime::facade::{
-    artifact_owner, convergence_epoch, domain_evidence_binding,
-    invalidation_equivalence_control, operation_binding,
+    artifact_owner, convergence_epoch, domain_evidence_binding, invalidation_equivalence_control,
+    operation_binding,
 };
 
 pub mod authorization;

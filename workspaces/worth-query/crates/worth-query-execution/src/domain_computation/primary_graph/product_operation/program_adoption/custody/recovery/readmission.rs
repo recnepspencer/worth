@@ -217,21 +217,3 @@ pub fn recovery_execution<'scope>(
         .checked_execution_request_for(runtime)
         .map_err(WorthQueryBranchAdoptionRecoveryDenial::ExecutionDenied)
 }
-
-impl crate::domain_computation::execution_observation::WorthQueryExecutionObservation {
-    /// Drives the private continuation with an already selected product and
-    /// real retained recovery custody; the listener owns this test door.
-    #[doc(hidden)]
-    pub fn recover_branch_adoption_in_advancement_for_test<Schema: ApplicationSchema>(
-        &self,
-        selected: &WorthQuerySelectedProductOperation<'_, Schema>,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-        recovery: WorthQueryBranchAdoptionRecovery,
-        principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        request: &WorthQueryRequestScope,
-    ) -> Result<WorthQueryBranchAdoptionRecoveryOutcome, WorthQueryBranchAdoptionRecoveryFailure>
-    {
-        selected
-            .recover_branch_adoption_authorized_in_advancement(phase, recovery, principal, request)
-    }
-}

@@ -31,6 +31,7 @@ fn managed_cleanup_acknowledgment_survives_a_later_release_no_effect() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: Default::default(),
+            local_operations: Default::default(),
             original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(journal),
@@ -74,6 +75,7 @@ fn unacknowledged_retention_no_effect_refuses_acknowledgment() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: Default::default(),
+            local_operations: Default::default(),
             original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(QueryObligationJournalState::from_ledger(
@@ -166,6 +168,7 @@ fn retired_branch_demand_selection_isolates_recreated_same_name_incarnation() {
             pending_output_discharges: Default::default(),
             retired_branches: Default::default(),
             demand_lifecycles: BTreeMap::new(),
+            local_operations: Default::default(),
             original_execution_claims: Default::default(),
             entries: BTreeMap::new(),
             journal: Some(QueryObligationJournalState::from_ledger(ledger)),

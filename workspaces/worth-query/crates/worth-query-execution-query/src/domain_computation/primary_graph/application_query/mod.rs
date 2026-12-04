@@ -5,7 +5,6 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_query:
 mod access_context;
 mod access_receipt;
 pub mod admission;
-pub use admission::capture_parameters;
 pub use admission::CapturedApplicationQueryParameters;
 pub use admission::{
     FreshQueryPermissionStop, PreparedApplicationQueryPermission, SelectedIssuedAccessRoot,

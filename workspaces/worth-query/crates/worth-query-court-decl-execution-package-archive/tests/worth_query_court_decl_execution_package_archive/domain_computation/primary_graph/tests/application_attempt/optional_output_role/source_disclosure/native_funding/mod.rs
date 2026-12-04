@@ -52,7 +52,7 @@ fn native_serial_capture_uses_effective_ancestor_funding_and_releases_its_last_p
                 .unwrap();
             capture_inspection::<IdentityExecutionSchema, OptionalOutputMutationBinding>(
                 &execution,
-                &world.application,
+                world.application.installed_schema(),
                 input.input(),
                 Some(&scope),
             )
@@ -67,7 +67,7 @@ fn native_serial_capture_uses_effective_ancestor_funding_and_releases_its_last_p
                 .unwrap();
             capture_inspection::<IdentityExecutionSchema, OptionalOutputMutationBinding>(
                 &execution,
-                &world.application,
+                world.application.installed_schema(),
                 input.input(),
                 Some(&scope),
             )
@@ -100,7 +100,7 @@ fn native_serial_capture_uses_effective_ancestor_funding_and_releases_its_last_p
             let scope = account.retain_scope_selector_funded_for_test(&execution).unwrap();
             let obstruction = saturate.then(|| budget.reserve(budget.limit().unwrap() - budget.charged_memory_bytes() - 1).unwrap());
             let captured = capture_inspection::<IdentityExecutionSchema, OptionalOutputMutationBinding>(
-                &execution, &world.application, input.input(), Some(&scope),
+                &execution, world.application.installed_schema(), input.input(), Some(&scope),
             );
             if saturate {
                 let Err(denial) = captured else { panic!("the actual inherited memory owner must refuse capture") };

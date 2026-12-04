@@ -14,9 +14,9 @@ pub fn observe_publication(
     root: worth_relational::facade::identity::EntityId,
 ) {
     // Read-only recording is inert without the owned observer.
-    if crate::domain_computation::execution_observation::is_installed() {
+    if worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         if CLEANUP_REGISTERED.with(|registered| !registered.replace(true)) {
-            crate::domain_computation::execution_observation::register_cleanup(clear_observations);
+            worth_query_execution_lineage::facade::domain_computation::execution_observation::register_cleanup(clear_observations);
         }
         if published {
             PUBLICATIONS.with(|publications| {

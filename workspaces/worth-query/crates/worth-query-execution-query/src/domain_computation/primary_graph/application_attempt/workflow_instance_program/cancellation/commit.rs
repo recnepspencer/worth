@@ -5,50 +5,12 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitReceipt,
-    WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationUncommitted,
+    WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
+    WorthQueryApplicationUncommitted,
 };
-use super::super::PublishedWorkflowInstanceRef;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_instance_program::cancellation::PreparedWorkflowInstanceCancellation;
-
-/// A canceled instance and the effects it performed before it ended, which
-/// cancellation never reverses.
-#[derive(Debug)]
-pub struct PerformedWorkflowInstanceCancellation {
-    instance: PublishedWorkflowInstanceRef,
-    receipt: WorthQueryApplicationCommitReceipt,
-    performed: Vec<String>,
-}
-
-impl PerformedWorkflowInstanceCancellation {
-    pub const fn instance(&self) -> &PublishedWorkflowInstanceRef {
-        &self.instance
-    }
-
-    pub const fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
-        &self.receipt
-    }
-
-    /// The path of each node whose effect the instance, or the source it was
-    /// migrated from, performed. Each remains performed.
-    pub fn performed_node_paths(&self) -> &[String] {
-        &self.performed
-    }
-}
-
-/// What executing a workflow instance cancellation produced. `ProjectionDenied` means the
-/// commit landed but its receipt does not record this cancellation on the instance.
-#[derive(Debug)]
-pub enum WorkflowInstanceCancellationOutcome {
-    RecoveredCommitted(crate::domain_computation::primary_graph::provider::WorthQueryRecoveredApplicationCommitReceipt),
-    Cancelled(PerformedWorkflowInstanceCancellation),
-    /// The commit did not land. A fresh landed commit is the
-    /// performed variant.
-    Application(WorthQueryApplicationUncommitted),
-    ProjectionDenied(WorthQueryApplicationCommitReceipt),
-}
+use worth_query_execution_attempt::facade::primary_graph::application_attempt::workflow_instance_program::cancellation::publication::{PerformedWorkflowInstanceCancellation, PreparedWorkflowInstanceCancellation, WorkflowInstanceCancellationOutcome};
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where

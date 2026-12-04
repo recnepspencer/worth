@@ -19,11 +19,11 @@ fn clear_caller_passes() {
 pub fn record_caller_pass_for_test<R>(
     result: &Result<R, crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial>,
 ) {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return;
     }
     if CALLER_PASS_CLEANUP.with(|registered| !registered.replace(true)) {
-        crate::domain_computation::execution_observation::register_cleanup(clear_caller_passes);
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::register_cleanup(clear_caller_passes);
     }
     CALLER_PASSES.with(|passes| {
         passes.borrow_mut().push((
@@ -59,7 +59,7 @@ impl Drop for AppliedIdentity {
 pub fn record_commit(
     receipt: &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
 ) {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return;
     }
     let identity = MEMBER

@@ -359,7 +359,7 @@ pub use worth_signal::facade::{
 };
 /// Passive execution, World and Signal observations grant no request or publication authority.
 pub use {
-    crate::domain_computation::execution_observation::WorthQueryExecutionObservation,
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::WorthQueryExecutionObservation,
     worth_runtime_world::facade::RuntimeWorldReadObservation,
     worth_signal::facade::SignalRequestWorkObservation,
 };

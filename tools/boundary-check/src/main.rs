@@ -3,6 +3,7 @@ mod clock_rules;
 mod config;
 mod document_rules;
 mod domain_values;
+mod execution_boundaries;
 mod graph_rules;
 mod inputs;
 mod lexical;
@@ -18,9 +19,11 @@ fn main() {
     let mut config = format!("{}road1.toml", config::CONFIG);
     let mut json = false;
     let mut domain_registry = None;
+    let mut ratchet_base = None;
     let mut args = env::args().skip(1).peekable();
     let consumer = args.peek().is_some_and(|arg| arg == "domain-values");
-    if consumer {
+    let baseline = args.peek().is_some_and(|arg| arg == "execution-baseline");
+    if consumer || baseline {
         args.next();
     }
     while let Some(arg) = args.next() {
@@ -28,19 +31,35 @@ fn main() {
             ("--root", Some(value)) => root = value.into(),
             ("--config", Some(value)) => config = value,
             ("--registry", Some(value)) if consumer => domain_registry = Some(value),
+            ("--ratchet-base", Some(value)) if !consumer && !baseline => ratchet_base = Some(value),
             ("--format", Some(value)) if value == "json" || value == "human" => {
                 json = value == "json"
             }
             _ => {
                 eprintln!(
-                    "usage: boundary-check [--root PATH] [--config PATH] [--format human|json]\n       boundary-check domain-values --root PATH --registry TOML [--format human|json]"
+                    "usage: boundary-check [--root PATH] [--config PATH] [--ratchet-base REV] [--format human|json]\n       boundary-check domain-values --root PATH --registry TOML [--format human|json]\n       boundary-check execution-baseline --root PATH"
                 );
                 std::process::exit(2);
             }
         }
     }
-    let result = root
-        .canonicalize()
+    let canonical_root = root.canonicalize();
+    if baseline {
+        let result = canonical_root
+            .as_ref()
+            .map_err(|e| e.to_string())
+            .and_then(|root| {
+                Inputs::read_execution_sources(root)
+                    .and_then(|input| execution_boundaries::baseline_counts(&input, root))
+            });
+        return match result {
+            Ok(counts) => print!("{counts}"),
+            Err(error) => emit(Outcome::InputFailure(error), json),
+        };
+    }
+    let ratchet_base = ratchet_base.or_else(|| env::var("WORTH_EXECUTION_RATCHET_BASE").ok());
+    let result = canonical_root
+        .as_ref()
         .map_err(|e| e.to_string())
         .and_then(|root| match (consumer, &domain_registry) {
             (true, Some(registry)) => Inputs::read_domain_sources(&root, registry),
@@ -78,9 +97,19 @@ fn main() {
                     s.spawn(move || rule(input))
                 })
                 .collect();
+            let repository = canonical_root.as_ref().expect("root admitted");
+            let execution = s
+                .spawn(|| execution_boundaries::check(&input, repository, ratchet_base.as_deref()));
+            let coupling = s.spawn(|| inputs::check_coupling(repository));
             handles
                 .into_iter()
                 .flat_map(|h| h.join().expect("rule panicked"))
+                .chain(execution.join().expect("execution boundary check panicked"))
+                .chain(
+                    coupling
+                        .join()
+                        .expect("execution domain coupling check panicked"),
+                )
                 .collect::<Vec<_>>()
         }),
         Err(error) => return emit(Outcome::InputFailure(error), json),

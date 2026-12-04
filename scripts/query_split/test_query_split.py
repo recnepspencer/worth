@@ -68,6 +68,39 @@ class CouplingTests(unittest.TestCase):
         self.assertIn('module delta is not placed', ratchet(layering_file, children + ['delta'], edges)[0])
 
 
+class ExecutionFamilyCouplingTests(unittest.TestCase):
+    def test_reexported_cross_crate_type_is_resolved_in_its_own_module(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for package, body in {
+                'worth-query-execution-lower': """
+                    mod graph { pub mod alpha { pub struct Alpha; } }
+                    pub mod facade { pub use crate::graph::alpha::Alpha; }
+                """,
+                'worth-query-execution-upper': """
+                    mod graph {
+                        pub mod beta {
+                            pub fn read(_: worth_query_execution_lower::facade::Alpha) {}
+                            use super::alpha::Local;
+                            pub fn local(_: Local) {}
+                        }
+                        pub mod alpha { pub struct Local; }
+                    }
+                """,
+            }.items():
+                package_root = root / package
+                src = package_root / 'src'
+                src.mkdir(parents=True)
+                (package_root / 'Cargo.toml').write_text(f'[package]\nname = "{package}"\n')
+                (src / 'lib.rs').write_text(body)
+            children, edges, _ = coupling(root, PARENT, root)
+            self.assertEqual(children, ['alpha', 'beta'])
+            self.assertEqual({item for _, item in edges[('beta', 'alpha')]}, {
+                'worth_query_execution_lower::graph::alpha::Alpha',
+                'worth_query_execution_upper::graph::alpha::Local',
+            })
+
+
 class GraphTests(unittest.TestCase):
     def test_components_and_layering_minimize_feedback(self):
         weights = {('a', 'b'): 5, ('b', 'a'): 1, ('b', 'c'): 2, ('d', 'a'): 1}

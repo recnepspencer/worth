@@ -68,7 +68,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryRetainedObservedParameters, WorthQueryRetainedQueryDependencies, WorthQueryRuntimeSourceIdentity,
     WorthQueryScopeFreshnessCheck, WorthQueryScopeFreshnessDiagnostic, WorthQuerySharedLiveRuntime,
     WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind, admission, authorized_read, basis,
-    batch, capture_parameters, compare_original_projections, compute_admitted_request_binding_digest,
+    batch, compare_original_projections, compute_admitted_request_binding_digest,
     compute_resume_anchor_proof, continuation, controls, denial, derived_view, disclosure, execution_validation,
     history, live, managed_index, materialize_original_projection, observed_source, one_shot,
     output_source_observation, projection, query_read_kernel_entries_by_root_on_this_thread_for_test,

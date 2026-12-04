@@ -7,7 +7,7 @@ pub(super) struct IntentReadObservation {
 }
 impl IntentReadObservation {
     pub(super) fn enter() -> Self {
-        let armed = crate::domain_computation::execution_observation::is_installed();
+        let armed = worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed();
         if armed {
             DEPTH.set(DEPTH.get() + 1);
         }
@@ -24,5 +24,6 @@ impl Drop for IntentReadObservation {
 
 /// Requires the owning ExecutionObservation guard; observes no mutation authority.
 pub fn conditional_intent_read_is_active_for_test() -> bool {
-    crate::domain_computation::execution_observation::is_installed() && DEPTH.get() != 0
+    worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed()
+        && DEPTH.get() != 0
 }

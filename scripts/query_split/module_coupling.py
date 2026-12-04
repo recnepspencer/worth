@@ -22,6 +22,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import execution_domains  # noqa: E402
 from coupling_graph import components, layering, upward_edges  # noqa: E402
 from module_graph import LibraryModel, node_graph  # noqa: E402
 
@@ -31,8 +32,7 @@ TYPE_KINDS = ('struct', 'enum', 'trait', 'type', 'union')
 def coupling(lib_source, parent, repository, model=None):
     """Children of `parent`, their reference edges and item kinds; the parent root is excluded."""
     model = model or LibraryModel(lib_source, repository)
-    children = sorted(c.names for c in model.index[parent].children
-                      if not model.surface.in_family(c.names))
+    children = model.children(parent)
     edges, kinds, _lines = node_graph(model, children + [parent])
     named = {}
     for (a, b), refs in edges.items():
@@ -133,9 +133,27 @@ def main(argv=None):
     checking.add_argument('lib', type=Path)
     checking.add_argument('layering', type=Path)
     checking.add_argument('--root', type=Path, default=Path.cwd())
+    checking.add_argument('--domains', type=Path, help='check the merged execution domain graph')
+    domains = sub.add_parser('domains')
+    domains.add_argument('libraries', type=Path)
+    domains.add_argument('policy', type=Path)
+    domains.add_argument('--root', type=Path, default=Path.cwd())
+    domains.add_argument('--out', type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == 'domains':
+        policy = json.loads(args.policy.read_text(encoding='utf-8'))
+        result = execution_domains.report(args.libraries, args.root, policy)
+        args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        return 0
     if args.command == 'check':
         layering = json.loads(args.layering.read_text(encoding='utf-8'))
+        if args.domains is not None:
+            policy = json.loads(args.domains.read_text(encoding='utf-8'))
+            result = execution_domains.report(args.lib, args.root, policy)
+            refusals = execution_domains.refusals(layering, result)
+            for refusal in refusals:
+                print(refusal, file=sys.stderr)
+            return int(bool(refusals))
         children, edges, _kinds = coupling(args.lib, tuple(layering['parent'].split('::')), args.root.resolve())
         refusals = ratchet(layering, children, edges)
         for refusal in refusals:

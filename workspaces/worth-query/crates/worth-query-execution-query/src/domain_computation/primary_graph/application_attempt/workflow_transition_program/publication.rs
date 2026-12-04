@@ -7,8 +7,6 @@ pub mod performed;
 pub use performed::{PerformedWorkflowApproval, PerformedWorkflowTransition};
 #[path = "publication/commit.rs"]
 mod commit;
-#[path = "publication/operation.rs"]
-mod operation;
 #[path = "publication/transition_replay.rs"]
 pub mod transition_replay;
 

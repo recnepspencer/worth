@@ -20,11 +20,11 @@ thread_local! {
     static REGISTERED: Cell<bool> = const { Cell::new(false) };
 }
 pub fn record(stage: Stage) {
-    if !crate::domain_computation::execution_observation::is_installed() {
+    if !worth_query_execution_lineage::facade::domain_computation::execution_observation::is_installed() {
         return;
     }
     if REGISTERED.with(|registered| !registered.replace(true)) {
-        crate::domain_computation::execution_observation::register_cleanup(clear);
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::register_cleanup(clear);
     }
     STAGES.with(|stages| stages.borrow_mut().push(stage));
 }

@@ -4,7 +4,7 @@ pub struct KernelCostObservationForTest {
 }
 impl KernelCostObservationForTest {
     pub fn new(report: impl Fn(u64, u64) + Send + Sync + 'static) -> Self {
-        crate::domain_computation::execution_observation::owned_control_scope::current_id();
+        worth_query_execution_lineage::facade::domain_computation::execution_observation::owned_control_scope::current_id();
         Self {
             report: Box::new(report),
         }

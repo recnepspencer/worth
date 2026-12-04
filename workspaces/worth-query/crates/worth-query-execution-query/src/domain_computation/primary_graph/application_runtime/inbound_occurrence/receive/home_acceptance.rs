@@ -2,9 +2,8 @@
 use super::super::home_custody::recorded_admission_denial;
 use super::phases::WorthQueryAuthenticatedInboundOccurrence;
 use super::*;
-use crate::domain_computation::application_aftermath::dispatch_journal::custody::transport::QueryInboundJournalAdmissionTransportExt as _;
 use crate::domain_computation::application_aftermath::dispatch_journal::{
-    QueryInboundJournalAdmission, QueryInboundMessageKey,
+    QueryInboundJournalAdmission, QueryInboundMessageKey, QueryInboundRecord,
 };
 use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxObservation;
 use WorthQueryInboundAdmissionDenial as Denial;
@@ -157,8 +156,20 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         if !self.runtime.dispatch_journal.is_durable() {
             return Ok(());
         }
+        let accepted = authenticated
+            .accepted_message_record(driver.journal, owner)
+            .map_err(|_| Denial::RetryBeforeAcceptance)?;
+        if let Some(existing) =
+            driver.message(&QueryInboundMessageKey::from_claims(&accepted.claims))
+        {
+            return if existing.accepted == accepted {
+                Ok(())
+            } else {
+                Err(Denial::RetryBeforeAcceptance)
+            };
+        }
         driver
-            .record_acceptance(authenticated, owner, execution)
+            .publish(QueryInboundRecord::Accepted(accepted), execution)
             .map_err(|_| Denial::RetryBeforeAcceptance)
     }
 

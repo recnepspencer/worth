@@ -1,6 +1,8 @@
 //! The only effect boundary: Git enumeration, shared reads and Cargo metadata.
+mod execution_inputs;
 mod source_files;
 use crate::config::{string, table, workspace_manifest, Files, Metadata, CONFIG};
+pub use execution_inputs::{check_coupling, read_at_revision};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -32,6 +34,18 @@ fn command(root: &Path, program: &str, args: &[&str]) -> Result<Vec<u8>, String>
         ))
     }
 }
+fn manifests(files: &Files) -> Result<BTreeMap<String, toml::Value>, String> {
+    files
+        .iter()
+        .filter(|(path, _)| path.ends_with("/Cargo.toml") || *path == "Cargo.toml")
+        .map(|(path, text)| {
+            toml::from_str(text)
+                .map(|value| (path.clone(), value))
+                .map_err(|error| format!("{path}: {error}"))
+        })
+        .collect()
+}
+
 impl Inputs {
     pub fn read(root: &Path, config: &str) -> Result<Self, String> {
         let (paths, files) = source_files::read(root)?;
@@ -74,15 +88,7 @@ impl Inputs {
                 return Err("invalid test workspace registration".into());
             }
         }
-        let manifests: BTreeMap<_, _> = files
-            .iter()
-            .filter(|(p, _)| p.ends_with("/Cargo.toml") || *p == "Cargo.toml")
-            .map(|(p, t)| {
-                toml::from_str::<toml::Value>(t)
-                    .map(|v| (p.clone(), v))
-                    .map_err(|e| format!("{p}: {e}"))
-            })
-            .collect::<Result<_, _>>()?;
+        let manifests = manifests(&files)?;
         let mut workspaces = BTreeSet::from(["Cargo.toml".to_owned()]);
         workspaces.extend(crate::domain_values::workspace_manifests(
             &files,

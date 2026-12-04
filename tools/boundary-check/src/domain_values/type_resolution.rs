@@ -39,7 +39,7 @@ impl Module {
     fn import_paths(&self, name: &str) -> (Vec<Vec<String>>, Vec<Vec<String>>) {
         let mut imports = Vec::new();
         let mut globs = Vec::new();
-        for item in &self.items {
+        for item in self.items.iter() {
             if let Item::Use(value) = item {
                 let prefix = if value.leading_colon.is_some() {
                     vec!["::".into()]
@@ -63,7 +63,7 @@ impl Sources<'_> {
             return Ok(module);
         }
         super::attributes::module(self, context, &module.items)?;
-        for item in &module.items {
+        for item in module.items.iter() {
             if let Item::Macro(item) = item
                 && !item.mac.path.is_ident("macro_rules")
             {
@@ -156,7 +156,7 @@ impl Sources<'_> {
         }
         let mut definitions = Vec::new();
         let (imports, _) = module.import_paths(first);
-        for item in &module.items {
+        for item in module.items.iter() {
             match item {
                 Item::Struct(value) if value.ident == first => definitions.push(item),
                 Item::Enum(value) if value.ident == first => definitions.push(item),

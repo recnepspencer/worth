@@ -1,5 +1,7 @@
 # worth-query-execution split: measures, audit and stop rulings
 
+The domain split starts from the [execution domain measurements](execution-domains/README.md).
+
 Produced by the scripts in `scripts/test_topology/src_*.py` and `scripts/query_split/`.
 Measured on master `038ff2869d`. Every number here is deterministic for that tree and the
 committed commit list; wall time appears only under Telemetry.

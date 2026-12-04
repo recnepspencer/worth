@@ -13,6 +13,7 @@ use worth_query_declaration::facade::{
         fragment::RecordSelection, ApplicationScalarValueBinding, ApplicationSchema,
     },
 };
+use worth_query_execution_attempt::facade::primary_graph::application_query::capture_parameters;
 mod read;
 #[derive(Clone)]
 pub struct WorthQueryOutputDiscoveryRecipe<D> {
@@ -67,14 +68,10 @@ where
     use crate::domain_computation::primary_graph::query_obligations::QueryObligationDenial as Refusal;
     type Field<S, B> =
         <<B as ApplicationQueryBinding<S>>::ScopeBinding as ApplicationQueryScopeBinding<S>>::Field;
-    let parameters =
-        crate::domain_computation::primary_graph::application_query::capture_parameters::<S, B>(
-            execution,
-            runtime,
-            0,
-            || Ok(input.parameters()),
-        )
-        .map_err(|_| Refusal::MalformedFrame)?;
+    let parameters = capture_parameters::<S, B>(execution, runtime.installed_schema(), 0, || {
+        Ok(input.parameters())
+    })
+    .map_err(|_| Refusal::MalformedFrame)?;
     let (field, value) = input
         .into_scope()
         .into_request_parts()
