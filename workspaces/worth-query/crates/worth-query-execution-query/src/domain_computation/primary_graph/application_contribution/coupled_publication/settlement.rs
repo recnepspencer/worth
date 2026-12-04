@@ -174,7 +174,8 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         if self.settlement_demands.is_none() {
             return Ok(true);
         }
-        Ok(self.settlement_roster.binary_search(&route()?).is_ok())
+        let route = route()?;
+        Ok(self.settlement_roster.borrow().contains(&route))
     }
 
     pub(in crate::domain_computation::primary_graph::application_contribution) fn settlement_consumes_fresh(
@@ -193,7 +194,8 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         let Some(plan) = self.settlement_demands else {
             return Ok(false);
         };
-        let roots = plan(execution, candidate)?;
+        let (roots, routes) = plan(execution, candidate)?;
+        self.settlement_roster.replace(routes);
         let roots = roots.iter().collect::<Vec<_>>();
         synchronous_outputs::CapturedSynchronousOutputs::assemble(
             &roots, self, execution, before, candidate,

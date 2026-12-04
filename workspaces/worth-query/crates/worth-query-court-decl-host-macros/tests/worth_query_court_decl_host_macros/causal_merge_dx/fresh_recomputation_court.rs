@@ -136,7 +136,7 @@ fn transitive_frame_outputs_settle_with_their_authored_merge() {
         assert_eq!(recomputed.settled_revision(), Some(revision));
         assert_eq!(recomputed.recomputed().len(), 3);
         let commits = branches
-            .open_change_stream(branch, Some(checkpoint.clone()))
+            .open_change_stream(branch, Some(&checkpoint))
             .unwrap()
             .commits()
             .len();
@@ -185,7 +185,7 @@ fn transitive_frame_outputs_settle_with_their_authored_merge() {
             let branches = session.branches();
             assert_eq!(
                 branches
-                    .open_change_stream(session.branch(), Some(checkpoint))
+                    .open_change_stream(session.branch(), Some(&checkpoint))
                     .unwrap()
                     .commits()
                     .len(),

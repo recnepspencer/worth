@@ -32,6 +32,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryPrimaryGraphApplicationRuntime,
 };
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
@@ -46,7 +47,10 @@ pub type SettlementRoute = (&'static str, worth_relational::facade::identity::En
 type SettlementDemandPlanner<'a> = dyn Fn(
         &worth_execution::ExecutionRequest<'_, '_>,
         &RelationalAuthoredCoupledCandidate<'_>,
-    ) -> Result<Vec<synchronous_outputs::CapturedSynchronousOutputs>, CoupledSourceReadStop>
+    ) -> Result<
+        (Vec<synchronous_outputs::CapturedSynchronousOutputs>, BTreeSet<SettlementRoute>),
+        CoupledSourceReadStop,
+    >
     + 'a;
 
 pub struct CoupledApplicationAssembly<
@@ -64,7 +68,7 @@ pub struct CoupledApplicationAssembly<
     pub request: &'a WorthQueryRequestScope,
     demands: &'a DeclaredCoupledOutputDemands,
     settlement_demands: Option<&'a SettlementDemandPlanner<'a>>,
-    settlement_roster: &'a [SettlementRoute],
+    settlement_roster: RefCell<BTreeSet<SettlementRoute>>,
     settlement_consumed_fresh: Cell<bool>,
     root: crate::domain_computation::primary_graph::provider::WorthQueryCoupledRoot, // attempt or settlement
     rounds: RefCell<synchronous_outputs::rounds::limits::ProducerRoundBudget>,
@@ -154,12 +158,10 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
     }
     pub fn with_settlement_demands(
         mut self,
-        roster: &'a [SettlementRoute],
         planner: &'a SettlementDemandPlanner<'a>,
     ) -> Self {
         assert!(self.root.settlement_root().is_some());
         self.settlement_demands = Some(planner);
-        self.settlement_roster = roster;
         self
     }
 
@@ -184,7 +186,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             request,
             demands,
             settlement_demands: None,
-            settlement_roster: &[],
+            settlement_roster: RefCell::new(Default::default()),
             settlement_consumed_fresh: Cell::new(false),
             root,
             rounds: RefCell::new(

@@ -78,6 +78,27 @@ impl CreatorCustody {
             })?;
         Ok(())
     }
+
+    /// Whether the authored writer allocated this full-generation entity.
+    pub fn authored_entity(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        entity: EntityId,
+    ) -> Result<bool, TransactionCommitError> {
+        execution
+            .run_native_with_checkpoint(|context| {
+                let levels = usize::BITS - self.records.len().max(1).leading_zeros();
+                checkpoint(context, u64::from(levels) * 11 * 4 + 1)
+                    .map_err(custody::execution_stop)?;
+                Ok(self
+                    .records
+                    .get(&RecordRef::Entity(entity))
+                    .is_some_and(|(writer, _)| *writer == Writer::Authored))
+            })
+            .map_err(custody::execution_stop)?
+            .0
+    }
+
     pub fn require(
         &self,
         execution: &ExecutionRequest<'_, '_>,

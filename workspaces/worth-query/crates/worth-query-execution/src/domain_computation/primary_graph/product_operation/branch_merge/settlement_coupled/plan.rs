@@ -1,5 +1,5 @@
 //! Select declared outputs against the actual applied settlement prefix.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{
     AspectFieldLocator, AspectValue, CanonicalFieldPath, LocatorAuthority,
@@ -10,10 +10,13 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
+    mvcc::{RelationalAuthoredCoupledCandidate, TransactionCommitError},
+    transactions::CommitExecutionDenialKind,
     runtime::{RelationalAppliedCandidateReadIdentity, RelationalPinnedRead, RelationalRuntime},
 };
 use worth_runtime_world::facade::ProductBranchObservation;
 
+use super::super::intents::Birth;
 use super::super::recompute::{affected, retained, Retained};
 use super::super::subject_reach::reach_column;
 use super::super::{outcome::WorthQueryMergePreview, WorthQueryBranchMergeDenial as Denial};
@@ -27,13 +30,14 @@ type Candidate = RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>;
 pub(super) struct PlannedCoupledOutput {
     pub(super) family_idx: usize,
     pub(super) family: &'static str,
+    pub(super) source: EntityId,
     pub(super) key: AspectValue,
 }
 
 /// The retained lineage and side outputs available before the merge runs.
 pub(super) struct RecomputePlan {
     retained: Vec<Retained>,
-    drafted: BTreeSet<(usize, EntityId)>,
+    drafted: BTreeMap<(usize, EntityId), Option<AspectValue>>,
     keys: Vec<(KindId, AspectFieldLocator)>,
 }
 
@@ -72,7 +76,7 @@ impl RecomputePlan {
                 let family = declared
                     .iter()
                     .position(|entry| entry.name() == output.family())?;
-                Some((family, output.source()))
+                Some(((family, output.source()), output.key().cloned()))
             })
             .collect();
         Ok(Self {
@@ -90,7 +94,7 @@ impl RecomputePlan {
         self.retained
             .iter()
             .map(|out| (out.family, out.source))
-            .chain(self.drafted.iter().copied())
+            .chain(self.drafted.keys().copied())
             .map(|(family, source)| (families[family].family().name(), source))
             .collect::<BTreeSet<_>>()
             .into_iter()
@@ -102,7 +106,7 @@ impl RecomputePlan {
         execution: &ExecutionRequest<'_, '_>,
         runtime: &RelationalRuntime,
         target: &ProductBranchObservation,
-        staged: &Candidate,
+        (candidate, staged): (&RelationalAuthoredCoupledCandidate<'_>, &Candidate),
         families: &[WorthQuerySettlementCoupledFamily],
     ) -> Result<Vec<PlannedCoupledOutput>, Denial> {
         let snapshot = crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(
@@ -118,7 +122,7 @@ impl RecomputePlan {
                 let retained = &self.retained[at];
                 (retained.family, retained.source)
             })
-            .chain(self.drafted.iter().copied());
+            .chain(self.drafted.keys().copied());
 
         let mut scoped = BTreeSet::new();
         let mut planned = Vec::new();
@@ -126,16 +130,52 @@ impl RecomputePlan {
             if !scoped.insert((family_idx, source)) {
                 continue;
             }
-            let Some(key) = self.key(execution, staged, family_idx, source)? else {
+            let Some((source, key)) =
+                self.staged_source(execution, candidate, staged, family_idx, source)?
+            else {
                 continue;
             };
             planned.push(PlannedCoupledOutput {
                 family_idx,
                 family: families[family_idx].family().name(),
+                source,
                 key,
             });
         }
         Ok(planned)
+    }
+
+    fn staged_source(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        candidate: &RelationalAuthoredCoupledCandidate<'_>,
+        staged: &Candidate,
+        family: usize,
+        source: EntityId,
+    ) -> Result<Option<(EntityId, AspectValue)>, Denial> {
+        if let Some(key) = self.key(execution, staged, family, source)? {
+            return Ok(Some((source, key)));
+        }
+        let Some(key) = self.drafted.get(&(family, source)).and_then(Option::as_ref) else {
+            return Ok(None);
+        };
+        let reference = Birth::Fresh.entity_reference(source, self.keys[family].0);
+        let restored = candidate
+            .settlement_created_entity(execution, &reference)
+            .map_err(|error| match error {
+                TransactionCommitError::Execution { denial, .. } => {
+                    let CommitExecutionDenialKind::Cause(cause) = denial.kind;
+                    Denial::Read(cause)
+                }
+                _ => Denial::NotAdmissible,
+            })?;
+        let Some(restored) = restored else {
+            return Ok(None);
+        };
+        if self.key(execution, staged, family, restored)?.as_ref() != Some(key) {
+            return Err(Denial::NotAdmissible);
+        }
+        Ok(Some((restored, key.clone())))
     }
 
     fn mark(
@@ -146,7 +186,7 @@ impl RecomputePlan {
         staged: &Candidate,
     ) -> Result<Vec<bool>, Denial> {
         self.retained.iter().map(|output| {
-            if output.moved || self.drafted.contains(&(output.family, output.source)) {
+            if output.moved || self.drafted.contains_key(&(output.family, output.source)) {
                 return Ok(true);
             }
             for fact in output.facts.postconditions().iter() {

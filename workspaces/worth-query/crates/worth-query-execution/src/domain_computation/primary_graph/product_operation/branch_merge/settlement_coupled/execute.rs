@@ -107,7 +107,7 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         };
         let pin = candidate.pin_source(execution)?;
         let outputs = graph.with_runtime(execution, |runtime|
-            plan.select(execution, runtime, target, &pin, coupling.families)
+            plan.select(execution, runtime, target, (candidate, &pin), coupling.families)
         ).map_err(|cause| {
             denied.replace(Some(cause));
             WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ForeignSource, "settlement plan")
@@ -117,8 +117,11 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
                 WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ForeignSource, item.family)
             })
         }).collect::<Result<Vec<_>, _>>()?;
+        let live_roster = roster.iter().copied()
+            .chain(outputs.iter().map(|item| (item.family, item.source)))
+            .collect();
         staged.replace(Some(pin));
-        Ok(demands)
+        Ok((demands, live_roster))
     };
 
     let demands = DeclaredCoupledOutputDemands::default();
@@ -133,7 +136,7 @@ pub(in super::super) fn try_publish_coupled<Schema: ApplicationSchema>(
         &demands,
         WorthQueryCoupledRoot::settlement(),
     )
-    .with_settlement_demands(&roster, &plan_demands);
+    .with_settlement_demands(&plan_demands);
 
     let moves = application
         .product_runtime()

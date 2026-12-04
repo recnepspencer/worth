@@ -19,11 +19,13 @@ use contracts::transactions::data::outcomes::created_entity_bindings::CommitCrea
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::required_output_origin::CanonicalRequiredOutputOrigin;
 use contracts::publication::data::authored_retirement_refusal::AuthoredRetirementRefusal as Cause;
 
+use super::net_plan::CreatorCustody;
+
 /// A first entry: its posture, and a route no earlier part has entered.
 pub fn admit(
     binding: &BoundAuthoredCoupling,
     runtime_instance_id: u64,
-    created_entities: &CommitCreatedEntityBindings,
+    creations: (&CommitCreatedEntityBindings, &CreatorCustody),
     parts: &[CoupledPublicationPart],
     execution: &ExecutionRequest<'_, '_>,
     publication: &RelationalCoupledProducerPosture,
@@ -31,7 +33,7 @@ pub fn admit(
     let prior = admit_posture(
         binding,
         runtime_instance_id,
-        created_entities,
+        creations,
         execution,
         publication,
     )?;
@@ -48,7 +50,7 @@ pub fn admit(
 pub fn admit_posture(
     binding: &BoundAuthoredCoupling,
     runtime_instance_id: u64,
-    created_entities: &CommitCreatedEntityBindings,
+    creations: (&CommitCreatedEntityBindings, &CreatorCustody),
     execution: &ExecutionRequest<'_, '_>,
     publication: &RelationalCoupledProducerPosture,
 ) -> Result<Option<Arc<CanonicalRequiredOutputOrigin>>, TransactionCommitError> {
@@ -60,8 +62,11 @@ pub fn admit_posture(
     if !publication.admitted_by(&binding.installed) {
         return Err(foreign());
     }
-    // A settlement admits writers only for the sources its coupling named.
-    if !binding.owners.source.admits_settlement_source(subject) {
+    let (created_entities, creators) = creations;
+    // A settlement admits the roster and sources its own prefix brought in.
+    if !binding.owners.source.admits_settlement_source(subject)
+        && !creators.authored_entity(execution, subject)?
+    {
         return Err(reject_extra_owner(
             &binding.owners,
             subject,

@@ -1,5 +1,5 @@
 /-
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:100-172 sha256:52d03966b8d1838d571f2b475dc83e124c9db192ac6f19608d3d6a7f8f0e03c6
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/plan.rs:104-212 sha256:7274adb56aab2c38c47c351754631f851622835d96e6879a96eeffc3d77598d6
 -/
 
 /-
@@ -21,7 +21,7 @@ proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/po
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:150-182 sha256:6877d24e4382f244df778552645fae5edfaccbbd18c742a20eb19304dfe37ae9
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:191-206 sha256:a5ca249d0fce2b3843e408b4118fed504c82bc14c54d0e8ce8e90d10dada9508
 proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled.rs:232-259 sha256:ecafb5f94f26bea237803028aa7de03bbaf84387a95bbb7bc7cd7faff3a350fc
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:146-182 sha256:8be3a8c4eba57d34fdd24a6702ff160ffd081b7145b801d44ff8da0dcdff63ce
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branch_merge/settlement_coupled/execute.rs:149-185 sha256:8be3a8c4eba57d34fdd24a6702ff160ffd081b7145b801d44ff8da0dcdff63ce
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:26-31 sha256:3b6d0c0111a7552d9870ba41a9cb497f3dc0e016956ca0bf117af88e0ab3da32
 proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/provider/branch_commit_coordination.rs:128-139 sha256:3b53faa04f73500259649b700daecf726446eab93f8e0054aa2732042a0ff9cf
 -/
