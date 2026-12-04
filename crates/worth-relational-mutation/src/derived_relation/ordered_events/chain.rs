@@ -18,8 +18,22 @@ pub(super) fn validate_candidates<Port: SourceRead>(
     for seed in &seeds {
         prefix(source, *seed)?;
     }
-    // Validation precedes every retirement-pruned membership traversal.
-    successors(source, &seeds, None, true)?;
+    // Validation precedes retirement pruning. A completed suffix can stop a
+    // later validation walk even when that row will visit only part of it.
+    let validated = walk(
+        &seeds,
+        &mut Successors {
+            source,
+            mode: SuccessorWalk::ValidateUnseen,
+        },
+    )?;
+    for event in validated {
+        source.prefix_work(source.memo.validated_successors.len())?;
+        source
+            .read
+            .retain(size_of::<EntityId>() + 4 * size_of::<usize>())?;
+        source.memo.validated_successors.insert(event);
+    }
     Ok(ValidatedEventCandidates { seeds })
 }
 
@@ -84,20 +98,20 @@ impl<Port: SourceRead> BreadthFirstRead for Prefix<'_, '_, Port> {
 pub(super) fn successors<Port: SourceRead>(
     source: &mut EventSource<'_, Port>,
     seeds: &[EntityId],
-    row: Option<EntityId>,
-    validate: bool,
+    mode: SuccessorWalk,
 ) -> Result<BTreeSet<EntityId>, Denial> {
-    let mut policy = Successors {
-        source,
-        row,
-        validate,
-    };
-    walk(seeds, &mut policy)
+    walk(seeds, &mut Successors { source, mode })
 }
+
+pub(super) enum SuccessorWalk {
+    ValidateAll,
+    ValidateUnseen,
+    LiveRow(EntityId),
+}
+
 struct Successors<'a, 'b, Port> {
     source: &'a mut EventSource<'b, Port>,
-    row: Option<EntityId>,
-    validate: bool,
+    mode: SuccessorWalk,
 }
 impl<Port: SourceRead> BreadthFirstRead for Successors<'_, '_, Port> {
     type Error = Denial;
@@ -120,23 +134,30 @@ impl<Port: SourceRead> BreadthFirstRead for Successors<'_, '_, Port> {
         _: usize,
         mut enqueue: impl FnMut(&mut Self, EntityId) -> Result<(), Denial>,
     ) -> Result<(), Denial> {
+        if matches!(self.mode, SuccessorWalk::ValidateUnseen) {
+            self.source
+                .prefix_work(self.source.memo.validated_successors.len())?;
+            if self.source.memo.validated_successors.contains(&event) {
+                return Ok(());
+            }
+        }
         let index = self
             .source
             .leaf(self.source.recipe.predecessor, event, true)?;
         // Keep the genuine raw record roster borrowed only across checkpoints;
         // records are Copy and the support vector may grow on the next read.
-        let count = self.source.support[index].physical_relations().len();
+        let count = self.source.memo.support[index].physical_relations().len();
         for i in 0..count {
             self.source.read.checkpoint(1)?;
-            let record = self.source.support[index].physical_relations()[i];
+            let record = self.source.memo.support[index].physical_relations()[i];
             let successor = record.source;
-            if self.validate {
+            if !matches!(self.mode, SuccessorWalk::LiveRow(_)) {
                 if self.source.next(successor)? != Some((event, record.relation_id)) {
                     return Err(Definition::InvalidEventChain.into());
                 }
                 self.source.remember_prefix(successor)?;
             }
-            if let Some(row) = self.row
+            if let SuccessorWalk::LiveRow(row) = self.mode
                 && self.source.retired_at(successor, row)?
             {
                 continue;

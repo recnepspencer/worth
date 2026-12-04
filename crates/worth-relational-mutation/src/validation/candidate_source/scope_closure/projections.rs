@@ -1,6 +1,7 @@
 //! Endpoint lifecycle, scalar writes and rewiring pull back to actual Source rows.
 use worth_relational_contracts::internal_port::validation::candidate_source::program::projection_routes::ManagedIndexSourceProjectionRouteFieldsPort as _;
 use super::*;
+use crate::derived_relation::evaluation::evaluate_position;
 
 pub(super) fn pullback(
     registry: &RelationalSchemaRegistry,

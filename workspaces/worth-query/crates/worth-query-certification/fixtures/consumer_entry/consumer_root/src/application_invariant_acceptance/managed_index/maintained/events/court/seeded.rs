@@ -6,7 +6,12 @@ use super::*;
 #[test]
 fn an_initialized_ordered_chain_lends_each_seeded_scope_its_own_step() {
     let records = Arc::new(rule::Calls::default());
-    let world = host::install_events_seeded(Arc::clone(&records));
+    let world = host::install_events_seeded(
+        Arc::clone(&records),
+        &["A", "E"],
+        [("A", "x".to_owned()), ("E", "e".to_owned())],
+        Some(("E", "A")),
+    );
     let scope = authentication::request_scope();
     let principal = authentication::block_on(
         authentication::admit(world.installed_schema()).authenticate(
@@ -67,4 +72,66 @@ fn an_initialized_ordered_chain_lends_each_seeded_scope_its_own_step() {
         ],
         "each seeded scope lends its own step"
     );
+}
+
+mod cost {
+    use super::*;
+
+    #[test]
+    fn ordered_source_bootstrap_allocations_and_work_follow_row_count() {
+        crate::application_invariant_acceptance::managed_index::lifecycle::isolated_allocation_case(
+            bootstrap_growth,
+            concat!(
+                module_path!(),
+                "::ordered_source_bootstrap_allocations_and_work_follow_row_count"
+            ),
+        );
+    }
+
+    fn bootstrap_growth() {
+        let small = bootstrap(1000);
+        let large = bootstrap(2000);
+        println!("ordered Source bootstrap 1000={small:?}, 2000={large:?} (charged work, allocated bytes, wall time)");
+        assert!(
+            small.0 > 0 && large.0 <= small.0 * 5 / 2,
+            "charged work: {} -> {}",
+            small.0,
+            large.0
+        );
+        assert!(
+            small.1 > 0 && large.1 <= small.1 * 5 / 2,
+            "allocated bytes: {} -> {}",
+            small.1,
+            large.1
+        );
+    }
+
+    fn bootstrap(count: usize) -> (u64, usize, std::time::Duration) {
+        use crate::application_invariant_acceptance::managed_index::lifecycle::ALLOCATOR;
+        let records = Arc::new(rule::Calls::default());
+        let region = stats_alloc::Region::new(ALLOCATOR);
+        let clock = worth_execution::MonotonicClock::system();
+        let started = clock.now();
+        let (_world, work) = crate::application_invariant_acceptance::managed_index::maintained::court::prefix_growth::invoice(|| {
+            // The empty directory rules out the isolated-birth shortcut. All Source
+            // rows belong to one scope in the same bootstrap candidate.
+            host::install_events_seeded(
+                Arc::clone(&records),
+                &["A", "empty"],
+                (0..count).map(|i| ("A", format!("row-{i:04}"))),
+                None,
+            )
+        });
+        let elapsed = clock.now().duration_since(started);
+        let allocated = region.change().bytes_allocated;
+        let observed = records.observed.lock().unwrap();
+        assert_eq!(
+            observed
+                .iter()
+                .map(|(_, _, [_, proposed])| proposed.len())
+                .sum::<usize>(),
+            count,
+        );
+        (work, allocated, elapsed)
+    }
 }

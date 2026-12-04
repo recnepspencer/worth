@@ -52,7 +52,7 @@ fn propagate<Port: SourceRead>(
             seeds.push(event);
         }
     }
-    let members = chain::successors(source, &seeds, Some(row), false)?;
+    let members = chain::successors(source, &seeds, chain::SuccessorWalk::LiveRow(row))?;
     let mut result = BTreeSet::new();
     for member in members {
         insert_member(source.read, &mut result, member.into())?;

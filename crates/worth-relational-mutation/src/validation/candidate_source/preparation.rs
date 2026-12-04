@@ -1,4 +1,5 @@
 //! Borrow the applied Native Source; seal each root under that same custody.
+use super::projection::inverse_membership::InverseMembershipReads;
 use super::scope_closure::PreparedManagedIndexScopeClosure;
 use super::{
     ManagedIndexSourcePreparationDenial as Denial, ManagedIndexSourceProgram,
@@ -11,7 +12,7 @@ use crate::contracts::validation::candidate_source::availability::ManagedIndexSo
 use crate::contracts::validation::candidate_source::program::ManagedIndexSourceProgramFieldsPort as _;
 use crate::validation::custom_rule::structural_views::StructuralAspectStateView;
 use crate::validation::custom_rule::structural_views::StructuralRelationView;
-use std::{any::Any, sync::Arc};
+use std::{any::Any, collections::BTreeSet, sync::Arc};
 
 pub mod home_catalog;
 pub mod ordered_predecessor;
@@ -40,9 +41,10 @@ pub struct ManagedIndexSourceScope<'a> {
     correspondence: Option<&'a super::correspondence::NativeManagedSourceCorrespondence<'a>>,
     pub(crate) program: &'a ManagedIndexSourceProgram,
     pub(crate) scope: EntityId,
-    pub(crate) changed: &'a std::collections::BTreeSet<EntityId>,
+    pub(crate) changed: Option<&'a BTreeSet<EntityId>>,
     closure: &'a PreparedManagedIndexScopeClosure,
     pub(crate) views: &'a SourceViews<'a>,
+    inverse_membership: &'a [InverseMembershipReads; 2],
     pub(crate) availability: ManagedIndexSourceAvailability,
     pub(crate) committed_available: bool,
 }
@@ -106,7 +108,7 @@ impl<'a> ManagedIndexSourceScope<'a> {
         }
     }
     pub fn changed_entities(&self) -> impl Iterator<Item = EntityId> + '_ {
-        self.changed.iter().copied()
+        self.changed.into_iter().flatten().copied()
     }
     /// Row-kind and projection-endpoint entities whose own entity record
     /// (fields or lifecycle) changed on either side of this commit, distinct
@@ -160,7 +162,7 @@ impl<'a> ManagedIndexSourceScope<'a> {
             .read_budget()
             .claim_retained(
                 self.changed
-                    .len()
+                    .map_or(0, BTreeSet::len)
                     .checked_mul(size_of::<(
                         Option<ManagedIndexSourceOccurrence>,
                         Option<PreparedManagedIndexSourceOccurrence>,
@@ -171,9 +173,8 @@ impl<'a> ManagedIndexSourceScope<'a> {
             .map_err(ReadDenial::Structural)?;
         let before = self.committed()?;
         let after = self.proposed();
-        self.changed
-            .iter()
-            .map(|row| Ok((before.occurrence(*row)?, after.prepare_occurrence(*row)?)))
+        self.changed_entities()
+            .map(|row| Ok((before.occurrence(row)?, after.prepare_occurrence(row)?)))
             .collect()
     }
 
@@ -208,6 +209,7 @@ impl<'a> ManagedIndexSourceScope<'a> {
                     },
                     audience: self.program.owner_field_0().issuer.admit(),
                     interpretation: self.interpretation,
+                    inverse_membership: Some(&self.inverse_membership[usize::from(!before)]),
                     before,
                 },
             },
@@ -229,7 +231,7 @@ impl<'a> ManagedIndexSourceScope<'a> {
             committed,
             proposed,
             availability: self.availability,
-            source_changed: !self.changed.is_empty(),
+            source_changed: self.changed.is_some_and(|rows| !rows.is_empty()),
             changes,
         }
     }
@@ -247,11 +249,6 @@ pub struct PreparedManagedIndexSourceRoot {
 
 pub struct PreparedSourceProgram {
     pub program: ManagedIndexSourceProgram,
-    pub affected_scopes: std::collections::BTreeSet<EntityId>,
-    #[allow(
-        dead_code,
-        reason = "Original diagnostic, proof and funding custody remains owned through retirement"
-    )]
     pub closure: PreparedManagedIndexScopeClosure,
     pub roots: Vec<PreparedManagedIndexSourceRoot>,
     pub _work: crate::validation::custom_rule::CustomInvariantWorkMeter,
@@ -264,6 +261,7 @@ pub struct ManagedIndexSourcePreparationInputs<'a> {
     pub correspondence: Option<&'a super::correspondence::NativeManagedSourceCorrespondence<'a>>,
     pub program: &'a ManagedIndexSourceProgram,
     pub closure: &'a PreparedManagedIndexScopeClosure,
+    pub scheduled_scopes: &'a BTreeSet<EntityId>,
     pub views: SourceViews<'a>,
     pub availability: ManagedIndexSourceAvailability,
     pub home_target: bool,
@@ -278,7 +276,9 @@ pub fn prepare_source_loan<'a>(
         correspondence: inputs.correspondence,
         program: inputs.program,
         closure: inputs.closure,
+        scheduled_scopes: inputs.scheduled_scopes,
         views: inputs.views,
+        inverse_membership: Default::default(),
         availability: inputs.availability,
         basis,
         committed_available: !inputs.home_target && basis.materialization_is_complete(),
@@ -291,7 +291,9 @@ pub struct ManagedIndexSourcePreparation<'a> {
         Option<&'a super::correspondence::NativeManagedSourceCorrespondence<'a>>,
     pub(crate) program: &'a ManagedIndexSourceProgram,
     pub(crate) closure: &'a PreparedManagedIndexScopeClosure,
+    scheduled_scopes: &'a BTreeSet<EntityId>,
     pub(crate) views: SourceViews<'a>,
+    inverse_membership: [InverseMembershipReads; 2],
     pub(crate) availability: ManagedIndexSourceAvailability,
     pub(crate) basis:
         &'a worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis,
@@ -315,17 +317,17 @@ impl ManagedIndexSourcePreparation<'_> {
         self.views.after.read_budget()
     }
     pub fn scopes(&self) -> impl ExactSizeIterator<Item = ManagedIndexSourceScope<'_>> {
-        self.closure
-            .scopes
+        self.scheduled_scopes
             .iter()
-            .map(|(&scope, changed)| ManagedIndexSourceScope {
+            .map(|&scope| ManagedIndexSourceScope {
                 interpretation: self.interpretation,
                 correspondence: self.correspondence,
                 program: self.program,
                 scope,
-                changed,
+                changed: self.closure.scopes.get(&scope),
                 closure: self.closure,
                 views: &self.views,
+                inverse_membership: &self.inverse_membership,
                 availability: self.availability,
                 committed_available: self.committed_available,
             })
@@ -335,10 +337,10 @@ impl ManagedIndexSourcePreparation<'_> {
         &self,
         roots: &[PreparedManagedIndexSourceRoot],
     ) -> Result<(), Denial> {
-        if roots.len() != self.closure.scopes.len() {
+        if roots.len() != self.scheduled_scopes.len() {
             return Err(Denial::IncompletePreparation);
         }
-        for ((scope, _), root) in self.closure.scopes.iter().zip(roots) {
+        for (scope, root) in self.scheduled_scopes.iter().zip(roots) {
             if root.scope != *scope
                 || root.program != *self.program
                 || root.availability != self.availability

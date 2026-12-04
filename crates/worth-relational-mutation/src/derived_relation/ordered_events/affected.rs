@@ -40,7 +40,8 @@ fn side(
         members: BTreeSet::new(),
         support: Vec::new(),
     };
-    let mut source = EventSource::new(registry, definition, recipe, read);
+    let mut memo = EventMemo::default();
+    let mut source = EventSource::new(registry, definition, recipe, read, &mut memo);
     let (event_kind, row_kind) = domains(definition, recipe);
     let mut seeds = BTreeSet::new();
     let mut rows = BTreeSet::new();
@@ -94,7 +95,7 @@ fn side(
     if reverse {
         // Only prefixes of actual changed events contribute these rows;
         // future introductions are not swept into every changed-row cohort.
-        for event in std::mem::take(&mut source.valid_prefix) {
+        for event in std::mem::take(&mut source.memo.valid_prefix) {
             for node in [recipe.introduced, recipe.retired] {
                 for row in source.targets(node, event, false)? {
                     insert_member(source.read, &mut rows, row.into())?;
@@ -105,11 +106,12 @@ fn side(
             insert_member(source.read, &mut combined.members, row)?;
         }
     } else {
-        for event in chain::successors(&mut source, &live_seeds, None, true)? {
+        for event in chain::successors(&mut source, &live_seeds, chain::SuccessorWalk::ValidateAll)?
+        {
             insert_member(source.read, &mut combined.members, event.into())?;
         }
     }
-    super::super::support::append(source.read, &mut combined.support, source.support)?;
+    combined.support = memo.into_support();
     Ok(combined)
 }
 fn domains(definition: &Handle, recipe: Recipe) -> (KindId, KindId) {

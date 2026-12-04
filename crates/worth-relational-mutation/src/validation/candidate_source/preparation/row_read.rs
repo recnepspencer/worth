@@ -66,17 +66,25 @@ impl<'source> ManagedIndexSourceRows<'source> {
         data: &DerivedRelationData,
         member: EntityId,
     ) -> Result<(), ReadDenial> {
+        if !self.contains_member(data, member)? {
+            return Err(Definition::RecordUnavailable.into());
+        }
+        Ok(())
+    }
+    pub(super) fn contains_member(
+        &self,
+        data: &DerivedRelationData,
+        member: EntityId,
+    ) -> Result<bool, ReadDenial> {
         let levels = u64::from(usize::BITS - data.endpoints().len().max(1).leading_zeros()) + 1;
         self.projection
             .checkpoint(levels * size_of::<NativeMemberKey>() as u64)?;
-        if data
+        let present = data
             .endpoints()
             .binary_search(&NativeMemberKey::Entity(member))
-            .is_err()
-        {
-            return Err(Definition::RecordUnavailable.into());
-        }
-        self.projection.checkpoint(0)
+            .is_ok();
+        self.projection.checkpoint(0)?;
+        Ok(present)
     }
     /// Validate the actual current forward acquisition, including this complete row.
     pub fn prepare_row_from_read<'read>(

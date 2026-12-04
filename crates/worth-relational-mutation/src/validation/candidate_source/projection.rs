@@ -83,6 +83,7 @@ pub mod access;
 pub use access::applied_rows;
 pub use access::selected_rows;
 pub mod content;
+pub(super) mod inverse_membership;
 pub use access::PreparedManagedIndexRelationRead;
 pub(in crate::internal_port::validation::candidate_source) use access::SourceProjectionBacking;
 pub(in crate::internal_port::validation::candidate_source) use access::SourceProjectionRetention;

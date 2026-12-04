@@ -154,17 +154,8 @@ fn evaluation<'a>(
     registry: &'a RelationalSchemaRegistry,
     source: &'a mut Source,
 ) -> Evaluation<'a, Source> {
-    Evaluation {
-        registry,
-        root_definition: registry.derived_relation(&identity("union")).unwrap(),
-        read: source,
-        retain_support: true,
-        pending: Vec::new(),
-        values: MemoValues::default(),
-        entities: BTreeMap::new(),
-        relations: BTreeMap::new(),
-        adjacency: BTreeSet::new(),
-    }
+    let definition = registry.derived_relation(&identity("union")).unwrap();
+    Evaluation::new(registry, &definition, source, true).unwrap()
 }
 #[test]
 fn local_keys_preserve_named_identity_coordinates_and_total_order() {

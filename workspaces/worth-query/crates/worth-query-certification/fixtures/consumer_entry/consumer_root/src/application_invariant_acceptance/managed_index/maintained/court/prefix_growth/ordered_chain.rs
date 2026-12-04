@@ -9,15 +9,16 @@ mod cost {
             let with = chain::fan_out::rename_inherited(count, true);
             let without = chain::fan_out::rename_inherited(count, false);
             eprintln!("inherited rename at {count}: {without} without the loan, {with} with it");
-            with.saturating_sub(without)
+            (with, with - without)
         };
-        let (small, large) = (work(16), work(64));
-        // The loan's own share: four times the chain is near four times the
-        // invocations; a per-scope rediscovery of the shared row would be
-        // near sixteen.
+        let ((small, small_loan), (large, large_loan)) = (work(16), work(64));
         assert!(
-            large <= small.max(1) * 8,
-            "the loan's SDK work: {small} -> {large}"
+            large <= small * 5,
+            "total rename SDK work: {small} -> {large}"
+        );
+        assert!(
+            small_loan > 0 && large_loan <= small_loan * 5,
+            "the loan's SDK work: {small_loan} -> {large_loan}"
         );
     }
     #[test]
