@@ -144,8 +144,11 @@ impl SnapshotHandles {
         self.active.handle(runtime_instance_id, snapshot_id)
     }
 
-    pub fn active_reading_basis(&self, snapshot_id: SnapshotId) -> Option<VisibilitySnapshotBasis> {
-        self.active.reading_basis(snapshot_id)
+    pub fn active_selected_basis(
+        &self,
+        snapshot_id: SnapshotId,
+    ) -> Option<VisibilitySnapshotBasis> {
+        self.active.selected_basis(snapshot_id)
     }
 
     pub fn active_reading_binding(
@@ -216,11 +219,11 @@ impl SnapshotHandles {
         self.published.handle(runtime_instance_id, snapshot_id)
     }
 
-    pub fn published_reading_basis(
+    pub fn published_selected_basis(
         &self,
         snapshot_id: SnapshotId,
     ) -> Option<VisibilitySnapshotBasis> {
-        self.published.reading_basis(snapshot_id)
+        self.published.selected_basis(snapshot_id)
     }
 
     pub fn published_reading_binding(

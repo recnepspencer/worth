@@ -201,7 +201,7 @@ impl WorthQueryApplicationBasisLease {
                 .core()
                 .snapshot
                 .as_ref()
-                .is_some_and(|snapshot| runtime.read_truth().project_snapshot(snapshot).is_some())
+                .is_some_and(|snapshot| runtime.read_truth().snapshot_is_readable(snapshot))
     }
 
     pub fn release(self) -> WorthQueryApplicationBasisReleaseReceipt {

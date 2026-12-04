@@ -11,11 +11,17 @@ impl BasisSelections {
         basis: Option<&super::PreparedIndexBasisSelection>,
     ) -> Option<(u64, u64)> {
         use super::super::generation_catalog::insertion_quote::add;
+        let mut tail_width = self
+            .retirement
+            .tail()
+            .and_then(|(branch, _)| branch)
+            .map_or(0, |branch| branch.0.len());
         if let Some(basis) = basis {
+            let width = basis.branch.0.len();
             return super::payment::outer(
                 self.entries.len().checked_add(2)?,
-                self.retirement.len().checked_add(2)?,
-                basis.branch.0.len() as u64,
+                width as u64,
+                tail_width.max(width),
             );
         }
         let maximum = self
@@ -24,15 +30,11 @@ impl BasisSelections {
             .checked_add(generations.len().checked_mul(2)?)?;
         let mut quote = (0, 0);
         for generation in generations {
+            let width = generation.source_branch_id.0.len();
+            tail_width = tail_width.max(width);
             add(
                 &mut quote,
-                super::payment::outer(
-                    maximum,
-                    self.retirement
-                        .len()
-                        .checked_add(generations.len().checked_mul(2)?)?,
-                    generation.source_branch_id.0.len() as u64,
-                )?,
+                super::payment::outer(maximum, width as u64, tail_width)?,
             )?;
             let previous = self
                 .get(

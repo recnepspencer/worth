@@ -8,7 +8,6 @@ use {
     worth_query_execution_contracts::facade::ConsumedOutputVerificationStop,
 };
 pub mod candidate_support;
-use std::any::Any;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBindingObservation;
 use worth_relational::facade::{
     identity::EntityId, runtime::RelationalRuntime, snapshots::SnapshotHandle,
@@ -95,7 +94,7 @@ impl SourceReadAuthorization {
         self.support.validate_current(execution, runtime, snapshot)
     }
 
-    pub fn same_truth<E: 'static>(
+    pub fn same_truth<E>(
         &self,
         other: &Self,
         admit: &mut impl FnMut(u64) -> Result<(), E>,
@@ -105,22 +104,24 @@ impl SourceReadAuthorization {
         {
             return Ok(false);
         }
-        let mut erased = |units: u64| admit(units).map_err(|err| Box::new(err) as Box<dyn Any>);
-        self.support
-            .same_conventional_support_dyn(&*other.support, &mut erased)
-            .map_err(|err| *err.downcast::<E>().expect("matching error type"))
+        let mut refusal = None;
+        let same = self
+            .support
+            .same_conventional_support_dyn(&*other.support, &mut |units| {
+                admit(units).map_err(|error| refusal = Some(error))
+            });
+        refusal.map_or_else(|| Ok(same == Ok(true)), Err)
     }
 
-    pub fn visit_loci<E: 'static>(
+    pub fn visit_loci<E>(
         &self,
         visit: &mut impl FnMut(SourceAuthorizationLocus<'_>) -> Result<(), E>,
     ) -> Result<bool, E> {
-        let mut erased = |locus: SourceAuthorizationLocus<'_>| {
-            visit(locus).map_err(|err| Box::new(err) as Box<dyn Any>)
-        };
-        self.support
-            .visit_loci_dyn(&mut erased)
-            .map_err(|err| *err.downcast::<E>().expect("matching error type"))
+        let mut refusal = None;
+        let visited = self
+            .support
+            .visit_loci_dyn(&mut |locus| visit(locus).map_err(|error| refusal = Some(error)));
+        refusal.map_or_else(|| Ok(visited == Ok(true)), Err)
     }
 }
 

@@ -60,15 +60,16 @@ impl GenerationCatalog {
     ) {
         self.artifact_visibility
             .insert(generation.generation_id, visibility);
-        let branches = self.scopes.entry(generation.index_id).or_default();
-        branches.entry(None).or_default().insert(&generation);
-        if let Some(scope) = branches.get_mut(branch) {
+        let scopes = self.scopes.entry(generation.index_id).or_default();
+        scopes.global.insert(&generation);
+        let name = branch.as_ref().expect("admission carries the branch");
+        if let Some(scope) = scopes.branches.get_mut(name) {
             scope.insert(&generation);
         } else {
             let key = branch
                 .take()
                 .expect("admission retains the exact branch key until installation");
-            branches.entry(Some(key)).or_default().insert(&generation);
+            scopes.branches.entry(key).or_default().insert(&generation);
         }
         self.commits
             .entry(generation.source_commit_id)
@@ -84,16 +85,16 @@ impl GenerationCatalog {
 
     pub(super) fn remove_bindings(&mut self, generation: &DerivedIndexGeneration) {
         self.artifact_visibility.remove(&generation.generation_id);
-        if let Some(branches) = self.scopes.get_mut(&generation.index_id) {
-            for branch in [None, Some(generation.applicability.branch_id.clone())] {
-                if let Some(scope) = branches.get_mut(&branch) {
-                    scope.remove(generation);
-                    if scope.is_empty() {
-                        branches.remove(&branch);
-                    }
+        if let Some(scopes) = self.scopes.get_mut(&generation.index_id) {
+            scopes.global.remove(generation);
+            let branch = &generation.applicability.branch_id;
+            if let Some(scope) = scopes.branches.get_mut(branch) {
+                scope.remove(generation);
+                if scope.is_empty() {
+                    scopes.branches.remove(branch);
                 }
             }
-            if branches.is_empty() {
+            if scopes.global.is_empty() {
                 self.scopes.remove(&generation.index_id);
             }
         }

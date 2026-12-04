@@ -8,6 +8,7 @@ use crate::domain_computation::primary_graph::{
 };
 use std::sync::Arc;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
+use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::{
     branch::AdmittedRelationalBranchBasis,
     identity::EntityId,
@@ -20,24 +21,23 @@ use worth_relational::facade::{
 
 /// Current admission supplies authority separately. This carries only declared
 /// operation membership and the running producer's authentic route coordinates.
-pub struct ProducerPredecessorReadAccess {
+pub struct ProducerPredecessorReadAccess<S: 'static> {
     pub state: Arc<ProducerPredecessorReadState>,
-    require: fn(&str, &str, EqualityTypeId) -> Result<(), WorthQueryProducerObservationReadDenial>,
+    contract: WorthQueryProducerObservationReadContract<S>,
     producer: &'static str,
     family: &'static str,
     epoch: [u8; 32],
     implementation: RequiredOutputProducingImplementation,
 }
-impl ProducerPredecessorReadAccess {
-    pub fn prepare<S, B>(
+impl<S: ApplicationSchema> ProducerPredecessorReadAccess<S> {
+    pub fn prepare<B>(
         required: &mut RequiredOutputDemandContext,
         edition: InstalledProducerEdition,
     ) -> Option<Self>
     where
-        S: ApplicationSchema + 'static,
         B: WorthQueryApplicationProducerBinding<S>,
     {
-        let access = Self::for_route::<S, B>(
+        let access = Self::for_route::<B>(
             required.publication_family(),
             required.key().source_epoch().checkpoint_identity().bytes(),
             edition,
@@ -45,16 +45,15 @@ impl ProducerPredecessorReadAccess {
         required.bind_predecessor_reads(Arc::clone(&access.state));
         Some(access)
     }
-    pub fn prepare_coupled<S, B>(
+    pub fn prepare_coupled<B>(
         handler: &mut crate::domain_computation::primary_graph::output_lineage::ProducerHandlerPreparation,
         epoch: [u8; 32],
         edition: InstalledProducerEdition,
     ) -> Option<Self>
     where
-        S: ApplicationSchema + 'static,
         B: WorthQueryApplicationProducerBinding<S>,
     {
-        let access = Self::for_route::<S, B>(
+        let access = Self::for_route::<B>(
             <B::OutputFamily as super::super::WorthQueryProducerOutputFamily<S>>::IDENTITY,
             epoch,
             edition,
@@ -62,19 +61,17 @@ impl ProducerPredecessorReadAccess {
         handler.bind_predecessor_reads(Arc::clone(&access.state));
         Some(access)
     }
-    fn for_route<S, B>(
+    fn for_route<B>(
         family: &'static str,
         epoch: [u8; 32],
         edition: InstalledProducerEdition,
     ) -> Option<Self>
     where
-        S: ApplicationSchema + 'static,
         B: WorthQueryApplicationProducerBinding<S>,
     {
-        B::PREDECESSOR_READS?;
         Some(Self {
             state: Arc::new(ProducerPredecessorReadState::default()),
-            require: require::<S, B>,
+            contract: B::PREDECESSOR_READS?,
             producer: B::IDENTITY,
             family,
             epoch,
@@ -84,18 +81,10 @@ impl ProducerPredecessorReadAccess {
             ),
         })
     }
-    pub fn require<S, O>(&self) -> Result<(), WorthQueryProducerObservationReadDenial>
-    where
-        S: ApplicationSchema,
-        O: ApplicationOperationMarkerIdentity<S> + 'static,
-    {
-        (self.require)(
-            O::IDENTIFIER,
-            O::InputBinding::IDENTITY_NAME,
-            EqualityTypeId::of::<O>(),
-        )
+    pub(crate) fn contract(&self) -> &WorthQueryProducerObservationReadContract<S> {
+        &self.contract
     }
-    pub fn select<S: ApplicationSchema>(
+    pub fn select(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
@@ -164,17 +153,4 @@ impl ProducerPredecessorReadAccess {
         *previous = Some(prior.clone());
         Ok((prior, basis))
     }
-}
-fn require<S, B>(
-    name: &str,
-    input: &str,
-    operation: EqualityTypeId,
-) -> Result<(), WorthQueryProducerObservationReadDenial>
-where
-    S: ApplicationSchema + 'static,
-    B: WorthQueryApplicationProducerBinding<S>,
-{
-    B::PREDECESSOR_READS
-        .ok_or(WorthQueryProducerObservationReadDenial::UndeclaredObservationRead)?
-        .require_identity(name, input, operation)
 }

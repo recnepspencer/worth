@@ -128,7 +128,9 @@ where
                 crate::basis::WorthQueryProductBranchAdmissionDenial::Stopped(stop) => {
                     super::temporal_reconstruction::denial::read_stopped(stop)
                 }
-                refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_) | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
+                refused @ (crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::BridgeBasis(_)
+                | crate::basis::WorthQueryProductBranchAdmissionDenial::Activation(_)) => {
                     bridge_denial(format!("product selection failed: {refused:?}"))
                 }
             })?;
@@ -180,7 +182,7 @@ where
                     denial.detail(),
                 )
             })?;
-        registry.apply_derived_runtime_reinstallation(prepared);
+        registry.apply_derived_runtime_reinstallation(prepared)?;
         self.inner
             .runtime
             .granular_invalidation_ref()

@@ -28,7 +28,7 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
     mut state: HomeApplicationState<Schema, Program>,
     schema: InstalledNativeSchemaMeaning,
     restore_work: Option<worth_relational::facade::durability::CheckpointRestoreWork>,
-    owner: WorthQueryRelationalSourceOwner,
+    owner: worth_query_execution_lineage::facade::primary_graph::root::home_retirement::PrimaryGraphSourceCustody,
 ) -> (
     HomeApplicationState<Schema, Program>,
     WorthQueryPrimaryGraphBootstrap<Schema>,

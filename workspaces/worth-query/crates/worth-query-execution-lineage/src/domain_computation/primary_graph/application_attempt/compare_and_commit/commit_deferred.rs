@@ -40,9 +40,9 @@ impl From<crate::domain_computation::provider_session::WorthQueryProviderSession
             Provider::RelationalDeferred(deferred) => Self::RelationalDeferred(deferred),
             Provider::SourceCurrentnessRaced(stop) => Self::SourceCurrentnessRaced(stop),
             Provider::RequiredPrerequisitePending(kind) => Self::RequiredPrerequisitePending(
-                *kind
+                kind
                     .downcast::<crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind>()
-                    .expect("provider session prerequisite kind is WorthQueryOutputDemandDenialKind"),
+                    .map_or(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ForeignDemand, |kind| *kind),
             ),
         }
     }
@@ -58,9 +58,20 @@ impl WorthQueryApplicationCommitDeferred {
             detail: deferred.detail().to_owned(),
             counters: deferred.counters(),
             prerequisite_denial: deferred.into_prerequisite_denial_opaque().map(|denial| {
-                *denial
-                    .downcast::<crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial>()
-                    .expect("provider session prerequisite denial is WorthQueryOutputDemandDenial")
+                use crate::domain_computation::primary_graph::{
+                    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind,
+                };
+                denial
+                    .downcast::<WorthQueryOutputDemandDenial>()
+                    .map_or_else(
+                        |_| {
+                            WorthQueryOutputDemandDenial::new(
+                                WorthQueryOutputDemandDenialKind::ForeignDemand,
+                                "provider commit prerequisite",
+                            )
+                        },
+                        |denial| *denial,
+                    )
             }),
         }
     }

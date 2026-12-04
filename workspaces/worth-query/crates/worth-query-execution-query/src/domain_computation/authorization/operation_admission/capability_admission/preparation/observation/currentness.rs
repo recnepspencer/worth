@@ -154,8 +154,24 @@ where
     Input: ApplicationCapabilityRequest<Schema, Capability>,
 {
     use crate::domain_computation::provider_session::ManagedGraphWorkSessionPrimaryExt;
-    let snapshot = prepared.graph_work().mutation_snapshot().unwrap().clone();
-    let handle = prepared.graph_work().mutation_handle().unwrap().clone();
+    let foreign_lease = || {
+        WorthQueryOperationAuthorizationDenial::new(
+        worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
+            worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignRuntime,
+        ),
+        prepared.capability().contract().name(),
+    )
+    };
+    let snapshot = prepared
+        .graph_work()
+        .mutation_snapshot()
+        .ok_or_else(foreign_lease)?
+        .clone();
+    let handle = prepared
+        .graph_work()
+        .mutation_handle()
+        .ok_or_else(foreign_lease)?
+        .clone();
     let resolution = prepared
         .runtime()
         .runtime

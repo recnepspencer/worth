@@ -39,16 +39,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         self.all_stage_captures().get(1..).unwrap_or_default()
     }
     pub fn all_stage_captures(&self) -> &[CapturedAuthoredEditStage<S>] {
-        self.demands
-            .authored_stages
-            .as_ref()
-            .map(|stages| {
-                stages
-                    .downcast_ref::<Vec<CapturedAuthoredEditStage<S>>>()
-                    .expect("same-schema authored stage capture")
-                    .as_slice()
-            })
-            .unwrap_or_default()
+        self.authored_captures
     }
     pub fn require_authored_basis(&self) -> Result<(), CoupledSourceReadStop> {
         if let Some(stage) = self
@@ -119,13 +110,8 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             if let Some((target, earlier, later)) = cause.authored_stage_conflict() {
                 let ordinal = |position: usize| {
                     if position == 0 {
-                        self.demands
-                            .authored_stages
-                            .as_ref()
-                            .and_then(|stages| {
-                                stages.downcast_ref::<Vec<CapturedAuthoredEditStage<S>>>()
-                            })
-                            .and_then(|stages| stages.first())
+                        self.authored_captures
+                            .first()
                             .expect("authored prefix identity")
                             .identity
                             .ordinal()

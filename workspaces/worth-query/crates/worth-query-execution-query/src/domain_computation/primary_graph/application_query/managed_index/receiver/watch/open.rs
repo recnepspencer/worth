@@ -60,9 +60,10 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 .layout_ref()
                 .managed_source(I::NAME)
                 .ok_or(ReceiverCause::Refused(Refusal::UnsupportedMode))?;
-            let registry = crate::domain_computation::primary_graph::downcast_managed_views_arc(
+            let registry = crate::domain_computation::primary_graph::retain_managed_views(
                 graph.managed_derived_views(),
-            );
+            )
+            .ok_or(ReceiverCause::Refused(Refusal::ForeignGraph))?;
             let observation = context.selected.product().observation().clone();
             let source = &self.runtime.primary_provider.live_delivery_ref();
             let slot = registry.issue_predicate_slot(&execution).map_err(|cause| {

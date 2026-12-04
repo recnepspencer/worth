@@ -14,7 +14,7 @@ use worth_relational_contracts::internal_port::ThreadSafeArc;
 type ColdSymbolDirectory =
     Option<Arc<crate::storage::data::symbol_residency::RuntimeSymbolResidency>>;
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use crate::symbols::data::{
     StoredSymbolText, StringInterner, Symbol, SymbolTableSnapshot, SymbolTextLookupKey,
@@ -32,7 +32,7 @@ pub struct RuntimeSymbolTable(ThreadSafeArc<RuntimeSymbolTableBacking>);
 pub struct RuntimeSymbolTableBacking {
     state: RwLock<RuntimeSymbolState>,
     cold: RwLock<ColdSymbolDirectory>,
-    reservations: Arc<std::sync::Mutex<reservations::SymbolReservationDirectory>>,
+    reservations: OnceLock<Arc<Mutex<reservations::SymbolReservationDirectory>>>,
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
@@ -84,16 +84,17 @@ impl RuntimeSymbolTable {
         Self(ThreadSafeArc::new(RuntimeSymbolTableBacking {
             state: RwLock::new(state),
             cold: RwLock::new(cold),
-            reservations: Arc::default(),
+            reservations: OnceLock::new(),
             _memory: memory,
         }))
     }
 
     fn backing_bytes() -> Option<u64> {
         use worth_foundational::allocation_layout::arc_bytes;
-        let bytes = arc_bytes::<RuntimeSymbolTableBacking>()?.checked_add(arc_bytes::<
-            std::sync::Mutex<reservations::SymbolReservationDirectory>,
-        >()?)?;
+        // A funded owner can later reserve a symbol identity. Prepay its
+        // directory so that first write can install it without a second grant.
+        let bytes = arc_bytes::<RuntimeSymbolTableBacking>()?
+            .checked_add(arc_bytes::<Mutex<reservations::SymbolReservationDirectory>>()?)?;
         u64::try_from(bytes).ok()
     }
 

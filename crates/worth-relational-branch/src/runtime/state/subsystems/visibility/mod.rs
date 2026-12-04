@@ -129,11 +129,11 @@ impl VisibilitySubsystem {
         self.handles.active_handle(runtime_instance_id, snapshot_id)
     }
 
-    pub fn active_reading_basis(
+    pub fn active_selected_basis(
         &self,
         snapshot_id: SnapshotId,
     ) -> Option<crate::history::retention::VisibilitySnapshotBasis> {
-        self.handles.active_reading_basis(snapshot_id)
+        self.handles.active_selected_basis(snapshot_id)
     }
 
     pub fn active_reading_binding(
@@ -224,11 +224,11 @@ impl VisibilitySubsystem {
             .published_handle(runtime_instance_id, snapshot_id)
     }
 
-    pub fn published_reading_basis(
+    pub fn published_selected_basis(
         &self,
         snapshot_id: SnapshotId,
     ) -> Option<crate::history::retention::VisibilitySnapshotBasis> {
-        self.handles.published_reading_basis(snapshot_id)
+        self.handles.published_selected_basis(snapshot_id)
     }
 
     pub fn published_reading_binding(

@@ -3,8 +3,6 @@ use std::sync::OnceLock;
 
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
-use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
-
 use crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::SourceInvalidationOwner;
@@ -243,7 +241,7 @@ impl ConsumedOutputEvidence {
     pub fn establish_restored_before_commit(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        source_owner: &WorthQueryRelationalSourceOwner,
+        source_owner: &crate::domain_computation::primary_graph::root::home_retirement::PrimaryGraphSourceCustody,
     ) -> Result<(), ConsumedOutputVerificationStop> {
         if self.recorded().verification_requirement
             != Some(FullVerificationReason::CheckpointRestore)
@@ -275,12 +273,7 @@ impl ConsumedOutputEvidence {
                 | HeadCellRegistrationStop::BranchIdentity(_),
             ) => return Ok(()),
         }
-        let invalidation_owner = source_owner
-            .invalidation_owner_ref()
-            .as_any()
-            .downcast_ref::<crate::domain_computation::primary_graph::SourceInvalidationOwner>()
-            .expect("primary graph source carries SourceInvalidationOwner");
-        let established = self.establish_restored(invalidation_owner);
+        let established = self.establish_restored(&source_owner.invalidation_owner);
         match established {
             Err(SettlementRegistrationStop::Admission(stop)) => Err(map_admission_stop(stop)),
             Ok(_)

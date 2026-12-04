@@ -16,6 +16,14 @@ impl worth_query_execution_lineage::facade::ports::UnpublishedIdempotencyPort
         recovered::finish_recovered(&self.0, handle);
     }
 
+    fn finish_recovered_release(
+        &self,
+        handle: &ProductUnpublishedRecoveryHandle,
+        original: worth_runtime_world::facade::WorldReleasedOriginal,
+    ) {
+        recovered::finish_recovered_release(&self.0, handle, original);
+    }
+
     fn as_any(&self) -> &(dyn std::any::Any + Send + Sync) {
         self
     }

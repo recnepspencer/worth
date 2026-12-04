@@ -147,9 +147,10 @@ pub fn finish_authorized_compare(
     match compared {
         WorthQueryProviderCompareAndCommitOutcome::OutputAdoptionPrepared(adoption) => {
             use crate::domain_computation::provider_session::CommitDeferredPrimaryExt;
-            let adoption = *adoption
-                .downcast::<crate::domain_computation::primary_graph::provider::PreparedExecutedOutputAdoption>()
-                .expect("prepared output adoption payload is PreparedExecutedOutputAdoption");
+            let Ok(adoption) = adoption.downcast::<crate::domain_computation::primary_graph::provider::PreparedExecutedOutputAdoption>() else {
+                return mismatched_commit_payload("provider returned a mismatched prepared output adoption");
+            };
+            let adoption = *adoption;
             if !context.provider_session.same_session(adoption.session()) {
                 return WorthQueryProviderProgressionOutcome::Indeterminate(
                     recovery_evidence::unknown_commit_recovery_evidence(
@@ -196,25 +197,22 @@ pub fn finish_authorized_compare(
             ))
         }
         WorthQueryProviderCompareAndCommitOutcome::ProductUnpublished(unpublished) => {
-            WorthQueryProviderProgressionOutcome::ProductUnpublished(
-                *unpublished
-                    .downcast::<crate::domain_computation::WorthQueryProductUnpublishedApplication>()
-                    .expect("product unpublished outcome carries WorthQueryProductUnpublishedApplication"),
-            )
+            match unpublished.downcast::<crate::domain_computation::WorthQueryProductUnpublishedApplication>() {
+                Ok(value) => WorthQueryProviderProgressionOutcome::ProductUnpublished(*value),
+                Err(_) => mismatched_commit_payload("provider returned a mismatched product unpublished payload"),
+            }
         }
         WorthQueryProviderCompareAndCommitOutcome::ProductPreparationPending(owner) => {
-            WorthQueryProviderProgressionOutcome::ProductPreparationPending(
-                *owner
-                    .downcast::<crate::domain_computation::WorthQueryProductPreparationPending>()
-                    .expect("product preparation pending carries WorthQueryProductPreparationPending"),
-            )
+            match owner.downcast::<crate::domain_computation::WorthQueryProductPreparationPending>() {
+                Ok(value) => WorthQueryProviderProgressionOutcome::ProductPreparationPending(*value),
+                Err(_) => mismatched_commit_payload("provider returned a mismatched product preparation pending payload"),
+            }
         }
         WorthQueryProviderCompareAndCommitOutcome::ProductPreparationRefused(owner) => {
-            WorthQueryProviderProgressionOutcome::ProductPreparationRefused(
-                *owner
-                    .downcast::<crate::domain_computation::WorthQueryProductPreparationRefused>()
-                    .expect("product preparation refused carries WorthQueryProductPreparationRefused"),
-            )
+            match owner.downcast::<crate::domain_computation::WorthQueryProductPreparationRefused>() {
+                Ok(value) => WorthQueryProviderProgressionOutcome::ProductPreparationRefused(*value),
+                Err(_) => mismatched_commit_payload("provider returned a mismatched product preparation refused payload"),
+            }
         }
         WorthQueryProviderCompareAndCommitOutcome::DryRun(discarded) => {
             WorthQueryProviderProgressionOutcome::NoEffect(crate::domain_computation::primary_graph::WorthQueryApplicationNoEffect::from_dry_run(discarded))
@@ -384,4 +382,10 @@ mod index_preparation_tests {
             Some("candidate index work exceeded its finite budget")
         );
     }
+}
+
+fn mismatched_commit_payload(detail: &'static str) -> WorthQueryProviderProgressionOutcome {
+    WorthQueryProviderProgressionOutcome::Indeterminate(
+        recovery_evidence::unknown_commit_recovery_evidence(detail),
+    )
 }

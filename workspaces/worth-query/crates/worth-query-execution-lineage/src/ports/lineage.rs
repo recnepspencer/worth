@@ -72,6 +72,12 @@ pub trait UnpublishedIdempotencyPort: Any + Send + Sync {
         handle: &worth_runtime_world::facade::ProductUnpublishedRecoveryHandle,
     );
 
+    fn finish_recovered_release(
+        &self,
+        handle: &worth_runtime_world::facade::ProductUnpublishedRecoveryHandle,
+        original: worth_runtime_world::facade::WorldReleasedOriginal,
+    );
+
     fn as_any(&self) -> &(dyn Any + Send + Sync);
 }
 

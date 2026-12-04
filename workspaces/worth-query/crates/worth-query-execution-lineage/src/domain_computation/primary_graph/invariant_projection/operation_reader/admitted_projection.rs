@@ -116,7 +116,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        source_query: Option<&dyn SourceQueryReaderPort>,
+        source_query: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,
@@ -157,7 +157,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             &WorthQueryInvariantEntityIdentity<Schema, Scope>,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        source_query: Option<&dyn SourceQueryReaderPort>,
+        source_query: Option<&dyn SourceQueryReaderPort<Schema>>,
         source_context_use: Option<
             &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
         >,

@@ -101,8 +101,8 @@ pub(in crate::domain_computation) use entity_resolution::{
     WorthQueryIssuedSelectedScope, WorthQueryObservedScopeSelector,
 };
 pub(in crate::domain_computation::primary_graph) use lineage_ports::{
-    downcast_managed_views, downcast_managed_views_arc, CommitAuthorityBindingExt,
-    ReadObservationRuntimeExt, WorkflowRetentionStore,
+    managed_views, retain_managed_views, CommitAuthorityBindingExt, ReadObservationRuntimeExt,
+    WorkflowRetentionStore,
 };
 pub use observations::principal_target_reads_on_this_thread_for_test;
 pub(in crate::domain_computation) use resolution::WorthQueryIssuedSelectedPrincipal;

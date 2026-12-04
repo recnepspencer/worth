@@ -12,6 +12,8 @@ impl ComputedSlot {
     #[doc(hidden)]
     pub fn into_value_for_test<T: Any + Send>(self) -> T {
         Self::into_value::<T>(self)
+            .ok()
+            .expect("court expects its declared result type")
     }
 }
 

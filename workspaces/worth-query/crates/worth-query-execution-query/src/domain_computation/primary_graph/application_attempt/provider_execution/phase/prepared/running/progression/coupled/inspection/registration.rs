@@ -4,17 +4,17 @@ use crate::domain_computation::primary_graph::application_attempt::provider_exec
 use crate::domain_computation::WorthQueryInvariantExecutionFailure;
 use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial;
 use worth_query_execution_contracts::facade::WorthQueryApplicationCommitDenialStage;
-pub struct InspectedRegistration<'run> {
-    pub custody: CoupledWriterCustody,
+pub struct InspectedRegistration<'run, S> {
+    pub custody: CoupledWriterCustody<S>,
     pub inspection: crate::domain_computation::WorthQueryStagedProviderCandidate<'run>,
     pub source: Option<crate::domain_computation::primary_graph::application_query::AppliedSourcePublication>,
     pub coupled_outputs: crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
 }
-pub fn inspect_registered<'run, S, M>(
+pub fn inspect_registered<'run, S>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     phase: &WorthQueryAdvancementPhase<'_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    registered: RegisteredCoupledWriter<'run>,
+    registered: RegisteredCoupledWriter<'run, S>,
     candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
         worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
     >,
@@ -23,15 +23,14 @@ pub fn inspect_registered<'run, S, M>(
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
     >,
-) -> Result<InspectedRegistration<'run>, WorthQueryApplicationCommitOutcome>
+) -> Result<InspectedRegistration<'run, S>, WorthQueryApplicationCommitOutcome>
 where
     S: ApplicationSchema,
-    M: ApplicationMutationBinding<S>,
 {
     let RegisteredCoupledWriter {
         source,
         coupled_outputs,
-        typed,
+        authority,
         registered,
         returned,
         cleanup,
@@ -39,10 +38,7 @@ where
         original_completion,
         completion_storage,
     } = registered;
-    let authority = typed
-        .downcast_ref::<CoupledWriterAdmission<S, M>>()
-        .expect("installed executor retains its own registered admission");
-    let request = authority.admission.publication_request().clone();
+    let request = authority.request().clone();
     let inspected = registered.inspect_coupled(
         execution,
         &application.runtime.primary_provider,
@@ -56,12 +52,12 @@ where
         Err(outcome) => {
             let outcome = match outcome {
                 WorthQueryProviderProgressionOutcome::Stale(stale)
-                    if authority.idempotency.authored_stage_identity().is_some() =>
+                    if authority.authored_stage() =>
                 {
                     // Inspection already compared at the stage's exact basis on
                     // the applied prefix. A mismatch is support lost inside this edit.
                     let failure = WorthQueryInvariantExecutionFailure::coupled_read_support(
-                        authority.admission.scope_entity_id(),
+                        authority.scope(),
                         None,
                         format!(
                             "the applied prefix does not support {} of the authored stage's decision facts",
@@ -77,7 +73,7 @@ where
                 }
                 outcome => outcome,
             };
-            drop(typed);
+            drop(authority);
             return Err(progressed::finish_coupled_application_commit(
                 execution,
                 phase,
@@ -103,7 +99,7 @@ where
         inspection,
         custody: CoupledWriterCustody {
             completion: None,
-            typed,
+            authority,
             dispatch_outbox,
             returned,
             cleanup,

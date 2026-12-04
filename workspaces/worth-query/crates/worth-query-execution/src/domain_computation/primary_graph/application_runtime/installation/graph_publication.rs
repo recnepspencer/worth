@@ -133,9 +133,15 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
         installed_schema.installed_view().retain_operation_catalog(),
     );
     primary_provider.install_managed_views_execution(
-        crate::domain_computation::primary_graph::lineage_ports::downcast_managed_views_arc(
+        crate::domain_computation::primary_graph::lineage_ports::retain_managed_views(
             std::sync::Arc::clone(&primary_provider.graph_ref().managed_derived_views()),
-        ),
+        )
+        .ok_or_else(|| {
+            WorthQueryPrimaryGraphInstallationDenial::new(
+                WorthQueryPrimaryGraphInstallationDenialKind::UnsupportedManagedSource,
+                "managed view registry belongs to another graph",
+            )
+        })?,
     );
     primary_provider
         .graph_ref()

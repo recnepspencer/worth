@@ -1,10 +1,7 @@
 //! Prepare on the owner, compute through its sealed request, complete on the owner.
 use super::*;
 use {
-    crate::domain_computation::primary_graph::{
-        application_contribution::computation::prepared_request::PreparedCompute,
-        application_entry::mutation::WorthQueryDecisionPlan,
-    },
+    crate::domain_computation::primary_graph::application_entry::mutation::WorthQueryDecisionPlan,
     worth_query_execution_lineage::facade::handler_outcome::HandlerResult,
 };
 
@@ -28,12 +25,12 @@ where
             + 'static,
     ) -> WorthQueryDecisionPlan<Value, Domain> {
         WorthQueryDecisionPlan::prepared(
-            PreparedCompute::new(move |member| {
+            move |member| {
                 member.compute(|execution, _poll, transport| {
                     self.compute_with_transport(execution, transport)
                         .map_err(MemberComputeFailure::into_failure)
                 })
-            }),
+            },
             complete,
         )
     }

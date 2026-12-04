@@ -43,7 +43,7 @@ impl<S: ApplicationSchema + 'static, F: WorthQueryProducerOutputFamily<S>>
             owner
                 .as_any_mut()
                 .downcast_mut::<PendingProducerPublication>()
-                .expect("unpublished checkpoint holds PendingProducerPublication")
+                .ok_or(WorthQueryOutputReadCloseDenial::NativePublicationRetained)?
                 .close(phase, runtime)?;
             self.unpublished_selected_checkpoint = None;
         }

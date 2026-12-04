@@ -1,5 +1,6 @@
 //! Query, authorization, and graph-integration boundary ports.
 
+use crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::ObservationComponents;
 use std::any::Any;
 use worth_relational::facade::{
     authorization::RelationalAuthorizationTraversalDirection,
@@ -45,13 +46,13 @@ pub trait SourceReadSupportPort: Any + Send + Sync {
     fn same_conventional_support_dyn(
         &self,
         other: &dyn SourceReadSupportPort,
-        admit: &mut dyn FnMut(u64) -> Result<(), Box<dyn Any>>,
-    ) -> Result<bool, Box<dyn Any>>;
+        admit: &mut dyn FnMut(u64) -> Result<(), ()>,
+    ) -> Result<bool, ()>;
 
     fn visit_loci_dyn(
         &self,
-        visit: &mut dyn FnMut(SourceAuthorizationLocus<'_>) -> Result<(), Box<dyn Any>>,
-    ) -> Result<bool, Box<dyn Any>>;
+        visit: &mut dyn FnMut(SourceAuthorizationLocus<'_>) -> Result<(), ()>,
+    ) -> Result<bool, ()>;
 
     fn principal_facts(
         &self,
@@ -83,7 +84,7 @@ pub struct AppliedOutputsSelection {
 }
 
 /// Lower lineage-side port for source-query reader access inside operation projection.
-pub trait SourceQueryReaderPort {
+pub trait SourceQueryReaderPort<Schema> {
     /// Refuse a handler's value read of derived output during fresh settlement.
     /// Write preimages are recorded separately and never exposed to the handler.
     fn refuses_output_value(&self, entity: &str) -> bool;
@@ -125,11 +126,6 @@ pub trait SourceQueryReaderPort {
     fn record_observation_failure(
         &self,
         cause: &crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryProducerObservationReadDenial,
-    );
-
-    fn record_predecessor_read(
-        &self,
-        read: crate::domain_computation::primary_graph::application_contribution::producer::observation_reads::WorthQueryHistoricalProducerRead,
     );
 
     fn authorize_observation_view(
@@ -185,16 +181,9 @@ pub trait SourceQueryReaderPort {
         read: worth_query_execution_contracts::facade::PendingNameRead,
     ) -> bool;
 
-    /// Returns `(installed_schema, mutation_projection, installed_packages, predecessor_access, original_access)` as `'static` `Any` refs.
-    fn observation_components_any(
-        &self,
-    ) -> (
-        &dyn Any,
-        &dyn Any,
-        &dyn Any,
-        Option<&dyn Any>,
-        Option<&dyn Any>,
-    );
+    fn observation_components(&self) -> ObservationComponents<'_, Schema>
+    where
+        Schema: 'static;
 }
 
 /// Lower lineage-side port for workflow compilation reuse and instance progress retention.

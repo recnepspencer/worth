@@ -3,4 +3,4 @@
 pub mod correction_source;
 mod program_and_workflow;
 
-pub use program_and_workflow::downcast_supported_program;
+pub(super) use program_and_workflow::supported_program;

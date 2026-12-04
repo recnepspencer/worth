@@ -37,24 +37,21 @@ impl ManagedGraphWorkSessionPrimaryExt for WorthQueryManagedGraphWorkSession {
     }
 
     fn coupled_handler_typed(&self) -> Option<&ProducerHandlerPreparation> {
-        self.coupled_handler().map(|any| {
-            any.downcast_ref::<ProducerHandlerPreparation>()
-                .expect("coupled handler is ProducerHandlerPreparation")
-        })
+        self.coupled_handler()
+            .and_then(|handler| handler.downcast_ref())
     }
 
     fn coupled_handler_typed_mut(&mut self) -> Option<&mut ProducerHandlerPreparation> {
-        self.coupled_handler_mut().map(|any| {
-            any.downcast_mut::<ProducerHandlerPreparation>()
-                .expect("coupled handler is ProducerHandlerPreparation")
-        })
+        self.coupled_handler_mut()
+            .and_then(|handler| handler.downcast_mut())
     }
 
     fn take_coupled_handler_typed(&mut self) -> Option<ProducerHandlerPreparation> {
-        self.take_coupled_handler().map(|any| {
-            *any.downcast::<ProducerHandlerPreparation>()
-                .expect("coupled handler is ProducerHandlerPreparation")
-        })
+        self.coupled_handler_typed()?;
+        self.take_coupled_handler()?
+            .downcast()
+            .ok()
+            .map(|handler| *handler)
     }
 
     fn mutation_handle(&self) -> Option<&WorthQueryPrimaryGraphIntegrationHandle> {
@@ -63,39 +60,34 @@ impl ManagedGraphWorkSessionPrimaryExt for WorthQueryManagedGraphWorkSession {
     }
 
     fn mutation_lease_typed(&self) -> Option<&WorthQueryApplicationSnapshotLease> {
-        self.mutation_lease().map(|lease| {
-            lease
-                .as_any()
-                .downcast_ref::<WorthQueryApplicationSnapshotLease>()
-                .expect("primary mutation lease is WorthQueryApplicationSnapshotLease")
-        })
+        self.mutation_lease()
+            .and_then(|lease| lease.as_any().downcast_ref())
     }
 
     fn mutation_lease_typed_mut(&mut self) -> Option<&mut WorthQueryApplicationSnapshotLease> {
-        self.mutation_lease_mut().map(|lease| {
-            lease
-                .as_any_mut()
-                .downcast_mut::<WorthQueryApplicationSnapshotLease>()
-                .expect("primary mutation lease is WorthQueryApplicationSnapshotLease")
-        })
+        self.mutation_lease_mut()
+            .and_then(|lease| lease.as_any_mut().downcast_mut())
     }
 
     fn take_mutation_lease_typed(&mut self) -> Option<WorthQueryApplicationSnapshotLease> {
-        self.take_mutation_lease().map(|lease| {
-            *lease
-                .into_any()
-                .downcast::<WorthQueryApplicationSnapshotLease>()
-                .expect("primary mutation lease is WorthQueryApplicationSnapshotLease")
-        })
+        self.mutation_lease_typed()?;
+        self.take_mutation_lease()?
+            .into_any()
+            .downcast()
+            .ok()
+            .map(|lease| *lease)
     }
 
     fn share_mutation_lease(
         &mut self,
         control: StorageControl<'_, '_>,
     ) -> Result<Option<WorthQueryApplicationSnapshotLease>, StoreDenial> {
-        let Some(lease) = self.take_mutation_lease_typed() else {
+        if self.mutation_lease().is_none() {
             return Ok(None);
-        };
+        }
+        let lease = self
+            .take_mutation_lease_typed()
+            .ok_or(StoreDenial::ConflictingBody)?;
         let (original, retained) = lease.share_original(control)?;
         self.restore_mutation_lease(Box::new(original));
         Ok(Some(retained))

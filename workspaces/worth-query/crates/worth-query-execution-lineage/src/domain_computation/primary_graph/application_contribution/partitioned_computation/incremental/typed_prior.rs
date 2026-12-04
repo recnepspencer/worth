@@ -36,10 +36,12 @@ impl<Key, Item, Reduced> TypedPrior<Key, Item, Reduced> {
 impl<Key: Send + Sync + 'static, Item: Send + Sync + 'static, Reduced: Send + Sync + 'static>
     TypedPrior<Key, Item, Reduced>
 {
-    pub fn from_state(state: Arc<RetainedComputation>) -> Self {
+    pub fn from_state(
+        state: Arc<RetainedComputation>,
+    ) -> Result<Self, super::WorthQueryPartitionedComputationFullCause> {
         let typed = Arc::clone(&state.typed)
             .downcast::<RetainedPartitions<Key, Item, Reduced>>()
-            .expect("the installation fixes the retained owner, item, key and result types");
-        Self { typed, state }
+            .map_err(|_| super::WorthQueryPartitionedComputationFullCause::IdentityCollision)?;
+        Ok(Self { typed, state })
     }
 }

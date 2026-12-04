@@ -71,13 +71,11 @@ impl<Schema: ApplicationSchema + 'static, Program>
         }
         let backing =
             Arc::get_mut(&mut self.backing).expect("registration required unique runtime custody");
-        let configuration = backing
-            .workflow
-            .as_mut()
-            .and_then(|configuration| {
-                configuration.downcast_mut::<WorthQueryWorkflowRuntimeConfiguration<Schema, Spec>>()
-            })
-            .expect("configuration was checked");
+        let Some(configuration) = backing.workflow.as_mut().and_then(|configuration| {
+            configuration.downcast_mut::<WorthQueryWorkflowRuntimeConfiguration<Schema, Spec>>()
+        }) else {
+            return Err((workflow, Denial::WorkflowSpecNotRetained));
+        };
         if let Err(denial) = registration::install_workflow_registration(
             backing
                 .runtime

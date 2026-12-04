@@ -47,15 +47,20 @@ impl RetiredRootLocators {
             .unwrap_or_default()
     }
 
-    pub(super) fn snapshot_basis(
+    // Root inventory writers release their gate before registering or
+    // removing a locator. Basis probes may borrow this shard and then read
+    // the inventory in that order.
+    pub(super) fn any_at_basis(
         &self,
         version: VersionId,
         schema: SchemaVersionId,
-    ) -> Vec<(usize, u64)> {
-        self.bases
-            .get(&(version, schema))
-            .map(|roots| roots.iter().copied().collect())
-            .unwrap_or_default()
+        mut visit: impl FnMut(usize, u64) -> bool,
+    ) -> bool {
+        self.bases.get(&(version, schema)).is_some_and(|roots| {
+            roots
+                .iter()
+                .any(|&(key, generation)| visit(key, generation))
+        })
     }
 
     pub(super) fn remove(&self, root: &RelationalBranchRoot, root_key: usize, generation: u64) {

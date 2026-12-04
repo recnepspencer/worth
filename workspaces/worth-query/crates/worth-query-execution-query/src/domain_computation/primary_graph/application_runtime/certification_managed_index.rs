@@ -31,7 +31,8 @@ impl<S: ApplicationSchema> WorthQueryCertificationManagedIndexRuntimeExt
             .primary_provider
             .graph_ref()
             .managed_derived_views();
-        crate::domain_computation::primary_graph::downcast_managed_views(views.as_ref())
+        crate::domain_computation::primary_graph::managed_views(views.as_ref())
+            .ok_or(WorthQueryCertificationManagedIndexPagesDenial::MissingProgram)?
             .inspect_source_pages()
     }
 }

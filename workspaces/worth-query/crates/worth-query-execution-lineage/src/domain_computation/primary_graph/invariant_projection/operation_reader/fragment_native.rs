@@ -17,14 +17,14 @@ use worth_query_declaration::facade::application_schema::{
 use worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind;
 use worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial;
 use worth_query_installation::facade::ApplicationSchema;
-pub struct NativeFragmentRead<'a, 'r> {
+pub struct NativeFragmentRead<'a, 'r, S> {
     native: NativeRead<'a, 'r>,
-    decision: NativeDecision<'a>,
+    decision: NativeDecision<'a, S>,
     resolution:
         &'r crate::domain_computation::primary_graph::WorthQueryInstalledEntityResolutionContext,
 }
 impl<'r, S: ApplicationSchema, O, const MUTABLE: bool> Reader<'_, 'r, S, O, MUTABLE> {
-    pub fn native_fragment(&mut self) -> NativeFragmentRead<'_, 'r> {
+    pub fn native_fragment(&mut self) -> NativeFragmentRead<'_, 'r, S> {
         let resolution = self.reader.entity_resolution;
         let native = self.reader.native_read();
         let decision = NativeDecision::new(
@@ -46,7 +46,7 @@ impl<'r, S: ApplicationSchema, O, const MUTABLE: bool> Reader<'_, 'r, S, O, MUTA
         }
     }
 }
-impl NativeFragmentRead<'_, '_> {
+impl<S> NativeFragmentRead<'_, '_, S> {
     pub fn resolve(
         mut self,
         field: &ApplicationFieldBindingLocus,

@@ -86,7 +86,6 @@ impl WorthQueryApplicationBasisRegistry {
         Ok(WorthQueryApplicationBasisLease::registered(
             WorthQueryApplicationBasisIdentity::new(
                 basis.identity().runtime_instance_id(),
-                basis.identity().branch_id().clone(),
                 snapshot.snapshot_id(),
                 basis.descriptor().clone(),
                 WorthQueryApplicationBasisSelectionIdentity::Relational,

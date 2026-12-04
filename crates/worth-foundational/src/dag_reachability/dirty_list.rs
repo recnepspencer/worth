@@ -36,7 +36,7 @@ pub enum DagDirtyEdit<NodeId> {
     Next(Option<NodeId>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DagDirtyList<NodeId: Clone + Ord + Hash> {
     head: Option<NodeId>,
     tail: Option<NodeId>,

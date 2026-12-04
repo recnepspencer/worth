@@ -6,7 +6,6 @@ use crate::domain_computation::execution_runtime::product_world::{
 use crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial;
 use std::sync::Mutex;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalPort as _;
 use worth_relational::facade::runtime::RelationalRuntime;
 
 /// The serving graph and its integration copies each retire their actual
@@ -31,16 +30,28 @@ impl PrimaryGraphSourceCustody {
         &self.invalidation_owner
     }
 
-    pub fn new(serving: WorthQueryRelationalSourceOwner) -> Self {
-        let invalidation_owner = std::sync::Arc::clone(serving.invalidation_owner_ref())
-            .into_any_arc()
-            .downcast::<super::super::SourceInvalidationOwner>()
-            .expect("primary graph source carries SourceInvalidationOwner");
+    pub(super) fn new(
+        serving: WorthQueryRelationalSourceOwner,
+        invalidation_owner: std::sync::Arc<super::super::SourceInvalidationOwner>,
+    ) -> Self {
         Self {
             serving: Some(serving),
             invalidation_owner,
             retiring: Mutex::new(None),
         }
+    }
+
+    pub fn attach_home_source(
+        source: worth_runtime_bridge::facade::RuntimeBridgeRelationalSource,
+        receipt: &worth_relational::facade::runtime::RelationalInitialSchemaInstallationReceipt,
+        invalidation_owner: std::sync::Arc<super::super::SourceInvalidationOwner>,
+    ) -> Result<Self, impl std::fmt::Debug> {
+        WorthQueryRelationalSourceOwner::attach_home_source(
+            source,
+            receipt,
+            std::sync::Arc::clone(&invalidation_owner) as _,
+        )
+        .map(|serving| Self::new(serving, invalidation_owner))
     }
     pub fn preflight_home_retirement(
         &self,
@@ -104,7 +115,10 @@ impl PrimaryGraphSourceCustody {
 }
 impl Clone for PrimaryGraphSourceCustody {
     fn clone(&self) -> Self {
-        Self::new(self.retain_live())
+        Self::new(
+            self.retain_live(),
+            std::sync::Arc::clone(&self.invalidation_owner),
+        )
     }
 }
 impl std::ops::Deref for PrimaryGraphSourceCustody {

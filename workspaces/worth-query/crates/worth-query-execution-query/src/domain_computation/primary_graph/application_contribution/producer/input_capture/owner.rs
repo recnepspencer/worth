@@ -65,14 +65,13 @@ where
 
 pub struct ErasedCapturedInputs {
     pub affinity: InputCaptureAffinity,
-    value: Box<dyn Any>,
-    parents: fn(&dyn Any) -> &[CapturedParent],
+    value: Box<dyn CapturedInputsPayload>,
     memory: Option<super::super::super::request_execution::QueryMemoryReservation>,
     context_use: crate::domain_computation::primary_graph::handler::DecisionContextUse,
 }
 impl ErasedCapturedInputs {
     pub fn parents(&self) -> &[CapturedParent] {
-        (self.parents)(self.value.as_ref())
+        self.value.parents()
     }
     pub fn into_parts(
         self,
@@ -81,7 +80,7 @@ impl ErasedCapturedInputs {
         Option<super::super::super::request_execution::QueryMemoryReservation>,
         crate::domain_computation::primary_graph::handler::DecisionContextUse,
     ) {
-        (self.value, self.memory, self.context_use)
+        (self.value.into_payload(), self.memory, self.context_use)
     }
 }
 
@@ -150,7 +149,6 @@ where
             HandlerResult::Completed(ErasedCapturedInputs {
                 affinity: captured.affinity,
                 value: Box::new(captured),
-                parents: parents::<S, C, H::Captured>,
                 memory,
                 context_use,
             })
@@ -162,11 +160,20 @@ where
     }
 }
 
-fn parents<S: 'static, C: 'static, Data: 'static>(value: &dyn Any) -> &[CapturedParent] {
-    &value
-        .downcast_ref::<WorthQueryCapturedProducerInputs<S, C, Data>>()
-        .expect("the selected capture thunk retains its concrete sealed payload")
-        .parents
+trait CapturedInputsPayload {
+    fn parents(&self) -> &[CapturedParent];
+    fn into_payload(self: Box<Self>) -> Box<dyn Any>;
+}
+impl<S: 'static, C: 'static, Data: 'static> CapturedInputsPayload
+    for WorthQueryCapturedProducerInputs<S, C, Data>
+{
+    fn parents(&self) -> &[CapturedParent] {
+        &self.parents
+    }
+
+    fn into_payload(self: Box<Self>) -> Box<dyn Any> {
+        self
+    }
 }
 
 fn prepare<S, P, C, H>(

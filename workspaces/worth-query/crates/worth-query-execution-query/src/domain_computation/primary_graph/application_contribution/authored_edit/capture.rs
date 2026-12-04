@@ -125,24 +125,24 @@ pub(in crate::domain_computation::primary_graph) trait AuthoredEditStageExecutor
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
         assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
-    ) -> Result<InspectedAuthoredApplication<'run>, WorthQueryOutputDemandDenial>;
+    ) -> Result<InspectedAuthoredApplication<'run, S>, WorthQueryOutputDemandDenial>;
     fn prepare_commit<'run>(
         &self,
-        writer: InspectedCoupledWriter<'run>,
+        writer: InspectedCoupledWriter<'run, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
-    ) -> Result<CommitPreparedCoupledWriter<'run>, WorthQueryApplicationCommitOutcome>;
+    ) -> Result<CommitPreparedCoupledWriter<'run, S>, WorthQueryApplicationCommitOutcome>;
     fn authorize(
         &self,
-        writer: &CommitPreparedCoupledWriter<'_>,
+        writer: &CommitPreparedCoupledWriter<'_, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,
     ) -> Result<(), worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial>;
     fn complete(
         &self,
-        writer: CommitPreparedCoupledWriter<'_>,
+        writer: CommitPreparedCoupledWriter<'_, S>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         coordination: &crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>,

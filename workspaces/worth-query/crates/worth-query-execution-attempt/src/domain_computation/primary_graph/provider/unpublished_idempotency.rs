@@ -85,13 +85,12 @@ pub trait UnpublishedIdempotencyDispositionExt {
 
 fn store_from_disposition(
     disposition: &WorthQueryUnpublishedIdempotencyDisposition,
-) -> &SharedUnpublishedIdempotencyStore {
-    &disposition
+) -> Option<&SharedUnpublishedIdempotencyStore> {
+    disposition
         .port()
         .as_any()
         .downcast_ref::<UnpublishedIdempotencyStorePort>()
-        .expect("WorthQueryUnpublishedIdempotencyDisposition is constructed by primary provider")
-        .0
+        .map(|store| &store.0)
 }
 
 impl UnpublishedIdempotencyDispositionExt for WorthQueryUnpublishedIdempotencyDisposition {
@@ -99,14 +98,17 @@ impl UnpublishedIdempotencyDispositionExt for WorthQueryUnpublishedIdempotencyDi
         &self,
         handle: &ProductUnpublishedRecoveryHandle,
     ) -> Result<Option<WorthQueryUnpublishedReleaseReservation>, ()> {
-        WorthQueryUnpublishedReleaseReservation::begin(store_from_disposition(self).clone(), handle)
+        WorthQueryUnpublishedReleaseReservation::begin(
+            store_from_disposition(self).ok_or(())?.clone(),
+            handle,
+        )
     }
 
     fn preparation_stage(
         &self,
         handle: &ProductUnpublishedRecoveryHandle,
     ) -> Option<crate::domain_computation::WorthQueryProductPreparationStage> {
-        preparation::preparation_stage(store_from_disposition(self), handle)
+        preparation::preparation_stage(store_from_disposition(self)?, handle)
     }
 
     fn finish_recovered_release(
@@ -114,7 +116,7 @@ impl UnpublishedIdempotencyDispositionExt for WorthQueryUnpublishedIdempotencyDi
         handle: &ProductUnpublishedRecoveryHandle,
         original: worth_runtime_world::facade::WorldReleasedOriginal,
     ) {
-        recovered::finish_recovered_release(store_from_disposition(self), handle, original);
+        self.port().finish_recovered_release(handle, original);
     }
 }
 

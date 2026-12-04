@@ -35,9 +35,10 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             .runtime
             .primary_graph()
             .ok_or(ReceiverCause::Refused(Refusal::ForeignContext))?;
-        let registry = crate::domain_computation::primary_graph::downcast_managed_views_arc(
+        let registry = crate::domain_computation::primary_graph::retain_managed_views(
             graph.managed_derived_views(),
-        );
+        )
+        .ok_or(ReceiverCause::Refused(Refusal::ForeignContext))?;
         let (id, state) = registry
             .register_index(execution, candidate)
             .map_err(|cause| ReceiverCause::Provider(ProviderExecutionDenial::Lifecycle(cause)))?;

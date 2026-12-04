@@ -4,18 +4,31 @@ use super::super::super::{
     WorthQueryApplicationCommitPreparationRequest,
 };
 use super::super::start_managed_application_commit;
+use super::commit_resolution::WorthQueryAuthorizedCompareContext;
 use super::*;
+use crate::domain_computation::application_aftermath::WorthQueryDispatchOutboxRecord;
+use crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationBinding;
+use crate::domain_computation::primary_graph::output_lineage::ProducerHandlerPreparation;
+use crate::domain_computation::primary_graph::provider::{
+    OriginalCompletionReceiver, WorthQueryApplicationBranchCommitCoordination,
+    WorthQueryPrimaryGraphProvider,
+};
+use crate::domain_computation::provider_session::{
+    ManagedGraphWorkSessionPrimaryExt as _, WorthQueryProviderSessionTerminalBinding,
+};
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
+use worth_relational::facade::identity::EntityId;
+
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitOutcome, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEffectProgram, WorthQueryApplicationIdempotencyBinding,
 };
-use std::any::Any;
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationScopeBinding,
 };
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
 type Operation<S, B> = <B as ApplicationMutationBinding<S>>::Operation;
@@ -42,7 +55,7 @@ pub fn prepare_coupled_application<S, B>(
     source: Option<
         crate::domain_computation::primary_graph::application_query::AppliedSourcePublication,
     >,
-) -> Result<Box<dyn Any>, WorthQueryApplicationCommitOutcome>
+) -> Result<Box<CoupledMutationAttempt<S, B>>, WorthQueryApplicationCommitOutcome>
 where
     S: ApplicationSchema,
     B: ApplicationMutationBinding<S>,
@@ -67,10 +80,10 @@ where
 
 /// Session custody can borrow the outer advancement while the actual admission
 /// remains nominally typed and owned by its installed producer executor.
-pub struct RegisteredCoupledWriter<'run> {
+pub struct RegisteredCoupledWriter<'run, S> {
     source: Option<crate::domain_computation::primary_graph::application_query::AppliedSourcePublication>,
     coupled_outputs: crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands,
-    typed: Box<dyn Any>,
+    authority: Box<dyn CoupledWriterAuthority<S>>,
     registered: WorthQueryRegisteredProviderAttempt<'run>,
     returned: crate::domain_computation::provider_session::ReturnedProviderDirectRun,
     cleanup: WorthQueryApplicationMutationCleanupOwner,
@@ -92,20 +105,97 @@ struct CoupledWriterAdmission<S: ApplicationSchema, B: ApplicationMutationBindin
     marker: std::marker::PhantomData<fn() -> B>,
 }
 
-pub fn register_coupled_application<'run, S, B>(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    phase: &'run WorthQueryAdvancementPhase<'_>,
-    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-    attempt: Box<dyn Any>,
-) -> Result<RegisteredCoupledWriter<'run>, WorthQueryApplicationCommitOutcome>
+struct WriterComparison<'a> {
+    pub provider: &'a WorthQueryPrimaryGraphProvider,
+    pub original_completion: &'a OriginalCompletionReceiver,
+    pub product: WorthQueryProductPublicationBinding,
+    pub dispatch_outbox: Option<WorthQueryDispatchOutboxRecord>,
+    pub terminal: WorthQueryProviderSessionTerminalBinding,
+    pub coordination: &'a WorthQueryApplicationBranchCommitCoordination<'a>,
+}
+
+trait CoupledWriterAuthority<S> {
+    fn request(&self) -> &WorthQueryRequestScope;
+    fn authored_stage(&self) -> bool;
+    fn scope(&self) -> EntityId;
+    fn take_handler(&mut self) -> Option<ProducerHandlerPreparation>;
+    fn authorize(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+        coordination: &WorthQueryApplicationBranchCommitCoordination<'_>,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial>;
+    fn comparison<'a>(
+        &'a self,
+        comparison: WriterComparison<'a>,
+    ) -> WorthQueryAuthorizedCompareContext<'a>;
+}
+
+impl<S, B> CoupledWriterAuthority<S> for CoupledWriterAdmission<S, B>
 where
     S: ApplicationSchema,
     B: ApplicationMutationBinding<S>,
     B::Input: Clone + Send + Sync,
 {
-    let attempt = attempt
-        .downcast::<CoupledMutationAttempt<S, B>>()
-        .unwrap_or_else(|_| panic!("installed executor retains its own nominal producer attempt"));
+    fn request(&self) -> &WorthQueryRequestScope {
+        self.admission.publication_request()
+    }
+
+    fn authored_stage(&self) -> bool {
+        self.idempotency.authored_stage_identity().is_some()
+    }
+
+    fn scope(&self) -> EntityId {
+        self.admission.scope_entity_id()
+    }
+
+    fn take_handler(&mut self) -> Option<ProducerHandlerPreparation> {
+        self.admission.graph_work_mut().take_coupled_handler_typed()
+    }
+
+    fn authorize(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+        coordination: &WorthQueryApplicationBranchCommitCoordination<'_>,
+    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
+        let proof = self.authorization.authorize_application_commit(
+            execution,
+            application,
+            &self.admission,
+            coordination,
+        )?;
+        proof.govern((), |()| ()).map_err(|((), denial)| denial)
+    }
+
+    fn comparison<'a>(
+        &'a self,
+        comparison: WriterComparison<'a>,
+    ) -> WorthQueryAuthorizedCompareContext<'a> {
+        WorthQueryAuthorizedCompareContext::from_admission(
+            comparison.provider,
+            comparison.original_completion,
+            &self.admission,
+            self.idempotency,
+            comparison.product,
+            comparison.dispatch_outbox,
+            None,
+            comparison.terminal,
+            comparison.coordination,
+        )
+    }
+}
+pub fn register_coupled_application<'run, S, B>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    phase: &'run WorthQueryAdvancementPhase<'_>,
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    attempt: Box<CoupledMutationAttempt<S, B>>,
+) -> Result<RegisteredCoupledWriter<'run, S>, WorthQueryApplicationCommitOutcome>
+where
+    S: ApplicationSchema,
+    B: ApplicationMutationBinding<S>,
+    B::Input: Clone + Send + Sync,
+{
     let source = attempt.source;
     let WorthQueryRunningApplicationCommit {
         coupled_outputs,
@@ -228,7 +318,7 @@ where
     Ok(RegisteredCoupledWriter {
         source,
         coupled_outputs,
-        typed: Box::new(CoupledWriterAdmission::<S, B> {
+        authority: Box::new(CoupledWriterAdmission::<S, B> {
             admission,
             authorization,
             idempotency,

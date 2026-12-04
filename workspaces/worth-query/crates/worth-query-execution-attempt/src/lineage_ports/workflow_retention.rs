@@ -77,46 +77,44 @@ pub trait PrimaryGraphHandleWorkflowExt {
     fn with_workflow_compilation_reuse_mut<T>(
         &self,
         mutate: impl FnOnce(&mut WorkflowDefinitionCompilationReuse) -> T,
-    ) -> T;
+    ) -> Option<T>;
 
     fn with_workflow_instance_progress_mut<T>(
         &self,
         key: WorkflowInstanceProgressKey,
         mutate: impl FnOnce(&mut WorkflowInstanceProgressRetention) -> T,
-    ) -> T;
+    ) -> Option<T>;
 }
 
 impl PrimaryGraphHandleWorkflowExt for WorthQueryPrimaryGraphIntegrationHandle {
     fn with_workflow_compilation_reuse_mut<T>(
         &self,
         mutate: impl FnOnce(&mut WorkflowDefinitionCompilationReuse) -> T,
-    ) -> T {
+    ) -> Option<T> {
         let store = self
             .workflow_retention()
             .as_any()
-            .downcast_ref::<WorkflowRetentionStore>()
-            .expect("primary graph carries WorkflowRetentionStore");
+            .downcast_ref::<WorkflowRetentionStore>()?;
         let mut reuse = store
             .compilation_reuse
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        mutate(&mut reuse)
+        Some(mutate(&mut reuse))
     }
 
     fn with_workflow_instance_progress_mut<T>(
         &self,
         key: WorkflowInstanceProgressKey,
         mutate: impl FnOnce(&mut WorkflowInstanceProgressRetention) -> T,
-    ) -> T {
+    ) -> Option<T> {
         let store = self
             .workflow_retention()
             .as_any()
-            .downcast_ref::<WorkflowRetentionStore>()
-            .expect("primary graph carries WorkflowRetentionStore");
+            .downcast_ref::<WorkflowRetentionStore>()?;
         let shard = &store.instance_progress[key.shard_index()];
         let mut retention = shard
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        mutate(&mut retention)
+        Some(mutate(&mut retention))
     }
 }
