@@ -1,6 +1,7 @@
 //! The Home's private World adapter. Only World decodes owner payloads.
 pub use readmission::{
     ApplicationHomeProgrammeHandoffDenial, ApplicationHomeProgrammeHandoffRefused,
+    DirectorySignalOverlay,
 };
 mod attachment;
 pub(crate) mod checkpoint;
