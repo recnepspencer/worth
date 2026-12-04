@@ -1,0 +1,203 @@
+//! Committed family members certified at the operation's pinned source.
+use super::super::certified_correspondence::{
+    CertifiedFamilySelection, CertifiedOutputCorrespondence,
+};
+use super::*;
+use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
+use crate::domain_computation::primary_graph::output_lineage::ProductCoordinate;
+use crate::equality_type_id::EqualityTypeId as TypeId;
+use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
+{
+    pub(super) fn current_correspondences<Family, Producer>(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        producer: &WorthQueryInvariantEntityIdentity<Schema, Producer>,
+        native: &worth_relational::facade::runtime::RelationalRuntime,
+        replaced: &[(Option<TypeId>, [u8; 32])],
+        applied: bool,
+    ) -> Result<CertifiedFamilySelection, WorthQueryCurrentOutputDenial>
+    where
+        Family: WorthQueryProducerOutputFamily<Schema>,
+        Family::Source: ApplicationQueryBinding<Schema>,
+        <Family::Source as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeBinding<Schema, Scope = Producer>,
+        Producer: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Operation> + 'static,
+    {
+        let cache_key = (TypeId::of::<Family>(), producer.entity_id());
+        if replaced.is_empty()
+            && let Some(cached) = self.reader.current_output_families.get(&cache_key)
+        {
+            return Ok(cached.clone());
+        }
+        let occurrence = self.reader.selected_product_occurrence.ok_or_else(|| {
+            WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::FamilyUnavailable,
+                Family::IDENTITY,
+            )
+        })?;
+        let generation = self.reader.selected_product_generation.ok_or_else(|| {
+            WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::FamilyUnavailable,
+                Family::IDENTITY,
+            )
+        })?;
+        self.charge_current_output_work(1, Family::IDENTITY)?;
+        let selected_native_root = native
+            .read_truth()
+            .positioned_snapshot(self.reader.snapshot)
+            .map_err(|_| {
+                WorthQueryCurrentOutputDenial::new(
+                    WorthQueryCurrentOutputDenialKind::OutputUnavailable,
+                    Family::IDENTITY,
+                )
+            })?;
+        let publication_image = self
+            .reader
+            .invalidation_owner
+            .selection_publication_image(&selected_native_root)
+            .map_err(|stop| self.current_selection_stop(stop, Family::IDENTITY))?;
+        self.require_current_output_budget(1, Family::IDENTITY)?;
+        let resolution = self
+            .reader
+            .output_lineage
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .resolve_current_family_overlaid(
+                execution,
+                self.runtime_authority.as_u64(),
+                self.binding_identity,
+                worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(
+                    producer.entity_id(),
+                ),
+                Family::IDENTITY,
+                occurrence,
+                generation,
+                replaced,
+            )
+            .map_err(|stop| {
+                if let worth_relational::facade::mvcc::CompanionPreflightStop::Execution(cause) = stop {
+                    return WorthQueryCurrentOutputDenial::new(
+                        WorthQueryCurrentOutputDenialKind::ExecutionRequest(cause), Family::IDENTITY);
+                }
+                self.reader.work_budget.mark_exceeded();
+                WorthQueryCurrentOutputDenial::new(
+                    WorthQueryCurrentOutputDenialKind::WorkBudgetExceeded,
+                    Family::IDENTITY,
+                )
+            })?;
+        if !resolution.family_installed {
+            return Err(WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::FamilyUnavailable,
+                Family::IDENTITY,
+            ));
+        }
+        if resolution.ambiguous_publication {
+            return Err(WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::OutputUnavailable,
+                Family::IDENTITY,
+            ));
+        }
+
+        let frontier = SelectedFamilyFrontier::observe(
+            ProductCoordinate {
+                occurrence,
+                generation,
+            },
+            replaced,
+            selected_native_root.clone(),
+            &resolution,
+            publication_image.as_deref(),
+            &self.reader.invalidation_owner,
+            &self.reader.output_lineage,
+        );
+        let mut current = Vec::new();
+        let mut retained_selected_native_root = None;
+        let mut stale = false;
+        let mut requested_output = None;
+        let mut obsolete = false;
+        for candidate in resolution.candidates {
+            self.charge_current_output_work(1, Family::IDENTITY)?;
+            let Some(verification) = self.verify_current_candidate(
+                execution,
+                &candidate,
+                native,
+                &selected_native_root,
+                Family::IDENTITY,
+            )?
+            else {
+                stale = true;
+                continue;
+            };
+            match verification {
+                candidate_verification::VerifiedCandidate::Current {
+                    facts,
+                    witness,
+                } => {
+                    let computation = facts.computation();
+                    let evidence = ConsumedOutputEvidence::new(
+                        computation,
+                        std::sync::Arc::clone(&candidate.settlement_identity),
+                        facts.clone(),
+                        std::sync::Arc::clone(&candidate.consumed_outputs),
+                        candidate.verification_requirement,
+                        witness,
+                        std::sync::Arc::clone(retained_selected_native_root.get_or_insert_with(
+                            || std::sync::Arc::new(selected_native_root.clone()),
+                        )),
+                    );
+                    self.reader
+                        .consumed_outputs
+                        .entry(std::sync::Arc::clone(&candidate.settlement_identity))
+                        .or_insert(evidence);
+                    current.push(CertifiedOutputCorrespondence::new(
+                        computation,
+                        candidate.correspondence,
+                        candidate.output_role,
+                    ));
+                }
+                candidate_verification::VerifiedCandidate::Changed(
+                    ConsumedOutputVerification::ChangedDirectFact(ordinal),
+                ) => {
+                    if candidate.observed_source_facts.for_comparison().is_some_and(|facts| matches!(facts.get(ordinal), Some(WorthQueryApplicationObservedFact::SourceEntity { entity_id }) if *entity_id == producer.entity_id()))
+                    {
+                        obsolete = true;
+                    } else {
+                        stale = true;
+                        requested_output = Some(self.retain_requested_output(&candidate, &selected_native_root)?);
+                    }
+                }
+                candidate_verification::VerifiedCandidate::Changed(_) => {
+                    stale = true;
+                    requested_output = Some(self.retain_requested_output(&candidate, &selected_native_root)?);
+                }
+            }
+        }
+        if current.is_empty() && obsolete {
+            return Err(WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::OutputUnavailable,
+                Family::IDENTITY,
+            ));
+        }
+        if current.is_empty() && stale && !applied {
+            let mut denial = WorthQueryCurrentOutputDenial::new(
+                WorthQueryCurrentOutputDenialKind::StaleSource,
+                Family::IDENTITY,
+            );
+            denial.requested_output = requested_output;
+            return Err(denial);
+        }
+        let selected = CertifiedFamilySelection {
+            correspondences: current,
+            frontier,
+        };
+        if replaced.is_empty() {
+            self.reader
+                .current_output_families
+                .insert(cache_key, selected.clone());
+        }
+        Ok(selected)
+    }
+}

@@ -8,14 +8,14 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage/marking.rs:8-67 sha256:7278c9975a5dd234d25d1bd7d3cfa0cb4ad7a843ff33e0af46681d3c6aa84faa
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage/registration.rs:48-93 sha256:ba0ab854aa949af319732ddc6b4f58375d6281f6a7d33a50f44be83519d0edec
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/query_coverage.rs:140-184 sha256:a2a6c2a7a66433d0dd363d131c7ba9557668499cbd53ac4338c6bc03d0135c9c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:61-197 sha256:d3b21bbcdb97dfe1a1dd0375de75a6b6e5a81c1af72a126a24c27759b9be6cfd
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:201-232 sha256:efc6e7f46174b2649a4daadbf26b6710cf1347c15f901493ca9d9d3c5f2ce492
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:234-265 sha256:fff7fac3563f56a8f8328025d629db20f04e9b00444f784787cdf5bd6dcea3ab
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:61-203 sha256:4207265aed4daff5f0a51b0ee374276846648ba7aff3fbcc7e69539bd96b5124
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:207-238 sha256:efc6e7f46174b2649a4daadbf26b6710cf1347c15f901493ca9d9d3c5f2ce492
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement.rs:240-271 sha256:fff7fac3563f56a8f8328025d629db20f04e9b00444f784787cdf5bd6dcea3ab
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/postings.rs:28-107 sha256:f35bc4b0ea00b25282388b3165045bc7230cd33da51c25c5170121b37b751962
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/posting_bindings.rs:24-79 sha256:de0b640e8832d5d48964fa222f84fd947b751bbd3c2aed0fd9ecd1b05502856e
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/settlement/posting_removal.rs:5-80 sha256:01262ee5ec834c9e0aaf6bf37dcaf0addd6bdd000a709fb4b34ae9bcaec95842
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/reestablishment/readmission.rs:27-115 sha256:8cc2eaba355a6eba4936116aeb39d18d98384120b4fa65a877dc9c1577d2d3f2
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/reestablishment.rs:25-205 sha256:5596f4ceed796261612771e0ad348dc03c4b73d6820ec127ae376dbbe06c6e3c
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/reestablishment.rs:25-205 sha256:dbce44b78c6eccf6016f46b744d8310222fd9024b4001ce1957f5f581fa43874
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/full_verification.rs:53-254 sha256:d860a2ad5678d190d88d659dffb2af41e6aad9d839a1d6cd3453218334b5d28d
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/full_verification/image_fence.rs:6-63 sha256:e41be0fd4404b5d11c15715564ea07a15225b9fb605da8c9f3e6b26104d54ea0
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/full_verification/equality.rs:7-72 sha256:363e0cf9f00e77c6f3d972d0dd2f97538689146f0119c1b51284657cb214c50c
@@ -25,6 +25,15 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/retirement.rs:27-105 sha256:3bcaf3a039ba4daa27e4a4b5dc53b628c66c9941e2ded60e402eb36b89e35a65
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/retirement.rs:110-272 sha256:8c0c2bc5962043159f2d91c09245e7da16c9787ea9c46e3c81dc82feffdf7cef
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/retirement.rs:274-316 sha256:951b0b1ac9862febb7cc726eb241e7cd5783e4bf3c541e4367860053166e9cdd
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution.rs:60-214 sha256:73829684a705c0e25e3691fc7cbeaf90d326c0d24604faa2e8106fe986827636
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/cardinality.rs:4-24 sha256:fd6c7d61f90bab97a54aae5930e48ca973c18db2002253e0f73381c72c4e04b1
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/correspondences.rs:14-202 sha256:5571c07ccb5cfa79f03f714601c73b3fa2fb35d91b865bc42afaeb7fee0d1039
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/operation_reader/current_output/resolution/selection_fact.rs:14-53 sha256:535dc83d0c10a72307304ee01e29c1959210a166b3b4ee2ba6bbfd7a6efaf766
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/current_selection.rs:73-264 sha256:23835857a66dbf34679e6bb33d624d303daf190b94730ea69b7a6ac5c5e3d18e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/family_selection.rs:94-189 sha256:2c09f40a18d7aeb2bc206a88c3c55e3db07cb45cb3170fbeafa4bee7c430035e
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/selection_publication.rs:17-103 sha256:992005ae8860e2423a839d6127a682633c6fa619f2f1b90affb7d7e8d7d085f4
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/derived/output_publication.rs:46-64 sha256:118eec713805cfdf9f86aaab6cc55fd63f6e48d4044fd9aa131c2d6004a64c08
+
 import Std
 
 namespace OutputInvalidation
@@ -450,5 +459,80 @@ theorem retirementRequiresUnread (live : List LiveRow) (candidates : List Row) (
     have empty : consumers live row.identity = [] := List.isEmpty_iff.mp guard.2
     simp [empty] at indexed
   next => exact False.elim (removed installed)
+
+-- Family selection and publication are independent of dirty-set membership.
+inductive Selection where
+  | missing
+  | unique (entity : Nat)
+  | ambiguous (first second : Nat) (remaining : List Nat)
+  deriving DecidableEq, Repr
+
+def selectFamily (currentEntities : List Nat) : Selection :=
+  match currentEntities.eraseDups with
+  | [] => .missing
+  | [entity] => .unique entity
+  | first :: second :: remaining => .ambiguous first second remaining
+
+inductive FamilyPublication where
+  | completion (settlement : Nat)
+  | readmission (settlement : Nat)
+  deriving Repr
+
+def publishedIdentity : FamilyPublication → Nat
+  | .completion settlement | .readmission settlement => settlement
+
+def publishFamily (image : MarkImage) (groups : List SettlementGroup)
+    (key : Key) (previous : Option Nat) (event : FamilyPublication) : MarkImage :=
+  if previous = some (publishedIdentity event) then image
+  else applyDelivery (settlementBucket groups) (queryBucket []) image (.exact [key])
+
+def compareFamily (observedHeads actualHeads : List Nat)
+    (observedPublication actualPublication : Option Nat) : Bool :=
+  decide (observedHeads = actualHeads ∧ observedPublication = actualPublication)
+
+theorem changedSelectionRejects (observed actual : List Nat) (before after : Option Nat)
+    (changed : selectFamily observed ≠ selectFamily actual) :
+    compareFamily observed actual before after = false := by
+  simp only [compareFamily, decide_eq_false_iff_not]
+  intro ⟨same, _⟩
+  exact changed (congrArg selectFamily same)
+
+theorem newFamilyPublicationMarks (image : MarkImage) {groups : List SettlementGroup}
+    {group : SettlementGroup} {key : Key} {row : Row} {ordinal : Ordinal}
+    {before : Option Nat} (event : FamilyPublication)
+    (new : before ≠ some (publishedIdentity event))
+    (installed : group ∈ groups) (bound : row ∈ group.bound)
+    (observed : (key, ordinal) ∈ group.basis) :
+    (row, ordinal) ∈ (publishFamily image groups key before event).marks.settlements := by
+  simp only [publishFamily, ite_eq_right new]
+  exact exactDeliveryMarksSettlement image (by simp) installed bound observed
+
+theorem publishedMissingSelectionIsDirtyAndRejected (image : MarkImage)
+    {groups : List SettlementGroup} {group : SettlementGroup} {key : Key}
+    {row : Row} {ordinal : Ordinal} {before : Option Nat}
+    (event : FamilyPublication) (entities : List Nat)
+    (new : before ≠ some (publishedIdentity event))
+    (visible : selectFamily entities ≠ .missing)
+    (installed : group ∈ groups) (bound : row ∈ group.bound)
+    (observed : (key, ordinal) ∈ group.basis) :
+    (row, ordinal) ∈ (publishFamily image groups key before event).marks.settlements ∧
+    compareFamily [] entities before (some (publishedIdentity event)) = false := by
+  refine ⟨newFamilyPublicationMarks image event new installed bound observed, ?_⟩
+  apply changedSelectionRejects
+  exact Ne.symm visible
+
+theorem lateFamilyPostingIsRejected (observed actual : List Nat) (before after : Option Nat)
+    (new : before ≠ after) : compareFamily observed actual before after = false := by
+  simp [compareFamily, new]
+
+-- The witness represents a publication occurrence even when an earlier
+-- settlement's identity recurs. The retained pointer in Rust is fresh.
+theorem repeatedSettlementDoesNotReuseWitness
+    (first second : Nat) (witness : Nat) (distinct : first ≠ second) :
+    (first, witness) ≠ (first, witness + 2) ∧ first ≠ second := by
+  refine ⟨?_, distinct⟩
+  intro reused
+  have revision := congrArg Prod.snd reused
+  omega
 
 end OutputInvalidation

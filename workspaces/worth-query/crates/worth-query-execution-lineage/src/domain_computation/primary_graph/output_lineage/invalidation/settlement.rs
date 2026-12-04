@@ -72,7 +72,7 @@ pub fn insert(
         mut facts,
         output_facts,
         read_basis,
-        stale_at_read_basis,
+        mut stale_at_read_basis,
         requirement,
         upstream,
     } = registration;
@@ -110,6 +110,12 @@ pub fn insert(
     // These source sets were already prepared before this edit's marker. They
     // now survive in the row; original facts/basis retain their separate ticket.
 
+    super::selection_publication::mark_late_observations(
+        state,
+        facts.postconditions(),
+        &projection,
+        &mut stale_at_read_basis,
+    );
     let computation_frontier = computation.map(|_| stale_at_read_basis.clone());
 
     let mut row = SettlementMarks {

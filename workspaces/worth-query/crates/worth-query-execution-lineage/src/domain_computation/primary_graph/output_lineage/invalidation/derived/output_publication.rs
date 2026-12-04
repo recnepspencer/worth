@@ -13,12 +13,52 @@ impl SourceInvalidationOwner {
             registration,
             RegistrationReadBasis::RetainedReadAllowed,
             RegistrationOutputBasis::Ordinary,
-            partition,
+            SettlementPublication::Completed(partition),
         )?;
         let cleanup = prepared
             .install()
             .map_err(|stopped| SettlementRegistrationStop::Edit(stopped.reason()))?;
         drop(cleanup);
         Ok(())
+    }
+}
+
+impl SourceInvalidationOwner {
+    pub(in super::super) fn register_readmitted_root(
+        &self,
+        registration: SettlementRegistration,
+    ) -> Result<(), SettlementRegistrationStop> {
+        let prepared = self.prepare_settlement_at_basis(
+            registration,
+            RegistrationReadBasis::CurrentOnly,
+            RegistrationOutputBasis::Ordinary,
+            SettlementPublication::Readmitted,
+        )?;
+        let cleanup = prepared
+            .install()
+            .map_err(|stopped| SettlementRegistrationStop::Edit(stopped.reason()))?;
+        drop(cleanup);
+        Ok(())
+    }
+}
+
+impl SettlementPublication {
+    pub(super) fn prepare_cues(
+        self,
+        state: &mut super::super::mark_state::MarkState,
+        identity: &Arc<RecordedSettlementIdentity>,
+    ) -> Result<Option<completion_cues::PreparedCompletionCues>, CompanionPreflightStop> {
+        let partition = match self {
+            Self::None => return Ok(None),
+            Self::Readmitted => None,
+            Self::Completed(partition) => partition,
+        };
+        let mut affected = super::super::selection_publication::record(state, identity)?;
+        if let Some(partition) = partition {
+            let available =
+                super::super::output_availability::record_completion(state, identity, partition)?;
+            affected = affected.union(available);
+        }
+        completion_cues::PreparedCompletionCues::prepare(state, &affected).map(Some)
     }
 }

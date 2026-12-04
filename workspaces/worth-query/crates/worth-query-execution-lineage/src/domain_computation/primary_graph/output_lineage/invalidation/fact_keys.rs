@@ -9,6 +9,9 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use super::fact_key::FactPostingKey as Key;
 use worth_query_execution_contracts::facade::FullVerificationReason;
 
+mod owned_child;
+use owned_child::owned_child;
+
 /// A retained fact is either addressable by native touches or requires a
 /// bounded full verification. Admission failure is never an empty key set.
 #[derive(Debug)]
@@ -129,6 +132,15 @@ where
             return Err(FactKeyProjectionStop::FullVerificationRequired(
                 FullVerificationReason::UnsupportedFact,
             ));
+        }
+        Fact::CurrentOutput { observation } => {
+            projection.key(|| Key::EntityLifecycle(observation.producer()))?;
+            for source in observation.sources() {
+                projection.key(|| Key::CurrentOutputSource(source.clone()))?;
+            }
+            for entity in observation.answer.entities() {
+                projection.key(|| Key::EntityLifecycle(*entity))?;
+            }
         }
         Fact::SourceEntity { entity_id } => {
             projection.key(|| Key::EntityLifecycle(*entity_id))?;
@@ -326,35 +338,6 @@ where
 /// An edge to or from the owner, a key write that enters or leaves the point,
 /// and either endpoint's lifecycle are every change that can move the answer.
 /// Sibling keys may share an address; the exact point comparison decides.
-fn owned_child<E, F>(
-    observation: &crate::domain_computation::primary_graph::application_attempt::fact::owned_child::OwnedChildObservation,
-    projection: &mut Projection<F>,
-) -> Result<(), FactKeyProjectionStop<E>>
-where
-    F: FnMut(Key) -> Result<(), E>,
-{
-    let point = observation.point();
-    projection.key(|| Key::IndexDefinition(point.index))?;
-    projection.key(|| Key::EntityLifecycle(point.owner))?;
-    projection.key(|| Key::Adjacency {
-        kind: point.relation_kind,
-        anchor: point.owner,
-        direction: Direction::Incoming,
-    })?;
-    let (aspect, path) = locator_parts(&point.locator);
-    projection.key(|| Key::IndexMembership {
-        index: point.key_index,
-        kind: point.child_kind,
-        aspect: aspect.clone(),
-        path: path.clone(),
-        key: AuthoritativeFieldComparisonKey::from_aspect_value(&point.key),
-    })?;
-    if let Some(child) = observation.child() {
-        projection.key(|| Key::EntityLifecycle(child))?;
-    }
-    Ok(())
-}
-
 fn native_direction(
     direction: worth_relational::facade::runtime::RelationalAdjacencyDirection,
 ) -> Direction {

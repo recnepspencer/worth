@@ -11,6 +11,8 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 /// revision evidence; a match identifies the retained fact to verify.
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum FactPostingKey {
+    // Registration reads this leading range to check only selection postings.
+    CurrentOutputSource(super::super::SemanticSource),
     SourcePublication(
         std::sync::Arc<
             crate::domain_computation::primary_graph::application_contribution::OutputSourceAddress,

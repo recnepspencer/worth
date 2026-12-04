@@ -22,6 +22,7 @@ pub use input_cutoff::executed_adoption::{
 };
 pub mod current_candidate;
 pub mod current_output;
+pub mod current_selection;
 pub mod original_publication;
 pub use current_output::RetainedOutputCurrentnessRead;
 pub mod denial;
@@ -158,8 +159,8 @@ pub struct WorthQueryProducerLineageHead {
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ProductCoordinate {
-    occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
-    generation: u64,
+    pub(crate) occurrence: worth_runtime_world::facade::ProductBranchIncarnation,
+    pub(crate) generation: u64,
 }
 
 pub struct WorthQueryPriorOutputBindingResolution {
@@ -182,6 +183,7 @@ pub struct WorthQueryCurrentOutputFamilyResolution {
     pub family_installed: bool,
     pub ambiguous_publication: bool,
     pub candidates: Vec<WorthQueryCurrentOutputCandidate>,
+    pub(crate) sources: Vec<SemanticSource>,
 }
 
 impl WorthQueryApplicationOutputLineage {

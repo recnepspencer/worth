@@ -46,7 +46,7 @@ impl SourceInvalidationOwner {
         let Some(output_facts) = self.prepare_performed_output_facts(witness)? else {
             return Ok(false);
         };
-        self.register_settlement(SettlementRegistration {
+        self.register_readmitted_root(SettlementRegistration {
             computation: None,
             work_membership: None,
             identity: Arc::clone(identity),

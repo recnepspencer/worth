@@ -20,6 +20,7 @@ The source ranges in the proof carry SHA-256 pins.
 | `reestablishmentChecksAuthoritativeFacts`, `reestablishmentGrantsNoCutoff` | `full_verification.rs::verify_closure`, `full_verification/image_fence.rs::fence_semantic_image`, `reestablishment.rs::reestablish_verified`. The recovery path compares the visited evidence and requires a matching live image, the same retained basis, a delivery-only gap, and clean upstreams. Gap recovery clears the dirty and pending marks and drops the computation frontier. The already-clean path carries its selected read basis. |
 | `retirementRequiresUnread` | `retirement.rs::retire_in_cell`, `retirable`, `unread`, `splice_equality`, `settlement.rs::remove`. The live reverse index must be empty for a superseded row to leave, including each member of a retiring equality chain. Retained source images keep their historical roots. |
 | `timeMMarksExactly`, `markingWorkBound` | `delivery/affected.rs::mark_keys`, `delivery/affected/posting_order.rs`, `query_coverage/marking.rs`. Logical marking of selected buckets costs at most `keys.length * (2 + 4 * postingsPerKey)`. |
+| `changedSelectionRejects`, `newFamilyPublicationMarks`, `publishedMissingSelectionIsDirtyAndRejected`, `lateFamilyPostingIsRejected` | The current-output resolver retains the family answer and its producer-scope publication evidence. Completion and verified root readmission touch the source's selection postings. Registration checks only its retained selection postings when a publication may have won before it. Full verification compares the selected entities' liveness and the original indexed family frontier independently of dirty ordinals. |
 
 The model treats the ordered maps as keyed probes and the cursor's order as
 irrelevant to dirty-set membership. The bound counts logical bucket probes and
@@ -59,3 +60,18 @@ WORTH_INVALIDATION_LEAN_REPLAY=/tmp/WorthMarkingReplay.lean \
 ```
 
 The Lean project and its tooling run separately from Cargo and `./loop edit`.
+
+The same-head selection court checks both the posted marks and full verification
+before and after mark installation. The executable mirror uses the identities
+and verdicts emitted by that court. It also checks that one retired member of
+an ambiguous selection leaves the expected surviving entity.
+
+```sh
+WORTH_SELECTION_LEAN_REPLAY=1 \
+  cargo nextest run -j 4 --manifest-path workspaces/worth-query/Cargo.toml \
+  -p worth-query-court-execution -E 'test(native_journey_tests::current_selection)' --no-capture
+```
+
+Prefix the emitted Lean examples with `import OutputInvalidation` and
+`open OutputInvalidation` and check the file with `lake env lean` in this
+directory.

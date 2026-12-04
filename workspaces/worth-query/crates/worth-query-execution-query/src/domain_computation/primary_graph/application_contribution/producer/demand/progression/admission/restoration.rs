@@ -238,15 +238,13 @@ where
                 Some(checkpoint.clone()),
             None,
         );
-        if let Some(recorded) = recorded {
-            self.establish_readmitted_marks(
-                execution,
-                readmitted,
-                &recorded.identity,
-                &recorded.facts,
-            );
-        }
-        Ok(())
+        let recorded = recorded.ok_or_else(|| {
+            denial(
+                WorthQueryOutputDemandDenialKind::Superseded,
+                "checkpoint output lineage slot",
+            )
+        })?;
+        self.establish_readmitted_marks(execution, readmitted, &recorded.identity, &recorded.facts)
     }
 
     /// A readmission of a row lineage already holds (a join of the adopted
@@ -259,10 +257,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         readmitted: &ReadmittedOutput,
-    ) {
-        if readmitted.verified_at.is_none() {
-            return;
-        }
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
         let facts = self
             .runtime
             .primary_provider
@@ -270,16 +265,14 @@ where
             .output_lineage_ref()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .restored_facts(&readmitted.settlement);
-        if let Some(facts) = facts {
-            self.establish_readmitted_marks(execution, readmitted, &readmitted.settlement, &facts);
-        }
+            .restored_facts(&readmitted.settlement)
+            .ok_or_else(missing_verified_root)?;
+        self.establish_readmitted_marks(execution, readmitted, &readmitted.settlement, &facts)
     }
 
     /// Readmission is this output's one full comparison, made at
     /// `verified_at` (absent when nothing was compared at the current head).
-    /// Recording it as marks lets the next clean demand read them instead;
-    /// a stop here leaves the output requiring verification.
+    /// Register at that exact head before returning a ready readmission.
     fn establish_readmitted_marks(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -288,32 +281,43 @@ where
             crate::domain_computation::primary_graph::output_lineage::RecordedSettlementIdentity,
         >,
         recorded_facts: &crate::domain_computation::primary_graph::output_lineage::RetainedSourceFacts,
-    ) {
+    ) -> Result<(), WorthQueryOutputDemandDenial> {
+        use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop;
         let witness = readmitted
             .restored
             .native_output_witness
             .as_ref()
-            .and_then(|witness| witness.get());
-        if let (Some(witness), Some(head)) = (witness, readmitted.verified_at.as_ref()) {
-            let source_owner = self.runtime.primary_provider.graph_ref().source_owner_ref();
-            if let Some(facts) = recorded_facts.for_comparison().filter(|_| {
-use crate::domain_computation::primary_graph::output_lineage::HeadCellRegistrationStop;
-use worth_relational::facade::mvcc::PublicationCompanionRegistrationStop as NativeStop;
-                match source_owner.mint_mark_cell_at_head(execution, head.branch_id()) {
-                    Ok(()) => true,
-                    Err(HeadCellRegistrationStop::Admission(_) | HeadCellRegistrationStop::LookupChanged | HeadCellRegistrationStop::BranchIdentity(_)) => false,
-                    Err(HeadCellRegistrationStop::Native(NativeStop::HeadCellPublicationContended)) => false,
-                    Err(HeadCellRegistrationStop::Native(
-                        NativeStop::OwnerUnavailable | NativeStop::PublicationPending
-                        | NativeStop::RebindRequired | NativeStop::Superseded
-                        | NativeStop::IdentityExhausted | NativeStop::ForeignRuntime
-                        | NativeStop::HeadUnavailable)) => false,
-                }
-            }) {
-                let _ = source_owner.invalidation_owner.establish_verified_root(head, identity, &facts, witness);
-            }
-        }
+            .and_then(|witness| witness.get())
+            .ok_or_else(missing_verified_root)?;
+        let head = readmitted
+            .verified_at
+            .as_ref()
+            .ok_or_else(missing_verified_root)?;
+        let facts = recorded_facts
+            .for_comparison()
+            .ok_or_else(missing_verified_root)?;
+        let source_owner = self.runtime.primary_provider.graph_ref().source_owner_ref();
+        source_owner
+            .mint_mark_cell_at_head(execution, head.branch_id())
+            .map_err(|stop| match stop {
+                HeadCellRegistrationStop::Admission(stop) => restoration_resource_denial(stop),
+                HeadCellRegistrationStop::LookupChanged
+                | HeadCellRegistrationStop::BranchIdentity(_)
+                | HeadCellRegistrationStop::Native(_) => missing_verified_root(),
+            })?;
+        let posted = source_owner
+            .invalidation_owner
+            .establish_verified_root(head, identity, &facts, witness)
+            .map_err(|stop| verification_denial::from_stop(stop.into()))?;
+        posted.then_some(()).ok_or_else(missing_verified_root)
     }
+}
+
+fn missing_verified_root() -> WorthQueryOutputDemandDenial {
+    denial(
+        WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
+        "checkpoint readmission publication",
+    )
 }
 
 /// A restored output whose facts and output were compared in full at

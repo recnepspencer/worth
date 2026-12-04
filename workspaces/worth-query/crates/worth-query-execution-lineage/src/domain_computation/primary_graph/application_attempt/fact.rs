@@ -128,6 +128,11 @@ pub enum WorthQueryApplicationObservedFact {
         observation:
             std::sync::Arc<super::super::output_lineage::invalidation::ObservedSourcePublication>,
     },
+    /// Certified selection of a producer's current output family at one scope.
+    CurrentOutput {
+        observation:
+            std::sync::Arc<super::super::output_lineage::current_selection::ObservedCurrentOutput>,
+    },
     /// Postcondition of a committed, declared output retirement. The original
     /// read locator remains covered; the exact entity generation must stay retired.
     RetiredOutputEntity {

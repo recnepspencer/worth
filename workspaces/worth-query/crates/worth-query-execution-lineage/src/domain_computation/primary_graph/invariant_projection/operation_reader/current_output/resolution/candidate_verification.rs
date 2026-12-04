@@ -3,10 +3,12 @@
 use std::sync::Arc;
 use std::sync::OnceLock;
 use worth_query_execution_contracts::facade::ConsumedOutputVerification;
+use worth_query_execution_contracts::facade::ConsumedOutputVerificationStop;
 
 use worth_relational::facade::runtime::PositionedRelationalSnapshot;
 
 use super::*;
+use crate::domain_computation::primary_graph::invariant_projection::consumed_output::ConsumedOutputEvidence;
 use crate::domain_computation::primary_graph::output_lineage::SealedNativeOutputWitness;
 use crate::domain_computation::primary_graph::output_lineage::WorthQueryCurrentOutputCandidate;
 use worth_query_execution_contracts::facade::FullVerificationReason;
