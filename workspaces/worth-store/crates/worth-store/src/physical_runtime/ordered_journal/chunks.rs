@@ -21,6 +21,7 @@ use crate::physical_runtime::{
     RecordAppendDenial, ServingPhysicalRuntime,
 };
 
+mod checkpoint;
 mod read;
 pub(super) use read::ChunkRead;
 
@@ -115,6 +116,7 @@ pub(super) fn stage(
     identity.update(journal.as_str().as_bytes());
     identity.update(publication.position.to_le_bytes());
     identity.update(digest);
+    checkpoint::reclaim_if_due(runtime, publication.deadline, interruption.as_ref())?;
     for (index, chunk) in publication.payload.chunks(chunk_bytes).enumerate() {
         let mut id = identity.clone();
         id.update((index as u64).to_le_bytes());
@@ -131,6 +133,10 @@ pub(super) fn stage(
             bytes: chunk.len() as u64,
         }
         .encode(&mut manifest);
+        // Chunks already have durable record receipts. A physical checkpoint
+        // can retire their redo while the journal head remains at its prior
+        // position. Keep one WAL window even if the entry spans several.
+        checkpoint::reclaim_if_due(runtime, publication.deadline, interruption.as_ref())?;
     }
     publication.payload = super::publication_input::JournalPublicationBytes::Owned(manifest);
     publication.chunked = Some(ChunkedPayload {

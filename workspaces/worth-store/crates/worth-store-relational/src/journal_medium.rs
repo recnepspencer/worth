@@ -103,8 +103,14 @@ impl StoreJournalMedium {
         if let Err(denial) = self.serving().canonical_commits() {
             return publication_failure::unavailable(denial);
         }
-        let Some(deadline) =
-            PhysicalMutationDeadline::after_milliseconds(PUBLICATION_DEADLINE_MILLIS)
+        // A large entry needs time for each additional batch of record
+        // writes and for the intervening WAL checkpoints.
+        let extra_batches = (artifact.as_bytes().len() as u64)
+            .div_ceil(self.serving().ordered_journal_batch_bytes().max(1))
+            .saturating_sub(1);
+        let publication_millis =
+            PUBLICATION_DEADLINE_MILLIS.saturating_add(extra_batches.saturating_mul(3_000));
+        let Some(deadline) = PhysicalMutationDeadline::after_milliseconds(publication_millis)
         else {
             return publication_failure::no_effect(RelationalDurableMediumStop::DeadlineElapsed);
         };

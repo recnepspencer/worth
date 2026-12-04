@@ -9972,7 +9972,9 @@ the distinct values and repeated references in the commit. The Directory
 journal shares the final frame's backing and stages one chunk at a time. Each
 chunk is at most one quarter of the configured journal batch byte limit. One
 manifest selects the chunks together, so a crash during provisional writes
-leaves the previous journal position selected.
+leaves the previous journal position selected. Store checkpoints durable
+provisional records as needed during staging to reclaim their WAL. These
+checkpoints preserve the current journal selection.
 The 256 MiB bound only applies to journal providers that cannot supply a
 protected, length-declared read. Use Directory Home or a provider with
 protected owned reads for larger frames. The Directory medium can refuse a

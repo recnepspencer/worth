@@ -87,6 +87,8 @@ pub enum OrderedJournalBundleFailure {
     Empty,
     /// A provisional chunk failed before the journal manifest was submitted.
     ChunkWrite(Box<OrderedJournalPublicationFailure>),
+    /// Store could not reclaim WAL for further provisional chunks.
+    ChunkCheckpoint,
     /// One journal refused its entry before any effect.
     Journal {
         journal: OrderedJournalName,
@@ -133,6 +135,7 @@ impl std::fmt::Debug for OrderedJournalBundleFailure {
         match self {
             Self::Empty => f.write_str("Empty"),
             Self::ChunkWrite(cause) => f.debug_tuple("ChunkWrite").field(cause).finish(),
+            Self::ChunkCheckpoint => f.write_str("ChunkCheckpoint"),
             Self::Journal { journal, failure } => f
                 .debug_struct("Journal")
                 .field("journal", journal)

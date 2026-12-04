@@ -99,6 +99,11 @@ fn run_publication(payload: &[u8], fault: Option<FaultCut>, output: Option<&Path
         CHUNK_BYTES as u64
     );
     let before = observe(&serving);
+    let reclaimed_before = serving
+        .record_submission()
+        .wal_observation()
+        .unwrap()
+        .reclaimed_segments();
     let write_attempts = serving.media_counters().positioned_write_attempts();
     if let Some(activation) = activations.first() {
         activation.arm().unwrap();
@@ -154,6 +159,15 @@ fn run_publication(payload: &[u8], fault: Option<FaultCut>, output: Option<&Path
     } else {
         assert_eq!(warm.journal_head, expected_head);
         assert_eq!(staged, required, "each chunk selected one physical root");
+        let reclaimed = serving
+            .record_submission()
+            .wal_observation()
+            .unwrap()
+            .reclaimed_segments();
+        assert!(
+            reclaimed > reclaimed_before,
+            "chunk staging recycled a WAL window"
+        );
     }
     let _ = serving.abort();
     let recovered = serve_with_request(
