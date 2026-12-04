@@ -152,10 +152,15 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || (inputs.scope != 'consumer-docs' && inputs.scope != 'checkpoint-only')
     name: Boundary and facade doc check
     runs-on: ubuntu-latest
+    env:
+      WORTH_EXECUTION_RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - name: Fetch the execution ratchet PR base
+        if: github.event_name == 'pull_request'
+        run: git fetch --no-tags --depth=1 origin "$WORTH_EXECUTION_RATCHET_BASE"
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: actions/setup-python@v5
         with:
@@ -181,7 +186,6 @@ jobs:
         shell: pwsh
         env:
           WORTH_CONSTITUTION_PREBUILT: '1'
-          WORTH_EXECUTION_RATCHET_BASE: ${{ github.event.pull_request.base.sha || 'HEAD^1' }}
         run: ./scripts/check-constitution.ps1
       - name: Test the boundary checker
         run: cargo test --manifest-path tools/boundary-check/Cargo.toml --target-dir target/constitution-tools
