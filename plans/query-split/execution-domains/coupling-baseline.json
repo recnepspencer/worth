@@ -1,6 +1,6 @@
 {
-  "cross_domain_references": 14231,
-  "cross_domain_type_references": 10319,
+  "cross_domain_references": 14232,
+  "cross_domain_type_references": 10320,
   "kernel_upward_references": 957,
   "order": [
     "composition",
@@ -19,7 +19,7 @@
   "production_lines": {
     "aftermath": 21059,
     "authorization": 31253,
-    "composition": 68814,
+    "composition": 68815,
     "conditional": 15808,
     "governance": 7280,
     "invariants": 31978,

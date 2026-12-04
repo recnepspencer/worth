@@ -9,8 +9,8 @@ reference count.
 
 | Measurement | Master at `38986f942c` | Step 1 | Step 2A | Step 2B |
 | --- | ---: | ---: | ---: | ---: |
-| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,231 |
-| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,319 |
+| Cross-domain references | 11,706 | 11,686 | 12,527 | 14,232 |
+| Cross-domain type references | 7,679 | 7,664 | 8,543 | 10,320 |
 | Upward edges | 40 | 40 | 38 | 38 |
 | Upward references | 2,094 | 2,085 | 1,943 | 1,862 |
 | Upward type references | 1,912 | 1,904 | 1,763 | 1,684 |

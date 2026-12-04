@@ -121,6 +121,7 @@ pub mod output_lineage {
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::full_verification::FullVerificationStop;
         }
         pub mod mark_state {
+            pub use worth_query_execution_contracts::facade::FullVerificationReason;
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::FactPosting;
 
             pub use crate::domain_computation::primary_graph::output_lineage::invalidation::mark_state::MarkState;
