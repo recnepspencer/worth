@@ -1,6 +1,7 @@
 //! Share an original canonical envelope with its exact encoded payload and funding.
 use crate::branch::retained_allocation::reserve_arc_memory;
 use crate::branch::root_capture_denial::RelationalBranchRootCaptureDenial as Denial;
+use crate::history::data::canonical_commit_envelope::payload_encoding::field_splice::PayloadFieldSpans;
 use crate::history::data::CanonicalCommitEnvelope;
 use std::sync::Arc;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
@@ -15,6 +16,8 @@ pub struct RelationalOriginalRootCommitEvidence {
     // Every clone shares this exact complete owner and its payload funding.
     payload: FundedBytes,
     payload_digest: [u8; 32],
+    // Where each value the Authoritative artifact map shares sits in `payload`.
+    field_spans: PayloadFieldSpans,
     _memory: Option<ExecutionMemoryReservation>,
 }
 
@@ -31,6 +34,18 @@ impl RelationalOriginalRootCommitEvidence {
     pub fn payload_storage_bytes(&self) -> u64 {
         self.payload.storage_bytes()
     }
+    /// Emit this envelope's Authoritative artifact map without serializing
+    /// its shared values again: they are spliced from this payload's tuple.
+    pub fn write_authoritative_artifact<W: std::io::Write + ?Sized>(
+        &self,
+        writer: &mut W,
+    ) -> Result<(), rmp_serde::encode::Error> {
+        self.envelope.write_authoritative_artifact_spliced(
+            self.payload.bytes(),
+            &self.field_spans,
+            writer,
+        )
+    }
 
     pub fn prepare(
         request: &ExecutionRequest<'_, '_>,
@@ -45,7 +60,7 @@ impl RelationalOriginalRootCommitEvidence {
             let mut writer = FundedWriter::new(payload_memory, context);
             let mut staged = StagedWrite::new(&mut writer);
             let encoded = match envelope.write_authoritative_payload(&mut staged) {
-                Ok(()) => staged.finish().map_err(drop),
+                Ok(field_spans) => staged.finish().map(|()| field_spans).map_err(drop),
                 Err(_) => Err(()),
             };
             answer = Some(match encoded {
@@ -53,21 +68,26 @@ impl RelationalOriginalRootCommitEvidence {
                     Some(cause) => emission_denial(cause),
                     None => Denial::CanonicalEnvelopeMismatch,
                 }),
-                Ok(()) => writer.finish().map_err(emission_denial).and_then(|payload| {
-                    let payload_digest = hash_polled_observed(payload.bytes(), context, |len| {
-                        crate::execution::phase_observation::hash_bytes(
-                            crate::execution::phase_observation::HashPurpose::CommitPayload,
-                            len,
-                        );
-                    })
-                    .map_err(|stop| Denial::Request(stop.into()))?;
-                    Ok(Arc::new(Self {
-                        envelope,
-                        payload_digest,
-                        payload,
-                        _memory: memory,
-                    }))
-                }),
+                Ok(field_spans) => writer
+                    .finish()
+                    .map_err(emission_denial)
+                    .and_then(|payload| {
+                        let payload_digest =
+                            hash_polled_observed(payload.bytes(), context, |len| {
+                                crate::execution::phase_observation::hash_bytes(
+                                    crate::execution::phase_observation::HashPurpose::CommitPayload,
+                                    len,
+                                );
+                            })
+                            .map_err(|stop| Denial::Request(stop.into()))?;
+                        Ok(Arc::new(Self {
+                            envelope,
+                            payload_digest,
+                            payload,
+                            field_spans,
+                            _memory: memory,
+                        }))
+                    }),
             });
         });
         match (scope, answer) {
