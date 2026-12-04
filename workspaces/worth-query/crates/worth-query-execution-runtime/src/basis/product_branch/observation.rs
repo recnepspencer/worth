@@ -78,12 +78,32 @@ impl WorthQueryProductObservationLease {
 }
 
 impl WorthQueryProductBranchLease {
+    pub fn managed_truth_read(
+        &self,
+        packet: worth_runtime_bridge::facade::SnapshotReadPacket,
+    ) -> crate::domain_computation::WorthQueryManagedTruthReadRequest {
+        crate::domain_computation::WorthQueryManagedTruthReadRequest::from_product_observation(
+            self.observation().clone(),
+            packet,
+        )
+    }
+
+    /// The provider keeps the exact branch and Bridge snapshot alive without
+    /// receiving the product publication binding or its program authority.
+    pub fn into_provider_product_observation(
+        self,
+    ) -> crate::domain_computation::provider_session::WorthQueryProviderProductObservation {
+        crate::domain_computation::provider_session::WorthQueryProviderProductObservation::new(
+            self.read.observation,
+            self.bridge_source,
+        )
+    }
+
     pub(crate) fn retain_selected_program_source(
         &mut self,
         selected: &crate::domain_computation::execution_runtime::product_world::WorthQuerySelectedProgramInspection,
     ) -> Result<(), SelectedProgramSourceRetentionDenial> {
-        self.publication
-            .retain_selected_program_source(selected)
+        self.publication.retain_selected_program_source(selected)
     }
 
     pub(crate) fn carry_selected_program_source_from(

@@ -37,7 +37,7 @@ impl<'scope> TestHostRequest<'scope> {
         &self,
         runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
     ) -> Result<ExecutionRequest<'_, '_>, WorthQueryForeignAdvancementPhase> {
-        crate::advancement_phase::execution_request_for(&self.phase_for_product(runtime), runtime)?;
+        crate::domain_computation::execution_runtime::product_world::advancement_custody::execution_request_for(&self.phase_for_product(runtime), runtime)?;
         Ok(self.borrowed_request_for_test())
     }
 

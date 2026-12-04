@@ -52,7 +52,7 @@ pub fn admit_provider_plan<'run>(
     mutation_run: crate::domain_computation::provider_session::WorthQueryMutationRunBinding,
 ) -> Result<WorthQueryAdmittedProviderSession<'run>, WorthQueryProviderSessionAdmissionFailure> {
     let staged = match plan
-        .and_then(|plan| plan.bind_application_product(product))
+        .and_then(|plan| plan.bind_application_product(product.into_provider_product_observation()))
         .and_then(|plan| plan.admit_session(phase))
         .and_then(|(grant, receiver)| grant.prepare(receiver, phase))
         .map(|prepared| prepared.bind_reads_and_effects())

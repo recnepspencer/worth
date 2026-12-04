@@ -85,8 +85,10 @@ pub mod provider_session {
 pub mod request_execution {
     pub mod phase_custody {
         pub use crate::advancement_phase::{
-            execution_for, execution_request_for, request_for_owner, request_for_source,
-            settle_admitted_at, with_request_scope, world_owner,
+            request_for_owner, request_for_source, settle_admitted_at, world_owner,
+        };
+        pub use crate::domain_computation::execution_runtime::product_world::advancement_custody::{
+            execution_for, execution_request_for, with_request_scope,
         };
     }
 

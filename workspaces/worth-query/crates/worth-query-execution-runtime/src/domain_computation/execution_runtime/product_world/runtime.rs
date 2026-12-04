@@ -80,15 +80,6 @@ impl WorthQueryProductRuntime {
             .as_ref()
             .expect("only serving product exposes its source")
     }
-    #[doc(hidden)]
-    pub fn integration_managed_run_admission<'runtime>(
-        &'runtime self,
-        query: &'runtime crate::domain_computation::WorthQueryExecutionRuntime,
-        bridge: &'runtime worth_runtime_bridge::facade::RuntimeBridge,
-    ) -> crate::domain_computation::WorthQueryManagedRunAdmission<'runtime> {
-        query.managed_run_admission(bridge, self.source())
-    }
-
     pub(crate) fn from_parts(
         owner: super::world_ports::WorthQueryProductWorldPorts,
         source: RuntimeBridgeRelationalSource,

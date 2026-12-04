@@ -29,13 +29,13 @@ impl WorthQueryManagedTruthReadRequest {
         }
     }
 
-    pub fn for_product(
-        product: &crate::basis::WorthQueryProductBranchLease,
+    pub(crate) fn from_product_observation(
+        observation: worth_runtime_world::facade::ProductBranchObservation,
         packet: SnapshotReadPacket,
     ) -> Self {
-        let mut request =
-            Self::from_relational_basis(product.relational_basis_descriptor().clone(), packet);
-        request.product_observation = Some(product.observation().clone());
+        let basis = observation.basis().relational_basis().descriptor().clone();
+        let mut request = Self::from_relational_basis(basis, packet);
+        request.product_observation = Some(observation);
         request
     }
 
