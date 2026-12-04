@@ -7,7 +7,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryAuthentica
 use worth_query_declaration::facade::{
     application_program::{
         ApplicationConnectionShape, ApplicationFixedOutputRoot, ApplicationOutputGraphShape,
-        WorthQueryApplicationRequiredOutputConnection, WorthQueryProducerOutputFamily,
+        ApplicationProgramConnectionOrder, WorthQueryApplicationRequiredOutputConnection,
+        WorthQueryProducerOutputFamily,
     },
     application_query::{
         ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
@@ -19,9 +20,8 @@ use worth_query_declaration::facade::{
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::{
     ports::ApplicationRuntimeCoreInternalPort as _,
-    primary_graph::{
-        application_attempt::coupled_outputs::DeclaredCoupledOutputDemand,
-        application_contribution::producer::synchronous_outputs::source,
+    primary_graph::application_contribution::producer::synchronous_outputs::{
+        CapturedSynchronousOutputs, SynchronousOutputEdges,
     },
 };
 use worth_relational::facade::identity::EntityId;
@@ -33,7 +33,15 @@ use super::super::WorthQueryBranchMergeDenial as Denial;
 use crate::domain_computation::primary_graph::application_contribution::WorthQueryApplicationOutputDemand;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
-type CaptureDemand = Arc<dyn Fn(&AspectValue) -> Option<DeclaredCoupledOutputDemand> + Send + Sync>;
+type CaptureDemand = Arc<
+    dyn Fn(
+            &ExecutionRequest<'_, '_>,
+            &AspectValue,
+            &ApplicationProgramConnectionOrder,
+        ) -> Option<CapturedSynchronousOutputs>
+        + Send
+        + Sync,
+>;
 
 /// One declared output family that a branch settlement can couple into its own
 /// composite commit.
@@ -51,7 +59,8 @@ impl WorthQuerySettlementCoupledFamily {
         Root: ApplicationOutputGraphShape<S> + ApplicationFixedOutputRoot,
         <<Root as ApplicationOutputGraphShape<S>>::RootConnection as ApplicationConnectionShape<S>>::Binding:
             WorthQueryApplicationRequiredOutputConnection<S, Demand = Demand>,
-        Demand: WorthQueryApplicationOutputDemand<S> + Send,
+        Demand: WorthQueryApplicationOutputDemand<S> + Clone + Send,
+        Root::Dependents: SynchronousOutputEdges<S, Demand> + 'static,
         <<Demand::OutputFamily as WorthQueryProducerOutputFamily<S>>::Source as ApplicationQueryBinding<S>>::Input:
             ApplicationQueryIntent<
                 S,
@@ -70,10 +79,20 @@ impl WorthQuerySettlementCoupledFamily {
         let name = <Demand::OutputFamily as WorthQueryProducerOutputFamily<S>>::IDENTITY;
         let connection =
             <RootConn<S, Root> as WorthQueryApplicationRequiredOutputConnection<S>>::IDENTITY;
-        let capture: CaptureDemand = Arc::new(move |stored: &AspectValue| {
+        let capture: CaptureDemand = Arc::new(move |execution, stored, order| {
             let decoded =
                 <Key::Binding as ApplicationReadableScalarValueBinding>::decode(stored).ok()?;
-            Some(source::capture::<S, Demand>(connection, demand(decoded)))
+            Some(CapturedSynchronousOutputs::fixed::<
+                S,
+                Demand,
+                Root::Dependents,
+            >(
+                execution,
+                connection,
+                demand(decoded),
+                Root::RootConnection::declaration(),
+                order,
+            ))
         });
         Self {
             family: WorthQueryRecomputedFamily::of(name, key),
@@ -85,8 +104,13 @@ impl WorthQuerySettlementCoupledFamily {
         &self.family
     }
 
-    pub(super) fn capture(&self, key: &AspectValue) -> Option<DeclaredCoupledOutputDemand> {
-        (self.capture)(key)
+    pub(super) fn capture(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        key: &AspectValue,
+        order: &ApplicationProgramConnectionOrder,
+    ) -> Option<CapturedSynchronousOutputs> {
+        (self.capture)(execution, key, order)
     }
 }
 

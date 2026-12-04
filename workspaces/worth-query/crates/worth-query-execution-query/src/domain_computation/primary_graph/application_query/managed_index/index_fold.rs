@@ -110,7 +110,7 @@ where
     I: ApplicationManagedIndexBinding<S>,
 {
     pub fn admit(payload: &'root (dyn Any + Send + Sync)) -> Option<Self> {
-        payload.downcast_ref().map(|root| Self { root })
+        ManagedSourceRoot::from_payload(payload).map(|root| Self { root })
     }
 
     pub fn root(&self) -> &'root ManagedSourceRoot<S, I> {

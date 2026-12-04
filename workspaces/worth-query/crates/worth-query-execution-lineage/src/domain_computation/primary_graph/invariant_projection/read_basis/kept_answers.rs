@@ -31,7 +31,6 @@ impl<V: ?Sized> KeptAnswer<V> {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relational: &RelationalRuntime,
         basis: Option<CommitId>,
-        aggregate_basis: Option<&worth_relational::facade::branch::AdmittedRelationalBranchBasis>,
     ) -> bool {
         if self.basis == basis {
             return true;
@@ -49,11 +48,11 @@ impl<V: ?Sized> KeptAnswer<V> {
                     after,
                     through,
                     maximum_commits: MAXIMUM_JUDGED_COMMITS,
+                    requires_aggregate_touches: footprint.requires_aggregate_touches(),
                     intersects: &|touch| footprint.intersects(touch),
                 },
             )
             .is_ok_and(|verdict| verdict == CommitTouchSpanVerdict::Untouched)
-            && footprint.aggregate_entries_hold(execution, relational, aggregate_basis)
     }
 }
 

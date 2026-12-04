@@ -107,6 +107,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                     execution,
                     rows.owner(),
                     rows.view(application.installed_schema.value_bindings(), None),
+                    None,
                 )
                 .map_err(Denial::Work)?;
             let material = super::super::source::service::retain_root(

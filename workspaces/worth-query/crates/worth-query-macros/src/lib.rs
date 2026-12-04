@@ -270,6 +270,14 @@ pub fn derive_context(input: TokenStream) -> TokenStream {
 
 /// Declares a desktop recurring rule: its fire operation, invoker and
 /// conditional binding, bound to one rule record (`recurring_rule.rs`).
+#[doc(hidden)]
+#[proc_macro]
+pub fn __worth_query_access_write_markers(input: TokenStream) -> TokenStream {
+    grammar::access_writes::lower_markers(input.into())
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 #[proc_macro_derive(WorthQueryRecurringRule, attributes(worth_query))]
 pub fn derive_recurring_rule(input: TokenStream) -> TokenStream {
     expand(input, recurring_rule::expand)

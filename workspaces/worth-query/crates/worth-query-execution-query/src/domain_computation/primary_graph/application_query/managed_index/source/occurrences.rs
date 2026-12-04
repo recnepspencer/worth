@@ -61,6 +61,8 @@ impl From<RelationalExecutionDenialCause> for MaterialDenial {
     }
 }
 
+mod checkpoint;
+
 pub struct PersistentSourceRows {
     owner: WorthQueryGraphWorkSessionIdentity,
     program: ManagedIndexSourceProgram,
@@ -89,6 +91,16 @@ impl PersistentSourceRows {
         Self::acquire_with_support(execution, rows, owner, graph, maximum, None)
             .map(|(rows, _)| rows)
     }
+    pub fn acquire_with_work(
+        execution: &ExecutionRequest<'_, '_>,
+        rows: &ManagedIndexSourceRows<'_>,
+        owner: WorthQueryGraphWorkSessionIdentity,
+        graph: &WorthQueryInstalledGraphReadContract,
+        maximum: usize,
+    ) -> Result<(Self, crate::domain_computation::provider_session::WorthQueryObservedGraphReadWork), MaterialDenial> {
+        Self::acquire_with_support(execution, rows, owner, graph, maximum, None)
+    }
+
     pub fn acquire_observed(
         execution: &ExecutionRequest<'_, '_>,
         rows: &ManagedIndexSourceRows<'_>,
@@ -130,12 +142,10 @@ impl PersistentSourceRows {
     > {
         let support = rows.acquire_all()?;
         let mut work = super::read_work::SourceProjectionWork::default();
+        let membership = rows.membership_support(&support)?;
+        work.relation_records_examined = membership.reads().relation_records;
         if let Some(captured) = &mut captured {
-            let membership = rows.membership_support(&support)?;
             captured.membership(execution, membership)?;
-            // Report the actual compiled membership acquisition, including
-            // explored nonmatches. This borrows the same read, never scans again.
-            work.relation_records_examined = membership.reads().relation_records;
         }
         let occurrences = rows.occurrences(&support)?;
         let examined_candidates = occurrences.len();

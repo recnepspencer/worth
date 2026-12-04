@@ -73,6 +73,8 @@ impl AnchoredRecordMemberLocator {
 pub enum AnchoredRecordMember {
     /// Content to write. `key` must be the SHA-256 of `bytes`.
     New { key: [u8; 32], bytes: Vec<u8> },
+    /// Rebuildable content placed outside inline pages shared with other records.
+    NewIsolated { key: [u8; 32], bytes: Vec<u8> },
     /// A member of the anchor's current value, kept without rewriting.
     Carried {
         locator: AnchoredRecordMemberLocator,
@@ -83,7 +85,9 @@ impl AnchoredRecordMember {
     /// The content identity a retry is compared by: key and length.
     pub(super) fn content(&self) -> ([u8; 32], u64) {
         match self {
-            Self::New { key, bytes } => (*key, bytes.len() as u64),
+            Self::New { key, bytes } | Self::NewIsolated { key, bytes } => {
+                (*key, bytes.len() as u64)
+            }
             Self::Carried { locator } => (locator.sha256, locator.length),
         }
     }
@@ -92,6 +96,10 @@ impl AnchoredRecordMember {
 impl std::fmt::Debug for AnchoredRecordMember {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NewIsolated { bytes, .. } => f
+                .debug_struct("NewIsolated")
+                .field("bytes", &bytes.len())
+                .finish_non_exhaustive(),
             Self::New { bytes, .. } => f
                 .debug_struct("New")
                 .field("bytes", &bytes.len())

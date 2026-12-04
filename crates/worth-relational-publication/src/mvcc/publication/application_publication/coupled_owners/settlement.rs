@@ -14,12 +14,16 @@ impl AuthoredPublicationReads<'_> {
         execution: &ExecutionRequest<'_, '_>,
         installed: &RelationalInstalledApplicationPublicationAuthority,
         basis: &AdmittedRelationalBranchBasis,
-        sources: &[EntityId],
+        (sources, dependent_sources): (&[EntityId], &[EntityId]),
     ) -> Result<RelationalAuthoredCoupledOwners, TransactionCommitError> {
         let mut sources = sources.to_vec();
         sources.sort_unstable();
         sources.dedup();
-        let Some(&subject) = sources.first() else {
+        let mut dependent_sources = dependent_sources.to_vec();
+        dependent_sources.retain(|id| sources.binary_search(id).is_err());
+        dependent_sources.sort_unstable();
+        dependent_sources.dedup();
+        let Some(&subject) = sources.first().or_else(|| dependent_sources.first()) else {
             return Err(
                 contracts::transactions::data::outcomes::transaction_commit_error::origin_denial(
                     "a settlement coupling names no source",
@@ -37,7 +41,7 @@ impl AuthoredPublicationReads<'_> {
                 ),
             ));
         }
-        for source in &sources {
+        for source in sources.iter().chain(&dependent_sources) {
             basis
                 .demand_head_partition(execution, source.partition_id)
                 .map_err(custody::execution_stop)?;
@@ -45,6 +49,7 @@ impl AuthoredPublicationReads<'_> {
         // A source the settlement carries in is not in C: it has no owner yet.
         let records = sources
             .iter()
+            .chain(&dependent_sources)
             .filter(|source| {
                 basis
                     .get_current_partition(source.partition_id)
@@ -77,7 +82,10 @@ impl AuthoredPublicationReads<'_> {
             .collect();
         Ok(RelationalAuthoredCoupledOwners {
             before: basis.clone(),
-            source: CoupledSource::Settlement { sources },
+            source: CoupledSource::Settlement {
+                sources,
+                dependent_sources,
+            },
             retirements: Vec::new(),
             owners,
             survivors: Vec::new(),
@@ -86,5 +94,20 @@ impl AuthoredPublicationReads<'_> {
             stages: Vec::new(),
             corrective_root: None,
         })
+    }
+}
+
+impl CoupledSource {
+    pub(crate) fn admits_settlement_source(&self, source: EntityId) -> bool {
+        match self {
+            Self::Settlement {
+                sources,
+                dependent_sources,
+            } => {
+                sources.binary_search(&source).is_ok()
+                    || dependent_sources.binary_search(&source).is_ok()
+            }
+            _ => true,
+        }
     }
 }

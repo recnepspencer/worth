@@ -41,32 +41,29 @@ impl RelationalCoupledAppendTouches {
     }
 }
 
-/// Native-certified exclusive-write-set overlay for reopening a coupled chain.
-/// `head_pre_pin` is the candidate image immediately before the chain's head
-/// appended; `exclusive_entities` are the entities the chain's earlier rounds
-/// created, published, or exclusively wrote; `relations` are the chain's
-/// relation records whose live adjacency differs between the head pre-pin and
-/// the current candidate (#277); `prior_touches` are the union of
-/// Native-certified touches across all earlier rounds of this chain.
+/// The record writes removed from the live candidate and the corresponding
+/// change in live adjacency. Record writes include cascaded retirements:
+/// both come from applied Native effects.
 #[derive(Debug)]
 pub struct RelationalCoupledChainOverlay {
-    head_pre_pin: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     pub(crate) aggregate: RetractedAggregateRead,
     pub(crate) availability: Arc<CoupledReadAvailability>,
+    records: Vec<RecordRef>,
     relations: Vec<RelationalCoupledOverlayRelation>,
-    prior_touches: Vec<ValidatedMutationTouch>,
 }
 impl RelationalCoupledChainOverlay {
     pub fn covers(&self, entity: EntityId) -> bool {
-        self.availability.entities().binary_search(&entity).is_ok()
+        self.records
+            .binary_search(&RecordRef::Entity(entity))
+            .is_ok()
     }
 
     pub fn covers_relation(
         &self,
         relation: contracts::identity::data::record_ids::RelationId,
     ) -> bool {
-        self.relations
-            .binary_search_by_key(&relation, |entry| entry.id())
+        self.records
+            .binary_search(&RecordRef::Relation(relation))
             .is_ok()
     }
 
@@ -74,9 +71,10 @@ impl RelationalCoupledChainOverlay {
         self.availability.unavailable()
     }
 
-    pub fn head_pre_pin(&self) -> &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
-        &self.head_pre_pin
+    pub fn records(&self) -> &[RecordRef] {
+        &self.records
     }
+
     pub fn exclusive_entities(&self) -> &[EntityId] {
         self.availability.entities()
     }
@@ -85,9 +83,6 @@ impl RelationalCoupledChainOverlay {
     /// with `IntervenedOutput` before this overlay exists.
     pub fn relations(&self) -> &[RelationalCoupledOverlayRelation] {
         &self.relations
-    }
-    pub fn prior_touches(&self) -> &[ValidatedMutationTouch] {
-        &self.prior_touches
     }
 }
 
@@ -113,13 +108,11 @@ pub fn append_touches(
     })
 }
 
-/// The chain's own-output view (#119 §3.5): its head pre-pin, every record
-/// any round of it changed, its relations whose live adjacency differs, and
-/// every superseded and live round's exact touches. Stops with
-/// `IntervenedOutput` if a later live member changed a record of the chain.
+/// Certify the live round's exact write set and return the candidate with
+/// its effects removed. A later write to any record in the chain's history
+/// refuses before the pin is issued.
 pub fn pin_chain_overlay(
     execution: &ExecutionRequest<'_, '_>,
-    state: &WorkingState,
     part: &CoupledPublicationPart,
     indexes: &MemberIndexes,
     member: MemberId,
@@ -143,7 +136,13 @@ pub fn pin_chain_overlay(
     execution
         .run_native_with_checkpoint(|context| {
             checkpoint(context, part.chain.touched.len() as u64 + 1)
-                .map_err(custody::execution_stop)
+                .map_err(custody::execution_stop)?;
+            let count = part.records.len();
+            checkpoint(
+                context,
+                (count as u64).saturating_mul(u64::from(usize::BITS - count.leading_zeros())),
+            )
+            .map_err(custody::execution_stop)
         })
         .map_err(custody::execution_stop)?
         .0?;
@@ -158,33 +157,22 @@ pub fn pin_chain_overlay(
             guards::subject(record, source),
         ));
     }
-    let mut prior_touches = part.chain.prior_touches.clone();
-    let latest = project_applied_intents(execution, state, &part.commands.plan().merged_intents)?;
-    prior_touches.extend(latest);
-    prior_touches.sort_unstable();
-    prior_touches.dedup();
-    let exclusive_entities = part
-        .chain
-        .touched
+    let mut records = part.records.clone();
+    records.sort_unstable();
+    records.dedup();
+    let exclusive_entities = records
         .iter()
         .filter_map(|record| match record {
             RecordRef::Entity(entity) => Some(*entity),
             RecordRef::Relation(_) => None,
         })
-        .collect::<Vec<_>>();
-    let touched = part.chain.touched.iter().cloned().collect::<Vec<_>>();
-    let relations = overlay_relations::overlay_relations(
-        execution,
-        &touched,
-        &part.chain.head_input,
-        &current()?,
-    )?;
+        .collect();
     let (read, aggregate) = retracted()?;
+    let relations = overlay_relations::overlay_relations(execution, &records, &read, &current()?)?;
     Ok(read.retain_coupled_chain(RelationalCoupledChainOverlay {
         aggregate,
-        head_pre_pin: part.chain.head_input.clone(),
         availability: Arc::new(CoupledReadAvailability::new(exclusive_entities)),
+        records,
         relations,
-        prior_touches,
     }))
 }

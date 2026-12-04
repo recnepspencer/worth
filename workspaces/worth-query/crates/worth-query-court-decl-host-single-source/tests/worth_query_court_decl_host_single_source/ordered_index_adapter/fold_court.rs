@@ -15,6 +15,7 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
 };
 
 use focus_interval::FocusEnvelope;
+use ranked_titles::{FindRankedTitles, RankedTitles};
 use worth_query_host::facade::ordered_index::{
     WorthQueryManagedIndexFold, WorthQueryOrderedSlotBounds,
 };
@@ -66,6 +67,7 @@ pub(super) fn definition() -> ApplicationInvariantDefinition<DaymarkSchema, Chec
     )
     .managed_index_source(FocusIntervalIndex::reference())
     .managed_index_source(TitlePrefixIndex::reference())
+    .managed_index_source(RankedTitles::reference())
     .managed_index_cold_sources(ApplicationManagedIndexColdSource::AdmitRebuild)
 }
 
@@ -84,6 +86,9 @@ pub(super) fn install_rule(
                 title: resolver
                     .typed_managed_index(TitlePrefixIndex::reference())
                     .ok_or("missing Title Source")?,
+                ranked: resolver
+                    .typed_managed_index(RankedTitles::reference())
+                    .ok_or("missing Ranked Source")?,
                 records,
             })
         },
@@ -93,6 +98,7 @@ pub(super) fn install_rule(
 struct Rule {
     focus: WorthQueryApplicationInvariantManagedIndexBinding<DaymarkSchema, FocusIntervalIndex>,
     title: WorthQueryApplicationInvariantManagedIndexBinding<DaymarkSchema, TitlePrefixIndex>,
+    ranked: WorthQueryApplicationInvariantManagedIndexBinding<DaymarkSchema, RankedTitles>,
     records: Option<Arc<FoldRecords>>,
 }
 
@@ -100,6 +106,7 @@ impl WorthQueryApplicationInvariantRule<DaymarkSchema> for Rule {
     type Scope = Option<(
         WorthQueryPreparedInvariantManagedIndex<DaymarkSchema, FocusIntervalIndex>,
         WorthQueryPreparedInvariantManagedIndex<DaymarkSchema, TitlePrefixIndex>,
+        WorthQueryPreparedInvariantManagedIndex<DaymarkSchema, RankedTitles>,
         Arc<FoldRecords>,
     )>;
     type Refusal = ();
@@ -123,6 +130,7 @@ impl WorthQueryApplicationInvariantRule<DaymarkSchema> for Rule {
         Ok(Some((
             planner.retain_managed_index(&self.focus)?,
             planner.retain_managed_index(&self.title)?,
+            planner.retain_managed_index(&self.ranked)?,
             Arc::clone(records),
         )))
     }
@@ -133,7 +141,7 @@ impl WorthQueryApplicationInvariantRule<DaymarkSchema> for Rule {
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        let Some((focus, title, records)) = scope else {
+        let Some((focus, title, ranked, records)) = scope else {
             return Ok(WorthQueryApplicationInvariantVerdict::Pass);
         };
         let focus = context.managed_index(focus)?;
@@ -146,6 +154,20 @@ impl WorthQueryApplicationInvariantRule<DaymarkSchema> for Rule {
                 .root_summary()
                 .unwrap_err(),
         );
+        let ranked = context.managed_index(ranked)?;
+        let probe = "posting:Alpha".to_owned();
+        for read in [ranked.committed(), ranked.proposed()] {
+            let denial = read.query(&probe).unwrap_err();
+            assert!(
+                matches!(
+                    denial,
+                    FoldDenial::Provider(WorthQueryManagedIndexWorkDenial::Controlled(
+                        WorthQueryManagedIndexStop::IncompleteCoverage
+                    ))
+                ),
+                "{denial:?}",
+            );
+        }
         if !context
             .lease_budget()
             .claim_result(size_of::<FoldPair>() as u64)
@@ -186,7 +208,7 @@ fn brute_force(rows: &[(i64, i64)]) -> FocusEnvelope {
 }
 
 #[test]
-fn ordered_folds_use_the_empty_identity_and_stage_then_rollback_a_candidate() {
+fn invariant_reads_admit_committed_and_proposed_checkpointable_roots() {
     let records = Arc::new(FoldRecords::default());
     let host = install_configured(
         &[],
@@ -219,6 +241,14 @@ fn ordered_folds_use_the_empty_identity_and_stage_then_rollback_a_candidate() {
     let title_index = title().open_index::<TitlePrefixIndex>().unwrap();
     focus().rebuild_index(&focus_index).unwrap();
     title().rebuild_index(&title_index).unwrap();
+    let ranked = || {
+        request.query(FindRankedTitles {
+            workspace: "main".into(),
+            term: "posting:Alpha".into(),
+        })
+    };
+    let ranked_index = ranked().open_index::<RankedTitles>().unwrap();
+    ranked().rebuild_index(&ranked_index).unwrap();
     *records.lock().unwrap() = Some(Vec::new());
 
     let first = [(20, 40)];

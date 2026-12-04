@@ -41,7 +41,6 @@ use crate::grammar::{flag, type_list, unit_struct, unknown_key, value, visit_key
 use proc_macro2::{Span, TokenStream};
 use syn::{DeriveInput, Ident, LitStr, Path, Type, Visibility};
 
-mod access;
 mod binding;
 mod emit;
 mod fire;
@@ -92,7 +91,7 @@ pub(crate) struct RecurringRule {
     pub(crate) bindings: Option<Type>,
     on_fire: Option<Path>,
     prepare_fire: Option<fire::Preparation>,
-    access: access::Access,
+    access: TokenStream,
     schedule: Option<schedule::Schedule>,
 }
 
@@ -150,7 +149,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
     let mut bindings = Once::<Type>::new("bindings");
     let mut on_fire = Once::<Path>::new("on_fire");
     let mut prepare_fire = Once::<fire::Preparation>::new("prepare_fire");
-    let mut access = Once::<access::Access>::new("access");
+    let mut access = Once::<TokenStream>::new("access");
     let mut schedule = Once::<schedule::Schedule>::new("schedule");
     visit_keys(&input.attrs, |key, meta| match key {
         "schema" => schema.set(meta, value(meta)?),
@@ -174,7 +173,7 @@ fn parse(input: &DeriveInput) -> syn::Result<RecurringRule> {
         "on_fire" => on_fire.set(meta, value(meta)?),
         "prepare_fire" => prepare_fire.set(meta, fire::Preparation::parse(meta)?),
         "schedule" => schedule.set(meta, schedule::Schedule::parse(meta)?),
-        "access" => access.set(meta, access::Access::parse(meta)?),
+        "access" => access.set(meta, crate::grammar::token_group(meta)?),
         "bindings" => bindings.set(meta, value(meta)?),
         _ => Err(unknown_key(meta, DERIVE, KEYS)),
     })?;

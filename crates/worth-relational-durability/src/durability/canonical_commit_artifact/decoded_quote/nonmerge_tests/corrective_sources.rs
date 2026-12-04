@@ -65,6 +65,7 @@ pub(super) fn roundtrips() -> Vec<(Vec<u8>, Sources)> {
         ]);
     }
     values.push(Sources::Settlement {
+        dependent_sources: Vec::new(),
         sources: vec![scope, EntityId::new(PartitionId(1), 9, 1)],
         body_commands: vec![3, 5],
     });
@@ -126,23 +127,23 @@ pub(super) fn malformed_inputs() -> Vec<(String, Vec<u8>)> {
         ),
         (
             "missing settlement sources",
-            serde_json::json!({"Settlement":{"body_commands":[0]}}),
+            serde_json::json!({"Settlement":{"dependent_sources":[],"body_commands":[0]}}),
         ),
         (
             "empty settlement sources",
-            serde_json::json!({"Settlement":{"sources":[],"body_commands":[0]}}),
+            serde_json::json!({"Settlement":{"sources":[],"dependent_sources":[],"body_commands":[0]}}),
         ),
         (
             "missing settlement body",
-            serde_json::json!({"Settlement":{"sources":[scope_for_wire()]}}),
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"dependent_sources":[]}}),
         ),
         (
             "empty settlement body",
-            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"body_commands":[]}}),
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"dependent_sources":[],"body_commands":[]}}),
         ),
         (
             "malformed settlement body",
-            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"body_commands":"zero"}}),
+            serde_json::json!({"Settlement":{"sources":[scope_for_wire()],"dependent_sources":[],"body_commands":"zero"}}),
         ),
         ("unknown semantic kind", serde_json::json!({"Unknown":{}})),
     ] {

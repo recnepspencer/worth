@@ -171,6 +171,7 @@ fn an_edit_assembly_cannot_settle() {
                 &movement,
                 &assembly,
                 None,
+                &[],
             )
             .err()
             .expect("an edit's assembly never roots a settlement");
@@ -195,7 +196,15 @@ fn a_settlement_that_writes_no_source_comes_back_uncoupled() {
     let before = body.basis().descriptor().clone();
     let assembly = Assembly::default();
     let admitted = provider(&world)
-        .admit_settlement_coupled_candidate(execution, body, coupling, &movement, &assembly, None)
+        .admit_settlement_coupled_candidate(
+            execution,
+            body,
+            coupling,
+            &movement,
+            &assembly,
+            None,
+            &[],
+        )
         .unwrap_or_else(|failure| panic!("no empty roster is bound: {failure:?}"));
     let WorthQuerySettlementCoupling::Uncoupled {
         transaction,
@@ -219,6 +228,7 @@ fn a_settlement_that_writes_no_source_comes_back_uncoupled() {
             &movement,
             &assembly,
             None,
+            &[],
         )
         .unwrap_or_else(|failure| panic!("the returned coupling still binds: {failure:?}"));
     assert!(matches!(
@@ -321,7 +331,7 @@ fn retain_authored_prefix_after_own_refuses_a_settlement_root_with_foreign_phase
     };
     let (coupling, movement) = admitted_merge(&world, execution);
     let admitted = provider(&world)
-        .admit_settlement_coupled_candidate(execution, tx, coupling, &movement, &probe, None)
+        .admit_settlement_coupled_candidate(execution, tx, coupling, &movement, &probe, None, &[])
         .unwrap_or_else(|failure| panic!("settlement coupling should reach assembly: {failure:?}"));
     assert!(matches!(admitted, WorthQuerySettlementCoupling::Coupled(_)));
     assert_eq!(

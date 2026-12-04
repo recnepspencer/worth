@@ -90,6 +90,118 @@ fn merge_recomputes_a_cross_record_dependent_with_the_fresh_producer() {
 }
 
 #[test]
+fn transitive_frame_outputs_settle_with_their_authored_merge() {
+    use super::program::FootprintGraph;
+    use super::sizing::WidenAndMeasure;
+    use worth_query_host::facade::application_entry::WorthQueryEditEnvelopeOutcome;
+
+    for directory in [None, Some(temp_home("transitive-frame-settlement"))] {
+        let trace = Trace::default();
+        let workshop = framed(directory.as_deref(), &trace);
+        let session = workshop.session();
+        let seeded = session
+            .batch()
+            .ordered_runtime_stages(1_u64, |draft| {
+                draft.push_stage::<FootprintGraph, _>(WidenAndMeasure { part: 1, width: 4 });
+            })
+            .unwrap();
+        assert!(
+            matches!(seeded, WorthQueryEditEnvelopeOutcome::Committed(_)),
+            "{seeded:?}"
+        );
+        drop(seeded);
+        let branch = session.branch();
+        let side = fork(&session);
+        session.run(Deepen { part: 3, depth: 4 }).unwrap();
+        session
+            .clone()
+            .on_branch(side)
+            .run(Widen { part: 3, width: 5 })
+            .unwrap();
+        let branches = session.branches();
+        let checkpoint = branches
+            .open_change_stream(branch, None)
+            .unwrap()
+            .checkpoint();
+        trace.lock().unwrap().clear();
+
+        let MergeOutcome::Merged {
+            revision,
+            recomputed,
+            ..
+        } = merge(&session, side)
+        else {
+            panic!("the disjoint changes must merge");
+        };
+        assert_eq!(recomputed.settled_revision(), Some(revision));
+        assert_eq!(recomputed.recomputed().len(), 3);
+        let commits = branches
+            .open_change_stream(branch, Some(&checkpoint))
+            .unwrap()
+            .commits()
+            .len();
+        assert_eq!(commits, 1);
+        let fresh: Vec<_> = trace
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|event| match event {
+                MeasureEvent::Fresh(part) => *part,
+                _ => panic!("expected a freshly settled producer: {event:?}"),
+            })
+            .collect();
+        assert_eq!(fresh, [3, 1, 2]);
+        let areas = [3, 1, 2].map(|key| {
+            let area = footprint(&session, key).expect("settled output");
+            assert_eq!(area, part(&session, key).area());
+            area
+        });
+        if let Some(dir) = std::env::var_os("WORTH_DST_TRACE_DIR") {
+            let dir = std::path::PathBuf::from(dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let media = if directory.is_some() {
+                "directory"
+            } else {
+                "memory"
+            };
+            let trace = serde_json::json!({
+                "#meta": { "format": "ITF" },
+                "states": [
+                    { "commits": 0, "fresh": [], "areas": [] },
+                    { "commits": commits, "fresh": fresh, "areas": areas },
+                ],
+            });
+            std::fs::write(
+                dir.join(format!("transitive_settlement_{media}.itf.json")),
+                trace.to_string(),
+            )
+            .unwrap();
+        }
+        drop(session);
+        if let Some(path) = directory {
+            workshop.close();
+            let reopened = framed(Some(&path), &Trace::default());
+            let session = reopened.session();
+            let branches = session.branches();
+            assert_eq!(
+                branches
+                    .open_change_stream(session.branch(), Some(&checkpoint))
+                    .unwrap()
+                    .commits()
+                    .len(),
+                1
+            );
+            for key in [3, 1, 2] {
+                assert_eq!(footprint(&session, key), Some(part(&session, key).area()));
+            }
+            drop(session);
+            reopened.close();
+            std::fs::remove_dir_all(path).unwrap();
+        }
+    }
+}
+
+#[test]
 fn relation_only_settlement_recovery_runs_the_fresh_producer() {
     let trace = Trace::default();
     let workshop = framed(None, &trace);

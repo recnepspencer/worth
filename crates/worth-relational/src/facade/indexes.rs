@@ -67,13 +67,13 @@ pub use crate::indexes::{
     multikey_postings, probe_and, probe_exact, probe_or, probe_range, reopen_persisted_pages,
     seal_persisted_pages, tf_norm_quant, top_k_bm25, AuthorityReopenContext, Bm25BlockSummary,
     Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome,
-    PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock,
+    PersistedMultikeyIndexManifest, PersistedMultikeyIndexRoot, PersistedMultikeyIndexStamp,
+    PersistedPostingPageHeader, PostingBlock,
     PostingEntry, RowDocMeta, ScoredRow, TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
 };
 
 pub use crate::indexes::incoming_relation_aggregate::{
-    IncomingRelationAggregate, IncomingRelationAggregateDenial,
-    IncomingRelationAggregateObservation, IncomingRelationAggregateOp,
+    IncomingRelationAggregate, IncomingRelationAggregateDenial, IncomingRelationAggregateOp,
     IncomingRelationAggregateState,
 };
 pub use crate::indexes::incoming_relation_sum_scan::{

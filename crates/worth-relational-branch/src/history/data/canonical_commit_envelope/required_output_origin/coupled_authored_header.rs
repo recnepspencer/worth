@@ -42,17 +42,37 @@ impl CanonicalCommitEnvelopeBody {
         }
         let settlement = event.sources.settlement_sources();
         let allows_producer_birth = event.sources.is_edit() || settlement.is_some();
-        if let Some(sources) = settlement {
-            charge(context, sources.len())?;
-            if sources.is_empty() || sources.windows(2).any(|pair| pair[0] >= pair[1]) {
+        if let CanonicalCoupledAuthoredSources::Settlement {
+            sources,
+            dependent_sources,
+            body_commands,
+        } = &event.sources
+        {
+            charge(
+                context,
+                sources.len() + dependent_sources.len() + body_commands.len(),
+            )?;
+            if (sources.is_empty() && dependent_sources.is_empty())
+                || sources.windows(2).any(|pair| pair[0] >= pair[1])
+                || dependent_sources.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err("coupled settlement source sets must be strictly ordered".into());
+            }
+            let actual_dependents: std::collections::BTreeSet<_> = event
+                .participants
+                .iter()
+                .map(|part| part.origin.meaning.source_scope)
+                .filter(|source| sources.binary_search(source).is_err())
+                .collect();
+            if !actual_dependents
+                .into_iter()
+                .eq(dependent_sources.iter().copied())
+            {
                 return Err(
-                    "coupled settlement sources must be nonempty and strictly ordered".into(),
+                    "coupled settlement dependent sources differ from its participants".into(),
                 );
             }
-        }
-        if let CanonicalCoupledAuthoredSources::Settlement { body_commands, .. } = &event.sources {
-            charge(context, body_commands.len())?;
-            if body_commands.is_empty()
+            if (!sources.is_empty() && body_commands.is_empty())
                 || body_commands.windows(2).any(|pair| pair[0] >= pair[1])
                 || body_commands.last().is_some_and(|&position| {
                     super::settlement_body::command_at(&self.merged_plan.merged_intents, position)
@@ -63,18 +83,6 @@ impl CanonicalCommitEnvelopeBody {
             }
         }
         for part in &event.participants {
-            if let Some(sources) = settlement {
-                charge(
-                    context,
-                    (usize::BITS - sources.len().leading_zeros()) as usize,
-                )?;
-                if sources
-                    .binary_search(&part.origin.meaning.source_scope)
-                    .is_err()
-                {
-                    return Err("coupled settlement participant has an unnamed source".into());
-                }
-            }
             if (event.sources.allows_optional_producers() && part.is_required())
                 || (!allows_producer_birth && !part.is_required())
             {

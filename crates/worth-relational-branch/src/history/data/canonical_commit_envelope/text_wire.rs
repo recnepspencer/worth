@@ -244,6 +244,7 @@ impl<Symbols> CanonicalEnvelopeWire<Symbols> {
         let envelope = super::CanonicalCommitEnvelope {
             original_inputs: Default::default(),
             live_managed_source_history: Default::default(),
+            aggregate_touches: Default::default(),
             decoded_bytes: self.readmission_memory.input.take(),
             decoded_memory: self.readmission_memory.envelope.take(),
             control_allocation: self.readmission_memory.control.take(),

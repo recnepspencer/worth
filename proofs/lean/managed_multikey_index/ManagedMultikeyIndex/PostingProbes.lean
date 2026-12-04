@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/probes.rs:11-107 sha256:0345c85782201ae5b4f72a0b03b39ee1e478b607be19c9be25fd7a3a42aaea2f
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/probes.rs:11-111 sha256:54c85c262b93e0c25c3bbfcdede9cb9d38560d9ff1b3905637c12a16733246c9
 import ManagedMultikeyIndex.PostingList
 import ManagedMultikeyIndex.PostingDelta
 

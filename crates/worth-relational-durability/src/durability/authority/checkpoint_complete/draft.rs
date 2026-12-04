@@ -82,6 +82,7 @@ pub(super) fn assemble(
         lineage_basis,
         naming: Default::default(),
         derived_indexes: metadata.derived_indexes,
+        managed_indexes: metadata.managed_indexes,
         allocations: ManifestMetadataAllocations {
             _coverage: memory,
             ..Default::default()

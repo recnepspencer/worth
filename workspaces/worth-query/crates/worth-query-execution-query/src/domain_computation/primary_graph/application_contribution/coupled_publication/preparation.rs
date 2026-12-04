@@ -26,6 +26,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             pin.map_err(|cause| WorthQueryOutputDemandDenial::new(WorthQueryOutputDemandDenialKind::ForeignSource, format!("coupled before pin: {cause:?}")))
         })?;
         self.require_authored_basis()?;
+        if self.prepare_settlement_outputs(execution, &before_pin, candidate)? {
+            return Ok(());
+        }
         if self.all_stage_captures().is_empty() {
             for demand in &self.demands.values {
                 self.prepare_one(execution, &before_pin, demand, candidate)?;
@@ -250,7 +253,8 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                         writer.meaning.source_scope,
                         candidate.applied_output_input(execution, &writer.meaning)?,
                     )
-                    .identified(writer.produces),
+                    .identified(writer.produces)
+                    .freshly_applied(),
                 ));
             }
             execution::CoupledSourceRead::Verified(parent) => {
@@ -321,7 +325,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let produces = self.next_read();
         self.record_consumption(execution, &self.consuming(), produces)?;
         if let Some(chain) = &chain {
-            self.require_independent(execution, candidate, chain, writer.session(), &pin)?;
+            self.require_independent(execution, candidate, chain, writer.session())?;
             self.rekey_original(chain.index, writer.session(), &mut batch, naming.as_mut());
         }
         let next = CoupledWriter {
@@ -388,7 +392,8 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let input = candidate.applied_output_input(execution, &writer.meaning)?;
         Ok(Some(
             synchronous_outputs::AppliedOutputParent::new(after_own, source_scope, input)
-                .identified(writer.produces),
+                .identified(writer.produces)
+                .freshly_applied(),
         ))
     }
 }

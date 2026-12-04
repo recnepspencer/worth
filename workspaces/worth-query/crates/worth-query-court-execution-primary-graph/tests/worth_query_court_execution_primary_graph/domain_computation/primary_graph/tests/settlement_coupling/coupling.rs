@@ -205,7 +205,7 @@ impl Settled {
             execution,
             &self.installed,
             merging,
-            &sources,
+            (&sources, &[]),
             coupling,
         )?;
         let assembly = Producers {

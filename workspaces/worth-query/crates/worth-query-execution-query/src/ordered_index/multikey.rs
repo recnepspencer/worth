@@ -1,7 +1,7 @@
 //! Multi-key (posting-list) managed-index adapter and quantized integer BM25
 //! top-k provider (`Issue #610`, governed by `specs/quint/managed_multikey_index/`
 //! and `proofs/lean/managed_multikey_index/`).
-use std::ops::Bound;
+use std::{ops::Bound, sync::Arc};
 
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
@@ -46,7 +46,7 @@ where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
 {
-    type Key: Ord + Clone + Send + Sync + 'static;
+    type Key: Ord + Clone + serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static;
     type Denial: Copy + Eq + std::error::Error + Send + Sync + 'static;
     const IDENTITY: &'static str;
     const VERSION: u32;
@@ -59,7 +59,10 @@ where
         &self,
         row: WorthQueryManagedIndexSourceRow<'_, S, I>,
         control: &WorthQueryManagedIndexControl<'_>,
-    ) -> Result<WorthQueryMultikeyRowEmission<Self::Key>, WorthQueryManagedIndexProviderStop<Self::Denial>>;
+    ) -> Result<
+        WorthQueryMultikeyRowEmission<Self::Key>,
+        WorthQueryManagedIndexProviderStop<Self::Denial>,
+    >;
 
     /// Extracts a structured posting/top-k probe from the declared probe value.
     fn extract_probe(
@@ -71,8 +74,8 @@ where
 
 /// Root node storing the maintained block-partitioned posting-list index.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryMultikeyRootNode<K: Ord> {
-    index: MultikeyPostingIndex<K, StableRowKey>,
+pub struct WorthQueryMultikeyRootNode<K: Ord + Clone> {
+    index: Arc<MultikeyPostingIndex<K, StableRowKey>>,
 }
 
 /// Standard checked multi-key (posting-list) managed-index provider.
@@ -107,6 +110,55 @@ where
     type Denial = D::Denial;
     const IDENTITY: &'static str = D::IDENTITY;
     const VERSION: u32 = D::VERSION;
+    const CHECKPOINTED: bool = true;
+
+    fn checkpoint_root(
+        &self,
+        root: Option<&Self::Node>,
+        position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
+    ) -> Result<Option<Vec<u8>>, String> {
+        use worth_relational::facade::indexes::{seal_persisted_pages, PersistedMultikeyIndexStamp};
+
+        let stamp = PersistedMultikeyIndexStamp {
+            basis_version: position.version,
+            branch_incarnation: position.branch_incarnation,
+            branch_lineage: position.branch_lineage,
+            domain_identity: D::IDENTITY.into(),
+            domain_version: D::VERSION,
+        };
+        let empty;
+        let index = if let Some(root) = root {
+            root.index.as_ref()
+        } else {
+            empty = MultikeyPostingIndex::new();
+            &empty
+        };
+        let payload = seal_persisted_pages(index, stamp)?;
+        rmp_serde::to_vec(&payload)
+            .map(Some)
+            .map_err(|cause| cause.to_string())
+    }
+
+    fn readmit_root(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Self::Node> {
+        use worth_relational::facade::indexes::{
+            reopen_persisted_pages, AuthorityReopenContext, PersistedIndexReopenOutcome,
+        };
+        let position = &artifact.position;
+        let authority = AuthorityReopenContext {
+            expected_incarnation: position.branch_incarnation,
+            expected_lineage: position.branch_lineage,
+            expected_domain_identity: D::IDENTITY.into(),
+            expected_domain_version: D::VERSION,
+            authoritative_data_basis: position.version,
+        };
+        let persisted = rmp_serde::from_slice(&artifact.contents.postings).ok()?;
+        match reopen_persisted_pages(&authority, Some(&persisted), &[]) {
+            PersistedIndexReopenOutcome::Ready(index) => Some(WorthQueryMultikeyRootNode {
+                index: Arc::new(index),
+            }),
+            PersistedIndexReopenOutcome::Rebuilding => None,
+        }
+    }
 
     fn node_capacity(
         &self,
@@ -122,8 +174,13 @@ where
         sources: &WorthQueryManagedIndexSourceRows<'_, S, I>,
         nodes: &mut WorthQueryManagedIndexNodeWriter<'_, Self::Node>,
         control: &WorthQueryManagedIndexControl<'_>,
-    ) -> Result<Option<WorthQueryManagedIndexNodeId>, WorthQueryManagedIndexProviderStop<Self::Denial>>
-    {
+    ) -> Result<
+        Option<WorthQueryManagedIndexNodeId>,
+        WorthQueryManagedIndexProviderStop<Self::Denial>,
+    > {
+        if sources.is_empty() {
+            return Ok(None);
+        }
         let mut index = MultikeyPostingIndex::<D::Key, StableRowKey>::new();
         for slot in sources.slots() {
             let slot = slot?;
@@ -136,7 +193,9 @@ where
                 Some((&emitted.postings, emitted.doc_len)),
             );
         }
-        let root_id = nodes.push(WorthQueryMultikeyRootNode { index })?;
+        let root_id = nodes.push(WorthQueryMultikeyRootNode {
+            index: Arc::new(index),
+        })?;
         Ok(Some(root_id))
     }
 
@@ -162,17 +221,16 @@ where
                 probe_range(&root.index, start.as_ref(), end.as_ref())
             }
             WorthQueryMultikeyProbe::TopK { keys, k } => {
-                let ranked = top_k_bm25(&root.index, &keys, k, |key| {
-                    sources.contains_stable_key(key)
-                });
+                let ranked = top_k_bm25(&root.index, &keys, k, |units| control.checkpoint(units))?;
                 ranked.hits.into_iter().map(|hit| hit.row_id).collect()
             }
         };
         for key in matched {
             control.checkpoint(1)?;
-            let slot = crate::facade::primary_graph::WorthQueryManagedIndexSourceSlot::from_stable_key(
-                owner, key,
-            );
+            let slot =
+                crate::facade::primary_graph::WorthQueryManagedIndexSourceSlot::from_stable_key(
+                    owner, key,
+                );
             candidates.emit(slot)?;
         }
         Ok(())
@@ -186,10 +244,18 @@ where
         root: Option<WorthQueryManagedIndexNodeId>,
         nodes: &mut WorthQueryManagedIndexNodeWriter<'_, Self::Node>,
         control: &WorthQueryManagedIndexControl<'_>,
-    ) -> Result<Option<WorthQueryManagedIndexNodeId>, WorthQueryManagedIndexProviderStop<Self::Denial>>
-    {
+    ) -> Result<
+        Option<WorthQueryManagedIndexNodeId>,
+        WorthQueryManagedIndexProviderStop<Self::Denial>,
+    > {
+        if after.is_empty() {
+            if let Some(root) = root {
+                nodes.remove(root)?;
+            }
+            return Ok(None);
+        }
         let mut index = match root {
-            Some(id) => nodes.get(id)?.index.clone(),
+            Some(id) => nodes.get(id)?.index.edit(),
             None => MultikeyPostingIndex::new(),
         };
         for change in changes {
@@ -224,7 +290,9 @@ where
                 }
             }
         }
-        let next_node = WorthQueryMultikeyRootNode { index };
+        let next_node = WorthQueryMultikeyRootNode {
+            index: Arc::new(index),
+        };
         match root {
             Some(id) => {
                 nodes.replace(id, next_node)?;

@@ -120,8 +120,9 @@ pub(super) fn install(
                 .chain(group.stages.iter().map(|stage| stage.source))
                 .collect(),
         }),
-        CoupledSource::Settlement { sources } => Ok(Sources::Settlement {
+        CoupledSource::Settlement { sources, .. } => Ok(Sources::Settlement {
             sources: sources.clone(),
+            dependent_sources: Vec::new(),
             body_commands: Vec::new(),
         }),
         CoupledSource::Restoration { plan, .. }

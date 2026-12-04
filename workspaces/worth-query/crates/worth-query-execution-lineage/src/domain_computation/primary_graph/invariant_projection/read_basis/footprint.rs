@@ -7,18 +7,16 @@ use super::super::super::output_lineage::invalidation::{
     fact_key::FactPostingKey as Key, fact_keys, touch_keys,
 };
 use std::{
-    cell::RefCell,
-    collections::{BTreeMap, BTreeSet},
+    cell::{Cell, RefCell},
+    collections::BTreeSet,
 };
 
-mod aggregate;
-use aggregate::AggregateEntries;
 use worth_foundational::facade::{AspectFieldLocator, AspectKey, AspectValue};
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_relational::facade::{
     history::RelationalDescriptiveTouch,
     identity::{EntityId, KindId, RelationId},
-    indexes::{DerivedIndexId, IncomingRelationAggregateObservation},
+    indexes::DerivedIndexId,
     storage::AuthoritativeFieldComparisonKey,
 };
 
@@ -29,14 +27,14 @@ const MAXIMUM_ADDRESSES: usize = 1 << 16;
 /// footprint untracked, and nothing is ever concluded from it.
 pub struct ReadFootprintRecorder {
     addresses: RefCell<Option<BTreeSet<Key>>>,
-    aggregates: RefCell<AggregateEntries>,
+    requires_aggregate_touches: Cell<bool>,
 }
 
 impl Default for ReadFootprintRecorder {
     fn default() -> Self {
         Self {
             addresses: RefCell::new(Some(BTreeSet::new())),
-            aggregates: RefCell::new(BTreeMap::new()),
+            requires_aggregate_touches: Cell::new(false),
         }
     }
 }
@@ -45,7 +43,6 @@ impl ReadFootprintRecorder {
     /// Some answer depended on more than addresses can say.
     pub fn untracked(&self) {
         *self.addresses.borrow_mut() = None;
-        self.aggregates.borrow_mut().clear();
     }
 
     /// Complexity: O(log addresses).
@@ -64,16 +61,12 @@ impl ReadFootprintRecorder {
         self.record(Key::EntityLifecycle(entity));
     }
 
-    /// The aggregate's incoming range and its maintained index entry.
-    pub fn incoming_aggregate(&self, kind: KindId, observed: IncomingRelationAggregateObservation) {
-        let (index, target) = observed.address();
+    /// The exact target whose aggregate and refusal state were read.
+    pub fn incoming_aggregate(&self, kind: KindId, index: DerivedIndexId, target: EntityId) {
         self.adjacency(target, kind, Direction::Incoming);
         self.record(Key::IndexDefinition(index));
-        if self.addresses.borrow().is_some() {
-            self.aggregates
-                .borrow_mut()
-                .insert((index, target), observed);
-        }
+        self.record(Key::AggregateTarget(index, target));
+        self.requires_aggregate_touches.set(true);
     }
 
     pub fn relation(&self, relation: RelationId) {
@@ -193,7 +186,7 @@ impl ReadFootprintRecorder {
             .into_inner()
             .map(|addresses| CapturedReadFootprint {
                 addresses,
-                aggregates: self.aggregates.into_inner(),
+                requires_aggregate_touches: self.requires_aggregate_touches.into_inner(),
             })
     }
 }
@@ -205,20 +198,15 @@ pub fn direction(relation: RelationDirection) -> Direction {
     }
 }
 
-/// The addresses and immutable aggregate entries one read depended on.
+/// The addresses one committed read depended on.
 pub struct CapturedReadFootprint {
     addresses: BTreeSet<Key>,
-    aggregates: AggregateEntries,
+    requires_aggregate_touches: bool,
 }
 
 impl CapturedReadFootprint {
-    pub(super) fn aggregate_entries_hold(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        runtime: &worth_relational::facade::runtime::RelationalRuntime,
-        basis: Option<&worth_relational::facade::branch::AdmittedRelationalBranchBasis>,
-    ) -> bool {
-        aggregate::entries_hold(&self.aggregates, execution, runtime, basis)
+    pub(super) fn requires_aggregate_touches(&self) -> bool {
+        self.requires_aggregate_touches
     }
 
     /// Whether one committed change can move what the read observed.

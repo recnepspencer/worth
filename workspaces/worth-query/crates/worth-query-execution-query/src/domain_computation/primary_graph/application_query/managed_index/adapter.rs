@@ -13,6 +13,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledManagedIndex;
 
+mod checkpoint;
 mod execution;
 mod fold;
 mod history;
@@ -23,6 +24,14 @@ where
     S: ApplicationSchema,
     I: ApplicationManagedIndexBinding<S>,
 {
+    fn is_checkpointed(&self) -> bool;
+    fn readmit_checkpoint(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Box<dyn Any + Send + Sync>>;
+    fn checkpoint_root(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        nodes: &(dyn Any + Send + Sync),
+        position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
+    ) -> Result<Option<Vec<u8>>, String>;
     fn inspect_pages(
         &self,
         nodes: &(dyn Any + Send + Sync),
@@ -41,6 +50,7 @@ where
         execution: &ExecutionRequest<'_, '_>,
         build_session: Session,
         image: source_rows::SourceImageView<'_>,
+        checkpoint: Option<Box<dyn Any + Send + Sync>>,
     ) -> Result<Arc<dyn Any + Send + Sync>, WorthQueryManagedIndexWorkDenial>;
     fn candidates<'frame, 'loan>(
         &self,
@@ -94,6 +104,22 @@ where
     I: ApplicationManagedIndexBinding<S>,
     P: WorthQueryManagedIndexProvider<S, I>,
 {
+    fn is_checkpointed(&self) -> bool {
+        P::CHECKPOINTED
+    }
+
+    fn readmit_checkpoint(&self, artifact: &worth_relational::facade::runtime::ManagedIndexCheckpointArtifact) -> Option<Box<dyn Any + Send + Sync>> {
+        self.provider.readmit_root(artifact).map(|node| Box::new(node) as Box<dyn Any + Send + Sync>)
+    }
+
+    fn checkpoint_root(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        nodes: &(dyn Any + Send + Sync),
+        position: &worth_relational::facade::runtime::ManagedIndexCheckpointPosition,
+    ) -> Result<Option<Vec<u8>>, String> {
+        self.encode_checkpoint_root(execution, nodes, position)
+    }
     fn inspect_pages(
         &self,
         nodes: &(dyn Any + Send + Sync),
@@ -129,9 +155,11 @@ where
         execution: &ExecutionRequest<'_, '_>,
         build_session: Session,
         image: source_rows::SourceImageView<'_>,
+        checkpoint: Option<Box<dyn Any + Send + Sync>>,
     ) -> Result<Arc<dyn Any + Send + Sync>, WorthQueryManagedIndexWorkDenial> {
+        let checkpoint = checkpoint::typed_node::<P::Node>(checkpoint)?;
         let (nodes, structure) =
-            build::build::<S, I, P>(execution, self.provider.as_ref(), build_session, image)?;
+            build::build::<S, I, P>(execution, self.provider.as_ref(), build_session, image, checkpoint)?;
         node_backing::retain::<S, I, P>(execution, nodes, structure).map_err(Into::into)
     }
     fn candidates<'frame, 'loan>(

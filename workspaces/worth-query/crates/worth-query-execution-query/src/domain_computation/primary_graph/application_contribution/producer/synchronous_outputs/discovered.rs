@@ -134,6 +134,7 @@ where
             context.checkpoint(connection)?;
             capture::schedule::<S, Demand<S, C>, E>(
                 context,
+                candidate,
                 wave,
                 connection,
                 C::declaration(),

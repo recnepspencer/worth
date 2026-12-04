@@ -5,6 +5,46 @@
 use super::*;
 
 impl<S: ApplicationSchema> SynchronousOutputWave<S> {
+    pub(super) fn discover_completed(
+        &mut self,
+        context: &SynchronousOutputAssembly<'_, '_, '_, '_, S>,
+        candidate: &RelationalAuthoredCoupledCandidate<'_>,
+        ready: Vec<usize>,
+        completed: usize,
+    ) -> Result<(), SynchronousOutputFailure> {
+        let pin = candidate
+            .pin_source(context.execution)
+            .map_err(CoupledSourceReadStop::from)?;
+        let mut next = Self::new();
+        let mut selections = Vec::new();
+        for i in ready.into_iter().take(completed) {
+            let owed = self.tasks[i].owed.clone();
+            let task = &mut self.tasks[i];
+            if let TaskState::Done {
+                parent: Some(parent),
+            } = &mut task.state
+            {
+                parent.pin = pin.clone();
+                // A discovered child is owed by the stage that owed its parent.
+                context.owner.owe(&owed);
+                context.owner.discover_for(Some(i));
+                let start = next.tasks.len();
+                let discovered = task.tree.discover(context, candidate, parent, &mut next);
+                context.owner.discover_for(None);
+                discovered?;
+                task.continuation_done = true;
+                selections.push((i, start..next.tasks.len()));
+            } else if matches!(task.state, TaskState::Done { parent: None })
+                && task.reopen_check.is_some()
+            {
+                // A reopened row that derived again as Retiring selects
+                // nothing: what it selected before must be checked too.
+                selections.push((i, 0..0));
+            }
+        }
+        self.adopt_discovered(context, next, selections, Selection::Replace)
+    }
+
     pub fn refresh_outgoing(
         &mut self,
         context: &SynchronousOutputAssembly<'_, '_, '_, '_, S>,

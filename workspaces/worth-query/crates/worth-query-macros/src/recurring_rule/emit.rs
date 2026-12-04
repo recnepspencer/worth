@@ -36,7 +36,23 @@ pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
             quote!(requires_abilities: [#(#list),*];),
         ),
     };
-    let (access, markers) = rule.access.emit(rule)?;
+    let reads = [
+        "rule_id",
+        "revision",
+        "due_ns",
+        "interval_ns",
+        "max_fires",
+        "fired_count",
+        "lifecycle",
+    ]
+    .map(|field| rule.column(field));
+    let writes = ["revision", "due_ns", "fired_count", "lifecycle"].map(|field| rule.column(field));
+    let hook_access = &rule.access;
+    let access = quote! {
+        read_fields: [#(#reads),*];
+        writes: [#(#writes),*];
+        #hook_access
+    };
     let (node, clock, projector) = (rule.part("due"), rule.part("clock"), rule.part("projector"));
     let (invoker, owner) = (rule.part("invoker"), rule.part("owner"));
     let copied = [
@@ -50,11 +66,12 @@ pub(super) fn schema_items(rule: &RecurringRule) -> syn::Result<TokenStream> {
     let seeders = seeders(rule);
     Ok(quote! {
         #scalars
-        #decl::worth_query_operation!(
+        #decl::worth_query_operation!(@recurring
             #visibility #operation for #schema,
             input #temporal::WorthQueryRecurringOccurrenceBinding;
-            access { #access #authorization };
-            writes [#(#markers),*]
+            authorization { #authorization };
+            write_markers #decl::__worth_query_access_write_markers;
+            access { #access }
         );
         impl #model::ApplicationOperationAuthorization<#schema> for #operation {
             type Mode = #mode;

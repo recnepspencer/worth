@@ -52,7 +52,7 @@ impl BatchCapacity {
     }
 
     /// Whether a record of `length` bytes reserves an arena range.
-    pub(super) const fn is_extent(&self, length: u64) -> bool {
-        length >= self.extent_threshold
+    pub(super) const fn is_extent(&self, length: u64, isolated: bool) -> bool {
+        length >= self.extent_threshold || (isolated && length != 0)
     }
 }

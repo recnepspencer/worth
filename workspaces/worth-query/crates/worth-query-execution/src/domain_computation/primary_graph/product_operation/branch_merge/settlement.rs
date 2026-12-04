@@ -312,7 +312,6 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
     let publication =
         super::obligation_custody::lock_admitted(application, &execution, target, source)?;
     if let Some(coupling) = coupling {
-        let overlay = super::settlement_coupled::BatchKeyOverlay::from_batch(batch.as_ref());
         let basis = target.basis().relational_basis();
         let admission = judgment(application, basis)?;
         let transaction = provider.graph_ref().with_runtime(&execution, |runtime| {
@@ -332,7 +331,6 @@ pub(super) fn publish_staged<Schema: ApplicationSchema>(
             head.clone(),
             admitted,
             transaction,
-            &overlay,
             preview,
             coupling,
             publication.as_ref(),

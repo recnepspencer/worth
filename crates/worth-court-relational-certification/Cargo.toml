@@ -21,6 +21,9 @@ tracking-allocator = { version = "0.4", default-features = false }
 "worth-relational" = { "path" = "../worth-relational" }
 "worth-testkit-relational" = { "path" = "../worth-testkit-relational" }
 
+[dev-dependencies]
+"worth-dst" = { "path" = "../worth-dst" }
+
 [[test]]
 name = "worth_court_relational_certification"
 path = "tests/worth_court_relational_certification.rs"

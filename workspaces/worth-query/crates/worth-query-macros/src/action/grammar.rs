@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, Expr, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
 
-mod access_writes;
+use crate::grammar::access_writes;
 mod identity;
 mod scope;
 pub(super) use scope::Scope;

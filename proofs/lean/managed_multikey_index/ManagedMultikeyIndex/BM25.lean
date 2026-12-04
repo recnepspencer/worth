@@ -1,4 +1,4 @@
--- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/bm25_topk.rs:43-108 sha256:5eb241b9261a2abb5250ab0f72bba5b68fa33f39aaed4cb4363996ca9b884d6e
+-- proof-mirror: crates/worth-relational-indexes/src/multikey_postings/bm25_topk.rs:44-128 sha256:46441f2c88b7f3b933053f41172e16f6953683b15b06e0a334629551b1328b45
 import ManagedMultikeyIndex.CanonicalEmit
 
 /-!

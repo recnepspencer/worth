@@ -11,6 +11,7 @@ fn id(slot: u64) -> EntityId {
 fn a_settlement_charges_one_roster_slot_per_named_source() {
     for named in 1..=4 {
         let source = CoupledSource::Settlement {
+            dependent_sources: Vec::new(),
             sources: (1..=named).map(id).collect(),
         };
         let count = source.edit_source_count();

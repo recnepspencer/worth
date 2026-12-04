@@ -51,11 +51,15 @@ impl<S: ApplicationSchema> SynchronousOutputWave<S> {
                 continue;
             };
             context.owner.supersede(self.tasks[i].reopened);
+            context
+                .owner
+                .settlement_consumes_fresh(self.consumes_fresh(i));
             let inputs =
                 self.tasks[i]
                     .tree
                     .capture_inputs(context, candidate, self.tasks[i].component);
             context.owner.supersede(false);
+            context.owner.settlement_consumes_fresh(false);
             let inputs = inputs?;
             let mut incoming = Self::new();
             // Its suppliers are owed by the demand that owes this task.

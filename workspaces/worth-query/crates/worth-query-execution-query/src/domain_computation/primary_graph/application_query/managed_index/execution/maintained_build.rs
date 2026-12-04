@@ -49,11 +49,18 @@ pub fn rebuild<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     )
     .map_err(|cause| Denial::NativeSource(cause.into_native()))?;
     let bindings = application.installed_schema().value_bindings();
+    let graph = application.runtime.primary_graph().ok_or(Denial::ForeignAssociation)?;
+    let checkpoint = graph.with_runtime(execution, |runtime| {
+        runtime.read_truth().managed_index_checkpoint(
+            execution, selected.application_basis().snapshot_handle(), loan.program(), loan.scope(),
+        )
+    }).map_err(Denial::NativeSource)?;
+    let decoded = checkpoint.artifact().and_then(|artifact| state.adapter.readmit_checkpoint(artifact));
     let (nodes, callback) = session
         .call(|actual| {
             state
                 .adapter
-                .build(actual, owner, rows.view(bindings, None))
+                .build(actual, owner, rows.view(bindings, None), decoded)
         })
         .map_err(Denial::Session)?
         .map_err(Denial::Work)?;
@@ -69,10 +76,6 @@ pub fn rebuild<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
     state
         .admit_build(epoch, &proof, parent, request, &source.terminal)
         .map_err(Denial::Lifecycle)?;
-    let graph = application
-        .runtime
-        .primary_graph()
-        .ok_or(Denial::ForeignAssociation)?;
     let (observation, retirement) = graph
         .with_runtime(execution, |runtime| {
             runtime.read_truth().finish_managed_index_rebuild(

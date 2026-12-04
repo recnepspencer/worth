@@ -24,9 +24,11 @@ pub enum CanonicalCoupledAuthoredSources {
         sources: Vec<crate::identity::data::EntityId>,
         prefix: Arc<CanonicalAuthoredRestoration>,
     },
-    /// The distinct sources written by the settlement body, in ascending order.
+    /// The authored sources and the additional sources of recomputed producers.
     Settlement {
         sources: Vec<crate::identity::data::EntityId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dependent_sources: Vec<crate::identity::data::EntityId>,
         /// Ascending positions of every authored command in the commit.
         /// Replay independently checks the partition against the output roster.
         body_commands: Vec<u64>,

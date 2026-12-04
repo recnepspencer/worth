@@ -30,8 +30,10 @@ impl AdmittedMembers {
             });
         }
         for (index, member) in members.iter().enumerate() {
-            let AnchoredRecordMember::New { key, bytes } = member else {
-                continue;
+            let (key, bytes, isolated) = match member {
+                AnchoredRecordMember::New { key, bytes } => (key, bytes, false),
+                AnchoredRecordMember::NewIsolated { key, bytes } => (key, bytes, true),
+                AnchoredRecordMember::Carried { .. } => continue,
             };
             let length = bytes.len() as u64;
             if length > capacity.bytes
@@ -39,7 +41,7 @@ impl AdmittedMembers {
                     0,
                     capacity
                         .wal
-                        .record_bytes(length, capacity.is_extent(length)),
+                        .record_bytes(length, capacity.is_extent(length, isolated)),
                 )
             {
                 return Err(Failure::MemberTooLarge { index });
@@ -67,7 +69,7 @@ impl AdmittedMembers {
     ) -> impl Iterator<Item = worth_store_physical_format::PersistedRecordIdentity> + '_ {
         self.members.iter().filter_map(|member| match member {
             AnchoredRecordMember::Carried { locator } => Some(locator.record().persisted()),
-            AnchoredRecordMember::New { .. } => None,
+            AnchoredRecordMember::New { .. } | AnchoredRecordMember::NewIsolated { .. } => None,
         })
     }
 
@@ -111,8 +113,12 @@ impl AdmittedMembers {
         sha.update((self.members.len() as u64).to_le_bytes());
         for member in &self.members {
             let (key, length) = member.content();
-            let carried = matches!(member, AnchoredRecordMember::Carried { .. });
-            sha.update([u8::from(carried)]);
+            let kind = match member {
+                AnchoredRecordMember::New { .. } => 0,
+                AnchoredRecordMember::Carried { .. } => 1,
+                AnchoredRecordMember::NewIsolated { .. } => 2,
+            };
+            sha.update([kind]);
             sha.update(key);
             sha.update(length.to_le_bytes());
         }

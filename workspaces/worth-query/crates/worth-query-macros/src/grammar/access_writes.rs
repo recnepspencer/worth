@@ -8,12 +8,24 @@
 //! marker projection would depend on the action's own parameters.
 use crate::grammar::field_selector::FieldSelector;
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
-use quote::ToTokens;
+use quote::{quote, ToTokens};
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Expr, Ident, Token, Type};
 
-pub(super) fn with_declared_writes(
+pub(crate) fn lower_markers(access: TokenStream) -> syn::Result<TokenStream> {
+    let (operation, access) = (|input: syn::parse::ParseStream<'_>| {
+        Ok((input.parse::<Ident>()?, input.parse::<TokenStream>()?))
+    })
+    .parse2(access)?;
+    let declaration = crate::facade_paths::declaration();
+    let markers = with_declared_writes(Vec::new(), Some(&access), false)
+        .into_iter()
+        .flat_map(|(_, markers)| markers);
+    Ok(quote!(#declaration::worth_query_operation_writes!(#operation => [#(#markers),*]);))
+}
+
+pub(crate) fn with_declared_writes(
     mut capabilities: Vec<(Ident, Vec<Type>)>,
     access: Option<&TokenStream>,
     generic: bool,
