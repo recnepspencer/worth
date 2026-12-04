@@ -1,5 +1,6 @@
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::EntityId;
+use crate::contracts::indexes::data::definition::DerivedIndexId;
 use worth_relational_branch::internal_port::snapshots::data::SnapshotHandle;
 
 use super::{
@@ -48,6 +49,28 @@ impl RelationalAuthorizationTraversalMode {
     pub const MAXIMUM_TRANSITIVE_DEPTH: u32 = 64;
 }
 
+/// Which end of a point check reads a live step. A compiled plan fixes it
+/// where a declared cardinality bounds that end's degree; otherwise the
+/// check chooses per evaluation by cost (`Probe`). Every choice reaches the
+/// same decision; it only selects which lists are read.
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub enum RelationalAuthorizationTraversalSide {
+    #[default]
+    Probe,
+    /// Read from the principal's end, along the traversal.
+    Forward,
+    /// Read from the scope's end, against the traversal.
+    Backward,
+}
+
+/// One step of a compiled authorization plan: answered by a maintained
+/// closure, or read live from a chosen end.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RelationalAuthorizationStepPlan {
+    Indexed { index: DerivedIndexId },
+    Live { side: RelationalAuthorizationTraversalSide },
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RelationalAuthorizationTraversal {
     relation_kind: KindId,
@@ -55,6 +78,11 @@ pub struct RelationalAuthorizationTraversal {
     to_kind: KindId,
     direction: RelationalAuthorizationTraversalDirection,
     mode: RelationalAuthorizationTraversalMode,
+    /// The maintained closure a transitive step reads instead of walking
+    /// its relation. It changes which reads answer the step, never the set
+    /// the step reaches.
+    reachability_index: Option<DerivedIndexId>,
+    side: RelationalAuthorizationTraversalSide,
 }
 
 impl RelationalAuthorizationTraversal {
@@ -86,7 +114,40 @@ impl RelationalAuthorizationTraversal {
             to_kind,
             direction,
             mode,
+            reachability_index: None,
+            side: RelationalAuthorizationTraversalSide::Probe,
         }
+    }
+
+    /// Fix the end a point check reads this step from.
+    pub fn reading_from(mut self, side: RelationalAuthorizationTraversalSide) -> Self {
+        self.side = side;
+        self
+    }
+
+    pub const fn side(&self) -> RelationalAuthorizationTraversalSide {
+        self.side
+    }
+
+    /// This step as a compiled plan states it.
+    pub const fn step_plan(&self) -> RelationalAuthorizationStepPlan {
+        match self.reachability_index {
+            Some(index) if matches!(self.mode, RelationalAuthorizationTraversalMode::Transitive { .. }) => {
+                RelationalAuthorizationStepPlan::Indexed { index }
+            }
+            _ => RelationalAuthorizationStepPlan::Live { side: self.side },
+        }
+    }
+
+    /// Answer this transitive step from a maintained reachability closure
+    /// over its relation. Plan validation refuses it on any other mode.
+    pub fn reading_reachability_index(mut self, index: DerivedIndexId) -> Self {
+        self.reachability_index = Some(index);
+        self
+    }
+
+    pub const fn reachability_index(&self) -> Option<DerivedIndexId> {
+        self.reachability_index
     }
 
     pub const fn relation_kind(&self) -> KindId {
@@ -219,6 +280,11 @@ impl RelationalAuthorizationPathPlan {
 
     pub fn traversals(&self) -> &[RelationalAuthorizationTraversal] {
         &self.traversals
+    }
+
+    /// The compiled plan: per step, a closure lookup or a live read and its end.
+    pub fn step_plans(&self) -> impl Iterator<Item = RelationalAuthorizationStepPlan> + '_ {
+        self.traversals.iter().map(RelationalAuthorizationTraversal::step_plan)
     }
 
     pub fn predicates(&self) -> &[RelationalAuthorizationPredicate] {

@@ -31,8 +31,8 @@ impl<'a> CommitTouchPublication<'a> {
         self.0.envelope().descriptive_touches().exact_touches()
     }
 
-    pub fn aggregate_touches(self) -> Option<&'a [RelationalDescriptiveTouch]> {
-        self.0.envelope().aggregate_touches()
+    pub fn index_row_touches(self) -> Option<&'a [RelationalDescriptiveTouch]> {
+        self.0.envelope().index_row_touches()
     }
 
     pub fn matches(self, interest: CommitTouchInterest<'_>) -> bool {

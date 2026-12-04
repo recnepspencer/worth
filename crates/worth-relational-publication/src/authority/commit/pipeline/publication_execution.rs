@@ -151,13 +151,13 @@ pub(super) fn prepare_commit_publication_execution<
             error.with_commit_log(commit_log.clone())
         })?;
         let touches = match prepared_indexes.as_mut() {
-            Some(prepared) => prepared.take_aggregate_touches(),
+            Some(prepared) => prepared.take_index_row_touches(),
             None => Some(Vec::new()),
         };
         if let Some(touches) = touches {
             use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
             publication.value().canonical_envelope()
-                .retain_aggregate_touches(execution, touches)
+                .retain_index_row_touches(execution, touches)
                 .map_err(|stop| contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError::execution(stop.into()))?;
         }
         PreparedCommitPublicationExecution {

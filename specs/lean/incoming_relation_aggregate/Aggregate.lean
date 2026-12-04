@@ -4,8 +4,8 @@ proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/
 proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/preview_delta.rs:13-48 sha256:6a0d0a802bcd772fa3fddb333d7d97099d92416aec70cd2ca1950fa009e37a4b
 proof-mirror: crates/worth-relational-indexes/src/indexes/authority/maintenance/incoming_relation_aggregate/preview_delta.rs:110-148 sha256:dcac27cc762094abe8e590ce938da152c5e8da0b19555351fbb7c713c77f407f
 proof-mirror: crates/worth-relational-branch/src/indexes/data/join_leg_state.rs:75-93 sha256:a711f1d7bda5ae8e627a45e88dada0508563ca9e8f55e36ea57d4274f8f089dc
-proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:51-90 sha256:500678a03aed27bfb30f7e9bac68813a89128b07acc2dac158eaf0984ed95c63
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:65-71 sha256:d69c5c3471e9d760625f87fe6022d7c3d0d25cefa5a60c0a2a62bc2c28e018a3
+proof-mirror: crates/worth-relational-publication/src/publication/touch_window/branch_span.rs:51-90 sha256:dc7037f00a2fb800364c73a2785e9c8605eb715ed107ffcc12d05f0d2490f855
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/footprint.rs:65-84 sha256:4c9fbd88eaf77fc97aa459f646d258cea5a9d2b31314d475fe929ea7bc865322
 -/
 
 /-

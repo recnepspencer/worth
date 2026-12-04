@@ -25,7 +25,7 @@ use crate::authorization::{
 use worth_relational_contracts::internal_port::identity::data::record_ids::{EntityId, RelationId};
 
 /// First edge budget a growth step may spend before the other side is tried.
-const INITIAL_EDGE_BUDGET: usize = 1;
+pub(super) const INITIAL_EDGE_BUDGET: usize = 1;
 
 /// Edges one backward step read between layer `i` and candidate layer `i + 1`.
 #[derive(Default)]
@@ -35,6 +35,10 @@ pub(super) struct RecordedStep {
     /// Target entity to every live `(source, relation)` edge into it. A
     /// single or universal step reads each candidate's whole inverse list.
     pub(super) incoming: BTreeMap<EntityId, Vec<(EntityId, RelationId)>>,
+    /// A step answered by its maintained closure: source to every target the
+    /// step reaches from it among the entities read, in the forward sense.
+    pub(super) reached: BTreeMap<EntityId, BTreeSet<EntityId>>,
+    pub(super) indexed: bool,
 }
 
 impl RecordedStep {
@@ -114,15 +118,23 @@ pub(super) fn discover<A: RelationalAuthorizationObservationAdmission>(
         if forward_ordinal == backward_ordinal {
             break;
         }
-        let mut budget = INITIAL_EDGE_BUDGET;
+        // One step left between the sides: an indexed step may probe its
+        // pairs between the two known layers instead of reading ranges.
+        let adjacent = forward_ordinal + 1 == backward_ordinal;
+        let (try_backward, try_forward, mut budget) = super::side_choice::sides(
+            path.traversals()[backward_ordinal - 1].side(),
+            path.traversals()[forward_ordinal].side(),
+        );
         loop {
             let traversal = &path.traversals()[backward_ordinal - 1];
-            if let Some((layer, step)) = attempt(
+            let opposite = adjacent.then(|| forward.last()).flatten();
+            if try_backward
+                && let Some((layer, step)) = attempt(
                 execution,
                 context,
                 traversal,
                 Side::Backward,
-                backward_layer,
+                (backward_layer, opposite),
                 budget,
                 state,
             )? {
@@ -136,12 +148,14 @@ pub(super) fn discover<A: RelationalAuthorizationObservationAdmission>(
                 /* Proof: `forward` starts with the principal layer and only grows. */
                 "the principal layer is present",
             );
-            if let Some((layer, step)) = attempt(
+            let opposite = adjacent.then_some(backward_layer);
+            if try_forward
+                && let Some((layer, step)) = attempt(
                 execution,
                 context,
                 traversal,
                 Side::Forward,
-                current,
+                (current, opposite),
                 budget,
                 state,
             )? {
@@ -226,6 +240,10 @@ fn edges<A: RelationalAuthorizationObservationAdmission>(
     Ok(Some(edges))
 }
 
+/// The layer a growth step extends, and the other side's layer at the far
+/// end of the step when only that step separates them.
+type Layers<'l> = (&'l BTreeSet<EntityId>, Option<&'l BTreeSet<EntityId>>);
+
 /// Which end of the path a growth step extends.
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Side {
@@ -247,10 +265,31 @@ fn grow<A: RelationalAuthorizationObservationAdmission>(
     context: &Context<'_, '_>,
     traversal: &RelationalAuthorizationTraversal,
     side: Side,
-    layer: &BTreeSet<EntityId>,
+    (layer, opposite): Layers<'_>,
     budget: &mut usize,
     state: &mut State<'_, A>,
 ) -> ObservationResult<Option<(BTreeSet<EntityId>, RecordedStep)>, A> {
+    if let RelationalAuthorizationTraversalMode::Transitive {
+        include_self,
+        max_depth,
+    } = traversal.mode()
+        && let Some(step) = super::super::indexed::IndexedStep::select(context, traversal)
+    {
+        let bounds = super::super::transitive::Bounds {
+            include_self,
+            max_depth,
+            require_complete: false,
+        };
+        return super::indexed_growth::grow(
+            execution,
+            step,
+            bounds,
+            side == Side::Forward,
+            (layer, opposite),
+            budget,
+            state,
+        );
+    }
     let read = match side {
         Side::Forward => traversal.clone(),
         Side::Backward => traversal.inverse(),
@@ -265,6 +304,13 @@ fn grow<A: RelationalAuthorizationObservationAdmission>(
             max_depth,
         } => (include_self, max_depth, false),
     };
+    // A single-hop read's cost is the degree the adjacency table keeps for
+    // each list: decline before any read when it cannot fit the budget.
+    if max_depth == 1
+        && !super::side_choice::fits(execution, context, &read, layer, *budget, state)?
+    {
+        return Ok(None);
+    }
     if include_self {
         for &entity in layer {
             insert(&mut grown, entity, state)?;
@@ -317,7 +363,7 @@ fn attempt<A: RelationalAuthorizationObservationAdmission>(
     context: &Context<'_, '_>,
     traversal: &RelationalAuthorizationTraversal,
     side: Side,
-    layer: &BTreeSet<EntityId>,
+    layers: Layers<'_>,
     budget: usize,
     state: &mut State<'_, A>,
 ) -> ObservationResult<Option<(BTreeSet<EntityId>, RecordedStep)>, A> {
@@ -331,7 +377,7 @@ fn attempt<A: RelationalAuthorizationObservationAdmission>(
         context,
         traversal,
         side,
-        layer,
+        layers,
         &mut remaining,
         state,
     );

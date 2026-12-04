@@ -1,5 +1,5 @@
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/reading_epochs.rs:46-120 sha256:f31dd4c5b029924dbf948b28f2e3cd622c4f71b594a3eef4a8b0c319f1242aaf
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/reading_epochs.rs:220-236 sha256:97b08b2c0bacfb503abbd98a820e13035dcb7203f8f38cb90ab29d77f91ae00b
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/reading_epochs.rs:46-120 sha256:5a6a17dbe0a046c37ae9912f2b5d2f34de5f3a1b5541b0ce32b4b8d81b516e18
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/invariant_projection/read_basis/reading_epochs.rs:220-236 sha256:6beb2017e44623f8a68f46eed36aec1ed982dc7cf65a14504f0011ed69d388c8
 import DerivedReading.Span
 
 namespace DerivedReading.TouchEpoch

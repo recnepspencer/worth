@@ -186,6 +186,41 @@ pub(super) fn collect_edges<A: RelationalAuthorizationObservationAdmission>(
     Ok(Some(edges))
 }
 
+/// The number of ids `entity`'s list along `traversal` holds, from the
+/// adjacency table's maintained count, without visiting it. `None` on an
+/// inexact basis. The length chooses which side reads; it decides nothing,
+/// so it is not a dependency.
+pub(super) fn exact_list_len<A: RelationalAuthorizationObservationAdmission>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    entity: EntityId,
+    traversal: &RelationalAuthorizationTraversal,
+    state: &mut State<'_, A>,
+) -> ObservationResult<Option<usize>, A> {
+    let direction = match traversal.direction() {
+        RelationalAuthorizationTraversalDirection::Forward => {
+            RelationalAdjacencyDirection::Outgoing
+        }
+        RelationalAuthorizationTraversalDirection::Reverse => {
+            RelationalAdjacencyDirection::Incoming
+        }
+    };
+    let length = context
+        .view
+        .exact_adjacency_len(
+            execution,
+            entity,
+            traversal.relation_kind(),
+            direction,
+            |work| admission::prepare(state.admission, work, 0),
+        )
+        .map_err(RelationalAuthorizationBudgetedObservationStop::Execution)??;
+    if length.is_some() {
+        state.counters.adjacency_lengths_read += 1;
+    }
+    Ok(length)
+}
+
 pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     context: &Context<'_, '_>,

@@ -8,6 +8,7 @@ use worth_relational_contracts::internal_port::identity::data::record_ids::Entit
 
 mod anchored;
 pub mod constraints;
+mod indexed;
 pub mod field;
 pub mod relations;
 mod resource_path;

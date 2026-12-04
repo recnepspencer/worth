@@ -1,12 +1,17 @@
 //! The target-anchored point check agrees with the forward witness walk on
 //! every supported path shape.
 //!
+//! Every step also carries a random compiled side (cost-chosen, or fixed to
+//! either end): re-planning must never change a decision.
+//!
 //! Each case builds a small random graph in a real runtime (self loops,
-//! cycles included), deletes some of its relations, and evaluates one random
-//! path. Two oracles judge the result: an independent model of the forward witness semantics over the
+//! cycles included), deletes some of its relations and entities, and
+//! evaluates one random path. An indexed case installs a maintained
+//! reachability closure before the graph is written, answers its transitive
+//! steps from it, and must agree with the same path walked live. Two oracles judge the result: an independent model of the forward witness semantics over the
 //! same graph (decision and least witness), and the runtime's subject reach,
 //! which still enumerates with the forward walk (decision).
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::BTreeMap;
 
 use proptest::prelude::*;
 use worth_execution::ExecutionRequest;
@@ -14,39 +19,49 @@ use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationPlan, RelationalAuthorizationPathPlan,
     RelationalAuthorizationSubjectReachPlan, RelationalAuthorizationTraversal,
     RelationalAuthorizationTraversalDirection as Direction,
-    RelationalAuthorizationTraversalMode as Mode,
+    RelationalAuthorizationTraversalMode as Mode, RelationalAuthorizationTraversalSide as Side,
 };
 use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::indexes::{DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_testkit_relational::durable_publication::memory_runtime;
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
+use super::deny_differential::assert_deny_paths_agree;
+use super::witness_model::model_witness;
 use super::{
     crowd, current_snapshot, delete_relation, entity, named, relation, relations, ENTITY_KIND,
     RELATION_KIND,
 };
 
 #[derive(Clone, Debug)]
-struct Step {
-    direction: Direction,
-    mode: Mode,
+pub(super) struct Step {
+    pub(super) direction: Direction,
+    pub(super) mode: Mode,
+    /// The end a compiled plan fixes for this step; any end must decide alike.
+    side: Side,
 }
 
 #[derive(Clone, Debug)]
-struct Case {
+pub(super) struct Case {
     entities: usize,
     edges: Vec<(usize, usize, bool)>,
-    steps: Vec<Step>,
+    pub(super) steps: Vec<Step>,
     principal: usize,
     scope: usize,
-    predicate: Option<(usize, usize)>,
+    pub(super) predicate: Option<(usize, usize)>,
     /// Dead-end neighbours `(node, count, into)` hung on one node, so a
     /// backward (`into`) or forward read of that node overruns the first
     /// edge budget and the other side grows instead: the meet moves off 0.
     crowd: Option<(usize, usize, bool)>,
     /// A pinned resource segment `(hops, node)`: the last `hops` traversals
     /// must end at `node`.
-    pin: Option<(usize, usize)>,
+    pub(super) pin: Option<(usize, usize)>,
+    /// Answer transitive steps from a maintained reachability closure.
+    indexed: bool,
+    /// Entities deleted after the graph is written (never the principal or
+    /// the scope); their relations stop being live with them.
+    retired: Vec<usize>,
 }
 
 fn step() -> impl Strategy<Value = Step> {
@@ -58,13 +73,15 @@ fn step() -> impl Strategy<Value = Step> {
         }),
         1 => Just(Mode::All),
     ];
-    (any::<bool>(), mode).prop_map(|(forward, mode)| Step {
+    let side = prop_oneof![Just(Side::Probe), Just(Side::Forward), Just(Side::Backward)];
+    (any::<bool>(), mode, side).prop_map(|(forward, mode, side)| Step {
         direction: if forward {
             Direction::Forward
         } else {
             Direction::Reverse
         },
         mode,
+        side,
     })
 }
 
@@ -82,9 +99,27 @@ fn case() -> impl Strategy<Value = Case> {
             prop::option::of((0_usize..=3, 0..entities)),
             prop::option::of((0..entities, 9_usize..=20, any::<bool>())),
             prop::option::of((1_usize..=3, 0..entities)),
+            any::<bool>(),
+            prop::collection::vec(0..entities, 0..=2),
         )
             .prop_map(
-                |(entities, edges, steps, principal, scope, predicate, crowd, pin)| Case {
+                |(
+                    entities,
+                    edges,
+                    steps,
+                    principal,
+                    scope,
+                    predicate,
+                    crowd,
+                    pin,
+                    indexed,
+                    retired,
+                )| Case {
+                    retired: retired
+                        .into_iter()
+                        .filter(|node| *node != principal && *node != scope)
+                        .collect(),
+                    indexed,
                     entities,
                     edges,
                     predicate: predicate.filter(|(ordinal, _)| *ordinal <= steps.len()),
@@ -104,6 +139,7 @@ fn forward_transitive_case(include_self: bool, max_depth: u32, edges: &[(usize, 
     let step = |mode| Step {
         direction: Direction::Forward,
         mode,
+        side: Side::Probe,
     };
     Case {
         entities: 4,
@@ -123,6 +159,8 @@ fn forward_transitive_case(include_self: bool, max_depth: u32, edges: &[(usize, 
         predicate: None,
         crowd: Some((3, 30, true)),
         pin: None,
+        indexed: false,
+        retired: Vec::new(),
     }
 }
 
@@ -145,6 +183,19 @@ fn forward_grown_transitive_step_reaches_its_full_depth() {
     );
 }
 
+/// The principal sits on a two-cycle longer than the step's depth: the
+/// closure holds `(p, p)` at distance 2, which an inclusive deny read must
+/// not count as unread reach.
+#[test]
+fn an_inclusive_closure_deny_read_ignores_a_cycle_back_to_its_root() {
+    let mut case = forward_transitive_case(true, 1, &[(0, 1), (1, 0)]);
+    case.steps.truncate(1);
+    case.scope = 1;
+    case.crowd = None;
+    case.indexed = true;
+    assert!(run(&case).1, "the deny differential compared this case");
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 48, ..ProptestConfig::default() })]
 
@@ -152,13 +203,28 @@ proptest! {
     fn anchored_point_check_matches_forward_witness_semantics(case in case()) {
         check(&case);
     }
+
+    /// Every transitive step reads the maintained closure, kept through the
+    /// generated relation deletions and entity retirements.
+    #[test]
+    fn closure_answered_point_check_matches_forward_witness_semantics(
+        case in case().prop_map(|case| Case { indexed: true, ..case })
+    ) {
+        check(&case);
+    }
 }
 
 /// Evaluate `case` against both oracles; returns the graph edges inspected.
 fn check(case: &Case) -> usize {
+    run(case).0
+}
+
+/// `check`, also reporting whether the deny-path differential compared.
+fn run(case: &Case) -> (usize, bool) {
     let host_request = serial_request();
     let execution = &ExecutionRequest::serial(&host_request);
     let runtime: RelationalRuntime = memory_runtime();
+    let closure = case.indexed.then(|| install_closure(&runtime));
     let mut names = BTreeMap::new();
     let entities: Vec<EntityId> = (0..case.entities)
         .map(|ordinal| {
@@ -204,7 +270,14 @@ fn check(case: &Case) -> usize {
         relations(execution, &runtime, "outsider-edge", &hung);
         live.extend(hung);
     }
-    let path = path_for(case, &entities, &names);
+    let mut retired = std::collections::BTreeSet::new();
+    for node in &case.retired {
+        if retired.insert(entities[*node]) {
+            retire(execution, &runtime, entities[*node]);
+        }
+    }
+    live.retain(|(source, target)| !retired.contains(source) && !retired.contains(target));
+    let path = path_for(case, &entities, &names, closure);
     let principal = entities[case.principal];
     let scope = entities[case.scope];
     let snapshot = current_snapshot(&runtime);
@@ -227,7 +300,25 @@ fn check(case: &Case) -> usize {
 
     let expected = model_witness(case, &entities, &live, &names, principal, scope);
     assert_eq!(observed, expected, "case {case:?}");
+    if closure.is_some() {
+        // The retained closure reads stamp and re-match at the same snapshot.
+        let stamp = runtime
+            .capture_authorization_durable_dependencies(&evidence, execution)
+            .expect("closure reads fit the stamp");
+        assert_eq!(
+            stamp.source_revisions_match(&runtime, execution, &snapshot),
+            Ok(true),
+            "case {case:?}"
+        );
+    }
 
+    let mut deny_compared = false;
+    if closure.is_some() {
+        let live_path = path_for(case, &entities, &names, None);
+        let at = &snapshot;
+        deny_compared =
+            assert_deny_paths_agree(execution, &runtime, at, principal, &live_path, &path, case);
+    }
     let reach = runtime
         .observe_subject_reach(
             RelationalAuthorizationSubjectReachPlan::try_new(
@@ -243,22 +334,28 @@ fn check(case: &Case) -> usize {
         )
         .expect("subject reach is observable");
     assert_eq!(reach.contains(scope), expected.is_some(), "case {case:?}");
-    evidence.counters().adjacency_edges_inspected
+    (evidence.counters().adjacency_edges_inspected, deny_compared)
 }
 
 fn path_for(
     case: &Case,
     entities: &[EntityId],
     names: &BTreeMap<EntityId, String>,
+    closure: Option<DerivedIndexId>,
 ) -> RelationalAuthorizationPathPlan {
     let traversals = case.steps.iter().map(|step| {
-        RelationalAuthorizationTraversal::with_mode(
+        let traversal = RelationalAuthorizationTraversal::with_mode(
             RELATION_KIND,
             ENTITY_KIND,
             ENTITY_KIND,
             step.direction,
             step.mode,
         )
+        .reading_from(step.side);
+        match (closure, step.mode) {
+            (Some(index), Mode::Transitive { .. }) => traversal.reading_reachability_index(index),
+            _ => traversal,
+        }
     });
     let predicates = case
         .predicate
@@ -271,106 +368,31 @@ fn path_for(
     }
 }
 
-/// The forward witness walk, written over the generated graph alone.
-fn model_witness(
-    case: &Case,
-    entities: &[EntityId],
-    live: &[(EntityId, EntityId)],
-    names: &BTreeMap<EntityId, String>,
-    principal: EntityId,
-    scope: EntityId,
-) -> Option<Vec<EntityId>> {
-    let neighbours = |entity: EntityId, direction: Direction| -> BTreeSet<EntityId> {
-        live.iter()
-            .filter_map(|(source, target)| match direction {
-                Direction::Forward if *source == entity => Some(*target),
-                Direction::Reverse if *target == entity => Some(*source),
-                _ => None,
-            })
-            .collect()
-    };
-    let inverse = |direction: Direction| match direction {
-        Direction::Forward => Direction::Reverse,
-        Direction::Reverse => Direction::Forward,
-    };
-    let keep = |ordinal: usize, frontier: &mut BTreeSet<Vec<EntityId>>| {
-        if let Some((at, entity)) = case.predicate {
-            if at == ordinal {
-                let expected = &names[&entities[entity]];
-                // Outsiders carry their own names, never a node name.
-                frontier.retain(|witness| names.get(witness.last().unwrap()) == Some(expected));
-            }
-        }
-    };
-    let mut frontier = BTreeSet::from([vec![principal]]);
-    keep(0, &mut frontier);
-    for (index, step) in case.steps.iter().enumerate() {
-        let mut next = BTreeSet::new();
-        match step.mode {
-            Mode::Single => {
-                for witness in &frontier {
-                    for entity in neighbours(*witness.last().unwrap(), step.direction) {
-                        next.insert([witness.clone(), vec![entity]].concat());
-                    }
-                }
-            }
-            Mode::Transitive {
-                include_self,
-                max_depth,
-            } => {
-                for witness in &frontier {
-                    let start = *witness.last().unwrap();
-                    let mut emitted = BTreeSet::new();
-                    if include_self {
-                        emitted.insert(start);
-                    }
-                    let mut expanded = BTreeSet::from([start]);
-                    let mut queue = VecDeque::from([(start, 0)]);
-                    while let Some((current, depth)) = queue.pop_front() {
-                        if depth >= max_depth {
-                            continue;
-                        }
-                        for entity in neighbours(current, step.direction) {
-                            emitted.insert(entity);
-                            if depth + 1 < max_depth && expanded.insert(entity) {
-                                queue.push_back((entity, depth + 1));
-                            }
-                        }
-                    }
-                    for entity in emitted {
-                        next.insert([witness.clone(), vec![entity]].concat());
-                    }
-                }
-            }
-            Mode::All => {
-                let mut reached: BTreeMap<EntityId, &Vec<EntityId>> = BTreeMap::new();
-                for witness in &frontier {
-                    reached.entry(*witness.last().unwrap()).or_insert(witness);
-                }
-                let candidates: BTreeSet<_> = reached
-                    .keys()
-                    .flat_map(|entity| neighbours(*entity, step.direction))
-                    .collect();
-                for candidate in candidates {
-                    let predecessors = neighbours(candidate, inverse(step.direction));
-                    if let Some(first) = predecessors.first() {
-                        if predecessors
-                            .iter()
-                            .all(|entity| reached.contains_key(entity))
-                        {
-                            next.insert([reached[first].clone(), vec![candidate]].concat());
-                        }
-                    }
-                }
-            }
-        }
-        frontier = next;
-        keep(index + 1, &mut frontier);
-    }
-    if let Some((_, node)) = case.pin {
-        frontier.retain(|witness| *witness.last().unwrap() == entities[node]);
-    }
-    frontier
-        .into_iter()
-        .find(|witness| *witness.last().unwrap() == scope)
+/// A closure over the certification relation, maintained from the first
+/// commit on. Its declared ceiling is far above any generated graph.
+fn install_closure(runtime: &RelationalRuntime) -> DerivedIndexId {
+    runtime
+        .index_authority()
+        .register(DerivedIndexDefinition {
+            index_id: DerivedIndexId(0),
+            name: "certification-closure".into(),
+            kind: DerivedIndexKind::RelationReachability {
+                relation_kind: RELATION_KIND,
+                entity_kind: ENTITY_KIND,
+                max_depth: 64,
+                max_pairs: 1 << 20,
+            },
+            branch_scoped: true,
+            unique_entity_kind: None,
+        })
+        .expect("the closure installs")
+        .index_id
+}
+
+fn retire(execution: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime, entity: EntityId) {
+    let commit =
+        worth_testkit_relational::ordinary_records::delete_entity(execution, runtime, entity);
+    worth_testkit_relational::aspect_storage::publications::release_test_commit_snapshot(
+        runtime, &commit,
+    );
 }

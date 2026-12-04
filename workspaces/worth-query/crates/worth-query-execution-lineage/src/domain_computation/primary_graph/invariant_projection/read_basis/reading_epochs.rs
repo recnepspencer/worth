@@ -39,7 +39,7 @@ struct BranchEpoch {
     uninterrupted: u64,
     complete_aggregates: u64,
     readers: usize,
-    aggregate_readers: usize,
+    index_row_readers: usize,
     postings: HashMap<FactPostingKey, PostingEpoch>,
 }
 
@@ -48,7 +48,7 @@ struct EpochPublication<'a> {
     position: u64,
     first_parent: Option<CommitId>,
     touches: Option<&'a [RelationalDescriptiveTouch]>,
-    aggregate_touches: Option<&'a [RelationalDescriptiveTouch]>,
+    index_row_touches: Option<&'a [RelationalDescriptiveTouch]>,
 }
 
 impl<'a> From<CommitTouchPublication<'a>> for EpochPublication<'a> {
@@ -58,7 +58,7 @@ impl<'a> From<CommitTouchPublication<'a>> for EpochPublication<'a> {
             position: publication.position().0,
             first_parent: publication.first_parent(),
             touches: publication.touches(),
-            aggregate_touches: publication.aggregate_touches(),
+            index_row_touches: publication.index_row_touches(),
         }
     }
 }
@@ -71,7 +71,7 @@ impl BranchEpoch {
             uninterrupted: 0,
             complete_aggregates: 0,
             readers: 0,
-            aggregate_readers: 0,
+            index_row_readers: 0,
             postings: HashMap::new(),
         }
     }
@@ -95,9 +95,9 @@ impl BranchEpoch {
             return;
         };
         self.mark_touches(touches);
-        if self.aggregate_readers != 0 {
+        if self.index_row_readers != 0 {
             match publication
-                .aggregate_touches
+                .index_row_touches
                 .filter(|aggregates| aggregates.len() <= TOUCH_DELIVERY_LIMIT - touches.len())
             {
                 Some(aggregates) => self.mark_touches(aggregates),
@@ -166,7 +166,7 @@ impl ReadingTouchEpochs {
             tracked.postings.entry(address.clone()).or_default().readers += 1;
         }
         tracked.readers += 1;
-        tracked.aggregate_readers += usize::from(footprint.requires_aggregate_touches());
+        tracked.index_row_readers += usize::from(footprint.requires_index_row_touches());
         Some(ReadingTouchEpoch {
             owner: Arc::clone(self),
             branch,
@@ -225,7 +225,7 @@ impl ReadingTouchEpoch {
         let branch = &branches[&self.branch];
         branch.head == basis
             && branch.uninterrupted <= self.observed
-            && (!self.footprint.requires_aggregate_touches()
+            && (!self.footprint.requires_index_row_touches()
                 || branch.complete_aggregates <= self.observed)
             && self
                 .footprint
@@ -250,7 +250,7 @@ impl Drop for ReadingTouchEpoch {
             }
             return;
         }
-        branch.aggregate_readers -= usize::from(self.footprint.requires_aggregate_touches());
+        branch.index_row_readers -= usize::from(self.footprint.requires_index_row_touches());
         for address in self.footprint.addresses() {
             let posting = branch
                 .postings

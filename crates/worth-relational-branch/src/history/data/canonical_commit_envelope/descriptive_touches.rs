@@ -73,6 +73,12 @@ pub enum RelationalDescriptiveTouch {
         index: DerivedIndexId,
         target: EntityId,
     },
+    /// One root's range of a maintained reachability closure changed.
+    ReachabilityRow {
+        index: DerivedIndexId,
+        root: EntityId,
+        direction: crate::indexes::data::relation_reachability::ReachabilityDirection,
+    },
 }
 
 impl RelationalDescriptiveTouchGraph {

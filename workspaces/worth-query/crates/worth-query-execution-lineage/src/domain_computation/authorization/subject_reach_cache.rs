@@ -127,5 +127,20 @@ fn footprint(reach: &RelationalAuthorizationSubjectReach) -> Option<CapturedRead
     for (entity, field) in &deps.fields {
         recorder.field(*entity, field);
     }
+    for read in &deps.reachability {
+        use worth_relational::facade::authorization::RelationalAuthorizationReachabilityDependency as Read;
+        use worth_relational::facade::indexes::ReachabilityDirection;
+        match *read {
+            Read::Range {
+                index,
+                root,
+                direction,
+            } => recorder.reachability_row(index, root, direction),
+            // A pair moves its source's descendant range.
+            Read::Pair { index, from, .. } => {
+                recorder.reachability_row(index, from, ReachabilityDirection::Descendants)
+            }
+        }
+    }
     recorder.finish()
 }

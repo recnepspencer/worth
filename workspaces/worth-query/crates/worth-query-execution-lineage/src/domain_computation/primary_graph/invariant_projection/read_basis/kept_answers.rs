@@ -48,7 +48,7 @@ impl<V: ?Sized> KeptAnswer<V> {
                     after,
                     through,
                     maximum_commits: MAXIMUM_JUDGED_COMMITS,
-                    requires_aggregate_touches: footprint.requires_aggregate_touches(),
+                    requires_index_row_touches: footprint.requires_index_row_touches(),
                     intersects: &|touch| footprint.intersects(touch),
                 },
             )

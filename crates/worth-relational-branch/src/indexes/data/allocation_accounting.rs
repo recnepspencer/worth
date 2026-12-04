@@ -40,6 +40,7 @@ impl DerivedIndexEntries {
             Self::RelationJoin(entries) => {
                 fixed_entries_bytes(entries).saturating_add(entries.leg_bytes())
             }
+            Self::RelationReachability(index) => index.owned_bytes(),
         }
     }
 }

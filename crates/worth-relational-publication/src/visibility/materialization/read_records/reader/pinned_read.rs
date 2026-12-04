@@ -26,6 +26,7 @@ pub mod derived_source;
 pub mod frontier_reads;
 pub mod index_lookups;
 pub mod owned_child_lookup;
+mod reachability_closures;
 mod relation_aspects;
 pub mod relation_field_lookup;
 

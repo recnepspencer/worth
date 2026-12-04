@@ -46,6 +46,7 @@ pub(in super::super) fn quote(
                 add(&mut bytes, leg(value.field("outgoing", request)?, request)?)?;
                 bytes
             }
+            "RelationReachability" => reachability(value, request)?,
             _ => return Err(malformed()),
         };
         add(&mut bytes, addition)
@@ -127,6 +128,49 @@ fn leg(value: BorrowedPayload<'_>, request: &dyn PayloadCheckpoint) -> Result<u6
         &mut bytes,
         container::<RelationId, (EntityId, EntityId)>(inverse)?,
     )?;
+    Ok(bytes)
+}
+/// A reachability closure: both edge adjacency orders with their relation
+/// sets, the relation coordinates, and both pair orders.
+fn reachability(
+    value: BorrowedPayload<'_>,
+    request: &dyn PayloadCheckpoint,
+) -> Result<u64, Refusal> {
+    let mut bytes = 0;
+    let edges = value.field("edges", request)?;
+    for order in ["outgoing", "incoming"] {
+        let outer = edges.field(order, request)?.pairs(request, |_, far| {
+            let inner = far.pairs(request, |_, relations| {
+                let count = relations.elements(request, |_| Ok(()))?;
+                add(&mut bytes, container::<RelationId, ()>(count)?)
+            })?;
+            add(
+                &mut bytes,
+                container::<EntityId, im::OrdSet<RelationId>>(inner)?,
+            )
+        })?;
+        add(
+            &mut bytes,
+            container::<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>(outer)?,
+        )?;
+    }
+    let coordinates = edges
+        .field("relations", request)?
+        .pairs(request, |_, _| Ok(()))?;
+    add(
+        &mut bytes,
+        container::<RelationId, (EntityId, EntityId)>(coordinates)?,
+    )?;
+    for order in ["descendants", "ancestors"] {
+        let outer = value.field(order, request)?.pairs(request, |_, row| {
+            let inner = row.pairs(request, |_, _| Ok(()))?;
+            add(&mut bytes, container::<EntityId, u32>(inner)?)
+        })?;
+        add(
+            &mut bytes,
+            container::<EntityId, im::OrdMap<EntityId, u32>>(outer)?,
+        )?;
+    }
     Ok(bytes)
 }
 /// One decoded im container: Serde's intermediate Vec of its entries plus

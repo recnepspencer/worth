@@ -115,6 +115,19 @@ pub(super) fn project(
             collect_join(lane, execution, after, records, *definition, work)
                 .map(DerivedIndexEntries::RelationJoin)
         }
+        kind @ DerivedIndexKind::RelationReachability { .. } => {
+            let contract =
+                super::relation_reachability::Contract::from_kind(definition.index_id, kind)
+                    .expect("matched reachability definition");
+            super::relation_reachability::rebuild(
+                execution,
+                after,
+                &records.relations,
+                contract,
+                work,
+            )
+            .map(DerivedIndexEntries::RelationReachability)
+        }
     }
 }
 fn push<K: Ord, R>(

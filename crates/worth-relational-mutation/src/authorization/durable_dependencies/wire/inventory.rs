@@ -26,6 +26,11 @@ impl Inventory {
 }
 
 struct Count<T>(usize, PhantomData<T>);
+impl<T> Default for Count<T> {
+    fn default() -> Self {
+        Self(0, PhantomData)
+    }
+}
 impl<'de, T> Deserialize<'de> for Count<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         struct Counter<T>(PhantomData<T>);
@@ -55,6 +60,8 @@ struct Path {
     relations: Count<RelationDependency>,
     adjacencies: Count<AdjacencyDependency>,
     fields: Fields,
+    #[serde(default)]
+    reachability: Count<super::super::reachability::ReachabilityReadDependency>,
 }
 impl Path {
     fn quote(self) -> Result<StorageQuote, RelationalAuthorizationDependencyDenial> {
@@ -64,6 +71,9 @@ impl Path {
         quote.add_vector::<RelationDependency>(self.relations.0)?;
         quote.add_vector::<AdjacencyDependency>(self.adjacencies.0)?;
         quote.add_vector::<FieldDependency>(self.fields.count)?;
+        quote.add_vector::<super::super::reachability::ReachabilityReadDependency>(
+            self.reachability.0,
+        )?;
         quote.add_bytes(self.fields.text)?;
         Ok(quote)
     }

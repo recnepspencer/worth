@@ -5,8 +5,10 @@
 //! Every world here is a real memory runtime over the shared certification
 //! schema: entity kind 1 with a `name` field, relation kind 2.
 mod bounded_work;
+mod deny_differential;
 mod equivalence;
 mod freshness;
+mod witness_model;
 
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{AspectKey, AspectValue, FieldKey, PortableRecordAspectPatch};
@@ -28,8 +30,8 @@ use worth_testkit_relational::aspect_storage::publications::{
 };
 use worth_testkit_relational::durable_publication::{batch_create, field_patch};
 
-const ENTITY_KIND: KindId = KindId(1);
-const RELATION_KIND: KindId = KindId(2);
+pub(super) const ENTITY_KIND: KindId = KindId(1);
+pub(super) const RELATION_KIND: KindId = KindId(2);
 
 fn traversal(
     direction: RelationalAuthorizationTraversalDirection,
@@ -59,7 +61,7 @@ fn forward_path(steps: usize) -> RelationalAuthorizationPathPlan {
     RelationalAuthorizationPathPlan::new((0..steps).map(|_| forward()), [])
 }
 
-fn commit(
+pub(super) fn commit(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     batch: WorkerIntentBatch,
@@ -76,7 +78,7 @@ fn commit(
 }
 
 /// Named entities `{prefix}-{ordinal}`, created in one commit, in creation order.
-fn entities(
+pub(super) fn entities(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     prefix: &str,
@@ -87,7 +89,7 @@ fn entities(
         .collect()
 }
 
-fn entity(
+pub(super) fn entity(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     name: &str,
@@ -96,7 +98,7 @@ fn entity(
 }
 
 /// Many named entities in one commit, for scale worlds. Order is not kept.
-fn crowd(
+pub(super) fn crowd(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     prefix: &str,
@@ -116,7 +118,7 @@ fn crowd(
 }
 
 /// One relation per `(source, target)` pair, in one commit.
-fn relations(
+pub(super) fn relations(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     prefix: &str,
@@ -145,7 +147,7 @@ fn relations(
         .collect()
 }
 
-fn relation(
+pub(super) fn relation(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     key: &str,
@@ -155,7 +157,7 @@ fn relation(
     relations(execution, runtime, key, &[(source, target)])[0]
 }
 
-fn delete_relation(
+pub(super) fn delete_relation(
     execution: &ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     relation_id: RelationId,
@@ -169,7 +171,7 @@ fn delete_relation(
     );
 }
 
-fn current_snapshot(runtime: &RelationalRuntime) -> SnapshotHandle {
+pub(super) fn current_snapshot(runtime: &RelationalRuntime) -> SnapshotHandle {
     let (_, basis) = runtime
         .observe_branch(&runtime.main_branch_identity())
         .expect("main branch");

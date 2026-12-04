@@ -20,7 +20,7 @@ pub struct CommitTouchSpan<'a> {
     pub through: CommitId,
     /// Commits examined before the span counts as no longer retained.
     pub maximum_commits: usize,
-    pub requires_aggregate_touches: bool,
+    pub requires_index_row_touches: bool,
     /// Whether one touch moves something the reader depends on.
     pub intersects: &'a dyn Fn(&RelationalDescriptiveTouch) -> bool,
 }
@@ -53,7 +53,7 @@ impl CommitTouchFeed<'_> {
         execution: &ExecutionRequest<'_, '_>,
         span: CommitTouchSpan<'_>,
     ) -> Result<CommitTouchSpanVerdict, Denial> {
-        let mut aggregate_unretained = false;
+        let mut index_rows_unretained = false;
         let verdict = self.judge_span(
             execution,
             Some(span.after),
@@ -63,9 +63,9 @@ impl CommitTouchFeed<'_> {
                 if read.touches.iter().any(span.intersects) {
                     return Ok(ControlFlow::Break(()));
                 }
-                if span.requires_aggregate_touches {
-                    let Some(touches) = read.aggregate_touches else {
-                        aggregate_unretained = true;
+                if span.requires_index_row_touches {
+                    let Some(touches) = read.index_row_touches else {
+                        index_rows_unretained = true;
                         return Ok(ControlFlow::Break(()));
                     };
                     context
@@ -78,7 +78,7 @@ impl CommitTouchFeed<'_> {
                 Ok(ControlFlow::Continue(()))
             },
         )?;
-        Ok(if aggregate_unretained {
+        Ok(if index_rows_unretained {
             CommitTouchSpanVerdict::Unretained
         } else {
             verdict
@@ -203,7 +203,7 @@ impl CommitTouchFeed<'_> {
             let read = CommitSpanRead {
                 commit: current,
                 touches,
-                aggregate_touches: envelope.aggregate_touches(),
+                index_row_touches: envelope.index_row_touches(),
                 publishes_derived_output: envelope.publishes_derived_output(),
                 settlement_coupled: envelope.is_settlement_coupled(),
                 produced: envelope

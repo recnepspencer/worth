@@ -50,6 +50,12 @@ pub enum FactPostingKey {
         key: AuthoritativeFieldComparisonKey,
     },
     AggregateTarget(DerivedIndexId, EntityId),
+    /// One root's range of a maintained reachability closure.
+    ReachabilityRow(
+        DerivedIndexId,
+        EntityId,
+        worth_relational::facade::indexes::ReachabilityDirection,
+    ),
     IndexDefinition(DerivedIndexId),
     /// A committed lineage event ended, split, merged away, replaced or
     /// restored from this lineage.

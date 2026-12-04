@@ -45,20 +45,29 @@ use worth_relational_contracts::internal_port::schema::data::aspect_contracts::l
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::view::VisibilityProjectionView;
 
 mod candidates;
+mod indexed_growth;
 mod recorded;
+mod side_choice;
 
 pub(in crate::internal_port::authorization) fn evaluate_path<
     A: RelationalAuthorizationObservationAdmission,
 >(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    aspect_plans: &AspectContractPlanCatalog,
+    (aspect_plans, closures): (
+        &AspectContractPlanCatalog,
+        &crate::authorization::RelationalAuthorizationReachabilityIndexes,
+    ),
     view: &VisibilityProjectionView,
     plan: &RelationalAuthorizationObservationPlan,
     path: &RelationalAuthorizationPathPlan,
     counters: &mut RelationalAuthorizationObservationCounters,
     admission: &mut A,
 ) -> ObservationResult<RelationalAuthorizationPathObservation, A> {
-    let context = Context { aspect_plans, view };
+    let context = Context {
+        aspect_plans,
+        view,
+        closures,
+    };
     let mut state = State::new(plan.principal(), counters, admission)?;
     if saturation_required(path) {
         return forward(execution, &context, plan, path, state);

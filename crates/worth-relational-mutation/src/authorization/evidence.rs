@@ -1,5 +1,6 @@
 use worth_foundational::facade::AspectFieldLocator;
 
+use super::reachability_index::RelationalAuthorizationReachabilityDependency;
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::{EntityId, RelationId};
 use worth_relational_branch::internal_port::snapshots::data::SnapshotHandle;
@@ -31,11 +32,22 @@ pub struct RelationalAuthorizationObservationCounters {
     pub paths_evaluated: usize,
     pub adjacency_lists_read: usize,
     pub adjacency_edges_inspected: usize,
+    /// List lengths read to choose a side, without visiting the lists.
+    pub adjacency_lengths_read: usize,
     pub relation_records_inspected: usize,
     pub entity_records_inspected: usize,
     pub predicate_fields_inspected: usize,
     pub relation_join_index_lookups: usize,
     pub relation_join_candidates_inspected: usize,
+    /// Closure ranges read whole, one per (root, side).
+    pub reachability_ranges_read: usize,
+    /// Closure entries those ranges held.
+    pub reachability_entries_read: usize,
+    /// Single closure pairs looked up.
+    pub reachability_pairs_probed: usize,
+    /// Steps naming a closure that was over budget at the read, walked live
+    /// instead (the closure's declared capacity is too small for its graph).
+    pub reachability_fallbacks: usize,
     pub maximum_frontier_width: usize,
 }
 
@@ -123,6 +135,7 @@ pub struct RelationalAuthorizationPathDependencies {
     pub relations: Vec<RelationId>,
     pub adjacency_lists: Vec<RelationalAuthorizationAdjacencyDependency>,
     pub fields: Vec<(EntityId, AspectFieldLocator)>,
+    pub reachability: Vec<RelationalAuthorizationReachabilityDependency>,
 }
 
 impl RelationalAuthorizationPathObservation {
@@ -167,6 +180,10 @@ impl RelationalAuthorizationPathObservation {
 
     pub fn fields(&self) -> &[(EntityId, AspectFieldLocator)] {
         &self.dependencies.fields
+    }
+
+    pub fn reachability_reads(&self) -> &[RelationalAuthorizationReachabilityDependency] {
+        &self.dependencies.reachability
     }
 
     pub const fn exhaustive(&self) -> bool {
