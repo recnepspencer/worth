@@ -1,3 +1,4 @@
+// proof-mirror: crates/worth-runtime-world/src/history/catalog/merge_reach.rs:37-66 sha256:2a6c132a3130172e7f18b4a339f54955390aea5ca1c3ed12a40870b99e1c8c6e
 module MergedAncestry {
   const INCLUDE_ALTERNATE: bool
   var ancestors: List[Set[int]]

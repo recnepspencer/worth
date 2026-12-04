@@ -7,7 +7,7 @@ use worth_foundational::facade::{
     ExecutionRequestPolicy, ForkPrincipalPolicy, OutboundPosture,
 };
 
-use crate::{HomeForkCatalog, HomeForkDenial, HomeForkForker, HomeForkManifest};
+use crate::{HomeForkCatalog, HomeForkDenial, HomeForkForker, HomeForkId, HomeForkManifest};
 
 fn request(work: Option<u64>) -> SerialRequest {
     SerialRequest::from_policy(
@@ -26,7 +26,7 @@ fn publish(
     execution: &ExecutionRequest<'_, '_>,
     name: &str,
     lease_ends_unix_nanos: Option<u64>,
-) {
+) -> HomeForkId {
     let fork = catalog
         .declare(
             execution,
@@ -45,6 +45,7 @@ fn publish(
         .unwrap();
     catalog.pin(execution, fork).unwrap();
     catalog.publish(execution, fork).unwrap();
+    fork
 }
 
 #[test]
@@ -106,4 +107,29 @@ fn fork_listing_refuses_when_directory_pins_require_inspection() {
             RetentionPortDenial::StorageUnavailable
         ))
     ));
+}
+
+#[test]
+fn the_fork_checkpoint_stays_the_same_size_after_retired_name_churn() {
+    let directory = tempfile::tempdir().unwrap();
+    let setup = request(None);
+    let execution = ExecutionRequest::serial(&setup);
+    let home = super::lifecycle::open(directory.path(), &execution);
+    let catalog = home.forks();
+    catalog.readmit(&execution).unwrap();
+    let live = publish(&catalog, &execution, "live", None);
+    let before = catalog.checkpoint(&execution).unwrap().bytes.len();
+
+    for _ in 0..12 {
+        let fork = publish(&catalog, &execution, "reused", None);
+        catalog.begin_retirement(&execution, fork).unwrap();
+        assert_eq!(
+            catalog.finish_retirement(&execution, fork).unwrap(),
+            worth_runtime_world::facade::LeaseState::Expired
+        );
+    }
+
+    assert_eq!(catalog.checkpoint(&execution).unwrap().bytes.len(), before);
+    assert_eq!(catalog.named("live").unwrap().unwrap().id, live);
+    assert!(catalog.named("reused").unwrap().is_none());
 }

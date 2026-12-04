@@ -1,3 +1,4 @@
+// proof-mirror: crates/worth-relational-publication/src/publication/touch_window/mainline.rs:104-153 sha256:2b93885cb892dff788ad932f83f89a2fd949245643948636ce630681c43a3a8e
 // Stream ranks are the selected tip's first-parent order. Publication slots
 // on another branch have no rank here and cannot appear in a page.
 module ForwardChangeStream {
