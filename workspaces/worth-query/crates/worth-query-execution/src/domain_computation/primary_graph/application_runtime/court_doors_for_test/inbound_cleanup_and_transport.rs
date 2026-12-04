@@ -1,6 +1,5 @@
 //! Thin forwarding shims for `court_doors_for_test` methods onto `worth-query-execution-query`.
 
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_cleanup_court_doors_for_test_doors {
@@ -173,7 +172,7 @@ mod domain_computation_primary_graph_provider_history_retirement_doors {
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-    use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
     use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
     impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {}
 }

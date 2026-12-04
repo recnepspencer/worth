@@ -25,7 +25,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_ancestry_commits: NonZeroUsize,
     ) -> Result<bool, Denial> {
         let page = self
-            .runtime
             .primary_provider
             .inbound_reconstruction_page(maximum_world_slots)?;
         let mut entries = Vec::new();
@@ -38,21 +37,16 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             ) {
                 Ok(entry) if entry.correlation() == &correlation => entries.push(entry),
                 Ok(_) => {
-                    self.runtime
-                        .primary_provider
-                        .abandon_inbound_reconstruction();
+                    self.primary_provider.abandon_inbound_reconstruction();
                     return Err(Denial::WorldPairMismatch);
                 }
                 Err(denial) => {
-                    self.runtime
-                        .primary_provider
-                        .abandon_inbound_reconstruction();
+                    self.primary_provider.abandon_inbound_reconstruction();
                     return Err(denial);
                 }
             }
         }
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .advance_inbound_reconstruction(page.generation, page.next, entries)
     }
 
@@ -63,10 +57,10 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_changed_records: NonZeroUsize,
         maximum_ancestry_commits: NonZeroUsize,
     ) -> Result<WorthQueryCanonicalInboundCompletion, Denial> {
-        let observation = self.runtime.product_runtime.owner_ref().observation_port();
+        let observation = self.product_runtime.owner_ref().observation_port();
         match source {
             InboundTerminalSource::Performed { .. } => {
-                let inspection = self.runtime.product_runtime.owner_ref().inspection_port();
+                let inspection = self.product_runtime.owner_ref().inspection_port();
                 let history = inspection
                     .trace_ancestry(source.commit_identity().clone(), maximum_ancestry_commits)
                     .map_err(|_| Denial::IndexUnavailable)?;
@@ -75,7 +69,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                     .relational_publication_identity()
                     .ok_or(Denial::WorldPairMismatch)?;
                 let row = self
-                    .runtime
                     .primary_provider
                     .completion_row_from_commit_patch(
                         execution,
@@ -94,7 +87,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                             return Err(Denial::WorldPairMismatch);
                         }
                         let record = self
-                            .runtime
                             .primary_provider
                             .completion_original_outbox(
                                 execution,
@@ -149,7 +141,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                             return Err(Denial::WorldPairMismatch);
                         }
                         let completion_world = self
-                            .runtime
                             .primary_provider
                             .observe_home_publication_for_receipt(
                                 execution,
@@ -178,7 +169,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             }
             InboundTerminalSource::Readmitted { world, entity } => {
                 let row = self
-                    .runtime
                     .primary_provider
                     .completion_row_from_readmitted_source(execution, world, *entity)
                     .map_err(completion_read_denial)?;
@@ -209,7 +199,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             return Err(Denial::WorldPairMismatch);
         }
         let original_world = self
-            .runtime
             .primary_provider
             .observe_home_publication_for_receipt(execution, &row.original_commit, observation)
             .map_err(completion_read_denial)?;
@@ -227,7 +216,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         }
         let original_commit = original_world.composite_commit().clone();
         let record = self
-            .runtime
             .primary_provider
             .completion_original_outbox_from_observed(
                 execution,
@@ -286,7 +274,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         maximum_changed_records_per_commit: NonZeroUsize,
         maximum_ancestry_commits_per_completion: NonZeroUsize,
     ) -> Result<bool, WorthQueryInboundIndexRepairDenial> {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|_| WorthQueryInboundIndexRepairDenial::ForeignPhase)?;
         let installed = self
             .installed_inbound_verifier(handle)

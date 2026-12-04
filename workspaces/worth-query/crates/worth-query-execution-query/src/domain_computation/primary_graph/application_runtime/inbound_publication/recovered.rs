@@ -70,7 +70,7 @@ fn advance_original<Schema: worth_query_installation::facade::ApplicationSchema>
         OriginalCompletionState::Unpublished | OriginalCompletionState::Published(_) => {}
     }
     if matches!(continuation.state, OriginalCompletionState::Unpublished) {
-        let recovery = runtime.runtime.product_runtime.owner_ref().recovery_port();
+        let recovery = runtime.product_runtime.owner_ref().recovery_port();
         let effects = recovery
             .inspect_recovered_effects(&continuation.handle)
             .map_err(Denial::World)?;
@@ -100,16 +100,11 @@ fn advance_original<Schema: worth_query_installation::facade::ApplicationSchema>
         }
     }
     let world = runtime
-        .runtime
         .primary_provider
         .completion_source_from_subject(
             execution,
             &continuation.subject,
-            &runtime
-                .runtime
-                .product_runtime
-                .owner_ref()
-                .observation_port(),
+            &runtime.product_runtime.owner_ref().observation_port(),
         )
         .map_err(Denial::Source)?;
     let OriginalCompletionState::Published(commit) = &continuation.state else {
@@ -131,12 +126,10 @@ fn advance_original<Schema: worth_query_installation::facade::ApplicationSchema>
         unreachable!("actual readmitted source")
     };
     runtime
-        .runtime
         .primary_provider
         .retain_readmitted_inbound_terminal(terminal.clone(), world, entity)
         .map_err(Denial::Terminal)?;
     runtime
-        .runtime
         .primary_provider
         .clear_inbound_completion_publication_pending(terminal.correlation());
     Ok(RecordedCompletionProgress::Completed(terminal))

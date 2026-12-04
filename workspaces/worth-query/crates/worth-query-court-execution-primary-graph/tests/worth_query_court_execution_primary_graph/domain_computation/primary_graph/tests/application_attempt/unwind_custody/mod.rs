@@ -104,8 +104,7 @@ fn world_unwind_retains_and_releases_the_exact_query_idempotency_slot() {
         "only the unwind guard inspects its exact World recovery identity",
     );
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
-            .unpublished_idempotency_count(),
+        (*world.application.primary_provider_for_test()).unpublished_idempotency_count(),
         1,
     );
 
@@ -133,26 +132,21 @@ fn world_unwind_retains_and_releases_the_exact_query_idempotency_slot() {
         "ordinary idempotency resolution must not inspect World recovery",
     );
     let handle = row.handle().clone();
-    assert!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
-            .retains_unpublished_recovery_for_test(&handle)
-    );
+    assert!((*world.application.primary_provider_for_test())
+        .retains_unpublished_recovery_for_test(&handle));
     let receipt = world
         .application
         .release_product_publication_recovery(recovery, 0)
         .unwrap();
     assert_eq!(receipt.retired_component_count(), 0);
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
-            .unpublished_idempotency_count(),
+        (*world.application.primary_provider_for_test()).unpublished_idempotency_count(),
         1,
         "effect-bearing release preserves the terminal key and original semantic result",
     );
 
-    assert!(
-        !(*(*world.application.runtime_for_test()).primary_provider_for_test())
-            .retains_unpublished_recovery_for_test(&handle)
-    );
+    assert!(!(*world.application.primary_provider_for_test())
+        .retains_unpublished_recovery_for_test(&handle));
     let after = world.application.compare_and_commit(
         retry_after_cleanup,
         CommitPlan::ordinary(idempotency(0xD1, 0xD1)),

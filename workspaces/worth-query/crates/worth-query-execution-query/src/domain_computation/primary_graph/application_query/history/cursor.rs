@@ -1,7 +1,11 @@
 //! Private aggregate positions compose genuine immutable Native/World successors.
-use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 use worth_query_declaration::facade::{
-    application_query::{ApplicationHistoryQueryBinding, HistoryRefValue}, application_schema::ApplicationSchema,
+    application_query::{ApplicationHistoryQueryBinding, HistoryRefValue},
+    application_schema::ApplicationSchema,
 };
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_relational::facade::history::RelationalCanonicalRecordHistoryCursor;
@@ -102,7 +106,6 @@ impl<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>
         let memory = storage::retain(execution, source_bytes)?;
         let position = if has_subjects {
             let cursor = application
-                .runtime
                 .product_runtime
                 .open_exact_product_history(execution, &target)
                 .map_err(Denial::World)?;
@@ -111,9 +114,14 @@ impl<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>
             HistoryPosition::Complete
         };
         static NEXT_CURSOR: AtomicU64 = AtomicU64::new(0);
-        #[allow(deprecated, reason = "fetch_update supports the workspace Rust 1.94 minimum")]
+        #[allow(
+            deprecated,
+            reason = "fetch_update supports the workspace Rust 1.94 minimum"
+        )]
         let ordinal = NEXT_CURSOR
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
             .map_err(|_| Denial::SizeOverflow)?;
         Ok(Self {
             source: Arc::new(HistoryCursorSource {

@@ -19,10 +19,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         admission: &WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
     ) -> Result<WorthQueryRecoveryHandleBinding, WorthQueryRecoveryTransitionDenial> {
         let check = (|| {
-            let execution = execution_request_for(phase, &self.runtime.product_runtime)
+            let execution = execution_request_for(phase, &self.product_runtime)
                 .map_err(|cause| Denial::new(Kind::CompletionExecutionRequest(cause.into())))?;
             self.admit_recovery_effect_authority(&handle, admission)?;
-            if !self.runtime.dispatch_journal.is_durable() {
+            if !self.aftermath.dispatch_journal.is_durable() {
                 return Err(Denial::new(Kind::RecoveryNotAdmitted));
             }
             let binding = handle.binding();
@@ -46,7 +46,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let needs_inbound = outbox.record().inbound().is_some();
             if needs_inbound {
                 let terminal = self
-                    .runtime
                     .primary_provider
                     .lookup_completed_inbound(outbox.record().correlation())
                     .map_err(|_| Denial::new(Kind::TerminalIndexUnavailable))?;
@@ -64,7 +63,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 }
             }
             match self
-                .runtime
+                .aftermath
                 .dispatch_journal
                 .custody(outbox.record().correlation().digest())
                 .and_then(|custody| custody.observation())

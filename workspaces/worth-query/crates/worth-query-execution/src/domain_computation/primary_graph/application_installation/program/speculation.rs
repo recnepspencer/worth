@@ -1,6 +1,6 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
 use worth_query_declaration::facade::application_program::ApplicationProgramDefinition;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -118,13 +118,12 @@ impl WorthQueryApplicationPreviewSession {
         Schema: ApplicationSchema,
         Program: ApplicationProgramDefinition<Schema>,
     {
-        let execution =
-            execution_request_for(phase, runtime.runtime().inner.runtime.product_runtime_ref())
-                .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
+        let execution = execution_request_for(phase, &runtime.runtime().inner.product_runtime)
+            .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
         if runtime
             .runtime()
             .inner
-            .runtime
+            .execution()
             .authority_identity()
             .as_u64()
             != self.runtime_authority
@@ -188,9 +187,8 @@ where
         request: WorthQueryApplicationPreviewRequest,
     ) -> Result<WorthQueryApplicationPreviewSession, WorthQueryApplicationPreviewReadmissionDenial>
     {
-        let phase_request =
-            execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
-                .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
+        let phase_request = execution_request_for(phase, &self.runtime().inner.product_runtime)
+            .map_err(|_| WorthQueryApplicationPreviewReadmissionDenial::ForeignPhase)?;
         let execution = &phase_request;
         let selected = self
             .select_application_read_observation_with_request(execution, observation)
@@ -214,7 +212,12 @@ where
             handle,
             _source: selected.product().bridge_source(),
             _runtime: Box::new(self.clone()),
-            runtime_authority: self.runtime().inner.runtime.authority_identity().as_u64(),
+            runtime_authority: self
+                .runtime()
+                .inner
+                .execution()
+                .authority_identity()
+                .as_u64(),
             source_commit: observation.selected_commit().clone(),
             discard_fault: Default::default(),
         })
@@ -242,17 +245,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         identity: impl Into<std::sync::Arc<str>>,
     ) -> BridgePreviewSessionHandle {
         let relational = selected.relational_basis().identity().branch_id();
-        self.inner
-            .runtime
-            .bridge_ref()
-            .ordinary()
-            .begin_retained_preview(
-                BridgePreviewSessionIdentity::from_stable_name(identity),
-                BridgePreviewBranchBinding::new(
-                    TruthBranchIdentity::relational(relational.clone()),
-                    BridgeSignalBranchIdentity::from_basis(selected.signal_basis()),
-                ),
-                selected.bridge_source(),
-            )
+        self.inner.bridge.ordinary().begin_retained_preview(
+            BridgePreviewSessionIdentity::from_stable_name(identity),
+            BridgePreviewBranchBinding::new(
+                TruthBranchIdentity::relational(relational.clone()),
+                BridgeSignalBranchIdentity::from_basis(selected.signal_basis()),
+            ),
+            selected.bridge_source(),
+        )
     }
 }

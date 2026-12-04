@@ -103,14 +103,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             correlation_token,
         ));
         let accepted = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .accepted_by_correlation(&correlation)
             .ok_or(Denial::UnknownCorrelation)?;
         let claim = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -139,10 +139,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &WorthQueryRequestScope,
     ) -> Result<Posture, Denial> {
         let mut retirements = OwnerCleanupRetirements::default();
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| Denial::ExecutionDenied(cause.into()))?;
         let state = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -152,7 +152,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 _ => Denial::PublicationInProgress,
             })?;
         let mut guard = RecoveryGuard {
-            custody: &self.runtime.inbound_custody,
+            custody: &self.aftermath.inbound_custody,
             accepted: Arc::clone(&accepted),
             state: Some(state),
         };
@@ -161,7 +161,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .committed_product_publication()
             .product_incarnation();
         let lane = self
-            .runtime
             .primary_provider
             .application_branch_commit_lane_for_occurrence(incarnation);
         let _coordination = lane.enter();
@@ -194,8 +193,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             RecoveryStep::StaleReleased => {
                 guard.state.take();
-                self.runtime
-                    .primary_provider
+                self.primary_provider
                     .clear_inbound_completion_publication_pending(
                         accepted.owner().record().correlation(),
                     );
@@ -245,11 +243,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .owner()
             .committed_product_publication()
             .product_incarnation();
-        let lease = match self
-            .runtime
-            .product_runtime
-            .admit_product_occurrence(incarnation)
-        {
+        let lease = match self.product_runtime.admit_product_occurrence(incarnation) {
             Ok(lease) => lease,
             Err(_) => {
                 return RecoveryStep::Retain(
@@ -330,8 +324,7 @@ Err(PublicationDenial::Stopped(stop)) => RecoveryStep::Retain(
                 let next = WorthQueryProductUnpublishedApplication::from_effects(
                     effects,
                     world_recovery,
-                    self.runtime
-                        .primary_provider
+                    self.primary_provider
                         .unpublished_idempotency_disposition(),
                 )
                 .into_recovery();

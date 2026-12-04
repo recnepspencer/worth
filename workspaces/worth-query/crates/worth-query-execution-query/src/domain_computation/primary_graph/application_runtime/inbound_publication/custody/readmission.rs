@@ -12,7 +12,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         continuation: RecordedCompletionContinuation,
     ) -> Result<(), Denial> {
         let mut custody = self
-            .runtime
+            .aftermath
             .transport_completion_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner());

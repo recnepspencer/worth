@@ -9,9 +9,9 @@ use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::indexes::DerivedIndexGenerationResidency;
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
 
-use super::WorthQueryPrimaryGraphApplicationRuntimeInner;
+use super::WorthQueryPrimaryGraphApplicationRuntime;
 
-impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
+impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Observe the current root branch's generation residency for a declared
     /// field's installed equality index without mutating state or triggering
     /// cold reconstruction.
@@ -28,13 +28,13 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>,
     > {
         let head = self
-            .runtime
+            .inner
             .product_runtime
             .owner_ref()
             .observation_port()
             .observe_root_product_branch()?;
         let graph = self
-            .runtime
+            .inner
             .retain_primary_graph_integration_handle()
             .expect("installed primary graph");
         Ok(graph.with_query_runtime(execution, |runtime, layout| {

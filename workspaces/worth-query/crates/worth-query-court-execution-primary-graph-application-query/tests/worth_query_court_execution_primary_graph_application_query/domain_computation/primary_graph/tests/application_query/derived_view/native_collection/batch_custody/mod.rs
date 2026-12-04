@@ -166,7 +166,7 @@ fn shared_pair_claims_survive_projection_and_late_refusal_is_atomic() {
             assert_eq!(keys.len(), 1);
             let key = keys[0].clone();
 
-            let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
             let locator = (*graph
                 .layout_for_test())

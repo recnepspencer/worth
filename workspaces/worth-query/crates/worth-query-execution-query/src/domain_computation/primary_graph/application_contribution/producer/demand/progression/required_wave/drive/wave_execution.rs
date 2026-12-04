@@ -89,7 +89,7 @@ where
                         Ok(receipt) => delivered = receipt,
                         Err(stop) => {
                             RefusingMember {
-                                registry: &runtime.runtime.output_demands,
+                                registry: &runtime.outputs.output_demands,
                                 member: &mut frontier.members[0],
                                 row: RefusalRow::HeldHead(delivery.key()),
                                 custody: RefusalCustody::<Schema>::Caller,
@@ -150,11 +150,10 @@ where
 
     let keys = worth_proof::CanonicalUniqueVec::try_from_sorted_unique(keys)
         .map_err(|_| foreign_denial())?;
-    let execution =
-        execution_for(phase, &runtime.runtime.product_runtime).map_err(|_| foreign_denial())?;
+    let execution = execution_for(phase, &runtime.product_runtime).map_err(|_| foreign_denial())?;
     let admitted =
         runtime
-            .runtime
+            .outputs
             .output_demands
             .admit_prepared_wave(&wave.positioned, keys, plans)?;
     let cursor = CanonicalApplyCursor::compute_admitted(admitted, execution);
@@ -193,11 +192,11 @@ where
                     let successor = storage.last_mut();
                     let stage = match successor
                         .checkpoint()
-                        .inspect(&runtime.runtime.output_demands)
+                        .inspect(&runtime.outputs.output_demands)
                     {
                         Ok(WaveCheckpointTurn::Current(ready)) => {
                             runtime
-                                .runtime
+                                .outputs
                                 .output_demands
                                 .clear_required_stop(successor.interest().key());
                             moved |= committed_ready(ready.ready())
@@ -211,7 +210,7 @@ where
                         Err(stop) => {
                             return Err(MemberStop::checkpoint(
                                 index,
-                                &runtime.runtime.output_demands,
+                                &runtime.outputs.output_demands,
                                 successor.interest().key(),
                                 stop,
                             ))
@@ -230,7 +229,7 @@ where
                         Err(stop) => {
                             return Err(MemberStop::checkpoint(
                                 index,
-                                &runtime.runtime.output_demands,
+                                &runtime.outputs.output_demands,
                                 storage.last_mut().interest().key(),
                                 stop,
                             ))
@@ -320,7 +319,7 @@ where
                 failure.stop = failure.stop.with_managed_cleanup(cleanup);
                 let (index, stop, recording) = failure.into_parts();
                 recording.record_if_needed(
-                    &runtime.runtime.output_demands,
+                    &runtime.outputs.output_demands,
                     frontier.members[index].key(),
                     &stop,
                 );

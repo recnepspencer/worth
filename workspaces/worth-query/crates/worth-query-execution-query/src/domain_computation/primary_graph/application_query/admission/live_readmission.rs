@@ -60,7 +60,7 @@ where
         let (parameters, controls) =
             self.prepare_application_query_admission(query, access, parameters, controls)?;
         if !governance.readmission_matches(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             query.identity(),
             parameters.identity(),
             access.principal().principal_entity_id(),

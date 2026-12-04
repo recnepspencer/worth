@@ -9,7 +9,7 @@ use crate::domain_computation::primary_graph::provider::{
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
 use worth_query_execution_contracts::facade::WorthQueryAftermathCausalRole as Role;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
@@ -26,17 +26,12 @@ pub(super) fn require<Schema: ApplicationSchema>(
     execution: ExecutionRequest<'_, '_>,
     occurrences: &Occurrences,
 ) -> Result<(), Denial> {
-    let provider = &target.application().inner.runtime.primary_provider_ref();
+    let provider = &&target.application().inner.primary_provider;
     let mut witnesses = Witnesses::default();
     let mut covered = ExecutionOrderedMap::<CommitId, ()>::default();
     // A durable Home restores each witness from its own retained custody, warm
     // or reopened; a memory Home's session store is its complete evidence.
-    let owner = target
-        .application()
-        .inner
-        .runtime
-        .product_runtime_ref()
-        .owner_ref();
+    let owner = target.application().inner.product_runtime.owner_ref();
     let originals = originals(
         owner.owner_identity().durable().is_some(),
         occurrences,
@@ -161,8 +156,7 @@ fn require_pair<Schema: ApplicationSchema>(
     }
     if !application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .validate_correction_witness(execution, target.product().relational_basis(), sealed)
         .map_err(witness_denial)?
     {
@@ -173,8 +167,7 @@ fn require_pair<Schema: ApplicationSchema>(
     for (witness, occurrence) in [(before, source), (after, reverse)] {
         let ancestor = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .observation_port()
             .select_retained_product_branch_ancestor(

@@ -38,7 +38,7 @@ where
 {
     refresh_governed_authorization(execution, application, &mut plan)
         .map_err(|denial| open_read_denial(denial, subject))?;
-    application.runtime.primary_graph().ok_or_else(|| {
+    application.primary_graph().ok_or_else(|| {
         open_denial(
             WorthQueryApplicationLiveOpenDenialKind::ScopeIdentityUnavailable,
             subject,

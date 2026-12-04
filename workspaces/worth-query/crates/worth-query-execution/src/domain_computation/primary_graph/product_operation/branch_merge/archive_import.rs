@@ -3,6 +3,7 @@
 //!
 //! Nothing archived is ever installed: each commit's values are staged,
 //! validated and published as a change the importing principal makes.
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_execution::{ExecutionArray, ExecutionOrderedMap, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
@@ -10,7 +11,7 @@ use worth_proof::AdmittedReferenceMove;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::content::RelationalContentRecord;
 use worth_relational::facade::durability::{
@@ -31,7 +32,7 @@ use super::emergency_elevation::ElevationKinds;
 use super::records::CommitRecords;
 use super::settlement::ChangeContent;
 use super::{merging_head, publish_decided, Denial};
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -82,7 +83,7 @@ pub fn admit_review_archive_source<'a, Schema: ApplicationSchema>(
     frames: impl Iterator<Item = (ContentRefId, &'a [u8])>,
 ) -> Result<WorthQueryAdmittedArchiveSource, Denial> {
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = (&application.inner.primary_provider).graph_ref();
     let layout = graph.layout_ref();
     let elevation = ElevationKinds::installed(application);
     let bodies = commits.iter().try_fold(0_usize, |count, commit| {
@@ -155,7 +156,7 @@ fn holds<Schema: ApplicationSchema>(
     origin: WorthQueryArchivedOrigin,
     sealed: &[u8; 32],
 ) -> Result<bool, Denial> {
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let origin = (origin.home, origin.commit);
     let retained = port.archived_commit(execution, origin)?;
     let Some(identity) = retained
@@ -165,7 +166,7 @@ fn holds<Schema: ApplicationSchema>(
     else {
         return Ok(false);
     };
-    let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = (&application.inner.primary_provider).graph_ref();
     graph.with_runtime(execution, |runtime| {
         let own = runtime
             .durability()
@@ -191,7 +192,7 @@ pub fn author_archived_commit<Schema: ApplicationSchema>(
 ) -> Result<Option<(CommitId, BridgeLivePublicationWakes)>, Denial> {
     let change = source.changes[index][body].records();
     let execution = &phase.checked_execution_request_for(application.product_runtime())?;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let lane = provider.application_branch_commit_lane(head);
     let _coordination = lane.enter();
     let _custody = super::obligation_custody::lock_admitted(

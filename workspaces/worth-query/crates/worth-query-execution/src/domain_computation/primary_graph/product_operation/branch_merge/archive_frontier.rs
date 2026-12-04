@@ -1,9 +1,10 @@
 //! Retained history an archive stands on, authenticated by the World and Native
 //! owners that retain it.
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::{
     RecordedRelationalComponentTarget, RelationalRecordedComponentRefusal,
@@ -13,7 +14,7 @@ use worth_runtime_world::facade::ProductBranchObservation;
 
 use super::archive_import::WorthQueryArchivedOrigin;
 use super::{custody, Denial};
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
     worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
@@ -60,7 +61,7 @@ pub fn admit_review_archive_frontier<Schema: ApplicationSchema>(
     fingerprint: &[u8; 32],
 ) -> Result<ProductBranchObservation, Denial> {
     let execution = phase.checked_execution_request_for(application.product_runtime())?;
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let origin = (origin.home, origin.commit);
     let ancestor = port
         .observe_archive_ancestor(&execution, target, origin)
@@ -70,7 +71,7 @@ pub fn admit_review_archive_frontier<Schema: ApplicationSchema>(
             }
             cause => cause,
         })?;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     provider.graph_ref().with_runtime(&execution, |runtime| {
         match &retained_fingerprint(runtime, &execution, &ancestor)? == fingerprint {
             true => Ok(ancestor),

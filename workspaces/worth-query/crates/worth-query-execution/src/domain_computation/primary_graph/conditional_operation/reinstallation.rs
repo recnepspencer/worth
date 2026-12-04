@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
 
 use worth_query_installation::facade::{
@@ -104,7 +104,7 @@ where
         WorthQueryConditionalRuntimeReinstallationReceipt,
         WorthQueryConditionalRuntimeInstallationDenial,
     > {
-        let current = self.inner.runtime.retain_installed_packages();
+        let current = self.inner.retain_installed_packages();
         self.reinstall_conditional_runtime_for_installation(execution, current, product_branch)
     }
 
@@ -120,7 +120,7 @@ where
         WorthQueryConditionalRuntimeReinstallationReceipt,
         WorthQueryConditionalRuntimeInstallationDenial,
     > {
-        require_equivalent_installation(self.inner.runtime.installed_packages(), &candidate)?;
+        require_equivalent_installation(self.inner.installed_packages(), &candidate)?;
         let selected = self
             .on_branch(product_branch)
             .select_with_request(execution)
@@ -137,8 +137,7 @@ where
         let truth = WorthQueryConditionalTruthBasis::from_selected(selected.into_inner());
         let mut bridge_candidate = self
             .inner
-            .runtime
-            .bridge_ref()
+            .bridge
             .conditional()
             .memory()
             .and_then(|owner| owner.prepare_conditional_reconstitution(truth.signal_basis()))
@@ -170,8 +169,7 @@ where
         registry.reconcile_prepared_runtime_reinstallation(&mut bridge_candidate, &mut prepared)?;
         let lower_runtime_reconstitution = self
             .inner
-            .runtime
-            .bridge_ref()
+            .bridge
             .conditional_lifecycle()
             .and_then(|mut owner| owner.activate_conditional_reconstitution(bridge_candidate))
             .map_err(|denial| {
@@ -184,8 +182,7 @@ where
             })?;
         registry.apply_derived_runtime_reinstallation(prepared)?;
         self.inner
-            .runtime
-            .granular_invalidation_ref()
+            .granular_invalidation
             .advance_runtime_generation();
         let work = registry.reconstruction_work();
         Ok(WorthQueryConditionalRuntimeReinstallationReceipt {
@@ -196,11 +193,7 @@ where
             projected_record_count: work.projected_records,
             projected_field_count: work.projected_fields,
             total_work_units: work.total_work_units,
-            successor_invalidation_installation: self
-                .inner
-                .runtime
-                .granular_invalidation_ref()
-                .current(),
+            successor_invalidation_installation: self.inner.granular_invalidation.current(),
         })
     }
 }

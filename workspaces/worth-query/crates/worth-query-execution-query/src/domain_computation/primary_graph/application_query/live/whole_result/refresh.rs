@@ -119,7 +119,7 @@ where
             Ok(completed) => completed,
             Err(denial) => return self.handle_one_shot_denial(denial),
         };
-        let layout = runtime.runtime.primary_provider.graph_ref().layout_ref();
+        let layout = runtime.primary_provider.graph_ref().layout_ref();
         observer.on_stage(WholeResultLiveStageForTest::BeforeFootprintCapture);
         let Some(previous) = self.footprint.as_ref() else {
             return self

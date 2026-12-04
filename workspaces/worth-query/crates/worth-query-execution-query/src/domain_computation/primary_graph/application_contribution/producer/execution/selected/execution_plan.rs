@@ -31,13 +31,12 @@ where
             > + 'static,
     SourceQuery<Schema, Binding>: 'static,
 {
-    let execution =
-        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
-            denial(
-                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                "producer phase",
-            )
-        })?;
+    let execution = execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
+        denial(
+            WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+            "producer phase",
+        )
+    })?;
     // Fund the typed edition/type checks and the move-only execution split
     // before any early refusal. Producer subjects are borrowed statics.
 

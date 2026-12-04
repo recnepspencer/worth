@@ -58,11 +58,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                     .expect("exactly one native source");
                 let facts = source
                     .admit_fact_materialization(
-                        application
-                            .runtime
-                            .primary_provider
-                            .graph_ref()
-                            .layout_ref(),
+                        application.primary_provider.graph_ref().layout_ref(),
                         query.name(),
                         super::super::observed_source::SourceFactExpansionControl::in_request(
                             *execution,
@@ -71,10 +67,7 @@ impl<Schema: ApplicationSchema> SourceQueryReaderAccess<'_, Schema> {
                     )
                     .and_then(|prepared| prepared.into_facts())
                     .map_err(Stop::SourceFacts)?;
-                let graph = application
-                    .runtime
-                    .primary_graph()
-                    .ok_or(Stop::ForeignClosure)?;
+                let graph = application.primary_graph().ok_or(Stop::ForeignClosure)?;
                 native.with_runtime(
                     graph,
                     execution,

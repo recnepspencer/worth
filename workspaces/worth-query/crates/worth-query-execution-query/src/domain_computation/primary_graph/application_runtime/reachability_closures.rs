@@ -35,9 +35,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<Vec<WorthQueryReachabilityClosureState>, Denial> {
         let execution = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.product_runtime)
             .map_err(Denial::Advancement)?;
-        let layout = self.runtime.primary_provider.graph_ref().layout_ref();
+        let layout = self.primary_provider.graph_ref().layout_ref();
         let declared: Vec<(String, String, _, bool)> = layout
             .reachability_closures()
             .map(|(relation, index, id)| (relation.to_owned(), index.to_owned(), id, false))
@@ -50,32 +50,31 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if declared.is_empty() {
             return Ok(Vec::new());
         }
-        let states =
-            self.runtime
-                .primary_provider
-                .graph_ref()
-                .with_runtime(&execution, |runtime| {
-                    let branch = runtime
-                        .branch_identity(self.runtime.relational_branch_identity.branch_id())
-                        .map_err(|_| Denial::InventoryUnavailable)?;
-                    let (_, basis) = runtime
-                        .observe_branch(&branch)
-                        .map_err(|_| Denial::InventoryUnavailable)?;
-                    let snapshot = runtime
-                        .snapshots()
-                        .snapshot_for_observation(&basis.observation())
-                        .map_err(|_| Denial::InventoryUnavailable)?;
-                    let states = runtime.reachability_index_states(
-                        &snapshot,
-                        declared.iter().map(|(_, _, id, _)| *id),
-                        &execution,
-                    );
-                    runtime
-                        .snapshots()
-                        .release_snapshot(&snapshot)
-                        .map_err(|_| Denial::InventoryUnavailable)?;
-                    states.map_err(|_| Denial::InventoryUnavailable)
-                })?;
+        let states = self
+            .primary_provider
+            .graph_ref()
+            .with_runtime(&execution, |runtime| {
+                let branch = runtime
+                    .branch_identity(self.relational_branch_identity.branch_id())
+                    .map_err(|_| Denial::InventoryUnavailable)?;
+                let (_, basis) = runtime
+                    .observe_branch(&branch)
+                    .map_err(|_| Denial::InventoryUnavailable)?;
+                let snapshot = runtime
+                    .snapshots()
+                    .snapshot_for_observation(&basis.observation())
+                    .map_err(|_| Denial::InventoryUnavailable)?;
+                let states = runtime.reachability_index_states(
+                    &snapshot,
+                    declared.iter().map(|(_, _, id, _)| *id),
+                    &execution,
+                );
+                runtime
+                    .snapshots()
+                    .release_snapshot(&snapshot)
+                    .map_err(|_| Denial::InventoryUnavailable)?;
+                states.map_err(|_| Denial::InventoryUnavailable)
+            })?;
         Ok(declared
             .into_iter()
             .filter_map(|(relation, index, id, materialized)| {

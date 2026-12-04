@@ -1,6 +1,5 @@
 //! resource support.
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 where
@@ -10,10 +9,7 @@ where
         &self,
     ) -> worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupportSnapshot
     {
-        self.inner
-            .runtime
-            .primary_provider_ref()
-            .application_resource_support()
+        self.inner.primary_provider.application_resource_support()
     }
 
     pub(in crate::domain_computation) fn graph_work_resource_support_ref(
@@ -21,8 +17,7 @@ where
     ) -> &worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupportSnapshot
 {
         self.inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .application_resource_support_ref()
     }
 

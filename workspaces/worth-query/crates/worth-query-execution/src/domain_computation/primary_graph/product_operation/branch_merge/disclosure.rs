@@ -23,7 +23,6 @@ use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGr
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 /// The columns, relations and kinds of record a caller may be shown.
 pub struct WorthQueryDisclosureScope<Schema> {
@@ -152,7 +151,7 @@ pub fn admit_disclosure<Schema: ApplicationSchema>(
             false => Err(Denial::DisclosureInsufficient),
         };
     };
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let layout = provider.graph_ref().layout_ref();
     let declared = declared.subjects(&layout, true)?;
     let mut granted = BTreeSet::new();

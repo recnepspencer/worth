@@ -28,7 +28,7 @@ where
     // Stale graph/layout can return an owned binding subject. First refusal
     // remains allocation-free at the caller.
 
-    let graph = runtime.runtime.primary_graph().ok_or(Stop::MissingGraph)?;
+    let graph = runtime.primary_graph().ok_or(Stop::MissingGraph)?;
 
     let layout = graph
         .layout_ref()

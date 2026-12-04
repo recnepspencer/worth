@@ -20,7 +20,8 @@ pub fn disable_mapping(
     world: &AuthorizationWorld,
     mapping_id: EntityId,
 ) {
-    let graph = (*world.application.runtime_for_test())
+    let graph = world
+        .application
         .primary_graph_for_test()
         .expect("test world publishes a primary graph");
     let layout = (*graph.layout_for_test())
@@ -52,7 +53,8 @@ pub fn revoke_account_ownership(
     world: &AuthorizationWorld,
     account: EntityId,
 ) {
-    let graph = (*world.application.runtime_for_test())
+    let graph = world
+        .application
         .primary_graph_for_test()
         .expect("test world publishes a primary graph");
     let relation_kind = *(*graph.layout_for_test())

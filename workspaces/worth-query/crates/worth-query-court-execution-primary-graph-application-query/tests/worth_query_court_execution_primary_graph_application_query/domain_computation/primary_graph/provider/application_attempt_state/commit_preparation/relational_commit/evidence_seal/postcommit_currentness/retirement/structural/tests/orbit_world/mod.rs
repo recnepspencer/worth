@@ -41,9 +41,7 @@ pub fn capture(world: &World, key: u64, execution: &ExecutionRequest<'_, '_>) ->
                 .default_branch_for_test(),
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let kind = (*graph.layout_for_test())
         .entity_kind_for_test(
             select_field::<OrbitRecords, Node, _, u64, _, _>(
@@ -119,7 +117,8 @@ pub fn at_current<R>(
                 .default_branch_for_test(),
         )
         .unwrap();
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()

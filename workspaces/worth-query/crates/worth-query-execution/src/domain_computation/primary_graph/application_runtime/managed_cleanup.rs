@@ -19,10 +19,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         identity: worth_foundational::facade::ManagedRunObligationIdentity,
     ) -> Result<(), QueryObligationDenial> {
         let request = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.inner.product_runtime)
             .map_err(|_| QueryObligationDenial::StaleIncarnation)?;
         use worth_query_execution_runtime::facade::ports::ExecutionRuntimeManagedRunCustodyPort as _;
-        self.runtime
+        self.inner
             .execution()
             .managed_run_custody()
             .flush(&request)?;
@@ -61,7 +61,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         identity: ManagedCleanupObligationIdentity,
     ) -> Result<(), QueryObligationDenial> {
         let request = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
+            .checked_execution_request_for(&self.inner.product_runtime)
             .map_err(|_| QueryObligationDenial::StaleIncarnation)?;
         self.installed_program_support()
             .ok_or(QueryObligationDenial::SupportUnavailable)?

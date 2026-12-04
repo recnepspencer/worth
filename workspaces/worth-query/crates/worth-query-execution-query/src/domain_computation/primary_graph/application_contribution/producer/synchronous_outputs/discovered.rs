@@ -176,7 +176,7 @@ where
     ) -> WorthQueryApplicationEffectProgram<S, O, I, Scope> {
         let runtime = runtime.runtime_inner();
 
-        let recording = runtime.runtime.product_runtime.owner_ref().owner_identity().durable().map(|_| crate::domain_computation::primary_graph::application_output_demand::discovery_recipe::capture::<S,Discovery<S,C>>(runtime,execution,recipe.as_ref().clone()));
+        let recording = runtime.product_runtime.owner_ref().owner_identity().durable().map(|_| crate::domain_computation::primary_graph::application_output_demand::discovery_recipe::capture::<S,Discovery<S,C>>(runtime,execution,recipe.as_ref().clone()));
         let mut captured = capture_discovered::<S, Discovered<C, E, Recipe<S, C>>>(
             execution,
             Binding::<S, C>::IDENTITY,

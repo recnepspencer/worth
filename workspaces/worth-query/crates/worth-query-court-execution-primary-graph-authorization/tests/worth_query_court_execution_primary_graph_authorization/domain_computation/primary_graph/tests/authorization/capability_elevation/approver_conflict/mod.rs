@@ -175,9 +175,7 @@ pub fn add_approver_conflict(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *graph
         .layout_for_test()
         .relation(CapabilityConflictingBeneficiary::reference().name())

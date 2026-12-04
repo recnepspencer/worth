@@ -137,7 +137,7 @@ fn a_terminally_released_preparation_discharges_on_directory_reopen() {
                 1,
                 "World terminally releases the acknowledged empty original"
             );
-            let (inner, _) = application.settlement_assembly_runtime_for_test();
+            let inner = application.settlement_assembly_runtime_for_test();
             let history = inner.installed_program_support().unwrap().lifecycle();
             for row in retired {
                 assert_eq!(

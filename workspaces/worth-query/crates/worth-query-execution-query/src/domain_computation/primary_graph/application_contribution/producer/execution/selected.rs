@@ -134,7 +134,7 @@ where
     {
         use super::required_cue::RequiredCueProgress;
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 denial(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "producer advancement phase",
@@ -184,7 +184,7 @@ where
                 refresh_permission.map_err(ProducerExecutionStop::ExecutionStopped)?;
 
                 let claim = runtime
-                    .runtime.output_demands
+                    .outputs.output_demands
                     .claim_required_ready_refresh(selected)
                     .map_err(ProducerExecutionStop::ExecutionStopped)?
                     // A later wave must select the Ready row after this claim moved.

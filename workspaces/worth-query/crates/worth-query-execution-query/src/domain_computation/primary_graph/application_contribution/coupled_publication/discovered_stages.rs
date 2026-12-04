@@ -29,7 +29,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         let context = AuthoredEditStageContext {
             phase: self.phase,
             application: self.application,
-            outer_application: self.outer_application,
         };
         candidate.require_current_discovery_basis()?;
         let pin = candidate.pin_source(execution)?;
@@ -57,7 +56,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 .into());
             }
             self.application
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .with_runtime(execution, |runtime| {

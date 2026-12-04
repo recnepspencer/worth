@@ -69,7 +69,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let context = AuthoredEditStageContext {
             phase: self.phase,
             application: self.application,
-            outer_application: self.outer_application,
         };
         let pin = candidate.pin_source(execution)?;
         let (prepared, reads) = self.deciding(|| {
@@ -151,7 +150,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             .into());
         };
         self.application
-            .runtime
             .primary_provider
             .retain_authored_stage_after_own(
                 writer.session(),
@@ -170,7 +168,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let context = AuthoredEditStageContext {
             phase: self.phase,
             application: self.application,
-            outer_application: self.outer_application,
         };
         for writer in self.authored.borrow_mut().iter_mut() {
             let Some(CoupledWriterStage::Inspected(inspected)) = writer.stage.as_ref() else {
@@ -226,7 +223,6 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let context = AuthoredEditStageContext {
             phase: self.phase,
             application: self.application,
-            outer_application: self.outer_application,
         };
         let mut failure: Option<
             crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted,

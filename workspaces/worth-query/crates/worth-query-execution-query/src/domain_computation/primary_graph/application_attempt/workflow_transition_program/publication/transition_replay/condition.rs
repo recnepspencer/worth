@@ -134,7 +134,7 @@ impl<Schema, Operation, Input, Scope>
             else {
                 return Ok(None);
             };
-            if observed.runtime_authority() != runtime.runtime.authority_identity().as_u64()
+            if observed.runtime_authority() != runtime.authority_identity().as_u64()
                 || observed.schema_binding() != runtime.installed_schema().binding_identity()
                 || observed.query_identifier().as_str() != operand.query
                 || observed.query_identity() != *expected_query_identity

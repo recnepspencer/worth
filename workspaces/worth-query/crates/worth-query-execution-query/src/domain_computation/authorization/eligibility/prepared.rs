@@ -317,7 +317,6 @@ pub(super) fn with_relational<Schema: ApplicationSchema, T>(
     ) -> Result<T, WorthQueryOperationAuthorizationDenial>,
 ) -> Result<T, Denial> {
     let graph = runtime
-        .runtime
         .primary_graph()
         .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, subject))?;
     native

@@ -161,7 +161,7 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
         assert!(
             world
                 .application
-                .runtime_for_test().primary_provider_for_test()
+                .primary_provider_for_test()
                 .observe_completed_application_for_test(&foreign)
                 .is_none(),
             "equal CommitId with any foreign RelationalCommitReceipt axis must not observe evidence"

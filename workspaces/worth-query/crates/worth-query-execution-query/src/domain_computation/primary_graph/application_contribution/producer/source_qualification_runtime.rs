@@ -38,7 +38,7 @@ impl<Schema: ApplicationSchema>
             .installed_schema()
             .installed_query_binding::<Family::Source>()
             .map_err(|_| foreign())?;
-        if source.runtime_authority != self.runtime.authority_identity().as_u64()
+        if source.runtime_authority != self.authority_identity().as_u64()
             || !source.has_complete_output_dependencies()
             || source.schema_binding != self.installed_schema.binding_identity()
             || source.binding_order().0 != *installed.query().identity().as_bytes()

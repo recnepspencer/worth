@@ -32,7 +32,7 @@ where
     Schema: ApplicationSchema,
     Input: ApplicationCapabilityRequest<Schema, Capability>,
 {
-    let graph = runtime.runtime.primary_graph().ok_or_else(|| {
+    let graph = runtime.primary_graph().ok_or_else(|| {
         denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
                 AuthorizationRefusal::ForeignRuntime,

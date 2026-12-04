@@ -126,7 +126,6 @@ where
         || Stop::from(WorthQueryAuthorizedApplicationReadDenial::Session),
         || {
             application
-                .runtime
                 .primary_graph()
                 .ok_or_else(|| Stop::from(WorthQueryAuthorizedApplicationReadDenial::Session))
                 .map(|graph| graph.retain_entity_resolution_context())

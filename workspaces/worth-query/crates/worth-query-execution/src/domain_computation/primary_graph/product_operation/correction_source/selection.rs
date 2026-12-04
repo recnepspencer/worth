@@ -4,7 +4,7 @@ use worth_query_execution_lineage::facade::ports::CommitReceiptInternalPort as _
 use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -26,8 +26,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         let application = self.application();
         let current = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .owner_identity();
         let prior = receipt
@@ -43,13 +42,12 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         {
             return Err(WorthQueryCorrectionSelectionDenial::StaleIncarnation);
         }
-        if receipt.runtime_authority() != application.inner.runtime.authority_identity() {
+        if receipt.runtime_authority() != application.inner.execution().authority_identity() {
             return Err(WorthQueryCorrectionSelectionDenial::ForeignRuntime);
         }
         if application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .owner_identity()
             .durable()
@@ -129,8 +127,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         if self
             .application()
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .owner_identity()
             .durable()
@@ -177,7 +174,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         member: worth_query_execution_contracts::facade::WorthQueryCorrectionSourceMember,
     ) -> Result<WorthQueryPrimaryGraphCommittedApplication, WorthQueryCorrectionSelectionDenial>
     {
-        let group = (self.application().inner.runtime.primary_provider_ref())
+        let group = (&self.application().inner.primary_provider)
             .observe_completed_application(commit)
             .ok_or(WorthQueryCorrectionSelectionDenial::SourceUnavailable)?;
         group
@@ -207,9 +204,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         WorthQueryCorrectionSelectionDenial,
     > {
         let application = self.application();
-        let execution =
-            execution_request_for(phase, application.inner.runtime.product_runtime_ref())
-                .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
+        let execution = execution_request_for(phase, &application.inner.product_runtime)
+            .map_err(|_| WorthQueryCorrectionSelectionDenial::ForeignPhase)?;
         let performed = occurrence.committed_product_publication();
         let original = occurrence.commit_evidence().original_authority();
         let retained = original
@@ -220,8 +216,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         }
         let ancestry = application
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .observation_port()
             .select_retained_product_branch_ancestor(

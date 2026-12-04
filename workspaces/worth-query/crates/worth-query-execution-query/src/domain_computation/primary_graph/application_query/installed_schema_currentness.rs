@@ -8,7 +8,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         // owned by this runtime and can subsequently change only to an exact
         // successor generation or an equivalent-meaning rebuild. A successor
         // invalidates this retained schema; an equivalent rebuild preserves it.
-        let installed = self.runtime.installed_packages();
+        let installed = self.installed_packages();
         let binding = self.installed_schema.binding_identity();
         installed.runtime_ordinal() == binding.runtime_ordinal()
             && installed.generation().ordinal() == binding.generation()

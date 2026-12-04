@@ -67,7 +67,7 @@ where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
         Input: ApplicationCapabilityRequest<Schema, Capability>,
     {
-        let phase_request = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody")),
         };
@@ -230,10 +230,10 @@ where
                 .graph_work
                 .with_actor_authentication(authentication),
             authorization: revalidated.authorization,
-            registry: &runtime.runtime.authorization,
+            registry: &runtime.authorization,
             preconditions,
             request: &request_scope,
-            clock: &runtime.runtime.authorization_clock,
+            clock: &runtime.authorization_clock,
             identity: operation_admission_identity,
             resource_label: resource_binding_identity,
             capability_input: Some((input, governed_input_identity, canonical_work)),

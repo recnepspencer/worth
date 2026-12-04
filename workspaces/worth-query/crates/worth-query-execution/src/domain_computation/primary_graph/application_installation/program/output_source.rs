@@ -7,7 +7,7 @@ use worth_query_declaration::facade::application_program::{
     ApplicationConnectionShape, ApplicationOutputGraphShape, ApplicationProgramDefinition,
     ApplicationProgramOutputsShape,
 };
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -58,14 +58,13 @@ where
             WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind as Kind,
         };
         let receipt = source.into();
-        let execution =
-            execution_request_for(phase, self.runtime().inner.runtime.product_runtime_ref())
-                .map_err(|cause| {
-                    WorthQueryOutputDemandDenial::new(
-                        Kind::ExecutionRequest(cause.into()),
-                        "source completion",
-                    )
-                })?;
+        let execution = execution_request_for(phase, &self.runtime().inner.product_runtime)
+            .map_err(|cause| {
+                WorthQueryOutputDemandDenial::new(
+                    Kind::ExecutionRequest(cause.into()),
+                    "source completion",
+                )
+            })?;
         if let Some(owner) = receipt.source_commit().owner_identity().durable() {
             let commit = worth_foundational::facade::DurableCompositeCommitIdentity::from_recorded(
                 owner,
@@ -175,8 +174,8 @@ where
             .backing
             .runtime()
             .inner
-            .runtime
-            .output_demands_ref()
+            .outputs
+            .output_demands
             .begin_source_preparation(program.product_branch().occurrence());
         let branch = program.product_branch();
         let selected_program = presented.rendering().clone();
@@ -229,7 +228,7 @@ where
                 .backing
                 .runtime()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64(),
             revision: worth_foundational::facade::CanonicalDigestId::new(

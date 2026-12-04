@@ -36,17 +36,16 @@ where
     let handler = runtime
         .mutation_body_for_approval::<Binding>()
         .map_err(WorkflowApprovalBodyDenial::Handler)?;
-    let execution = execution_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+    let execution = execution_for(phase, &runtime.product_runtime).map_err(|cause| {
         WorkflowApprovalBodyDenial::Handler(
             MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
         )
     })?;
-    let request =
-        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
-            WorkflowApprovalBodyDenial::Handler(
-                MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
-            )
-        })?;
+    let request = execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
+        WorkflowApprovalBodyDenial::Handler(
+            MutationHandlerExecutionDenial::ForeignAdvancementPhase(cause),
+        )
+    })?;
     use worth_query_execution_attempt::facade::ports::{
         CompleteReadSetInternalPort as _, EffectProgramInternalPort as _, EffectProgramParts,
     };

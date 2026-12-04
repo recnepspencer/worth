@@ -38,7 +38,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().product_runtime)
             .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), operation.operation()))?;
         self.authorize_operation_with_request(
             &execution,
@@ -116,7 +116,7 @@ phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdva
             >,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
 {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().product_runtime)
             .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "capability access"))?;
         self.admit_capability_access_with_request(&execution, principal, capability, input, request)
     }
@@ -182,7 +182,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
     {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().product_runtime)
             .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "encoded capability access"))?;
         self.admit_encoded_capability_access_with_request(
             &execution,
@@ -259,7 +259,7 @@ phase: &worth_query_execution_runtime::facade::request_execution::WorthQueryAdva
             >,
         Input: ApplicationCapabilityRequest<Schema, Capability> + 'static,
 {
-        let execution = execution_request_for(phase, &self.application().runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.application().product_runtime)
             .map_err(|_| WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "approved elevation access"))?;
         self.admit_approved_elevation_access_with_request(
             &execution, approved, principal, capability, input, request,

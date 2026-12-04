@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::application_resource::{
     value_capture::with_scalar, WorthQueryResourceFrameKind,
 };
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::{
     BridgeAsyncWritebackAdmissionRequest, BridgeAsyncWritebackRejection,
@@ -122,8 +122,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 let prepared = self
                     .runtime
                     .inner
-                    .runtime
-                    .bridge_ref()
+                    .bridge
                     .conditional()
                     .with_view(selected.signal_basis(), |bridge| {
                         bridge.prepare_owned_async_writeback(request, execution)

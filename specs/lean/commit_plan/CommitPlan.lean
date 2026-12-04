@@ -12,10 +12,10 @@ guards. The unguarded inner entrances used by governance map to sealed
 lifecycle plans. An unchecked direct use of those inner entrances has no plan.
 -/
 
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan/lowering.rs:29-95 sha256:7703ad8bc1662642b9ab1e2b494639923bbadb502513dd494ccb32bb9df35ec6
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/progression.rs:16-53 sha256:a072411060d7934b5765ba96627b66cc88b99d1d3378ecd8d4f17c7e04d85792
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan/lowering.rs:28-92 sha256:1d13b6b438c0134a1a04f789984b57bf3ab3d1bc1504f9e25c9448d2c48a3d39
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/progression.rs:16-52 sha256:1b57a1fec438d9ad53f1f1ddbc7c5aea55eeb0b9cbed5748f323829ba9592a62
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/publication_guards.rs:6-57 sha256:351e54704bb2c49231a4fd6dab6b086edb2d65fb01c7d511b3d975865af4996c
--- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan.rs:193-211 sha256:fbc55acf0ff92f0c13ab27ba481bfc808a371cd0676896a7a94e43f35a5651f1
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan.rs:192-210 sha256:fbc55acf0ff92f0c13ab27ba481bfc808a371cd0676896a7a94e43f35a5651f1
 
 namespace CommitPlan
 

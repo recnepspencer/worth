@@ -44,7 +44,7 @@ where
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| WorthQueryOutputDemandDenial::request_admission(cause.into()))?;
         self.select_output_producer_with_remaining_core::<Family>(
             &execution,

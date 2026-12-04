@@ -41,7 +41,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if history.binding_identity() != plan.query.binding_identity()
             || history.binding_identity() != &self.installed_schema().binding_identity()
             || history.subject_read().query().identity() != plan.query.identity()
-            || plan.runtime_authority != self.runtime.authority_identity()
+            || plan.runtime_authority != self.authority_identity()
         {
             return Err(Denial::SubjectMismatch);
         }
@@ -170,7 +170,7 @@ impl HistoryMetadataAdmission {
     ) -> Result<(), MetadataValidationDenial> {
         if !self.governance.computation_matches(
             &plan.graph_work,
-            application.runtime.authority_identity(),
+            application.authority_identity(),
             plan.query.identity(),
             plan.parameters.identity(),
             plan.principal.principal_entity_id(),
@@ -184,7 +184,7 @@ impl HistoryMetadataAdmission {
                     execution,
                     runtime,
                     security,
-                    application.runtime.authorization.bridge(),
+                    application.authorization.bridge(),
                 )
                 .map_err(|cause| {
                     MetadataValidationDenial::Authorization(

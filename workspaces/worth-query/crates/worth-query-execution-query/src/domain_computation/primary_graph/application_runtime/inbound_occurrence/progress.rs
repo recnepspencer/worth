@@ -27,7 +27,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
         use worth_query_execution_contracts::facade::WorthQueryInboundReceiptPosture as Posture;
         let _retry = RetryCompletion(|| {
-            self.runtime
+            self.aftermath
                 .inbound_custody
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -37,15 +37,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if let Some(denial) = self.inbound_source_consumption_denial(accepted.operation()) {
             return Err(denial);
         }
-        if self.runtime.dispatch_journal.is_durable() {
+        if self.aftermath.dispatch_journal.is_durable() {
             use crate::domain_computation::application_aftermath::dispatch_journal::QueryInboundMessageKey;
             let driver = self
-                .runtime
+                .aftermath
                 .dispatch_journal
                 .begin_inbound_admission(execution)
                 .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
             if driver.is_rejected(&QueryInboundMessageKey::from_claims(accepted.claims())) {
-                self.runtime
+                self.aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -64,15 +64,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             terminal @ (WorthQueryInboundPublicationOutcome::AtomicPerformed
             | WorthQueryInboundPublicationOutcome::AlreadyCompleted) => {
                 let completion_world = match self
-                    .runtime
                     .primary_provider
                     .lookup_completed_inbound(accepted.owner().record().correlation())
                 {
                     Ok(Some(terminal))
                         if terminal.matches_effect(accepted.operation(), accepted.claims()) =>
                     {
-                        self.runtime
-                            .primary_provider
+                        self.primary_provider
                             .release_recorded_terminal_dispatch_provenance(
                                 accepted.owner(),
                                 &terminal,
@@ -91,7 +89,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 {
                     return Err(denial);
                 }
-                self.runtime
+                self.aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -106,7 +104,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     performed,
                 ));
                 let retained = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -123,7 +121,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             WorthQueryInboundPublicationOutcome::ProductUnpublished(unpublished) => {
                 let retained = self
-                    .runtime
+                    .aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -138,7 +136,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Ok(Posture::AcceptedPending)
             }
             WorthQueryInboundPublicationOutcome::AtomicUnresolved(unresolved) => {
-                let retained = self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                let retained = self.aftermath.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
                     .retain_recovery(&accepted,
                         crate::domain_computation::application_aftermath::WorthQueryInboundRecoveryState::AtomicUnresolved(
                             Arc::new(std::sync::Mutex::new(unresolved)),
@@ -153,7 +151,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Ok(Posture::AcceptedPending)
             }
             WorthQueryInboundPublicationOutcome::Denied(denial) => {
-                self.runtime
+                self.aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -162,12 +160,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             WorthQueryInboundPublicationOutcome::Rejected => {
                 let _pending = pending.expect("the rejection owns the completion fence");
-                self.runtime
+                self.aftermath
                     .dispatch_journal
                     .begin_inbound_admission(execution)
                     .and_then(|driver| driver.reject(&accepted, execution))
                     .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
-                self.runtime
+                self.aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -175,7 +173,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Ok(Posture::Rejected)
             }
             WorthQueryInboundPublicationOutcome::NoEffect => {
-                self.runtime
+                self.aftermath
                     .inbound_custody
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -191,7 +189,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
     ) -> Result<(), WorthQueryInboundAdmissionDenial> {
         let terminal = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -202,7 +200,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Err(WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable);
         }
         let mut custody = self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -211,7 +209,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .ok_or(WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
         if pending {
             let world_protection = self
-                .runtime
                 .product_runtime
                 .owner_ref()
                 .history_custody_port()
@@ -219,15 +216,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     terminal.publication().publication().commit().identity(),
                 )
                 .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .release_terminal_dispatch_provenance(&terminal, world_protection)
                 .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
             custody.mark_terminal_provenance_released(accepted);
         }
         drop(custody);
         self.acknowledge_retained_inbound_terminal(execution, accepted)?;
-        self.runtime
+        self.aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|p| p.into_inner())
@@ -240,16 +236,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
     ) -> Result<(), WorthQueryInboundAdmissionDenial> {
-        if self.runtime.dispatch_journal.is_durable() {
+        if self.aftermath.dispatch_journal.is_durable() {
             use crate::domain_computation::application_aftermath::dispatch_journal::QueryInboundMessageKey;
             let canonical = self
-                .runtime
                 .primary_provider
                 .lookup_completed_inbound(accepted.owner().record().correlation())
                 .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?
                 .ok_or(WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
             let driver = self
-                .runtime
+                .aftermath
                 .dispatch_journal
                 .begin_inbound_admission(execution)
                 .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;

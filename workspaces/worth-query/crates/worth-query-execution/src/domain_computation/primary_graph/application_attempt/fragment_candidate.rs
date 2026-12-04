@@ -24,7 +24,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         let fields = &self.inner;
         let admission = candidate.read_set().admission();
         if !admission.belongs_to(
-            fields.runtime.authority_identity(),
+            fields.execution().authority_identity(),
             &fields.installed_schema.binding_identity(),
         ) {
             return Err(Denial::new(Kind::ForeignApplication, admission.operation()).into());

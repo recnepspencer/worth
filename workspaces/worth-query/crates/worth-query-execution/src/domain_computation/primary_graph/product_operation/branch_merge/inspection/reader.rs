@@ -27,7 +27,7 @@ use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGr
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 mod naming;
@@ -42,7 +42,7 @@ pub fn inspect_records<Schema: ApplicationSchema>(
     inspection: &WorthQueryInspection,
     entity: &str,
 ) -> Result<WorthQueryInspectedKind, Denial> {
-    let layout = selected.application().inner.runtime.primary_provider_ref();
+    let layout = &selected.application().inner.primary_provider;
     let layout = layout.graph_ref().layout_ref();
     let kind = layout.entity_kind(entity);
     let Some(kind) = kind.filter(|kind| layout.is_application_entity_kind(*kind)) else {
@@ -77,7 +77,7 @@ fn read<Schema: ApplicationSchema, T>(
     body: impl FnOnce(&Reader<'_, '_, '_>) -> Result<T, Denial>,
 ) -> Result<T, Denial> {
     let application = selected.application();
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
     let layout = graph.layout_ref();
     let elevation = ElevationKinds::installed(application);

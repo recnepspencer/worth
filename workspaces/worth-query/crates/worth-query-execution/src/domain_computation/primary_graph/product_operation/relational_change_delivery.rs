@@ -1,4 +1,3 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
@@ -29,21 +28,19 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     > {
         use WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as Kind;
 
-        let request_execution = match execution_request_for(
-            phase,
-            self.application().inner.runtime.product_runtime_ref(),
-        ) {
-            Ok(request) => request,
-            Err(cause) => {
-                return Err(
-                    WorthQueryPerformedRelationalProductChangeDeliveryDenial::new(
-                        Kind::ExecutionRequest(cause.into()),
-                        "delivery phase belongs to another installed runtime",
-                        change,
-                    ),
-                );
-            }
-        };
+        let request_execution =
+            match execution_request_for(phase, &self.application().inner.product_runtime) {
+                Ok(request) => request,
+                Err(cause) => {
+                    return Err(
+                        WorthQueryPerformedRelationalProductChangeDeliveryDenial::new(
+                            Kind::ExecutionRequest(cause.into()),
+                            "delivery phase belongs to another installed runtime",
+                            change,
+                        ),
+                    );
+                }
+            };
         let execution = &request_execution;
         if change.product_branch_identity() != self.product().branch_identity()
             || change.product_commit() != self.product().selected_commit()
@@ -83,12 +80,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
                 ),
             );
         };
-        let bridge_root = self
-            .application()
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional_operations();
+        let bridge_root = self.application().inner.bridge.conditional_operations();
         let bridge = bridge_root
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

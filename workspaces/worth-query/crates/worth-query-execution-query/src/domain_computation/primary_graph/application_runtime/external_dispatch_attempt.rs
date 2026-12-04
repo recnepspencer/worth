@@ -76,11 +76,8 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         committed: WorthQueryCommittedDispatchOutboxObservation,
     ) -> Result<WorthQueryPreparedExternalDispatchAttempt, WorthQueryExternalDispatchAdmissionDenial>
     {
-        self.runtime
-            .primary_provider
-            .observe_external_dispatch_admission();
+        self.primary_provider.observe_external_dispatch_admission();
         let relational_runtime = self
-            .runtime
             .product_runtime
             .source()
             .authoritative_source_profile()
@@ -92,7 +89,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .committed_product_publication()
             .product_branch()
             .owner_identity()
-            != self.runtime.product_runtime.owner_ref().owner_identity()
+            != self.product_runtime.owner_ref().owner_identity()
         {
             return Err(WorthQueryExternalDispatchAdmissionDenial::ForeignProductWorld);
         }
@@ -116,7 +113,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             return Err(WorthQueryExternalDispatchAdmissionDenial::CompletedTransportRetained);
         }
         let ordinal = if self
-            .runtime
             .product_runtime
             .owner_ref()
             .owner_identity()
@@ -127,7 +123,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         } else {
             let ordinal = WorthQueryExternalDispatchAttemptOrdinal::mint(
                 {
-                    let update_counter = &self.runtime.next_external_dispatch_attempt;
+                    let update_counter = &self.aftermath.next_external_dispatch_attempt;
                     let mut current = update_counter.load(std::sync::atomic::Ordering::Acquire);
                     loop {
                         let Some(updated_value) = current.checked_add(1) else {
@@ -150,9 +146,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         };
         Ok(WorthQueryPreparedExternalDispatchAttempt {
             committed,
-            query_runtime: self.runtime.authority_identity(),
+            query_runtime: self.authority_identity(),
             ordinal,
-            clock: Arc::clone(&self.runtime.authorization_clock),
+            clock: Arc::clone(&self.authorization_clock),
         })
     }
 
@@ -168,7 +164,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         record: &WorthQueryDispatchOutboxRecord,
     ) -> Result<(), WorthQueryTerminalEffectRefusal> {
         if self
-            .runtime
+            .aftermath
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -181,7 +177,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             return Ok(());
         }
         match self
-            .runtime
             .primary_provider
             .lookup_completed_inbound(record.correlation())
         {

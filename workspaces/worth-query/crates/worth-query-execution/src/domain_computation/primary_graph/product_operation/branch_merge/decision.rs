@@ -40,9 +40,8 @@ pub(super) fn classify<Schema: ApplicationSchema>(
         resolutions,
         purpose,
     } = drafting;
-    let execution =
-        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let execution = &phase.checked_execution_request_for(&application.inner.product_runtime)?;
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
     let layout = graph.layout_ref();
     let merges = patch.is_none();
@@ -67,7 +66,7 @@ pub(super) fn classify<Schema: ApplicationSchema>(
     if merges && target.selected_commit() == source.selected_commit() {
         return Ok(StagedDecision::AlreadyCurrent);
     }
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let regions = MergeRegions::find(&port, execution, target, source)?;
     let mut bases = regions.bases().map(CompositeRuntimeWorldCommit::identity);
     if merges && bases.any(|base| base == source.selected_commit()) {
@@ -133,8 +132,7 @@ pub(super) fn decide<Schema: ApplicationSchema>(
         drafting.source,
         drafting.purpose == DraftPurpose::Settle,
     );
-    let execution =
-        &phase.checked_execution_request_for(application.inner.runtime.product_runtime_ref())?;
+    let execution = &phase.checked_execution_request_for(&application.inner.product_runtime)?;
     let (mut preview, batch, naming) = match classify(application, phase, policies, drafting)? {
         StagedDecision::AlreadyCurrent => return Ok(Decided::AlreadyCurrent),
         StagedDecision::Conflicted(preview) => return Ok(Decided::Conflicted(preview)),
@@ -168,7 +166,7 @@ pub(super) fn validate_staged<Schema: ApplicationSchema>(
     target: &ProductBranchObservation,
     transaction: worth_relational::facade::mvcc::BranchBoundRelationalTransaction,
 ) -> Result<Result<PreparedMerge, WorthQueryMergeConflict>, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let factory = provider.begin_predicate_preparation(execution, target)?;
     let judged = provider.graph_ref().with_runtime(execution, |runtime| {
         settlement::validate_transaction(runtime, execution, transaction, factory.as_deref())
@@ -194,7 +192,7 @@ pub(super) fn judge_change<Schema: ApplicationSchema>(
     (batch, naming): (Option<WorkerIntentBatch>, Option<CommitNamingPlan>),
     settling: bool,
 ) -> Result<Result<PreparedMerge, WorthQueryMergeConflict>, Denial> {
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let factory = if settling {
         provider.begin_predicate_preparation(execution, target)?
     } else {

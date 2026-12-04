@@ -27,22 +27,20 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Input: Clone + Send + Sync + 'static,
     {
         use WorthQueryManagedApplicationRecoveryDenial as Denial;
-        let request = execution_request_for(phase, &self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.product_runtime)
             .map_err(|cause| Denial::ExecutionDenied(cause.into()))?;
         {
             admission
-                .refuse_stale_home_authority(
-                    self.runtime.product_runtime.owner_ref().owner_identity(),
-                )
+                .refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())
                 .map_err(Denial::Authorization)?;
             if !admission.belongs_to(
-                self.runtime.authority_identity(),
+                self.authority_identity(),
                 &self.installed_schema.binding_identity(),
             ) {
                 return Err(Denial::ForeignAdmission);
             }
             admission
-                .validate_installed_operation(&self.runtime.installed_operations)
+                .validate_installed_operation(&self.installed_operations)
                 .and_then(|()| admission.validate_current_authority())
                 .map_err(Denial::Authorization)?;
             let product = admission
@@ -56,15 +54,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .bind_preconditions(admission.mutation_preconditions().identity())
                 .bind_governed_input(admission.governed_input_identity())
                 .bind_governed_proposal(admission.governed_proposal_identity());
-            let command_lane = self.runtime.primary_provider.correction_commit_lane(&bound);
+            let command_lane = self.primary_provider.correction_commit_lane(&bound);
             let command_coordination = command_lane.as_ref().map(|lane| lane.enter());
             let lane = self
-                .runtime
                 .primary_provider
                 .application_branch_commit_lane(product.observation());
             let coordination = lane.enter();
             let mut guard = self
-                .runtime
                 .primary_provider
                 .begin_managed_unpublished_recovery(recovery.record_handle(), product.recovery())
                 .map_err(Denial::from)?;
@@ -100,7 +96,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             let unpublished = recovery.inspect().map_err(Denial::World)?;
             let lease = self
-                .runtime
                 .product_runtime
                 .admit_product_occurrence(product.observation().lifecycle_incarnation())
                 .map_err(|_| Denial::ProductUnavailable)?;
@@ -238,7 +233,7 @@ Err(PublicationDenial::Stopped(stop)) => {
             PredicatePreparationRetirement::in_branch(&coordination, |retired| match delivery {
                 RecoveredPublicationDelivery::Producer(retain) => publish_recovered(
                     request,
-                    &self.runtime.primary_provider,
+                    &self.primary_provider,
                     session,
                     producer_memory,
                     retired,
@@ -259,7 +254,7 @@ Err(PublicationDenial::Stopped(stop)) => {
                 | RecoveredPublicationDelivery::OwningSource => {
                     let result = publish_recovered(
                         request,
-                        &self.runtime.primary_provider,
+                        &self.primary_provider,
                         session,
                         producer_memory,
                         retired,

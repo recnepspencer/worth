@@ -80,7 +80,6 @@ where
         crate::basis::WorthQueryProductBranchReadIdentity::from_observation(observation);
     let candidates = {
         let mut lineage = application
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -99,7 +98,7 @@ where
             .map_err(|stop| super::selected_basis::selection_lookup_denial(stop, F::IDENTITY))?;
         lineage
             .retained_output_candidates_metered(
-                application.runtime.authority_identity().as_u64(),
+                application.authority_identity().as_u64(),
                 &application.installed_schema.binding_identity(),
                 scope,
                 observation.lifecycle_incarnation(),

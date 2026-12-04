@@ -29,7 +29,7 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        if let Err(cause) = execution_request_for(phase, &self.runtime.product_runtime) {
+        if let Err(cause) = execution_request_for(phase, &self.product_runtime) {
             return WorkflowInstanceCancellationOutcome::Application(
                 worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause)
                     .into_commit_outcome()

@@ -120,7 +120,6 @@ pub(super) fn start<'a, 'storage, Schema: ApplicationSchema, Scope>(
     let product = selected.product().read_lease();
     let graph = runtime
         .inner
-        .runtime
         .primary_graph()
         .ok_or(InspectionAdmissionDenial::MissingGraph)?;
     let plan = plan::admit(runtime, execution, target.contract(), memory)
@@ -155,7 +154,7 @@ pub(super) fn start<'a, 'storage, Schema: ApplicationSchema, Scope>(
                 Arc::clone(&target)
                     as Arc<dyn worth_query_execution_runtime::facade::ports::InspectionTargetPort>,
                 plan,
-                runtime.inner.runtime.authority_identity(),
+                runtime.inner.execution().authority_identity(),
                 principal,
                 WorthQueryGraphWorkAccessContextAffinity::entity(scope.entity_id()),
                 basis_ref,

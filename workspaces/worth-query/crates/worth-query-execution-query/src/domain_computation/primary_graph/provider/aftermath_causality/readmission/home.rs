@@ -40,8 +40,8 @@ pub fn verify_with_unpublished<Schema: ApplicationSchema>(
         &worth_relational::facade::durability::HomeReadmissionMetadataAuthority,
     >,
 ) -> Result<(), Denial> {
-    let owner = &application.runtime.product_runtime.owner_ref();
-    let graph = &application.runtime.primary_provider.graph_ref();
+    let owner = &application.product_runtime.owner_ref();
+    let graph = &application.primary_provider.graph_ref();
     graph.with_runtime(execution, |native| {
         verify_with_material(
             execution,
@@ -49,7 +49,7 @@ pub fn verify_with_unpublished<Schema: ApplicationSchema>(
             graph.layout_ref(),
             &owner.inspection_port(),
             &owner.observation_port(),
-            Some(&application.runtime.primary_provider),
+            Some(&application.primary_provider),
             (continuable, all_unpublished),
             originals,
             metadata_authority,

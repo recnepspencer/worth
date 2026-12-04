@@ -61,7 +61,7 @@ where
             .with_execution_request_advancement(*execution, |active_phase| {
                 let granular_invalidation_installation = self.runtime.granular_invalidation_installation();
                 let granular_source_read_basis = self.truth.granular_source_read_basis();
-                let bridge_root = self.runtime.inner.runtime.bridge_ref().conditional_operations();
+                let bridge_root = (&self.runtime.inner.bridge).conditional_operations();
                 let bridge = bridge_root.read().unwrap_or_else(std::sync::PoisonError::into_inner);
                 let mut outcome = match bridge.with_view(self.truth.signal_basis(), |view| {
                     self.operation.observe_clock(execution, &active_phase, &view, self.runtime, &self.truth)
@@ -93,12 +93,14 @@ where
         let basis = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
             self.truth.product().observation(),
         );
-        let root = self.runtime.inner.runtime.bridge_ref().conditional_operations();
+        let root = (&self.runtime.inner.bridge).conditional_operations();
         let bridge = root.read().ok()?;
         let operation = self.operation.lock_operation();
         let binding = operation.selected_clock(&basis)?;
         let wake = bridge
-            .with_view(self.truth.signal_basis(), |view| view.inspect_next_wake(binding))
+            .with_view(self.truth.signal_basis(), |view| {
+                view.inspect_next_wake(binding)
+            })
             .ok()??;
         drop(operation);
         drop(bridge);

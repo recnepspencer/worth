@@ -49,7 +49,7 @@ fn paired_support_keeps_the_adjacency_comparison_beside_a_relaxed_retirement() {
         );
         publish_relational_mutation(&execution, &world, delete(retired_entity));
         let original = world.selected_product(&host);
-        let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+        let graph = world.application.primary_graph_for_test().unwrap();
         let relation_kind = *(*graph.layout_for_test())
             .relation(AccountOwner::reference().name()).unwrap().kind_for_test();
         let (retirement, revision, owner_edge) = graph.integration_handle_for_test().with_runtime(&execution, |runtime| {

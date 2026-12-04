@@ -1,5 +1,5 @@
 //! The runtime arms only its installed provider's grant preparation boundary.
-use super::super::{WorthQueryApplicationRuntimeCore, WorthQueryPrimaryGraphApplicationRuntime};
+use super::super::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::provider_anchor::WorthQueryGraphProviderAnchor;
 use crate::domain_computation::{
     WorthQueryProviderSessionGrantControlDenial, WorthQueryProviderSessionGrantControlForTest,
@@ -15,16 +15,15 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
         WorthQueryProviderSessionGrantControlForTest,
         WorthQueryProviderSessionGrantControlDenial,
     > {
-        capture_next_grant(&self.runtime)
+        capture_next_grant(self.primary_graph_authority())
     }
 }
 
 fn capture_next_grant(
-    runtime: &WorthQueryApplicationRuntimeCore,
+    authority: &worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority,
 ) -> Result<WorthQueryProviderSessionGrantControlForTest, WorthQueryProviderSessionGrantControlDenial>
 {
-    runtime
-        .primary_graph_authority()
+    authority
         .retain_provider_anchor::<WorthQueryGraphProviderAnchor>()
         .expect("published primary authority retains its original provider")
         .session_grant_control()

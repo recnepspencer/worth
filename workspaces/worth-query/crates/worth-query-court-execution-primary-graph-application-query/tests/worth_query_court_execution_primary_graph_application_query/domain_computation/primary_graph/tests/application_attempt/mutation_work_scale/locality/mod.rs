@@ -94,9 +94,7 @@ pub fn run_locality(count: usize) -> LocalityRun {
             .with_host_advancement(|phase| {
                 grow_unrelated_accounts(
                     &phase
-                        .checked_execution_request_for(
-                            (*world.application.runtime_for_test()).product_runtime_for_test(),
-                        )
+                        .checked_execution_request_for(world.application.product_runtime_for_test())
                         .unwrap(),
                     &world,
                     count,

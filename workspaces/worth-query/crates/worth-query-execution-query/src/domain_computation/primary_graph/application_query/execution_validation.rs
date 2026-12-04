@@ -43,7 +43,7 @@ pub fn validate_execution_plan<
 where
     Schema: ApplicationSchema,
 {
-    if plan.runtime_authority != application.runtime.authority_identity() {
+    if plan.runtime_authority != application.authority_identity() {
         return Err(WorthQueryApplicationQueryExecutionValidationDenial::ForeignPlan);
     }
     if !application.installed_schema_is_current() {
@@ -61,7 +61,6 @@ pub fn validate_execution_lifetimes<Schema, Principal, PrincipalIdentity>(
     principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
 ) -> Result<(), WorthQueryApplicationQueryExecutionValidationDenial> {
     if !application
-        .runtime
         .authorization_clock
         .admission_clock()
         .same_clock(principal.clock())

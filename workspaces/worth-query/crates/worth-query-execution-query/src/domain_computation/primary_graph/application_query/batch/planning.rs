@@ -99,7 +99,7 @@ impl<Schema: worth_query_declaration::facade::application_schema::ApplicationSch
             });
         }
         Ok(WorthQueryApplicationQueryBatchReadPlan {
-            runtime: self.runtime.authority_identity().as_u64(),
+            runtime: self.authority_identity().as_u64(),
             schema: self.installed_schema.binding_identity().clone(),
             query: query.identity().clone(),
             count,
@@ -117,7 +117,7 @@ impl<Schema: worth_query_declaration::facade::application_schema::ApplicationSch
         WorthQueryApplicationQueryBatchResourceDenial,
     > {
         let mut plan = InstalledBatchPlan {
-            runtime: self.runtime.authority_identity().as_u64(),
+            runtime: self.authority_identity().as_u64(),
             schema: self.installed_schema.binding_identity().clone(),
 
             slots: BTreeMap::new(),
@@ -143,7 +143,7 @@ impl<Schema: worth_query_declaration::facade::application_schema::ApplicationSch
         let mut plan = plan
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if plan.runtime != self.runtime.authority_identity().as_u64()
+        if plan.runtime != self.authority_identity().as_u64()
             || plan.schema != self.installed_schema.binding_identity()
         {
             return Err(WorthQueryApplicationQueryBatchResourceDenial::ForeignPlan);

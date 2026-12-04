@@ -59,7 +59,7 @@ impl<Schema: ApplicationSchema + 'static> AwaitedDelivery<'_, Schema> {
         match result {
             Ok(Some(ready)) => {
                 runtime
-                    .runtime
+                    .outputs
                     .output_demands
                     .clear_required_stop(self.key());
                 self.entries.rotate_left(1);

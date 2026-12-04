@@ -34,14 +34,13 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(
                     cause.into(),
                 ))
             })?;
 
         runtime
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(&execution, |relational| {
@@ -59,19 +58,18 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let runtime = self.application();
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 denial(WorthQueryOutputDemandDenialKind::ExecutionRequest(
                     cause.into(),
                 ))
             })?;
 
         runtime
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(&execution, |relational| {
                 for receipt in receipts {
-                    if receipt.runtime_authority() != runtime.runtime.authority_identity()
+                    if receipt.runtime_authority() != runtime.authority_identity()
                         || receipt.principal_scope().binding_identity()
                             != &runtime.installed_schema.binding_identity()
                     {
@@ -79,7 +77,6 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                     }
                     let receipt: super::OutputPublicationView<'_> = receipt.into();
                     let lineage = runtime
-                        .runtime
                         .primary_provider
                         .graph_ref()
                         .output_lineage_ref()
@@ -87,7 +84,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     let read = lineage_read(|| {
                         lineage.source_facts_for_publication(
-                            runtime.runtime.authority_identity().as_u64(),
+                            runtime.authority_identity().as_u64(),
                             &runtime.installed_schema.binding_identity(),
                             self.product().observation(),
                             receipt,
@@ -145,7 +142,6 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         )?;
         let owner = &self
             .application()
-            .runtime
             .primary_provider
             .graph_ref()
             .source_owner_ref()

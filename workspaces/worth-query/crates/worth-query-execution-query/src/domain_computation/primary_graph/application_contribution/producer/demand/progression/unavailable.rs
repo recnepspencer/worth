@@ -25,13 +25,13 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     where
         Family: WorthQueryProducerOutputFamily<Schema>,
     {
-        execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+        execution_request_for(phase, &self.product_runtime).map_err(|cause| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                 "foreign advancement phase",
             )
         })?;
-        if demand.runtime_authority != self.runtime.authority_identity().as_u64()
+        if demand.runtime_authority != self.authority_identity().as_u64()
             || demand.schema_binding != self.installed_schema.binding_identity()
             || demand.settled
             || demand.settled_at_observation.is_some()
@@ -61,11 +61,10 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             demand.installed_entry.edition,
         )?;
 
-        let result = self.runtime.output_demands.finish_unavailable_source(
+        let result = self.outputs.output_demands.finish_unavailable_source(
             prepared,
             interest,
             &self
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .source_owner_ref()

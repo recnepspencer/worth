@@ -84,29 +84,17 @@ impl WorthQueryInboundVerifierHandle {
 
 pub mod source_control;
 
-impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-where
-    Schema: ApplicationSchema,
-{
-    /// Install a product verifier for this operation's immutable inbound
-    /// source/protocol contract. The returned handle selects the mechanism;
-    /// incoming bytes cannot choose one.
-    pub fn install_inbound_occurrence_verifier<Operation, Input>(
-        &self,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
-    ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
-        self.install_inbound_route(operation, verifier, None)
-    }
-
+impl super::aftermath_state::ApplicationAftermathState {
     #[doc(hidden)]
-    pub fn install_inbound_route<Operation, Input>(
+    pub fn install_verifier<Schema, Operation, Input>(
         &self,
+        binding: &worth_query_installation::facade::ApplicationSchemaBindingIdentity,
+        authority: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
         completion: Option<super::inbound_publication::atomic::InstalledInboundCompletion>,
     ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
-        if operation.binding_identity() != &self.installed_schema.binding_identity() {
+        if operation.binding_identity() != binding {
             return Err(WorthQueryInboundVerifierInstallationDenial::ForeignSchemaBinding);
         }
         let contract = operation
@@ -125,7 +113,6 @@ where
             return Err(WorthQueryInboundVerifierInstallationDenial::IncompatibleVerifier);
         }
         let mut installed = self
-            .runtime
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -140,25 +127,30 @@ where
             completion,
             verifier,
             cost: Default::default(),
-            source_owner: Arc::downgrade(&self.runtime.dispatch_journal),
+            source_owner: Arc::downgrade(&self.dispatch_journal),
         });
         entry.insert(Arc::clone(&installed));
         Ok(WorthQueryInboundVerifierHandle {
-            runtime: self.runtime.authority_identity(),
+            runtime: authority,
             operation: operation.operation().to_owned(),
             installed,
         })
     }
+}
 
+impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
+where
+    Schema: ApplicationSchema,
+{
     pub fn installed_inbound_verifier(
         &self,
         handle: &WorthQueryInboundVerifierHandle,
     ) -> Option<Arc<WorthQueryInstalledInboundVerifier>> {
-        if handle.runtime != self.runtime.authority_identity() {
+        if handle.runtime != self.authority_identity() {
             return None;
         }
         let installed = self
-            .runtime
+            .aftermath
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -178,7 +170,7 @@ where
         &self,
         operation: &str,
     ) -> Option<Arc<WorthQueryInstalledInboundVerifier>> {
-        self.runtime
+        self.aftermath
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

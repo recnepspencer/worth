@@ -1,7 +1,7 @@
 //! Admit and execute one restoration inside its original application phase.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -16,8 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         Producer: WorthQueryApplicationProducerBinding<Schema>,
     {
-        let execution = match execution_request_for(phase, self.inner.runtime.product_runtime_ref())
-        {
+        let execution = match execution_request_for(phase, &self.inner.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return Err(restoration_failure(
@@ -35,7 +34,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         } = completed;
         if !std::sync::Arc::ptr_eq(
             &suspended.publication.root_identity(),
-            &self.inner.runtime.product_runtime_ref().root_identity(),
+            &(&self.inner.product_runtime).root_identity(),
         ) || !suspended.matches_runtime(self)
         {
             return Err(restoration_failure(
@@ -69,8 +68,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         let gate = match self
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .activations_ref()
             .gate(suspended.publication.observation().branch_identity())
         {
@@ -100,8 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         } = suspended;
         let pending = self
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .with_runtime(&execution, |runtime| {
                 runtime

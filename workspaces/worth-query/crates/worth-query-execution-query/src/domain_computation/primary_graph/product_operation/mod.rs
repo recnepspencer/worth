@@ -8,7 +8,6 @@ pub mod correction_source {
     pub use key::WorthQueryCorrectionCommandKey;
 }
 pub mod current_read;
-pub mod observation_room;
 pub mod operation;
 pub mod reading;
 pub mod security_basis;

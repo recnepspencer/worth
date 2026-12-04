@@ -19,7 +19,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 match continuation.advance(self, execution, retirements) {
                     Ok(super::super::super::inbound_publication::recovered::RecordedCompletionProgress::Completed(terminal)) => {
                         let released = self
-                            .runtime
                             .primary_provider
                             .release_recorded_terminal_dispatch_provenance(
                                 accepted.owner(),

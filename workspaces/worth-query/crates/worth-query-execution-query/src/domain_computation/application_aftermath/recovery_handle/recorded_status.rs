@@ -33,11 +33,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         match read.into_resolution() {
             WorthQueryApplicationIdempotencyResolution::RecoveredCommitted(original) => {
                 let (claimed, terminal) = self
-                    .runtime
-                    .recovery_handles
+                    .aftermath.recovery_handles
                     .recorded_claim_state(
-                        self.runtime
-                            .primary_provider
+                        self.primary_provider
                             .graph_ref()
                             .relational_runtime_instance_id(),
                         original.new_product_head(),

@@ -176,9 +176,7 @@ fn matches_current_owner(
                 .observe_committed_dispatch_outbox_by_correlation(&phase, correlation)
                 .unwrap();
             dispatch.matches_committed_owner_for_test(
-                home.primary_graph()
-                    .runtime_for_test()
-                    .authority_identity_for_test(),
+                home.primary_graph().authority_identity_for_test(),
                 &owner,
             )
         })

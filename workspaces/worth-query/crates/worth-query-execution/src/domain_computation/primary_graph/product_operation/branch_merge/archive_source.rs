@@ -1,4 +1,5 @@
 //! Exact performed native artifacts for the retained source of a merge review.
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use std::mem::size_of;
 
@@ -10,7 +11,7 @@ use worth_execution::{
 use worth_foundational::facade::{ContentRefId, HomeIncarnationDomain};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::{
     ApplicationSchema, WORTH_QUERY_PORTABLE_PACKAGE_MAX_LOGICAL_EXPORT_BYTES,
 };
@@ -35,7 +36,7 @@ use super::archive_change::{
 use super::archive_frontier::retained_fingerprint;
 use super::emergency_elevation::ElevationKinds;
 use super::{custody, regions::WALKED_COMMITS, Denial, WorthQueryAdmittedDisclosure};
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
+
 use crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout;
 use {
     crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
@@ -87,7 +88,7 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
     let program = source_program.ok_or(Denial::ProgramVersionMismatch)?;
     let epoch = *program.revision().as_bytes();
     let execution = phase.checked_execution_request_for(application.product_runtime())?;
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let itself = port.merge_bases(&execution, target, target)?;
     let below = itself.commits().next().ok_or(Denial::HistoryUnavailable)?;
     let range = port.exclusive_range(&execution, source, below, WALKED_COMMITS)?;
@@ -98,7 +99,7 @@ pub fn capture_review_archive_source<Schema: ApplicationSchema>(
         .ok_or(Denial::HistoryUnavailable)?
         .event(0)
         .origin_home;
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let graph = provider.graph_ref();
     let portable = Portable {
         layout: &graph.layout_ref(),

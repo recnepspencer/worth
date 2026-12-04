@@ -151,7 +151,7 @@ where
         let crate::domain_computation::primary_graph::application_output_demand::PendingUpstream::Ready(
             upstream,
         ) = runtime
-            .runtime.output_demands
+            .outputs.output_demands
             .pending_exact_ready_readmission(pending, positioned)?
         else {
             return Ok(None);
@@ -194,7 +194,7 @@ where
     // Initial and Preserve may have different bindings; this match authenticates
     // the live successor cell and the exact consumed predecessor below.
     let Some(live_successor) = runtime
-        .runtime
+        .outputs
         .output_demands
         .interest_ready_readmission(progress.interest())?
     else {
@@ -205,14 +205,13 @@ where
     }
 
     let predecessor = runtime
-        .runtime
         .primary_provider
         .graph_ref()
         .output_lineage_ref()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .resolve_required_settlement(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             progress.predecessor().completion(),
         );

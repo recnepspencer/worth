@@ -50,19 +50,19 @@ where
             return Err(WorthQueryApplicationIdempotencyResolutionDenial::foreign_admission());
         }
         admission
-            .refuse_stale_home_authority(self.runtime.product_runtime.owner_ref().owner_identity())
+            .refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         if !admission.belongs_to(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
         ) {
             return Err(WorthQueryApplicationIdempotencyResolutionDenial::foreign_admission());
         }
         admission
             .validate_projection_authority(
-                self.runtime.authority_identity(),
+                self.authority_identity(),
                 &self.installed_schema.binding_identity(),
-                &self.runtime.installed_operations,
+                &self.installed_operations,
             )
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         admission
@@ -77,7 +77,7 @@ where
             // Completed custody keeps its actual executor. The fresh actor
             // must independently admit the same installed operation/subject,
             // but cannot rewrite the original effect's principal-bound key.
-            if receipt.runtime_authority() != self.runtime.authority_identity()
+            if receipt.runtime_authority() != self.authority_identity()
                 || receipt.installed_operation() != admission.installed_operation_identity_bytes()
                 || original.binding_identity() != scope.binding_identity()
                 || original.operation_authority_identity() != scope.operation_authority_identity()
@@ -113,10 +113,9 @@ where
             .mutation_product()
             .ok_or_else(WorthQueryApplicationIdempotencyResolutionDenial::foreign_admission)?
             .publication_binding();
-        let command_lane = self.runtime.primary_provider.correction_commit_lane(&bound);
+        let command_lane = self.primary_provider.correction_commit_lane(&bound);
         let _command = command_lane.as_ref().map(|lane| lane.enter());
         let commit_lane = self
-            .runtime
             .primary_provider
             .application_branch_commit_lane(product.observation());
         let coordination = commit_lane.enter();
@@ -126,8 +125,7 @@ where
         let custody = proof
             .govern((), |()| {
                 PredicatePreparationRetirement::in_branch(&coordination, |retired| {
-                    self.runtime
-                        .primary_provider
+                    self.primary_provider
                         .resolve_guarded_workflow_operation_custody(
                             execution, bound, &product, retired,
                         )
@@ -187,7 +185,7 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
             WorthQueryApplicationIdempotencyResolutionDenial::from_authorization(
                 worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase),
@@ -228,19 +226,19 @@ where
         Input: Clone + Send + Sync + 'static,
     {
         admission
-            .refuse_stale_home_authority(self.runtime.product_runtime.owner_ref().owner_identity())
+            .refuse_stale_home_authority(self.product_runtime.owner_ref().owner_identity())
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         if !admission.belongs_to(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
         ) {
             return Err(WorthQueryApplicationIdempotencyResolutionDenial::foreign_admission());
         }
         admission
             .validate_projection_authority(
-                self.runtime.authority_identity(),
+                self.authority_identity(),
                 &self.installed_schema.binding_identity(),
-                &self.runtime.installed_operations,
+                &self.installed_operations,
             )
             .map_err(WorthQueryApplicationIdempotencyResolutionDenial::from_authorization)?;
         admission
@@ -254,7 +252,6 @@ where
             })
             .collect::<Vec<_>>();
         let command_lanes = self
-            .runtime
             .primary_provider
             .correction_commit_lanes(bindings.iter().map(|(_, binding)| *binding));
         let _commands = command_lanes
@@ -267,7 +264,6 @@ where
             .ok_or_else(WorthQueryApplicationIdempotencyResolutionDenial::foreign_admission)?
             .publication_binding();
         let commit_lane = self
-            .runtime
             .primary_provider
             .application_branch_commit_lane(product.observation());
         let coordination = commit_lane.enter();
@@ -280,8 +276,7 @@ where
                     bindings
                         .iter()
                         .map(|(_, binding)| {
-                            self.runtime
-                                .primary_provider
+                            self.primary_provider
                                 .resolve_idempotency_binding_at_product(
                                     execution, *binding, &product, retired,
                                 )

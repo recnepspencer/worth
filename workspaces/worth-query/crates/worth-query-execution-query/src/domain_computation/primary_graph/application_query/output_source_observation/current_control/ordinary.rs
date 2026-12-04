@@ -67,7 +67,6 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
         }
         let lane = self
             .application
-            .runtime
             .primary_provider
             .application_branch_commit_lane_for_occurrence(
                 proof.current().observation().lifecycle_incarnation(),
@@ -111,13 +110,12 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
             let confirmed = match native {
                 ApplicationQueryNativeAccess::Acquire => self
                     .application
-                    .runtime
                     .primary_provider
                     .graph_ref()
                     .with_runtime(execution, |native| {
                         control.proof.confirm_in_coordinated(
                             execution,
-                            self.application,
+                            &self.application.product_runtime,
                             coordination,
                             native,
                             value,
@@ -126,7 +124,7 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
                 ApplicationQueryNativeAccess::Borrowed(native) => {
                     control.proof.confirm_in_coordinated(
                         execution,
-                        self.application,
+                        &self.application.product_runtime,
                         coordination,
                         native,
                         value,
@@ -137,14 +135,15 @@ impl<'a, S: ApplicationSchema> SourceQueryReaderAccess<'a, S> {
                 .map_err(|cause| SourceQueryObservationStop::CurrentControl(demand_denial(cause)));
         }
         match native {
-            ApplicationQueryNativeAccess::Acquire => {
-                control
-                    .proof
-                    .confirm_in_execution(execution, self.application, value)
-            }
+            ApplicationQueryNativeAccess::Acquire => control.proof.confirm_in_execution(
+                execution,
+                &self.application.primary_provider,
+                &self.application.product_runtime,
+                value,
+            ),
             ApplicationQueryNativeAccess::Borrowed(native) => control.proof.confirm_in_borrowed(
                 execution,
-                self.application,
+                &self.application.product_runtime,
                 &control.lane,
                 native,
                 value,

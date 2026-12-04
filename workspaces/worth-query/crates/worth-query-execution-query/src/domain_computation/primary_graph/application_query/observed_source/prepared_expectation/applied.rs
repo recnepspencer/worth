@@ -48,7 +48,7 @@ impl<Query, Value> AppliedQuerySource<Query, Value> {
             .installed_schema
             .installed_query_identity_by_name(checked.expected_query_identifier)
             .ok_or_else(denied)?;
-        if self.runtime_authority != runtime.runtime.authority_identity().as_u64()
+        if self.runtime_authority != runtime.authority_identity().as_u64()
             || self.query != *expected_query.as_bytes()
             || self.model_root != admission.scope_entity_id()
             || self.candidate.qualification() != pin.candidate_identity().qualification()

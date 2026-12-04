@@ -18,11 +18,7 @@ fn a_later_native_head_checks_unposted_product_generations() {
             install_family(&world);
             let host = phase.test_host_request_for_test();
             let execution = &host.borrowed_request_for_test();
-            let graph = world
-                .application
-                .runtime_for_test()
-                .primary_graph_for_test()
-                .unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let handle = graph.integration_handle_for_test();
             let owner = handle.source_owner_for_test().invalidation_owner_for_test();
             let start = world.selected_product(&host);
@@ -112,11 +108,7 @@ fn an_excluded_candidate_can_regain_currentness_without_republication() {
             install_family(&world);
             let host = phase.test_host_request_for_test();
             let execution = &host.borrowed_request_for_test();
-            let graph = world
-                .application
-                .runtime_for_test()
-                .primary_graph_for_test()
-                .unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let handle = graph.integration_handle_for_test();
             let owner = handle.source_owner_for_test().invalidation_owner_for_test();
             let relation_kind = *graph

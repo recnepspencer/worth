@@ -28,14 +28,14 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         phase: &WorthQueryAdvancementPhase<'_>,
     ) -> Result<WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionDenial> {
         let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &self.inner.product_runtime).map_err(|cause| {
                 WorthQueryStorageRetentionDenial {
                     progress: WorthQueryStorageRetentionProgress::default(),
                     stop: WorthQueryStorageRetentionStop::ForeignPhase(cause),
                 }
             })?;
         let handle = self
-            .runtime
+            .inner
             .primary_graph()
             .expect("installed primary graph")
             .integration_handle();

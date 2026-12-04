@@ -42,7 +42,7 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn issue_application_mutation_partition(
         &self,
     ) -> Option<worth_relational::facade::identity::PartitionId> {
-        self.runtime.mutation_partitions.issue()
+        self.mutation_partitions.issue()
     }
 }
 

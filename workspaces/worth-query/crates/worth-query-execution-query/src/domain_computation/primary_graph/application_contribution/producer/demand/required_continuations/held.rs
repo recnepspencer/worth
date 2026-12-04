@@ -112,7 +112,7 @@ where
     }
 
     let Some(held) = runtime
-        .runtime
+        .outputs
         .output_demands
         .take_published_held_successor(key)?
     else {
@@ -153,7 +153,7 @@ pub fn resume_registry_successor<Schema: ApplicationSchema + 'static>(
         Err(stop)
             if superseded(&stop)
                 && runtime
-                    .runtime
+                    .outputs
                     .output_demands
                     .give_back_replaced_ready(key)? =>
         {
@@ -172,7 +172,7 @@ pub fn resume_registry_successor<Schema: ApplicationSchema + 'static>(
             // the row has moved on meanwhile.
             drop(
                 runtime
-                    .runtime
+                    .outputs
                     .output_demands
                     .hold_required_successor(held, held_key::<Schema>),
             );
@@ -180,7 +180,7 @@ pub fn resume_registry_successor<Schema: ApplicationSchema + 'static>(
         }
     };
     let HeldFrameSuccessor { progress, .. } = *held;
-    let slot = custody.prepare_slot(&runtime.runtime.output_demands)?;
+    let slot = custody.prepare_slot(&runtime.outputs.output_demands)?;
 
     slot.push(progress);
     Ok(HeldUpstream::Ready(ready))
@@ -211,7 +211,7 @@ where
 
         performed: &std::cell::RefCell<PerformedMembers>,
     ) -> Result<Option<SelectedReadyReadmission>, WorthQueryOutputDemandDenial> {
-        let registry = &runtime.runtime.output_demands;
+        let registry = &runtime.outputs.output_demands;
         if registry
             .interest_ready_readmission(self.interest())?
             .is_some()

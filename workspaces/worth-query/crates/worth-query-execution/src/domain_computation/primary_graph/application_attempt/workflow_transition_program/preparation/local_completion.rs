@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::{
     workflow::instance::SelectedWorkflowOperation, WorthQueryApplicationCommitReceipt,
 };
 use worth_query_execution_attempt::facade::ports::WorkflowOperationInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 #[path = "local_completion/replay.rs"]
@@ -75,9 +75,8 @@ impl WorthQueryWorkflowAdvanceAdapter {
         )
         .map_err(D::Attempt)?;
         let receipt_identity = performed.identity();
-        let execution =
-            execution_request_for(phase, runtime.inner.runtime.product_runtime_ref())
-                .map_err(|_| D::Attempt(local_mismatch("foreign local completion phase")))?;
+        let execution = execution_request_for(phase, &runtime.inner.product_runtime)
+            .map_err(|_| D::Attempt(local_mismatch("foreign local completion phase")))?;
         let binding = idempotency.bind_local_workflow_settlement(
             required.transition_identity_bytes(),
             &receipt_identity,
@@ -86,7 +85,9 @@ impl WorthQueryWorkflowAdvanceAdapter {
             &execution,
             runtime,
             &admission,
-            required,
+            required.transition_identity(),
+            required.node_path(),
+            required.local_action_kind() == Some(WorkflowLocalActionKind::Terminate),
             binding,
             receipt,
             receipt_identity,
@@ -154,7 +155,7 @@ where
         != selected
             .application()
             .inner
-            .runtime
+            .execution()
             .authority_identity()
             .as_u64()
         || required.original_program_revision() != installed.program_revision()

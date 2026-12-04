@@ -1,6 +1,6 @@
 //! Fresh disclosure and selected native ordered pages at the retained data basis.
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
@@ -116,15 +116,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         {
             return Err(Denial::ContinuationMismatch);
         }
-        let execution = execution_request_for(
-            phase,
-            self.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(Denial::Phase)?;
+        let execution = execution_request_for(phase, &self.application().inner.product_runtime)
+            .map_err(Denial::Phase)?;
         let graph = self
             .application()
             .inner
-            .runtime
             .primary_graph()
             .ok_or(Denial::BasisUnavailable)?;
         let index = graph

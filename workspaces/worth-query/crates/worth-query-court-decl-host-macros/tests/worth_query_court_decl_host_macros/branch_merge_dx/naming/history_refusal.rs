@@ -1,6 +1,6 @@
 use worth_query_execution::facade::application_home_integration::home_branch_observation;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_host::facade::branches::{BranchDenial, MergeDenial, PreviewOutcome};
 use worth_relational::facade::mvcc::{
     RelationalPublicationOutcome, RelationalTransactionIntent, WorkerIntentBatch,
@@ -21,8 +21,7 @@ fn a_preview_refuses_a_names_basis_that_is_still_settling_and_can_be_retried() {
     let spare = cut(&agent, main, "pending-publication");
     let application = home.runtime().runtime();
     let spare = home_branch_observation(application, spare).unwrap();
-    let (_, owner) = application.settlement_assembly_runtime_for_test();
-    let graph = owner.primary_provider_ref().graph_ref();
+    let graph = application.primary_provider_for_test().graph_ref();
     let pending = application
         .with_host_advancement(|phase| {
             let execution = phase
@@ -101,8 +100,7 @@ fn naming_history_preserves_cancellation_and_work_exhaustion() {
     let application = home.runtime().runtime();
     let head = home_branch_observation(application, agent.branch()).unwrap();
     let observation = head.basis().relational_basis().observation();
-    let (_, owner) = application.settlement_assembly_runtime_for_test();
-    let graph = owner.primary_provider_ref().graph_ref();
+    let graph = application.primary_provider_for_test().graph_ref();
     let cancellation = CancellationSource::new();
     let request =
         SerialRequest::from_memory(SerialMemoryBudget::new(None), cancellation.token(), None);

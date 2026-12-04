@@ -39,7 +39,6 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         )
         .identified(read);
         self.application
-            .runtime
             .primary_provider
             .retain_candidate_read_support(
                 execution,

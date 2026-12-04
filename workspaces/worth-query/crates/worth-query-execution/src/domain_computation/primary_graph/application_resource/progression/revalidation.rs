@@ -1,7 +1,7 @@
 //! Explicit advancement of the retained resource generation.
 use super::advance::{ensure_provider, finish_previous_provider};
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 pub(in crate::domain_computation::primary_graph::application_resource) fn revalidate<
@@ -34,14 +34,12 @@ where
     let before = owner.request_handle();
     let result = runtime
         .inner
-        .runtime
-        .bridge_ref()
+        .bridge
         .conditional()
         .with_view(selected.observation().basis().signal_basis(), |bridge| {
             runtime
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .revalidate_custodied_owned_async_request(&bridge, owner, selected)
         })
         .map_err(ResourceCause::Bridge)?;

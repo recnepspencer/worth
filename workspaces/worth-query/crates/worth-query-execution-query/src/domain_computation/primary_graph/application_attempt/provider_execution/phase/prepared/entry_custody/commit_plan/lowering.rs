@@ -5,13 +5,12 @@ use worth_query_execution_attempt::facade::ports::{
     EffectProgramMethodsInternalPort as _,
 };
 
-pub(in super::super) struct LoweredCommitPlan<'a, Schema> {
+pub(in super::super) struct LoweredCommitPlan<'a> {
     pub(in super::super) idempotency: WorthQueryApplicationIdempotencyBinding,
     pub(in super::super) currentness: Option<WorthQueryElevationCommitCurrentness>,
     pub(in super::super) pending: Option<WorthQueryPendingAftermathCausality>,
     pub(in super::super) coordination:
         Option<&'a WorthQueryApplicationBranchCommitCoordination<'a>>,
-    pub(in super::super) outer: Option<&'a dyn ApplicationRuntimeRef<Schema>>,
     pub(in super::super) mode: ApplicationCommitMode,
 }
 
@@ -30,7 +29,7 @@ where
         mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         plan: CommitPlan<'a, Schema>,
-    ) -> Result<(Self, LoweredCommitPlan<'a, Schema>), WorthQueryApplicationCommitOutcome> {
+    ) -> Result<(Self, LoweredCommitPlan<'a>), WorthQueryApplicationCommitOutcome> {
         let idempotency = plan.idempotency;
         let lowered = match plan.kind {
             CommitKind::Ordinary(ordinary) => {
@@ -72,7 +71,6 @@ where
                     currentness: None,
                     pending,
                     coordination: ordinary.lane.coordination(),
-                    outer: ordinary.lane.outer(),
                     mode,
                 }
             }
@@ -86,7 +84,6 @@ where
                     currentness,
                     pending: None,
                     coordination: None,
-                    outer: None,
                     mode: ApplicationCommitMode::Publish,
                 }
             }

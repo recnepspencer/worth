@@ -96,7 +96,7 @@ fn original(
 ) -> WorthQueryRecoveredApplicationCommitReceipt {
     world.application.with_host_advancement(|phase| {
         let selected = world.selected_product(&phase.test_host_request_for_test());
-        match world.application.runtime_for_test().primary_provider_for_test().resolve_idempotency_binding_at_product_for_test(
+        match world.application.primary_provider_for_test().resolve_idempotency_binding_at_product_for_test(
             &phase.borrowed_request_for_test(), binding, &selected.product().publication_binding_for_test()).unwrap() {
             worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::idempotency::WorthQueryProviderIdempotencyResolution::Readmitted(receipt) => receipt,
             other => panic!("the actual durable owner reads the original commit: {other:?}"),
@@ -154,12 +154,10 @@ fn failed_cleanup_keeps_the_original_first_send_after_derived_windows_are_discar
     assert_eq!(transport.contacts.load(Ordering::SeqCst), 0);
     world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .discard_completed_evidence_for_test();
     world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .discard_receipt_basis_window_for_test();
     world

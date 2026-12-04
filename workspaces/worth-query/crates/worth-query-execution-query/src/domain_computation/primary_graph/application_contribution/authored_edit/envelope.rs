@@ -74,7 +74,6 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     purpose: AuthoredEnvelopeResolutionPurpose,
     proceed: impl FnOnce(AuthoredEnvelopeResolution<'_>) -> R,
 ) -> Result<R, AuthoredEnvelopeResolutionDenial> {
-    let outer_application = application.outer_application_any();
     let application = application.runtime_inner();
     let first = stages.first().ok_or_else(Denial::foreign_admission)?;
     if stages.iter().enumerate().any(|(index, stage)| {
@@ -85,11 +84,7 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     }) {
         return Err(Denial::foreign_admission().into());
     }
-    let context = AuthoredEditStageContext {
-        phase,
-        application,
-        outer_application,
-    };
+    let context = AuthoredEditStageContext { phase, application };
     let product = first.executor.product(&context)?;
     if product.observation() != &first.before {
         return Err(Denial::foreign_admission().into());
@@ -98,7 +93,6 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
         .checked_execution_request_for(application.product_runtime())
         .map_err(AuthoredEnvelopeResolutionDenial::Request)?;
     let lane = application
-        .runtime
         .primary_provider
         .application_branch_commit_lane(product.observation());
     let coordination = lane.enter();
@@ -131,7 +125,6 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
             let candidates = EnvelopeCandidates::new(bindings).map_err(Denial::from_provider)?;
             PredicatePreparationRetirement::in_branch(&coordination, |retired| {
                 application
-                    .runtime
                     .primary_provider
                     .resolve_envelope_idempotency_at_product(
                         &execution,

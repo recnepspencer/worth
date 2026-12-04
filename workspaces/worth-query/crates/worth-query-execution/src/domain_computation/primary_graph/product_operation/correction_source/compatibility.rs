@@ -3,7 +3,7 @@ use super::disclosure::WorthQueryCorrectionDerivationDenial as Denial;
 use super::*;
 use crate::domain_computation::primary_graph::program_occurrence::WorthQueryProgramSupportInterpretation;
 use worth_query_declaration::facade::application_aftermath::ApplicationInverseBinding;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -105,11 +105,8 @@ where
         super::material::mechanism(source)?,
         worth_query_installation::facade::InstalledCorrectionMechanism::Compensation(_)
     ) {
-        let execution = execution_request_for(
-            phase,
-            target.application().inner.runtime.product_runtime_ref(),
-        )
-        .map_err(|_| Denial::ForeignPhase)?;
+        let execution = execution_request_for(phase, &target.application().inner.product_runtime)
+            .map_err(|_| Denial::ForeignPhase)?;
         let facts = source
             .occurrence()
             .facts(&execution)

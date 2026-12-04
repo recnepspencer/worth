@@ -29,10 +29,8 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
     > {
         use WorthQueryExpectedProductBranchCreationContinuation as Outcome;
         let application = self.application;
-        let (outcome, source) = original.continue_with_expected_source(
-            application.inner.runtime.product_runtime_ref(),
-            phase,
-        )?;
+        let (outcome, source) =
+            original.continue_with_expected_source(&application.inner.product_runtime, phase)?;
         Ok(match outcome {
             Original::NoEffect(refusal) => Outcome::NoEffect(refusal),
             Original::ReleasedOriginal(release) => Outcome::ReleasedOriginal(release),

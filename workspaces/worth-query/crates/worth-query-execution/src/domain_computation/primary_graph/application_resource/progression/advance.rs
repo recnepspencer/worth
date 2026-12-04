@@ -1,6 +1,6 @@
 use super::super::{occurrence::ResourceLifecycle, value_capture};
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_signal::facade::branch::SignalOwnedAsyncManagedReport;
@@ -180,8 +180,7 @@ where
     let occurrence = row.occurrence_mut();
     let (bridge, retry_progress) = runtime
         .inner
-        .runtime
-        .bridge_ref()
+        .bridge
         .conditional()
         .with_view(
             occurrence
@@ -192,8 +191,7 @@ where
             |bridge| {
                 runtime
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .advance_owned_async_source_clock(
                         &bridge,
                         &source.declaration,

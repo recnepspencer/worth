@@ -25,7 +25,8 @@ fn current_output_door_preserves_stops_at_every_consult() {
                 .unwrap()
         })
         .unwrap();
-    (*world.application.runtime_for_test())
+    world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test()

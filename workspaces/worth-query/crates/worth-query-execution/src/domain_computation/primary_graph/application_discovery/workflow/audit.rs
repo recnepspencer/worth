@@ -3,7 +3,7 @@ use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDen
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as Refusal;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -81,8 +81,7 @@ where
     let receiver = current
         .application()
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .owner_ref()
         .owner_identity();
     let subject_runtime = subject
@@ -161,15 +160,11 @@ where
     else {
         return Ok(WorthQueryWorkflowAudit::Withheld);
     };
-    let execution = execution_request_for(
-        phase,
-        current.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(WorkflowReadAdmissionDenial::Phase)?;
+    let execution = execution_request_for(phase, &current.application().inner.product_runtime)
+        .map_err(WorkflowReadAdmissionDenial::Phase)?;
     let graph = current
         .application()
         .inner
-        .runtime
         .primary_graph()
         .ok_or(WorkflowReadAdmissionDenial::BasisUnavailable)?;
     graph.integration_handle().with_runtime(&execution,|runtime| {

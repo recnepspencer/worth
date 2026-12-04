@@ -138,7 +138,7 @@ where
             AdvancePass::OwnPublication(receipt) | AdvancePass::Final(_, receipt) => Some(receipt),
             AdvancePass::Initial | AdvancePass::Refreshed(_) | AdvancePass::RetryDisclosure => None,
         };
-        if demand.runtime_authority != self.runtime.authority_identity().as_u64()
+        if demand.runtime_authority != self.authority_identity().as_u64()
             || demand.schema_binding != self.installed_schema.binding_identity()
         {
             return Err(denial(
@@ -164,7 +164,7 @@ where
             .interest
             .as_ref()
             .ok_or_else(|| denial(WorthQueryOutputDemandDenialKind::Closed, Family::IDENTITY))?;
-        demand.rejoin_refreshed_output(&self.runtime.output_demands)?;
+        demand.rejoin_refreshed_output(&self.outputs.output_demands)?;
 
         let installed_entry = std::sync::Arc::clone(&demand.installed_entry);
         let entry = installed_entry.as_ref();

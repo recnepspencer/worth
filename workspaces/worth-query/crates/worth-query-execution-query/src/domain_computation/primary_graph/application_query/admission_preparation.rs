@@ -183,7 +183,7 @@ where
                 access.principal().binding(),
             ));
         }
-        if access.principal().runtime_authority() != self.runtime.authority_identity() {
+        if access.principal().runtime_authority() != self.authority_identity() {
             return Err(denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::ForeignPrincipal,
                 query.name(),
@@ -196,7 +196,7 @@ where
             ));
         }
         let scope = access.scope();
-        let authority = self.runtime.authority_identity();
+        let authority = self.authority_identity();
         if scope.runtime_authority() != authority {
             return Err(denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::ForeignScope,
@@ -217,7 +217,7 @@ where
                 scope.entity_name(),
             ));
         }
-        self.runtime.primary_graph().ok_or_else(|| {
+        self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::StaleScope,
                 query.name(),

@@ -82,7 +82,7 @@ where
 {
     // Each caller first validates the capability's original request. Preserve
     // the existing order: affinity, receiving request, then retained projection.
-    let issuing_runtime = match capability.runtime_authority_for(runtime.runtime.product_runtime.owner_ref().owner_identity()) {
+    let issuing_runtime = match capability.runtime_authority_for(runtime.product_runtime.owner_ref().owner_identity()) {
         Ok(authority) => Some(authority),
         Err(worth_proof::HomeIncarnationDenial::ForeignHome) => None,
         Err(worth_proof::HomeIncarnationDenial::StaleIncarnation) => return Err(incarnation_refusal(
@@ -91,7 +91,7 @@ where
                     worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation), "capability disclosure"))),
     };
     validate_original_request(capability.request_scope())?;
-    if issuing_runtime != Some(runtime.runtime.authority_identity())
+    if issuing_runtime != Some(runtime.authority_identity())
         || capability.binding_identity() != binding
         || capability.principal_entity_id() != principal
         || capability.resource_entity_id() != scope

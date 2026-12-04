@@ -1,4 +1,5 @@
 //! Keep installed emergency-elevation lifecycle facts on their originating branch.
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -11,7 +12,7 @@ use worth_merge_algebra::rebac_merge_gate::{
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::identity::KindId;
 use worth_runtime_world::facade::{ProductBranchObservation, RetainedCommitRange};
@@ -21,7 +22,6 @@ use super::disclosure::Projection;
 use super::policies::FieldRef;
 use super::regions::{CommitTouches, MergeRegions, TouchReader};
 use super::{Denial, WorthQueryPrimaryGraphApplicationRuntime};
-use crate::domain_computation::primary_graph::home_world_management::home_world_ports;
 
 #[derive(Default)]
 pub(super) struct ElevationKinds {
@@ -36,7 +36,7 @@ impl ElevationKinds {
         application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> Self {
         let mut kinds = Self::default();
-        let authorization = application.inner.runtime.authorization_ref();
+        let authorization = &application.inner.authorization;
         for elevation in authorization
             .capability_plans()
             .filter_map(|(_, plan)| plan.elevation().as_ref())
@@ -114,7 +114,7 @@ impl ElevationKinds {
         if self.is_empty() {
             return Ok(());
         }
-        let graph = application.inner.runtime.primary_provider_ref().graph_ref();
+        let graph = (&application.inner.primary_provider).graph_ref();
         let layout = graph.layout_ref();
         graph.with_runtime(execution, |runtime| {
             let reader = TouchReader {
@@ -156,7 +156,7 @@ pub(crate) fn check_root_advance<Schema: ApplicationSchema>(
     if kinds.is_empty() {
         return Ok(());
     }
-    let port = home_world_ports(application).branch_port();
+    let port = application.inner.product_runtime.owner_ref().branch_port();
     let regions = MergeRegions::find(&port, execution, root, candidate)?;
     kinds.check_ranges(application, execution, regions.source_ranges())
 }

@@ -56,9 +56,7 @@ pub fn cutoff_journey(
     successor: Successor,
 ) {
     with_generated_own_write(|world, _, performed, _| {
-        let graph = (*world.application.runtime_for_test())
-            .primary_graph_for_test()
-            .unwrap();
+        let graph = world.application.primary_graph_for_test().unwrap();
         let handle = graph.integration_handle_for_test();
         let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
         let record = performed.get().unwrap();

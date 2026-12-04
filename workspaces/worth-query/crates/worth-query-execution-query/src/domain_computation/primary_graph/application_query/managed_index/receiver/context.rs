@@ -32,12 +32,14 @@ impl<S: ApplicationSchema> ParentContext<'_, S> {
         &self,
         application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     ) -> Result<(), ReceiverCause> {
-        let current = application.admit_with_observation_room(|| {
-            application
-                .runtime
-                .product_runtime
-                .admit_product_occurrence(self.selected.product().product_branch().occurrence())
-        })?;
+        let current = application
+            .outputs
+            .output_demands
+            .admit_with_observation_room(|| {
+                application
+                    .product_runtime
+                    .admit_product_occurrence(self.selected.product().product_branch().occurrence())
+            })?;
         if current
             .observation()
             .compare(self.selected.product().observation())
@@ -131,9 +133,7 @@ pub fn prepare_with_mode<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>
         || worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkCounterOverflow,
     )? {
         let maintained = allow_pinned_maintained
-            && crate::domain_computation::primary_graph::WorthQueryApplicationRuntimeCore::primary_graph(
-                &application.runtime,
-            )
+            && application.primary_graph()
             .is_some_and(|graph| {
                     graph
                         .layout_ref()

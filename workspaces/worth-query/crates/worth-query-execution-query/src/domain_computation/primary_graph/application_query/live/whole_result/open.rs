@@ -237,13 +237,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     where
         QueryResult: WorthQueryApplicationProjection<Schema, Query>,
     {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
-                open_denial(
-                    WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
-                    request.query.name(),
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
+            open_denial(
+                WorthQueryApplicationLiveOpenDenialKind::ForeignAdvancementPhase,
+                request.query.name(),
+            )
+        })?;
         if !request.query.is_live_whole_result() {
             return Err(open_denial(
                 WorthQueryApplicationLiveOpenDenialKind::LiveContractMissing,
@@ -258,7 +257,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         // that published & retired an unowned partition before `subscribe_funded`
         // can never silently vanish behind a freshly stamped partition.
         let subscription = self
-            .runtime
             .primary_provider
             .live_delivery_ref()
             .subscribe_funded(
@@ -266,11 +264,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 retained_product.observation(),
                 request.controls.delivery_options(),
                 request.controls.wake().cloned(),
-                self.runtime.bridge.ordinary(),
+                self.bridge.ordinary(),
             )
             .map_err(|denial| map_open_live_admission_denial(denial, request.query.name()))?;
         let current_head = self
-            .runtime
             .product_runtime
             .admit_product_branch(&opening_branch)
             .map_err(|cause| map_open_branch_admission_denial(cause, request.query.name()))?;
@@ -348,9 +345,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             complete_one_shot(&execution, self, plan, raw, authorization_work, read_proof)
                 .map_err(|denial| map_open_one_shot_denial(denial, request.query.name()))?;
         let read_completion = completed.read.receipt().read_completion().clone();
-        let layout = self.runtime.primary_provider.graph_ref().layout_ref();
+        let layout = self.primary_provider.graph_ref().layout_ref();
         let recipe_owner = self
-            .runtime
             .bridge
             .ordinary()
             .scoped_recipe_owner(retained_product.relational_basis().identity().branch_id());

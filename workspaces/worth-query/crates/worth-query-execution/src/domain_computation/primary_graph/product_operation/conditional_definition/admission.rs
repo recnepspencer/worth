@@ -1,6 +1,6 @@
 //! One definition successor issuer for selected entries and admitted handlers.
 use worth_query_execution_contracts::facade::WorthQueryApplicationConditionalDefinitionAdmissionDenial;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use crate::domain_computation::primary_graph::product_operation::conditional_definition::application_change::WorthQueryAdmittedApplicationConditionalDefinitionRuntimeExt as _;
 use super::*;
@@ -69,18 +69,13 @@ where
 {
     if application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .environment_of(product.branch_identity().name().as_str())
         .is_some()
     {
         return Err(WorthQueryConditionalDefinitionPublicationDenial::SharedForkSignalBasis);
     }
-    let bridge_root = application
-        .inner
-        .runtime
-        .bridge_ref()
-        .conditional_operations();
+    let bridge_root = application.inner.bridge.conditional_operations();
     let bridge = bridge_root
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

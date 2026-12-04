@@ -98,7 +98,7 @@ pub fn observe(
     runtime
         .with_application_advancement(&request, |phase| {
             let execution = phase
-                .checked_execution_request_for((*runtime.runtime_for_test()).product_runtime_for_test())
+                .checked_execution_request_for(runtime.product_runtime_for_test())
                 .unwrap();
             let current = runtime
                 .on_branch(runtime.current_world())

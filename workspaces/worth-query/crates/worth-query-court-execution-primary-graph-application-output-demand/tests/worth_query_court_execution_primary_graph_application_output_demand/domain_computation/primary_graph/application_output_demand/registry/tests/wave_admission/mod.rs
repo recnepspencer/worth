@@ -12,14 +12,13 @@ fn uncommitted_upstream_never_admits_a_prepared_member() {
     let selected = world
         .application
         .with_host_advancement(|phase| {
-            (*world.application.runtime_for_test())
+            world
+                .application
                 .primary_graph_for_test()
                 .unwrap()
                 .with_runtime_for_test(
                     &phase
-                        .checked_execution_request_for(
-                            (*world.application.runtime_for_test()).product_runtime_for_test(),
-                        )
+                        .checked_execution_request_for(world.application.product_runtime_for_test())
                         .unwrap(),
                     |runtime| {
                         let basis = runtime

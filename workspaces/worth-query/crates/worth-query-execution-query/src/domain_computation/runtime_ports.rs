@@ -41,7 +41,7 @@ impl<Schema: ApplicationSchema> ProductRuntimeRef
     for WorthQueryPrimaryGraphApplicationRuntime<Schema>
 {
     fn product_runtime(&self) -> &WorthQueryProductRuntime {
-        &self.runtime.product_runtime
+        &self.product_runtime
     }
 }
 

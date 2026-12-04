@@ -11,7 +11,7 @@ use crate::domain_computation::primary_graph::{
 use crate::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 impl<S, P> WorthQueryProgramApplicationRuntime<S, P>
 where
@@ -28,7 +28,7 @@ where
         owner: &WorthQuerySelectedProgramOwner<'_, S>,
         program: selected::SourceProgram<S, B>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
     where
@@ -55,7 +55,7 @@ where
         owner: &WorthQuerySelectedProgramOwner<'_, S>,
         program: selected::SourceProgram<S, B>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         causality: crate::domain_computation::application_aftermath::ApplicationCommitCausality,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
@@ -110,7 +110,7 @@ where
             >,
         >,
         mut idempotency: WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
     where
@@ -132,7 +132,7 @@ where
         }
         let causality = match source {
             Some(source) => {
-                if let Err(cause) = source.admit_receiver(self.runtime().inner.runtime.product_runtime_ref().owner_ref().owner_identity()) {
+                if let Err(cause) = source.admit_receiver((&self.runtime().inner.product_runtime).owner_ref().owner_identity()) {
                     return WorthQueryApplicationCommitOutcome::Denied(cause);
                 }
                 if !source.is_action_binding::<B>() || !source.matches_input(identities.input_identity()) || !source.requires_root(None) {
@@ -181,7 +181,7 @@ where
         presented: &WorthQueryPresentedProgram<'_>,
         program: selected::SourceProgram<S, B>,
         idempotency: WorthQueryApplicationIdempotencyBinding,
-        unseen: &crate::domain_computation::primary_graph::application_contribution::authored_edit::UnseenAuthoredEnvelope<'_>,
+        unseen: &crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope<'_>,
         causality: crate::domain_computation::application_aftermath::ApplicationCommitCausality,
         allocation: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationCommitOutcome
@@ -194,7 +194,7 @@ where
             program,
             CommitPlan::ordinary(idempotency)
                 .within_request(phase, execution)
-                .in_edit_envelope(presented, unseen, application)
+                .in_edit_envelope(presented, unseen, application.inner())
                 .causality(causality),
             allocation,
         )

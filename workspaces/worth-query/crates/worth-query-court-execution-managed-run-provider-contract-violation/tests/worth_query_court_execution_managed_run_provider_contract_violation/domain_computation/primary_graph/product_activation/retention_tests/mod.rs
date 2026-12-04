@@ -95,9 +95,8 @@ fn foreign_product_is_denied_by_owner_affinity_before_local_coordination() {
         )
         .unwrap();
     assert!(matches!(
-        (*(*local
+        (*local
             .application
-            .runtime_for_test())
             .product_runtime_for_test())
             .admit_product_branch_for_test(selection.branch_identity()),
         Err(

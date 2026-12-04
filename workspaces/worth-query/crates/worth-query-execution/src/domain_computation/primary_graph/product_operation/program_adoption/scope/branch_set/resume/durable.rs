@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::query_obligations::{
     QueryAdoptionPerformedDescription, QueryObligationDenial, QueryStoppedBranchSetObligation,
 };
 use worth_foundational::facade::{CanonicalDigestId, DurableCompositeCommitIdentity};
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
@@ -19,7 +19,7 @@ impl WorthQueryPreparedBranchSetAdoption {
     {
         let result = application.with_application_advancement(request, |phase| {
             let execution = phase
-                .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+                .checked_execution_request_for(&application.inner.product_runtime)
                 .map_err(|cause| {
                     WorthQueryBranchSetAdoptionResumeDenial::Preparation(
                         WorthQueryBranchSetAdoptionPreparationDenial::ExecutionDenied(cause),
@@ -101,8 +101,7 @@ impl WorthQueryPreparedBranchSetAdoption {
             if pending.adoption.owner_identity
                 != application
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .owner_ref()
                     .owner_identity()
             {
@@ -150,8 +149,7 @@ impl WorthQueryPreparedBranchSetAdoption {
             total_selection_work_units: self.total_selection_work_units,
             owner: application
                 .inner
-                .runtime
-                .product_runtime_ref()
+                .product_runtime
                 .owner_ref()
                 .owner_identity(),
             durable: attempt,
@@ -255,15 +253,14 @@ impl WorthQueryStoppedBranchSetAdoption {
                 if self.owner
                     != application
                         .inner
-                        .runtime
-                        .product_runtime_ref()
+                        .product_runtime
                         .owner_ref()
                         .owner_identity()
                 {
                     return Err(WorthQueryBranchSetAdoptionResumeDenial::ForeignRuntime);
                 }
                 let execution = phase
-                    .checked_execution_request_for(application.inner.runtime.product_runtime_ref())
+                    .checked_execution_request_for(&application.inner.product_runtime)
                     .map_err(|cause| {
                         WorthQueryBranchSetAdoptionResumeDenial::Preparation(
                             WorthQueryBranchSetAdoptionPreparationDenial::ExecutionDenied(cause),

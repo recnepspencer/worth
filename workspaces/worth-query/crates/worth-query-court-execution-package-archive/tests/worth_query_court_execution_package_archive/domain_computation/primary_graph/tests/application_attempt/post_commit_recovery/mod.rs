@@ -33,7 +33,6 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
         .expect("the fixture read owns its installed host call");
     let _live = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .observe_application_commit_causality_for_test(selected.product());
     let request = live_scope();
@@ -56,7 +55,6 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
         .expect("the fixture read owns its installed host call");
     let published_snapshot_baseline = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .graph_for_test()
         .with_runtime(request_execution, |runtime| {
@@ -112,7 +110,6 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
     assert!(
         !world
             .application
-            .runtime_for_test()
             .primary_provider_for_test()
             .has_pending_application_publication_for_test(),
         "automatic recovery must clear the retained publication state"
@@ -133,13 +130,11 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
     assert_eq!(first_receipt.emitted_effect_count(), 1);
     let owner_evidence = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .observe_completed_application_for_test(first_receipt.commit_reference())
         .expect("actual retained dispatch custody remains with its owner");
     let emissions = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .committed_application_emissions_for_test(
             owner_evidence.committed_product_publication_for_test(),
@@ -153,13 +148,11 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
     );
     assert!(world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .retained_application_commit_basis_for_test(first_receipt.commit_reference())
         .is_some());
     let bridge_head = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .graph_for_test()
         .relational_bridge_source()
@@ -177,7 +170,6 @@ fn first_post_commit_admission_failure_retains_exact_idempotent_recovery_evidenc
     assert_eq!(
         world
             .application
-            .runtime_for_test()
             .primary_provider_for_test()
             .graph_for_test()
             .with_runtime(request_execution, |runtime| {

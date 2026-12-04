@@ -119,7 +119,7 @@ where
             WorthQueryApplicationQueryAdmissionDenial,
         >,
     {
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::StaleScope,
                 query.name(),
@@ -164,14 +164,12 @@ where
             retain_expression_context: false,
             retain_projection_for_inspection: false,
             root_window: None,
-            runtime_authority: self.runtime.authority_identity(),
+            runtime_authority: self.authority_identity(),
             graph_authority_identity: self
-                .runtime
                 .primary_graph_authority()
                 .authority_identity()
                 .to_string(),
             provider_identity: self
-                .runtime
                 .primary_graph_authority()
                 .provider_identity()
                 .to_string(),
@@ -375,7 +373,7 @@ where
         );
         WorthQueryManagedGraphWorkSession::start_query(
             plan,
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             query.binding_identity(),
             obligation_identity,
             query.authority_identity(),

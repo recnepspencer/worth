@@ -347,7 +347,8 @@ impl<S, O, I, E> EffectProgramCandidatePlanningExt<S, O, I, E>
             ));
         }
         self.validate_installed_entry(
-            &application.runtime,
+            application.authority_identity(),
+            &application.installed_operations,
             &application.installed_schema.binding_identity(),
         )
         .map_err(|_| {
@@ -363,7 +364,6 @@ impl<S, O, I, E> EffectProgramCandidatePlanningExt<S, O, I, E>
             )
         })?;
         application
-            .runtime
             .primary_provider
             .graph_ref()
             .with_runtime(execution, |runtime| {

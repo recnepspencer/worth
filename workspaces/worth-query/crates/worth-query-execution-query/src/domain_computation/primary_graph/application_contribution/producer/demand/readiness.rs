@@ -92,7 +92,6 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             check_readiness_request(request)?;
         }
         if self
-            .runtime
             .primary_provider
             .take_failed_output_readiness_evaluation()
         {
@@ -106,7 +105,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             ));
         }
         let route = self
-            .runtime
+            .outputs
             .output_readiness_routes
             .get(producer_identity)
             .expect("installation requires one readiness route for every output producer");
@@ -116,11 +115,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             .get(producer_identity)
             .expect("readiness route must retain its installed producer");
         let source_record = producer.executor.readiness_record(receipt)?;
-        let _held_world_observations = if self
-            .runtime
-            .primary_provider
-            .take_readiness_snapshot_pressure()
-        {
+        let _held_world_observations = if self.primary_provider.take_readiness_snapshot_pressure() {
             Some(self.hold_world_snapshot_pressure_for_test(receipt.product_branch()))
         } else {
             None
@@ -147,7 +142,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         };
 
         let attempt = {
-            let update_counter = &self.runtime.next_output_producer_attempt;
+            let update_counter = &self.outputs.next_output_producer_attempt;
             let mut current = update_counter.load(std::sync::atomic::Ordering::Relaxed);
             loop {
                 let Some(updated_value) = current.checked_add(1) else {
@@ -174,7 +169,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                 },
             )
         })?;
-        let bridge = self.runtime.bridge.conditional();
+        let bridge = self.bridge.conditional();
         let execution = super::super::evaluate_output_readiness(
             request_for_owner(phase, truth.owner_identity())
                 .expect("readiness uses its admitted runtime"),
@@ -211,7 +206,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             ));
         }
         let evaluation = match self
-            .runtime
+            .outputs
             .output_producer_routes
             .get(producer_identity)
             .and_then(|route| route.output_comparison.as_ref())
@@ -228,13 +223,13 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                         readiness: &execution,
                         lowering: execution.installed_lowering_ref(),
                         ordinal: route.delivery_dependency_ordinal,
-                        layout: self.runtime.primary_provider.graph_ref().layout_ref(),
+                        layout: self.primary_provider.graph_ref().layout_ref(),
                     },
                     ready,
-                    &self.runtime.next_output_producer_attempt,
+                    &self.outputs.next_output_producer_attempt,
                 )?;
                 if visit.compared_now {
-                    self.runtime.primary_provider.output_comparison_completed();
+                    self.primary_provider.output_comparison_completed();
                 }
                 Some(visit.evaluation)
             }

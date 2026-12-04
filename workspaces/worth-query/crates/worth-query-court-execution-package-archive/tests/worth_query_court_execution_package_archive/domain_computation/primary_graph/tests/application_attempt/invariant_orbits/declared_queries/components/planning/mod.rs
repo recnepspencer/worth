@@ -35,7 +35,8 @@ fn installed_components_require_native_support_in_both_planning_lanes() {
     )
     .unwrap();
     assert_eq!(ordinary, admitted);
-    let layout = (*world.application.runtime_for_test())
+    let layout = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();

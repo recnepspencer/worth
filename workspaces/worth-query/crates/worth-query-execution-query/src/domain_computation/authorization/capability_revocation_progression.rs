@@ -63,7 +63,7 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability>
             + ApplicationCapabilityRevocationRequest<Schema, Capability>,
     {
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody")),
         };
@@ -109,7 +109,6 @@ where
             .capability_revocation_target()
             .map_err(|denial| rejected(denial.subject()))?;
         let installed = self
-            .runtime
             .authorization
             .capability_plan(capability)
             .ok_or_else(|| rejected(capability.contract().name()))?;

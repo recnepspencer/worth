@@ -13,7 +13,7 @@ pub fn resume<Schema: ApplicationSchema + 'static>(
     performed: &std::cell::RefCell<PerformedMembers>,
 ) -> Result<HeldUpstream, WorthQueryOutputDemandDenial> {
     let result = match runtime
-        .runtime
+        .outputs
         .output_demands
         .interest_ready_readmission(custody.entries[index].interest())?
     {
@@ -34,7 +34,7 @@ pub fn resume<Schema: ApplicationSchema + 'static>(
         Err(stop)
             if superseded(&stop)
                 && runtime
-                    .runtime
+                    .outputs
                     .output_demands
                     .give_back_replaced_ready(custody.entries[index].interest().key())? =>
         {

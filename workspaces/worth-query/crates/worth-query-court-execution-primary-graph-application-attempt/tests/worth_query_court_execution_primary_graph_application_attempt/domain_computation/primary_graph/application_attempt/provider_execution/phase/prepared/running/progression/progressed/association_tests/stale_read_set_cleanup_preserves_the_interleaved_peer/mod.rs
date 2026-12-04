@@ -30,7 +30,7 @@ worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         let victim = finish_application_commit(&phase.borrowed_request_for_test(),
             phase,
             &world.application,
-            progress_application_commit(&phase.borrowed_request_for_test(), phase, &world.application, victim,  worth_execution::ExecutionAllocationPolicy::SystemAllocation, None),
+            progress_application_commit(&phase.borrowed_request_for_test(), phase, world.application.settlement_assembly_runtime_for_test(), victim,  worth_execution::ExecutionAllocationPolicy::SystemAllocation, None),
         );
         worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::decision_currentness::assert_product_basis_stale(
         victim,

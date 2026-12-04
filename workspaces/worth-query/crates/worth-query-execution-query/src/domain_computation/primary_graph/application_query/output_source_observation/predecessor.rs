@@ -111,7 +111,6 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             .installed_operation(operation)
             .map_err(Denial::Installation)?;
         self.application
-            .runtime
             .installed_packages()
             .validate_application_operation(&installed)
             .map_err(Denial::Installation)?;
@@ -133,7 +132,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             .map_err(Denial::Authorization)?;
         let authorization = crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization::retain_operation(
             execution, installed.installed_view(), self.read_authorization.as_ref().expect("admitted read"),
-            authorization, &self.application.runtime.authorization,
+            authorization, &self.application.authorization,
         ).map_err(|stop| Denial::Control(Box::new(SourceQueryObservationStop::Read(WorthQueryAdmittedOneShotStop::Admission(stop)))))?;
         let contracts = installed.retain_compiled_contracts_for_admission();
         Ok((contracts, authorization))
@@ -169,7 +168,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
             installed_view,
             self.read_authorization.as_ref().expect("admitted read"),
             authorization,
-            &self.application.runtime.authorization,
+            &self.application.authorization,
         )
         .map_err(|stop| {
             Denial::Control(Box::new(SourceQueryObservationStop::Read(
@@ -209,7 +208,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         ObservationComponents {
             installed_schema: self.application.installed_schema(),
             authority: &self.application.mutation_projection,
-            installed_packages: self.application.runtime.installed_packages(),
+            installed_packages: self.application.installed_packages(),
             predecessor: self
                 .predecessor
                 .as_ref()

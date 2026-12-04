@@ -26,7 +26,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
         else {
             return Ok(false);
         };
-        let provider = &self.application.runtime.primary_provider;
+        let provider = &self.application.primary_provider;
         let settles = |settle: bool| {
             let writers = self.writers.borrow();
             let session = |read: ParentRead| {
@@ -93,7 +93,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 continue;
             };
             let completion = prepared.completion();
-            let provider = &self.application.runtime.primary_provider;
+            let provider = &self.application.primary_provider;
             let effected = published.is_some()
                 || unpublished.is_some()
                 || prepared.has_original_completion()

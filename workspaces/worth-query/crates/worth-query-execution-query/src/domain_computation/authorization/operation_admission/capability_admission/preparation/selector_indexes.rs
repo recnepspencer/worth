@@ -28,7 +28,6 @@ pub fn prepare<Schema: ApplicationSchema, Scope, Context>(
         )
     };
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or_else(|| denied("capability selector graph".into()))?;
     let product = session

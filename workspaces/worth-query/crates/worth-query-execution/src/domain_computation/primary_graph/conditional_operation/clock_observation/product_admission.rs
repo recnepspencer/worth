@@ -1,4 +1,3 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::{
@@ -24,8 +23,7 @@ where
         let runtime = self.application();
         if runtime
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .environment_of(self.product().branch_identity().name().as_str())
             .is_some()
         {
@@ -61,7 +59,7 @@ where
             super::super::signal_decision_reentry::WorthQueryConditionalTruthBasis::from_selected(
                 self.into_inner(),
             );
-        let bridge_root = runtime.inner.runtime.bridge_ref().conditional_operations();
+        let bridge_root = (&runtime.inner.bridge).conditional_operations();
         let bridge = bridge_root
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);

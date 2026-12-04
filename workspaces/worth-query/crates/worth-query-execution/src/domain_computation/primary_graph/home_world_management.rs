@@ -5,7 +5,7 @@ use crate::domain_computation::execution_runtime::product_world::{
 use worth_execution::ExecutionRequest;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::{
     ProductRuntimeInternalPort as _, WorthQueryProductWorldPorts,
 };
@@ -24,7 +24,7 @@ use {
 pub fn home_world_ports<S>(
     application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
 ) -> &WorthQueryProductWorldPorts {
-    application.inner.runtime.product_runtime_ref().owner_ref()
+    (&application.inner.product_runtime).owner_ref()
 }
 
 #[derive(Debug)]
@@ -52,7 +52,7 @@ pub fn fork_home_retained_branch<S: ApplicationSchema>(
     cancellation: &RuntimeWorldCancellationToken,
 ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryRetainedBranchForkDenial> {
     use WorthQueryRetainedBranchForkDenial as Denial;
-    let runtime = application.inner.runtime.product_runtime_ref();
+    let runtime = &application.inner.product_runtime;
     if source.owner_identity() != runtime.owner_ref().owner_identity() {
         use worth_runtime_world::facade::{
             RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial,
@@ -76,8 +76,7 @@ pub fn fork_home_retained_branch<S: ApplicationSchema>(
         crate::domain_computation::runtime_ports::OutputLineageForkAdapter::new(
             application
                 .inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .graph_ref()
                 .output_lineage_ref(),
         ),

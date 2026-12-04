@@ -24,15 +24,14 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
         root_identity: &str,
     ) -> Result<WorthQueryOutputSourceEvidence, WorthQueryOutputDemandDenial> {
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "registered-source-replay",
-                )
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "registered-source-replay",
+            )
+        })?;
         let resolved = execution.run_native_with_checkpoint(|context| {
-            self.runtime.output_demands.resolve_replay_source(context, selector, kind)
+            self.outputs.output_demands.resolve_replay_source(context, selector, kind)
         }).map_err(|cause| WorthQueryOutputDemandDenial::new(
             WorthQueryOutputDemandDenialKind::ExecutionRequest(crate::domain_computation::primary_graph::application_contribution::advancement_denial(cause)), "registered-source-replay"
         ))?.0;
@@ -47,7 +46,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 let crate::domain_computation::primary_graph::WorthQueryOutputSourceReplay::Recorded(original) = selector else { return Err(cause); };
                 self.readmit_recorded_output_source(&execution, original, kind, root_identity)?;
                 execution.run_native_with_checkpoint(|context| {
-                    self.runtime.output_demands.resolve_replay_source(context, selector, kind)
+                    self.outputs.output_demands.resolve_replay_source(context, selector, kind)
                 }).map_err(|cause| WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(crate::domain_computation::primary_graph::application_contribution::advancement_denial(cause)), "registered-source-replay"
                 ))?.0
@@ -61,13 +60,13 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         receipt: &WorthQueryOutputSourceEvidence,
         kind: crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
-        self.runtime
+        self.outputs
             .output_demands
             .validate_recovery_root_kind(receipt, kind)
     }
 
     pub fn complete_prepared_output_source(&self, receipt: &WorthQueryOutputSourceEvidence) {
-        self.runtime
+        self.outputs
             .output_demands
             .complete_prepared_source(receipt);
     }
@@ -81,7 +80,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         WorthQueryPreparedRequiredOutputSource,
     )> {
         let observation = self
-            .runtime
+            .outputs
             .output_demands
             .retained_prepared_source_observation(receipt, root_type)?;
         let retained = WorthQueryApplicationReadObservation::from_product(
@@ -91,10 +90,10 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
         Some((
             retained,
             WorthQueryPreparedRequiredOutputSource::from_parts(
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 receipt.source_commit().clone(),
                 receipt.product_branch().occurrence(),
-                self.runtime.output_demands.clone(),
+                self.outputs.output_demands.clone(),
             ),
         ))
     }
@@ -115,13 +114,9 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                     "recovered source did not return one owner-paired occurrence",
                 )
             })?;
-        validate_prepared_source_carrier(
-            self.runtime.authority_identity().as_u64(),
-            prepared,
-            observed,
-        )?;
+        validate_prepared_source_carrier(self.authority_identity().as_u64(), prepared, observed)?;
         self.publish_output_source_bindings(phase, prepared, &[observed])?;
-        self.runtime.output_demands.ensure_prepared_output_source_bound(
+        self.outputs.output_demands.ensure_prepared_output_source_bound(
             &prepared.source_commit(),
             crate::domain_computation::primary_graph::application_output_demand::BoundOutputSource {
                 scope: worth_query_execution_contracts::facade::WorthQueryOperationScopeEntityBinding::from_entity(observed.source_root()),
@@ -154,7 +149,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             )
         })?;
         validate_prepared_source_carrier(
-            self.runtime.authority_identity().as_u64(),
+            self.authority_identity().as_u64(),
             prepared,
             retained_observed,
         )?;
@@ -164,7 +159,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 "current recovery query belongs to another product occurrence",
             ));
         }
-        self.runtime
+        self.outputs
             .output_demands
             .validate_prepared_recovery_currentness(
                 &prepared.source_commit(),
@@ -203,13 +198,12 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         let Some(owner) = prepared.source_commit().owner_identity().durable() else {
             return Ok(());
         };
-        let request =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
-                    "source binding publication",
-                )
-            })?;
+        let request = execution_request_for(phase, &self.product_runtime).map_err(|cause| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
+                "source binding publication",
+            )
+        })?;
         let history = self
             .installed_program_support()
             .ok_or_else(|| {

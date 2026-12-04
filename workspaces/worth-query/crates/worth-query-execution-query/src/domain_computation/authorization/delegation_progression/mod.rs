@@ -79,7 +79,7 @@ where
             + ApplicationCapabilityDelegationRequest<Schema, TargetCapability>,
     {
         access.refuse_stale_incarnation(self)?;
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(_) => return Err(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody")),
         };
@@ -150,7 +150,6 @@ where
                 )
             })?;
         let installed = self
-            .runtime
             .authorization
             .capability_plan(target)
             .ok_or_else(|| stale(target.contract().name()))?;

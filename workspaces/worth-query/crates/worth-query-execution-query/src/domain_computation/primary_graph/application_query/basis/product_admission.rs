@@ -46,18 +46,14 @@ pub fn admit_selected_permission_basis_with_native_access<Schema>(
     native: &mut super::super::ApplicationQueryNativeAccess<'_>,
 ) -> Result<WorthQueryApplicationQueryBasisCustody, WorthQueryApplicationQueryAdmissionDenial> {
     if product.observation().owner_identity()
-        != application
-            .runtime
-            .product_runtime
-            .owner_ref()
-            .owner_identity()
+        != application.product_runtime.owner_ref().owner_identity()
     {
         return Err(admission_denial(
             WorthQueryApplicationQueryAdmissionDenialKind::ForeignBasis,
             "product World owner",
         ));
     }
-    let graph = application.runtime.primary_graph().ok_or_else(|| {
+    let graph = application.primary_graph().ok_or_else(|| {
         admission_denial(
             WorthQueryApplicationQueryAdmissionDenialKind::BasisUnavailable,
             "primary graph",
@@ -92,11 +88,7 @@ pub fn admit_retained<Schema: worth_query_installation::facade::ApplicationSchem
     product: WorthQueryProductObservationLease,
 ) -> Result<WorthQueryApplicationQueryBasisCustody, WorthQueryApplicationQueryAdmissionDenial> {
     if product.observation().owner_identity()
-        != application
-            .runtime
-            .product_runtime
-            .owner_ref()
-            .owner_identity()
+        != application.product_runtime.owner_ref().owner_identity()
     {
         return Err(admission_denial(
             WorthQueryApplicationQueryAdmissionDenialKind::ForeignBasis,
@@ -151,7 +143,9 @@ fn map_product_admission_denial(
                 WorthQueryApplicationQueryAdmissionDenialKind::DeadlineExceeded
             }
         },
-        Product::Refused(_) | Product::BridgeBasis(_) | Product::Activation(_) => WorthQueryApplicationQueryAdmissionDenialKind::BasisUnavailable,
+        Product::Refused(_) | Product::BridgeBasis(_) | Product::Activation(_) => {
+            WorthQueryApplicationQueryAdmissionDenialKind::BasisUnavailable
+        }
     };
     admission_denial(
         kind,

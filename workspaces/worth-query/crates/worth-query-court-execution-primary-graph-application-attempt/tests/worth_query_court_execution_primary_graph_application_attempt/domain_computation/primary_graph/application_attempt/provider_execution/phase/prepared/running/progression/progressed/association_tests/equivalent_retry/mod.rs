@@ -29,7 +29,7 @@ fn interleaved_retry_reads_original_after_discarding_derived_evidence() {
                 let left = progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     left,
                     ExecutionAllocationPolicy::SystemAllocation,
                     None,
@@ -41,11 +41,11 @@ fn interleaved_retry_reads_original_after_discarding_derived_evidence() {
                     left,
                 );
                 assert_only_peer_remains(&active_phase.borrowed_request_for_test(), &world, snapshot_baseline, both_attempts);
-                (*(*world.application.runtime_for_test()).primary_provider_for_test()).discard_completed_evidence_for_test();
+                (*world.application.primary_provider_for_test()).discard_completed_evidence_for_test();
                 let right = progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     right,
                     ExecutionAllocationPolicy::SystemAllocation,
                     None,
@@ -144,7 +144,7 @@ fn genuinely_interleaved_equivalent_sessions_validate_retry_cleanup_separately()
                 let left = progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     left,
                     ExecutionAllocationPolicy::SystemAllocation,
                     None,
@@ -158,7 +158,7 @@ fn genuinely_interleaved_equivalent_sessions_validate_retry_cleanup_separately()
                 let right = progress_application_commit(
                     &phase.borrowed_request_for_test(),
                     phase,
-                    &world.application,
+                    world.application.settlement_assembly_runtime_for_test(),
                     right,
                     ExecutionAllocationPolicy::SystemAllocation,
                     None,

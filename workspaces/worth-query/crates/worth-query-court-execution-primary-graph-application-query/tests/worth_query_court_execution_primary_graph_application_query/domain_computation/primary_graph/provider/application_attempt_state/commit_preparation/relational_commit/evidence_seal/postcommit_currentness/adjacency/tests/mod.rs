@@ -18,9 +18,7 @@ fn pair_rebase_uses_native_revision_and_never_retains_partial_facts() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let relation_kind = *(*graph.layout_for_test())
         .relation(AccountOwner::reference().name())
         .unwrap()

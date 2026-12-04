@@ -43,7 +43,6 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             }
             settlement.require_original_provenance(&execution)?;
             let lineage = runtime
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .output_lineage_ref()
@@ -52,7 +51,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
             let read = lineage_read(|| {
                 if let Some(receipt) = settlement.publication_view() {
                     lineage.source_facts_for_publication(
-                        runtime.runtime.authority_identity().as_u64(),
+                        runtime.authority_identity().as_u64(),
                         &runtime.installed_schema.binding_identity(),
                         self.product().observation(),
                         receipt,
@@ -60,7 +59,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                     )
                 } else if let Some(stable) = settlement.stable() {
                     lineage.source_facts_for_stable_output(
-                        runtime.runtime.authority_identity().as_u64(),
+                        runtime.authority_identity().as_u64(),
                         &runtime.installed_schema.binding_identity(),
                         self.product().observation(),
                         stable,
@@ -68,7 +67,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                     )
                 } else {
                     lineage.source_facts_for_restored_output(
-                        runtime.runtime.authority_identity().as_u64(),
+                        runtime.authority_identity().as_u64(),
                         &runtime.installed_schema.binding_identity(),
                         self.product().observation(),
                         settlement,

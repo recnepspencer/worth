@@ -65,10 +65,9 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         I: WorthQueryManagedIndexFold<S>,
     {
         use super::super::denial::managed_index_denial;
-        let execution =
-            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
-                managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None)
-            })?;
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
+            managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None)
+        })?;
         let allocation = SourceFactsAllocation::open(&execution)
             .map_err(|cause| managed_index_denial(ReceiverCause::Execution(cause), None))?;
         self.fold_parent_source::<B, I>(&execution, binding, external, &mut plan, rows, &allocation)

@@ -82,7 +82,7 @@ fn principal_staleness_and_request_stop_keep_their_distinct_answers() {
                 let admitted_session = admit_provider_session(
                     phase,
                     &mut running,
-                    (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+                    world.application.primary_graph_authority_for_test(),
                     attempt_basis.retained_product(),
                     mutation_run,
                 )
@@ -93,7 +93,7 @@ fn principal_staleness_and_request_stop_keep_their_distinct_answers() {
                         provider_attempt,
                         attempt_basis,
                         WorthQueryProviderAttemptRegistrationContext::new_for_test(
-                            (*world.application.runtime_for_test()).primary_provider_for_test(),
+                            world.application.primary_provider_for_test(),
                             &admission,
                             retained_idempotency,
                             outcome_identity,

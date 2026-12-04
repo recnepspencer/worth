@@ -30,7 +30,6 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
 ) -> Result<AdmittedSource, Denial> {
     let application = access.application;
     let graph = application
-        .runtime
         .primary_graph()
         .ok_or(Denial::ForeignAssociation)?;
     let program = graph
@@ -131,7 +130,7 @@ pub fn acquire<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>(
                 binding,
                 source_identity,
                 plan.authorization,
-                &application.runtime.authorization,
+                &application.authorization,
                 allocation,
             )
             .map_err(Denial::NativeAdmission)?

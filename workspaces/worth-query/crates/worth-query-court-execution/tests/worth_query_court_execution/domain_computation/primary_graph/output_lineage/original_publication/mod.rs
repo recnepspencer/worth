@@ -9,7 +9,6 @@ fn original_output_reuses_retained_owner_custody_after_derived_receipt_index_dis
         let original = read_original(world, &fresh);
         world
             .application
-            .runtime_for_test()
             .primary_provider_for_test()
             .discard_completed_evidence_for_test();
         world
@@ -18,7 +17,6 @@ fn original_output_reuses_retained_owner_custody_after_derived_receipt_index_dis
                 let current = world.selected_product(&phase.test_host_request_for_test());
                 let lineage = world
                     .application
-                    .runtime_for_test()
                     .primary_provider_for_test()
                     .graph_for_test()
                     .output_lineage
@@ -60,7 +58,6 @@ fn original_receipt_from_another_world_cannot_resolve_this_owners_output() {
                     let current = world.selected_product(&phase.test_host_request_for_test());
                     assert!(world
                         .application
-                        .runtime_for_test()
                         .primary_provider_for_test()
                         .graph_for_test()
                         .output_lineage

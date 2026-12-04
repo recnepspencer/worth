@@ -27,7 +27,7 @@ pub fn resolve<Schema: ApplicationSchema + 'static>(
         return Ok(RequestedRefusal::Unavailable);
     };
     match custody.requested_readmission(
-        &runtime.runtime.output_demands,
+        &runtime.outputs.output_demands,
         &requested,
         &wave.positioned,
     )? {

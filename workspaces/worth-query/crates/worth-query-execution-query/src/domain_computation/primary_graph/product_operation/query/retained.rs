@@ -42,7 +42,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
     ) -> Result<(), WorthQueryApplicationQueryAdmissionDenial> {
         self.validate_retained_occurrence(retained, query.name())?;
-        let Some(graph) = self.application().runtime.primary_graph() else {
+        let Some(graph) = self.application().primary_graph() else {
             return Ok(());
         };
         crate::domain_computation::primary_graph::application_query::basis::recover_recorded_query_indexes(
@@ -70,7 +70,6 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         self.validate_retained_occurrence(&retained, query_name)?;
         let security = self
             .application()
-            .runtime
             .product_runtime
             .security_observation_for(execution, self.product())
             .map_err(|stop| super::selection_denial(stop, query_name))?;
@@ -160,7 +159,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope>,
     {
-        let request = match execution_request_for(phase, &self.application().runtime.product_runtime) {
+        let request = match execution_request_for(phase, &self.application().product_runtime) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };

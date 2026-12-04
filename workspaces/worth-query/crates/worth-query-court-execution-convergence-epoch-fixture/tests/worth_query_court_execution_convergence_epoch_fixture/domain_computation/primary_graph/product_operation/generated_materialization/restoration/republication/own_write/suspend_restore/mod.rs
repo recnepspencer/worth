@@ -6,9 +6,7 @@ pub fn suspend_restore_and_read() {
     with_generated_own_write(|world, receipt, _, _| {
         let application = &world.application;
         let request = live_scope();
-        let graph = (*application.runtime_for_test())
-            .primary_graph_for_test()
-            .unwrap();
+        let graph = application.primary_graph_for_test().unwrap();
         let handle = graph.integration_handle_for_test();
         let selected = world
             .application
@@ -21,7 +19,7 @@ pub fn suspend_restore_and_read() {
         let (_, product, basis) = selected.into_parts_for_test();
         let observation = product.observation_for_test();
         let exact = handle.output_lineage.lock().unwrap().qualified_output_for_test::<OwnWriteOutputs>(
-            (*application.runtime_for_test()).authority_identity_for_test().as_u64(),
+            application.authority_identity_for_test().as_u64(),
             &(*application.installed_schema_for_test()).binding_identity(), receipt.principal_scope().scope(),
             observation.lifecycle_incarnation(), observation.reference_generation().get(),
             worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::observed_source::source_identity::identity_kind::WorthQueryRuntimeSourceIdentity::new([11;32]),
@@ -52,9 +50,7 @@ pub fn suspend_restore_and_read() {
             .application
             .with_host_advancement(|phase| {
                 let borrowed_execution = phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture borrows its runtime request");
                 let execution = &borrowed_execution;
 
@@ -118,9 +114,7 @@ pub fn suspend_restore_and_read() {
             .application
             .with_host_advancement(|phase| {
                 let borrowed_execution = phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture borrows its runtime request");
                 let execution = &borrowed_execution;
 
@@ -148,9 +142,7 @@ pub fn suspend_restore_and_read() {
                     .unwrap()
                     .execute_for_test(
                         phase
-                            .checked_execution_request_for(
-                                (*application.runtime_for_test()).product_runtime_for_test(),
-                            )
+                            .checked_execution_request_for(application.product_runtime_for_test())
                             .expect("publication uses its runtime phase"),
                     )
             })
@@ -179,9 +171,7 @@ pub fn suspend_restore_and_read() {
             .application
             .with_host_advancement(|phase| {
                 let borrowed_execution = phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture borrows its runtime request");
                 let execution = &borrowed_execution;
 
@@ -215,9 +205,7 @@ pub fn suspend_restore_and_read() {
                     .unwrap()
                     .execute_for_test(
                         phase
-                            .checked_execution_request_for(
-                                (*application.runtime_for_test()).product_runtime_for_test(),
-                            )
+                            .checked_execution_request_for(application.product_runtime_for_test())
                             .expect("publication uses its runtime phase"),
                     )
             })
@@ -236,9 +224,7 @@ pub fn suspend_restore_and_read() {
             .application
             .with_host_advancement(|phase| {
                 let borrowed_execution = phase
-                    .checked_execution_request_for(
-                        (*world.application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(world.application.product_runtime_for_test())
                     .expect("fixture borrows its runtime request");
                 let execution = &borrowed_execution;
 
@@ -271,9 +257,7 @@ pub fn suspend_restore_and_read() {
                     .into_parts_for_test();
                 let observation = product.observation_for_test();
                 let execution = phase
-                    .checked_execution_request_for(
-                        (*application.runtime_for_test()).product_runtime_for_test(),
-                    )
+                    .checked_execution_request_for(application.product_runtime_for_test())
                     .unwrap();
                 let family = handle
                     .output_lineage
@@ -281,9 +265,7 @@ pub fn suspend_restore_and_read() {
                     .unwrap()
                     .resolve_current_family_for_test(
                         &execution,
-                        (*application.runtime_for_test())
-                            .authority_identity_for_test()
-                            .as_u64(),
+                        application.authority_identity_for_test().as_u64(),
                         &(*application.installed_schema_for_test()).binding_identity(),
                         receipt.principal_scope().scope(),
                         "test.retained-account-capacity",

@@ -76,7 +76,7 @@ where
                     "workflow approval authorization",
                 )
             })?;
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph.integration_handle().with_runtime(execution, |runtime| {
             let snapshot = security.snapshot_handle();
             if !authority
@@ -90,7 +90,7 @@ where
                     session,
                     relational: runtime,
                     snapshot,
-                    bridge: self.runtime.authorization.bridge(),
+                    bridge: self.authorization.bridge(),
                     installed,
                     request: authority.request(),
                     sample: &sample,
@@ -130,7 +130,7 @@ where
                         session,
                         relational: runtime,
                         snapshot,
-                        bridge: self.runtime.authorization.bridge(),
+                        bridge: self.authorization.bridge(),
                         installed,
                         request: support.request(),
                         sample: &sample,

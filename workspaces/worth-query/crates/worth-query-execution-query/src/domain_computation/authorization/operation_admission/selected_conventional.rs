@@ -101,7 +101,7 @@ where
     }
     let operation = current.operation();
     crate::domain_computation::authorization::admission::validate_admission_clock(
-        &runtime.runtime,
+        runtime.authorization_clock.admission_clock(),
         principal.principal().clock(),
         request,
         operation.operation(),
@@ -187,10 +187,10 @@ where
             graph_work: graph_work
                 .with_actor_authentication(principal.principal().retain_authentication()),
             authorization,
-            registry: &runtime.runtime.authorization,
+            registry: &runtime.authorization,
             preconditions,
             request,
-            clock: &runtime.runtime.authorization_clock,
+            clock: &runtime.authorization_clock,
             identity: admission_identity,
             resource_label: resource_binding_identity,
             capability_input: None,

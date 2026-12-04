@@ -64,7 +64,7 @@ fn conflicting_lowered_effects_cannot_stage_the_registered_candidate() {
             let admitted_session = admit_provider_session(
                 execution,
                 &mut running,
-                (*world.application.runtime_for_test()).primary_graph_authority_for_test(),
+                world.application.primary_graph_authority_for_test(),
                 attempt_basis.retained_product(),
                 mutation_run,
             )
@@ -75,7 +75,7 @@ fn conflicting_lowered_effects_cannot_stage_the_registered_candidate() {
                     provider_attempt,
                     attempt_basis,
                     WorthQueryProviderAttemptRegistrationContext::new_for_test(
-                        (*world.application.runtime_for_test()).primary_provider_for_test(),
+                        world.application.primary_provider_for_test(),
                         &admission,
                         idempotency,
                         outcome_identity,

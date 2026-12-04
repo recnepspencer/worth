@@ -26,11 +26,7 @@ impl<S: ApplicationSchema> WorthQueryCertificationManagedIndexRuntimeExt
         Vec<WorthQueryCertificationManagedIndexPages>,
         WorthQueryCertificationManagedIndexPagesDenial,
     > {
-        let views = self
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .managed_derived_views();
+        let views = self.primary_provider.graph_ref().managed_derived_views();
         crate::domain_computation::primary_graph::managed_views(views.as_ref())
             .ok_or(WorthQueryCertificationManagedIndexPagesDenial::MissingProgram)?
             .inspect_source_pages()

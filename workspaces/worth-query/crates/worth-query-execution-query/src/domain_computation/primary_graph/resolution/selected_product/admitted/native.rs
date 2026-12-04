@@ -39,14 +39,14 @@ impl<'runtime, Schema: ApplicationSchema>
     {
         let binding = installed_binding.binding();
         validate_principal_clock(
-            &self.application().runtime,
+            self.application().authorization_clock.admission_clock(),
             external.clock(),
             scope,
             binding,
         )?;
         admit_resolution_request(scope, binding, external.is_expired())?;
         self.require_principal_environment(external, binding)?;
-        let runtime = self.application().runtime.execution();
+        let runtime = self.application().execution();
         if let Some(validated) = validated {
             if !runtime
                 .installed_packages()
@@ -138,7 +138,7 @@ impl<'runtime, Schema: ApplicationSchema>
             Ok(evidence)
         })?;
         validate_principal_clock(
-            &self.application().runtime,
+            self.application().authorization_clock.admission_clock(),
             external.clock(),
             scope,
             binding,

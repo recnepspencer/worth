@@ -37,7 +37,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 WorthQueryMutationHandlerWork::NotStarted,
             )
         };
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return refused(MutationHandlerExecutionDenial::ForeignAdvancementPhase(
@@ -46,9 +46,9 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             }
         };
         if let Err(denial) = admission.validate_mutation_entry(
-            self.runtime.authority_identity(),
+            self.authority_identity(),
             &self.installed_schema.binding_identity(),
-            &self.runtime.installed_operations,
+            &self.installed_operations,
         ) {
             return refused(denial);
         }
@@ -133,7 +133,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 WorthQueryMutationHandlerWork::NotStarted,
             )
         };
-        let execution = match execution_request_for(phase, &self.runtime.product_runtime) {
+        let execution = match execution_request_for(phase, &self.product_runtime) {
             Ok(execution) => execution,
             Err(cause) => {
                 return refused(MutationHandlerExecutionDenial::ForeignAdvancementPhase(

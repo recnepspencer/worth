@@ -34,12 +34,11 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             })
             .ok_or_else(foreign)?;
         let publisher = self
-            .runtime
             .primary_provider
             .graph_ref()
             .application_publication_ref()
             .ok_or_else(foreign)?;
-        let graph = self.runtime.primary_graph().ok_or_else(foreign)?;
+        let graph = self.primary_graph().ok_or_else(foreign)?;
         let meaning = worth_relational::facade::mvcc::RequiredOutputPublicationMeaning {
             implementation:
                 worth_relational::facade::mvcc::RequiredOutputProducingImplementation::new(
@@ -66,15 +65,14 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
                 .map_err(native_denial)
         })?;
         if let Some(prior) = restored {
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .graph_ref()
                 .output_lineage_ref()
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .record_native_restored_prior(
                     execution,
-                    self.runtime.authority_identity().as_u64(),
+                    self.authority_identity().as_u64(),
                     &self.installed_schema.binding_identity(),
                     selected.product().observation(),
                     prior,

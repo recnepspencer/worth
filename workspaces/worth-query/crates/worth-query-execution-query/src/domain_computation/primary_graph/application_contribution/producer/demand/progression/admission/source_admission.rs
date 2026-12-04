@@ -33,7 +33,7 @@ where
         let selected_product = source_selection.selected_product();
         let limits = self.output_demand_resource_profile().constrain(limits);
 
-        let observed_source = self.runtime.output_demands.retain_readmission_source(
+        let observed_source = self.outputs.output_demands.retain_readmission_source(
             observed_source,
             limits,
             retained_program_basis.clone(),
@@ -117,7 +117,7 @@ where
         };
         if let Some(readmitted) = restored {
             let restored = &readmitted.restored;
-            let (interest, newly_adopted) = self.runtime.output_demands.admit_restored(
+            let (interest, newly_adopted) = self.outputs.output_demands.admit_restored(
                 key,
                 source_scope,
                 product_occurrence,
@@ -137,7 +137,7 @@ where
             let observed_source = observed_source.install(&interest, installed_entry.clone())?;
             self.prepare_demand_recording(execution, &interest, &observed_source)?;
             return Ok(WorthQueryAdmittedOutputDemand {
-                runtime_authority: self.runtime.authority_identity().as_u64(),
+                runtime_authority: self.authority_identity().as_u64(),
                 schema_binding: self.installed_schema.binding_identity(),
                 selected,
                 installed_entry,
@@ -159,7 +159,7 @@ where
         }
         let (interest, join_pause) = match performed_source {
             Some(source_commit) => (
-                self.runtime.output_demands.admit_performed(
+                self.outputs.output_demands.admit_performed(
                     key,
                     &source_commit,
                     source_scope,
@@ -167,7 +167,7 @@ where
                 )?,
                 None,
             ),
-            None => self.runtime.output_demands.admit(
+            None => self.outputs.output_demands.admit(
                 key,
                 Some(SelectedOutputAdmission::new(
                     observed_source.selected_product_commit().ok_or_else(|| {
@@ -194,7 +194,7 @@ where
         self.prepare_demand_recording(execution, &interest, &observed_source)?;
         crate::domain_computation::primary_graph::application_output_demand::observe_stable_join_admission(join_pause);
         Ok(WorthQueryAdmittedOutputDemand {
-            runtime_authority: self.runtime.authority_identity().as_u64(),
+            runtime_authority: self.authority_identity().as_u64(),
             schema_binding: self.installed_schema.binding_identity(),
             selected,
             installed_entry,

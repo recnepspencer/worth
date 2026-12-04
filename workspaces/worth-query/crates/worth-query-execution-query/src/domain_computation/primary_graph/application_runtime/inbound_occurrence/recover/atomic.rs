@@ -40,7 +40,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(|cause| Denial::ExecutionDenied(advancement_denial(cause)))?;
         let owner = accepted.owner();
         let original = owner.committed_product_publication();
-        let provider = &self.runtime.primary_provider;
+        let provider = &self.primary_provider;
         let terminal = provider
             .lookup_completed_inbound(owner.record().correlation())
             .map_err(|_| Denial::TerminalCleanupUnavailable)?

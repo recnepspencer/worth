@@ -42,8 +42,8 @@ where
         >,
 {
     let mut program = complete()?;
-    let identity_execution = execution_request_for(phase, &runtime.runtime.product_runtime)
-        .map_err(|cause| {
+    let identity_execution =
+        execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
             denial(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                 "producer content phase",
@@ -53,7 +53,7 @@ where
         .producer_idempotency_identities::<Operation<Schema, Binding>>(
             runtime,
             &phase
-                .checked_execution_request_for(&runtime.runtime.product_runtime)
+                .checked_execution_request_for(&runtime.product_runtime)
                 .map_err(|stop| {
                     denial(
                         WorthQueryOutputDemandDenialKind::ExecutionRequest(stop),

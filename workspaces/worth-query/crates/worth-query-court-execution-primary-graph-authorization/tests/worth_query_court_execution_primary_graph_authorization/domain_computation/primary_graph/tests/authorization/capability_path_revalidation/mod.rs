@@ -50,7 +50,7 @@ fn final_commit_rejects_a_replacement_policy_path_for_the_same_grant() {
         .expect("the fixture read owns its installed host call");
     let commit_authorization = admission
         .take_authorization_dependencies_for_test(
-            (*(*world.application.runtime_for_test()).authorization_for_test()).bridge(),
+            (*world.application.authorization_for_test()).bridge(),
         )
         .unwrap();
 
@@ -67,7 +67,7 @@ fn final_commit_rejects_a_replacement_policy_path_for_the_same_grant() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let commit_lane = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let commit_lane = (*world.application.primary_provider_for_test())
         .application_branch_commit_lane_for_test(
             admission
                 .graph_work_for_test()
@@ -124,9 +124,7 @@ pub fn replace_grantor_with_custodian(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let grantor_kind = *graph
         .layout_for_test()
         .relation(CapabilityGrantor::reference().name())

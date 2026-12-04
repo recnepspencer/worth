@@ -18,7 +18,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
             != workflow
                 .runtime()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64()
         {
@@ -56,7 +56,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
             selected
                 .application()
                 .inner
-                .runtime
+                .execution()
                 .authority_identity()
                 .as_u64(),
             workflow.workflow_spec_for(selected),

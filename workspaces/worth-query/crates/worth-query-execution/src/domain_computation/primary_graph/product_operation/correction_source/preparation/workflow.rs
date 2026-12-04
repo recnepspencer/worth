@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::workflow::correction::{
     retain_current_continuation, unavailable, PreparedWorkflowCorrection,
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -36,9 +36,9 @@ where
         };
     };
     let application = target.application();
-    let execution = execution_request_for(phase, application.inner.runtime.product_runtime_ref())
+    let execution = execution_request_for(phase, &application.inner.product_runtime)
         .map_err(|_| Denial::ForeignPhase)?;
-    application.inner.runtime.primary_provider_ref().graph_ref().with_runtime(&execution, |runtime| {
+    (&application.inner.primary_provider).graph_ref().with_runtime(&execution, |runtime| {
         let basis = target.product().relational_basis();
         crate::domain_computation::primary_graph::index_currency::ensure_selected_field_indexes_admitted(
             &execution,

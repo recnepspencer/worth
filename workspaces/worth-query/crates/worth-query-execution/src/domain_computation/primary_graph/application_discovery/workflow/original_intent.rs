@@ -10,7 +10,7 @@ use crate::domain_computation::primary_graph::index_currency::SelectedFieldIndex
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::AdmittedCapabilityAccessInspectionPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
@@ -74,15 +74,11 @@ where
     {
         return Err(Denial::PolicyMismatch);
     }
-    let execution = execution_request_for(
-        phase,
-        current.application().inner.runtime.product_runtime_ref(),
-    )
-    .map_err(Denial::Phase)?;
+    let execution = execution_request_for(phase, &current.application().inner.product_runtime)
+        .map_err(Denial::Phase)?;
     let graph = current
         .application()
         .inner
-        .runtime
         .primary_graph()
         .ok_or(Denial::BasisUnavailable)?;
     let snapshot = data

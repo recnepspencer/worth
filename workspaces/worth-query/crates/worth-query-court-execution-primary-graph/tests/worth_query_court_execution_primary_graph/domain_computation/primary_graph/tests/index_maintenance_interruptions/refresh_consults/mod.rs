@@ -6,7 +6,8 @@ fn refresh_preserves_the_stop_at_every_counted_consult() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     let world = installed_world(&[("counted-refresh", WorthQueryPrincipalMappingStatus::Enabled)]);
-    let handle = (*world.application.runtime_for_test())
+    let handle = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test();

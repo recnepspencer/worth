@@ -6,7 +6,6 @@ use worth_merge_algebra::custody_gate::{
     ProgramEpoch,
 };
 
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_world::facade::ProductBranchObservation;
 
@@ -86,11 +85,7 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn lock_sett
     target: &ProductBranchObservation,
     source: &ProductBranchObservation,
 ) -> Result<std::sync::MutexGuard<'a, ()>, Denial> {
-    let turn = application
-        .inner
-        .runtime
-        .product_runtime_ref()
-        .workspace_gesture_turn();
+    let turn = application.inner.product_runtime.workspace_gesture_turn();
     let occurrences = [target, source].map(|branch| branch.lifecycle_incarnation().ordinal());
     match application
         .branches()
@@ -106,17 +101,14 @@ pub(in crate::domain_computation::primary_graph::product_operation) fn lock_sett
 /// indeterminate fate cannot certify a clear branch.
 pub(in crate::domain_computation::primary_graph::product_operation) fn lock_settled_aftermath<
     'a,
-    Schema: ApplicationSchema,
 >(
-    application: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    registry: &'a crate::domain_computation::managed_run::WorthQueryRecoveryHandleRegistry,
+    journal: &crate::domain_computation::application_aftermath::dispatch_journal::WorthQueryDispatchJournal,
     target: &ProductBranchObservation,
     source: &ProductBranchObservation,
 ) -> Result<std::sync::MutexGuard<'a, ()>, Denial> {
-    let runtime = &application.inner.runtime;
     let branches = [target, source].map(ProductBranchObservation::lifecycle_incarnation);
-    let registry = runtime.recovery_handles_ref();
     let fence = registry.lock_minting();
-    let journal = runtime.dispatch_journal_ref();
     let open = |branch: worth_runtime_world::facade::ProductBranchIncarnation| {
         if journal.is_durable() {
             journal

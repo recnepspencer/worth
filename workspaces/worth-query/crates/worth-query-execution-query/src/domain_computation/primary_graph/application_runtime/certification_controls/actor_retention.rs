@@ -13,14 +13,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         (usize, usize),
         worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial,
     > {
-        let execution = execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
+        let execution = execution_request_for(phase, &self.product_runtime).map_err(|_| {
             worth_query_execution_runtime::facade::WorthQueryApplicationAttemptDenial::new(
                 worth_query_execution_contracts::facade::WorthQueryApplicationAttemptDenialKind::ForeignPhase,
                 "actor retention",
             )
         })?;
         let handle = self
-            .runtime
             .primary_graph()
             .expect("installed primary graph")
             .integration_handle();

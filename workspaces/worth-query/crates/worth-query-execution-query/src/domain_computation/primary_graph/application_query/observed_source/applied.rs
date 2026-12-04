@@ -187,7 +187,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         };
         let meaning = self
-            .runtime
             .source_meanings()
             .intern_applied_compared(
                 &query,
@@ -205,7 +204,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .into_source_query_stop(query_name)
             })?;
         let graph = self
-            .runtime
             .primary_graph()
             .ok_or(super::super::SourceQueryObservationStop::ForeignClosure)?;
         let facts = fact_conversion::applied_facts(
@@ -233,7 +231,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let authorization = crate::domain_computation::primary_graph::application_attempt::SourceReadAuthorization::retain_applied_query(
             execution, &proof, plan.query.binding_observation().cloned().ok_or(super::super::SourceQueryObservationStop::ForeignClosure)?,
             query, plan.principal.principal_entity_id(), plan.scope.entity_id(), candidate.candidate_identity(),
-            plan.authorization, &self.runtime.authorization, &allocation,
+            plan.authorization, &self.authorization, &allocation,
         ).map_err(admission)?;
         let closure = super::super::SourceQueryReadClosure::retain_applied(
             execution,

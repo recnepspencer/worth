@@ -194,7 +194,7 @@ where
         super::capability_observation::WorthQueryObservedCapabilityDecision,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::ForeignRuntime,
@@ -215,32 +215,32 @@ where
             .with_runtime(execution, |runtime| {
                 let snapshot = security.snapshot_handle();
 
-                self.runtime
-                    .validate_active_capability_currentness(
-                        execution,
+                active_currentness::validate_active_capability_currentness(
+                    &self.authorization,
+                    execution,
+                    runtime,
+                    snapshot,
+                    authorization,
+                    refresh,
+                )
+                .and_then(|()| {
+                    WorthQueryCapabilityRevalidationObservation::new(
+                        refresh.session,
                         runtime,
                         snapshot,
-                        authorization,
-                        refresh,
+                        self.authorization.bridge(),
+                        refresh.installed,
+                        authorization.request(),
+                        &refresh.sample,
                     )
-                    .and_then(|()| {
-                        WorthQueryCapabilityRevalidationObservation::new(
-                            refresh.session,
-                            runtime,
-                            snapshot,
-                            self.runtime.authorization.bridge(),
-                            refresh.installed,
-                            authorization.request(),
-                            &refresh.sample,
-                        )
-                        .observe_governed_capability(
-                            execution,
-                            self,
-                            WorthQueryCapabilityObservationPosture::Active,
-                            Some(authorization.grant()),
-                            Some(authorization.decision()),
-                        )
-                    })
+                    .observe_governed_capability(
+                        execution,
+                        self,
+                        WorthQueryCapabilityObservationPosture::Active,
+                        Some(authorization.grant()),
+                        Some(authorization.decision()),
+                    )
+                })
             })?;
         Ok(observed)
     }
@@ -315,7 +315,7 @@ where
         super::capability_observation::WorthQueryObservedCapabilityDecision,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::ForeignRuntime,
@@ -340,7 +340,7 @@ where
                     refresh.session,
                     runtime,
                     snapshot,
-                    self.runtime.authorization.bridge(),
+                    self.authorization.bridge(),
                     refresh.installed,
                     supporting.request(),
                     &refresh.sample,

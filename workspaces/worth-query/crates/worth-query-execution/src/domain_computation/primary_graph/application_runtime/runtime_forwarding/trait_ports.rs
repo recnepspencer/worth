@@ -1,8 +1,6 @@
 //! Forwarding implementations of lower-layer port and extension traits on
 //! `WorthQueryPrimaryGraphApplicationRuntime` and `WorthQuerySelectedProductOperation`.
 
-use std::any::Any;
-
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::{
     CommitAuthorizationRuntimePort, EffectProgramOriginalInputRuntimePort,
@@ -48,11 +46,6 @@ impl<Schema: 'static> ApplicationRuntimeRef<Schema>
     fn runtime_inner(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
         &self.inner
     }
-
-    #[inline]
-    fn outer_application_any(&self) -> Option<&(dyn Any + Send + Sync)> {
-        Some(self)
-    }
 }
 
 impl<Schema: 'static, Program> ApplicationRuntimeRef<Schema>
@@ -66,10 +59,6 @@ impl<Schema: 'static, Program> ApplicationRuntimeRef<Schema>
         &self.runtime().inner
     }
 
-    #[inline]
-    fn outer_application_any(&self) -> Option<&(dyn Any + Send + Sync)> {
-        Some(self.runtime())
-    }
 }
 
 impl<Schema> RuntimeAuthorityPort for WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -190,7 +179,7 @@ impl<Schema: ApplicationSchema> EffectProgramOriginalInputRuntimePort<Schema>
     for WorthQueryPrimaryGraphApplicationRuntime<Schema>
 {
     fn authority_identity(&self) -> WorthQueryRuntimeAuthorityIdentity {
-        self.inner.authority_identity()
+        self.inner.execution().authority_identity()
     }
 
     fn installed_schema(&self) -> &WorthQueryInstalledApplicationSchema<Schema> {

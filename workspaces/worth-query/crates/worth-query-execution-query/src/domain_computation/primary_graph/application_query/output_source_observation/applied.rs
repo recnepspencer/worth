@@ -113,7 +113,6 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         };
         let graph = self
             .application
-            .runtime
             .primary_graph()
             .ok_or(Stop::ForeignClosure)?;
         // The candidate is the authority for which record the key names.

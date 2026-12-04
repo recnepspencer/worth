@@ -12,7 +12,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         let execution = execution_request_for(phase, self.product_runtime())?;
         let graph = self
-            .runtime
             .retain_primary_graph_integration_handle()
             .expect("installed primary graph");
         graph.with_runtime(&execution, |runtime| {
@@ -43,7 +42,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
     ) -> Result<usize, worth_query_execution_contracts::facade::WorthQueryAdvancementDenial> {
         let execution = execution_request_for(phase, self.product_runtime())?;
         let graph = self
-            .runtime
             .retain_primary_graph_integration_handle()
             .expect("installed primary graph");
         Ok(graph.with_query_runtime(&execution, |runtime, layout| {
@@ -75,7 +73,6 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             .select(phase)
             .expect("the observed branch selects");
         let graph = self
-            .runtime
             .retain_primary_graph_integration_handle()
             .expect("installed primary graph");
         Ok(graph.with_query_runtime(&execution, |runtime, layout| {

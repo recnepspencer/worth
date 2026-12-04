@@ -19,7 +19,8 @@ fn started_revision_reader_refuses_unmanaged_and_unrostered_current_truth() {
             installed_provenance_support(world.application.installed_schema());
         let lease = payer();
         let execution = ExecutionRequest::leased(&lease);
-        let layout = (*(*world.application.runtime_for_test())
+        let layout = (*world
+            .application
             .primary_graph_for_test()
             .unwrap()
             .layout_for_test())
@@ -47,7 +48,8 @@ fn started_revision_reader_refuses_unmanaged_and_unrostered_current_truth() {
             },
         );
         let selected = selected(&world, &execution);
-        let handle = (*world.application.runtime_for_test())
+        let handle = world
+            .application
             .primary_graph_for_test()
             .unwrap()
             .integration_handle_for_test();
@@ -103,7 +105,8 @@ fn started_revision_missing_current_field_is_rejected_by_native_restore_before_p
     let (support, original, _) = installed_provenance_support(world.application.installed_schema());
     let lease = payer();
     let execution = ExecutionRequest::leased(&lease);
-    let layout = (*(*world.application.runtime_for_test())
+    let layout = (*world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())
@@ -117,7 +120,8 @@ fn started_revision_missing_current_field_is_rejected_by_native_restore_before_p
         "missing-current",
         admitted_actor(&world),
     );
-    let handle = (*world.application.runtime_for_test())
+    let handle = world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .integration_handle_for_test();

@@ -1,10 +1,10 @@
 //! Conditional roots settle in the candidate, never in a post-commit carrier.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    application_contribution::authored_edit::UnseenAuthoredEnvelope,
     application_output_demand::PreparedOutputRootKind, WorthQueryApplicationCommitOutcome,
     WorthQueryApplicationIdempotencyBinding, WorthQueryPreparedCorrectionSource,
 };
+use crate::publication_boundary::authored_edit::UnseenAuthoredEnvelope;
 use worth_query_declaration::facade::{
     application_operation::{ApplicationMutationBinding, ApplicationMutationIdentities},
     application_program::ApplicationDiscoveredOutputRoot,

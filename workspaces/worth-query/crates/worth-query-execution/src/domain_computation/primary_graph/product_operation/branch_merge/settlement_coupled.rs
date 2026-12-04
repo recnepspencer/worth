@@ -27,7 +27,7 @@ use worth_query_execution_attempt::facade::domain_computation::primary_graph::pr
 };
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -100,8 +100,7 @@ pub fn settlement_merge_publication_binding<Schema: ApplicationSchema>(
     let program = super::custody::selected_program(application, phase, &admitted_head)?;
     let mut binding = application
         .inner
-        .runtime
-        .product_runtime_ref()
+        .product_runtime
         .publication_binding(admitted_head);
     if let Some(program) = &program {
         binding
@@ -152,7 +151,7 @@ pub(super) fn publish_settlement_coupled_with<Schema: ApplicationSchema>(
     if !coordination.admits(binding.observation()) {
         return Err(Denial::NotAdmissible.into());
     }
-    let provider = application.inner.runtime.primary_provider_ref();
+    let provider = &application.inner.primary_provider;
     let allocation = execution.allocation_policy();
     let (proposal, prepared) = WorthQueryPreparedSettlementCommit::prepare(
         &execution, provider, binding, candidate, predicate, allocation,

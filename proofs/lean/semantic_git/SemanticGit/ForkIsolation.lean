@@ -9,8 +9,8 @@ proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolatio
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:61-66 sha256:62de6ebd9b6fbb46bb9072c88effe95cad54e22d89e283767d889ec87a6c8e74
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:78-94 sha256:f83d30c026ab7a52172b3df3a587f296b32f74b34eb5463db58cff899061b80c
 proof-mirror: crates/worth-foundational/src/durability/environment_fork/isolation.rs:98-118 sha256:33b2d1a8b20285048a0ef5d805cf195d9c5e3bf01843d08b18757846f697cf16
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:15-24 sha256:7ec7fdc0a0ee7511021ba26ba629f8b6fed4dff60d036b0281fbcee9ab06f372
-proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:28-43 sha256:3d2444589d66213ccfddf657bf975e0f32a95ed3396a35bfa815c4367c103ea5
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:15-24 sha256:de28a9b6be9f182e654086ca4b711b5ac6fcc2dddc6ae925fc3244e46067f4e2
+proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/external_dispatch/environment.rs:28-42 sha256:4360d50945a21f91ca6ad4968c285bcca81843ff2f2bc8a8ea97dcd59436b2ae
 
 Models `EnvironmentIsolation::decide` and `admits_under`
 (`crates/worth-foundational/src/durability/environment_fork/isolation.rs`) and

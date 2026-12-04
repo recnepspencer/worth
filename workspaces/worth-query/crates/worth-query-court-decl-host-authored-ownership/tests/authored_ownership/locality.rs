@@ -82,7 +82,6 @@ where
     let mut encoded = definition.encode::<OwnershipModelBindings, T>(row).unwrap();
     let layout = host
         .runtime()
-        .runtime_for_test()
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test();

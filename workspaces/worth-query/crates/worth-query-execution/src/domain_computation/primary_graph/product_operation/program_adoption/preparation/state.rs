@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -103,8 +103,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
     selected
         .application()
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .application_attempt_operation_control_ref()
         .record_branch_adoption_preparation(selected.product().product_branch());
     admission.validate_current_authority().map_err(|cause| WorthQueryBranchAdoptionPreparationDenial::Authorization(super::super::authorization::WorthQueryProgramAdoptionAuthorizationDenial::Authorization(cause)))?;
@@ -158,7 +157,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         .activation()
         .published()
         .ok_or(WorthQueryBranchAdoptionPreparationDenial::ProgramActivationUnavailable)?;
-    let graph = &application.inner.runtime.primary_provider_ref().graph_ref();
+    let graph = &(&application.inner.primary_provider).graph_ref();
     let layout = graph.layout_ref().program_activation().clone();
     let basis = selected.product().relational_basis();
 
@@ -178,7 +177,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         let workflow_request = WorkflowAdoptionInventoryRequest {
             layout: graph.layout_ref().workflow(),
             branch_occurrence: selected.product().product_branch().occurrence_ordinal(),
-            coverage: &application.inner.runtime.workflow_coverage_ref(),
+            coverage: &&application.inner.workflow_coverage,
             requirements: &requirements,
             source: &source,
             target,
@@ -265,8 +264,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
     let disposition = selected
         .application()
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .unpublished_idempotency_disposition();
     admission.validate_current_authority().map_err(|cause| WorthQueryBranchAdoptionPreparationDenial::Authorization(super::super::authorization::WorthQueryProgramAdoptionAuthorizationDenial::Authorization(cause)))?;
     use super::super::publication::preparation::{
@@ -297,8 +295,7 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
         owner_identity: selected
             .application()
             .inner
-            .runtime
-            .product_runtime_ref()
+            .product_runtime
             .owner_ref()
             .owner_identity(),
         source,

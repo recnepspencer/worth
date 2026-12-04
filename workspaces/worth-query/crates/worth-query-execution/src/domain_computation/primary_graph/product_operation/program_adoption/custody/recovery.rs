@@ -1,5 +1,5 @@
 use crate::basis::WorthQueryProductBranchAdmissionRefusalKind as AdmissionRefusal;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
@@ -135,12 +135,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request: &WorthQueryRequestScope,
     ) -> Result<RecoveryOutcome<BranchAdoption>, RecoveryFailure<BranchAdoption>> {
-        let _execution = match phase
-            .checked_execution_request_for(self.application().inner.runtime.product_runtime_ref())
-        {
-            Ok(execution) => execution,
-            Err(cause) => return Err(failure(RecoveryStage::ExecutionDenied(cause), recovery)),
-        };
+        let _execution =
+            match phase.checked_execution_request_for(&self.application().inner.product_runtime) {
+                Ok(execution) => execution,
+                Err(cause) => return Err(failure(RecoveryStage::ExecutionDenied(cause), recovery)),
+            };
         use super::super::authorization::{AdoptionEffect, AdoptionEffectOutcome};
         let target = *recovery.target();
         match self.with_program_adoption(
@@ -205,24 +204,23 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             recovery,
             request,
             |phase, recovery| {
-                let phase_request =
-                    match execution_request_for(&phase, self.inner.runtime.product_runtime_ref()) {
-                        Ok(request) => request,
-                        Err(_) => {
-                            return Err((
-                                crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
-                                    AdmissionRefusal::ForeignPhase,
-                                ),
-                                recovery,
-                            ))
-                        }
-                    };
+                let phase_request = match execution_request_for(&phase, &self.inner.product_runtime)
+                {
+                    Ok(request) => request,
+                    Err(_) => {
+                        return Err((
+                            crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
+                                AdmissionRefusal::ForeignPhase,
+                            ),
+                            recovery,
+                        ))
+                    }
+                };
                 let execution = &phase_request;
 
                 let product = match self
                     .inner
-                    .runtime
-                    .product_runtime_ref()
+                    .product_runtime
                     .admit_product_occurrence(branch.occurrence())
                 {
                     Ok(product) => product,

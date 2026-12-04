@@ -25,7 +25,7 @@ fn map_read_preserves_its_callers_work_stop_and_releases_transient_memory() {
                     WorthQueryPrincipalResolutionMode::Ordinary,
                 )
                 .unwrap();
-            let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let field = select_field::<_, _, _, String, _, _>(ExecutionRecords, Account, AccountPolicy, "AccountStatus");
             let locator = (*graph
                 .layout_for_test())

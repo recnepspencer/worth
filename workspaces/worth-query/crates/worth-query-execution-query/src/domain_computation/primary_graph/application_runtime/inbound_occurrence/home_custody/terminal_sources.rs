@@ -12,11 +12,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     {
         use crate::domain_computation::primary_graph::provider::inbound_terminal_index::InboundTerminalSource;
         let originals = self
-            .runtime
             .primary_provider
             .readmit_inbound_completion_sources(
                 execution,
-                &self.runtime.product_runtime.owner_ref().observation_port(),
+                &self.product_runtime.owner_ref().observation_port(),
                 unpublished_native,
             )
             .map_err(super::super::rebuild::completion_read_denial)?;
@@ -29,8 +28,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let InboundTerminalSource::Readmitted { world, entity } = source else {
                 unreachable!("actual readmitted source")
             };
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .retain_readmitted_inbound_terminal(terminal, world, entity)?;
         }
         Ok(())

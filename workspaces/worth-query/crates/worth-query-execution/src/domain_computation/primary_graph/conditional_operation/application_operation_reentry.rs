@@ -291,11 +291,10 @@ where
             admission_canonical_work,
         });
     }
-    use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
     match runtime
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .live_conditional_key_fate(&product.publication_binding(), idempotency.binding())
     {
         Ok(Some(fate)) => {

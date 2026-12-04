@@ -47,7 +47,6 @@ impl SourceQueryReadClosure {
             .map_err(CompanionPreflightStop::Execution)?;
         Ok(Arc::new(Self {
             control: application
-                .runtime
                 .primary_provider
                 .application_attempt_operation_control_ref()
                 .clone(),

@@ -14,8 +14,7 @@ impl<Schema: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRunti
             return Ok(true);
         };
         own_effect_observation::record(Stage::OwnPublicationContinuation);
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .caller_pass
             .run_interleaving();

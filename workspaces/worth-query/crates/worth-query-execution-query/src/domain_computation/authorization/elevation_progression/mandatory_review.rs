@@ -53,7 +53,7 @@ where
         WorthQueryElevationLifecycleOperationRole::CompleteReview,
     )?;
     if !mandatory.belongs_to_lifecycle(
-        runtime.runtime.authority_identity(),
+        runtime.authority_identity(),
         access.graph_work_branch(),
         capability_identity,
         installed.capability_authority_identity().as_ref(),
@@ -71,7 +71,6 @@ where
     }
     let lifecycle = installed.elevation().as_ref().unwrap();
     let sample = runtime
-        .runtime
         .authorization_clock
         .sample(lifecycle.temporal.timeline)
         .map_err(|cause| {

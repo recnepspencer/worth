@@ -21,7 +21,6 @@
       "domain_computation::primary_graph::facade",
       "domain_computation::primary_graph::facade_exports",
       "domain_computation::primary_graph::application_runtime",
-      "domain_computation::primary_graph::application_runtime_core",
       "domain_computation::primary_graph::application_installation",
       "domain_computation::primary_graph::application_entry",
       "domain_computation::primary_graph::application_resource",

@@ -1,6 +1,6 @@
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionMode;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -51,7 +51,6 @@ impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {
         let graph = self
             .runtime
             .inner
-            .runtime
             .primary_graph()
             .ok_or(ResourceAdmissionDenial::MissingGraph)?;
         let resolution = graph.retain_entity_resolution_context();
@@ -64,7 +63,7 @@ impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {
                         execution,
                         relational,
                         snapshot,
-                        self.runtime.inner.runtime.authorization_ref().bridge(),
+                        (&self.runtime.inner.authorization).bridge(),
                     )
                     .map_err(|kind| {
                         ResourceAdmissionDenial::Authorization(
@@ -77,7 +76,7 @@ impl<Schema: ApplicationSchema, Scope> ResourceActionRead<'_, Schema, Scope> {
                             execution,
                             relational,
                             snapshot,
-                            self.runtime.inner.runtime.authorization_ref().bridge(),
+                            (&self.runtime.inner.authorization).bridge(),
                         )
                         .map_err(|kind| {
                             ResourceAdmissionDenial::DisclosureAuthorization(

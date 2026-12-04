@@ -36,7 +36,7 @@ where
     ) -> Result<Option<ReadmittedOutput>, WorthQueryOutputDemandDenial> {
         let checkpoint_source = source_epoch.checkpoint_identity();
         let Some(readmitted) = self
-            .runtime
+            .outputs
             .recovered_outputs
             .matching_source_partition(source_scope, observed_source.partition_identity())
             .find(|readmitted| {
@@ -54,8 +54,7 @@ where
             .observation
             .as_ref()
             .or_else(|| {
-                self.runtime
-                    .product_runtime
+                self.product_runtime
                     .recovered_root_authority_ref()
                     .as_ref()
                     .map(|authority| authority.product_branch())
@@ -73,7 +72,6 @@ where
         }
         // A restored row posts the settlement candidate selection recorded.
         let Some(settlement) = self
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -81,7 +79,7 @@ where
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .restored_settlement_identity(
                 output_binding,
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 self.installed_schema.binding_identity(),
                 source_scope,
                 observation,
@@ -137,7 +135,6 @@ where
             return Ok(None);
         }
         let current_head = self
-            .runtime
             .product_runtime
             .owner_ref()
             .observation_port()
@@ -153,7 +150,7 @@ where
                 return Ok(None);
             }
         }
-        let graph = self.runtime.primary_graph().ok_or_else(|| {
+        let graph = self.primary_graph().ok_or_else(|| {
             denial(
                 WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,
                 "",
@@ -218,14 +215,14 @@ where
             )
         })?;
         let recorded = self
-            .runtime.primary_provider
+            .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .record_restoration(
                 output_binding,
-                self.runtime.authority_identity().as_u64(),
+                self.authority_identity().as_u64(),
                 self.installed_schema.binding_identity(),
                 source_scope,
                 &restored.observation,
@@ -260,8 +257,7 @@ where
                 .relational_basis()
                 .identity()
                 .branch_id();
-            self.runtime
-                .primary_provider
+            self.primary_provider
                 .graph_ref()
                 .source_owner_ref()
                 .invalidation_owner
@@ -282,7 +278,6 @@ where
         readmitted: &ReadmittedOutput,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
         let facts = self
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -319,7 +314,7 @@ where
         let facts = recorded_facts
             .for_comparison()
             .ok_or_else(missing_verified_root)?;
-        let source_owner = self.runtime.primary_provider.graph_ref().source_owner_ref();
+        let source_owner = self.primary_provider.graph_ref().source_owner_ref();
         source_owner
             .mint_mark_cell_at_head(execution, head.branch_id())
             .map_err(|stop| match stop {

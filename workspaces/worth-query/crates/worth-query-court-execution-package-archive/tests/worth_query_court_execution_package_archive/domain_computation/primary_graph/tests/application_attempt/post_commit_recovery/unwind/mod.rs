@@ -13,7 +13,7 @@ fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
             world.selected_product(&(phase).test_host_request_for_test())
         })
         .expect("the fixture read owns its installed host call");
-    let _live = (*(*world.application.runtime_for_test()).primary_provider_for_test())
+    let _live = (*world.application.primary_provider_for_test())
         .observe_application_commit_causality_for_test(selected.product());
     let request = live_scope();
     let principal = world
@@ -80,7 +80,7 @@ fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
         "the post-Performed unwind must occur exactly once"
     );
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .pending_application_publication_count_for_test(),
         0,
         "the internal exact retry must retire the recovered slot"
@@ -114,20 +114,18 @@ fn unwind_after_performed_publication_preserves_one_exact_retriable_record() {
     );
     assert_eq!(recovered.emitted_effect_count(), 1);
     assert_eq!(
-        (*(*world.application.runtime_for_test()).primary_provider_for_test())
+        (*world.application.primary_provider_for_test())
             .pending_application_publication_count_for_test(),
         0,
         "terminal recovery must disarm and retire the exact slot"
     );
     let owner_evidence = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .observe_completed_application_for_test(first_receipt.commit_reference())
         .expect("actual retained dispatch custody remains with its owner");
     let emissions = world
         .application
-        .runtime_for_test()
         .primary_provider_for_test()
         .committed_application_emissions_for_test(
             owner_evidence.committed_product_publication_for_test(),

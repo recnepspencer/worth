@@ -144,7 +144,7 @@ impl OriginalSettledProducerObservationExt for OriginalSettledProducerObservatio
         product: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> bool {
         self.matches_occurrence(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
             product,
         )
@@ -187,7 +187,6 @@ fn capture_settled_observation<Schema: worth_query_installation::facade::Applica
         | OriginalSettledProducerSource::StableReused {
             settlement: identity,
         } => runtime
-            .runtime
             .primary_provider
             .graph_ref()
             .output_lineage_ref()
@@ -200,7 +199,7 @@ fn capture_settled_observation<Schema: worth_query_installation::facade::Applica
         | OriginalSettledProducerSource::Restored { .. } => None,
     };
     Ok(Arc::new(OriginalSettledProducerObservation {
-        runtime_authority: runtime.runtime.authority_identity().as_u64(),
+        runtime_authority: runtime.authority_identity().as_u64(),
         schema: runtime.installed_schema.binding_identity(),
         read: WorthQueryProductBranchReadIdentity::from_observation(product.observation()),
         source,
@@ -253,7 +252,7 @@ impl OutputDemandSettlementRuntimeExt for WorthQueryOutputDemandSettlement {
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     ) -> bool {
         self.matches_runtime_owner(
-            runtime.runtime.authority_identity().as_u64(),
+            runtime.authority_identity().as_u64(),
             &runtime.installed_schema.binding_identity(),
         )
     }
@@ -273,15 +272,12 @@ impl OutputDemandSettlementRuntimeExt for WorthQueryOutputDemandSettlement {
             ));
         };
         let readiness_delivery = &completion.readiness;
-        let _held_world_observations = if runtime
-            .runtime
-            .primary_provider
-            .take_ready_read_snapshot_pressure()
-        {
-            Some(runtime.hold_world_snapshot_pressure_for_test(receipt.product_branch()))
-        } else {
-            None
-        };
+        let _held_world_observations =
+            if runtime.primary_provider.take_ready_read_snapshot_pressure() {
+                Some(runtime.hold_world_snapshot_pressure_for_test(receipt.product_branch()))
+            } else {
+                None
+            };
         let observation = reacquire_current_committed_output(execution, runtime, receipt)?
             .ok_or_else(|| {
                 WorthQueryOutputDemandDenial::new(
@@ -303,7 +299,7 @@ impl OutputDemandSettlementRuntimeExt for WorthQueryOutputDemandSettlement {
                     unreachable!("actual performed evidence checked")
                 }
             },
-            runtime_authority: runtime.runtime.authority_identity().as_u64(),
+            runtime_authority: runtime.authority_identity().as_u64(),
             schema_binding: runtime.installed_schema.binding_identity(),
             producer_identity: producer_identity.to_owned().into(),
             output_family_identity: output_family_identity.to_owned(),

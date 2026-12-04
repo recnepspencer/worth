@@ -20,7 +20,7 @@ proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root
 proof-mirror: crates/worth-runtime-world/src/lifecycle/owner/branch_service/root_adoption.rs:125-189 sha256:58dd643bb7d1bd6223b88473c5f154ee2f27fe2c26d71ef9ef74d1fa957c0171
 proof-mirror: crates/worth-runtime-world/src/history/dag/first_parent.rs:62-145 sha256:3bb6ca93141514181fb07d9d8eebe68726b8fbf3967ca026fbd70ac357983905
 proof-mirror: crates/worth-merge-algebra/src/custody_gate.rs:78-96 sha256:a615365738967377121bf002eef76f9f8e43ecca8b3e3b16b02fae690a3cfa25
-proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-87 sha256:ed9462ea5128168b133e3c924f0a7b6eefa3e3404658fa99277265aab4ee0601
+proof-mirror: workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/product_operation/branches/expected_source/fast_forward.rs:34-86 sha256:fcd72c30862d3a130da6c7ec4ec6997f7760aa3fa0717a8dcb7da7d7a228602f
 -/
 
 namespace SemanticGit.WorkspaceRefPreserved

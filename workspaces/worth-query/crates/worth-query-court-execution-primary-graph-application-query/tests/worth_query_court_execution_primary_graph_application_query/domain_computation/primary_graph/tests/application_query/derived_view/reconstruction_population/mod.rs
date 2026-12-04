@@ -21,9 +21,7 @@ pub fn add_third_root(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     world: &AuthorizationWorld,
 ) {
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     macro_rules! declared_field {
         ($marker:ty, $value:expr) => {{
             let field = <$marker>::at(stringify!($marker));
@@ -82,9 +80,7 @@ pub fn add_primary_reads(
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap();
-    let graph = (*world.application.runtime_for_test())
-        .primary_graph_for_test()
-        .unwrap();
+    let graph = world.application.primary_graph_for_test().unwrap();
     let kind = *(*graph.layout_for_test())
         .relation(AccountPrimaryActivity::reference().name())
         .unwrap()

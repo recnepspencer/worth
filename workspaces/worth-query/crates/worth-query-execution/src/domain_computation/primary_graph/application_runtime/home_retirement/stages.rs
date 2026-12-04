@@ -28,7 +28,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .handoff_home(self, request)?;
         use worth_query_execution_runtime::facade::ports::ExecutionRuntimeManagedRunCustodyPort as _;
         self.inner
-            .runtime
             .execution()
             .managed_run_custody()
             .flush(request)
@@ -72,65 +71,57 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .installed_program_support()
                 .map(|support| support.obligation_history());
             self.inner
-                .runtime
-                .output_demands_mut()
+                .outputs
+                .output_demands
                 .reclaim_home_retirement_cache(history.as_deref(), request)?;
             self.inner
                 .installed_producers
                 .preflight_home_retirement(request)?;
             self.inner
-                .runtime
-                .output_demands_mut()
+                .outputs
+                .output_demands
                 .preflight_home_retirement()?;
         }
         self.inner
             .installed_conditionals
-            .preflight_home_retirement(self.inner.runtime.bridge_ref().conditional_owner())?;
+            .preflight_home_retirement((&self.inner.bridge).conditional_owner())?;
         // Every recorded attempt owns its one durable observation before close.
         let dispatch_custody = self
             .inner
-            .runtime
-            .dispatch_journal_ref()
+            .aftermath
+            .dispatch_journal
             .settle_for_close(request)
             .map_err(WorthQueryHomeRetirementDenial::DispatchCustody)?;
-        if self.inner.runtime.dispatch_journal_ref().is_durable() {
+        if (&self.inner.aftermath.dispatch_journal).is_durable() {
             self.inner
-                .runtime
-                .primary_provider_ref()
+                .primary_provider
                 .protect_dispatch_originals_for_close(
                     request,
                     &self
                         .inner
-                        .runtime
-                        .product_runtime_ref()
+                        .product_runtime
                         .owner_ref()
                         .history_custody_port(),
                 )?;
         }
         self.inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .settle_correction_pins_for_close(
                 request,
-                &self
-                    .inner
-                    .runtime
-                    .product_runtime_ref()
-                    .owner_ref()
-                    .inspection_port(),
+                &self.inner.product_runtime.owner_ref().inspection_port(),
             )
             .map_err(WorthQueryHomeRetirementDenial::CorrectionMaterial)?;
         let transport = self
             .inner
-            .runtime
-            .transport_completion_custody_ref()
+            .aftermath
+            .transport_completion_custody
             .try_lock()
             .map_err(|_| {
                 WorthQueryHomeRetirementDenial::Busy(
                     WorthQueryHomeRetirementOwner::PublicationReceipts,
                 )
             })?
-            .preflight_home_retirement(request, &self.inner.runtime.dispatch_journal_ref())?;
+            .preflight_home_retirement(request, &self.inner.aftermath.dispatch_journal)?;
         self.preflight_inbound_home_retirement(request)?;
         self.preflight_supplied_home_owners()?;
         Ok((dispatch_custody, transport))
@@ -144,10 +135,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         transport: &crate::domain_computation::primary_graph::application_runtime::inbound_publication::InstalledTransportCloseCustody,
     ) -> Result<(), WorthQueryHomeRetirementDenial> {
         {
-            let (authority, provider) = self
-                .inner
-                .runtime
-                .primary_graph_authority_option_mut_and_primary_provider_ref();
+            let fields = &mut *self.inner;
+            let authority = &mut fields.graph_participation;
+            let provider = &fields.primary_provider;
             authority
                 .as_mut()
                 .expect("serving participation remains owned")
@@ -157,13 +147,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .mutation_projection
             .preflight_home_retirement(request)?;
         self.inner
-            .runtime
-            .granular_invalidation_ref()
+            .granular_invalidation
             .preflight_home_retirement(request)?;
         if let Some(maintenance) = self
             .inner
-            .runtime
-            .product_runtime_mut()
+            .product_runtime
             .home_maintenance_slot_mut()
             .as_mut()
         {
@@ -183,7 +171,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .preflight_home_retirement(request)?;
         }
         {
-            let (execution, bridge) = self.inner.runtime.execution_ref_and_bridge_mut();
+            let fields = &mut *self.inner;
+            let execution = fields.execution_owner.as_ref();
+            let bridge = &mut fields.bridge;
             let graph = execution
                 .expect("same serving execution")
                 .primary_graph()
@@ -195,7 +185,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         // The actual source owner, not the durable roster, decides whether
         // its Native handle/subscription/head custody has a consuming path.
         self.inner
-            .runtime
             .primary_graph()
             .expect("an installed application owns its original primary graph")
             .preflight_home_retirement(request)
@@ -203,8 +192,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         // Run provider preflight last: detaching hot coupled-completion receipt
         // caches only succeeds once every other owner is already quiescent.
         self.inner
-            .runtime
-            .primary_provider_mut()
+            .primary_provider
             .preflight(request, dispatch_custody, transport)
             .map_err(Into::into)
     }
@@ -226,8 +214,8 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
             QueryRetirementStage::InboundCustody => self
                 .runtime
                 .inner
-                .runtime
-                .inbound_custody_ref()
+                .aftermath
+                .inbound_custody
                 .try_lock()
                 .map_err(|_| {
                     WorthQueryHomeRetirementDenial::Busy(
@@ -238,8 +226,8 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
             QueryRetirementStage::TransportCustody => self
                 .runtime
                 .inner
-                .runtime
-                .transport_completion_custody_ref()
+                .aftermath
+                .transport_completion_custody
                 .try_lock()
                 .map_err(|_| {
                     WorthQueryHomeRetirementDenial::Busy(
@@ -248,11 +236,9 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
                 })?
                 .advance_home_retirement(request, native)?,
             QueryRetirementStage::Participation => {
-                let (authority, provider) = self
-                    .runtime
-                    .inner
-                    .runtime
-                    .primary_graph_authority_option_mut_and_primary_provider_ref();
+                let fields = &mut *self.runtime.inner;
+                let authority = &mut fields.graph_participation;
+                let provider = &fields.primary_provider;
                 authority
                     .as_mut()
                     .expect("serving participation remains owned")
@@ -285,16 +271,15 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
             QueryRetirementStage::RecoveredOutputs => {
                 self.runtime
                     .inner
-                    .runtime
-                    .recovered_outputs_mut()
+                    .outputs
+                    .recovered_outputs
                     .retire_home_observations(request)?;
                 Progress::Complete
             }
             QueryRetirementStage::Provider => self
                 .runtime
                 .inner
-                .runtime
-                .primary_provider_mut()
+                .primary_provider
                 .advance(request, native)?,
             QueryRetirementStage::Projection => self
                 .runtime
@@ -304,8 +289,7 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
             QueryRetirementStage::Granular => self
                 .runtime
                 .inner
-                .runtime
-                .granular_invalidation_mut()
+                .granular_invalidation
                 .advance_home_retirement(request, native)?,
             _ => unreachable!("provider and output stages only"),
         };
@@ -327,20 +311,14 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
                 let source = self
                     .runtime
                     .inner
-                    .runtime
-                    .product_runtime_mut()
+                    .product_runtime
                     .source_slot_mut()
                     .take()
                     .expect("same original product source");
                 match source.try_retire_alias_for_request(request, native) {
                     Ok(retired) => self.retired_product_source = Some(retired),
                     Err((source, cause)) => {
-                        *self
-                            .runtime
-                            .inner
-                            .runtime
-                            .product_runtime_mut()
-                            .source_slot_mut() = Some(source);
+                        *self.runtime.inner.product_runtime.source_slot_mut() = Some(source);
                         return Err(WorthQueryHomeRetirementDenial::NativeAlias(cause));
                     }
                 }
@@ -349,17 +327,16 @@ impl<Schema: ApplicationSchema> RetiringPrimaryGraphRuntime<Schema> {
             QueryRetirementStage::ServingGraph => self
                 .runtime
                 .inner
-                .runtime
                 .execution_mut()
                 .primary_graph_mut()
                 .expect("same original serving graph")
                 .advance_home_retirement(request, native)?,
-            QueryRetirementStage::Bridge => self
-                .runtime
-                .inner
-                .runtime
-                .bridge_mut()
-                .advance_home_retirement(request, native, bridge_owner)?,
+            QueryRetirementStage::Bridge => {
+                self.runtime
+                    .inner
+                    .bridge
+                    .advance_home_retirement(request, native, bridge_owner)?
+            }
             _ => unreachable!("graph and bridge stages only"),
         };
         Ok(progress)

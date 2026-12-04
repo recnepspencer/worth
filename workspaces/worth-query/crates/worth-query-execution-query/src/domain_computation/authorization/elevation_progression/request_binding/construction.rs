@@ -39,7 +39,6 @@ where
         .as_ref()
         .ok_or_else(|| projection_denial(installed.contract().name()))?;
     let interval = runtime
-        .runtime
         .authorization_clock
         .sample_interval(elevation.temporal.timeline, proposed.duration())
         .map_err(|cause| {
@@ -61,7 +60,7 @@ where
         .ok_or_else(|| projection_denial(access.operation()))??;
     let lifecycle = &elevation.lifecycle;
     Ok(WorthQueryElevationRequestBinding {
-        runtime_authority: runtime.runtime.authority_identity(),
+        runtime_authority: runtime.authority_identity(),
         branch: access.graph_work_branch().clone(),
         capability_identity,
         capability_authority_identity: Arc::clone(installed.capability_authority_identity()),

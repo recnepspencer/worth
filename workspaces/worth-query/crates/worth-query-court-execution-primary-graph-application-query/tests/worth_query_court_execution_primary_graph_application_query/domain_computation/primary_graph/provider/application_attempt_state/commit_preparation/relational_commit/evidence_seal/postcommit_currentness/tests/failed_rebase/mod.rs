@@ -23,8 +23,7 @@ fn a_failed_rebase_carries_out_what_its_effect_did_to_its_source_reads() {
             );
             let absent = |locator| WorthQueryApplicationObservedFact::AbsentField {
                 entity_id: entity,
-                kind: (*(*world.application.runtime_for_test())
-                    .primary_graph_for_test()
+                kind: (*world.application.primary_graph_for_test()
                     .unwrap()
                     .layout_for_test())
                 .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())

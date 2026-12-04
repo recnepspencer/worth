@@ -29,11 +29,7 @@ fn a_committed_producer_posts_its_empty_selection_dependency() {
         .with_host_advancement(|phase| {
             let host = phase.test_host_request_for_test();
             let execution = &host.borrowed_request_for_test();
-            let graph = world
-                .application
-                .runtime_for_test()
-                .primary_graph_for_test()
-                .unwrap();
+            let graph = world.application.primary_graph_for_test().unwrap();
             let handle = graph.integration_handle_for_test();
             let owner = handle.source_owner_for_test().invalidation_owner_for_test();
             let selected = world.selected_product(&host);

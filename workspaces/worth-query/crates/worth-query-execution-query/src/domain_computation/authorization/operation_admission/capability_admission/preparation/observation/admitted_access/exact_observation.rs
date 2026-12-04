@@ -74,15 +74,14 @@ where
         Capability,
     >,
 {
-    let graph = runtime.runtime.primary_graph()?;
-    if runtime.runtime.authority_identity() != access.runtime_authority
+    let graph = runtime.primary_graph()?;
+    if runtime.authority_identity() != access.runtime_authority
         || runtime.installed_schema.binding_identity() != access.binding_identity
         || graph.binding_identity() != &access.binding_identity
     {
         return None;
     }
     let installed = runtime
-        .runtime
         .authorization
         .capability_plan_by_identity(&access.authorization.installed_capability_identity())?;
     if installed.capability_authority_identity().as_ref()
@@ -129,7 +128,6 @@ where
         WorthQueryOperationAuthorizationDenial,
     > {
         let owned = self
-            .runtime
             .runtime
             .authorization
             .capability_plan_by_identity(&request.capability_identity())
@@ -222,7 +220,7 @@ impl<Schema> WorthQueryExactCapabilityObservationContext<'_, Schema> {
         self.observation.snapshot
     }
     pub fn bridge(&self) -> &worth_runtime_bridge::facade::BridgeAuthorizationRuntime {
-        self.observation.runtime.runtime.authorization.bridge()
+        self.observation.runtime.authorization.bridge()
     }
     pub const fn installed(&self) -> &crate::domain_computation::authorization::capability_registry::WorthQueryInstalledCapabilityPlan{
         self.installed

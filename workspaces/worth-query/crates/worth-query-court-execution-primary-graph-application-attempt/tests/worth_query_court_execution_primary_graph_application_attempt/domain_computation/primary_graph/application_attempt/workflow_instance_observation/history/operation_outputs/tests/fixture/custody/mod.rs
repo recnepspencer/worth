@@ -5,9 +5,7 @@ impl Context {
     pub fn assert_protected_context(&self) {
         let host = payer();
         let execution = worth_execution::ExecutionRequest::serial(&host);
-        let graph = (*self.world.application.runtime_for_test())
-            .primary_graph_for_test()
-            .unwrap();
+        let graph = self.world.application.primary_graph_for_test().unwrap();
         let layout = (*graph.layout_for_test()).workflow();
         let edge = self.read(|execution, runtime, snapshot, layout| {
             let entry = *observe_adjacency(

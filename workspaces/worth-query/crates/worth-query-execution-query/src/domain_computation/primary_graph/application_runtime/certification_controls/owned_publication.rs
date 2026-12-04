@@ -23,14 +23,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         request: &WorthQueryRequestScope,
     ) -> Result<Result<(), TransactionCommitError>, WorthQueryAdvancementDenial> {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let selected = self
                 .on_branch(branch)
                 .select(&phase)
                 .expect("the real producer branch remains admitted");
             let (_, product, _) = selected.into_parts();
             let graph = self
-                .runtime
                 .primary_graph()
                 .expect("the installed Query graph remains live");
             Ok(graph
@@ -63,13 +62,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         WorthQueryAdvancementDenial,
     > {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(branch)
                 .select(&phase)
                 .expect("actual producer branch")
                 .into_parts();
-            let graph = self.runtime.primary_graph().expect("live Query graph");
+            let graph = self.primary_graph().expect("live Query graph");
             Ok(graph
                 .integration_handle()
                 .with_runtime(&execution, |runtime| {
@@ -98,13 +97,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         WorthQueryAdvancementDenial,
     > {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(branch)
                 .select(&phase)
                 .expect("actual producer branch")
                 .into_parts();
-            let graph = self.runtime.primary_graph().expect("live Query graph");
+            let graph = self.primary_graph().expect("live Query graph");
             Ok(graph
                 .integration_handle()
                 .with_runtime(&execution, |runtime| {
@@ -131,13 +130,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
     ) -> Result<Vec<worth_relational::facade::identity::RelationId>, WorthQueryAdvancementDenial>
     {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(branch)
                 .select(&phase)
                 .expect("actual producer branch")
                 .into_parts();
-            let graph = self.runtime.primary_graph().expect("live Query graph");
+            let graph = self.primary_graph().expect("live Query graph");
             Ok(graph
                 .integration_handle()
                 .with_runtime(&execution, |runtime| {
@@ -162,7 +161,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         observer: impl Fn(&crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt)
             + 'static,
     ) -> impl Sized {
-        crate::domain_computation::primary_graph::application_attempt::compare_and_commit::recording::install(self.runtime.authority_identity().as_u64(),Box::new(observer))
+        crate::domain_computation::primary_graph::application_attempt::compare_and_commit::recording::install(self.authority_identity().as_u64(),Box::new(observer))
     }
 
     #[doc(hidden)]
@@ -177,13 +176,13 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         WorthQueryAdvancementDenial,
     > {
         self.with_application_advancement(request, |phase| {
-            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.product_runtime)?;
             let (_, product, _) = self
                 .on_branch(branch)
                 .select(&phase)
                 .expect("actual Query producer branch")
                 .into_parts();
-            let graph = self.runtime.primary_graph().expect("actual Query graph");
+            let graph = self.primary_graph().expect("actual Query graph");
             Ok(graph
                 .integration_handle()
                 .with_runtime(&execution, |runtime| {

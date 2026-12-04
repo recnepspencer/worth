@@ -211,9 +211,7 @@ pub fn revoke_account_ownership(
     world: &AuthorizationWorld,
     account: worth_relational::facade::identity::EntityId,
 ) {
-    let graph = (*(*(*world.application.runtime_for_test()).primary_provider_for_test())
-        .graph_for_test())
-    .clone();
+    let graph = (*(*world.application.primary_provider_for_test()).graph_for_test()).clone();
     let relation_kind = *(*graph.layout_for_test())
         .relation(AccountOwner::reference().name())
         .expect("account ownership is installed")

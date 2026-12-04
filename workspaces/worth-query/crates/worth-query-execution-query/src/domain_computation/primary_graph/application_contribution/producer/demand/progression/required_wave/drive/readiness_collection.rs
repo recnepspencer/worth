@@ -43,7 +43,7 @@ where
 {
     if wave.is_frozen() {
         let execution =
-            execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
+            execution_request_for(phase, &runtime.product_runtime).map_err(|cause| {
                 WorthQueryOutputDemandDenial::new(
                     WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                     "advancement phase",
@@ -91,7 +91,7 @@ where
                 )
             {
                 let declared = runtime
-                    .runtime
+                    .outputs
                     .output_demands
                     .declared_required_predecessors(frontier.members[index].key())?;
                 let mut pending = None;
@@ -157,7 +157,7 @@ where
             } else {
                 &mut *queue_storage
             };
-            storage.reserve_one(&runtime.runtime.output_demands)?;
+            storage.reserve_one(&runtime.outputs.output_demands)?;
             let view = resolved.view_two(caller_storage.entries(), queue_storage.entries());
             let permission = super::super::super::refresh::permit_refresh(
                 if index == 0 && wave.target == RequiredWaveTarget::Caller {
@@ -193,7 +193,7 @@ where
                     };
                     storage.release_unused();
                     runtime
-                        .runtime
+                        .outputs
                         .output_demands
                         .clear_required_stop(member.key());
                     if index == 0 {
@@ -243,7 +243,7 @@ where
                     frontier.members[index].dependency_schedule =
                         DependencySchedule::PendingConsumed;
                     let prerequisites = runtime
-                        .runtime
+                        .outputs
                         .output_demands
                         .declared_required_readmissions(frontier.members[index].ready.selected())?;
                     for prerequisite in prerequisites {

@@ -3,7 +3,7 @@ use super::staging::SettlementJudgment;
 use super::{Denial, WorthQueryPrimaryGraphApplicationRuntime};
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::AdmittedRelationalBranchBasis;
 
@@ -20,8 +20,7 @@ pub(in super::super) fn judgment<'a, Schema: ApplicationSchema>(
         .map_err(Denial::TrustedTime)?;
     let publication = application
         .inner
-        .runtime
-        .primary_provider_ref()
+        .primary_provider
         .graph_ref()
         .application_publication_ref()
         .ok_or(Denial::NotAdmissible)?;

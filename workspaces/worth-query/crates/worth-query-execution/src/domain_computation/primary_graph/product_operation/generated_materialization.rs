@@ -2,7 +2,6 @@ use crate::equality_type_id::EqualityTypeId as TypeId;
 use std::sync::Arc;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::branch::{
@@ -120,7 +119,7 @@ impl WorthQuerySuspendedGeneratedOutput {
     where
         Schema: ApplicationSchema,
     {
-        self.producer.runtime_authority == runtime.inner.runtime.authority_identity().as_u64()
+        self.producer.runtime_authority == runtime.inner.execution().authority_identity().as_u64()
             && self.producer.schema == runtime.inner.installed_schema.binding_identity()
     }
 
@@ -149,8 +148,7 @@ impl ProducerQualification {
     {
         runtime
             .inner
-            .runtime
-            .primary_provider_ref()
+            .primary_provider
             .graph_ref()
             .output_lineage_ref()
             .lock()

@@ -182,8 +182,9 @@ pub fn currentness(
     fact: &Fact,
 ) -> bool {
     let selected = world.selected_product(&(phase_custody).test_host_request_for_test());
-    (*(*(*world.application.runtime_for_test()).primary_provider_for_test()).graph_for_test())
-        .with_runtime(execution, |runtime| {
+    (*(*world.application.primary_provider_for_test()).graph_for_test()).with_runtime(
+        execution,
+        |runtime| {
             let movement = fact
                 .source_currentness_in_for_test(
                     runtime,
@@ -193,7 +194,8 @@ pub fn currentness(
                 .unwrap()
                 .unwrap();
             movement.movement_for_test() == Movement::Unmoved
-        })
+        },
+    )
 }
 
 pub fn set_unrelated_status(
@@ -222,7 +224,8 @@ pub fn set_unrelated_value(
         "unrelated",
         &live_scope(),
     );
-    let installed = (*(*world.application.runtime_for_test())
+    let installed = (*world
+        .application
         .primary_graph_for_test()
         .unwrap()
         .layout_for_test())

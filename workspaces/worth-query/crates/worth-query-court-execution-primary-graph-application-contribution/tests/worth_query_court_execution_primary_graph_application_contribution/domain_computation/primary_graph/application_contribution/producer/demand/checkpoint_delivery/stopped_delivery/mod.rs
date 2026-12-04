@@ -1,5 +1,5 @@
 //! A real World authority mismatch stops delivery without freezing its peers.
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::checkpoint::WorthQueryOutputCheckpoint as Checkpoint;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_output_demand::registry::checkpoint::WorthQueryPendingOutputDelivery as Delivery;
 use worth_query_execution::facade::product::WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as DeliveryDenialKind;
@@ -65,16 +65,14 @@ fn a_terminal_delivery_stop_releases_the_head_with_a_peer_still_present() {
     let key = WorthQueryOutputDemandKey::new_for_test("terminal-delivery-family", "terminal-delivery".into(),
         worth_query_execution::facade::application_contribution::WorthQueryProducerApplicability::new("terminal-delivery", worth_query_execution::facade::application_contribution::WorthQueryProducerLifecyclePosture::Preserve),
         worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_query::observed_source::source_identity::WorthQueryObservedSourceEpoch::new_for_test([1;32], [2;32], root, occurrence, 1, [3;32]));
-    let registry = (*world.application.runtime_for_test()).output_demands_for_test();
+    let registry = world.application.output_demands_for_test();
     let scope = worth_query_execution::facade::domain_computation::WorthQueryOperationScopeEntityBinding::from_entity(root);
     let request = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
     // This separately installed lowering does not belong to the receiver's live
     // Bridge owner. The foreign Product root must refuse before either the
     // lowering's admission or its compute can obscure the ownership mismatch.
     let mut builder = BridgeConditionalRuntimeBuilder::with_owned_signal_graph(
-        (*(*world.application.runtime_for_test()).bridge_ref())
-            .ordinary_for_test()
-            .clone(),
+        world.application.ordinary_for_test().clone(),
         worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
     )
     .unwrap();

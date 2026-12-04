@@ -57,7 +57,7 @@ where
         if authorization.capability_authorization().is_some() {
             return Err(inconsistent_authorization());
         }
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph
             .integration_handle()
             .with_runtime(execution, |runtime| {
@@ -68,7 +68,7 @@ where
                     authorization,
                     runtime,
                     snapshot,
-                    self.runtime.authorization.bridge(),
+                    self.authorization.bridge(),
                 )
             })
     }
@@ -94,7 +94,7 @@ where
         >,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let _read = self.runtime.product_runtime.enter_authority_revalidation();
+        let _read = self.product_runtime.enter_authority_revalidation();
         if !self.refresh_admitted_capability_authorization(execution, admission)? {
             self.readmit_admitted_non_capability_authorization(execution, admission)?;
         }
@@ -133,7 +133,7 @@ where
         >,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let _read = self.runtime.product_runtime.enter_authority_revalidation();
+        let _read = self.product_runtime.enter_authority_revalidation();
         self.validate_admitted_authorization(execution, admission)?;
         let product = admission.graph_work().mutation_product().ok_or_else(|| {
             WorthQueryOperationAuthorizationDenial::inconsistent(admission.operation())
@@ -171,8 +171,8 @@ where
         >,
         WorthQueryOperationAuthorizationDenial,
     > {
-        let _read = self.runtime.product_runtime.enter_authority_revalidation();
-        if self.runtime.authority_identity() != admission.runtime_authority() {
+        let _read = self.product_runtime.enter_authority_revalidation();
+        if self.authority_identity() != admission.runtime_authority() {
             return Err(foreign_runtime());
         }
         if basis.admission_identity() != admission.admission_identity()
@@ -236,7 +236,7 @@ where
                     "observed commit authorization",
                 )
             })?;
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph
             .integration_handle()
             .with_runtime(execution, |runtime| {
@@ -247,7 +247,7 @@ where
                     observed,
                     runtime,
                     snapshot,
-                    self.runtime.authorization.bridge(),
+                    self.authorization.bridge(),
                 )
             })
     }
@@ -273,7 +273,7 @@ where
                     "capability commit authorization",
                 )
             })?;
-        let graph = self.runtime.primary_graph().ok_or_else(foreign_runtime)?;
+        let graph = self.primary_graph().ok_or_else(foreign_runtime)?;
         graph
             .integration_handle()
             .with_runtime(execution, |runtime| {
@@ -286,12 +286,7 @@ where
                     })?;
                 let decision_current = capability
                     .decision()
-                    .remains_current_in(
-                        execution,
-                        runtime,
-                        snapshot,
-                        self.runtime.authorization.bridge(),
-                    )
+                    .remains_current_in(execution, runtime, snapshot, self.authorization.bridge())
                     .map_err(|cause| {
                         worth_query_execution_runtime::facade::relational_read_denial(
                             cause,
@@ -308,7 +303,7 @@ where
                             session: capability.decision().session_identity(),
                             relational: runtime,
                             snapshot,
-                            bridge: self.runtime.authorization.bridge(),
+                            bridge: self.authorization.bridge(),
                             installed,
                             request: capability.request(),
                             sample: &sample,

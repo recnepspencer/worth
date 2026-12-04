@@ -34,8 +34,8 @@ impl<Q, V> AppliedQuerySource<Q, V> {
                 query,
             )
         };
-        let graph = application.runtime.primary_graph().ok_or_else(foreign)?;
-        if self.runtime_authority != application.runtime.authority_identity().as_u64()
+        let graph = application.primary_graph().ok_or_else(foreign)?;
+        if self.runtime_authority != application.authority_identity().as_u64()
             || self.candidate.qualification() != pin.candidate_identity().qualification()
         {
             return Err(foreign());

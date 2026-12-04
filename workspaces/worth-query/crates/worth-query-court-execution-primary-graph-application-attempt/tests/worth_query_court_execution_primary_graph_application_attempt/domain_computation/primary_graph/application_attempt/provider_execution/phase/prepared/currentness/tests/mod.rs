@@ -57,7 +57,7 @@ worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         .take_output_demand_observation_for_test()
         .unwrap();
     let retained_receipt = receipt.clone();
-    let registry = (*world.application.runtime_for_test()).output_demands_for_test();
+    let registry = world.application.output_demands_for_test();
     let preparation = registry.begin_source_preparation_for_test(occurrence);
     let kind = PreparedOutputRootKind::Required(TypeId::of_for_test::<()>());
     let commit = registry
@@ -88,7 +88,7 @@ worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         .validate_recovery_root_kind_for_test(&retained_receipt, kind)
         .unwrap();
     world.application.with_application_advancement(&request, |_phase| {
-        let current = select_current_product(&world.application, &retained)
+        let current = select_current_product(world.application.product_runtime_for_test(), world.application.output_demands_for_test(), &retained)
             .expect("current commit selection reclaims the abandoned observation");
         assert_eq!(current.selected_commit(), retained.selected_commit());
         assert_eq!(registry.validate_recovery_root_kind_for_test(&retained_receipt, kind).unwrap_err().kind(),

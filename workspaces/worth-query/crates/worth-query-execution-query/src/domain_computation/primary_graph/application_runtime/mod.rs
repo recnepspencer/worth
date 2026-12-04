@@ -10,24 +10,21 @@ use crate::domain_computation::authorization::{
 use crate::domain_computation::execution_runtime::WorthQueryExecutionRuntime;
 use crate::domain_computation::managed_run::WorthQueryRecoveryHandleRegistry;
 
-use super::provider::WorthQueryPrimaryGraphProvider;
 use super::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
     WorthQueryPrimaryGraphPublication,
 };
 pub use crate::domain_computation::application_aftermath::WorthQueryInboundCleanupReport;
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 
-#[path = "../application_runtime_core.rs"]
-pub mod runtime_core;
-pub use runtime_core::WorthQueryApplicationRuntimeCore;
+pub mod aftermath_state;
+pub mod outputs_state;
+mod runtime_custody;
 
-pub mod candidate_input_observation;
 pub mod certification_controls;
 pub mod certification_cost;
 pub mod certification_managed_index;
 pub mod durable_admission;
-pub mod equality_index_residency;
-pub mod execution_memory;
 pub mod external_dispatch_attempt;
 pub mod graph_participation;
 pub mod home_retirement {
@@ -37,15 +34,11 @@ pub mod home_retirement {
 pub mod home_retirement_denial;
 pub mod inbound_occurrence;
 pub mod inbound_publication;
-pub mod installed_package_export;
-pub mod managed_cleanup;
 pub mod mutation_partition;
 pub mod operation_control;
 pub mod operation_input_capture;
 pub mod oracle_observation;
-pub mod provider_session_preparation;
 pub mod recovery_custody;
-pub mod storage_retention;
 pub mod teardown;
 
 pub use certification_cost::{
@@ -80,7 +73,26 @@ pub use oracle_observation::{
 /// Concrete state fields owned by `WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>`.
 pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
     pub installed_schema: WorthQueryInstalledApplicationSchema<Schema>,
-    pub runtime: WorthQueryApplicationRuntimeCore,
+    pub execution_owner: Option<WorthQueryExecutionRuntime>,
+    pub application_readiness_schema_token: String,
+    pub publication: WorthQueryPrimaryGraphPublication,
+    pub checkpoint_restore_work: Option<worth_relational::facade::durability::CheckpointRestoreWork>,
+    pub authorization: Arc<WorthQueryInstalledAuthorizationRegistry>,
+    pub authorization_clock: Arc<WorthQueryRuntimeClock>,
+    pub relational_branch_identity: worth_relational::facade::branch::RelationalBranchIdentity,
+    pub bridge: super::managed_bridge::WorthQueryInstalledApplicationBridge,
+    pub product_runtime: crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
+    pub recovered_program_source_delivery: super::provider::recovered_program_source_delivery::RecoveredProgramSourceDeliveryRegistration,
+    pub basis_leases: super::application_query::resource_lifecycle::WorthQueryApplicationBasisRegistry,
+    pub granular_invalidation: super::WorthQueryGranularInvalidationInstallation,
+    pub primary_provider: super::provider::PrimaryProviderCustody,
+    pub graph_participation: Option<home_retirement::PrimaryGraphParticipationCustody>,
+    pub observed_source_meanings: Option<super::application_query::observed_source::source_identity::WorthQueryObservedSourceMeaningRegistry>,
+    pub aftermath: aftermath_state::ApplicationAftermathState,
+    pub outputs: outputs_state::ApplicationOutputState,
+    pub mutation_partitions: mutation_partition::ApplicationMutationPartitions,
+    pub workflow_coverage: super::workflow::adoption::WorkflowVocabularyCoverageRegistry,
+    pub installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>,
     pub post_conditional_teardown: teardown::ApplicationPostConditionalTeardown,
     pub mutation_handlers: super::handler::InstalledMutationHandlerRegistry<Schema>,
     pub mutation_projection:
@@ -111,27 +123,10 @@ pub struct WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
         std::sync::Weak<dyn crate::ports::ConditionalDefinitionAdmissionPort>,
 }
 
-trait RuntimeInnerFieldsBacking<Schema>: Send + Sync {
-    fn as_fields(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>;
-    fn as_fields_mut(&mut self) -> &mut WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>;
-}
-
-impl<Schema> RuntimeInnerFieldsBacking<Schema>
-    for WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>
-{
-    fn as_fields(&self) -> &WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
-        self
-    }
-
-    fn as_fields_mut(&mut self) -> &mut WorthQueryPrimaryGraphApplicationRuntimeFields<Schema> {
-        self
-    }
-}
-
-/// Core state owned by `WorthQueryPrimaryGraphApplicationRuntime<Schema>` after
+/// Installed domain handles owned by `WorthQueryPrimaryGraphApplicationRuntime<Schema>` after
 /// its leading conditional-cleanup field.
 pub struct WorthQueryPrimaryGraphApplicationRuntimeInner<Schema>(
-    Box<dyn RuntimeInnerFieldsBacking<Schema>>,
+    Box<WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>>,
 );
 
 impl<Schema: 'static> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
@@ -144,13 +139,13 @@ impl<Schema> std::ops::Deref for WorthQueryPrimaryGraphApplicationRuntimeInner<S
     type Target = WorthQueryPrimaryGraphApplicationRuntimeFields<Schema>;
 
     fn deref(&self) -> &Self::Target {
-        self.0.as_fields()
+        &self.0
     }
 }
 
 impl<Schema> std::ops::DerefMut for WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.0.as_fields_mut()
+        &mut self.0
     }
 }
 
@@ -206,7 +201,10 @@ impl<Schema> WorthQueryPrimaryGraphApplicationRuntimeInner<Schema> {
 
     #[inline]
     pub fn authentication_is_expired(&self, valid_until: std::time::Instant) -> bool {
-        self.runtime.authentication_is_expired(valid_until)
+        self.authorization_clock
+            .admission_clock()
+            .deadline_at(valid_until)
+            .is_elapsed()
     }
 }
 
@@ -222,7 +220,7 @@ where
     }
 
     pub fn current_world(&self) -> crate::basis::WorthQueryProductBranch {
-        self.runtime.product_runtime.root_product_branch()
+        self.product_runtime.root_product_branch()
     }
 
     pub fn installed_schema(&self) -> &WorthQueryInstalledApplicationSchema<Schema> {
@@ -231,35 +229,35 @@ where
 
     #[inline]
     pub fn publication(&self) -> &WorthQueryPrimaryGraphPublication {
-        self.runtime.publication()
+        &self.publication
     }
 
     #[inline]
     pub fn checkpoint_restore_work(
         &self,
     ) -> Option<worth_relational::facade::durability::CheckpointRestoreWork> {
-        self.runtime.checkpoint_restore_work()
+        self.checkpoint_restore_work
     }
 
     #[inline]
     pub fn granular_invalidation_installation(
         &self,
     ) -> super::WorthQueryGranularInvalidationInstallation {
-        self.runtime.granular_invalidation_installation()
+        self.granular_invalidation.current()
     }
 
     #[inline]
     pub fn application_query_basis_observer(
         &self,
     ) -> super::application_query::WorthQueryApplicationBasisObserver {
-        self.runtime.application_query_basis_observer()
+        self.basis_leases.observer()
     }
 
     #[inline]
     pub fn capability_plan_compilation_evidence(
         &self,
     ) -> crate::domain_computation::authorization::WorthQueryCapabilityPlanCompilationEvidence {
-        self.runtime.capability_plan_compilation_evidence()
+        self.authorization.capability_compilation()
     }
 
     #[doc(hidden)]
@@ -267,7 +265,9 @@ where
     pub fn workflow_compilation_reuse_counters(
         &self,
     ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowCompilationReuseCounters {
-        self.runtime.workflow_compilation_reuse_counters()
+        self.retain_primary_graph_integration_handle()
+            .expect("a published application retains its primary graph")
+            .workflow_compilation_reuse_counters()
     }
 
     #[doc(hidden)]
@@ -275,7 +275,9 @@ where
     pub fn workflow_instance_progress_counters(
         &self,
     ) -> worth_query_execution_contracts::facade::WorthQueryWorkflowInstanceProgressCounters {
-        self.runtime.workflow_instance_progress_counters()
+        self.retain_primary_graph_integration_handle()
+            .expect("a published application retains its primary graph")
+            .workflow_instance_progress_counters()
     }
 
     #[inline]
@@ -283,7 +285,7 @@ where
         &self,
     ) -> worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupportSnapshot
     {
-        self.runtime.graph_work_resource_support()
+        self.primary_provider.application_resource_support()
     }
 
     #[inline]
@@ -291,17 +293,19 @@ where
         &self,
     ) -> &worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupportSnapshot
 {
-        self.runtime.graph_work_resource_support_ref()
+        self.primary_provider.application_resource_support_ref()
     }
 
     #[inline]
     pub fn graph_work_provider_identity(&self) -> &str {
-        self.runtime.graph_work_provider_identity()
+        self.primary_graph_authority().provider_identity()
     }
 
     #[inline]
     pub fn close_live_delivery(&self) -> WorthQueryApplicationLiveDeliveryCloseReceipt {
-        self.runtime.close_live_delivery()
+        WorthQueryApplicationLiveDeliveryCloseReceipt {
+            remaining_live_consumers: self.primary_provider.live_delivery_ref().close(),
+        }
     }
 }
 

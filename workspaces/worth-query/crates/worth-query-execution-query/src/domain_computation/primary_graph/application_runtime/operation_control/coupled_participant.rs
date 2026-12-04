@@ -24,7 +24,6 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
     ) -> WorthQueryCoupledParticipantCorruptionForTest {
         let arm = Arc::clone(
             &self
-                .runtime
                 .primary_provider
                 .application_attempt_operation_control_ref()
                 .coupled_participant_fault,
@@ -49,7 +48,6 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
     ) -> WorthQueryCoupledParticipantCorruptionForTest {
         let arm = Arc::clone(
             &self
-                .runtime
                 .primary_provider
                 .application_attempt_operation_control_ref()
                 .coupled_participant_fault,

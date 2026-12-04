@@ -251,18 +251,22 @@ impl ContinuationTestContext {
 
     pub fn advance_installation(&mut self) {
         let successor = Arc::new(
-            (*self.world.application.runtime_for_test())
+            self.world
+                .application
                 .installed_packages_for_test()
                 .successor_generation(),
         );
-        (*self.world.application.runtime_mut_for_test())
+        self.world
+            .application
             .execution_mut_for_test()
             .commit_successor_installation(successor)
             .unwrap();
     }
 
     pub fn stale_principal_mapping(&self, execution: &worth_execution::ExecutionRequest<'_, '_>) {
-        let graph = (*self.world.application.runtime_for_test())
+        let graph = self
+            .world
+            .application
             .primary_graph_for_test()
             .expect("test world publishes a primary graph");
         let layout = (*graph.layout_for_test())
@@ -283,7 +287,9 @@ impl ContinuationTestContext {
     }
 
     pub fn stale_scope_identity(&self, execution: &worth_execution::ExecutionRequest<'_, '_>) {
-        let graph = (*self.world.application.runtime_for_test())
+        let graph = self
+            .world
+            .application
             .primary_graph_for_test()
             .expect("test world publishes a primary graph");
         let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");

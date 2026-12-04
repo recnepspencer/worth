@@ -130,7 +130,6 @@ pub fn rebuild_claimed<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S
         .arc::<ReadyIndex<S, I>>()?;
         let payload: Arc<dyn std::any::Any + Send + Sync> = material;
         let graph = application
-            .runtime
             .primary_graph()
             .ok_or(Denial::ForeignAssociation)?;
         let cache = graph

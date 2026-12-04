@@ -25,14 +25,12 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 };
             let execution = match advancement.execution {
                 Some(execution) => execution,
-                None => {
-                    match execution_request_for(advancement.phase, &self.runtime.product_runtime) {
-                        Ok(execution) => execution,
-                        Err(cause) => {
-                            return WorthQueryAdvancementDenial::from(cause).into_commit_outcome()
-                        }
+                None => match execution_request_for(advancement.phase, &self.product_runtime) {
+                    Ok(execution) => execution,
+                    Err(cause) => {
+                        return WorthQueryAdvancementDenial::from(cause).into_commit_outcome()
                     }
-                }
+                },
             };
             return entry.execute_plan(&execution, plan, allocation_policy);
         }
@@ -46,7 +44,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 Ok(entry) => entry,
                 Err(outcome) => return outcome,
             };
-            let execution = match execution_request_for(&phase, &self.runtime.product_runtime) {
+            let execution = match execution_request_for(&phase, &self.product_runtime) {
                 Ok(execution) => execution,
                 Err(cause) => {
                     return WorthQueryAdvancementDenial::from(cause).into_commit_outcome()

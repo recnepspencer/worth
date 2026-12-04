@@ -45,7 +45,7 @@ impl<Schema>
         PUBLICATIONS.with(|publications| {
             publications
                 .borrow()
-                .get(&(self.runtime.authority_identity().as_u64(), root))
+                .get(&(self.authority_identity().as_u64(), root))
                 .copied()
                 .unwrap_or(0)
         })
@@ -59,7 +59,7 @@ impl<Schema>
         PUBLICATION_RECORDS.with(|records| {
             records
                 .borrow()
-                .get(&(self.runtime.authority_identity().as_u64(), root))
+                .get(&(self.authority_identity().as_u64(), root))
                 .copied()
                 .unwrap_or(0)
         })
@@ -71,8 +71,7 @@ impl<Schema>
         &self,
         action: impl FnOnce() + Send + 'static,
     ) {
-        self.runtime
-            .primary_provider
+        self.primary_provider
             .application_attempt_operation_control_ref()
             .caller_pass
             .arm_interleaving(action);

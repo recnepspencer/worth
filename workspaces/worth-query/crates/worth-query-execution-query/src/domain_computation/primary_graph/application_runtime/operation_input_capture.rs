@@ -1,21 +1,13 @@
 //! Initiating capture owns one admitted typed payload through its LAST shared input owner.
-use super::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl;
 use worth_execution::{ExecutionAllocationDenial, ExecutionArray, ExecutionArrayBuilder};
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::{
     application_operation::ApplicationEncodedInput,
-    application_schema::{
-        ApplicationSchema, ApplicationStructuredValueBinding, ApplicationValueEncodeDenial,
-    },
+    application_schema::ApplicationStructuredValueBinding,
 };
 use worth_query_declaration::native_input_capture::{encode_native_input, NativeImmutableInput};
-use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
 use worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial;
-use {
-    crate::domain_computation::primary_graph::request_allocation_control::RequestAllocationControl,
-    worth_query_execution_contracts::facade::WorthQueryAdvancementDenial,
-    worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase,
-};
 
 struct FrozenInput<Value> {
     payload: ExecutionArray<Value>,
@@ -25,31 +17,24 @@ impl<Value: 'static> NativeImmutableInput<Value> for FrozenInput<Value> {
         &self.payload.elements()[0]
     }
 }
-impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Borrows original meaning until one checked payload and its identity are sealed.
-    /// Charges only native typed payload, not nested user Clone heaps or Arc metadata.
-    pub fn capture_operation_input_in_advancement<InputBinding>(
-        &self,
-        phase: &WorthQueryAdvancementPhase<'_>,
-        _: &WorthQueryProgramPublicationAccess,
-        request: &WorthQueryRequestScope,
-        original: &InputBinding::Value,
-    ) -> Result<ApplicationEncodedInput<InputBinding>, WorthQueryOperationInputCaptureDenial>
-    where
-        InputBinding: ApplicationStructuredValueBinding,
-        InputBinding::Value: Clone + serde::Serialize + Send + Sync,
-    {
-        use worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial as Denial;
-        let execution = phase
-            .checked_execution_request_for(&self.runtime.product_runtime)
-            .map_err(Denial::Execution)?;
-        let control = RequestAllocationControl::new(request, execution.allocation_policy());
-        let mut payload =
-            ExecutionArrayBuilder::allocate(1, control.policy()).map_err(Denial::Allocation)?;
-        payload.push(original.clone()).map_err(Denial::Allocation)?;
-        let payload = payload.seal().map_err(Denial::Allocation)?;
-        let encoded = encode_native_input(FrozenInput { payload }).map_err(Denial::Encoding)?;
-        control.policy().check_live().map_err(Denial::Allocation)?;
-        Ok(encoded)
-    }
+/// Borrows original meaning until one checked payload and its identity are sealed.
+/// Charges only native typed payload, not nested user Clone heaps or Arc metadata.
+pub fn freeze_operation_input<InputBinding>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    request: &WorthQueryRequestScope,
+    original: &InputBinding::Value,
+) -> Result<ApplicationEncodedInput<InputBinding>, WorthQueryOperationInputCaptureDenial>
+where
+    InputBinding: ApplicationStructuredValueBinding,
+    InputBinding::Value: Clone + serde::Serialize + Send + Sync,
+{
+    use worth_query_execution_runtime::facade::WorthQueryOperationInputCaptureDenial as Denial;
+    let control = RequestAllocationControl::new(request, execution.allocation_policy());
+    let mut payload =
+        ExecutionArrayBuilder::allocate(1, control.policy()).map_err(Denial::Allocation)?;
+    payload.push(original.clone()).map_err(Denial::Allocation)?;
+    let payload = payload.seal().map_err(Denial::Allocation)?;
+    let encoded = encode_native_input(FrozenInput { payload }).map_err(Denial::Encoding)?;
+    control.policy().check_live().map_err(Denial::Allocation)?;
+    Ok(encoded)
 }

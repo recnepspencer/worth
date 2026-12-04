@@ -22,7 +22,7 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         self.flush_pending_coupled_outputs(execution)?;
         let support = self.installed_program_support().ok_or_else(unavailable)?;
         let Some((mut identity, source, _)) =
-            self.runtime.output_demands.durable_checkpoint_record(key)
+            self.outputs.output_demands.durable_checkpoint_record(key)
         else {
             return Ok(());
         };
@@ -52,7 +52,6 @@ impl<S: ApplicationSchema + 'static> WorthQueryPrimaryGraphApplicationRuntime<S>
         };
         if let Some((source, true)) = source {
             let lineage = self
-                .runtime
                 .primary_provider
                 .graph_ref()
                 .output_lineage_ref()
@@ -149,11 +148,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
             &crate::domain_computation::primary_graph::query_obligations::history::journal_publication::QueryObligationPublication<'_>,
         >,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
-        let lineage_lock = self
-            .runtime
-            .primary_provider
-            .graph_ref()
-            .output_lineage_ref();
+        let lineage_lock = self.primary_provider.graph_ref().output_lineage_ref();
         if !lineage_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -284,7 +279,7 @@ impl<S> WorthQueryPrimaryGraphApplicationRuntime<S> {
         commit: worth_foundational::facade::DurableCompositeCommitIdentity,
         branch: &str,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
-        let provider = &self.runtime.primary_provider;
+        let provider = &self.primary_provider;
         let committed = provider
             .observe_completed_application(receipt)
             .ok_or_else(unavailable)?;

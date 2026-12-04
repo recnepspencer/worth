@@ -26,7 +26,6 @@ pub fn validate_installed_operation<S: ApplicationSchema, O, I>(
     operation: &WorthQueryInstalledApplicationOperation<S, O, I>,
 ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
     runtime
-        .runtime
         .installed_packages()
         .validate_application_operation(operation)
         .map_err(|cause| {
@@ -47,7 +46,6 @@ where
     Schema: ApplicationSchema,
 {
     if !runtime
-        .runtime
         .authorization_clock
         .admission_clock()
         .same_clock(principal.clock())
@@ -67,7 +65,7 @@ where
             principal.binding(),
         ));
     }
-    let authority = runtime.runtime.authority_identity();
+    let authority = runtime.authority_identity();
     if principal.runtime_authority() != authority || scope.runtime_authority() != authority {
         return Err(denial(
             WorthQueryOperationAuthorizationDenialKind::Refused(
@@ -143,17 +141,12 @@ pub fn denial(
 
 /// Clock custody is checked before any validity decision or graph work.
 pub fn validate_admission_clock(
-    runtime: &crate::domain_computation::primary_graph::WorthQueryApplicationRuntimeCore,
+    clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     principal: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     request: &WorthQueryRequestScope,
     subject: &str,
 ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-    if runtime
-        .authorization_clock
-        .admission_clock()
-        .same_clock(principal)
-        && principal.same_clock(request.clock())
-    {
+    if clock.same_clock(principal) && principal.same_clock(request.clock()) {
         Ok(())
     } else {
         Err(denial(

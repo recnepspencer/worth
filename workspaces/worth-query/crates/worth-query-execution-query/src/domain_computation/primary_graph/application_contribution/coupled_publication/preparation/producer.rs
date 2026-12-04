@@ -188,18 +188,15 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let Some(CoupledWriterStage::Inspected(writer)) = writers[index].stage.as_ref() else {
             unreachable!("actual appended writer")
         };
-        self.application
-            .runtime
-            .primary_provider
-            .retain_coupled_after_own(
-                writer.session(),
-                after_own.clone(),
-                crate::domain_computation::primary_graph::provider::AppliedParticipantOutputs {
-                    producer: producer.declaration.identity.to_string(),
-                    meaning: meaning.clone(),
-                    entities,
-                },
-            );
+        self.application.primary_provider.retain_coupled_after_own(
+            writer.session(),
+            after_own.clone(),
+            crate::domain_computation::primary_graph::provider::AppliedParticipantOutputs {
+                producer: producer.declaration.identity.to_string(),
+                meaning: meaning.clone(),
+                entities,
+            },
+        );
         let writer = &writers[index];
         let input = candidate.applied_output_input(execution, &writer.meaning)?;
         Ok(Some(
