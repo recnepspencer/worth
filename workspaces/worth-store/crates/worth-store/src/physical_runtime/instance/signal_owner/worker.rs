@@ -233,6 +233,10 @@ fn bind_routes(
         .into_boxed_slice()
 }
 
+/// Signal mutations grow onto a fresh 8 MiB segment whenever less than 4 MiB
+/// of thread stack remains; the default 2 MiB stack paid that on every delta.
+const PHYSICAL_SIGNAL_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
 #[expect(
     clippy::disallowed_methods,
     reason = "owner-thread thread-builder=1: Store owns one Signal graph owner thread for serialized graph mutation."
@@ -242,6 +246,7 @@ fn spawn_graph_worker(
 ) -> Result<JoinHandle<()>, PhysicalSignalConstructionFailure> {
     std::thread::Builder::new()
         .name("worth-store-physical-signal-graph".to_owned())
+        .stack_size(PHYSICAL_SIGNAL_WORKER_STACK_BYTES)
         .spawn(move || run_graph_worker_boot(boot))
         .map_err(|_| PhysicalSignalConstructionFailure::WorkerSpawnRejected)
 }

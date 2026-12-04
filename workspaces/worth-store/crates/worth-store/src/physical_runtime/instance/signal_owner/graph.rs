@@ -3,7 +3,7 @@ use std::sync::Arc;
 use worth_signal::facade::specialist::EvaluationOutput;
 use worth_signal::facade::{
     AspectVersion, EvaluationContext, NodeEvaluationResult, NodeId, ResourceRequestHandle,
-    RuntimeClockBasis, SignalError, SignalGraph, SignalRuntime,
+    RuntimeClockBasis, SignalError, SignalGraph, SignalRuntime, SignalRuntimePolicy,
 };
 
 use crate::physical_runtime::work::{
@@ -48,7 +48,17 @@ impl PhysicalSignalGraph {
         let mut graph = SignalGraph::new();
         let pending = PendingPhysicalSignalTopology::build(&mut graph, &bindings)
             .map_err(|_| PhysicalSignalConstructionFailure::CapabilityDeclarationRejected)?;
-        let mut runtime = SignalRuntime::build_for::<PhysicalSignalContext>(graph);
+        // Operational richness keeps development-tier diagnostics off this hot
+        // path; continuous capture keeps the resource telemetry it publishes.
+        let mut runtime = SignalRuntime::<(), (), (), (), ()>::builder(graph)
+            .with_context::<PhysicalSignalContext>()
+            .with_kernel_defaults()
+            .runtime_policy(
+                SignalRuntimePolicy::operational().with_observation_activation(
+                    worth_foundational::ObservationActivationProfile::Continuous,
+                ),
+            )
+            .build();
         let topology = pending
             .attach(&mut runtime)
             .map_err(|_| PhysicalSignalConstructionFailure::CapabilityDeclarationRejected)?;
