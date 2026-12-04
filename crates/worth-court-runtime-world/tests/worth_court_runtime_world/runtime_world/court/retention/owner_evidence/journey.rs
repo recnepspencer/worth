@@ -126,7 +126,7 @@ impl Journey {
         payload[0] = 4;
         payload.extend_from_slice(&owners);
         payload.extend_from_slice(&publishing_stamp());
-        self.expected = frame(b"WWRLDART", 9, &payload);
+        self.expected = frame(b"WWRLDART", 11, &payload);
         drop(subjects);
         drop(performed.consume());
         drop(root);

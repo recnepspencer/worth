@@ -2639,6 +2639,7 @@ dependencies = [
  "serde",
  "sha2",
  "sized-chunks",
+ "smallvec",
  "worth-execution",
  "worth-foundational",
  "worth-relational-branch",
@@ -2766,6 +2767,7 @@ dependencies = [
 name = "worth-store"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "getrandom",
  "serde_json",
  "sha2",

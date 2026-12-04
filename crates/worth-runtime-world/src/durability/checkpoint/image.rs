@@ -250,6 +250,7 @@ fn branch_fields(
 }
 
 pub(crate) struct WorldCheckpointImage {
+    pub(crate) selected_mainline: ExecutionOrderedMap<u64, crate::history::CheckpointMainlineEntry>,
     pub(crate) binding: WorldDurableHomeBinding,
     pub(crate) coverage: WorldCheckpointCoverage,
     pub(crate) owner: Option<WorldOwnerRecordLocation>,
@@ -327,6 +328,7 @@ impl WorldCheckpointImage {
     pub(crate) fn empty(binding: &WorldDurableHomeBinding) -> Self {
         Self {
             binding: binding.clone(),
+            selected_mainline: Default::default(),
             coverage: Default::default(),
             owner: None,
             frontiers: Default::default(),

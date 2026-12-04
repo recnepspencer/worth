@@ -5,14 +5,14 @@
 //! adds the exact payload of every entry committed since, and is issued only
 //! while it matches the selected root. Every other trigger is re-evaluated in
 //! full. Any doubt answers `false`, and the caller runs the actual inspection.
-use super::{home_trigger_due, name, names, CheckpointCadence, Limits};
+use super::{home_trigger_due, name, names, CheckpointCadence, Limits, JOURNAL_COUNT};
 use worth_store::physical_runtime::{OrderedJournalGrowth, ServingPhysicalRuntime};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CadenceMemo {
-    covered: [u64; 5],
-    uncovered_payload_bytes: [u64; 5],
-    growth: [OrderedJournalGrowth; 5],
+    covered: [u64; JOURNAL_COUNT],
+    uncovered_payload_bytes: [u64; JOURNAL_COUNT],
+    growth: [OrderedJournalGrowth; JOURNAL_COUNT],
 }
 
 impl CadenceMemo {
@@ -20,14 +20,14 @@ impl CadenceMemo {
     /// journal's growth still ends at.
     pub(crate) fn after_inspection(
         serving: &ServingPhysicalRuntime,
-        covered: [u64; 5],
+        covered: [u64; JOURNAL_COUNT],
         cadence: &CheckpointCadence,
     ) -> Option<Self> {
         if cadence.due {
             return None;
         }
         let growth = serving.ordered_journal_growth(names().map(name))?;
-        let mut uncovered_payload_bytes = [0; 5];
+        let mut uncovered_payload_bytes = [0; JOURNAL_COUNT];
         for ((bytes, observation), growth) in uncovered_payload_bytes
             .iter_mut()
             .zip(&cadence.journals)
@@ -49,7 +49,7 @@ impl CadenceMemo {
     pub(crate) fn proves_not_due(
         &self,
         serving: &ServingPhysicalRuntime,
-        covered: [u64; 5],
+        covered: [u64; JOURNAL_COUNT],
         uncovered_wal_bytes: u64,
         limits: Limits,
     ) -> bool {
@@ -60,7 +60,7 @@ impl CadenceMemo {
             return false;
         };
         let mut total = 0u64;
-        for index in 0..5 {
+        for index in 0..JOURNAL_COUNT {
             let Some(added) = growth[index].payload_bytes_since(&self.growth[index]) else {
                 return false;
             };

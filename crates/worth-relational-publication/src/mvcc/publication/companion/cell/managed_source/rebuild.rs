@@ -33,6 +33,18 @@ impl ManagedIndexSourceRebuild {
         )
     }
 
+    pub fn checkpoint_occurrences(
+        &self,
+        execution: ExecutionRequest<'_, '_>,
+        admitted: &branch::validation::candidate_source::image::checkpoint::AdmittedManagedIndexCheckpoint,
+    ) -> Result<Option<Vec<worth_relational_mutation::internal_port::validation::candidate_source::preparation::rows::ManagedIndexSourceOccurrence>>, Denial> {
+        use worth_relational_mutation::internal_port::validation::candidate_source::preparation::rows::ManagedIndexSourceRowsOwnerPort as _;
+        if &self.selected != admitted.selected() {
+            return Err(Denial::ForeignSource);
+        }
+        self.rows(execution).checkpoint_occurrences(&execution, admitted)
+    }
+
     pub(crate) fn finish(
         &self,
         execution: &ExecutionRequest<'_, '_>,

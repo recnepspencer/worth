@@ -17,16 +17,12 @@ impl RootProtectionRegistry {
         if self.pins.protects_root_at_or_below(source_generation) {
             return true;
         }
-        let mut state = self
+        let state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.index_probes = state.index_probes.saturating_add(1);
         let mut inspector_present = false;
-        let (visited, external) = state.roots.any_entry(|generation, protected| {
-            if *generation > source_generation {
-                return false;
-            }
+        let external = state.roots.any_at_or_below(source_generation, |protected| {
             if protected.manifest.root_cell() == inspector.root() {
                 inspector_present = protected.acquisitions > 0;
                 protected.acquisitions > 1
@@ -34,7 +30,6 @@ impl RootProtectionRegistry {
                 true
             }
         });
-        state.examined_entries = state.examined_entries.saturating_add(visited);
         external || !inspector_present
     }
 }

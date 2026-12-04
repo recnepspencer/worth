@@ -3,6 +3,9 @@
 //!
 //! A kept reach set is reused only at the commit it was read at, or when every
 //! commit since touched nothing in its dependency footprint.
+mod scope_index;
+pub use scope_index::{ScopeKeyIndex, ScopeKeyIndexKey};
+
 use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -50,19 +53,21 @@ pub struct ResolvedSubjectReach {
 
 pub struct SubjectReachCache {
     answers: KeptAnswers<SubjectReachCacheKey, BTreeSet<EntityId>>,
+    ordered_keys: KeptAnswers<ScopeKeyIndexKey, ScopeKeyIndex>,
 }
 
 impl Default for SubjectReachCache {
     fn default() -> Self {
         Self {
             answers: KeptAnswers::new(CAPACITY),
+            ordered_keys: KeptAnswers::new(CAPACITY),
         }
     }
 }
 
 impl SubjectReachCache {
     /// The reach set kept under `key` when it holds at `commit_id`; otherwise
-    /// `observe` reads it afresh and it is kept when its footprint is bounded.
+    /// `observe` reads it afresh. An untracked footprint only permits exact-basis reuse.
     pub fn resolve<E>(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -84,14 +89,14 @@ impl SubjectReachCache {
         }
         let reach = observe()?;
         let scopes = Arc::new(reach.scopes().clone());
-        if let Some(footprint) = footprint(&reach) {
-            let kept = KeptAnswer {
+        self.answers.insert(
+            key,
+            KeptAnswer {
                 basis: commit_id,
-                footprint: Arc::new(footprint),
+                footprint: footprint(&reach).map(Arc::new),
                 value: Arc::clone(&scopes),
-            };
-            self.answers.insert(key, kept);
-        }
+            },
+        );
         Ok(ResolvedSubjectReach {
             scopes,
             reused_cache: false,

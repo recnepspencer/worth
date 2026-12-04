@@ -8,11 +8,12 @@ use std::ops::Bound;
 use super::posting_index::MultikeyPostingIndex;
 
 /// Exact single-key posting probe, returning ascending unique `RowId`s.
-pub fn probe_exact<K: Ord, R: Copy + Ord>(index: &MultikeyPostingIndex<K, R>, key: &K) -> Vec<R> {
-    let blocks = index.blocks_for_key(key);
-    let total: usize = blocks.iter().map(|b| b.entries.len()).sum();
-    let mut out = Vec::with_capacity(total);
-    for block in blocks {
+pub fn probe_exact<K: Ord + Clone, R: Copy + Ord>(
+    index: &MultikeyPostingIndex<K, R>,
+    key: &K,
+) -> Vec<R> {
+    let mut out = Vec::with_capacity(index.document_frequency(key));
+    for block in index.blocks_for_key(key) {
         for entry in &block.entries {
             out.push(entry.row_id);
         }
@@ -22,7 +23,7 @@ pub fn probe_exact<K: Ord, R: Copy + Ord>(index: &MultikeyPostingIndex<K, R>, ke
 
 /// Conjunction (AND) probe across `keys`: intersects posting lists starting from
 /// the shortest posting list. Empty `keys` returns empty.
-pub fn probe_and<K: Ord, R: Copy + Ord>(
+pub fn probe_and<K: Ord + Clone, R: Copy + Ord>(
     index: &MultikeyPostingIndex<K, R>,
     keys: &[K],
 ) -> Vec<R> {
@@ -49,7 +50,10 @@ pub fn probe_and<K: Ord, R: Copy + Ord>(
 }
 
 /// Disjunction (OR) probe across `keys`: deduplicated sorted union of posting lists.
-pub fn probe_or<K: Ord, R: Copy + Ord>(index: &MultikeyPostingIndex<K, R>, keys: &[K]) -> Vec<R> {
+pub fn probe_or<K: Ord + Clone, R: Copy + Ord>(
+    index: &MultikeyPostingIndex<K, R>,
+    keys: &[K],
+) -> Vec<R> {
     let mut rows = BTreeSet::new();
     for key in keys {
         for block in index.blocks_for_key(key) {
@@ -63,7 +67,7 @@ pub fn probe_or<K: Ord, R: Copy + Ord>(index: &MultikeyPostingIndex<K, R>, keys:
 
 /// Ordered key-range probe `[start, end]`: scans only keys inside the bounds
 /// and deduplicates matching `RowId`s in ascending order.
-pub fn probe_range<K: Ord, R: Copy + Ord>(
+pub fn probe_range<K: Ord + Clone, R: Copy + Ord>(
     index: &MultikeyPostingIndex<K, R>,
     start: Bound<&K>,
     end: Bound<&K>,
@@ -79,7 +83,7 @@ pub fn probe_range<K: Ord, R: Copy + Ord>(
         }
     }
     let mut rows = BTreeSet::new();
-    for (_, blocks) in index.key_blocks().range((start, end)) {
+    for (_, blocks) in index.key_blocks((start, end)) {
         for block in blocks {
             for entry in &block.entries {
                 rows.insert(entry.row_id);

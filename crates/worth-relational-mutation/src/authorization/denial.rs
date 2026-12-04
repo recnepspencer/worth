@@ -94,13 +94,6 @@ pub enum RelationalAuthorizationPlanDenial {
         constraint: usize,
         traversal: usize,
     },
-    /// A deny path may only use single hops. A bounded transitive step stops
-    /// at its depth bound and an `All` step fails closed on an empty
-    /// predecessor set; inside a deny either would let an allow path grant.
-    ExtendedTraversalInDenyPath {
-        path: usize,
-        traversal: usize,
-    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -115,6 +108,7 @@ pub enum RelationalAuthorizationObservationDenial {
     ScopeUnavailableOrWrongKind,
     ObservationIdentityExhausted,
     PreparationAccountingOverflow,
+    TransitiveDepthExhausted { maximum_depth: u32 },
 }
 
 impl std::fmt::Display for RelationalAuthorizationPlanDenial {
@@ -143,6 +137,9 @@ impl std::fmt::Display for RelationalAuthorizationObservationDenial {
             }
             Self::ObservationIdentityExhausted => {
                 "Authorization observation identities are exhausted."
+            }
+            Self::TransitiveDepthExhausted { .. } => {
+                "A deny traversal could not complete within its depth bound."
             }
             Self::PreparationAccountingOverflow => {
                 "Authorization observation accounting overflowed."

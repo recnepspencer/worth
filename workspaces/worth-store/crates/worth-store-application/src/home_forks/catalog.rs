@@ -1,10 +1,10 @@
 //! One writer over the recorded catalog, and the retention its forks pin with.
 use super::ledger::HomeForkLedger;
-use super::record::{self, HomeForkRecord, MAXIMUM_FRAME_BYTES};
+use super::record::HomeForkRecord;
 use super::{HomeForkDenial as Denial, HomeForkEntry, HomeForkId, HomeForkManifest};
 use crate::home_retention::volatile::VolatileHomeRetention;
 use crate::home_retention::{DurableHomeRetention, HomeFrontierLoan};
-use crate::query_journal::{ApplicationQueryJournal, QueryJournalPublicationOutcome as Physical};
+use crate::query_journal::ApplicationQueryJournal;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation, HomeIncarnationDomain};
@@ -87,6 +87,7 @@ impl HomeForkRetention {
 enum Medium {
     Directory {
         journal: ApplicationQueryJournal,
+        selected: Mutex<Option<crate::checkpoint::SelectedHomeSource>>,
         serving: Weak<ServingPhysicalRuntime>,
         incarnation: HomeIncarnation,
         program_digest: [u8; 32],
@@ -94,7 +95,7 @@ enum Medium {
     Memory(VolatileHomeRetention),
 }
 
-/// Every fork of one Home, live and retired. A Directory Home records each
+/// The fork state one Home still serves and settles. A Directory Home records each
 /// step before it returns; a Memory Home keeps them while it is open.
 pub struct HomeForkCatalog {
     home: HomeIdentity,
@@ -106,7 +107,7 @@ pub struct HomeForkCatalog {
 struct CatalogState {
     ledger: HomeForkLedger,
     /// The one record whose physical fate its request did not learn.
-    unresolved: Option<HomeForkRecord>,
+    unresolved: Option<PendingForkRecord>,
 }
 
 impl std::fmt::Debug for HomeForkCatalog {
@@ -117,6 +118,8 @@ impl std::fmt::Debug for HomeForkCatalog {
     }
 }
 
+mod folding;
+use folding::PendingForkRecord;
 mod settlement;
 
 impl HomeForkCatalog {
@@ -125,11 +128,13 @@ impl HomeForkCatalog {
         home: HomeIdentity,
         incarnation: HomeIncarnation,
         program_digest: [u8; 32],
+        selected: crate::checkpoint::SelectedHomeSource,
     ) -> Self {
         Self {
             home,
             medium: Medium::Directory {
                 journal: ApplicationQueryJournal::new(serving, super::HOME_FORKS_JOURNAL),
+                selected: Mutex::new(Some(selected)),
                 serving: Arc::downgrade(serving),
                 incarnation,
                 program_digest,
@@ -161,32 +166,6 @@ impl HomeForkCatalog {
             )),
             Medium::Memory(retention) => HomeForkRetention::Memory(retention.clone()),
         })
-    }
-
-    /// Fold the whole recorded catalog, once, before the Home serves.
-    pub fn readmit(&self, request: &ExecutionRequest<'_, '_>) -> Result<(), Denial> {
-        let mut slot = self.state();
-        let Medium::Directory { journal, .. } = &self.medium else {
-            return Ok(());
-        };
-        if slot.is_some() {
-            return Ok(());
-        }
-        let mut ledger = HomeForkLedger::default();
-        loop {
-            let position = ledger.position().checked_add(1).ok_or(Denial::Malformed)?;
-            let Some(frame) = journal.read_frame(request, position, MAXIMUM_FRAME_BYTES)? else {
-                break;
-            };
-            let record = record::decode(self.home, position, &frame)?;
-            ledger.apply(position, record::digest(&frame), record)?;
-        }
-        journal.admit_prefix(ledger.position(), ledger.digest(), request)?;
-        *slot = Some(CatalogState {
-            ledger,
-            unresolved: None,
-        });
-        Ok(())
     }
 
     /// Service requires the recorded catalog, and nothing of unknown fate.
@@ -312,48 +291,6 @@ impl HomeForkCatalog {
         Ok(remaining)
     }
 
-    fn record(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        record: HomeForkRecord,
-    ) -> Result<u64, Denial> {
-        let mut slot = self.state();
-        let state = slot.as_mut().ok_or(Denial::OwnerUnavailable)?;
-        self.settle_unresolved(request, state)?;
-        state.ledger.check(&record)?;
-        self.write(request, state, record)
-    }
-
-    /// Write one record at the next position and fold it. A record whose fate
-    /// this request did not learn stays with the catalog, to be settled first.
-    fn write(
-        &self,
-        request: &ExecutionRequest<'_, '_>,
-        state: &mut CatalogState,
-        record: HomeForkRecord,
-    ) -> Result<u64, Denial> {
-        let position = state
-            .ledger
-            .position()
-            .checked_add(1)
-            .ok_or(Denial::Malformed)?;
-        let frame = record::encode(self.home, position, &record);
-        if let Medium::Directory { journal, .. } = &self.medium {
-            match settle(journal, request, position, &frame) {
-                Ok(()) => {}
-                Err(cause @ (Denial::Execution(_) | Denial::PublicationUnresolved)) => {
-                    state.unresolved = Some(record);
-                    return Err(cause);
-                }
-                Err(cause) => return Err(cause),
-            }
-        }
-        state
-            .ledger
-            .apply(position, record::digest(&frame), record)?;
-        Ok(position)
-    }
-
     fn read<T>(
         &self,
         read: impl FnOnce(&HomeForkLedger) -> Result<T, Denial>,
@@ -369,29 +306,5 @@ impl HomeForkCatalog {
 
     fn state(&self) -> MutexGuard<'_, Option<CatalogState>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-/// Drive one record to its fate on the calling request.
-fn settle(
-    journal: &ApplicationQueryJournal,
-    request: &ExecutionRequest<'_, '_>,
-    position: u64,
-    frame: &[u8],
-) -> Result<(), Denial> {
-    loop {
-        match journal.advance(request, position, frame) {
-            Physical::Committed { .. } => return Ok(()),
-            Physical::ProvenNoEffect { position, digest } => {
-                journal.acknowledge_no_effect(position, digest)?;
-                return Err(Denial::RecordNotWritten);
-            }
-            Physical::Refused(cause) => return Err(cause.into()),
-            Physical::Unresolved => return Err(Denial::PublicationUnresolved),
-            Physical::Pending => {
-                request.consult().map_err(Denial::Execution)?;
-                std::thread::yield_now();
-            }
-        }
     }
 }

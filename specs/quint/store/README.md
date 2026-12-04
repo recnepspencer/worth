@@ -44,3 +44,29 @@ python3 specs/proof_mirror_check.py
 ```
 
 Set `WORTH_STORE_RETIREMENT_SEEDS=10000` for the nightly workload.
+
+# Managed mutation workers and extent batch admission
+
+The model tracks parked and active workers, exited handles, failed attempts,
+and the range budget used by a batch of extents and fresh arena tails. Rust
+courts use the managed mutation start port, the worker pool's actual dispatch
+and join, and the allocator's locked reservation. They record ITF traces for
+256 seeds in each family. Set `WORTH_STORE_WORKER_SEEDS=10000` for the nightly
+workload.
+
+```sh
+model=specs/quint/store/worker_admission.qnt
+python3 tools/quint/run_quint.py check "$model" worker_admission safe --samples 256 --verify 10
+export WORTH_STORE_WORKER_ITF_DIR="$(mktemp -d)"
+cargo nextest run -j 4 --manifest-path workspaces/worth-store/Cargo.toml \
+  -p worth-store -p worth-store-court-store-replication-physical-record-journeys-durability-admission \
+  -E 'test(worker_pool_tests) | test(worker_unwind) | test(batch_reservation)'
+python3 tools/quint/run_quint.py trace "$model" "$WORTH_STORE_WORKER_ITF_DIR"/*.itf.json
+```
+
+For the panic-settlement mutation, keep `pool.failed` unchanged in the
+Quint `panic` transition and run `tools/quint/run_quint.py refute` with
+`--verify 4`. Disarm the Rust `WorkerSettlement` at construction and run
+the concurrent worker unwind court. The model must find a pending attempt
+after panic and the court must time out observing that attempt's terminal
+state.

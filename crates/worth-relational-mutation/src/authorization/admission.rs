@@ -1,4 +1,3 @@
-use std::convert::Infallible;
 use std::mem::size_of;
 
 use super::RelationalAuthorizationObservationDenial;
@@ -89,44 +88,6 @@ pub(super) fn ordered_lookup<A: RelationalAuthorizationObservationAdmission>(
         .and_then(|work| work.checked_add(1))
         .ok_or(RelationalAuthorizationBudgetedObservationStop::AccountingOverflow)?;
     prepare(admission, work as u64, 0)
-}
-
-pub struct UnrestrictedObservation;
-impl RelationalAuthorizationObservationAdmission for UnrestrictedObservation {
-    type Stop = Infallible;
-    fn prepare(&mut self, _: u64, _: u64) -> Result<(), Self::Stop> {
-        Ok(())
-    }
-}
-
-pub fn legacy_stop(
-    stop: RelationalAuthorizationBudgetedObservationStop<Infallible>,
-) -> RelationalAuthorizationObservationDenial {
-    match stop {
-        RelationalAuthorizationBudgetedObservationStop::Execution(cause) => {
-            RelationalAuthorizationObservationDenial::Execution(cause)
-        }
-        RelationalAuthorizationBudgetedObservationStop::Native(denial) => denial,
-        RelationalAuthorizationBudgetedObservationStop::Admission(impossible) => {
-            match impossible {}
-        }
-        RelationalAuthorizationBudgetedObservationStop::AccountingOverflow => {
-            RelationalAuthorizationObservationDenial::PreparationAccountingOverflow
-        }
-        RelationalAuthorizationBudgetedObservationStop::ExactBasisRequired => {
-            RelationalAuthorizationObservationDenial::SnapshotUnavailable
-        }
-    }
-}
-
-pub struct RequestObservation<'request, 'execution, 'authority>(
-    pub &'request worth_execution::ExecutionRequest<'execution, 'authority>,
-);
-impl RelationalAuthorizationObservationAdmission for RequestObservation<'_, '_, '_> {
-    type Stop = worth_relational_contracts::internal_port::execution::denial_cause::RelationalExecutionDenialCause;
-    fn prepare(&mut self, _: u64, _: u64) -> Result<(), Self::Stop> {
-        self.0.consult().map_err(Into::into)
-    }
 }
 
 /// Preserve native execution stops while rejecting a reconstructed basis separately.

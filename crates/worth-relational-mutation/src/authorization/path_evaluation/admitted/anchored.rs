@@ -60,6 +60,9 @@ pub(in crate::internal_port::authorization) fn evaluate_path<
 ) -> ObservationResult<RelationalAuthorizationPathObservation, A> {
     let context = Context { aspect_plans, view };
     let mut state = State::new(plan.principal(), counters, admission)?;
+    if saturation_required(path) {
+        return forward(execution, &context, plan, path, state);
+    }
     state.counters.paths_evaluated += 1;
     admission::ordered_insert::<A, Witness>(
         state.admission,
@@ -160,7 +163,15 @@ fn witness<A: RelationalAuthorizationObservationAdmission>(
             // A forward universal step needs each candidate's predecessor
             // list, which forward growth did not read.
             let anchor = super::super::unique_anchor_at(path, index + 1);
-            super::traverse(execution, context, traversal, anchor, &frontier, state)?
+            super::traverse(
+                execution,
+                context,
+                traversal,
+                anchor,
+                &frontier,
+                state,
+                path.complete_transitive_required(),
+            )?
         } else {
             let targets = candidates
                 .forward
@@ -203,4 +214,47 @@ fn keep_candidates<A: RelationalAuthorizationObservationAdmission>(
     admission::prepare(state.admission, frontier.len() as u64, 0)?;
     frontier.retain(|witness| layer.contains(&witness.current()));
     Ok(())
+}
+
+/// A transitive step that must saturate refuses unless the bounded search
+/// from every frontier root reached a fixed point. That judgement covers the
+/// principal's whole reach, so such a path keeps the forward walk.
+fn saturation_required(path: &RelationalAuthorizationPathPlan) -> bool {
+    path.complete_transitive_required()
+        && path.traversals().iter().any(|traversal| {
+            matches!(
+                traversal.mode(),
+                RelationalAuthorizationTraversalMode::Transitive { .. }
+            )
+        })
+}
+
+/// The forward walk's point check: every witness from the principal, then the
+/// least one that ends at the scope.
+fn forward<A: RelationalAuthorizationObservationAdmission>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    plan: &RelationalAuthorizationObservationPlan,
+    path: &RelationalAuthorizationPathPlan,
+    mut state: State<'_, A>,
+) -> ObservationResult<RelationalAuthorizationPathObservation, A> {
+    let frontier = super::reach(execution, context, plan.principal(), path, &mut state)?;
+    let mut witness = None;
+    for candidate in &frontier {
+        admission::prepare(state.admission, 1, 0)?;
+        if candidate.current() == plan.scope() {
+            admission::array::<A, EntityId>(state.admission, candidate.entities.len())?;
+            witness = Some(RelationalAuthorizationPathWitness::new(
+                candidate.entities.clone(),
+            ));
+            break;
+        }
+    }
+    let dependencies = state.finish()?;
+    Ok(RelationalAuthorizationPathObservation::new(
+        witness.is_some(),
+        witness,
+        dependencies,
+        true,
+    ))
 }

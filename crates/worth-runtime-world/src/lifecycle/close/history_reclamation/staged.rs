@@ -19,6 +19,13 @@ use crate::identity::CompositeCommitIdentity;
 use crate::lifecycle::owner::RuntimeWorldOwnerRoot;
 use std::sync::Arc;
 
+#[derive(Debug, Default)]
+pub(in crate::lifecycle) struct DeferredRetirementState {
+    due: bool,
+    staged: Option<StagedHistoryRetirement>,
+    unreported: Vec<CompositeCommitIdentity>,
+}
+
 /// One staged `HistoryRetired` record and the retirement it settles.
 pub(in crate::lifecycle) struct StagedHistoryRetirement {
     pending: PendingDurableHistoryRetirement,
@@ -43,22 +50,19 @@ where
     /// `true` defers a changed-history retirement to the next plain mutation;
     /// `false` when one is already deferred, so this one retires now.
     pub(in crate::lifecycle) fn defer_changed_retirement(&self) -> bool {
-        use std::sync::atomic::Ordering;
-        if self.state.retirement_due.swap(true, Ordering::AcqRel) {
-            self.state.retirement_due.store(false, Ordering::Release);
-            return false;
-        }
-        true
+        let mut state = self.deferred_retirement();
+        state.due = !state.due;
+        state.due
     }
 
     /// Commits retired inside plain mutations since the last report.
     pub(in crate::lifecycle) fn take_unreported_retirements(&self) -> Vec<CompositeCommitIdentity> {
-        std::mem::take(&mut *self.unreported_retirements())
+        std::mem::take(&mut self.deferred_retirement().unreported)
     }
 
-    fn unreported_retirements(&self) -> std::sync::MutexGuard<'_, Vec<CompositeCommitIdentity>> {
+    fn deferred_retirement(&self) -> std::sync::MutexGuard<'_, DeferredRetirementState> {
         self.state
-            .unreported_retirements
+            .deferred_retirement
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     }
@@ -70,8 +74,7 @@ where
         binding: &Arc<WorldDurableMediumBinding>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) {
-        use std::sync::atomic::Ordering;
-        if !self.state.retirement_due.swap(false, Ordering::AcqRel) {
+        if !std::mem::take(&mut self.deferred_retirement().due) {
             return;
         }
         let pending = self
@@ -90,7 +93,7 @@ where
                 .map(|(retired, _)| retired)
                 .unwrap_or_default(),
         };
-        self.unreported_retirements().extend(retired);
+        self.deferred_retirement().unreported.extend(retired);
     }
 
     /// A plain mutation refused before any effect withdraws the record it
@@ -99,21 +102,15 @@ where
         let Some(binding) = &self.state.durable else {
             return;
         };
-        let mut slot = self
-            .state
-            .staged_retirement
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(staged) = slot.take() else {
+        let mut retirement = self.deferred_retirement();
+        let Some(staged) = retirement.staged.take() else {
             return;
         };
         if binding.withdraw_staged(&staged.subject) {
             staged.pending.release_remaining_proven_no_effect();
-            self.state
-                .retirement_due
-                .store(true, std::sync::atomic::Ordering::Release);
+            retirement.due = true;
         } else {
-            *slot = Some(staged);
+            retirement.staged = Some(staged);
         }
     }
 
@@ -125,7 +122,7 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) {
         let retired = self.settle_staged_history_retirement(binding, execution);
-        self.unreported_retirements().extend(retired);
+        self.deferred_retirement().unreported.extend(retired);
     }
 
     /// Stages a retirement that fits one record, answering the commits it
@@ -141,12 +138,8 @@ where
         if commits == 0 || commits > super::HISTORY_RETIRED_CHUNK_SIZE {
             return Err(pending);
         }
-        let mut slot = self
-            .state
-            .staged_retirement
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if slot.is_some() {
+        let mut retirement = self.deferred_retirement();
+        if retirement.staged.is_some() {
             return Err(pending);
         }
         let owner = binding.binding().owner();
@@ -172,7 +165,7 @@ where
         };
         match binding.stage(&subject, execution) {
             Ok(Submitted::Staged) => {
-                *slot = Some(StagedHistoryRetirement {
+                retirement.staged = Some(StagedHistoryRetirement {
                     pending,
                     subject,
                     commits,
@@ -180,13 +173,13 @@ where
                 Ok(Vec::new())
             }
             Ok(Submitted::Committed(_)) => {
-                drop(slot);
+                drop(retirement);
                 Ok(self.retire_settled(pending, commits))
             }
             // The medium published it on its own and it is in flight: the
             // same subject settles, never a second frame of the same commits.
             Err(Stop::Pending) => {
-                drop(slot);
+                drop(retirement);
                 Ok(
                     match binding.publish_until_settled(&subject, execution, None) {
                         Ok(_) => self.retire_settled(pending, commits),
@@ -206,7 +199,7 @@ where
             // so its commits must stay fenced instead of returning to the
             // ordinary path where a later cancellation/error could release them.
             Err(Stop::Unresolved | Stop::EvidenceRequired) => {
-                drop(slot);
+                drop(retirement);
                 pending.fence_indeterminate_and_release_suffix(commits);
                 Ok(Vec::new())
             }
@@ -233,12 +226,8 @@ where
         binding: &Arc<WorldDurableMediumBinding>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Vec<CompositeCommitIdentity> {
-        let mut slot = self
-            .state
-            .staged_retirement
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some(staged) = slot.take() else {
+        let mut retirement = self.deferred_retirement();
+        let Some(staged) = retirement.staged.take() else {
             return Vec::new();
         };
         let StagedHistoryRetirement {
@@ -248,7 +237,7 @@ where
         } = staged;
         match binding.publish_until_settled(&subject, execution, None) {
             Ok(_) => {
-                drop(slot);
+                drop(retirement);
                 self.retire_settled(pending, commits)
             }
             Err(Settlement::Publication(Stop::Refused(_))) => {
@@ -257,7 +246,7 @@ where
             }
             // Still staged or contended: keep it for the next settlement.
             Err(Settlement::PendingRequest(_) | Settlement::Publication(Stop::Busy)) => {
-                *slot = Some(StagedHistoryRetirement {
+                retirement.staged = Some(StagedHistoryRetirement {
                     pending,
                     subject,
                     commits,

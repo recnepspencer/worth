@@ -1,4 +1,4 @@
-//! Deny paths read only always-present values and take single hops only;
+//! Deny paths read only always-present values.
 //! ordered comparisons close only on order-faithful families.
 use worth_foundational::facade::{
     AbsenceLaw, AspectContractRevision, AspectIdentity, AspectValue, ScalarAspectType,
@@ -8,14 +8,11 @@ use super::super::super::{
     ApplicationAuthorizationComparison as Comparison, ApplicationAuthorizationFieldConstraint,
     ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect as Effect,
     ApplicationAuthorizationPredicate, ApplicationAuthorizationRuleDenial as RuleDenial,
-    ApplicationAuthorizationTransitiveDepth, ApplicationAuthorizationTraversal,
-    ApplicationAuthorizationTraversalDirection as Direction,
-    ApplicationAuthorizationTraversalMode as Mode, ApplicationFieldPresence,
+    ApplicationFieldPresence,
     ApplicationSchemaMember,
     WorthQueryPortableApplicationAuthorizationFieldConstraintParts as ConstraintParts,
     WorthQueryPortableApplicationAuthorizationPathParts as PathParts,
     WorthQueryPortableApplicationAuthorizationPredicateParts as PredicateParts,
-    WorthQueryPortableApplicationAuthorizationTraversalParts as TraversalParts,
 };
 use super::super::ClosureIndex;
 use crate::archive_decode_authority::ARCHIVE_DECODE;
@@ -145,47 +142,6 @@ fn a_deny_path_reads_only_required_fields_of_required_aspects() {
         Some(RuleDenial::DenyConditionOnOptionalField { condition, .. })
             if condition == "Case.Escalation.Level (its aspect can be absent)"
     ));
-}
-
-/// A bounded transitive step stops matching past its depth and an `all` step
-/// stops matching on an empty predecessor set; in a deny path either would let
-/// an allow path grant, so a deny path takes single hops only.
-#[test]
-fn a_deny_path_refuses_transitive_and_all_traversals() {
-    let members = members();
-    let closure = ClosureIndex::new(&members);
-    let through = |effect, mode| {
-        let mut parts = path(effect, "Base", None).parts();
-        parts.traversals = vec![ApplicationAuthorizationTraversal::from_untrusted_parts(
-            ARCHIVE_DECODE,
-            TraversalParts {
-                relation: "Parent".into(),
-                from: "Case".into(),
-                to: "Case".into(),
-                direction: Direction::Forward,
-                mode,
-            },
-        )];
-        ApplicationAuthorizationPath::from_untrusted_parts(ARCHIVE_DECODE, parts)
-    };
-    let transitive = Mode::Transitive {
-        include_self: true,
-        max_depth: ApplicationAuthorizationTransitiveDepth::new(3).expect("within the ceiling"),
-    };
-    for mode in [transitive, Mode::All] {
-        assert!(matches!(
-            closure.deny_path_refusal(&through(Effect::Deny, mode)),
-            Some(RuleDenial::DenyPathExtendedTraversal { relation, .. }) if relation == "Parent"
-        ));
-        assert_eq!(
-            closure.deny_path_refusal(&through(Effect::Allow, mode)),
-            None
-        );
-    }
-    assert_eq!(
-        closure.deny_path_refusal(&through(Effect::Deny, Mode::Single)),
-        None
-    );
 }
 
 #[test]

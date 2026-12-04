@@ -22,7 +22,7 @@ pub(crate) fn history_catalog(
                 retained_composite_commits: 16,
                 // Several real heads, including their slot navigation, fit in
                 // this compare/custody fixture. Catalog courts test exhaustion.
-                history_metadata_bytes: 8 * 1024,
+                history_metadata_bytes: 16 * 1024,
             },
             observations: crate::budget::RuntimeWorldObservationBudgetInstallation {
                 active_observations: 8,

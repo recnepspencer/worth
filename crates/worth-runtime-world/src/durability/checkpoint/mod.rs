@@ -1,6 +1,6 @@
 //! World owns the normalized checkpoint image and its complete graph.
 pub const WORLD_CHECKPOINT_VERSION: worth_foundational::facade::BoundaryProtocolVersion =
-    worth_foundational::facade::BoundaryProtocolVersion::new(3);
+    worth_foundational::facade::BoundaryProtocolVersion::new(4);
 mod acknowledgement;
 mod coordinates;
 mod coverage;
@@ -11,6 +11,7 @@ mod framing;
 mod graph;
 mod home_admission;
 mod image;
+mod mainline;
 mod origin;
 #[cfg(test)]
 pub(crate) use origin::WorldCheckpointOrigin;

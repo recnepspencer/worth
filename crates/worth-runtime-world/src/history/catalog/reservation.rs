@@ -374,6 +374,7 @@ fn promote_reserved_commit(
         pins,
         commit: Some(commit),
         publication,
+        mainline: Default::default(),
         metadata_charge: reservation.commit_charge,
     };
     slots.install(state, entry);

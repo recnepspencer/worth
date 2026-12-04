@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// synthetic work by constructing an outcome.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HistoryCatalogCounters {
+    checkpoint_index_reuses: u64,
     reserved_entry_writes: u64,
     owner_validations: u64,
     parent_validations: u64,
@@ -39,6 +40,15 @@ pub(super) fn lock_counters(
 }
 
 impl HistoryCatalogCounters {
+    /// Installed commit indexes read from the selected checkpoint.
+    pub fn checkpoint_index_reuses(&self) -> u64 {
+        self.checkpoint_index_reuses
+    }
+
+    pub(super) fn record_checkpoint_index_reuse(&mut self) {
+        self.checkpoint_index_reuses = self.checkpoint_index_reuses.saturating_add(1);
+    }
+
     pub(super) fn record_reserved_entry_write(&mut self) {
         Self::increment(&mut self.reserved_entry_writes);
     }

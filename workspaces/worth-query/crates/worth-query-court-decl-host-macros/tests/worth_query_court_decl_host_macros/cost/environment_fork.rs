@@ -1,4 +1,7 @@
 //! Allocator scaling of one environment fork from an installed Memory Home.
+#[path = "scope_keyset.rs"]
+mod scope_keyset;
+
 use std::cell::RefCell;
 use std::sync::{Arc, Once};
 

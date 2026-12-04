@@ -18,7 +18,7 @@ fn overflow() -> Denial {
 fn array_stop(cause: worth_execution::ExecutionRequestArrayDenial) -> Denial {
     contracts::durability::data::native_checkpoint_capture_denial::array_capture_stop(cause)
 }
-fn map_stop(cause: worth_execution::ExecutionOrderedMapDenial) -> Denial {
+pub(super) fn map_stop(cause: worth_execution::ExecutionOrderedMapDenial) -> Denial {
     contracts::durability::data::native_checkpoint_capture_denial::capture_stop(
         contracts::durability::data::recovery_stop::map_stop(cause),
     )

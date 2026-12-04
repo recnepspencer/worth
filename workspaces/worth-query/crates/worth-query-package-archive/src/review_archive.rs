@@ -9,9 +9,9 @@ mod archive_readmit;
 mod branch_delta;
 use archive_readmit::verify_packet_digest_and_epoch;
 pub use branch_delta::{
-    decode_review_branch_delta, encode_review_branch_delta, WorthQueryArchiveBranchDelta,
-    WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin, WorthQueryArchiveContent,
-    WorthQueryArchiveFrontier,
+    decode_review_branch_delta, encode_review_branch_delta, review_branch_delta_encoded_len,
+    WorthQueryArchiveBranchDelta, WorthQueryArchiveCommit, WorthQueryArchiveCommitOrigin,
+    WorthQueryArchiveContent, WorthQueryArchiveFrontier,
 };
 
 use crate::{
@@ -150,8 +150,8 @@ pub fn encode_review_archive(
     let size_denial = || Denial::new(Kind::ArchiveByteBudgetExceeded);
     let packet_length = u32::try_from(sections.review_packet.len()).map_err(|_| size_denial())?;
     let delta_length = u32::try_from(sections.branch_delta.len()).map_err(|_| size_denial())?;
-    let payload = u64::from(packet_length) + u64::from(delta_length);
-    let capacity = bounded_frame_length(payload, limits)?;
+    let capacity =
+        review_archive_encoded_len(packet_length as usize, delta_length as usize, limits)?;
 
     let mut out = BinaryOutput::with_capacity(capacity);
     out.raw_bytes(MAGIC);
@@ -168,9 +168,41 @@ pub fn encode_review_archive(
     Ok(bytes)
 }
 
+/// Exact transport backing required by the encoder.
+pub fn review_archive_encoded_len(
+    packet: usize,
+    delta: usize,
+    limits: WorthQueryPackageArchiveLimits,
+) -> Result<usize, Denial> {
+    let packet = u32::try_from(packet).map_err(|_| Denial::new(Kind::ArchiveByteBudgetExceeded))?;
+    let delta = u32::try_from(delta).map_err(|_| Denial::new(Kind::ArchiveByteBudgetExceeded))?;
+    bounded_frame_length(u64::from(packet) + u64::from(delta), limits)
+}
+
 /// The content address an encoded archive ends with.
 pub fn review_archive_address(encoded: &[u8]) -> Option<[u8; DIGEST_BYTES]> {
     encoded.last_chunk().copied()
+}
+
+/// Bound temporary decoder tables before materializing either section.
+///
+/// The packet keeps compact base and resolution arrays. In the delta, the
+/// smallest entry is a four-byte body length, which can expand to a two-word
+/// slice and a doubling allocation. Fixed frontier/commit/content entries
+/// have larger wire minima and fit this allowance including the closure map.
+pub fn review_archive_decode_backing(
+    sections: WorthQueryReviewArchiveSections<'_>,
+    limits: WorthQueryPackageArchiveLimits,
+) -> Result<u64, Denial> {
+    review_archive_encoded_len(
+        sections.review_packet.len(),
+        sections.branch_delta.len(),
+        limits,
+    )?;
+    let packet = sections.review_packet.len() as u64;
+    let delta = sections.branch_delta.len() as u64;
+    let pointer_bytes = std::mem::size_of::<&[u8]>() as u64;
+    Ok(2 * packet + (2 * pointer_bytes / 4) * delta)
 }
 
 /// Verify the frame without allocating or interpreting its review or delta.

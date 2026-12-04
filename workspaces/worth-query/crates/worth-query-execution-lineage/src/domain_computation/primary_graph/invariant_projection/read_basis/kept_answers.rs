@@ -19,7 +19,7 @@ const MAXIMUM_JUDGED_COMMITS: usize = 256;
 /// One answer and everything needed to prove it still holds.
 pub struct KeptAnswer<V: ?Sized> {
     pub basis: Option<CommitId>,
-    pub footprint: Arc<CapturedReadFootprint>,
+    pub footprint: Option<Arc<CapturedReadFootprint>>,
     pub value: Arc<V>,
 }
 
@@ -36,7 +36,8 @@ impl<V: ?Sized> KeptAnswer<V> {
         if self.basis == basis {
             return true;
         }
-        let (Some(after), Some(through)) = (self.basis, basis) else {
+        let (Some(after), Some(through), Some(footprint)) = (self.basis, basis, &self.footprint)
+        else {
             return false;
         };
         relational
@@ -48,13 +49,11 @@ impl<V: ?Sized> KeptAnswer<V> {
                     after,
                     through,
                     maximum_commits: MAXIMUM_JUDGED_COMMITS,
-                    intersects: &|touch| self.footprint.intersects(touch),
+                    intersects: &|touch| footprint.intersects(touch),
                 },
             )
             .is_ok_and(|verdict| verdict == CommitTouchSpanVerdict::Untouched)
-            && self
-                .footprint
-                .aggregate_entries_hold(execution, relational, aggregate_basis)
+            && footprint.aggregate_entries_hold(execution, relational, aggregate_basis)
     }
 }
 
@@ -154,7 +153,7 @@ impl<K: Ord + Clone, V: ?Sized> KeptAnswers<K, V> {
             if Arc::ptr_eq(&slot.kept, proved) {
                 slot.kept = Arc::new(KeptAnswer {
                     basis,
-                    footprint: Arc::clone(&proved.footprint),
+                    footprint: proved.footprint.clone(),
                     value: Arc::clone(&proved.value),
                 });
             }

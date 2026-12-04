@@ -114,6 +114,33 @@ impl RuntimeWorldBranchPort {
         Ok(self.service()?.installed_product_branch(name))
     }
 
+    /// Observe the requested branch revision by its indexed mainline position.
+    pub fn observe_mainline_revision(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        revision: u64,
+    ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
+        self.service()?
+            .observe_mainline_revision(request, head, revision)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// The sparse merge and patch history after a branch's acknowledged revision.
+    pub fn provenance_since(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        after_revision: u64,
+    ) -> Result<
+        worth_execution::ExecutionArray<crate::history::RetainedCommitProvenance>,
+        RuntimeWorldServiceDenial<CompositeMergeBaseDenial>,
+    > {
+        self.service()?
+            .provenance_since(request, head, after_revision)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
     /// An ancestor of `head`, by whichever parents. It is observed on the head's
     /// branch, at the head's revision: a commit merged into a branch was never a
     /// revision of it.
@@ -122,10 +149,9 @@ impl RuntimeWorldBranchPort {
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         commit: &CompositeCommitIdentity,
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
         self.service()?
-            .observe_ancestor(request, head, commit, budget)
+            .observe_ancestor(request, head, commit)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
@@ -165,10 +191,9 @@ impl RuntimeWorldBranchPort {
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
         self.service()?
-            .observe_archive_ancestor(request, head, origin, budget)
+            .observe_archive_ancestor(request, head, origin)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
@@ -178,11 +203,10 @@ impl RuntimeWorldBranchPort {
         &self,
         request: &ExecutionRequest<'_, '_>,
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<Option<RetainedMergeBases>, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>>
     {
         self.service()?
-            .archived_commit(request, origin, budget)
+            .archived_commit(request, origin)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 
@@ -193,10 +217,9 @@ impl RuntimeWorldBranchPort {
         request: &ExecutionRequest<'_, '_>,
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
-        budget: NonZeroUsize,
     ) -> Result<RetainedMergeBases, RuntimeWorldServiceDenial<CompositeMergeBaseDenial>> {
         self.service()?
-            .merge_bases(request, target, source, budget)
+            .merge_bases(request, target, source)
             .map_err(RuntimeWorldServiceDenial::Denied)
     }
 

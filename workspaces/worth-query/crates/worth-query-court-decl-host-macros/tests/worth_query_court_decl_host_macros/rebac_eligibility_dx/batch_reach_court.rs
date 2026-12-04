@@ -246,8 +246,17 @@ fn accessible_scopes_pages_each_shared_key_once() {
     let path = temp_home_path("shared-key-pages");
     let clock = WorthQueryAdmissionClock::system();
     let home = open(&path, &clock);
-    approve_as_admin(&session(&home, &clock, "admin"), &["D2", "D4"]);
     let carol = session(&home, &clock, "carol");
+    let pinned = carol.pin_snapshot().unwrap();
+    let only_key = carol.accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None).unwrap();
+    assert_eq!(only_key.scopes(), &[false]);
+    assert_eq!(only_key.total_reachable(), 1);
+    approve_as_admin(&session(&home, &clock, "admin"), &["D2", "D4"]);
+    // Changing only the reachable field invalidates its key index, while the
+    // retained basis continues to disclose the original key.
+    let old = pinned.accessible_scopes(&review_by_flag(), NonZeroUsize::MIN, None).unwrap();
+    assert_eq!(old.scopes(), &[false]);
+    assert_eq!(old.total_reachable(), 1);
     let width = NonZeroUsize::new(1).unwrap();
     let mut listed = Vec::new();
     let mut cursor = None;

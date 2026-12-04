@@ -152,9 +152,7 @@ where
         allocation,
         native,
     )?;
-    let root = admitted
-        .material
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
+    let root = ManagedSourceRoot::<S, I>::from_payload(admitted.material.as_ref())
         .ok_or(Denial::ForeignAssociation)?;
     if !root.is_installed_by(adapter) {
         return Err(Denial::ForeignAssociation);

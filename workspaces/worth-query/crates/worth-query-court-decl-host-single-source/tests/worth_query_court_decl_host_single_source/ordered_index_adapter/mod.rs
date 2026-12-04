@@ -11,6 +11,9 @@ mod harness;
 mod merge_court;
 mod operations;
 mod queries;
+mod ranked_disclosure_court;
+mod ranked_titles;
+mod ranked_visibility;
 mod schema;
 mod title_prefix;
 mod tree_shape;
@@ -59,7 +62,7 @@ impl Registration<DaymarkSchema> for Contracts {
         ApplicationSchemaDeclarationBuilder<DaymarkSchema>,
         ApplicationSchemaDeclarationDenial,
     > {
-        Ok(schema
+        Ok(ranked_visibility::register(schema)
             .principal_binding(PrincipalBinding::reference())
             .application_query(source_query())
             .application_query_binding::<SourceBinding>()
@@ -69,6 +72,14 @@ impl Registration<DaymarkSchema> for Contracts {
             .application_query_binding::<FindFocusOverlapBinding>()
             .application_query(footprint_court::untracked_parent())
             .application_query_binding::<footprint_court::UntrackedTitleBinding>()
+            .application_query(ranked_titles::source_query())
+            .application_query_binding::<ranked_titles::RankedSourceBinding>()
+            .application_query(ranked_titles::query())
+            .application_query_binding::<ranked_titles::RankedTitlesBinding>()
+            .managed_index(ApplicationManagedIndexDefinition::<
+                DaymarkSchema,
+                ranked_titles::RankedTitles,
+            >::new())
             .invariant(fold_court::definition())
             .managed_index(ApplicationManagedIndexDefinition::<
                 DaymarkSchema,
@@ -113,6 +124,8 @@ pub struct Configuration {
     title_observer: Option<courts_rollback::TitlePassObserver>,
     fold_records: Option<std::sync::Arc<fold_court::FoldRecords>>,
     require_title_footprint: bool,
+    ranked_emissions: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+    ranked_checkpoint_damage: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl ApplicationSchemaContribution<DaymarkSchema> for Contribution {
@@ -153,10 +166,20 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
             .with_fold()
             .require_verified_footprint()
             .install()?;
+        setup
+            .managed_index_provider::<ranked_titles::RankedTitles, _>(
+                ranked_disclosure_court::persisted_ranking::provider::CheckpointTitles::new(
+                    configuration.ranked_emissions, configuration.ranked_checkpoint_damage,
+                ),
+            )
+            .install()?;
         fold_court::install_rule(setup, configuration.fold_records)?;
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;
         setup.operation_body::<RenameTaskBinding>()?;
         setup.handler::<RescheduleTaskBinding, _>(RescheduleTaskHandler)?;
+        setup.handler::<ranked_visibility::VisibilityBinding, _>(
+            ranked_visibility::VisibilityHandler,
+        )?;
         setup.handler::<DeleteTaskBinding, _>(DeleteTaskHandler)
     }
 }
@@ -178,6 +201,8 @@ impl ApplicationProgramDefinition<DaymarkSchema> for Program {
                 .native_action::<RescheduleTaskBinding>()
                 .finish_action()
                 .native_action::<DeleteTaskBinding>()
+                .finish_action()
+                .native_action::<ranked_visibility::VisibilityBinding>()
                 .finish_action()
                 .finish(),
         ]

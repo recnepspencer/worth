@@ -46,13 +46,9 @@ pub fn relevant<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBindin
     else {
         return Ok(true);
     };
-    let before = payloads
-        .before()
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
+    let before = ManagedSourceRoot::<S, I>::from_payload(payloads.before())
         .ok_or_else(foreign)?;
-    let after = payloads
-        .after()
-        .downcast_ref::<ManagedSourceRoot<S, I>>()
+    let after = ManagedSourceRoot::<S, I>::from_payload(payloads.after())
         .ok_or_else(foreign)?;
     if material.scope() != capture.scope {
         return Err(foreign());

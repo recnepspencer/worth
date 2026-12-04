@@ -40,6 +40,7 @@ pub use crate::record::{
 pub use crate::review_archive::{
     admit_review_archive, decode_review_archive, decode_review_branch_delta, encode_review_archive,
     encode_review_branch_delta, require_review_archive_address, review_archive_address,
+    review_archive_decode_backing, review_archive_encoded_len, review_branch_delta_encoded_len,
     verify_review_archive, WorthQueryArchiveBranchDelta, WorthQueryArchiveCommit,
     WorthQueryArchiveCommitOrigin, WorthQueryArchiveContent, WorthQueryArchiveFrontier,
     WorthQueryAuthenticatedReviewArchive, WorthQueryReviewArchiveExpectations,

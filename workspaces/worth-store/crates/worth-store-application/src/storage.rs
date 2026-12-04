@@ -7,8 +7,11 @@ pub use worth_store::physical_runtime::{
     PhysicalReclaimBudget, PhysicalReclaimPass,
 };
 
+pub use worth_store_relational::RelationalStoreColdReadCounters;
+
 pub struct ApplicationHomeStorage<'home> {
     pub(crate) context: &'home crate::home_context::HomeContext,
+    pub(crate) relational: &'home worth_store_relational::RelationalStoreSection,
 }
 
 #[derive(Debug)]
@@ -40,6 +43,11 @@ impl<'home> ApplicationHomeStorage<'home> {
     /// stays readable after the Home closes, so close cost is observable too.
     pub fn media_counter_observer(&self) -> MediaCounterObserver {
         self.context.serving.media_counter_observer()
+    }
+
+    /// Physical demand from the selected Relational checkpoint and journal.
+    pub fn relational_cold_reads(&self) -> RelationalStoreColdReadCounters {
+        self.relational.cold_storage_reads()
     }
 
     /// Whether one plain mutation's owner entries share one WAL member (the

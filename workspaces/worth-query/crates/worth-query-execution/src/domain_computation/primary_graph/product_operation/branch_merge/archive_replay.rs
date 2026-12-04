@@ -20,7 +20,7 @@ pub enum ReviewArchiveReplayDenial {
 /// branch creation and has no Native image at that position.
 pub struct ReplayedReviewArchive {
     pub native: Vec<Option<ReadmittedCanonicalCommit>>,
-    pub content: Vec<RelationalContentRecord>,
+    pub content: worth_execution::ExecutionArray<RelationalContentRecord>,
 }
 
 /// Reconstruct the original Native images of verified archive sections. The

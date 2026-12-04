@@ -11,7 +11,8 @@
     "ManagedMultikeyIndex.TopK",
     "ManagedMultikeyIndex.TopKBM25",
     "ManagedMultikeyIndex.PinnedSnapshot",
-    "ManagedMultikeyIndex.PersistedPages"
+    "ManagedMultikeyIndex.PersistedPages",
+    "ManagedMultikeyIndex.PostingTree"
   ],
   "allowed_axioms": [],
   "theorems": [
@@ -178,6 +179,26 @@
     {
       "name": "ManagedMultikeyIndex.PersistedPages.skipping_wal_on_reopen_diverges",
       "type": "let emit : ManagedMultikeyIndex.PostingList.RowPostings → ManagedMultikeyIndex.PostingList.RowPostings := id; let roster : List ManagedMultikeyIndex.PostingList.RowId := [1]; let checkpointTable : ManagedMultikeyIndex.PostingList.Table ManagedMultikeyIndex.PostingList.RowPostings := fun _ => none; let wal : List (ManagedMultikeyIndex.PersistedPages.WalRowDelta ManagedMultikeyIndex.PostingList.RowPostings) := [{ basis := 1, row := 1, beforeRow := none, afterRow := some [(7, 3)] }]; ManagedMultikeyIndex.PostingList.rebuild emit roster checkpointTable ≠ ManagedMultikeyIndex.PostingList.rebuild emit roster (ManagedMultikeyIndex.PersistedPages.applyWalToTable checkpointTable wal)"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PostingTree.underbounded_overlap_can_hide_winner",
+      "type": "let stats : ManagedMultikeyIndex.BM25.CorpusStats := ⟨2, 20⟩; let winning : ManagedMultikeyIndex.PostingTree.TermImpact := ⟨40, 10, 2, ⟨0, 10, 1⟩⟩; ManagedMultikeyIndex.PostingTree.boundedImpact stats winning < 100 ∧ 100 < ManagedMultikeyIndex.PostingTree.exactImpact stats winning"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PostingTree.minimum_branch_population",
+      "type": "∀ (d leaves : Nat), ManagedMultikeyIndex.PostingTree.BranchPopulation d leaves → 8 ^ d ≤ leaves"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PostingTree.path_copy_bound",
+      "type": "∀ (edits : List Bool), (ManagedMultikeyIndex.PostingTree.copiedNodes edits).steps ≤ 3 * edits.length"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PersistedPages.bounded_append_keeps_wire_limit",
+      "type": "∀ (encoded incoming output : Nat), encoded ≤ ManagedMultikeyIndex.PersistedPages.maxPageBytes → ManagedMultikeyIndex.PersistedPages.appendBounded encoded incoming = some output → output ≤ ManagedMultikeyIndex.PersistedPages.maxPageBytes"
+    },
+    {
+      "name": "ManagedMultikeyIndex.PersistedPages.rejects_changed_posting_directory",
+      "type": "∀ (commit : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput → ManagedMultikeyIndex.PersistedPages.Digest), (∀ (first second : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput), commit first = commit second → first = second) → ∀ (original : ManagedMultikeyIndex.PersistedPages.ManifestCommitmentInput) (changed : List ManagedMultikeyIndex.PersistedPages.PostingHeader), changed ≠ original.postings → commit { original with postings := changed } ≠ commit original"
     }
   ]
 }

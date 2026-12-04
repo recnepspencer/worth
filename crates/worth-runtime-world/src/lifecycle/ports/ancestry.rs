@@ -11,18 +11,31 @@ use worth_execution::ExecutionRequest;
 /// Shared internal seam for questions about retained commit history. None of
 /// them changes it.
 pub(crate) trait RuntimeWorldAncestryService {
+    fn observe_mainline_revision(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        revision: u64,
+    ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
+    fn provenance_since(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        head: &ProductBranchObservation,
+        after_revision: u64,
+    ) -> Result<
+        worth_execution::ExecutionArray<crate::history::RetainedCommitProvenance>,
+        CompositeMergeBaseDenial,
+    >;
     fn observe_archive_ancestor(
         &self,
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
     fn archived_commit(
         &self,
         request: &ExecutionRequest<'_, '_>,
         origin: (worth_foundational::facade::HomeIncarnationDomain, u64),
-        budget: NonZeroUsize,
     ) -> Result<Option<RetainedMergeBases>, CompositeMergeBaseDenial>;
     /// A retained commit descending from `head`'s commit by first parents,
     /// observed on the head's branch at the head's revision: a redo target.
@@ -39,7 +52,6 @@ pub(crate) trait RuntimeWorldAncestryService {
         request: &ExecutionRequest<'_, '_>,
         head: &ProductBranchObservation,
         commit: &CompositeCommitIdentity,
-        budget: NonZeroUsize,
     ) -> Result<ProductBranchObservation, CompositeMergeBaseDenial>;
     /// This World's own commit with a recorded ordinal, as a step target on
     /// `head`'s first-parent line: an ancestor (undo) or a retained
@@ -56,7 +68,6 @@ pub(crate) trait RuntimeWorldAncestryService {
         request: &ExecutionRequest<'_, '_>,
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
-        budget: NonZeroUsize,
     ) -> Result<RetainedMergeBases, CompositeMergeBaseDenial>;
     fn exclusive_range(
         &self,

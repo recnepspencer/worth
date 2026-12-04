@@ -44,14 +44,10 @@ impl RootProtectionRegistry {
             .free
             .ok_or(PhysicalReadProtectionDenial::ProtectionLimit)?;
         let key = root.root_cell();
-        state.index_probes = state.index_probes.saturating_add(1);
-        let (visited, present) = state.roots.contains(&root.generation());
-        state.examined_entries = state.examined_entries.saturating_add(visited);
-        let fresh = !present;
+        let fresh = state.roots.get(&root.generation()).is_none();
         if fresh && state.roots.len() >= self.policy.roots().get() as usize {
             return Err(PhysicalReadProtectionDenial::RetainedRootLimit);
         }
-        state.index_probes = state.index_probes.saturating_add(1);
         let tail = fresh.then(|| inline_tail(root)).flatten();
         {
             let protected = state

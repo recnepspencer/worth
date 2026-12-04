@@ -30,7 +30,7 @@ python3 tools/lean/run_lean.py build proofs/lean/managed_multikey_index \
   --manifest proofs/lean/managed_multikey_index/theorems.json
 ```
 
-## Verified Lean 4 Theorems (`theorems.json`, 41 theorems)
+## Verified Lean 4 Theorems
 
 | Module | Theorem | Property Proved |
 |---|---|---|
@@ -59,7 +59,7 @@ python3 tools/lean/run_lean.py build proofs/lean/managed_multikey_index \
 | `PersistedPages` | `reopenIndex_equiv_rebuild` | Under `CommitInjective`, validated root stamp + commitment + unapplied WAL replay via `emit(beforeRow)` equals full rebuild |
 | `PersistedPages` | `reopenIndex_idempotent_over_untruncated_wal` | Replaying untruncated WAL (`applied ++ tail`) after a crash before `TruncateWal` is idempotent in value and steps |
 | `PersistedPages` | `reopenIndex_rebuilds_on_corruption`, `reopenIndex_rebuilds_on_stamp_mismatch`, `reopenIndex_rebuilds_on_ahead_of_authority` | Arch Law 18: corruption, `branchIncarnation`/`domainIdentity`/`domainVersion` mismatch, or `indexBasis > dataBasis` discards derived index and transitions to `rebuilding` |
-| `PersistedPages` | `reopenIndex_steps_bound` | `O(1)` root stamp + commitment check on open (with lazy per-page verification on fault-in, matching Issue #692) plus unapplied WAL tail delta steps |
+| `PersistedPages` | `reopenIndex_steps_bound` | `One abstract admission operation plus unapplied WAL delta steps |
 | `PersistedPages` | `skipping_wal_on_reopen_diverges` | Negative witness: skipping unapplied WAL replay on reopen diverges from authoritative rows |
 
 ## Quint Mutant & Witness Results
@@ -77,25 +77,65 @@ All 6 single-rule mutants in `ManagedMultikeyIndexMutants.qnt` violate their tar
 | `AcceptsAheadOfAuthorityOrWrongVersionIndex` | `VALIDATE_INDEX_STAMP_AND_DIGEST = false` | Violates `PersistedReopenExactAndArchLaw18` |
 | `SkipsWalDeltaOnReopen` | `REPLAY_WAL_DELTA_ON_REOPEN = false` | Violates `PersistedReopenExactAndArchLaw18` |
 
-## Planned `proof-mirror:` Pins (Post-Implementation)
+## Exhaustive bounded Quint check
 
-Once the Rust implementation for Issue #610 lands, add drift-checked header lines
-in each `.lean` file using the exact `specs/proof_mirror_check.py` syntax:
+`ManagedMultikeyIndexBounded.qnt` imports the same actions and invariants as
+simulation and ITF replay. It bounds an execution to seven transitions and
+uses two posting blocks, a small edit alphabet, and the real checkpoint,
+corruption, and reopen actions. TLC exhausted 121,566 distinct states and
+found zero violations. It found counterexamples for both lowered scoring
+bounds and admitting damaged persisted pages. The healthy model also
+reached a corrupt-root refusal.
 
-```text
--- proof-mirror: <repo-path>:<start>-<end> sha256:<hex>
+Run from a scratch directory inside the worktree. Set `model` to the absolute
+path of `specs/quint/managed_multikey_index/ManagedMultikeyIndexBounded.qnt`.
+
+```sh
+printf '%s\n' '{"workers":4}' > tlc-workers.json
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=ManagedMultikeyIndexBounded --invariant=safety
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=ManagedMultikeyIndexBounded --observation=discardedCorruptRoot
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=UnderestimatedPostingBound --invariant=exactRanking
+quint verify "$model" --backend=tlc --tlc-config=tlc-workers.json \
+  --main=AdmitsDamagedPostingPages --invariant=rejectsDamagedRoot
 ```
 
-Target production Rust modules (do not pin `occurrence_postings.rs`):
+The final two commands must report invariant violations.
 
-1. `CanonicalEmit.lean`, `PostingList.lean`, `PostingDelta.lean`, `PostingProbes.lean`:
-   - New multi-key posting-list domain & canonical emission module under `workspaces/worth-query/crates/worth-query-execution-query/src/ordered_index/` (multi-key emission canonicalizer, `emit(before_row)` retraction, sorted merge AND/OR and key-range probes)
-2. `BM25.lean`, `TopK.lean`, `TopKBM25.lean`:
-   - New bounded BM25 `BlockSummary` & block-max subtree upper-bound top-k traversal module under `workspaces/worth-query/crates/worth-query-execution-query/src/ordered_index/` and `crates/worth-relational-indexes/src/augmented_tree/`
-3. `PinnedSnapshot.lean`:
-   - `workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/retention.rs` (`WorthQueryManagedIndexLifecycle` and per-snapshot `Arc` root custody)
-   - `workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_query/managed_index/receiver/context.rs` (branch-head authorization before root lookup & pinned basis selection)
-   - `workspaces/worth-query/crates/worth-query-host/src/session/snapshot.rs` (`WorthQuerySessionSnapshot` managed-index reads)
-   - `workspaces/worth-store/crates/worth-store/src/pin_table_kernel/` (durable `PinTable` reader loans, already mirrored by `StoreM4.PinSafety`)
-4. `PersistedPages.lean`:
-   - New sealed managed-index persistence, `IndexStamp` + commitment validation (with lazy per-page verification matching Issue #692), split checkpointing, and Arch Law 18 cold-reopen module integrating with `worth-query-execution-query` and `worth-store`
+## Production mirror coverage
+
+`PostingTree.lean` proves that unioning intersecting summaries preserves
+per-term extrema and that a strict k-th-score cutoff excludes every matching
+row in the skipped range. Its cost model counts at most three copied nodes
+per selected B+ tree level. Each term edit can select a different path.
+
+The Rust posting owner maintains document count, total length, and term
+document frequency on the disclosed Source image. Ranking starts with one
+frontier node per matching term. The Quint model uses two fixed row ranges
+and prioritizes their bounds. It models the selected branch lineage and the
+commitment's inputs. The Verus checks exercise the bounded page append,
+admission predicates, copied path cost, and saturating cutoff arithmetic.
+
+`PersistedPages.lean` checks a wire append bound and rejects foreign lineage.
+The Rust codec authenticates each bounded posting or document payload against
+the ordered digest roster. Relational checkpoint capture, lazy Directory
+readmission, and public disclosure certification remain open work.
+
+## Release-mode posting engine measurement
+
+The 100,000-document court ran on an Apple M5 Ultra with a dedicated target
+directory, eight build jobs, and Nextest limited to four jobs. One retained
+snapshot was held across 1,000 document updates. The ranking trial used 1,000
+top-10 reads against the skewed, decoded posting image. Timings use WORTH's
+monotonic clock.
+
+| Measurement | Result |
+|---|---:|
+| Update p50 / p99 | 1.541 µs / 2.750 µs |
+| In-memory authenticated page readmission | 16.439 ms |
+| Top-10 BM25 p50 / p99 | 2.000 µs / 2.667 µs |
+| Process RSS with retained snapshots and sealed pages | 54,800 KiB |
+
+The readmission measurement starts with sealed bytes already in memory.

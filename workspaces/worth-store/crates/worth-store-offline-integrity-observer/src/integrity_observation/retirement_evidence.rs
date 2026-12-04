@@ -4,8 +4,9 @@
 mod historical;
 mod rewrite;
 
-use super::copy_evidence::{CopyFinalFact, CopyIntentFact, CopyResolutionFact};
+use super::copy_evidence::{CopyEvidence, CopyFinalFact, CopyIntentFact, CopyResolutionFact};
 use super::families::durable_frame::read_u64;
+use worth_store_physical_format::integrity_declarations::wal_payloads::PhysicalRecordFormatDeclaration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RetirementFact {
@@ -109,7 +110,13 @@ pub(crate) struct RetirementEvidence {
 }
 
 impl RetirementEvidence {
-    pub(crate) fn observe(&mut self, lsn: (u64, u64), store: Option<[u8; 16]>, payload: &[u8]) {
+    pub(crate) fn observe(
+        &mut self,
+        lsn: (u64, u64),
+        store: Option<[u8; 16]>,
+        format: Option<PhysicalRecordFormatDeclaration>,
+        payload: &[u8],
+    ) {
         if let Some(record) = RetirementFact::decode(payload) {
             self.frames.push((lsn.0, record));
         }
@@ -118,15 +125,19 @@ impl RetirementEvidence {
         {
             self.rewrites.push(rewrite);
         }
-        if let Some(intent) = CopyIntentFact::decode(payload, lsn) {
-            self.copy_intents.push(intent);
-        }
-        if let Some(resolution) = CopyResolutionFact::decode(payload, lsn) {
-            self.copy_resolutions.push(resolution);
-        }
-        if let Some(final_copy) = store.and_then(|store| CopyFinalFact::decode(payload, store, lsn))
-        {
-            self.copy_finals.push(final_copy);
+        if let Some(format) = format {
+            match CopyEvidence::decode(payload, lsn, format) {
+                Some(CopyEvidence::Intent(intent)) => self.copy_intents.push(intent),
+                Some(CopyEvidence::Resolution(resolution)) => {
+                    self.copy_resolutions.push(resolution)
+                }
+                None => {}
+            }
+            if let Some(store) = store
+                && let Some(final_copy) = CopyFinalFact::decode(payload, store, lsn, format)
+            {
+                self.copy_finals.push(final_copy);
+            }
         }
     }
     fn unresolved(mut self) -> Vec<RetirementFact> {

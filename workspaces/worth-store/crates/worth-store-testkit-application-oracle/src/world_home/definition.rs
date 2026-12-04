@@ -85,10 +85,10 @@ fn budgets(limit: u64) -> RuntimeWorldBudgets {
         },
         history: RuntimeWorldHistoryBudgetInstallation {
             retained_composite_commits: limit,
-            history_metadata_bytes: 1 << 20,
+            history_metadata_bytes: (1 << 20).max(limit.saturating_mul(4096)),
         },
         observations: RuntimeWorldObservationBudgetInstallation {
-            active_observations: 16,
+            active_observations: 16.max(limit),
         },
         publication: RuntimeWorldPublicationBudgetInstallation {
             active_publication_attempts: 4,
@@ -98,7 +98,7 @@ fn budgets(limit: u64) -> RuntimeWorldBudgets {
             retained_partial_metadata_bytes: 1 << 20,
         },
         retention: RuntimeWorldRetentionBudgetInstallation {
-            unique_exact_component_pins: 32,
+            unique_exact_component_pins: 32.max(limit.saturating_mul(2)),
             in_flight_pin_acquisition_reservations: 8,
         },
         custody: RuntimeWorldCustodyBudgetInstallation {

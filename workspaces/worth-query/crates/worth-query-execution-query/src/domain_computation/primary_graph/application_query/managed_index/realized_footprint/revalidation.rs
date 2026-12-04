@@ -107,10 +107,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBinding<S>> Retai
         snapshot: &SnapshotHandle,
         audience: &CapturedManagedInfluence,
     ) -> Result<Option<RevalidatedManagedSource>, Stop> {
-        let original = self
-            .original
-            .payload()
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let original = ManagedSourceRoot::<S, I>::from_payload(self.original.payload().as_ref())
             .ok_or(Stop::Unavailable)?;
         let observation = match runtime.read_truth().observe_managed_index_source(
             execution,
@@ -127,9 +124,7 @@ impl<S: ApplicationSchema + 'static, I: ApplicationManagedIndexBinding<S>> Retai
         if !self.original.same_source_scope(&observation) {
             return Err(Stop::ManagedIndex(ManagedStop::ForeignCoverage.into()));
         }
-        let root = observation
-            .payload()
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let root = ManagedSourceRoot::<S, I>::from_payload(observation.payload().as_ref())
             .ok_or(Stop::Unavailable)?;
         if !root.installed.same_installation(self.adapter.installed())
             || !Arc::ptr_eq(&root.adapter, &self.adapter)

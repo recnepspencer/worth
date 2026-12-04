@@ -106,3 +106,32 @@ fn fork_listing_readmits_branch_read_and_omits_elapsed_leases() {
             .is_empty());
     });
 }
+
+#[test]
+fn checkpoint_reopen_keeps_live_forks_after_retired_names_are_reused() {
+    on_each_medium("fork-checkpoint-after-churn", |world| {
+        for _ in 0..12 {
+            world
+                .fork("admin", ForkSpec::sandbox("reused"))
+                .unwrap()
+                .discard(&world.auth("admin"))
+                .map_err(|(_, denial)| denial)
+                .unwrap();
+        }
+        let active = world.fork("admin", ForkSpec::sandbox("reused")).unwrap();
+        let domain = active.incarnation_domain();
+        drop(active);
+
+        let world = world.reopened();
+        let session = world.session("admin");
+        let branches = session.branches();
+        let page = branches
+            .list_environment_forks(None, NonZeroUsize::new(8).unwrap())
+            .unwrap();
+        let [active] = page.forks() else {
+            panic!("only the surviving incarnation is listed");
+        };
+        assert_eq!(active.name(), "reused");
+        assert_eq!(active.incarnation_domain(), domain);
+    });
+}

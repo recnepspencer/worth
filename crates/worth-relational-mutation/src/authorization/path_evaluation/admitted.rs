@@ -9,10 +9,11 @@ use worth_relational_contracts::internal_port::identity::data::record_ids::Entit
 mod anchored;
 pub mod constraints;
 pub mod field;
-mod modes;
 pub mod relations;
 mod resource_path;
 pub mod state;
+mod transitive;
+mod universal;
 use state::{Context, State, Witness};
 
 pub(in crate::internal_port::authorization) use anchored::evaluate_path;
@@ -48,7 +49,15 @@ pub(in crate::internal_port::authorization) fn reach<
     for (index, traversal) in path.traversals().iter().take(stop).enumerate() {
         admission::prepare(state.admission, 1 + path.entity_anchors().len() as u64, 0)?;
         let anchor = super::unique_anchor_at(path, index + 1);
-        frontier = traverse(execution, context, traversal, anchor, &frontier, state)?;
+        frontier = traverse(
+            execution,
+            context,
+            traversal,
+            anchor,
+            &frontier,
+            state,
+            path.complete_transitive_required(),
+        )?;
         constraints::apply(execution, context, path, index + 1, &mut frontier, state)?;
         state.counters.maximum_frontier_width =
             state.counters.maximum_frontier_width.max(frontier.len());
@@ -71,6 +80,7 @@ fn traverse<A: RelationalAuthorizationObservationAdmission>(
     anchor: Option<EntityId>,
     frontier: &BTreeSet<Witness>,
     state: &mut State<'_, A>,
+    complete_transitive_required: bool,
 ) -> ObservationResult<BTreeSet<Witness>, A> {
     match traversal.mode() {
         RelationalAuthorizationTraversalMode::Single => {
@@ -79,18 +89,21 @@ fn traverse<A: RelationalAuthorizationObservationAdmission>(
         RelationalAuthorizationTraversalMode::Transitive {
             include_self,
             max_depth,
-        } => modes::traverse_transitive(
+        } => transitive::traverse(
             execution,
             context,
             traversal,
-            include_self,
-            max_depth,
+            transitive::Bounds {
+                include_self,
+                max_depth,
+                require_complete: complete_transitive_required,
+            },
             anchor,
             frontier,
             state,
         ),
         RelationalAuthorizationTraversalMode::All => {
-            modes::traverse_all(execution, context, traversal, anchor, frontier, state)
+            universal::traverse_all(execution, context, traversal, anchor, frontier, state)
         }
     }
 }

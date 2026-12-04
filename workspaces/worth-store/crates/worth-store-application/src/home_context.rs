@@ -137,6 +137,7 @@ impl ReadmittedApplicationHome {
     pub fn storage(&self) -> crate::ApplicationHomeStorage<'_> {
         crate::ApplicationHomeStorage {
             context: &self.context,
+            relational: &self.relational,
         }
     }
 

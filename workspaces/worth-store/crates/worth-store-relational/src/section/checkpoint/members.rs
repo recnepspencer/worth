@@ -107,9 +107,16 @@ pub(super) fn prepare(
                     execution.consult().map_err(Denial::Execution)?;
                     copied.extend_from_slice(chunk);
                 }
-                AnchoredRecordMember::New {
-                    key: locator.sha256,
-                    bytes: copied,
+                if checkpoint.managed_index_member() == Some(*locator) {
+                    AnchoredRecordMember::NewIsolated {
+                        key: locator.sha256,
+                        bytes: copied,
+                    }
+                } else {
+                    AnchoredRecordMember::New {
+                        key: locator.sha256,
+                        bytes: copied,
+                    }
                 }
             }
         });

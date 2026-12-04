@@ -9,16 +9,23 @@
   recorded (`admitted/anchored/recorded.rs`). Their agreement with the forward
   walk is certified by the differential courts
   `authorization_reachability_oracle.rs` and `point_check/equivalence.rs`
-  (decision and least witness against an independent model). The fork
-  ceiling is proved in `fork_ceiling/roster` (Verus) and `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
+  (decision and least witness against an independent model). A path whose
+  transitive steps must saturate keeps the forward walk. The fork ceiling is
+  proved in `fork_ceiling/roster` (Verus) and
+  `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.
 
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:40-109 sha256:9d231529763c8e66ea5042a0216cb5c77805fc897d263f17785bfe003eef0ca4
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:111-149 sha256:7f37cdefc1679cc8e79d89eea7da294eddf823f76f64d778d9a2c6c7e6119a44
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:17-123 sha256:23495960ce1aa95238b6f11c68737aa3fe72294e5d94951f69ec14c2192b3a62
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:23-65 sha256:75ae02724a6215f57998f33044a3ac2673ad469b119c893917cbe9a1c906302c
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:19-40 sha256:f636576ff66767b77d0061e46864fbc2f31ef4b505d256160d0b8c8f1c9d3506
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:42-116 sha256:33d5a6a2383c60b55ca86f1f7ad216e88e4aad2728a1745a6d9c11f416f1f46c
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/resource_path.rs:118-156 sha256:7f37cdefc1679cc8e79d89eea7da294eddf823f76f64d778d9a2c6c7e6119a44
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted.rs:24-74 sha256:42d67fd333b3499ae25f80595543188ea95b05062d2d9385a4d09f0ad68b64f5
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/transitive.rs:113-164 sha256:d4239fc802677ad4165bc8fe7db117e5e248a2a9be08a1940c6f8e236df898fa
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/transitive.rs:207-230 sha256:c4445df813a71c7a4f1ee5f1f37804cc216d88841543a463b302eda198dc97fa
+  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/universal.rs:18-124 sha256:8efbd4aa8a3487d349cc23869dec1131a9d9a715a09d47c1b49bb3c908c4f902
+  proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:149-213 sha256:b8013b7dccb1d05fa5f24f9fcd22c741c4995441196e47a1e87d4d63923bb615
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/authorization/lowering.rs:17-77 sha256:438d1fb1e09fb72530b332fe084eb84cc875e0ba6618c93bfc81515274daca50
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:77-96 sha256:583399aa7b3299808eb83fa8aa3700ef9d65a4480e375cce4be2e07c6d736da4
+  proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/authorization/eligibility/batch/index.rs:209-277 sha256:6fa0a6b8e4ce2e6b02ae3769058a91b221164802e9a29d359ea7dd60213de32d
   proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/anchored/recorded.rs:1-253 sha256:b0c7fe19c5ff1e405021ca3910894f123560b80e74ddfe1d229a034d93658eb9
-  proof-mirror: crates/worth-relational-mutation/src/authorization/path_evaluation/admitted/modes.rs:131-227 sha256:9ec73adcb7d4b6a31cc553ce9ee1a7ad1cba77595292e6754c9097d97f6ac578
-  proof-mirror: crates/worth-relational-mutation/src/authorization/reachability.rs:161-245 sha256:87d1607bf761c9ace68808a4eb413f0ff00ba88a4e0c441ce43398a306598fe2
 -/
 
 namespace Worth.RebacReachability
@@ -37,8 +44,7 @@ theorem step_monotone {α : Type u} {R : α → α → Prop} {S₁ S₂ : α →
   exact ⟨x, hSub x hx, hR⟩
 
 /-- Bounded cumulative reachability: `iterReach R base k` is the set reached
-    from `base` in `0..=k` hops along `R`. Mirrors `tabulate_fixed_point` and
-    `compute_transitive_closure` up to `max_depth`. -/
+    from `base` in `0..=k` hops along `R`. Mirrors the layered `ClosureMemo::walk` up to `max_depth`. -/
 def iterReach {α : Type u} (R : α → α → Prop) (base : α → Prop) : Nat → α → Prop
   | 0 => base
   | k + 1 => fun y => iterReach R base k y ∨ step R (iterReach R base k) y
@@ -128,8 +134,7 @@ theorem strict_isolated_not_emitted {α : Type u} {R : α → α → Prop} {x : 
 
 /-- Non-vacuous fail-closed universal traversal step (`throughAll`):
     `y` is admitted iff it has at least one live predecessor and every live
-    predecessor is in the prior frontier `S`. Mirrors `modes::traverse_all` and
-    `ReachabilityMemo::step_all`. -/
+    predecessor is in the prior frontier `S`. Mirrors `universal::traverse_all`. -/
 def throughAll {α : Type u} (R : α → α → Prop) (S : α → Prop) (y : α) : Prop :=
   (∃ x, R x y) ∧ (∀ x, R x y → S x)
 
@@ -193,7 +198,7 @@ structure AuthPath (α : Type u) where
   pred : Nat → α → Prop
 
 /-- Single-pass frontier evaluation starting from principal `u` at ordinal `idx`,
-    mirroring `eval_path_scopes` in `reachability.rs`. -/
+    mirroring `reach` in the admitted path evaluator. -/
 def evalStepsFrom {α : Type u} (pred : Nat → α → Prop) :
     Nat → List (TraversalStep α) → (α → Prop) → (α → Prop)
   | _, [], S => S
@@ -352,5 +357,92 @@ theorem throughAll_exact_predecessors {α : Type u} {R : α → α → Prop}
   · exact throughAll_monotone (fun _ h => h.1) target
   · intro ⟨existsPred, eachPred⟩
     exact ⟨existsPred, fun input h => ⟨eachPred input h, keeps input h⟩⟩
+
+
+/-- A deny BFS either establishes saturation or refuses the entire decision.
+    For strict traversal the base is the one-hop neighborhood, so the same
+    test detects a cycle returning to an otherwise un-emitted root. -/
+def denyClosureComplete {α : Type u} (R : α → α → Prop) (base : α → Prop)
+    (depth : Nat) : Prop :=
+  ∀ y, step R (iterReach R base depth) y → iterReach R base depth y
+
+def grantAfterTransitiveDeny {α : Type u} (allow : Prop) (R : α → α → Prop)
+    (base : α → Prop) (depth : Nat) (target : α) : Prop :=
+  allow ∧ denyClosureComplete R base depth ∧ ¬ iterReach R base depth target
+
+/-- Even a path that needs more than the admitted depth cannot turn into a
+    grant. A saturated prefix contains every deeper witness. -/
+theorem transitive_deny_dominates_allow {α : Type u} (allow : Prop)
+    {R : α → α → Prop} {base : α → Prop} {depth distance : Nat} {target : α}
+    (matched : iterReach R base distance target) :
+    ¬ grantAfterTransitiveDeny allow R base depth target := by
+  intro ⟨_, complete, noDeny⟩
+  apply noDeny
+  by_cases under : distance ≤ depth
+  · exact iterReach_increasing under target matched
+  · exact (lfp_stabilizes complete distance (by omega) target).mp matched
+
+def seekAfter (cursor : Nat) (keys : List Nat) : List Nat :=
+  keys.dropWhile (fun key => decide (key ≤ cursor))
+
+/-- The ordered seek drops exactly the excluded prefix. -/
+theorem keyset_seek_complete {keys : List Nat} (ordered : keys.Pairwise (· < ·))
+    (cursor : Nat) :
+    seekAfter cursor keys = keys.filter (fun key => decide (cursor < key)) := by
+  induction keys with
+  | nil => rfl
+  | cons key rest ih =>
+    have ⟨before, tail⟩ := List.pairwise_cons.mp ordered
+    by_cases excluded : key ≤ cursor
+    · have included : ¬ cursor < key := by omega
+      simp [seekAfter, excluded, included, ← ih tail, seekAfter]
+    · have included : cursor < key := by omega
+      have unchanged : rest.filter (fun k => decide (cursor < k)) = rest := by
+        apply List.filter_eq_self.mpr
+        intro k hk
+        exact decide_eq_true (Nat.lt_trans included (before k hk))
+      simp [seekAfter, excluded, included, unchanged]
+
+theorem keyset_page_ordered {keys : List Nat} (ordered : keys.Pairwise (· < ·))
+    (cursor width : Nat) :
+    ((seekAfter cursor keys).take width).Pairwise (· < ·) :=
+  (ordered.sublist (List.dropWhile_sublist _)).take
+
+theorem keyset_page_complete {keys : List Nat} (ordered : keys.Pairwise (· < ·))
+    (cursor width : Nat) :
+    (seekAfter cursor keys).take width ++ (seekAfter cursor keys).drop width =
+      keys.filter (fun key => decide (cursor < key)) := by
+  rw [List.take_append_drop, keyset_seek_complete ordered]
+
+/-- Every key in a page sorts strictly before every key left for later pages. -/
+theorem keyset_pages_disjoint {keys : List Nat} (ordered : keys.Pairwise (· < ·))
+    (cursor width : Nat) :
+    ∀ x ∈ (seekAfter cursor keys).take width,
+      ∀ y ∈ (seekAfter cursor keys).drop width, x < y := by
+  have whole : (seekAfter cursor keys).Pairwise (· < ·) :=
+    ordered.sublist (List.dropWhile_sublist _)
+  have combined : ((seekAfter cursor keys).take width ++
+      (seekAfter cursor keys).drop width).Pairwise (· < ·) := by
+    rwa [List.take_append_drop]
+  exact (List.pairwise_append.mp combined).2.2
+
+
+/-- Resuming at a page's last key leaves precisely the unreturned tail,
+    including when that key is the final entry in the index. -/
+theorem keyset_resume_at_last (served rest : List Nat) (cursor : Nat)
+    (ordered : (served ++ cursor :: rest).Pairwise (· < ·)) :
+    seekAfter cursor (served ++ cursor :: rest) = rest := by
+  have ⟨_, orderedTail, before⟩ := List.pairwise_append.mp ordered
+  have removed : served.filter (fun key => decide (cursor < key)) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro key hk
+    have h := before key hk cursor (by simp)
+    simp [show ¬ cursor < key by omega]
+  have kept : rest.filter (fun key => decide (cursor < key)) = rest := by
+    apply List.filter_eq_self.mpr
+    intro key hk
+    exact decide_eq_true ((List.pairwise_cons.mp orderedTail).1 key hk)
+  rw [keyset_seek_complete ordered, List.filter_append, removed]
+  simp [kept]
 
 end Worth.RebacReachability

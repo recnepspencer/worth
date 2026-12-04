@@ -92,8 +92,14 @@ impl PhysicalCurrentRootState {
         let previous = self.free_space.next_arena();
         self.artifact_births
             .note_arenas(previous, &free, root.generation());
+        let anchors = root.record_anchors();
+        let changed_anchors = anchors != self.current_root.record_anchors();
         self.current_root = root;
         self.free_space = free;
+        if changed_anchors {
+            self.record_anchor_snapshot
+                .store(std::sync::Arc::new(anchors));
+        }
     }
 }
 

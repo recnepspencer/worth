@@ -26,6 +26,7 @@ use crate::physical_runtime::{
 mod frame;
 mod growth;
 mod head_memo;
+pub(in crate::physical_runtime) use growth::JournalGrowthTally;
 pub use growth::OrderedJournalGrowth;
 mod lookup;
 mod payload_stream;
@@ -324,10 +325,9 @@ pub(in crate::physical_runtime) struct OrderedJournalState {
     staged: Vec<publication::StagedJournalEntry>,
     /// Staged entries a writer took and has not yet settled.
     in_flight: Option<publication::StagedInFlight>,
-    follower: Option<publication::RegisteredFollower>,
     /// Owners publish each entry as its own WAL member.
     coalescing_disabled: bool,
-    growth: growth::JournalGrowthTally,
+    pub(in crate::physical_runtime) growth: std::sync::Arc<JournalGrowthTally>,
     heads: head_memo::JournalHeadMemo,
 }
 
@@ -338,7 +338,6 @@ impl std::fmt::Debug for OrderedJournalState {
             .field("admitting", &self.admitting)
             .field("staged", &self.staged.len())
             .field("in_flight", &self.in_flight)
-            .field("follower", &self.follower.is_some())
             .finish_non_exhaustive()
     }
 }

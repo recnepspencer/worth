@@ -40,7 +40,9 @@ use segment_update::{
     read_segment_removal, read_segment_update, write_segment_removal, write_segment_update,
 };
 mod sequence;
+mod source_copy_publication;
 use sequence::{read_bounded_sequence, read_sequence, write_sequence};
+pub use source_copy_publication::*;
 #[cfg(test)]
 mod tests;
 

@@ -153,6 +153,7 @@ impl CapturedManifest {
                 ),
                 naming: Default::default(),
                 derived_indexes,
+                managed_indexes: None,
                 allocations: Default::default(),
             },
             members,

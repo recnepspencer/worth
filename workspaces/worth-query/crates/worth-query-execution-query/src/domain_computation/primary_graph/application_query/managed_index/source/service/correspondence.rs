@@ -14,8 +14,7 @@ where
         let Some(payload) = scope.corresponding_root()? else {
             return Ok(None);
         };
-        let root = payload
-            .downcast_ref::<ManagedSourceRoot<S, I>>()
+        let root = ManagedSourceRoot::<S, I>::from_payload(payload.as_ref())
             .ok_or(Denial::ForeignSource)?;
         if !root.installed.same_installation(&self.provider.installed) {
             return Err(Denial::ForeignSource);

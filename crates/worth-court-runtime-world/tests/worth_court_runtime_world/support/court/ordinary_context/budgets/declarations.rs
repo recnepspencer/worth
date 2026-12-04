@@ -11,13 +11,22 @@ pub(crate) fn with_observation_capacity(
     pins: u64,
     observations: u64,
 ) -> RuntimeWorldBudgets {
+    with_history_capacity(history, 16 * 1024 * 1024, pins, observations)
+}
+
+pub(crate) fn with_history_capacity(
+    history: u64,
+    metadata_bytes: u64,
+    pins: u64,
+    observations: u64,
+) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
         branches: RuntimeWorldBranchBudgetInstallation {
             live_product_branches: 128,
         },
         history: RuntimeWorldHistoryBudgetInstallation {
             retained_composite_commits: history,
-            history_metadata_bytes: 16 * 1024 * 1024,
+            history_metadata_bytes: metadata_bytes,
         },
         observations: RuntimeWorldObservationBudgetInstallation {
             active_observations: observations,

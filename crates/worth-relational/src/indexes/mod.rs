@@ -33,8 +33,8 @@ pub use worth_relational_indexes::{
     block_bm25_upper_bound, bm25_row_score, bm25_term_score, canonicalize_emit, idf_quant,
     multikey_postings, probe_and, probe_exact, probe_or, probe_range, reopen_persisted_pages,
     seal_persisted_pages, tf_norm_quant, top_k_bm25, AuthorityReopenContext, Bm25BlockSummary,
-    Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome, PersistedMultikeyIndexRoot,
-    PersistedMultikeyIndexStamp, PersistedPostingPage, PostingBlock, PostingEntry, RowDocMeta,
+    Bm25CorpusStats, MultikeyPostingIndex, PersistedIndexReopenOutcome, PersistedMultikeyIndexManifest, PersistedMultikeyIndexRoot,
+    PersistedMultikeyIndexStamp, PersistedPostingPageHeader, PostingBlock, PostingEntry, RowDocMeta,
     ScoredRow, TopKResult, WalRowDelta, POSTING_BLOCK_SIZE,
 };
 

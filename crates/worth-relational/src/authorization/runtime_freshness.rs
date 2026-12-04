@@ -3,8 +3,9 @@ use crate::snapshots::data::SnapshotHandle;
 use worth_relational_mutation::internal_port::authorization::evidence::FreshnessBasis;
 use worth_relational_mutation::internal_port::authorization::evidence::RelationalAuthorizationObservationEvidenceOwnerPort as _;
 
+use super::request_admission::with_request_admission;
 use super::{
-    admission::RequestObservation, RelationalAuthorizationBudgetedObservationStop as Stop,
+    RelationalAuthorizationBudgetedObservationStop as Stop,
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationEvidence,
     RelationalAuthorizationObservationFreshness, RelationalAuthorizationPlanAdmissionStop,
 };
@@ -83,27 +84,19 @@ impl RelationalRuntime {
         snapshot: SnapshotHandle,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> RelationalAuthorizationObservationFreshness {
-        match self.compare_authorization_observation_budgeted(
-            expected,
-            &snapshot,
-            &mut RequestObservation(execution),
-            execution,
-        ) {
+        match with_request_admission(execution, |admission| {
+            self.compare_authorization_observation_budgeted(expected, &snapshot, admission, execution)
+        }) {
             Ok(freshness) => freshness,
-            Err(Stop::Execution(cause) | Stop::Admission(cause)) => {
+            Err(super::RelationalAuthorizationObservationDenial::Execution(cause)) => {
                 RelationalAuthorizationObservationFreshness::ExecutionStopped(cause)
             }
-            Err(Stop::AccountingOverflow) => {
+            Err(super::RelationalAuthorizationObservationDenial::PreparationAccountingOverflow) => {
                 RelationalAuthorizationObservationFreshness::ExecutionStopped(
                     crate::execution::RelationalExecutionDenialCause::WorkCounterOverflow,
                 )
             }
-            Err(Stop::Native(super::RelationalAuthorizationObservationDenial::Execution(
-                cause,
-            ))) => RelationalAuthorizationObservationFreshness::ExecutionStopped(cause),
-            Err(Stop::Native(_) | Stop::ExactBasisRequired) => {
-                RelationalAuthorizationObservationFreshness::Stale
-            }
+            Err(_) => RelationalAuthorizationObservationFreshness::Stale,
         }
     }
 }

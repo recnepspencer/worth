@@ -27,7 +27,8 @@ use crate::domain_computation::primary_graph::schema_layout::{
 };
 
 /// Commits one ancestry walk may read before it refuses.
-pub(super) const WALKED_COMMITS: NonZeroUsize = NonZeroUsize::new(65_536).unwrap();
+// Materialized spans charge each native or World read to the original request.
+pub(super) const WALKED_COMMITS: NonZeroUsize = NonZeroUsize::MAX;
 
 /// The two heads, every maximal common ancestor of them, and each side's
 /// commits since each ancestor.
@@ -44,7 +45,7 @@ impl MergeRegions {
         target: &ProductBranchObservation,
         source: &ProductBranchObservation,
     ) -> Result<Self, Denial> {
-        let bases = port.merge_bases(execution, target, source, WALKED_COMMITS)?;
+        let bases = port.merge_bases(execution, target, source)?;
         let since = |head: &ProductBranchObservation| {
             bases
                 .commits()

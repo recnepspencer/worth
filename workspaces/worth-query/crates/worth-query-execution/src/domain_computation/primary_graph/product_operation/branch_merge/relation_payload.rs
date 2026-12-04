@@ -164,7 +164,7 @@ pub(super) fn draft(
         }
     }
     if !changed.is_empty() {
-        let fields = patch(basis, &named.relation, &merged, changed)?;
+        let fields = portable_relation_patch(basis.layout, &named.relation, &merged, changed)?;
         draft.intents.update_relation_payload(target.id, fields);
     }
     Ok(())
@@ -211,8 +211,8 @@ pub(super) fn describe_changes(
     }
 }
 
-fn patch(
-    basis: &DraftBasis<'_>,
+pub(super) fn portable_relation_patch(
+    layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
     relation: &str,
     fields: &Fields,
     changed: BTreeSet<worth_foundational::facade::AspectKey>,
@@ -229,8 +229,7 @@ fn patch(
     let operations = changed
         .iter()
         .map(|aspect| {
-            let contract = basis
-                .layout
+            let contract = layout
                 .relation_aspect_contract(relation, aspect.as_str())
                 .ok_or(Denial::RecordUnreadable)?;
             let basis = PortableAspectContractBasis::from_contract(contract);

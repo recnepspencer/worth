@@ -90,6 +90,11 @@ impl ArenaFreeRanges {
         Ok(count)
     }
 
+    pub(super) fn tails_from(&self, first: u64) -> usize {
+        let first = ExtentArenaId::new(first).expect("allocator frontier is nonzero");
+        self.by_address.range((first, 0)..).count()
+    }
+
     pub(super) fn touches(&self, range: ExtentArenaRange) -> bool {
         let arena = range.arena();
         self.by_address

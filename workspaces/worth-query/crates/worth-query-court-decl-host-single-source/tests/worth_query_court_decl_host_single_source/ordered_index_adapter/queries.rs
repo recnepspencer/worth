@@ -102,6 +102,17 @@ pub(super) fn base_query<
     reference: ApplicationQueryReference<DaymarkSchema, Q, Params, TaskRow, Workspace>,
     lanes: ApplicationQueryLaneEligibility,
 ) -> ApplicationQueryDefinitionBuilder<DaymarkSchema, Q, Params, TaskRow, Workspace> {
+    public_query_shape(reference)
+        .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
+        .lanes(lanes)
+        .public()
+}
+
+pub(super) fn public_query_shape<
+    Q: ApplicationQueryMarkerIdentity<DaymarkSchema, ResultBinding = TaskRowBinding>,
+>(
+    reference: ApplicationQueryReference<DaymarkSchema, Q, Params, TaskRow, Workspace>,
+) -> ApplicationQueryBasisAuthoring<DaymarkSchema, Q, Params, TaskRow, Workspace, TaskItem> {
     ApplicationQueryDefinitionBuilder::declare(reference)
         .root(TaskItem::reference())
         .scope(Workspace::reference())
@@ -117,9 +128,6 @@ pub(super) fn base_query<
         )
         .cardinality(ApplicationQueryCardinality::Many)
         .disclosure(ApplicationQueryDisclosureContract::public())
-        .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
-        .lanes(lanes)
-        .public()
 }
 
 pub fn source_query(

@@ -56,6 +56,7 @@ pub struct WorthQueryReviewPacket {
     changes: Vec<WorthQuerySemanticChange>,
     resolved: Vec<(u32, WorthQueryResolvedSide)>,
     digest: WorthQueryReviewDigest,
+    canonical_len: usize,
     pub(super) authorization: Option<super::WorthQueryAuthorizationImpact>,
 }
 
@@ -75,13 +76,15 @@ impl WorthQueryReviewPacket {
         let mut resolved: Vec<_> = resolved.into_iter().collect();
         resolved.sort_unstable_by_key(|(index, _)| *index);
         let changes = preview.changes().to_vec();
-        let digest = digest(&canonical_bytes(&heads, &bases, &changes, &resolved));
+        let canonical = canonical_bytes(&heads, &bases, &changes, &resolved);
+        let digest = digest(&canonical);
         Some(Self {
             heads,
             bases,
             changes,
             resolved,
             digest,
+            canonical_len: canonical.len(),
             authorization: None,
         })
     }
@@ -117,6 +120,10 @@ impl WorthQueryReviewPacket {
     /// The canonical bytes bound by the digest, before archive framing.
     pub fn canonical_bytes(&self) -> Vec<u8> {
         canonical_bytes(&self.heads, &self.bases, &self.changes, &self.resolved)
+    }
+
+    pub const fn canonical_len(&self) -> usize {
+        self.canonical_len
     }
 
     pub const fn digest(&self) -> WorthQueryReviewDigest {

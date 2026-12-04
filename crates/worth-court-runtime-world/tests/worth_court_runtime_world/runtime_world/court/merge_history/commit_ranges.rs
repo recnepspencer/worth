@@ -11,7 +11,7 @@ fn only_base(
     let bases = court
         .world
         .branch_port()
-        .merge_bases(request, target, source, WIDE)
+        .merge_bases(request, target, source)
         .unwrap();
     assert_eq!(bases.commits().count(), 1);
     bases

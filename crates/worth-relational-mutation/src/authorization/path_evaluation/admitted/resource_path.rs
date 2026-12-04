@@ -1,7 +1,9 @@
 //! Evaluate the complete resource-side segment of a rooted authorization path.
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{admission, constraints, field, modes, Context, ObservationResult, State, Witness};
+use super::{
+    admission, constraints, field, transitive, Context, ObservationResult, State, Witness,
+};
 use crate::authorization::{
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationPathPlan,
     RelationalAuthorizationTraversalDirection as Direction,
@@ -65,6 +67,7 @@ fn predecessors<A: RelationalAuthorizationObservationAdmission>(
             Mode::Single | Mode::All => (false, 1),
         };
         let anchor = super::super::unique_anchor_at(path, index + 1);
+        let mut memo = transitive::ClosureMemo::default();
         for target in targets {
             admission::prepare(state.admission, 1, 0)?;
             if anchor.is_some_and(|anchor| anchor != target) {
@@ -74,13 +77,17 @@ fn predecessors<A: RelationalAuthorizationObservationAdmission>(
             if !field::live(execution, context, target, target_kind, state)? {
                 continue;
             }
-            let inputs = modes::compute_transitive_closure(
+            let inputs = memo.reach(
                 execution,
                 context,
                 &inverse,
                 target,
-                include_self,
-                depth,
+                transitive::Bounds {
+                    include_self,
+                    max_depth: depth,
+                    require_complete: matches!(traversal.mode(), Mode::Transitive { .. })
+                        && path.complete_transitive_required(),
+                },
                 state,
             )?;
             if index != start {
