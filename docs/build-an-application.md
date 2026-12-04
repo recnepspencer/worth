@@ -9963,14 +9963,16 @@ The opener adds 4,194,304 work units per declared row to its opening allowance.
 This sizes work for ordinary scalar rows. Installed invariants, indexes and
 large field values can use more work. For those imports, pass a separately
 funded opening request to `with_bootstrap_advancement_from_request`. The serving
-policy still
-uses its installed work ceiling, which defaults to 2^32 units. The opening
-allowance does not change memory admission.
+policy uses its installed work ceiling, which defaults to 2^32 units. Memory
+admission follows the installed allocation policy.
 
-Both Homes prepare one v14 canonical artifact. Normalization scans the
-prepared field bytes in place, then writes the final frame. Directory stores
-large frames as journal chunks selected by one manifest. A crash during
-provisional chunk writes leaves the previous journal position selected.
+Both Homes prepare one v14 canonical artifact. Encoding holds the prepared
+field bytes, normalization scratch, and the final frame. Scratch scales with
+the distinct values and repeated references in the commit. The Directory
+journal shares the final frame's backing and stages one chunk at a time. Each
+chunk is at most one quarter of the configured journal batch byte limit. One
+manifest selects the chunks together, so a crash during provisional writes
+leaves the previous journal position selected.
 The 256 MiB bound only applies to journal providers that cannot supply a
 protected, length-declared read. Use Directory Home or a provider with
 protected owned reads for larger frames. The Directory medium can refuse a
