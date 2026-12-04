@@ -141,7 +141,7 @@ where
                 self.application_basis().snapshot_handle(),
                 &WorthQueryPrincipalSnapshotResolution {
                     binding: installed_binding.binding(),
-                    layout: &layout,
+                    layout,
                     expected_identity: &expected_identity,
                     mode,
                     runtime_authority: runtime.authority_identity(),
@@ -153,7 +153,7 @@ where
                 execution,
                 relational,
                 external,
-                (installed_binding.binding(), &layout),
+                (installed_binding.binding(), layout),
                 evidence.principal_entity_id,
             )?;
             Ok(evidence)
@@ -238,7 +238,7 @@ where
                 relational,
                 self.application_basis().snapshot_handle(),
                 principal,
-                &layout,
+                layout,
                 &expected_identity,
             )
         })?;

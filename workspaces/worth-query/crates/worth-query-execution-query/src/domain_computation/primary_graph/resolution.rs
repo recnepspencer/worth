@@ -24,7 +24,7 @@ use super::authenticated_principal::validate_freshness_at_snapshot;
 use super::authenticated_principal::WorthQueryResolvedPrincipalEvidence;
 use super::freshness::WorthQueryPrincipalFreshnessEvidence;
 use super::observations::observe_mapping;
-use super::observations::resolve_principal_target;
+use super::observations::principal_target_read_observation;
 
 use super::resolution_denial::entity_lookup_resolution_denial;
 use super::resolution_denial::principal_binding_resolution_denial;
@@ -60,39 +60,6 @@ pub use selected_product::WorthQueryCandidatePrincipalRefusal;
 pub use selected_product::WorthQueryIssuedSelectedPrincipal;
 
 fn principal_graph_binding<'a>(
-    runtime: &'a WorthQueryExecutionRuntime,
-    binding: &str,
-) -> Result<
-    (
-        &'a WorthQueryPrimaryGraph,
-        WorthQueryPrimaryPrincipalBindingLayout,
-    ),
-    WorthQueryPrincipalResolutionDenial,
-> {
-    let graph = runtime.primary_graph().ok_or_else(|| {
-        resolution_denial(
-            WorthQueryPrincipalResolutionDenialKind::Refused(
-                PrincipalRefusal::PrimaryGraphNotInstalled,
-            ),
-            binding,
-        )
-    })?;
-    let layout = graph
-        .layout_ref()
-        .principal_binding(binding)
-        .cloned()
-        .ok_or_else(|| {
-            resolution_denial(
-                WorthQueryPrincipalResolutionDenialKind::Refused(
-                    PrincipalRefusal::BindingNotInstalled,
-                ),
-                binding,
-            )
-        })?;
-    Ok((graph, layout))
-}
-
-fn principal_graph_binding_admitted<'a>(
     runtime: &'a WorthQueryExecutionRuntime,
     binding: &str,
 ) -> Result<
@@ -179,15 +146,28 @@ where
         resolution.binding,
     )?;
     validate_resolved_mapping(&mapping, resolution.expected_identity, resolution.binding)?;
-    let target = resolve_principal_target(
-        execution,
-        runtime,
-        snapshot,
-        mapping_id,
-        resolution.layout,
-        resolution.binding,
-    )?;
-    let freshness = WorthQueryPrincipalFreshnessEvidence::new(mapping.clone(), target.clone());
+    let view = runtime
+        .read_truth()
+        .project_snapshot_in_request(snapshot, execution)
+        .map_err(|cause| {
+            super::resolution_denial::relational_read_denial(cause, resolution.binding)
+        })?
+        .ok_or_else(|| {
+            resolution_denial(
+                WorthQueryPrincipalResolutionDenialKind::Refused(
+                    PrincipalRefusal::StalePrincipalProof,
+                ),
+                resolution.binding,
+            )
+        })?;
+    principal_target_read_observation::record();
+    let target =
+        admitted_observations::observe_target(execution, &view, mapping_id, resolution.layout)
+            .map_err(
+                |admitted_observations::AdmittedPrincipalObservationStop::Semantic(kind)| {
+                    resolution_denial(kind, resolution.binding)
+                },
+            )?;
     let principal_identity = installed_binding
         .decode_principal_identity(&target.principal_identity)
         .map_err(|_| {
@@ -198,15 +178,18 @@ where
                 resolution.binding,
             )
         })?;
+    let principal_entity_id = target.target;
+    let mapping_entity_id = mapping.entity_id;
+    let target_relation_id = target.relation_id;
     Ok(WorthQueryResolvedPrincipalEvidence {
-        principal_entity_id: target.target,
+        principal_entity_id,
         principal_identity,
         runtime_authority: resolution.runtime_authority,
         binding_identity: resolution.binding_identity.clone(),
         binding: resolution.binding.to_string(),
-        mapping_entity_id: mapping.entity_id,
-        target_relation_id: target.relation_id,
-        freshness,
+        mapping_entity_id,
+        target_relation_id,
+        freshness: WorthQueryPrincipalFreshnessEvidence::new(mapping, target),
         examined_candidate_count,
     })
 }

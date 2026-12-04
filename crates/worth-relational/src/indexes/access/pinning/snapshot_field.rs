@@ -5,7 +5,6 @@ use crate::indexes::data::{
     BoundedEntityFieldLookupDenial, BoundedEntityFieldLookupDenialKind,
     BoundedEntityFieldLookupOutcome, BoundedEntityFieldLookupRequest, BoundedIndexParityMode,
 };
-use crate::visibility::snapshot_states::resolution::resolve_snapshot_handle;
 use worth_relational_branch::internal_port::indexes::data::bounded_entity_field_lookup::BoundedEntityFieldLookupDenialOwnerPort as _;
 impl IndexAccess<'_> {
     pub(in crate::indexes::access) fn lookup_snapshot(
@@ -23,18 +22,10 @@ impl IndexAccess<'_> {
         self.runtime
             .performance_access()
             .count_query_index_attempt();
-        let unavailable = || {
-            BoundedEntityFieldLookupDenial::new(
-                BoundedEntityFieldLookupDenialKind::SnapshotUnavailable,
-                request.index_id(),
-            )
-        };
-        let snapshot =
-            resolve_snapshot_handle(self.runtime, request.snapshot()).ok_or_else(unavailable)?;
         let pinned = self
             .runtime
             .read_truth()
-            .pin_read_capability(&snapshot, &[request.index_id()], execution)
+            .pin_read_capability(request.snapshot(), &[request.index_id()], execution)
             .map_err(|stop| {
                 use crate::runtime::RelationalPinnedReadAdmissionDenial as Pin;
                 let kind = match stop {

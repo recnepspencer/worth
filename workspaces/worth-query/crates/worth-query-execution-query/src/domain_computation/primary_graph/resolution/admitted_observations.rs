@@ -13,6 +13,7 @@ use worth_relational::facade::runtime::RelationalAdjacencyDirection;
 use worth_relational::facade::runtime::RelationalAdjacencyVisit;
 use worth_relational::facade::runtime::RelationalEntityMetadata;
 use worth_relational::facade::runtime::RelationalFieldRevision;
+use worth_relational::facade::runtime::RelationalRelationMetadata;
 use worth_relational::facade::runtime::VisibilityProjectionView;
 use worth_relational::facade::storage::RecordLifecycleState;
 
@@ -165,48 +166,27 @@ pub fn observe_target(
     mapping: EntityId,
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
 ) -> ObservationResult<WorthQueryPrincipalTargetObservation> {
-    let mut selected = None;
-    view.try_visit_adjacency_ids(
-        execution,
-        mapping,
-        layout.relation_kind,
-        RelationalAdjacencyDirection::Outgoing,
-        |visit| {
-            match visit {
-                RelationalAdjacencyVisit::Prepare { .. } => {}
-                RelationalAdjacencyVisit::List | RelationalAdjacencyVisit::Acquired => {}
-                RelationalAdjacencyVisit::Relation(id) => {
-                    let Some(relation) = view
-                        .read_exact_relation_metadata(execution, id)
-                        .map_err(borrowed_denial)?
-                    else {
-                        return Ok(());
-                    };
-                    if relation.kind_id == layout.relation_kind
-                        && relation.source == mapping
-                        && relation.lifecycle == RecordLifecycleState::Live
-                        && selected.replace(relation).is_some()
-                    {
-                        return Err(AdmittedPrincipalObservationStop::Semantic(
-                            WorthQueryPrincipalResolutionDenialKind::Refused(
-                                PrincipalRefusal::AmbiguousPrincipalTarget,
-                            ),
-                        ));
-                    }
-                }
-            }
-            Ok(())
-        },
-    )
-    .map_err(|cause| {
-        AdmittedPrincipalObservationStop::Semantic(
-            super::super::resolution_denial::relational_read_denial(cause, "principal adjacency")
-                .kind(),
-        )
-    })??;
-    let relation = selected.ok_or(AdmittedPrincipalObservationStop::Semantic(
-        WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::MissingPrincipalTarget),
-    ))?;
+    // Keep the bounded exact-root reads on the original request's meter.
+    let (target, _) = execution
+        .run_single_stage(|meter| observe_target_in_stage(execution, view, mapping, layout, meter))
+        .map_err(|cause| execution_stop(cause.into()))?;
+    target
+}
+
+fn observe_target_in_stage(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
+    mapping: EntityId,
+    layout: &WorthQueryPrimaryPrincipalBindingLayout,
+    meter: &mut worth_execution::MapKernelContext<'_, '_>,
+) -> ObservationResult<WorthQueryPrincipalTargetObservation> {
+    let relation = select_target(execution, view, mapping, layout.relation_kind, meter)?;
+    let entity_work = view
+        .exact_entity_state_read_work_bound()
+        .ok_or_else(stale)?;
+    meter
+        .checkpoint(entity_work)
+        .map_err(|cause| execution_stop(cause.into()))?;
     let (principal, principal_identity) = selected_value(
         execution,
         view,
@@ -217,6 +197,9 @@ pub fn observe_target(
             PrincipalRefusal::WrongPrincipalTargetKind,
         ),
     )?;
+    if principal.entity_id != relation.target {
+        return Err(stale());
+    }
     let principal_identity_revision = revision(
         execution,
         view,
@@ -224,12 +207,17 @@ pub fn observe_target(
         layout.reads().principal_identity_revision(),
     )?;
     let adjacency_revision = view
-        .read_exact_adjacency_structural_revision(
+        .read_exact_adjacency_structural_revision_admitted(
             execution,
             mapping,
             layout.relation_kind,
             RelationalAdjacencyDirection::Outgoing,
-        )
+            |work| {
+                meter
+                    .checkpoint(work)
+                    .map_err(|cause| execution_stop(cause.into()))
+            },
+        )?
         .map_err(borrowed_denial)?;
     Ok(WorthQueryPrincipalTargetObservation {
         relation_id: relation.relation_id,
@@ -241,4 +229,65 @@ pub fn observe_target(
         principal_identity_revision,
         adjacency_revision,
     })
+}
+
+fn select_target(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
+    mapping: EntityId,
+    kind: KindId,
+    meter: &mut worth_execution::MapKernelContext<'_, '_>,
+) -> ObservationResult<RelationalRelationMetadata> {
+    let relation_work = view
+        .exact_relation_metadata_read_work_bound()
+        .ok_or_else(stale)?;
+    let mut selected = None;
+    view.try_visit_adjacency_ids(
+        execution,
+        mapping,
+        kind,
+        RelationalAdjacencyDirection::Outgoing,
+        |visit| {
+            match visit {
+                RelationalAdjacencyVisit::Prepare { work, .. } => {
+                    meter
+                        .checkpoint(work)
+                        .map_err(|cause| execution_stop(cause.into()))?;
+                }
+                RelationalAdjacencyVisit::Relation(id) => {
+                    meter
+                        .checkpoint(relation_work)
+                        .map_err(|cause| execution_stop(cause.into()))?;
+                    if let Some(relation) = view
+                        .read_exact_relation_metadata(execution, id)
+                        .map_err(borrowed_denial)?
+                        && relation.kind_id == kind
+                        && relation.source == mapping
+                        && relation.lifecycle == RecordLifecycleState::Live
+                        && selected.replace(relation).is_some()
+                    {
+                        return Err(AdmittedPrincipalObservationStop::Semantic(
+                            WorthQueryPrincipalResolutionDenialKind::Refused(
+                                PrincipalRefusal::AmbiguousPrincipalTarget,
+                            ),
+                        ));
+                    }
+                }
+                RelationalAdjacencyVisit::List | RelationalAdjacencyVisit::Acquired => {}
+            }
+            Ok(())
+        },
+    )
+    .map_err(execution_stop)??;
+    selected.ok_or(AdmittedPrincipalObservationStop::Semantic(
+        WorthQueryPrincipalResolutionDenialKind::Refused(PrincipalRefusal::MissingPrincipalTarget),
+    ))
+}
+
+fn execution_stop(
+    cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,
+) -> AdmittedPrincipalObservationStop {
+    AdmittedPrincipalObservationStop::Semantic(
+        super::super::resolution_denial::relational_read_denial(cause, "principal target").kind(),
+    )
 }

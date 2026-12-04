@@ -283,7 +283,7 @@ fn original_cancellation_reaches_query_native_receiving_before_any_dictionary_or
                 Ok(_) => panic!("native receive must preserve original cancellation"),
             };
             assert_eq!(denied.kind(), AttemptKind::Cancelled);
-            assert_eq!(denied.relational_execution_cause_for_test(), Some(worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled));
+            assert_eq!(denied.relational_execution_cause(), Some(worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled));
             assert!(runtime.owner_component_services().basis_port().compare_current_exact(basis).is_ok(), "original carried basis still names the current head");
             let after = runtime.snapshots().snapshot_for_observation(&basis.observation()).unwrap();
             let after_pin = runtime.read_truth().pin_read_capability(&after, &[], &observer).unwrap();

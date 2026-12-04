@@ -101,7 +101,7 @@ fn open(
         })
 }
 
-fn checkpoint(
+pub(super) fn checkpoint(
     home: &Home,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> WorthQueryApplicationHomeCheckpoint {

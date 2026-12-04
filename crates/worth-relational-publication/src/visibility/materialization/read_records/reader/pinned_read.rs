@@ -9,11 +9,11 @@ use contracts::query::data::planned_packets::QueryPlanContextId;
 use contracts::schema::data::RelationalSchemaRegistry;
 use contracts::symbols::data::string_interner::StringInterner;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
-use std::{collections::BTreeMap, sync::Arc};
+use std::sync::Arc;
 use worth_relational_branch::internal_port as branch;
 use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndex;
+use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndexes;
 
 use crate::mvcc::publication::application_publication::coupled_assembly::touch_projection::RelationalCoupledChainOverlay;
 
@@ -50,7 +50,7 @@ pub struct RelationalPinnedRead<Snapshot = SnapshotHandle> {
     pub(super) snapshot: Snapshot,
     pub(super) basis: ResidentVisibilitySnapshotBasis,
     pub(super) context: QueryPlanContextId,
-    pub(super) indexes: BTreeMap<DerivedIndexId, PinnedIndex>,
+    pub(super) indexes: PinnedIndexes,
 }
 
 pub use branch::visibility::materialization::read_records::reader::pin_denial::RelationalPinnedReadAdmissionDenial;
@@ -342,7 +342,7 @@ pub trait RelationalPinnedReadOwnerPort<Snapshot>: Sized {
         snapshot: Snapshot,
         basis: ResidentVisibilitySnapshotBasis,
         context: QueryPlanContextId,
-        indexes: BTreeMap<DerivedIndexId, PinnedIndex>,
+        indexes: PinnedIndexes,
         aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
     ) -> Self;
 
@@ -356,7 +356,7 @@ impl<Snapshot> RelationalPinnedReadOwnerPort<Snapshot> for RelationalPinnedRead<
         snapshot: Snapshot,
         basis: ResidentVisibilitySnapshotBasis,
         context: QueryPlanContextId,
-        indexes: BTreeMap<DerivedIndexId, PinnedIndex>,
+        indexes: PinnedIndexes,
         aggregate_naming: Option<Arc<PinnedBranchNamingBasis>>,
     ) -> Self {
         Self {
@@ -379,10 +379,10 @@ impl<Snapshot> RelationalPinnedReadOwnerPort<Snapshot> for RelationalPinnedRead<
 
 #[doc(hidden)]
 pub trait RelationalPinnedReadFixturePort {
-    fn indexes_for_test(&self) -> &BTreeMap<DerivedIndexId, PinnedIndex>;
+    fn indexes_for_test(&self) -> &PinnedIndexes;
 }
 impl<Snapshot> RelationalPinnedReadFixturePort for RelationalPinnedRead<Snapshot> {
-    fn indexes_for_test(&self) -> &BTreeMap<DerivedIndexId, PinnedIndex> {
+    fn indexes_for_test(&self) -> &PinnedIndexes {
         &self.indexes
     }
 }

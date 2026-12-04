@@ -1,6 +1,7 @@
 use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectFieldLocator, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
+use worth_relational::facade::runtime::ProjectionAspectScope;
 use worth_relational::facade::schema::{
     AspectBinding, DeclaredAspectContractBinding, RelationalSchemaRegistry, SchemaId,
     SchemaVersionId,
@@ -26,6 +27,13 @@ const PROGRAM_REVISION_FIELD: &str = "program-revision";
 pub struct WorthQueryProgramActivationLayout {
     pub entity_kind: KindId,
     pub program_revision_locator: AspectFieldLocator,
+    program_revision_scope: ProjectionAspectScope,
+}
+
+impl WorthQueryProgramActivationLayout {
+    pub fn program_revision_scope(&self) -> &ProjectionAspectScope {
+        &self.program_revision_scope
+    }
 }
 
 pub(super) fn lower_program_activation(
@@ -39,6 +47,10 @@ pub(super) fn lower_program_activation(
     WorthQuerySchemaLayoutDenial,
 > {
     let program_revision_locator = planned_field_locator(ASPECT, PROGRAM_REVISION_FIELD)?;
+    let program_revision_scope = ProjectionAspectScope::fields(
+        program_revision_locator.aspect().aspect_key().clone(),
+        [valid_field_key(PROGRAM_REVISION_FIELD)?],
+    );
     let shape = aspects()
         .struct_fields()
         .required(PROGRAM_REVISION_FIELD, ScalarAspectType::String)
@@ -68,6 +80,7 @@ pub(super) fn lower_program_activation(
         WorthQueryProgramActivationLayout {
             entity_kind,
             program_revision_locator,
+            program_revision_scope,
         },
     ))
 }

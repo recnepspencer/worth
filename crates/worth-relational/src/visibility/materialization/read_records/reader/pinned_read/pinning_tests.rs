@@ -65,7 +65,11 @@ fn pinned_read_shares_native_custody_and_outlives_the_runtime() {
         &basis.retain_root()
     ));
     assert!(std::ptr::eq(
-        read.indexes_for_test()[&index].definition.as_ref(),
+        read.indexes_for_test()
+            .get(&index)
+            .unwrap()
+            .definition
+            .as_ref(),
         runtime.indexes.definition(index).unwrap().as_ref()
     ));
     let generation = runtime
@@ -78,7 +82,13 @@ fn pinned_read_shares_native_custody_and_outlives_the_runtime() {
         )
         .unwrap();
     assert!(std::ptr::eq(
-        &**read.indexes_for_test()[&index].generation.as_ref().unwrap(),
+        &**read
+            .indexes_for_test()
+            .get(&index)
+            .unwrap()
+            .generation
+            .as_ref()
+            .unwrap(),
         &*generation
     ));
     let old_symbol = read.symbols().symbol("name");

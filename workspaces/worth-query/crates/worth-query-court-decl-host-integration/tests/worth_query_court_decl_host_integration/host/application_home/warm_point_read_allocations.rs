@@ -68,6 +68,7 @@ fn open_seeded(
 
     if prior_checkpoints > 0 {
         let (_cancel, live) = scope();
+        let mut previous = None;
         for index in 1..=prior_checkpoints as u64 {
             let outcome = set(home.runtime(), &live, 0x6930_0000 + index, 7 + index)
                 .expect("ordinary mutation before checkpoint");
@@ -75,7 +76,13 @@ fn open_seeded(
                 outcome,
                 WorthQueryApplicationMutationOutcome::Committed { .. }
             ));
-            home.checkpoint(&execution).expect("checkpoint succeeds");
+            let completed = super::sustained_commits::checkpoint(&home, &execution);
+            let progress = (completed.generation(), completed.covered().0);
+            if let Some((generation, covered)) = previous {
+                assert!(progress.0 > generation);
+                assert!(progress.1 > covered);
+            }
+            previous = Some(progress);
         }
     }
     home

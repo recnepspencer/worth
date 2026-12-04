@@ -13,7 +13,7 @@ pub fn record() {
         );
     });
 }
-/// Returns native principal-target plan execution attempts on the current thread.
+/// Returns ordinary principal-target read attempts on the current thread.
 /// Compare counts before and after one host call; this observer is test-only.
 #[doc(hidden)]
 pub fn principal_target_reads_on_this_thread_for_test() -> u64 {
