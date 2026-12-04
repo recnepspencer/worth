@@ -17,6 +17,10 @@ mod anchor_advance_tests;
 #[path = "codec/frame_payload_tests.rs"]
 mod frame_payload_tests;
 mod head_effect;
+mod inline_page_gap;
+#[cfg(test)]
+#[path = "codec/inline_page_gap_tests.rs"]
+mod inline_page_gap_tests;
 use head_effect::{decode_head_effect, encode_head_effect};
 #[cfg(test)]
 #[path = "codec/head_effect_tests.rs"]

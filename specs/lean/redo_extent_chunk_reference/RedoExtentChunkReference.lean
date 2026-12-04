@@ -39,11 +39,11 @@ restore_exactly`, `a_frame_that_differs_from_its_record_is_written_literally`,
 the same properties on the compiled codec.
 -/
 
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:32-53 sha256:f30d054c6371d36e9c1c8c934e74324ad729d6caf0912dfbbcc733bf88d42157
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:56-88 sha256:434ef72ea9f8cd1d8ca73cae5c6c1bcb7749399775657f8c9082e936d0903b60
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:90-139 sha256:302972cb19c359e620705e5d0bc943e71f6c119b77a9b3f1933a60d93296bb03
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:171-191 sha256:a803f89ec28ccad3f4adf76764401ae0fad8939ae50aac0e765e49b52f77f449
--- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-16 sha256:72e91678880bd1603fc5c8a6d31f0a3acf318c91e86a25e04b7184fcbaee27e6
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:35-56 sha256:f30d054c6371d36e9c1c8c934e74324ad729d6caf0912dfbbcc733bf88d42157
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:59-102 sha256:77ebde5a4e5a6d7a5b9937a06867c66e2e385bf080bb09145231b41478733034
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_payload.rs:104-169 sha256:36c0c7d912607bcc737fd3606058213ff7a02e963462d0295ec12361e586feef
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec.rs:175-195 sha256:a803f89ec28ccad3f4adf76764401ae0fad8939ae50aac0e765e49b52f77f449
+-- proof-mirror: workspaces/worth-store/crates/worth-store-physical-format/src/recovery_projection/codec/frame_coordinate.rs:3-20 sha256:ad57387c71477020008f5b833c891967e082d7383dfc9ed0a559da083ba22851
 namespace RedoExtentChunkReference
 
 abbrev Bytes := List Nat

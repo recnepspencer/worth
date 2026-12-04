@@ -5,6 +5,8 @@ const EXTENT_CHUNK: u8 = 2;
 /// An extent chunk frame written as its chunk header, its payload being the
 /// slice of its own record that the enclosing redo member carries.
 const EXTENT_CHUNK_RECORD_SLICE: u8 = 3;
+/// An inline page frame written as the bytes around its elided zero gap.
+const INLINE_PAGE_ZERO_GAP: u8 = 4;
 
 /// What follows a frame's subject and coordinate on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +15,8 @@ pub(super) enum FrameBytes {
     Literal,
     /// Only an extent chunk's header; its payload is its record's slice.
     ChunkRecordSlice,
+    /// An inline page's bytes before and after its elided zero run.
+    ZeroGap,
 }
 
 pub(super) fn write_subject_coordinate(
@@ -23,8 +27,13 @@ pub(super) fn write_subject_coordinate(
 ) {
     match subject {
         PersistedPhysicalDataFrameSubject::InlinePage(page) => {
-            debug_assert_eq!(bytes, FrameBytes::Literal);
-            target.push(INLINE_PAGE);
+            target.push(match bytes {
+                FrameBytes::Literal => INLINE_PAGE,
+                FrameBytes::ZeroGap => INLINE_PAGE_ZERO_GAP,
+                FrameBytes::ChunkRecordSlice => {
+                    unreachable!("only an extent chunk refers to its record slice")
+                }
+            });
             target.extend_from_slice(&page.segment_id().get().to_le_bytes());
             target.extend_from_slice(&page.page_id().get().to_le_bytes());
             target.extend_from_slice(&page.generation().get().to_le_bytes());
@@ -42,6 +51,7 @@ pub(super) fn write_subject_coordinate(
             target.push(match bytes {
                 FrameBytes::Literal => EXTENT_CHUNK,
                 FrameBytes::ChunkRecordSlice => EXTENT_CHUNK_RECORD_SLICE,
+                FrameBytes::ZeroGap => unreachable!("only an inline page elides its zero gap"),
             });
             write_record(target, chunk.record());
             target.extend_from_slice(&chunk.extent_cell().extent_id().get().to_le_bytes());
@@ -73,10 +83,11 @@ pub(super) fn read_subject_coordinate(
     let authority = PhysicalGenerationAuthority::for_canonical_physical_format();
     let bytes = match kind {
         EXTENT_CHUNK_RECORD_SLICE => FrameBytes::ChunkRecordSlice,
+        INLINE_PAGE_ZERO_GAP => FrameBytes::ZeroGap,
         _ => FrameBytes::Literal,
     };
     let (subject, artifact) = match kind {
-        INLINE_PAGE => {
+        INLINE_PAGE | INLINE_PAGE_ZERO_GAP => {
             let segment = PhysicalSegmentId::from_raw(cursor.u64()?)
                 .map_err(|_| PhysicalRecoveryProjectionDenial::InvalidFrame)?;
             let page = PhysicalPageId::from_raw(cursor.u64()?)
