@@ -1,6 +1,6 @@
 //! Decl+Host exercises the installed posting adapter through real Source mutations.
 use super::queries::{
-    base_query, task_key, task_title, Params, ParamsBinding, TaskRow, TaskRowBinding,
+    public_query_shape, task_key, task_title, Params, ParamsBinding, TaskRow, TaskRowBinding,
 };
 use super::schema::*;
 use worth_query_decl::facade::application_query::*;
@@ -13,7 +13,7 @@ use worth_query_host::facade::{application_entry::*, ordered_index::*, primary_g
 
 pub struct RankedTitles;
 impl ApplicationManagedIndexBinding<DaymarkSchema> for RankedTitles {
-    type SourceBinding = super::queries::SourceBinding;
+    type SourceBinding = RankedSourceBinding;
     type ProbeBinding = StringApplicationValueBinding;
     type Entity = TaskItem;
     const NAME: &'static str = "ranked_titles";
@@ -25,9 +25,45 @@ impl ApplicationManagedIndexBinding<DaymarkSchema> for RankedTitles {
         };
 }
 
-pub struct FindRankedTitles {
+worth_query_application_query!(pub RankedSourceQuery for DaymarkSchema,
+    identity "ordered-index-adapter.ranked-source-query.v1", parameters ParamsBinding, result TaskRowBinding,
+    scope Workspace => "Workspace", name "daymark_authorized_ranked_source");
+
+pub struct RankedSourceInput {
     workspace: String,
-    term: String,
+}
+worth_query_structured_value_binding!(pub RankedSourceInputBinding for RankedSourceInput {
+    identity: "ordered-index-adapter.ranked-source-input.v1"
+});
+worth_query_query_binding!(pub RankedSourceBinding for RankedSourceInput, schema DaymarkSchema,
+    identity "ordered-index-adapter.ranked-source-binding.v1", input RankedSourceInputBinding,
+    query RankedSourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
+    result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
+    principal_identity u64, identity_binding U64ApplicationValueBinding,
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"),
+    value ranked_source_workspace, limits results 64);
+
+fn ranked_source_workspace(input: RankedSourceInput) -> String {
+    input.workspace
+}
+
+pub(super) fn source_query(
+) -> ApplicationQueryDefinitionBuilder<DaymarkSchema, RankedSourceQuery, Params, TaskRow, Workspace>
+{
+    public_query_shape(RankedSourceQuery::reference())
+        .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
+        .lanes(ApplicationQueryLaneEligibility::one_shot())
+        .requires_ability(super::authorization::workspace_editor_ability())
+        .root_path(
+            ApplicationQueryRootPath::from(Workspace::reference())
+                .forward(ContainsTask::reference()),
+        )
+        .order_by(task_key(), ApplicationQueryOrderingDirection::Ascending)
+}
+
+pub struct FindRankedTitles {
+    pub(super) workspace: String,
+    pub(super) term: String,
 }
 
 pub struct TermSlot;
@@ -54,12 +90,12 @@ fn scope_workspace(input: FindRankedTitles) -> String {
 pub(super) fn query(
 ) -> ApplicationQueryDefinitionBuilder<DaymarkSchema, RankedTitlesQuery, Params, TaskRow, Workspace>
 {
-    base_query(
-        RankedTitlesQuery::reference(),
-        ApplicationQueryLaneEligibility::one_shot(),
-    )
-    .managed_index(RankedTitles::reference(), term())
-    .order_by(task_key(), ApplicationQueryOrderingDirection::Ascending)
+    public_query_shape(RankedTitlesQuery::reference())
+        .basis_support(ApplicationQueryBasisSupport::current_only())
+        .lanes(ApplicationQueryLaneEligibility::one_shot())
+        .public()
+        .managed_index(RankedTitles::reference(), term())
+        .order_by(task_key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
 pub(super) struct TitleTerms;

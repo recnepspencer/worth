@@ -11,7 +11,9 @@ mod harness;
 mod merge_court;
 mod operations;
 mod queries;
+mod ranked_disclosure_court;
 mod ranked_titles;
+mod ranked_visibility;
 mod schema;
 mod title_prefix;
 mod tree_shape;
@@ -60,7 +62,7 @@ impl Registration<DaymarkSchema> for Contracts {
         ApplicationSchemaDeclarationBuilder<DaymarkSchema>,
         ApplicationSchemaDeclarationDenial,
     > {
-        Ok(schema
+        Ok(ranked_visibility::register(schema)
             .principal_binding(PrincipalBinding::reference())
             .application_query(source_query())
             .application_query_binding::<SourceBinding>()
@@ -70,6 +72,8 @@ impl Registration<DaymarkSchema> for Contracts {
             .application_query_binding::<FindFocusOverlapBinding>()
             .application_query(footprint_court::untracked_parent())
             .application_query_binding::<footprint_court::UntrackedTitleBinding>()
+            .application_query(ranked_titles::source_query())
+            .application_query_binding::<ranked_titles::RankedSourceBinding>()
             .application_query(ranked_titles::query())
             .application_query_binding::<ranked_titles::RankedTitlesBinding>()
             .managed_index(ApplicationManagedIndexDefinition::<
@@ -171,6 +175,9 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;
         setup.operation_body::<RenameTaskBinding>()?;
         setup.handler::<RescheduleTaskBinding, _>(RescheduleTaskHandler)?;
+        setup.handler::<ranked_visibility::VisibilityBinding, _>(
+            ranked_visibility::VisibilityHandler,
+        )?;
         setup.handler::<DeleteTaskBinding, _>(DeleteTaskHandler)
     }
 }
@@ -192,6 +199,8 @@ impl ApplicationProgramDefinition<DaymarkSchema> for Program {
                 .native_action::<RescheduleTaskBinding>()
                 .finish_action()
                 .native_action::<DeleteTaskBinding>()
+                .finish_action()
+                .native_action::<ranked_visibility::VisibilityBinding>()
                 .finish_action()
                 .finish(),
         ]
