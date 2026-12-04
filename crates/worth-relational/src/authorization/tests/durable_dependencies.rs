@@ -217,12 +217,15 @@ fn adjacency_add_remove_cannot_revive_old_stamp() {
 
     let fixture = authorization_fixture(execution);
     let before = stamp_now(execution, &fixture);
+    // The scope's inverse list anchors the point check, so the stamp
+    // depends on its revision: an edge added into the scope and removed again
+    // still moves that revision.
     let detour = create_entity(execution, &fixture.runtime, "detour");
     let edge = create_relation(
         execution,
         &fixture.runtime,
-        fixture.principal,
         detour,
+        fixture.scope,
         "detour-edge",
     );
     delete_relation_on_branch(

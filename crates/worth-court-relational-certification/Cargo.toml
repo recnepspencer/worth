@@ -22,6 +22,7 @@ tracking-allocator = { version = "0.4", default-features = false }
 "worth-testkit-relational" = { "path" = "../worth-testkit-relational" }
 
 [dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 "worth-dst" = { "path" = "../worth-dst" }
 
 [[test]]

@@ -134,6 +134,7 @@ fn user_id(name: &str) -> u64 {
 fn seed(
     graph: &mut WorthQueryPrimaryGraphBootstrap<RebacSchema>,
     installed: &WorthQueryInstalledApplicationSchema<RebacSchema>,
+    site_one_cases: u64,
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
     let binding = installed
         .principal_binding(UserBinding::reference())
@@ -168,7 +169,8 @@ fn seed(
             key(&format!("site-{site}")),
         ))?;
     }
-    for (case, site, author) in CASES {
+    let extra = (0..site_one_cases).map(|ordinal| (1_000 + ordinal, 1, "reviewer"));
+    for (case, site, author) in CASES.into_iter().chain(extra) {
         let name = format!("case-{case}");
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Case::reference(), key(&name))
@@ -193,12 +195,22 @@ fn seed(
 }
 
 pub fn open(path: &std::path::Path, clock: &WorthQueryAdmissionClock) -> RebacHome {
+    open_with_site_one_cases(path, clock, 0)
+}
+
+/// The case board with `site_one_cases` more cases filed at site 1, so a
+/// site-1 staff member reaches that many more cases.
+pub fn open_with_site_one_cases(
+    path: &std::path::Path,
+    clock: &WorthQueryAdmissionClock,
+    site_one_cases: u64,
+) -> RebacHome {
     let build = ApplicationBuildIdentity::parse("9a1d9a1d-9a1d-4a1d-8a1d-9a1d9a1d9a1d").unwrap();
     WorthQueryApplicationHome::open_directory(
         path,
         WorthQueryHomeConfig::new(build, (RebacRuntime::new(),))
             .with_clock(clock.clone())
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
+            .with_initial_state(move |_, graph, installed| seed(graph, installed, site_one_cases)),
     )
     .unwrap_or_else(|denial| panic!("case board Home opens: {denial}"))
 }

@@ -5,6 +5,7 @@
 //! Directory reopen; malformed rules refuse at declaration with the authored
 //! wording.
 mod admission_court;
+mod authorization_work_court;
 mod declaration_court;
 mod policy;
 mod program;

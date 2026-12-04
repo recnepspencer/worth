@@ -178,6 +178,18 @@ impl RelationalAuthorizationPathObservation {
     }
 }
 
+/// Everything one authorization comparison reads besides its evidence: the
+/// exact snapshot (whose contents never change), the comparing runtime
+/// instance (the foreign-runtime check) and its installed schema authority
+/// (the aspect plans field predicates read). Two comparisons under equal
+/// bases reach the same verdict.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FreshnessBasis {
+    pub snapshot: SnapshotHandle,
+    pub runtime_instance_id: u64,
+    pub schema_authority_digest: [u8; 32],
+}
+
 /// Relational-owned evidence minted from one actual immutable snapshot read.
 ///
 /// Private fields and the absence of `Clone`/deserialization prevent callers
@@ -188,6 +200,9 @@ pub struct RelationalAuthorizationObservationEvidence {
     observation_identity: RelationalAuthorizationObservationIdentity,
     paths: Vec<RelationalAuthorizationPathObservation>,
     counters: RelationalAuthorizationObservationCounters,
+    /// The last freshness verdict and the basis it compared under.
+    freshness:
+        std::sync::Mutex<Option<(FreshnessBasis, RelationalAuthorizationObservationFreshness)>>,
 }
 
 impl RelationalAuthorizationObservationEvidence {
@@ -205,6 +220,40 @@ impl RelationalAuthorizationObservationEvidence {
             observation_identity,
             paths,
             counters,
+            freshness: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The verdict a previous comparison reached under an equal `basis`.
+    pub fn freshness_at(
+        &self,
+        basis: &FreshnessBasis,
+    ) -> Option<RelationalAuthorizationObservationFreshness> {
+        let memo = self
+            .freshness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        memo.as_ref()
+            .filter(|(compared, _)| compared == basis)
+            .map(|(_, freshness)| *freshness)
+    }
+
+    /// Remember a completed comparison. Execution stops are never retained:
+    /// they describe the request, not the basis.
+    pub fn remember_freshness(
+        &self,
+        basis: FreshnessBasis,
+        freshness: RelationalAuthorizationObservationFreshness,
+    ) {
+        if matches!(
+            freshness,
+            RelationalAuthorizationObservationFreshness::Fresh
+                | RelationalAuthorizationObservationFreshness::Stale
+        ) {
+            *self
+                .freshness
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((basis, freshness));
         }
     }
 

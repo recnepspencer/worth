@@ -9,11 +9,15 @@ transitive ReBAC traversal, non-vacuous fail-closed universal steps
   traversal seeds the closure from the one-hop neighborhood.
 - The ordered scope index seeks strictly after the cursor and takes the
   bounded prefix. The remainder supplies the next page.
-- Point-vs-batch agreement. Subject reach and point checks walk each path with
-  the same Rust evaluator (`path_evaluation::admitted::reach`), so agreement is
-  structural; the randomized differential oracle
+- Point-vs-batch agreement. Subject reach enumerates with the forward walk
+  (`path_evaluation::admitted::reach`); point checks (#777) are target-anchored
+  and apply the same steps over recorded edges (`admitted/anchored/recorded.rs`);
+  a path whose transitive steps must saturate keeps the forward walk.
+  Agreement is certified by the randomized differential courts
   `crates/worth-court-relational-certification/.../authorization_reachability_oracle.rs`
-  checks it end to end against an independent brute-force evaluator.
+  (decision, against an independent brute-force evaluator) and
+  `.../relational/point_check/equivalence.rs` (decision and least witness,
+  against an independent model and subject reach).
 - The fork ceiling. Its roster is Verus-proved in
   `fork_ceiling/roster/mod.rs` and modeled in
   `proofs/lean/semantic_git/SemanticGit/ForkGrantCeiling.lean`.

@@ -126,13 +126,36 @@ fn budgeted_currentness_preserves_legacy_result_and_carried_refusal() {
         RelationalAuthorizationObservationFreshness::Fresh
     );
     assert!(measured.work > 1 && measured.bytes > 0);
+    // A repeat comparison against the same snapshot reuses the verdict.
+    let mut repeated = Budget::unlimited();
+    assert_eq!(
+        fixture.runtime.compare_authorization_observation_budgeted(
+            &evidence,
+            &snapshot,
+            &mut repeated,
+            execution
+        ),
+        Ok(RelationalAuthorizationObservationFreshness::Fresh)
+    );
+    assert_eq!((repeated.work, repeated.bytes), (1, 0));
+    // Evidence that has not compared against this snapshot pays the full
+    // comparison and refuses when the budget falls short of it.
+    let unremembered = || {
+        fixture
+            .runtime
+            .observe_authorization(
+                allow_plan(snapshot.clone(), fixture.principal, fixture.scope),
+                execution,
+            )
+            .unwrap()
+    };
     let mut late_work = Budget {
         work_limit: measured.work - 1,
         ..Budget::unlimited()
     };
     assert!(matches!(
         fixture.runtime.compare_authorization_observation_budgeted(
-            &evidence,
+            &unremembered(),
             &snapshot,
             &mut late_work,
             execution,
@@ -146,7 +169,7 @@ fn budgeted_currentness_preserves_legacy_result_and_carried_refusal() {
     };
     assert!(matches!(
         fixture.runtime.compare_authorization_observation_budgeted(
-            &evidence,
+            &unremembered(),
             &snapshot,
             &mut late_bytes,
             execution,

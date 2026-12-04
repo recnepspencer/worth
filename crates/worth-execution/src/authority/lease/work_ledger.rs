@@ -18,6 +18,12 @@ pub enum WorkLedgerEvent {
     ReadingCacheHit,
     ManagedIndexUpdated,
     SignalNodeEvaluated,
+    /// One authorization path evaluated against a snapshot.
+    AuthorizationPathEvaluated,
+    /// Adjacency edges an authorization evaluation inspected.
+    AuthorizationEdgeInspected,
+    /// An authorization currentness verdict reused for the same snapshot.
+    AuthorizationVerdictReused,
 }
 
 /// The identity a ledger files one staged node under. Declared identities
@@ -40,12 +46,20 @@ pub struct WorkLedgerSink {
 impl WorkLedgerSink {
     /// Complexity: O(log identities).
     pub fn record(&self, event: WorkLedgerEvent, identity: &str) {
+        self.record_many(event, identity, 1);
+    }
+
+    /// Counts `amount` occurrences of `event` at once. Complexity: O(log identities).
+    pub fn record_many(&self, event: WorkLedgerEvent, identity: &str, amount: u64) {
+        if amount == 0 {
+            return;
+        }
         let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
         let counts = counts.entry(event).or_default();
         match counts.get_mut(identity) {
-            Some(count) => *count += 1,
+            Some(count) => *count = count.saturating_add(amount),
             None => {
-                counts.insert(identity.into(), 1);
+                counts.insert(identity.into(), amount);
             }
         }
     }

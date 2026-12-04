@@ -10,7 +10,22 @@ use crate::contracts::storage::data::read_records::RecordLifecycleState;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::adjacency_revision_read::RelationalAdjacencyDirection;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::borrowed_adjacency::RelationalAdjacencyVisit;
 
-type OrderedRelation = ((u32, u64, u32, u64, u32, u64), RelationId);
+type OrderedRelation = ((u32, u64, u32, u64, u32, u64), RelationEdge);
+
+/// One live relation in an adjacency list, with the endpoint opposite the
+/// entity whose list was read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RelationEdge {
+    pub(super) relation: RelationId,
+    pub(super) other: EntityId,
+}
+
+/// Stops one adjacency read either for its owner or because the caller's
+/// edge budget ran out before the list ended.
+enum ListStop<S> {
+    Observation(S),
+    Budget,
+}
 
 pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -19,6 +34,29 @@ pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
     traversal: &RelationalAuthorizationTraversal,
     state: &mut State<'_, A>,
 ) -> ObservationResult<Vec<RelationId>, A> {
+    let mut unbounded = usize::MAX;
+    let edges = collect_edges(execution, context, entity, traversal, &mut unbounded, state)?
+        .expect(/* Proof: a list read stops for its budget only after usize::MAX edge visits, more than any adjacency list can hold. */ "an unbounded adjacency read completes");
+    admission::array::<A, RelationId>(state.admission, edges.len())?;
+    let mut ids = Vec::with_capacity(edges.len());
+    ids.extend(edges.into_iter().map(|edge| edge.relation));
+    Ok(ids)
+}
+
+/// Read `entity`'s adjacency list along `traversal`, keeping its live edges
+/// in canonical (source, target, relation) order.
+///
+/// Each visited edge spends one unit of `budget`. When the list holds more
+/// edges than `budget` allows, the read stops and returns `None`; the caller
+/// decides whether to retry with a larger budget or read elsewhere.
+pub(super) fn collect_edges<A: RelationalAuthorizationObservationAdmission>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &Context<'_, '_>,
+    entity: EntityId,
+    traversal: &RelationalAuthorizationTraversal,
+    budget: &mut usize,
+    state: &mut State<'_, A>,
+) -> ObservationResult<Option<Vec<RelationEdge>>, A> {
     state.adjacency(RelationalAuthorizationAdjacencyDependency::new(
         entity,
         traversal.relation_kind(),
@@ -33,7 +71,84 @@ pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
             RelationalAdjacencyDirection::Incoming
         }
     };
-    context
+    let mut read = |visit: RelationalAdjacencyVisit| -> ObservationResult<(), A> {
+        if matches!(visit, RelationalAdjacencyVisit::Acquired) {
+            return Ok(());
+        }
+        if let RelationalAdjacencyVisit::Prepare { work, bytes } = visit {
+            return admission::prepare(state.admission, work, bytes);
+        }
+        admission::prepare(state.admission, 1, 0)?;
+        let id = match visit {
+            RelationalAdjacencyVisit::Prepare { .. } | RelationalAdjacencyVisit::Acquired => {
+                unreachable!(
+                    /* Proof: Both Acquired and Prepare return in the immediately preceding branches, before this match over the same immutable visit. */
+                    "preparation is handled above"
+                )
+            }
+            RelationalAdjacencyVisit::List => {
+                state.counters.adjacency_lists_read += 1;
+                return Ok(());
+            }
+            RelationalAdjacencyVisit::Relation(id) => id,
+        };
+        state.counters.adjacency_edges_inspected += 1;
+        // Exact metadata borrows the selected native slot; no read record is built.
+        crate::contracts::execution::request_custody::check_request(execution)
+            .map_err(RelationalAuthorizationBudgetedObservationStop::Execution)?;
+        let read_work = context
+            .view
+            .exact_relation_metadata_read_work_bound()
+            .ok_or(RelationalAuthorizationBudgetedObservationStop::ExactBasisRequired)?;
+        admission::prepare(state.admission, read_work, 0)?;
+        let record = context
+            .view
+            .read_exact_relation_metadata(execution, id)
+            .map_err(admission::borrowed_denial)?;
+        let descriptor = record.and_then(|record| {
+            if record.lifecycle != RecordLifecycleState::Live
+                || record.kind_id != traversal.relation_kind()
+                || match direction {
+                    RelationalAdjacencyDirection::Outgoing => record.source != entity,
+                    RelationalAdjacencyDirection::Incoming => record.target != entity,
+                }
+            {
+                return None;
+            }
+            Some((
+                (
+                    record.source.partition_value(),
+                    record.source.local_slot_value(),
+                    record.target.partition_value(),
+                    record.target.local_slot_value(),
+                    record.relation_id.partition_value(),
+                    record.relation_id.local_slot_value(),
+                ),
+                RelationEdge {
+                    relation: record.relation_id,
+                    other: match direction {
+                        RelationalAdjacencyDirection::Outgoing => record.target,
+                        RelationalAdjacencyDirection::Incoming => record.source,
+                    },
+                },
+            ))
+        });
+        if let Some(descriptor) = descriptor {
+            if ordered.len() == ordered.capacity() {
+                let capacity = ordered
+                    .capacity()
+                    .checked_mul(2)
+                    .map(|capacity| capacity.max(4))
+                    .ok_or(RelationalAuthorizationBudgetedObservationStop::AccountingOverflow)?;
+                admission::array::<A, OrderedRelation>(state.admission, capacity)?;
+                ordered.reserve_exact(capacity - ordered.len());
+            }
+            admission::prepare(state.admission, 1, 0)?;
+            ordered.push(descriptor);
+        }
+        Ok(())
+    };
+    let visited = context
         .view
         .try_visit_adjacency_ids(
             execution,
@@ -41,78 +156,21 @@ pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
             traversal.relation_kind(),
             direction,
             |visit| {
-                if matches!(visit, RelationalAdjacencyVisit::Acquired) {
-                    return Ok(());
+                if matches!(visit, RelationalAdjacencyVisit::Relation(_)) {
+                    if *budget == 0 {
+                        return Err(ListStop::Budget);
+                    }
+                    *budget -= 1;
                 }
-                if let RelationalAdjacencyVisit::Prepare { work, bytes } = visit {
-                    return admission::prepare(state.admission, work, bytes);
-                }
-                admission::prepare(state.admission, 1, 0)?;
-                let id = match visit {
-                    RelationalAdjacencyVisit::Prepare { .. }
-                    | RelationalAdjacencyVisit::Acquired => {
-                        unreachable!(/* Proof: Both Acquired and Prepare return in the immediately preceding branches, before this match over the same immutable visit. */ "preparation is handled above")
-                    }
-                    RelationalAdjacencyVisit::List => {
-                        state.counters.adjacency_lists_read += 1;
-                        return Ok(());
-                    }
-                    RelationalAdjacencyVisit::Relation(id) => id,
-                };
-                state.counters.adjacency_edges_inspected += 1;
-                // Exact metadata borrows the selected native slot; no read record is built.
-                crate::contracts::execution::request_custody::check_request(execution)
-                    .map_err(RelationalAuthorizationBudgetedObservationStop::Execution)?;
-                let read_work = context
-                    .view
-                    .exact_relation_metadata_read_work_bound()
-                    .ok_or(RelationalAuthorizationBudgetedObservationStop::ExactBasisRequired)?;
-                admission::prepare(state.admission, read_work, 0)?;
-                let record = context
-                    .view
-                    .read_exact_relation_metadata(execution, id)
-                    .map_err(admission::borrowed_denial)?;
-                let descriptor = record.and_then(|record| {
-                    if record.lifecycle != RecordLifecycleState::Live
-                        || record.kind_id != traversal.relation_kind()
-                        || match direction {
-                            RelationalAdjacencyDirection::Outgoing => record.source != entity,
-                            RelationalAdjacencyDirection::Incoming => record.target != entity,
-                        }
-                    {
-                        return None;
-                    }
-                    Some((
-                        (
-                            record.source.partition_value(),
-                            record.source.local_slot_value(),
-                            record.target.partition_value(),
-                            record.target.local_slot_value(),
-                            record.relation_id.partition_value(),
-                            record.relation_id.local_slot_value(),
-                        ),
-                        record.relation_id,
-                    ))
-                });
-                if let Some(descriptor) = descriptor {
-                    if ordered.len() == ordered.capacity() {
-                        let capacity = ordered
-                            .capacity()
-                            .checked_mul(2)
-                            .map(|capacity| capacity.max(4))
-                            .ok_or(
-                                RelationalAuthorizationBudgetedObservationStop::AccountingOverflow,
-                            )?;
-                        admission::array::<A, OrderedRelation>(state.admission, capacity)?;
-                        ordered.reserve_exact(capacity - ordered.len());
-                    }
-                    admission::prepare(state.admission, 1, 0)?;
-                    ordered.push(descriptor);
-                }
-                Ok(())
+                read(visit).map_err(ListStop::Observation)
             },
         )
-        .map_err(RelationalAuthorizationBudgetedObservationStop::Execution)??;
+        .map_err(RelationalAuthorizationBudgetedObservationStop::Execution)?;
+    match visited {
+        Ok(()) => {}
+        Err(ListStop::Budget) => return Ok(None),
+        Err(ListStop::Observation(stop)) => return Err(stop),
+    }
     if !ordered.is_empty() {
         let comparisons = ordered
             .len()
@@ -122,10 +180,10 @@ pub(super) fn collect<A: RelationalAuthorizationObservationAdmission>(
         admission::prepare(state.admission, comparisons as u64, 0)?;
         ordered.sort_unstable_by_key(|entry| entry.0);
     }
-    admission::array::<A, RelationId>(state.admission, ordered.len())?;
-    let mut ids = Vec::with_capacity(ordered.len());
-    ids.extend(ordered.into_iter().map(|(_, id)| id));
-    Ok(ids)
+    admission::array::<A, RelationEdge>(state.admission, ordered.len())?;
+    let mut edges = Vec::with_capacity(ordered.len());
+    edges.extend(ordered.into_iter().map(|(_, edge)| edge));
+    Ok(Some(edges))
 }
 
 pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
