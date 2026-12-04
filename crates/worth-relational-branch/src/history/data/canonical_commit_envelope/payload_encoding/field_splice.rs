@@ -53,11 +53,11 @@ const FIELDS: usize = PayloadField::CancelledRecordAllocations as usize + 1;
 /// Where each shared value's bytes sit in one encoded Original payload.
 /// `None` marks a value the tuple did not write (an absent cancelled slot).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PayloadFieldSpans([Option<(u32, u32)>; FIELDS]);
+pub struct PayloadFieldSpans([Option<(usize, usize)>; FIELDS]);
 
 impl PayloadFieldSpans {
     pub fn span(&self, field: PayloadField) -> Option<std::ops::Range<usize>> {
-        self.0[field as usize].map(|(start, end)| start as usize..end as usize)
+        self.0[field as usize].map(|(start, end)| start..end)
     }
 }
 
@@ -77,14 +77,10 @@ impl Serialize for Header {
     }
 }
 
-fn span_overflow() -> rmp_serde::encode::Error {
-    rmp_serde::encode::Error::Syntax("payload exceeds 32-bit field spans".to_owned())
-}
-
 /// Writes the v4 tuple through `rmp_serde`, recording shared value spans.
 pub(crate) struct SpanRecorder<'w, W: Write + ?Sized> {
     out: Counted<'w, W>,
-    spans: [Option<(u32, u32)>; FIELDS],
+    spans: [Option<(usize, usize)>; FIELDS],
 }
 
 struct Counted<'w, W: Write + ?Sized> {
@@ -95,7 +91,10 @@ struct Counted<'w, W: Write + ?Sized> {
 impl<W: Write + ?Sized> Write for Counted<'_, W> {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         let written = self.inner.write(bytes)?;
-        self.position += written;
+        self.position = self
+            .position
+            .checked_add(written)
+            .ok_or_else(|| std::io::Error::other("field span exceeds the payload address space"))?;
         Ok(written)
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -127,9 +126,9 @@ impl<'w, W: Write + ?Sized> SpanRecorder<'w, W> {
         field: PayloadField,
         value: &T,
     ) -> Result<(), rmp_serde::encode::Error> {
-        let start = u32::try_from(self.out.position).map_err(|_| span_overflow())?;
+        let start = self.out.position;
         rmp_serde::encode::write_named(&mut self.out, value)?;
-        let end = u32::try_from(self.out.position).map_err(|_| span_overflow())?;
+        let end = self.out.position;
         self.spans[field as usize] = Some((start, end));
         Ok(())
     }

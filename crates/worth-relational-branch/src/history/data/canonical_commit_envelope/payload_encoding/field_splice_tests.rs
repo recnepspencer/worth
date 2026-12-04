@@ -230,3 +230,19 @@ fn field_splice_matches_lean_conformance_vectors() {
     neighbour.0[PayloadField::Patch as usize] = spans.0[PayloadField::Commit as usize];
     assert_ne!(map(&neighbour), expected);
 }
+
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn original_span_records_values_beyond_the_four_gibibyte_offset() {
+    let mut output = std::io::sink();
+    let mut recorder = super::SpanRecorder::new(&mut output);
+    // Advance the counter without materializing the preceding bytes. The
+    // serializer emits the small value through the real counted writer.
+    let offset = usize::try_from(u64::from(u32::MAX) + 1).unwrap();
+    recorder.out.position = offset;
+    recorder.shared(PayloadField::Patch, &42_u8).unwrap();
+    assert_eq!(
+        recorder.finish().span(PayloadField::Patch),
+        Some(offset..offset + 1),
+    );
+}
