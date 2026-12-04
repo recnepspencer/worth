@@ -1,5 +1,5 @@
 //! Reclaim optional Signal pages using the Home's admitted World retirement.
-use super::world_branch_retirement::create_branch;
+use super::world_branch_retirement::{create_branch, publish_round};
 use std::path::{Path, PathBuf};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::DurableProductBranchReference;
@@ -23,7 +23,7 @@ fn retired_signal_overlay_tree_reclaims_after_reopen_and_keeps_the_live_sibling(
     };
     let fixture = open();
     let bootstrap = fixture.bootstrap_root(&request);
-    let main = bootstrap.product_branch().clone();
+    let main = publish_round(&fixture, &request, bootstrap.product_branch().clone(), 0);
     drop(bootstrap);
 
     let discarded = create_branch(&fixture, &request, &main, "discarded-overlay", true, true);
