@@ -184,15 +184,22 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
 
 - Branches retain the common history needed to merge. An open merge review owns a Store frontier pin that survives Directory reopen. Store releases that pin when the review settles or is cancelled.
 - Merge and fast-forward require both branches to settle their active workspace gestures and application recovery claims. Revert requires settled recovery and refuses commits that recorded external effects or committed application aftermath. Use the original branch's recovery or forward compensation action.
-- A declared relation payload field can be initialized on the new link or written by an operation that declares `operation_write_relation_field(..)`. Read the field in the decision, then pass its edge and the encoded value to `writer.write_relation_field(..)`. Merge, pick and revert reconcile payloads by their column policies. A merge review can resolve a `ValueConflict` on one relation field.
+- A declared relation payload field can be initialized on the new link or written by an operation that declares `operation_write_relation_field(..)`. Read the field in the decision, then pass its edge and the encoded value to `writer.write_relation_field(..)`. Merge, pick and revert reconcile payloads by their column policies. A merge review can resolve a contested edge payload with `RelationResolution::KeepBothWithPayload`.
 - Tags are immutable workspace bookmarks. They still resolve after merge, fast-forward and Directory reopen. The Home's branch ancestry and exact history cursors expose the retained history from the selected head.
-- A direct `merge(..)` is refused while it conflicts. A proposal resolves field
-  conflicts by keeping one side. A conflict of a record's life, a relation or a
-  workflow takes no side: proposing it answers `Unresolvable` and records
-  nothing. A rule the resolved draft breaks keeps its session from sealing.
-- A review is drafted from the heads it pinned. Once either branch moves, its
-  packet and approval refuse with `ReviewedTargetMoved` or `SourceMoved`, and the
-  merge is proposed and reviewed again.
+- Match each `next_unresolved(..)` result exhaustively. `MergeConflict::Value`
+  takes a side through `resolve_field(..)`. `MergeConflict::Relation` uses
+  `resolve_relation(..)` to select a side or replace the contested payload.
+  `MergeConflict::Lifecycle` uses `resolve_lifecycle(..)` to accept deletion,
+  restore the modification, or restore it with the owned ancestors. Use
+  `resolve_naming(..)` for `MergeConflict::Naming`. Conflicts without a typed
+  choice, such as workflow disagreements, return `Unresolvable` on proposal.
+- `seal(..)` and `approve_merge(..)` validate all ten Graph Integrity Laws,
+  owned cascades, and installed commit invariants on the resolved candidate.
+  A cycle or a missing required parent refuses the operation without moving
+  the target. `ReviewPacket` v2 binds each recorded choice, the pinned heads,
+  and the reviewed delta in its canonical SHA-256 digest. An altered digest
+  refuses with `StaleReview`. If either head moves, propose and review again
+  after `ReviewedTargetMoved` or `SourceMoved`.
 - `export_review_archive(review_id)` exports a proposed review, every commit its
   source has that the target does not, and the content those commits name,
   under whole-product disclosure. It answers the bytes and the digest to send
@@ -218,12 +225,17 @@ predecessor or prior output relation. See [fresh producer bindings](../workspace
   `replay_review_archive`; the import never replays them.
 - A merge session and its conflict choices apply only in the Home that issued
   them. Keep the review ID and call `resume_review(..)` after a Directory Home
-  reopens. A checkpoint can retire a cancelled review once one of its branches
+  reopens cold. Recorded choices and authors survive reopen. With
+  `require_distinct_approver()`, both Memory and Directory Homes reject approval
+  by a proposer, resolver, sealer, or submitter. A checkpoint can retire a
+  cancelled review once one of its branches
   is deleted. Imported reviews retain their origin receipt for duplicate
   detection, and the audit log retains its original sequence.
 - A merge, a pick and a revert cover the whole product, so each needs the read and
-  merge abilities. A diff and a preview need the read ability. A scoped preview says nothing of the program's rules, which are
-  judged over the whole.
+  merge abilities. A diff and a preview need the read ability. S8 scoped
+  disclosure includes only admitted subjects, fields, and edges whose endpoints
+  are both disclosed. Hidden edits and conflicts leave the scoped answer
+  unchanged. Commit validation uses the whole candidate's applicable rules.
 - Use `session.branches().has_open_obligations(branch)` to inspect Query custody
   with whole-product disclosure. A fork session can inspect its own custody with
   `has_open_obligations()`. Merge, promotion, pick, revert and branch close

@@ -60,3 +60,6 @@ fn run_custody_seeds(shard: u64) {
 
 #[path = "feature_refresh.rs"]
 mod feature_refresh;
+
+#[path = "review_resolution/mod.rs"]
+mod review_resolution;

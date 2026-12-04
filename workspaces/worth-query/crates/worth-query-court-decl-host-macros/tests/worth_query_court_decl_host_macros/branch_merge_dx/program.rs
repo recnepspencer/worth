@@ -24,6 +24,8 @@ use worth_query_host::facade::{
     worth_query_application_program, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
+mod initial_stock;
+
 use super::aggregate_reading_court::{ItemMovementCensus, ItemMovementCensusRead};
 use super::handler::StockEditor;
 use super::invariant::{self, NonNegativeStock};
@@ -66,6 +68,9 @@ impl Registration<StockSchema> for Governance {
                     path(REVIEWER)
                         .forward(GovernsFor::reference())
                         .allow(Owner::reference()),
+                    path(APPROVER)
+                        .forward(GovernsFor::reference())
+                        .allow(Owner::reference()),
                 ],
             )
             .policy(ReviewPolicy::reference())
@@ -86,6 +91,8 @@ impl ApplicationFeature<StockSchema> for StockFeature {
 
 worth_query_application_program! {
     pub feature StockActions<StockSchema> for StockFeature => StockRuntime {
+        query(ReadDependenciesBinding) { definition: ReadDependenciesQuery::definition(); };
+        query(ReadComponentOwnerBinding) { definition: ReadComponentOwnerQuery::definition(); };
         query(ReadComponentBinding) { definition: ReadComponentQuery::definition(); };
         query(ReadItemBinding) { definition: ReadItemQuery::definition(); };
         query(ReadLabelsBinding) { definition: ReadLabelsQuery::definition(); };
@@ -284,71 +291,9 @@ pub fn reviewable() -> DisclosureScope<StockSchema> {
 pub const OWNER: u64 = 1;
 pub const COUNSEL: u64 = 2;
 const REVIEWER: u64 = 3;
-/// Labels every branch starts with.
-pub const LABELS: [&str; 3] = ["fragile", "cold", "heavy"];
-/// Items every branch starts with, each with a hundred on hand.
-pub const ITEMS: [&str; 2] = ["bolt", "nut"];
-
+const APPROVER: u64 = 4;
 fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(StockIssuer, subject).unwrap()
-}
-
-fn key<Entity>(value: &str) -> WorthQueryApplicationEntityKey<StockSchema, Entity> {
-    WorthQueryApplicationEntityKey::new(value.to_owned()).unwrap()
-}
-
-fn seed(
-    graph: &mut WorthQueryPrimaryGraphBootstrap<StockSchema>,
-    installed: &WorthQueryInstalledApplicationSchema<StockSchema>,
-    unrelated: usize,
-) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    let binding = installed
-        .principal_binding(OwnerBinding::reference())
-        .unwrap();
-    for (subject, id) in [
-        ("owner", OWNER),
-        ("counsel", COUNSEL),
-        ("reviewer", REVIEWER),
-    ] {
-        graph.bind_principal(
-            &binding,
-            WorthQueryApplicationPrincipalKey::new(subject).unwrap(),
-            id,
-            identity(subject),
-            WorthQueryPrincipalMappingStatus::Enabled,
-        )?;
-    }
-    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-        GovernsFor::reference(),
-        "reviewer-governs",
-        key("reviewer"),
-        key("owner"),
-    ))?;
-    for label in LABELS {
-        graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(Label::reference(), key(label))
-                .field(LabelRow::COL.label_text, label.to_owned()),
-        )?;
-    }
-    let untouched = (0..unrelated).map(|item| format!("untouched-{item}"));
-    for item in ITEMS.map(str::to_owned).into_iter().chain(untouched) {
-        graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(Item::reference(), key(&item))
-                .field(ItemRow::COL.sku, item.clone())
-                .field(ItemRow::COL.barcode, item.clone())
-                .field(ItemRow::COL.title, item.clone())
-                .field(ItemRow::COL.shelf, "A1".to_owned())
-                .field(ItemRow::COL.on_hand, 100)
-                .field(ItemRow::COL.notes, String::new())
-                .field(ItemRow::COL.balance, 0),
-        )?;
-    }
-    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-        Labelled::reference(),
-        "bolt-heavy",
-        key("bolt"),
-        key("heavy"),
-    ))
 }
 
 type Contributions = <StockProgram as ApplicationProgramDefinition<StockSchema>>::Contributions;
@@ -363,7 +308,9 @@ where
     let build = ApplicationBuildIdentity::parse("4a4a4a4a-4a4a-4a4a-8a4a-4a4a4a4a4a4a").unwrap();
     WorthQueryHomeConfig::new(build, (StockRuntime::new(StockEditor),))
         .with_clock(clock.clone())
-        .with_initial_state(move |_, graph, installed| seed(graph, installed, unrelated))
+        .with_initial_state(move |phase, graph, installed| {
+            initial_stock::seed(phase, graph, installed, unrelated)
+        })
 }
 
 /// Open the Home at `path`, or in memory, with `unrelated` further items.

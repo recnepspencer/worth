@@ -21,10 +21,10 @@ module GraphConflicts {
   pure val root = { live: Set(0, 1), edges: Set((0, 1)), owned: Set(), derived: 1 }
   pure def image(c: Choice): Image = {
     val live = if (c.lifecycle == 0) Set(0, 1)
-               else if (c.lifecycle == 1) Set(0, 1, 2)
+               else if (c.lifecycle == 1) Set(0, 1, 3)
                else Set(0, 1, 2, 3)
     val edges = if (c.relation == 0) Set((1, 0), (0, 1)) else Set((1, 0))
-    val owned = if (c.lifecycle == 0) Set() else Set((2, 3))
+    val owned = if (c.lifecycle == 0) Set() else Set((3, 2))
     { live: live, edges: edges, owned: owned, derived: c.value + edges.size() }
   }
 
@@ -70,16 +70,20 @@ module GraphConflicts {
     }
   }
 
-  action seal = {
+  def sealRefusal: str = {
     val g = image(review.choices)
-    all {
-      review.phase == "open",
-      chosen(review.choices),
-      endpoints(g) and cardinality(g),
-      not(CHECK_CYCLE) or acyclic(g),
-      not(CHECK_OWNER) or noOrphans(g),
-      review' = { ...review, phase: "sealed", packet: review.choices, staged: g }
-    }
+    if (not(chosen(review.choices))) "ConflictsRemain"
+    else if (not(endpoints(g) and cardinality(g))) "GraphViolation"
+    else if (CHECK_CYCLE and not(acyclic(g))) "AcyclicityViolation"
+    else if (CHECK_OWNER and not(noOrphans(g))) "OwnedParentMissing"
+    else ""
+  }
+
+  action seal = all {
+    review.phase == "open",
+    sealRefusal == "",
+    review' = { ...review, phase: "sealed", packet: review.choices,
+      staged: image(review.choices) }
   }
 
   action submit = all {
@@ -100,10 +104,14 @@ module GraphConflicts {
     }
   }
 
+  def approvalRefusal(author: int, digestMatches: bool): str =
+    if (not(digestMatches) or (BIND_CHOICES and review.choices != review.packet)) "StaleReview"
+    else if (review.seenAuthors.contains(author)) "DistinctApproverRequired"
+    else ""
+
   action approve(author: int): bool = all {
     review.phase == "proposed",
-    not(review.seenAuthors.contains(author)),
-    not(BIND_CHOICES) or review.choices == review.packet,
+    approvalRefusal(author, true) == "",
     review' = { ...review, phase: "settling", approver: author }
   }
 

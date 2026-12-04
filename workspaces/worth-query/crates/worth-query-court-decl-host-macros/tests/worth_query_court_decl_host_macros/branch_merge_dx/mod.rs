@@ -8,7 +8,7 @@ mod cherry_pick_court;
 mod created_apart_court;
 mod diagnostics_court;
 mod diff_court;
-mod disclosure_court;
+pub(crate) mod disclosure_court;
 mod disclosure_scope_court;
 mod disclosure_trace;
 mod explained_court;
@@ -47,7 +47,7 @@ mod review_archive_source_court;
 mod review_court;
 mod review_digest_court;
 mod review_session_court;
-mod reviewing;
+pub(crate) mod reviewing;
 pub(crate) mod schema;
 mod set_policy_court;
 mod transaction_tap_court;
@@ -143,7 +143,7 @@ impl Stockroom {
         self.session_of("owner")
     }
 
-    fn session_of(&self, subject: &str) -> Session<'_> {
+    pub(crate) fn session_of(&self, subject: &str) -> Session<'_> {
         let principal = program::principal(&self.home, &self.clock, subject);
         self.home.session(principal)
     }
@@ -164,7 +164,7 @@ impl Stockroom {
     }
 
     /// The branch `name` names now.
-    fn branch(&self, name: &str) -> Branch {
+    pub(crate) fn branch(&self, name: &str) -> Branch {
         self.session()
             .branches()
             .resolve_ref(&RefSpec::Branch(named(name)))
@@ -180,7 +180,7 @@ impl Stockroom {
         self.edit_with_key(branch, sku, edit, key);
     }
 
-    fn edit_with_key(&self, branch: Branch, sku: &str, edit: Edit, key: u64) {
+    pub(crate) fn edit_with_key(&self, branch: Branch, sku: &str, edit: Edit, key: u64) {
         let shown = format!("{edit:?}");
         self.session()
             .on_branch(branch)
@@ -195,7 +195,7 @@ impl Stockroom {
             .unwrap_or_else(|denial| panic!("{shown} of {sku}: {denial:?}"));
     }
 
-    fn item(&self, branch: Branch, sku: &str) -> Option<ItemView> {
+    pub(crate) fn item(&self, branch: Branch, sku: &str) -> Option<ItemView> {
         let sku = sku.to_owned();
         match self.session().on_branch(branch).query(ReadItem { sku }) {
             Ok(rows) => rows.into_iter().next(),
@@ -233,7 +233,11 @@ impl Stockroom {
         sorted(session.query(ReadPins { sku }).expect("pins read"))
     }
 
-    fn preview(&self, into: Branch, from: Branch) -> Result<PreviewOutcome, BranchDenial> {
+    pub(crate) fn preview(
+        &self,
+        into: Branch,
+        from: Branch,
+    ) -> Result<PreviewOutcome, BranchDenial> {
         self.session().branches().preview_merge(into, from)
     }
 
