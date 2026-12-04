@@ -183,10 +183,12 @@ For multi-scope UI checks and authorized list scoping, `WorthQueryHostSession`,
   read footprint. A candidate is eligible when some reachable scope carries it
   as its key; candidates are never looked up among unreachable scopes, so the
   verdicts disclose nothing about them.
-- `accessible_scopes(&question, width, after)` (`lookup_resources`): reads
-  only the key field of reachable scopes and pages their distinct keys in
-  ascending order, so a key several scopes share is listed once and never
-  skipped at a page boundary. Pinned snapshots are honored.
+- `accessible_scopes(&question, width, after)` (`lookup_resources`) seeks
+  strictly past the cursor in the same ordered key projection used by the
+  batch check. A page with width K visits O(log N + K) keys for N indexed
+  keys. The first observation at an unindexed basis builds the projection
+  from the governed reach set and captures the selected field dependencies.
+  A key shared by several scopes appears once. Pinned snapshots are honored.
 
 Inside a fork both narrow the reach set by every ceiling basis exactly as a
 point check on each scope is narrowed: a scope survives only where the origin
@@ -194,13 +196,14 @@ frontiers, live production and every forker also reach it (a scope that is the
 acting principal itself is judged on the forker's own record), and a ceiling
 check that refuses withholds every scope, as it denies a point check.
 
-Deny paths take single hops only. A bounded transitive step stops matching past
-its depth and an `all` step stops matching on an empty predecessor set, so in a
-deny path either would silently let an allow path grant; declaration closure
-refuses them (`DenyPathExtendedTraversal`), as it refuses deny conditions on
-optional fields. A field comparison that reaches back across an `all` step is
-refused too (`ConstraintAcrossAllTraversal`), because `all` keeps one witness
-per entity it reaches.
+Deny paths support single-hop, transitive and universal traversal. A
+transitive deny must reach a fixed point within its declared depth. If another
+live successor would extend the closure, or if execution exhausts its work or
+memory budget, the observation refuses. A universal step requires at least
+one live predecessor and every live predecessor must match. Deny conditions
+still require fields that are always present. A field comparison across an
+`all` step is refused (`ConstraintAcrossAllTraversal`) because `all` keeps one
+witness per reached entity.
 
 ### Emergency elevation progression
 

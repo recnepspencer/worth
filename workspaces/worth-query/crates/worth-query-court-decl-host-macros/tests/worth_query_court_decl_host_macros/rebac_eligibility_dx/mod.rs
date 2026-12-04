@@ -30,7 +30,7 @@ mod reach_court;
 mod registry_court;
 mod review_authority_court;
 pub(super) mod roles;
-mod schema;
+pub(super) mod schema;
 mod workspace_navigation_court;
 
 use std::path::PathBuf;

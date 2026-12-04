@@ -18,7 +18,7 @@ use super::{
     RelationalAuthorizationBudgetedObservationStop as Stop,
     RelationalAuthorizationObservationAdmission, RelationalAuthorizationObservationCounters,
     RelationalAuthorizationObservationDenial, RelationalAuthorizationPathPlan,
-    RelationalAuthorizationPlanDenial, RelationalAuthorizationTraversalMode,
+    RelationalAuthorizationPlanDenial,
 };
 
 /// Validated plan for computing all scopes reachable by one principal under
@@ -34,9 +34,8 @@ pub struct RelationalAuthorizationSubjectReachPlan {
 }
 
 impl RelationalAuthorizationSubjectReachPlan {
-    /// Deny paths may use single hops only: a transitive step stops at its
-    /// depth bound and an `All` step fails closed on an empty predecessor set,
-    /// and inside a deny either would let an allow path grant.
+    /// Deny paths require the transitive evaluator to establish saturation
+    /// before a missing witness can contribute to a grant.
     pub fn try_new(
         snapshot: SnapshotHandle,
         principal: EntityId,
@@ -46,26 +45,15 @@ impl RelationalAuthorizationSubjectReachPlan {
         deny_paths: impl IntoIterator<Item = RelationalAuthorizationPathPlan>,
     ) -> Result<Self, RelationalAuthorizationPlanDenial> {
         let allow_paths: Vec<_> = allow_paths.into_iter().collect();
-        let deny_paths: Vec<_> = deny_paths.into_iter().collect();
+        let deny_paths: Vec<_> = deny_paths
+            .into_iter()
+            .map(RelationalAuthorizationPathPlan::requiring_complete_transitive)
+            .collect();
         if allow_paths.is_empty() {
             return Err(RelationalAuthorizationPlanDenial::NoPaths);
         }
         for (index, path) in allow_paths.iter().chain(&deny_paths).enumerate() {
             validate_path_for_kinds(principal_kind, scope_kind, index, path)?;
-        }
-        for (offset, path) in deny_paths.iter().enumerate() {
-            if let Some(traversal) = path
-                .traversals()
-                .iter()
-                .position(|step| step.mode() != RelationalAuthorizationTraversalMode::Single)
-            {
-                return Err(
-                    RelationalAuthorizationPlanDenial::ExtendedTraversalInDenyPath {
-                        path: allow_paths.len() + offset,
-                        traversal,
-                    },
-                );
-            }
         }
         Ok(Self {
             snapshot,
@@ -207,7 +195,11 @@ pub fn evaluate_subject_reach<A: RelationalAuthorizationObservationAdmission>(
             &mut state,
         )?
     };
-    let reachable_scopes = allowed.difference(&denied).copied().collect();
+    let mut reachable_scopes = allowed;
+    for scope in denied {
+        admission::ordered_lookup::<A>(state.admission, reachable_scopes.len(), 1)?;
+        reachable_scopes.remove(&scope);
+    }
     let dependencies = state.finish()?;
     Ok(RelationalAuthorizationSubjectReach {
         snapshot: plan.snapshot().clone(),

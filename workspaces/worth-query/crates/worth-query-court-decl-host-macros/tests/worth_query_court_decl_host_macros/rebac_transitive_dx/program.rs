@@ -47,11 +47,40 @@ impl Registration<TransitiveSchema> for TransitiveAccess {
             .forward(HoldsClearance::reference())
             .forward_all(DocRequires::reference())
             .allow(Document::reference());
+        let full_depth = ApplicationAuthorizationTransitiveDepth::new(5).unwrap();
+        let shallow_depth = ApplicationAuthorizationTransitiveDepth::new(1).unwrap();
+        let allowed = Path::from_principal(User::reference())
+            .forward(MemberOf::reference())
+            .transitive_forward(Subfolder::reference(), full_depth)
+            .forward(FolderDoc::reference())
+            .allow(Document::reference());
+        let direct = Path::from_principal(User::reference())
+            .forward(HoldsClearance::reference())
+            .forward(DocRequires::reference())
+            .allow(Document::reference());
+        let blocked = |depth| Path::from_principal(User::reference())
+            .forward(MemberOf::reference())
+            .transitive_forward_strict(Subfolder::reference(), depth)
+            .forward(FolderDoc::reference())
+            .when(DocumentFacts::doc_id().eq("D2".to_owned()))
+            .deny(Document::reference());
+        let deny_all = Path::from_principal(User::reference())
+            .forward(HoldsClearance::reference())
+            .forward_all(DocRequires::reference())
+            .deny(Document::reference());
+        let blocked_rule = ApplicationAuthorizationRule::new()
+            .path(direct).path(allowed.clone()).path(blocked(full_depth)).path(deny_all);
+        let uncertain_rule = ApplicationAuthorizationRule::new()
+            .path(allowed).path(blocked(shallow_depth));
         let admin_graph = Path::from_principal(User::reference())
             .forward(MemberOf::reference())
             .allow(Folder::reference());
 
         Ok(builder
+            .policy(BlockedPolicy::reference())
+            .policy(UncertainPolicy::reference())
+            .ability_rule(ReadUnlessBlocked::reference(), BlockedPolicy::reference(), blocked_rule)
+            .ability_rule(ReadUnlessUncertain::reference(), UncertainPolicy::reference(), uncertain_rule)
             .ability(ReadStrictSub::reference())
             .ability(ReadCleared::reference())
             .ability(AdminGraph::reference())

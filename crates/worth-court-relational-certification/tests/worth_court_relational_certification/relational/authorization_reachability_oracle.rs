@@ -190,7 +190,7 @@ impl SplitMix64 {
     }
 }
 
-fn build_graph(
+pub(super) fn build_graph(
     execution: &ExecutionRequest<'_, '_>,
     n: usize,
     edges: &[(usize, usize)],
@@ -294,7 +294,17 @@ fn differential_oracle_matches_forward_and_subject_reach_across_random_cyclic_gr
                     max_depth: 2,
                 }],
             ],
-            vec![vec![OracleStep::Single(Direction::Reverse)]],
+            vec![
+                vec![OracleStep::Single(Direction::Reverse)],
+                vec![
+                    OracleStep::Transitive {
+                        direction: Direction::Forward,
+                        include_self: false,
+                        max_depth: 5,
+                    },
+                    OracleStep::All(Direction::Forward),
+                ],
+            ],
         ),
     ];
 
@@ -339,7 +349,10 @@ fn differential_oracle_matches_forward_and_subject_reach_across_random_cyclic_gr
                 // Verify point-by-point `observe_authorization` on every target for first 10 graphs.
                 if graph_idx < 10 {
                     let all_plans: Vec<_> =
-                        allow_plans.iter().chain(&deny_plans).cloned().collect();
+                        allow_plans.iter().cloned().chain(
+                            deny_plans.iter().cloned()
+                                .map(RelationalAuthorizationPathPlan::requiring_complete_transitive),
+                        ).collect();
                     for v in 0..n {
                         let obs = runtime
                             .observe_authorization(

@@ -2,7 +2,7 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationAuthorizationComparison, ApplicationAuthorizationTraversalMode,
 };
 use worth_query_installation::facade::{
-    ApplicationAuthorizationPath, ApplicationAuthorizationTraversalDirection,
+    ApplicationAuthorizationPath, ApplicationAuthorizationPathEffect, ApplicationAuthorizationTraversalDirection,
 };
 use worth_relational::facade::authorization::{
     RelationalAuthorizationFieldComparison, RelationalAuthorizationFieldConstraint,
@@ -68,8 +68,12 @@ pub fn lower_authorization_path(
             )?,
         ));
     }
-    Ok(RelationalAuthorizationPathPlan::new(traversals, predicates)
-        .with_field_constraints(constraints))
+    let plan = RelationalAuthorizationPathPlan::new(traversals, predicates)
+        .with_field_constraints(constraints);
+    Ok(match path.effect() {
+        ApplicationAuthorizationPathEffect::Allow => plan,
+        ApplicationAuthorizationPathEffect::Deny => plan.requiring_complete_transitive(),
+    })
 }
 
 fn operand(

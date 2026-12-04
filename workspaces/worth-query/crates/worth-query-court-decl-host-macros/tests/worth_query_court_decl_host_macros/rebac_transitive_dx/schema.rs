@@ -49,6 +49,10 @@ impl Scalar<WorthQueryPrincipalMappingStatus> for Codecs {
 worth_query_ability!(pub ReadViaFolder scoped_to Document, in TransitiveSchema);
 worth_query_ability!(pub ReadStrictSub scoped_to Document, in TransitiveSchema);
 worth_query_ability!(pub ReadCleared scoped_to Document, in TransitiveSchema);
+worth_query_ability!(pub ReadUnlessBlocked scoped_to Document, in TransitiveSchema);
+worth_query_ability!(pub ReadUnlessUncertain scoped_to Document, in TransitiveSchema);
+worth_query_policy!(pub BlockedPolicy in TransitiveSchema);
+worth_query_policy!(pub UncertainPolicy in TransitiveSchema);
 worth_query_ability!(pub AdminGraph scoped_to Folder, in TransitiveSchema);
 
 worth_query_policy!(pub FolderPolicy in TransitiveSchema);
