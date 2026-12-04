@@ -19,6 +19,7 @@ use worth_store_application::{HomeBranchCustodyDenial, HomeForkDenial, HomeRevie
 use super::{BranchAbility, MergeSide, ProductRevision};
 
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum BranchDenial {
     InvalidName,
     /// The Home gives its own references names like this.
