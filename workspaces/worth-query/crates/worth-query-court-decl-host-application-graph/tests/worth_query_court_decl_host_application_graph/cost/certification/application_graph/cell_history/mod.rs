@@ -1,7 +1,7 @@
 //! Independent retained-history and live-body axes through ordinary cell edits.
 mod committed_patch;
 mod measurement;
-mod peak;
+pub(super) mod peak;
 mod reconstruction;
 mod storage;
 mod workload;

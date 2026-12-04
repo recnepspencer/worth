@@ -15,50 +15,34 @@ impl super::RelationalBranchRetentionOwner {
     ) -> bool {
         self.inner
             .retired_root_locators
-            .snapshot_basis(version, schema)
-            .into_iter()
-            .any(|(key, generation)| {
+            .any_at_basis(version, schema, |key, generation| {
                 self.inner
                     .index_retention_roots_examined
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let snapshot = {
-                    let roots = self.inner.read_retired_roots();
-                    roots
-                        .get(&key)
-                        .filter(|retired| retired.generation == generation && retired.retired)
-                        .map(|retired| {
-                            (
-                                retired.root.clone(),
-                                retired.historical_binding.clone(),
-                                match branch {
-                                    Some(branch) => retired
-                                        .branch_bindings
-                                        .get(branch)
-                                        .cloned()
-                                        .into_iter()
-                                        .collect::<Vec<_>>(),
-                                    None => retired
-                                        .branch_bindings
-                                        .values()
-                                        .cloned()
-                                        .collect::<Vec<_>>(),
-                                },
-                            )
-                        })
-                };
-                let Some((root, historical, branches)) = snapshot else {
+                let roots = self.inner.read_retired_roots();
+                let Some(retired) = roots
+                    .get(&key)
+                    .filter(|entry| entry.generation == generation && entry.retired)
+                else {
                     return false;
                 };
+                let root = &retired.root;
                 if root.commit_receipt().map(|receipt| receipt.version_id) != Some(version)
                     || root.schema_authority().schema_version() != schema
                 {
                     return false;
                 }
-                let id = root.id();
-                historical.has_root_obligation(id)
-                    || branches
-                        .iter()
-                        .any(|binding| binding.has_root_obligation(id))
+                // The inventory gate protects the bindings we borrow. Never
+                // wait on a lane under it: a busy lane stays eligible for
+                // another custody check on the next retirement cycle.
+                let held = |binding: &super::RelationalBranchRetentionBinding| {
+                    binding.try_has_root_obligation(root.id()) != Some(false)
+                };
+                held(&retired.historical_binding)
+                    || match branch {
+                        Some(branch) => retired.branch_bindings.get(branch).is_some_and(held),
+                        None => retired.branch_bindings.values().any(held),
+                    }
             })
     }
 }

@@ -13,6 +13,7 @@ use crate::contracts::indexes::data::maintenance::DerivedIndexMaintenanceDenialK
 use crate::contracts::schema::data::SchemaVersionId;
 pub(super) use frozen_checkpoint::{FrozenBasisSelections, OriginalCheckpointBases};
 use std::sync::Arc;
+use worth_foundational::{DagDirtyLinks, DagDirtyList};
 use worth_relational_branch::internal_port::indexes::data::DerivedIndexGeneration;
 
 type Key = (Option<Arc<BranchId>>, VersionId);
@@ -30,9 +31,14 @@ pub struct PreparedIndexBasisSelection {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct BasisSelections {
-    entries: std::collections::BTreeMap<Key, Arc<PreparedIndexBasisSelection>>,
-    retirement: im::Vector<Key>,
+    entries: std::collections::BTreeMap<Key, BasisSelectionEntry>,
+    retirement: DagDirtyList<Key>,
     versions: std::collections::BTreeMap<VersionId, VersionSelections>,
+}
+#[derive(Clone, Debug)]
+struct BasisSelectionEntry {
+    basis: Arc<PreparedIndexBasisSelection>,
+    retirement: DagDirtyLinks<Key>,
 }
 #[derive(Clone, Debug, Default)]
 struct VersionSelections {
@@ -93,8 +99,8 @@ impl BasisSelections {
         let changed: Vec<_> = self
             .entries
             .iter()
-            .filter(|(_, basis)| basis.state.exact.contains(&index))
-            .map(|(key, basis)| (key.clone(), basis.as_ref().clone()))
+            .filter(|(_, entry)| entry.basis.state.exact.contains(&index))
+            .map(|(key, entry)| (key.clone(), entry.basis.as_ref().clone()))
             .collect();
         for (key, mut basis) in changed {
             let state = Arc::make_mut(&mut basis.state);
@@ -114,22 +120,56 @@ impl BasisSelections {
     ) {
         let visits = maximum.min(self.retirement.len());
         for _ in 0..visits {
-            let key = self
-                .retirement
-                .pop_front()
-                .expect("bounded queued retirement visit");
-            let Some(basis) = self.entries.get(&key) else {
-                continue;
-            };
-            // Global selections remain in custody while any branch or historical
-            // reader holds this version; the generation's author is not its scope.
+            let key = self.retirement.head().expect("bounded retirement visit");
+            let basis = &self.entries[&key].basis;
+            // Global selections follow any branch or historical holder of
+            // the version. Held rows rotate without allocating new links.
             if held(key.0.as_deref(), basis.version, basis.schema) {
-                // FIFO custody checks are fair even while forks at an old version arrive.
-                self.retirement.push_back(key);
+                self.unlink_retirement(&key);
+                self.enqueue_retirement(key);
             } else {
                 self.replace_lookup(key, None);
             }
         }
+    }
+
+    fn enqueue_retirement(&mut self, key: Key) {
+        let mut links = std::mem::take(
+            &mut self
+                .entries
+                .get_mut(&key)
+                .expect("installed retirement row")
+                .retirement,
+        );
+        self.retirement
+            .mark(key.clone(), &mut links, |neighbor, edit| {
+                self.entries
+                    .get_mut(&neighbor)
+                    .expect("linked retirement neighbor")
+                    .retirement
+                    .apply(edit);
+            });
+        self.entries
+            .get_mut(&key)
+            .expect("installed retirement row")
+            .retirement = links;
+    }
+
+    fn unlink_retirement(&mut self, key: &Key) {
+        let mut links = std::mem::take(
+            &mut self
+                .entries
+                .get_mut(key)
+                .expect("installed retirement row")
+                .retirement,
+        );
+        self.retirement.forget(&mut links, |neighbor, edit| {
+            self.entries
+                .get_mut(&neighbor)
+                .expect("linked retirement neighbor")
+                .retirement
+                .apply(edit);
+        });
     }
     /// cost-lane: explicit reclamation scans the retained exact-basis catalog.
     pub(super) fn reclaim(
@@ -151,21 +191,21 @@ impl BasisSelections {
         let removed: Vec<_> = self
             .entries
             .iter()
-            .filter(|(key, basis)| !match &key.0 {
-                None => retained_global.contains(&(basis.version, basis.schema)),
+            .filter(|(key, entry)| !match &key.0 {
+                None => retained_global.contains(&(entry.basis.version, entry.basis.schema)),
                 Some(branch) => {
                     retained
                         .historical_versions
-                        .contains(&(basis.version, basis.schema))
+                        .contains(&(entry.basis.version, entry.basis.schema))
                         || retained.live.contains(&(
                             branch.as_ref().clone(),
-                            basis.version,
-                            basis.schema,
+                            entry.basis.version,
+                            entry.basis.schema,
                         ))
                         || retained.retired.contains(&(
                             branch.as_ref().clone(),
-                            basis.version,
-                            basis.schema,
+                            entry.basis.version,
+                            entry.basis.schema,
                         ))
                 }
             })
@@ -174,21 +214,31 @@ impl BasisSelections {
         for key in removed {
             self.replace_lookup(key, None);
         }
-        self.retirement = self.entries.keys().cloned().collect();
     }
     fn replace_lookup(&mut self, key: Key, basis: Option<Arc<PreparedIndexBasisSelection>>) {
-        if let Some(basis) = basis {
-            if self.entries.insert(key.clone(), basis).is_none() {
-                self.retirement.push_back(key.clone());
+        use std::collections::btree_map::Entry;
+        match basis {
+            Some(basis) => match self.entries.entry(key.clone()) {
+                Entry::Occupied(mut entry) => entry.get_mut().basis = basis,
+                Entry::Vacant(entry) => {
+                    entry.insert(BasisSelectionEntry {
+                        basis,
+                        retirement: DagDirtyLinks::default(),
+                    });
+                    self.enqueue_retirement(key.clone());
+                }
+            },
+            None => {
+                self.unlink_retirement(&key);
+                self.entries.remove(&key);
             }
-        } else {
-            self.entries.remove(&key);
         }
+        let basis = self.entries.get(&key).map(|entry| &entry.basis);
         let version = self.versions.entry(key.1).or_default();
         match &key.0 {
-            None => version.global = self.entries.get(&key).map(Arc::clone),
+            None => version.global = basis.map(Arc::clone),
             Some(branch) => {
-                if let Some(basis) = self.entries.get(&key) {
+                if let Some(basis) = basis {
                     version
                         .branches
                         .insert(Arc::clone(branch), Arc::clone(basis));

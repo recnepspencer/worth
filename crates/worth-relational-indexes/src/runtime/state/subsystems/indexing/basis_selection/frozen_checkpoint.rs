@@ -38,7 +38,7 @@ impl BasisSelections {
         self.entries
             .iter()
             .filter(|(key, _)| key.0.is_some())
-            .map(|(_, basis)| basis)
+            .map(|(_, entry)| &entry.basis)
     }
     pub(in crate::internal_port::runtime::state::subsystems::indexing) fn freeze_for_request(
         &self,

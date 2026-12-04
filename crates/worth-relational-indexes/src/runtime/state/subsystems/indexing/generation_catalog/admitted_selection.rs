@@ -106,23 +106,24 @@ impl GenerationCatalog {
             0,
         )
         .map_err(SelectedIndexGenerationAdmissionStop::Admission)?;
-        let Some(branches) = self.scopes.get(&index) else {
+        let Some(scopes) = self.scopes.get(&index) else {
             return Ok(None);
         };
-        let branch_len = branch.map_or(0, |branch| branch.0.len());
+        let Some(branch) = branch else {
+            return Ok(Some(&scopes.global));
+        };
+        let branches = &scopes.branches;
+        let branch_len = branch.0.len();
         let key_visits = branch_len
             .checked_add(1)
             .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
         let payload = payload_comparison_bound(branches.len(), key_visits)
             .ok_or(SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
-        let copy_bytes = u64::try_from(branch_len)
-            .map_err(|_| SelectedIndexGenerationAdmissionStop::AccountingOverflow)?;
         let path = navigation_work(branches.len(), 1)?;
-        prepare(SelectedIndexReadWork::Operation(copy_bytes), copy_bytes)
-            .and_then(|()| prepare(SelectedIndexReadWork::Operation(payload), 0))
+        prepare(SelectedIndexReadWork::Operation(payload), 0)
             .and_then(|()| prepare(SelectedIndexReadWork::OrderedNavigation(path), 0))
             .map_err(SelectedIndexGenerationAdmissionStop::Admission)?;
-        Ok(branches.get(&branch.cloned()))
+        Ok(branches.get(branch))
     }
 }
 

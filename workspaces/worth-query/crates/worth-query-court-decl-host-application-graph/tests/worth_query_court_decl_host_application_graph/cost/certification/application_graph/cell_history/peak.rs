@@ -15,11 +15,15 @@ struct ActiveGroup {
     id: AllocationGroupId,
     live: usize,
     peak: usize,
+    allocations: usize,
+    allocated_bytes: usize,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct RequestedObjects {
     pub peak_bytes: usize,
+    pub allocations: usize,
+    pub allocated_bytes: usize,
     pub live_at_return_bytes: usize,
 }
 
@@ -30,6 +34,8 @@ impl AllocationTracker for RequestedObjectTracker {
         if let Some(active) = state.as_mut()
             && active.id == group
         {
+            active.allocations += 1;
+            active.allocated_bytes += object_size;
             active.live = active.live.saturating_add(object_size);
             active.peak = active.peak.max(active.live);
         }
@@ -69,6 +75,8 @@ pub fn measure<T>(run: impl FnOnce() -> T) -> (T, RequestedObjects) {
         id,
         live: 0,
         peak: 0,
+        allocations: 0,
+        allocated_bytes: 0,
     });
     let cleanup = ActiveCleanup;
     let value = run();
@@ -79,6 +87,8 @@ pub fn measure<T>(run: impl FnOnce() -> T) -> (T, RequestedObjects) {
             .expect("the measurement owns its active group");
         RequestedObjects {
             peak_bytes: active.peak,
+            allocations: active.allocations,
+            allocated_bytes: active.allocated_bytes,
             live_at_return_bytes: active.live,
         }
     };

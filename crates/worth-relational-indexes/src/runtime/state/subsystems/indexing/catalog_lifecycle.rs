@@ -73,7 +73,7 @@ impl IndexingState {
             (
                 global,
                 history.index_generation_basis_is_held(generation, !global),
-                history.branch_cell(&generation.source_branch_id).is_some(),
+                history.has_branch(&generation.source_branch_id),
             )
         })
     }
