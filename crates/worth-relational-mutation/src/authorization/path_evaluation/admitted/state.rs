@@ -11,7 +11,7 @@ use worth_relational_branch::internal_port::visibility::materialization::read_re
 use std::collections::BTreeSet;
 use worth_foundational::facade::AspectFieldLocator;
 
-#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(in crate::internal_port::authorization) struct Witness {
     pub(super) entities: Vec<EntityId>,
 }

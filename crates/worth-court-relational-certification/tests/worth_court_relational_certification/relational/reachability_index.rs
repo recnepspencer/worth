@@ -10,6 +10,9 @@ mod bounded_work;
 mod freshness;
 mod history;
 mod maintenance;
+mod materialized;
+mod materialized_history;
+mod materialized_work;
 mod over_budget;
 
 use worth_execution::ExecutionRequest;

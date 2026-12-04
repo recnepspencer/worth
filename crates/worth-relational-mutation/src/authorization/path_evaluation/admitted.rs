@@ -9,6 +9,7 @@ use worth_relational_contracts::internal_port::identity::data::record_ids::Entit
 mod anchored;
 pub mod constraints;
 mod indexed;
+pub(in crate::internal_port::authorization) mod materialized;
 pub mod field;
 pub mod relations;
 mod resource_path;

@@ -224,6 +224,12 @@ pub enum ApplicationSchemaDeclarationDenial {
         rule: String,
         max_depth: u32,
     },
+    /// An ability opted in to full materialization cannot be materialized:
+    /// `reason` says which requirement its declaration or allow path misses.
+    InvalidAbilityMaterialization {
+        ability: String,
+        reason: &'static str,
+    },
     /// A ReBAC rule could not lower; the cause names the authored path or condition.
     InvalidAuthorizationRule(super::ApplicationAuthorizationRuleDenial),
     PortableCanonicalSourceBytesBudgetExceeded {
@@ -257,6 +263,19 @@ impl std::fmt::Display for ApplicationSchemaDeclarationDenial {
                 max_depth = max_depth,
                 relation = relation,
                 ceiling = super::UNINDEXED_TRANSITIVE_DEPTH_CEILING,
+            );
+        }
+        if let Self::InvalidAbilityMaterialization { ability, reason } = self {
+            return write!(
+                formatter,
+                concat!(
+                    "application schema declaration denied: ability `{ability}` cannot be ",
+                    "fully materialized: {reason}; a materialized ability has one allow path of ",
+                    "single steps and transitive steps over relations that declare ",
+                    "recursive(index = .., max_depth = .., max_pairs = ..) no deeper than the step",
+                ),
+                ability = ability,
+                reason = reason,
             );
         }
         write!(formatter, "application schema declaration denied: {self:?}")

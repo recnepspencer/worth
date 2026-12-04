@@ -48,6 +48,13 @@ pub enum DerivedIndexKind {
         max_depth: u32,
         max_pairs: u64,
     },
+    /// The maintained closure of one authorization path's product graph:
+    /// whether the path reaches a scope from a principal is one stored pair.
+    /// A graph past `max_pairs` keeps it over budget (no pairs; readers walk
+    /// the path's steps) rather than refusing the commit.
+    AuthorizationPathMaterialization(
+        super::path_materialization::AuthorizationPathMaterializationDefinition,
+    ),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,6 +95,12 @@ impl DerivedIndexDefinitionOwnerPort for DerivedIndexDefinition {
             DerivedIndexKind::IncomingRelationFieldAggregate { source_field, .. } => {
                 source_field.owned_retained_bytes() as u64
             }
+            DerivedIndexKind::AuthorizationPathMaterialization(path) => (path.steps.capacity()
+                as u64)
+                .saturating_mul(
+                    std::mem::size_of::<super::path_materialization::MaterializedPathStep>()
+                        as u64,
+                ),
         };
         (self.name.capacity() as u64).saturating_add(kind_bytes)
     }

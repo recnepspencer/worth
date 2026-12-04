@@ -5,19 +5,20 @@
 //! it found, if any. Re-reading the same entries at another snapshot and
 //! comparing decides currentness without the relations behind them: a write
 //! that changes reachability changes the closure entries in its own commit.
+//! A materialized path's reads are stamped the same way at its principal
+//! (descendant) and scope (ancestor) rows.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
 use super::RelationalAuthorizationDependencyDenial as Denial;
+use crate::authorization::reachability_index::SelectedReachability as Selected;
 use crate::authorization::{
     RelationalAuthorizationReachabilityDependency as Read,
     RelationalAuthorizationReachabilityIndexes,
 };
 use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::indexes::data::definition::DerivedIndexId;
-use worth_relational_branch::internal_port::indexes::data::relation_reachability::{
-    ReachabilityDirection, RelationReachabilityIndex,
-};
+use worth_relational_branch::internal_port::indexes::data::relation_reachability::ReachabilityDirection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,13 +59,16 @@ pub(super) fn stamp(
             index,
             root,
             direction,
-            digest: range_digest(closure(closures, index)?, root, direction),
+            digest: range_digest(selected(closures, index)?, root, direction),
         },
         Read::Pair { index, from, to } => ReachabilityReadDependency::Pair {
             index,
             from,
             to,
-            distance: closure(closures, index)?.distance(from, to),
+            distance: match selected(closures, index)? {
+                Selected::Closure(closure) => closure.distance(from, to),
+                Selected::Path(path) => path.distance(from, to),
+            },
         },
     })
 }
@@ -94,26 +98,48 @@ pub(super) fn restamp(
     )
 }
 
-fn closure(
+fn selected(
     closures: &RelationalAuthorizationReachabilityIndexes,
     index: DerivedIndexId,
-) -> Result<&RelationReachabilityIndex, Denial> {
-    closures.closure(index).ok_or(Denial::DependencyUnavailable)
+) -> Result<Selected<'_>, Denial> {
+    closures
+        .reachability(index)
+        .ok_or(Denial::DependencyUnavailable)
 }
 
+/// A closure range: each entity with its distance. A materialized path's
+/// principal or scope row: each product vertex (layer, entity) with its
+/// distance.
 fn range_digest(
-    closure: &RelationReachabilityIndex,
+    selected: Selected<'_>,
     root: EntityId,
     direction: ReachabilityDirection,
 ) -> [u8; 32] {
     let mut digest = Sha256::new();
-    let row = closure.row(root, direction);
-    digest.update((row.map_or(0, |row| row.len()) as u64).to_be_bytes());
-    for (entity, depth) in row.into_iter().flatten() {
+    let entity = |digest: &mut Sha256, entity: EntityId| {
         digest.update(entity.partition_value().to_be_bytes());
         digest.update(entity.local_slot_value().to_be_bytes());
         digest.update(entity.generation_value().to_be_bytes());
-        digest.update(depth.to_be_bytes());
+    };
+    match selected {
+        Selected::Closure(closure) => {
+            let row = closure.row(root, direction);
+            digest.update((row.map_or(0, |row| row.len()) as u64).to_be_bytes());
+            for (member, depth) in row.into_iter().flatten() {
+                entity(&mut digest, *member);
+                digest.update(depth.to_be_bytes());
+            }
+        }
+        Selected::Path(path) => {
+            let row = path.row(root, direction);
+            digest.update(u64::MAX.to_be_bytes());
+            digest.update((row.map_or(0, |row| row.len()) as u64).to_be_bytes());
+            for (vertex, depth) in row.into_iter().flatten() {
+                digest.update(vertex.layer.to_be_bytes());
+                entity(&mut digest, vertex.entity);
+                digest.update(depth.to_be_bytes());
+            }
+        }
     }
     digest.finalize().into()
 }

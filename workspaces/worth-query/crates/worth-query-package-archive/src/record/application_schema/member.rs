@@ -184,7 +184,10 @@ pub(super) fn write(
         | ApplicationSchemaMember::Ability { .. }
         | ApplicationSchemaMember::OperationPrincipalOnly { .. }
         | ApplicationSchemaMember::OperationAbility { .. }
-        | ApplicationSchemaMember::AbilityPolicy { .. } => authorization::write(output, member),
+        | ApplicationSchemaMember::AbilityPolicy { .. }
+        | ApplicationSchemaMember::AbilityMaterialization { .. } => {
+            authorization::write(output, member)
+        }
         ApplicationSchemaMember::Unit { .. } | ApplicationSchemaMember::Effect { .. } => {
             vocabulary::write(output, member)
         }
@@ -239,7 +242,7 @@ pub(super) fn decode(
         tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35 | operation::INBOUND_WITH_COMPLETION_TAG) => {
             operation::decode(tag, input, budget)
         }
-        tag @ (19..=22 | authorization::PRINCIPAL_ONLY_TAG) => {
+        tag @ (19..=22 | authorization::PRINCIPAL_ONLY_TAG | authorization::MATERIALIZATION_TAG) => {
             authorization::decode(tag, input, budget)
         }
         tag @ 23..=24 => vocabulary::decode(tag, input),
@@ -311,6 +314,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::OperationPrincipalOnly { .. } => authorization::PRINCIPAL_ONLY_TAG,
         ApplicationSchemaMember::OperationAbility { .. } => 21,
         ApplicationSchemaMember::AbilityPolicy { .. } => 22,
+        ApplicationSchemaMember::AbilityMaterialization { .. } => authorization::MATERIALIZATION_TAG,
         ApplicationSchemaMember::Unit { .. } => 23,
         ApplicationSchemaMember::Effect { .. } => 24,
         ApplicationSchemaMember::ApplicationNameScheme { .. } => 57,

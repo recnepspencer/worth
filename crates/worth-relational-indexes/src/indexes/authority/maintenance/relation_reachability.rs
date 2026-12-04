@@ -179,18 +179,28 @@ fn closure_edge(
 /// order; its persistent path copies are reserved as handle-copy units, as
 /// the other maintained kinds reserve theirs.
 fn charge_closure(work: &mut MaintenanceWork, charge: ClosureWork) -> Result<(), Denial> {
-    let steps = usize::try_from(charge.steps).map_err(|_| Denial::WorkBudgetExceeded)?;
+    charge_closure_work(work, charge.steps, charge.pair_edits)
+}
+
+/// Charge `steps` closure visits and `pair_edits` pair writes or removals,
+/// whatever the closure's vertex type.
+pub(super) fn charge_closure_work(
+    work: &mut MaintenanceWork,
+    steps: u64,
+    pair_edits: u64,
+) -> Result<(), Denial> {
+    let steps = usize::try_from(steps).map_err(|_| Denial::WorkBudgetExceeded)?;
     work.charge(steps)?;
     work.note_adjacency_work_units(steps);
-    if charge.pair_edits != 0 {
-        let edits = usize::try_from(charge.pair_edits).map_err(|_| Denial::WorkBudgetExceeded)?;
+    if pair_edits != 0 {
+        let edits = usize::try_from(pair_edits).map_err(|_| Denial::WorkBudgetExceeded)?;
         let entry = worth_foundational::allocation_layout::arc_bytes::<(EntityId, u32)>()
             .ok_or(Denial::WorkBudgetExceeded)?;
         let bytes = (entry as u64)
-            .checked_mul(charge.pair_edits)
+            .checked_mul(pair_edits)
             .and_then(|bytes| bytes.checked_mul(2))
             .ok_or(Denial::WorkBudgetExceeded)?;
-        work.prepare(charge.pair_edits.saturating_mul(2), bytes)?;
+        work.prepare(pair_edits.saturating_mul(2), bytes)?;
         work.note_entry_edits(edits);
         work.note_path_copy_units_reserved(edits.saturating_mul(2));
     }

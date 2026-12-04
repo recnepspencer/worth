@@ -128,6 +128,20 @@ pub(super) fn project(
             )
             .map(DerivedIndexEntries::RelationReachability)
         }
+        kind @ DerivedIndexKind::AuthorizationPathMaterialization(_) => {
+            let contract =
+                super::path_materialization::Contract::from_kind(definition.index_id, kind)
+                    .expect("matched path materialization definition");
+            super::path_materialization::rebuild(
+                execution,
+                after,
+                &records.relations,
+                &records.entities,
+                contract,
+                work,
+            )
+            .map(DerivedIndexEntries::AuthorizationPathMaterialization)
+        }
     }
 }
 fn push<K: Ord, R>(

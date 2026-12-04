@@ -57,6 +57,10 @@ pub fn validate_checkpoint_generation(
                 Kind::RelationReachability { .. },
                 Entries::RelationReachability(_)
             )
+            | (
+                Kind::AuthorizationPathMaterialization(_),
+                Entries::AuthorizationPathMaterialization(_)
+            )
     );
     if !matching_kind {
         return Err(DurabilityError::corrupt_checkpoint(
@@ -85,6 +89,15 @@ pub fn validate_checkpoint_generation(
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint reachability closure orders or edges are inconsistent",
+        )
+        .into());
+    }
+    if let (Kind::AuthorizationPathMaterialization(path), Entries::AuthorizationPathMaterialization(index)) =
+        (&definition.kind, &generation.entries)
+        && (usize::from(index.steps()) != path.steps.len() || !index.structurally_consistent(lane))
+    {
+        return Err(DurabilityError::corrupt_checkpoint(
+            "checkpoint path materialization shape, orders or edges are inconsistent",
         )
         .into());
     }

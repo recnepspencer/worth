@@ -10,6 +10,7 @@ use super::super::super::decode_budget::RecordDecodeAttempt;
 use super::super::super::sequence::{decode_sequence, write_sequence};
 
 pub(super) const PRINCIPAL_ONLY_TAG: u16 = 65;
+pub(super) const MATERIALIZATION_TAG: u16 = 66;
 
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
@@ -47,6 +48,15 @@ pub(super) fn write(
                 super::super::authorization_path::write(output, path)
             })
         }
+        ApplicationSchemaMember::AbilityMaterialization {
+            ability,
+            index,
+            max_pairs,
+        } => {
+            output.text(ability)?;
+            output.text(index)?;
+            output.u64(*max_pairs)
+        }
         _ => unreachable!("authorization member dispatch is exhaustive"),
     }
 }
@@ -79,6 +89,11 @@ pub(super) fn decode(
             paths: decode_sequence(input, budget, 8, |input, budget| {
                 super::super::authorization_path::decode(input, budget)
             })?,
+        },
+        MATERIALIZATION_TAG => ApplicationSchemaMember::AbilityMaterialization {
+            ability: input.text()?.to_owned(),
+            index: input.text()?.to_owned(),
+            max_pairs: input.u64()?,
         },
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })

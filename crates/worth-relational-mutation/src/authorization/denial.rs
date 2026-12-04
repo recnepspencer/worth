@@ -3,6 +3,13 @@ use worth_relational_contracts::internal_port::identity::data::primitives::KindI
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RelationalAuthorizationPlanDenial {
     NoPaths,
+    /// A path names a materialization but is not a plain chain of single
+    /// steps and closure-answered transitive steps (no predicates, field
+    /// constraints, anchors, pinned segment, related-entity or adjacency
+    /// constraints, universal steps, or transitive steps without a closure).
+    UnsupportedPathMaterialization {
+        path: usize,
+    },
     DiscontinuousTraversal {
         path: usize,
         traversal: usize,

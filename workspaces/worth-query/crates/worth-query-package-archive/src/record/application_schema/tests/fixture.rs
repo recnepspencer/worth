@@ -11,7 +11,7 @@ use capability::{application_capability, authorization_path};
 use operation::{aftermath_contract, external_effect};
 use query::application_query;
 
-pub(super) const EXPECTED_MEMBER_COUNT: usize = 26;
+pub(super) const EXPECTED_MEMBER_COUNT: usize = 27;
 
 pub(super) fn complete_untrusted_schema_record() -> WorthQueryPortableApplicationSchemaRecord {
     schema_record_with_projection_budget(Some(11))
@@ -174,6 +174,11 @@ fn members(projection_work: Option<usize>) -> Vec<ApplicationSchemaMember> {
         },
         ApplicationSchemaMember::OperationPrincipalOnly {
             operation: text("Refresh"),
+        },
+        ApplicationSchemaMember::AbilityMaterialization {
+            ability: text("Read"),
+            index: text("read_materialized"),
+            max_pairs: 4_096,
         },
     ];
     if let Some(maximum_work_units) = projection_work {
