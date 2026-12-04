@@ -10,7 +10,7 @@ pub fn classify_struct_evolution(
     if left.fields().iter().any(|field| {
         right
             .field(field.key())
-            .is_some_and(|next| field.codec() != next.codec())
+            .is_some_and(|next| !field.has_same_codec(next))
     }) {
         return AspectEvolutionVerdict::new(
             AspectEvolutionKind::Incompatible,

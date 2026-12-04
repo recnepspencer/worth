@@ -8,6 +8,7 @@ mod checkpoint_state;
 mod indexed_selection_reopen;
 mod optional_aspect_reopen;
 mod reclose;
+mod record_format;
 mod refusals;
 mod separate_process;
 

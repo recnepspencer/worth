@@ -36,7 +36,7 @@ pub use description::{
     ValueFieldShape, ValuePrimitive, ValueShape, ValueShapeDepth, ValueTaggedVariantShape,
     ValueVariantShape,
 };
-pub use document::CanonicalDocumentCodec;
+pub use document::{CanonicalDocumentCodec, CanonicalRecordFormat};
 pub use wire::{
     decode_canonical_value, encode_canonical_value, encode_delegated_canonical_value,
     CanonicalValue, CanonicalValueSeed,

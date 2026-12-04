@@ -1,11 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+mod field_declaration;
 mod field_roster_storage;
+use field_declaration::{readmit_struct_shape, PortableFieldDeclaration};
 
 use crate::aspects::{
     aspects, AbsenceLaw, AspectContract, AspectContractRevision, AspectEquivalenceBasis,
     AspectEvolutionPolicy, AspectIdentity, AspectKey, AspectMaskContract, AspectShape,
-    FieldDeclaration, FieldKey, FieldRequirement, StructAspectShape,
 };
 use crate::values::ScalarAspectType;
 
@@ -136,81 +137,6 @@ impl PortableAspectShape {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct PortableFieldDeclaration {
-    key: FieldKey,
-    value_type: ScalarAspectType,
-    requirement: PortableFieldRequirement,
-    absence: AbsenceLaw,
-    evolution: PortableAspectEvolution,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    codec: Option<crate::CanonicalDigestId>,
-}
-
-impl PortableFieldDeclaration {
-    fn from_declaration(field: &FieldDeclaration) -> Self {
-        Self {
-            key: field.key().clone(),
-            value_type: field.value_type(),
-            requirement: field.requirement().into(),
-            absence: field.absence(),
-            evolution: field.evolution().into(),
-            codec: field.codec(),
-        }
-    }
-}
-
-fn readmit_struct_shape(
-    fields: &[PortableFieldDeclaration],
-) -> Result<StructAspectShape, PortableAspectContractDenial> {
-    let declarations = fields
-        .iter()
-        .map(|field| {
-            FieldDeclaration::new(
-                field.key.clone(),
-                field.value_type,
-                field.requirement.into(),
-                field.absence,
-                field.evolution.into(),
-            )
-            .map(|declaration| match field.codec {
-                Some(codec) => declaration.with_codec(codec),
-                None => declaration,
-            })
-            .ok_or(PortableAspectContractDenial::InvalidFieldDeclaration)
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    StructAspectShape::new(declarations)
-        .ok_or(PortableAspectContractDenial::DuplicateFieldDeclaration)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-enum PortableFieldRequirement {
-    Required,
-    Optional,
-    Defaulted,
-}
-
-impl From<FieldRequirement> for PortableFieldRequirement {
-    fn from(value: FieldRequirement) -> Self {
-        match value {
-            FieldRequirement::Required => Self::Required,
-            FieldRequirement::Optional => Self::Optional,
-            FieldRequirement::Defaulted => Self::Defaulted,
-        }
-    }
-}
-
-impl From<PortableFieldRequirement> for FieldRequirement {
-    fn from(value: PortableFieldRequirement) -> Self {
-        match value {
-            PortableFieldRequirement::Required => Self::Required,
-            PortableFieldRequirement::Optional => Self::Optional,
-            PortableFieldRequirement::Defaulted => Self::Defaulted,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct PortableAspectMaskContract {
     projection: bool,
@@ -310,6 +236,7 @@ pub enum PortableAspectContractDenial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::aspects::{FieldDeclaration, FieldKey, FieldRequirement, StructAspectShape};
 
     #[test]
     fn scalar_contract_survives_serialization_and_exact_readmission() {

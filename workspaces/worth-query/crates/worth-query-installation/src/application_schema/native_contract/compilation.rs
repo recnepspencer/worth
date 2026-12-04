@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_foundational::facade::{
     aspects, AbsenceLaw, AspectBinding, AspectContract, AspectContractRevision,
     AspectEquivalenceBasis, AspectEvolutionPolicy, AspectIdentity, AspectKey, AspectMaskContract,
-    CanonicalDigestId, FieldKey, ScalarAspectType, StructAspectShape,
+    CanonicalDigestId, CanonicalRecordFormat, FieldKey, ScalarAspectType, StructAspectShape,
 };
 use worth_query_declaration::facade::application_schema::{
     ApplicationFieldBindingOwnerKind, ApplicationFieldPresence, ApplicationFieldValueMeaning,
@@ -40,10 +40,12 @@ pub(super) struct DeclaredAspectSeed {
         (
             ScalarAspectType,
             ApplicationFieldPresence,
-            Option<CanonicalDigestId>,
+            Option<DeclaredFieldCodec>,
         ),
     >,
 }
+
+type DeclaredFieldCodec = (CanonicalDigestId, Option<CanonicalRecordFormat>);
 
 type DeclaredAspects =
     BTreeMap<(ApplicationFieldBindingOwnerKind, String, String), DeclaredAspectSeed>;
@@ -204,12 +206,17 @@ pub(super) fn collect_declared_fields(
         let field_key = FieldKey::new(field.clone())
             .ok_or_else(|| denial(DenialKind::InvalidFieldKey, field))?;
         let codec = if canonical.is_some() || content_format.is_some() {
-            Some(
-                ApplicationFieldValueMeaning::from_member(member)
-                    .map_err(|_| denial(DenialKind::CanonicalContractRejected, field))?
-                    .and_then(|meaning| meaning.codec_digest())
-                    .ok_or_else(|| denial(DenialKind::CanonicalContractRejected, field))?,
-            )
+            let digest = ApplicationFieldValueMeaning::from_member(member)
+                .map_err(|_| denial(DenialKind::CanonicalContractRejected, field))?
+                .and_then(|meaning| meaning.codec_digest())
+                .ok_or_else(|| denial(DenialKind::CanonicalContractRejected, field))?;
+            Some((
+                digest,
+                canonical
+                    .as_ref()
+                    .and_then(|codec| codec.record_format())
+                    .cloned(),
+            ))
         } else {
             None
         };
@@ -337,8 +344,9 @@ pub(super) fn build_foundational_contract(
         .finish()
         .map_err(|_| denial(DenialKind::InvalidAspectShape, aspect_name))?;
     let shape = StructAspectShape::new(shape.fields().iter().cloned().map(|field| {
-        match seed.fields[field.key()].2 {
-            Some(codec) => field.with_codec(codec),
+        match &seed.fields[field.key()].2 {
+            Some((codec, Some(format))) => field.with_record_codec(*codec, format.clone()),
+            Some((codec, None)) => field.with_codec(*codec),
             None => field,
         }
     }))

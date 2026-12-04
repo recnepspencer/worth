@@ -376,6 +376,8 @@ pub use values::{
     DeclaredApplicationFieldValue, OptionalApplicationFieldValue, RequiredApplicationFieldValue,
 };
 pub use worth_foundational::facade::AspectValue as ApplicationValue;
-pub use worth_foundational::facade::{AspectContractRevision, AspectIdentity};
+pub use worth_foundational::facade::{
+    AspectContractRevision, AspectIdentity, CanonicalRecordFormat,
+};
 
 pub use worth_foundational::FieldRequirement as ApplicationFieldPresence;

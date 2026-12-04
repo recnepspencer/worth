@@ -35,7 +35,7 @@ pub(super) mod home_publication;
 mod initial_installation;
 mod managed_source_initialization;
 pub(super) mod native_meaning;
-mod preparation;
+pub(crate) mod preparation;
 pub(super) mod prepared_native;
 mod program_activation_recovery;
 pub(in crate::domain_computation::primary_graph) use program_activation_recovery::read_activation;

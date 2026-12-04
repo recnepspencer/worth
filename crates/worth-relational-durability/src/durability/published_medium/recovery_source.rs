@@ -106,6 +106,35 @@ impl RelationalDurableCheckpointSource {
         self.admission_image.as_ref()
     }
 
+    /// Describe incompatible canonical record formats in this Home-selected
+    /// checkpoint. The admission image must bind the manifest to the original cut.
+    pub fn inspect_required_record_format(
+        &self,
+        required: &[&worth_foundational::facade::CanonicalRecordFormat],
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        Option<crate::durability::data::DurabilityError>,
+        crate::durability::data::RelationalRecoveryStop,
+    > {
+        use crate::durability::data::RelationalRecoveryStop;
+        let image = self.admission_image.as_ref().ok_or(
+            RelationalRecoveryStop::AdmissionImage(
+                crate::durability::checkpoint_admission::RelationalCheckpointAdmissionRefusal::MissingArtifact,
+            ),
+        )?;
+        let (manifest, _) =
+            crate::durability::log::native_checkpoint_codec::decode_manifest_directory(
+                request,
+                self.checkpoint.bytes(),
+            )?;
+        image
+            .require_manifest(&manifest, request)
+            .map_err(RelationalRecoveryStop::AdmissionImage)?;
+        crate::durability::authority::runtime_rebuild::checkpoint_restore::retained_record_format::inspect(
+            &manifest, required, request,
+        )
+    }
+
     pub fn covered(&self) -> PatchStreamPosition {
         self.covered
     }

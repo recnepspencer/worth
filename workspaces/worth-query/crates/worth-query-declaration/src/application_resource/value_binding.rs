@@ -62,7 +62,7 @@ impl ApplicationResourceValueBindingReference {
             && match &self.parts.canonical {
                 Some(contract) => {
                     let contract = contract.parts();
-                    contract.protocol == "worth.canonical-json.v1"
+                    contract.is_structured_json()
                         && !contract.shape.is_empty()
                         && contract.supports_admission
                         && self.parts.supports_admitted_decode

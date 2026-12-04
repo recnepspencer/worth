@@ -311,12 +311,12 @@ pub use crate::value_shape::{
     decode_delegated_canonical_value_with_admission, decode_stored_canonical_value,
     encode_binary_value, encode_canonical_value, encode_delegated_canonical_value,
     encode_stored_canonical_value, value_decode_error, ArrayDelegate, BinaryValueDelegate,
-    BinaryValueWriter, BoxDelegate, CanonicalDocumentCodec, CanonicalValue, CanonicalValueSeed,
-    DelegatedValueSeed, OptionalDelegate, PairDelegate, SequenceDelegate, StoredValueText,
-    UsizeDelegate, ValueCodecDenial, ValueDecodeAdmission, ValueDecodeBounds, ValueDecodeControl,
-    ValueDelegate, ValueFieldDefinition, ValueFieldShape, ValuePrimitive, ValueSeedDelegate,
-    ValueShape, ValueShapeBody, ValueShapeDefinition, ValueShapeDepth, ValueShapeEdge,
-    ValueTaggedVariantDefinition, ValueTaggedVariantShape, ValueVariantDefinition,
+    BinaryValueWriter, BoxDelegate, CanonicalDocumentCodec, CanonicalRecordFormat, CanonicalValue,
+    CanonicalValueSeed, DelegatedValueSeed, OptionalDelegate, PairDelegate, SequenceDelegate,
+    StoredValueText, UsizeDelegate, ValueCodecDenial, ValueDecodeAdmission, ValueDecodeBounds,
+    ValueDecodeControl, ValueDelegate, ValueFieldDefinition, ValueFieldShape, ValuePrimitive,
+    ValueSeedDelegate, ValueShape, ValueShapeBody, ValueShapeDefinition, ValueShapeDepth,
+    ValueShapeEdge, ValueTaggedVariantDefinition, ValueTaggedVariantShape, ValueVariantDefinition,
     ValueVariantShape,
 };
 pub use worth_value_shape_derive::{ChargedBytes, WorthValue};

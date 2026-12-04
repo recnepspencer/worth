@@ -10,6 +10,13 @@ pub(super) fn append_contract(
     contract: &ApplicationCanonicalValueContract,
 ) {
     basis.text(format!("{prefix}.codec.protocol"), contract.wire_protocol());
+    if let Some(format) = contract.record_format() {
+        basis.text(format!("{prefix}.codec.record"), format.record.as_str());
+        basis.u64(
+            format!("{prefix}.codec.version"),
+            u64::from(format.version.get()),
+        );
+    }
     let bounds = contract.bounds();
     bound(
         basis,

@@ -19,7 +19,13 @@ impl PortableAspectContract {
             .fields()
             .iter()
             .try_fold(key.checked_add(fields)?, |bytes, field| {
-                bytes.checked_add(field.key().owned_retained_bytes())
+                bytes
+                    .checked_add(field.key().owned_retained_bytes())?
+                    .checked_add(
+                        field
+                            .record_format()
+                            .map_or(0, |format| format.record.owned_retained_bytes()),
+                    )
             })
     }
 
@@ -32,17 +38,26 @@ impl PortableAspectContract {
             key.saturating_add(live_vec_bytes::<PortableFieldDeclaration>(
                 fields.capacity(),
             )),
-            |bytes, field| bytes.saturating_add(field.key.owned_retained_bytes()),
+            |bytes, field| {
+                bytes
+                    .saturating_add(field.key.owned_retained_bytes())
+                    .saturating_add(
+                        field
+                            .record_format
+                            .as_ref()
+                            .map_or(0, |format| format.record.owned_retained_bytes()),
+                    )
+            },
         )
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::field_declaration::PortableFieldRequirement;
     use super::*;
     use crate::aspects::portable::contract_candidate::{
         PortableAspectContract, PortableAspectEvolution, PortableAspectShape,
-        PortableFieldRequirement,
     };
     use crate::aspects::{
         AbsenceLaw, AspectContract, AspectContractRevision, AspectIdentity, AspectKey, FieldKey,
@@ -83,6 +98,7 @@ mod tests {
             absence: AbsenceLaw::Required,
             evolution: PortableAspectEvolution::Frozen,
             codec: None,
+            record_format: None,
         });
         let capacity = fields.capacity();
         assert!(fields[0].key.owned_retained_bytes() >= 512);

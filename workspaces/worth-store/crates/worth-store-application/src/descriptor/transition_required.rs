@@ -33,6 +33,7 @@ pub(super) fn refuse(
         Ok(Denial::TransitionRequired {
             recorded: Box::new(recorded),
             requested: Box::new(requested),
+            native_recovery_cause: None,
             _funding: memory,
         })
     })();

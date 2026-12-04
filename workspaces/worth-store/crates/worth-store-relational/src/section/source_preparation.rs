@@ -164,6 +164,19 @@ impl RelationalHomeSourcePreparation {
             .as_ref()
             .map(|selected| &selected.backing[selected.companion.clone()])
     }
+    pub fn inspect_required_record_format(
+        &self,
+        required: &[&worth_foundational::facade::CanonicalRecordFormat],
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<Option<worth_relational::facade::durability::DurabilityError>, Denial> {
+        self.selected.as_ref().map_or(Ok(None), |selected| {
+            selected
+                .checkpoint
+                .inspect_required_record_format(required, request)
+                .map_err(Denial::Native)
+        })
+    }
+
     pub fn coverage(&self) -> [u64; 2] {
         self.selected
             .as_ref()

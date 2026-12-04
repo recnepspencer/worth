@@ -1,10 +1,10 @@
 //! Preserve Native cold-recovery causes at the Query installation boundary.
 use super::*;
-pub(in crate::domain_computation::primary_graph) fn map_checkpoint_recovery_stop(
+pub fn map_checkpoint_recovery_stop(
     stop: worth_relational::facade::durability::RelationalRecoveryStop,
 ) -> WorthQueryPrimaryGraphInstallationDenial {
     use worth_relational::facade::durability::RelationalRecoveryStop;
-    let denial = match stop.clone() {
+    let denial = match &stop {
         RelationalRecoveryStop::AdmissionImage(cause) => primary_graph_denial(
             WorthQueryPrimaryGraphInstallationDenialKind::CheckpointRecoveryRejected,
             format!("native checkpoint admission image refused: {cause:?}"),
@@ -27,7 +27,7 @@ pub(in crate::domain_computation::primary_graph) fn map_checkpoint_recovery_stop
         RelationalRecoveryStop::Request(cause) => {
             let translated =
                 crate::domain_computation::primary_graph::provider::relational_execution_denial::relational_execution_kind(
-                    cause, None,
+                    *cause, None,
                 );
             let kind = match translated {
                 Ok(kind) => WorthQueryPrimaryGraphInstallationDenialKind::ExecutionDenied { kind },
