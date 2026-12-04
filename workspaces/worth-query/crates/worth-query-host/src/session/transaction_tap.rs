@@ -22,7 +22,7 @@ pub(super) struct ObservedWrite {
 }
 
 impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
-    pub(super) fn observe_mutation<Binding: ApplicationMutationBinding<Schema>, R>(
+    pub(crate) fn observe_mutation<Binding: ApplicationMutationBinding<Schema>, R>(
         &self,
         kind: TransactionKind,
         call: impl FnOnce(&Self) -> R,

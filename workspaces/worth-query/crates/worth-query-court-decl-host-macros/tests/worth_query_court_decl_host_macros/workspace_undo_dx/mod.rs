@@ -11,6 +11,7 @@ mod disclosure_court;
 mod fork_reopen;
 mod group_court;
 mod linear_court;
+mod promotion_court;
 mod shared_court;
 mod signal_court;
 mod snapshot_head_court;

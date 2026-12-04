@@ -7,11 +7,13 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use worth_query_admission::facade::authenticated_principal::{
-    WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
+    WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
+    WorthQueryCancellationSource, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
+        NoApplicationMutationSource,
     },
     application_query::{
         ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
@@ -25,11 +27,9 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     primary_graph::WorthQueryApplicationProjection, runtime::ExecutionAllocationPolicy,
 };
-use worth_query_publication::facade::application_entry::{
-    WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt,
-};
+use worth_query_publication::facade::application_entry::WorthQueryApplicationMutationOutcome;
 
-use crate::application_home::WorthQueryApplicationHome;
+use crate::application_home::{diagnostics::TransactionKind, WorthQueryApplicationHome};
 
 use super::auth::RemoteAuthConfig;
 use super::binding::{RemoteWatchContext, WorthQuerySharedAccessProgram};
@@ -110,7 +110,7 @@ where
         <Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding:
             ApplicationMutationBinding<
                 Schema,
-                SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
+                SourceExpectation = NoApplicationMutationSource,
             >,
 {
         let scope_key = Program::scope_key(&scope);
@@ -133,7 +133,7 @@ where
         let intent = Program::build_grant_mutation_intent(&watch_ctx)?;
         let key = Program::grant_idempotency_key(&grant_id, seq);
         let committed_record_changes =
-            self.execute_grant_mutation(&owner, &request_scope, intent, &key)?;
+            self.execute_owner_mutation(&owner, &request_scope, intent, &key)?;
         Ok(ScopeAccessGrant::from_committed(CommittedGrantReceipt {
             id: grant_id,
             scope_key,
@@ -145,46 +145,45 @@ where
         }))
     }
 
-    fn execute_grant_mutation(
+    fn execute_owner_mutation<Intent>(
         &self,
-        owner: &worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
+        owner: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
         request_scope: &WorthQueryRequestScope,
-        intent: Program::GrantMutationIntent,
-        key: &<<Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
+        intent: Intent,
+        key: &<Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
     ) -> Result<usize, SharedAccessDenial>
     where
-        <<Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<Schema>>::Input:
-            Clone + Send + Sync,
-        <<Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
+        Intent: ApplicationMutationIntent<Schema> + Clone + Send + Sync,
+        Intent::Binding:
+            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
             ApplicationMutationScopeResolution<
                 Schema,
-                <<Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
-        <Program::GrantMutationIntent as ApplicationMutationIntent<Schema>>::Binding:
-            ApplicationMutationBinding<
-                Schema,
-                SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
-            >,
-{
-        let graph = self.home.graph_runtime();
-        let policy =
-            crate::session::lease::default_session_policy(graph.installed_execution_policy());
-        let lease = crate::session::lease::open_policy_lease(graph, policy, request_scope)
-            .map_err(SharedAccessDenial::GrantMutationStopped)?;
-        let outcome = self
-            .home
-            .runtime()
-            .request(owner, request_scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(key)
-            .execute_in_program(
-                self.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
-        require_committed_changes(outcome)
+    {
+        self.home
+            .session(owner)
+            .observe_mutation::<Intent::Binding, _>(TransactionKind::Action, |session| {
+                let lease = session
+                    .open_lease(request_scope)
+                    .map_err(SharedAccessDenial::GrantMutationStopped)?;
+                let outcome = session
+                    .request_as(owner, request_scope)
+                    .advanced()
+                    .mutate(intent)
+                    .without_source()
+                    .idempotency(key)
+                    .execute_in_program_with_settlement(
+                        self.home.runtime(),
+                        ExecutionAllocationPolicy::Execution(&lease),
+                        |phase, receipt| session.settle_commit(phase, receipt),
+                    )
+                    .into_outcome()
+                    .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
+                require_committed_changes(outcome)
+            })
     }
 
     /// Revokes a previously issued scope-access grant immediately and durably.
@@ -204,7 +203,7 @@ where
         <Program::RevokeMutationIntent as ApplicationMutationIntent<Schema>>::Binding:
             ApplicationMutationBinding<
                 Schema,
-                SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
+                SourceExpectation = NoApplicationMutationSource,
             >,
 {
         let (namespace, incarnation, seq) = self.home.next_scope_access_occurrence()?;
@@ -223,25 +222,7 @@ where
         )?;
         let intent = Program::build_revoke_mutation_intent(grant_id)?;
         let key = Program::revoke_idempotency_key(grant_id, seq);
-        let graph = self.home.graph_runtime();
-        let policy =
-            crate::session::lease::default_session_policy(graph.installed_execution_policy());
-        let lease = crate::session::lease::open_policy_lease(graph, policy, &request_scope)
-            .map_err(SharedAccessDenial::GrantMutationStopped)?;
-        let outcome = self
-            .home
-            .runtime()
-            .request(&owner, &request_scope)
-            .advanced()
-            .mutate(intent)
-            .without_source()
-            .idempotency(&key)
-            .execute_in_program(
-                self.home.runtime(),
-                ExecutionAllocationPolicy::Execution(&lease),
-            )
-            .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
-        let _ = require_committed_changes(outcome)?;
+        self.execute_owner_mutation(&owner, &request_scope, intent, &key)?;
         Ok(())
     }
 

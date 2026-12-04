@@ -67,7 +67,7 @@ fn is_pre_submission_occupied<D, R>(outcome: &WorthQueryApplicationMutationOutco
 }
 
 impl<S: ApplicationSchema, P> WorthQueryHostSession<'_, S, P> {
-    pub(super) fn settle_commit(
+    pub(crate) fn settle_commit(
         &self,
         phase: &super::WorthQueryAdvancementPhase<'_>,
         receipt: &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
