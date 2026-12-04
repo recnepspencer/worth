@@ -63,6 +63,7 @@ pub(in crate::physical_runtime) use selected_manifest_pins::{
 };
 mod sealed_page_repack;
 pub(super) mod sealed_page_scan;
+pub(super) mod sealed_repack_source;
 mod submission;
 mod superseded_inline;
 #[cfg(feature = "certification-test-authority")]
@@ -102,7 +103,7 @@ pub(in crate::physical_runtime) struct RecordPublicationDirector {
     copy_obligation: Mutex<Option<extent_copy::SharedCopyObligation>>,
     selected_pin_carry: Mutex<Option<selected_manifest_pins::CarriedManifestRoster>>,
     superseded_inline: superseded_inline::SupersededInlineGenerations,
-    sealed_repack_cursor: Mutex<Option<crate::physical_runtime::SealedGeneration>>,
+    sealed_repack: sealed_repack_source::SealedRepackProgress,
     mutations: Arc<crate::physical_runtime::PhysicalMutationRuntimeOwner>,
     #[cfg(feature = "certification-test-authority")]
     retirement_intent_gate: retirement::RetirementIntentGate,
@@ -252,7 +253,7 @@ impl RecordPublicationDirector {
             copy_obligation: Mutex::new(None),
             selected_pin_carry: Mutex::new(None),
             superseded_inline: Default::default(),
-            sealed_repack_cursor: Default::default(),
+            sealed_repack: Default::default(),
             mutations: crate::physical_runtime::PhysicalMutationRuntimeOwner::new(director.clone()),
             #[cfg(feature = "certification-test-authority")]
             retirement_intent_gate: retirement::RetirementIntentGate::new(),

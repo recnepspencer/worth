@@ -28,13 +28,10 @@ use super::ServingPhysicalRuntime;
 use crate::physical_runtime::record_serving::publication::ExtentCopyResidue;
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalArenaEvacuationPreparationOutcome as Outcome,
-    PhysicalCheckpointDeadline, PhysicalCheckpointIdempotencyKey, PhysicalCheckpointOutcome,
-    PhysicalCheckpointRequest, PhysicalExtentCopyPhase, PhysicalExtentCopyResolutionProgress,
-    PhysicalMutationDeadline, PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyMaterial,
-    PhysicalMutationOutcome, PhysicalMutationRequest, PhysicalRecordSubmission, RecordAppendDenial,
-    RecordAppendError,
+    PhysicalExtentCopyPhase, PhysicalExtentCopyResolutionProgress, PhysicalMutationDeadline,
+    PhysicalMutationIdempotencyKey, PhysicalMutationIdempotencyMaterial, PhysicalMutationOutcome,
+    PhysicalMutationRequest, PhysicalRecordSubmission, RecordAppendDenial, RecordAppendError,
 };
-use worth_proof::TransitionOutcome;
 
 /// Producer polls one pass may spend scanning routes for a source extent.
 const SCAN_POLLS: usize = 1024;
@@ -301,7 +298,7 @@ impl ServingPhysicalRuntime {
         }
         for _ in 0..FINALIZE_CHECKPOINTS {
             admit()?;
-            let Some(checkpoint) = self.evacuation_checkpoint(interruption) else {
+            let Some(checkpoint) = self.maintenance_checkpoint(interruption) else {
                 return Ok(false);
             };
             match submission.finalize_extent_copy(&checkpoint) {
@@ -312,35 +309,6 @@ impl ServingPhysicalRuntime {
             }
         }
         Ok(false)
-    }
-
-    /// A completed fuzzy Store checkpoint, or `None` when it did not
-    /// complete. It observes `interruption`, so the caller's cancellation or
-    /// deadline ends it instead of a wait past them.
-    pub(super) fn evacuation_checkpoint(
-        &self,
-        interruption: Option<&Arc<worth_execution::ExecutionInterruptionView>>,
-    ) -> Option<crate::physical_runtime::CompletedPhysicalCheckpoint> {
-        if interruption.is_some_and(|view| view.check_live().is_err()) {
-            return None;
-        }
-        let request = PhysicalCheckpointRequest::fuzzy(
-            PhysicalCheckpointIdempotencyKey::new(fresh_material(b"arenaevk")),
-            PhysicalCheckpointDeadline::after_milliseconds(30_000)
-                .expect("evacuation checkpoint deadline is nonzero"),
-        );
-        let TransitionOutcome::Success(handle) = self
-            .checkpoints()
-            .start_observing(request, interruption.cloned())
-            .into_raw()
-        else {
-            return None;
-        };
-        match handle.wait() {
-            PhysicalCheckpointOutcome::Completed(completed) => Some(completed),
-            PhysicalCheckpointOutcome::ProvenNoEffect(_)
-            | PhysicalCheckpointOutcome::Indeterminate(_) => None,
-        }
     }
 }
 
@@ -387,7 +355,7 @@ pub(super) fn mutation_request(
 }
 
 /// Domain-separated material no earlier attempt in this process reused.
-fn fresh_material(domain: &[u8; 8]) -> [u8; 32] {
+pub(super) fn fresh_material(domain: &[u8; 8]) -> [u8; 32] {
     static ATTEMPT: AtomicU64 = AtomicU64::new(1);
     let mut material = [0u8; 32];
     material[..8].copy_from_slice(domain);

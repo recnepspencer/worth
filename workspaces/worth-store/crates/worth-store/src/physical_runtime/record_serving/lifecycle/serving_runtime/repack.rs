@@ -1,16 +1,24 @@
 //! Bounded sealed-page repacking, scheduled by Home maintenance.
 //!
-//! Each step selects one sparse sealed segment generation, completes a fuzzy
-//! Store checkpoint (so the WAL images of the pages it vacates precede the
-//! recovery basis and never become redo targets of unrouted pages), and runs
-//! one repack: the generation's live records move to fresh tail pages and its
-//! pages leave segment membership in the same root step. The file is then a
-//! displaced artifact the reclaim pass deletes once no live root, pin, lease
-//! or reader reaches the roots that named it. Every step is funded through the
-//! caller's request; foreground commits never run it.
-
+//! Each step selects one sparse sealed segment generation and runs one
+//! repack: the generation's live records move to fresh tail pages and its
+//! pages leave segment membership in the same root step. Vacating a page
+//! whose WAL image recovery could still replay would make it a redo target
+//! no root routes, so a step first requires that the retained recovery
+//! horizon (the WAL end of the newest checkpoint this runtime's maintenance
+//! completed) covers every page of the generation, and completes a fuzzy
+//! Store checkpoint only when it does not. One checkpoint covers every
+//! generation that existed when it was admitted, so a pass checkpoints at
+//! most once before its steps. The file is then a displaced artifact the
+//! reclaim pass deletes once a completed checkpoint captured a root past the
+//! repack's source root and no live root, pin, lease or reader reaches the
+//! roots that named it, so a pass that vacated anything completes one
+//! checkpoint after its steps; that one also covers the next pass's
+//! candidates. Every step is funded through the caller's request; foreground
+//! commits never run it.
 use super::evacuation::{mutation_key, mutation_request};
 use super::ServingPhysicalRuntime;
+use crate::physical_runtime::record_serving::publication::SealedRepackSource;
 use crate::physical_runtime::{
     AdmittedRecordPlacementPolicy, PhysicalMutationOutcome, PhysicalMutationPreparationSuccess,
     SealedGeneration,
@@ -125,11 +133,29 @@ impl ServingPhysicalRuntime {
         Ok(pass)
     }
 
+    /// Runs the pass's steps, then completes the checkpoint that lets reclaim
+    /// retire what they vacated. A pass whose generations stay uncovered for
+    /// retirement ends `Refused`.
     fn repack_checked<Stop>(
         &self,
         placement: AdmittedRecordPlacementPolicy,
         max_generations: u64,
         ceiling: Option<SealedGeneration>,
+        pass: &mut PhysicalSealedPageRepackPass,
+        admit: &mut impl FnMut() -> Result<(), Stop>,
+        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> Result<(), Stop> {
+        let stepped = self.repack_steps(placement, max_generations, pass, admit, interruption);
+        if pass.repacked_generations > 0 && self.maintenance_checkpoint(interruption).is_none() {
+            pass.end = PhysicalSealedPageRepackPassEnd::Refused;
+        }
+        stepped
+    }
+
+    fn repack_steps<Stop>(
+        &self,
+        placement: AdmittedRecordPlacementPolicy,
+        max_generations: u64,
         pass: &mut PhysicalSealedPageRepackPass,
         admit: &mut impl FnMut() -> Result<(), Stop>,
         interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
@@ -143,8 +169,8 @@ impl ServingPhysicalRuntime {
                 return Ok(());
             }
             admit()?;
-            let target = match director.next_sealed_page_repack(ceiling) {
-                Ok(SealedRepackSelection::Candidate(target)) => target,
+            let candidate = match director.next_sealed_page_repack(ceiling) {
+                Ok(SealedRepackSelection::Candidate(candidate)) => candidate,
                 Ok(SealedRepackSelection::ScanExhausted) => {
                     pass.end = PhysicalSealedPageRepackPassEnd::BudgetExhausted;
                     return Ok(());
@@ -160,15 +186,16 @@ impl ServingPhysicalRuntime {
             };
             admit()?;
             let request = self
-                .evacuation_checkpoint(interruption)
-                .and_then(|_| mutation_key(&submission))
+                .cover_by_recovery_horizon(&candidate, interruption)
+                .then(|| mutation_key(&submission))
+                .flatten()
                 .and_then(|key| mutation_request(&key));
             let Some(request) = request else {
                 pass.end = PhysicalSealedPageRepackPassEnd::Refused;
                 return Ok(());
             };
             let repacked = match director
-                .prepare_sealed_page_repack(placement, request, target)
+                .prepare_sealed_page_repack(placement, request, candidate)
                 .into_raw()
             {
                 TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(
@@ -182,5 +209,19 @@ impl ServingPhysicalRuntime {
             }
             pass.repacked_generations += 1;
         }
+    }
+
+    /// Whether the retained recovery horizon covers `candidate`, completing a
+    /// maintenance checkpoint first when it does not yet. A checkpoint
+    /// admitted after the candidate's scan covers every page it read.
+    fn cover_by_recovery_horizon(
+        &self,
+        candidate: &SealedRepackSource,
+        interruption: Option<&std::sync::Arc<worth_execution::ExecutionInterruptionView>>,
+    ) -> bool {
+        let director = &self.parts.publication;
+        candidate.covered_by(director.sealed_repack_horizon())
+            || (self.maintenance_checkpoint(interruption).is_some()
+                && candidate.covered_by(director.sealed_repack_horizon()))
     }
 }

@@ -12,6 +12,7 @@ pub use director::extent_copy::{
     PhysicalExtentCopyPhase, PhysicalExtentCopyProgress, PhysicalExtentCopyResolutionProgress,
 };
 pub(in crate::physical_runtime) use director::sealed_page_scan::SealedRepackSelection;
+pub(in crate::physical_runtime) use director::sealed_repack_source::SealedRepackSource;
 mod denial_description;
 pub(super) mod durable_append;
 mod durable_data_plan;

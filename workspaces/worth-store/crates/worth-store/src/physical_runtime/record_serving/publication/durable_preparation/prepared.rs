@@ -45,7 +45,6 @@ pub(in crate::physical_runtime) enum PreparedRewriteAnchor {
     Inline(DurableInlineRecordPlacement),
     Extent(DurableExtentRecordPlacement),
     ExtentCopy(DurableExtentRecordPlacement),
-    SealedRepack(sealed_repack::SealedGeneration),
 }
 
 pub struct PreparedPhysicalMutation {
@@ -64,6 +63,7 @@ pub struct PreparedPhysicalMutation {
     rewrite_pages: u32,
     source_root_generation: u64,
     rewrite_anchor: Option<PreparedRewriteAnchor>,
+    sealed_repack: Option<Box<sealed_repack::SealedRepackSource>>,
     blob_record_kind: Option<BlobRecordKind>,
     selected_content_class: SelectedRecordContentClass,
     inline_only: bool,
@@ -144,6 +144,7 @@ impl PreparedPhysicalMutation {
             rewrite_pages: context.rewrite_pages,
             source_root_generation: context.source_root_generation,
             rewrite_anchor: context.rewrite_anchor,
+            sealed_repack: None,
             blob_record_kind: context.blob_record_kind,
             selected_content_class: context.selected_content_class,
             inline_only: context.inline_only,
@@ -384,7 +385,9 @@ impl PreparedPhysicalMutation {
             derived_directory_basis: parts.context.derived_directory_basis,
             reuse_declaration_basis: parts.context.reuse_declaration_basis,
             // The immutable planned root now owns the exact WAL head effect.
-            // This derivation basis is only needed before data planning.
+            // This derivation basis and a repack's carried scan are only
+            // needed before data planning.
+            sealed_repack: None,
             released_drop_basis: None,
             released_directory_record: false,
             released_control_placement: None,

@@ -14,6 +14,7 @@ mod committed_backlog;
 pub use committed_backlog::{CommittedBacklogDrainLease, PhysicalCommittedBacklogFailure};
 mod evacuation;
 pub use evacuation::{PhysicalArenaEvacuationPass, PhysicalArenaEvacuationPassEnd};
+mod maintenance_checkpoint;
 mod repack;
 pub use repack::{
     PhysicalSealedPageRepackPass, PhysicalSealedPageRepackPassEnd, PhysicalSealedRepackCeiling,
