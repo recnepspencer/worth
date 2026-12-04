@@ -13,29 +13,46 @@ pub(super) struct LeafMerge {
 /// This is the incremental path-copy leaf transformation, before the writer
 /// emits authenticated successor blocks. The caller checks the global drop
 /// count because a missing identity may sort into another leaf.
+///
+/// `entries` is a decoded leaf, so its records strictly increase. The three
+/// sorted inputs merge in one pass: an update replaces or inserts the route
+/// of its record, and a drop then removes whatever route the record has.
 pub(super) fn merge_leaf(
     entries: Vec<CurrentPhysicalRecordPlacement>,
     updates: &BTreeMap<PersistedRecordIdentity, CurrentPhysicalRecordPlacement>,
     drops: &BTreeSet<PersistedRecordIdentity>,
 ) -> LeafMerge {
-    let mut merged = entries
-        .into_iter()
-        .map(|entry| (entry.record(), entry))
-        .collect::<BTreeMap<_, _>>();
-    let mut inserted = 0;
-    let mut removed = 0;
-    for (record, placement) in updates {
-        if merged.insert(*record, *placement).is_none() {
+    debug_assert!(entries
+        .windows(2)
+        .all(|pair| pair[0].record() < pair[1].record()));
+    let mut merged = Vec::with_capacity(entries.len() + updates.len());
+    let mut entries = entries.into_iter().peekable();
+    let mut updates = updates.iter().peekable();
+    let mut drops = drops.iter().peekable();
+    let (mut inserted, mut removed) = (0, 0);
+    while let Some(record) = [
+        entries.peek().map(|entry| entry.record()),
+        updates.peek().map(|(record, _)| **record),
+        drops.peek().map(|record| **record),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
+    {
+        let current = entries.next_if(|entry| entry.record() == record);
+        let update = updates.next_if(|(updated, _)| **updated == record);
+        let dropped = drops.next_if(|dropped| **dropped == record).is_some();
+        if update.is_some() && current.is_none() {
             inserted += 1;
         }
-    }
-    for record in drops {
-        if merged.remove(record).is_some() {
-            removed += 1;
+        match (update.map(|(_, placement)| *placement).or(current), dropped) {
+            (Some(_), true) => removed += 1,
+            (Some(route), false) => merged.push(route),
+            (None, _) => {}
         }
     }
     LeafMerge {
-        entries: merged.into_values().collect(),
+        entries: merged,
         inserted,
         removed,
     }

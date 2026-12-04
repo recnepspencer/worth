@@ -243,15 +243,15 @@ impl RecordPublicationDirector {
         let selected_routes = crate::physical_runtime::record_serving::access::manifest_routing::ManifestReader::serving(
             self.residency.clone(), self.format, self.access, current_root.clone(),
         );
+        let mut routes = selected_routes.selected_inline_routes(&allocation);
         let mut records = Vec::with_capacity(loaded.records.len());
         let mut logical_bytes = 0_u64;
         for descriptor in &loaded.records {
             // A slot an anchored replacement released stays in the page but
             // no route names it; copying the page would publish it again with
             // nothing to witness it, so the page cannot be rewritten in place.
-            let route_metadata = selected_routes
-                .selected_inline_metadata_if_routed(
-                    &allocation,
+            let route_metadata = routes
+                .metadata_if_routed(
                     descriptor.record,
                     loaded.geometry.page_cell(),
                     descriptor.slot,

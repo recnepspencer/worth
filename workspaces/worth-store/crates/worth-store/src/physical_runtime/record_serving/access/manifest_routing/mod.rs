@@ -2,6 +2,7 @@ mod capacity_rebuild;
 mod observation;
 mod planner;
 mod reader;
+mod route_descent;
 mod scan_cursor;
 
 pub(in crate::physical_runtime::record_serving) use observation::ManifestDiscoveryCounterSnapshot;

@@ -16,6 +16,7 @@ use crate::physical_runtime::record_serving::{
     AdmittedPhysicalRecordFormat, AdmittedRecordAccessPolicy,
 };
 
+use super::route_descent::{locate_through, RouteBlocks};
 use super::ManifestDiscoveryCounterSnapshot;
 mod selected_inline_route;
 mod window_lookup;
@@ -92,40 +93,12 @@ impl<'media> ManifestReader<'media> {
         record: PersistedRecordIdentity,
         counters: &mut ManifestDiscoveryCounterSnapshot,
     ) -> Result<Option<CurrentPhysicalRecordPlacement>, ManifestLookupFailure> {
-        let Some(mut reference) = self.root.routing_root() else {
-            return Ok(None);
+        let mut blocks = LoadedRouteBlock {
+            reader: self,
+            allocation,
+            current: None,
         };
-        if !reference.contains(record) {
-            return Ok(None);
-        }
-        loop {
-            let block = self.read_block(allocation, reference, counters)?;
-            match block {
-                PhysicalRootRoutingBlock::Leaf { entries, .. } => {
-                    let (result, comparisons) =
-                        super::super::counted_search::binary_search_by(&entries, |entry| {
-                            entry.record().cmp(&record)
-                        });
-                    counters.observe_comparisons(comparisons);
-                    return Ok(result.ok().map(|index| entries[index]));
-                }
-                PhysicalRootRoutingBlock::Branch { children, .. } => {
-                    let (index, comparisons) =
-                        super::super::counted_search::partition_point(&children, |child| {
-                            child.last() < record
-                        });
-                    counters.observe_comparisons(comparisons);
-                    let child = children
-                        .get(index)
-                        .copied()
-                        .filter(|child| child.contains(record));
-                    let Some(child) = child else {
-                        return Ok(None);
-                    };
-                    reference = child;
-                }
-            }
-        }
+        locate_through(&mut blocks, self.root.routing_root(), record, counters)
     }
 
     pub(in crate::physical_runtime::record_serving) fn read_block(
@@ -253,5 +226,28 @@ impl<'media> ManifestReader<'media> {
         &self,
     ) -> worth_store_physical_format::PhysicalRecordFormatDeclaration {
         self.format.declaration()
+    }
+}
+
+/// Each level loaded through the reader, held only while the descent reads it.
+struct LoadedRouteBlock<'reader, 'media> {
+    reader: &'reader ManifestReader<'media>,
+    allocation: &'reader worth_store_buffer_pool::OperationAllocationGrant,
+    current: Option<PhysicalRootRoutingBlock>,
+}
+
+impl RouteBlocks for LoadedRouteBlock<'_, '_> {
+    type Failure = ManifestLookupFailure;
+
+    fn block(
+        &mut self,
+        _depth: usize,
+        reference: ManifestBlockReference,
+        counters: &mut ManifestDiscoveryCounterSnapshot,
+    ) -> Result<&PhysicalRootRoutingBlock, ManifestLookupFailure> {
+        let block = self
+            .reader
+            .read_block(self.allocation, reference, counters)?;
+        Ok(self.current.insert(block))
     }
 }

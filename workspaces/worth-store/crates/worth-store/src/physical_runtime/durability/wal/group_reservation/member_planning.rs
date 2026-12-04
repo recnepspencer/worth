@@ -23,6 +23,7 @@ use crate::physical_runtime::{
 use super::{nonempty, restore_admitted_vec, ReservedPhysicalWalGroupMembers};
 use crate::physical_runtime::durability::wal::PhysicalWalReservationDenial;
 mod blob_semantic;
+mod declared_identity;
 mod recovery_projection;
 use recovery_projection::recovery_projection;
 
@@ -341,14 +342,11 @@ fn encode_member_payload(
 }
 
 fn declared_member_identity(binding: &AllocatedPhysicalMutationAttemptBinding) -> String {
-    let group = hex(binding.group_binding().group_identity().bytes());
-    let member = hex(binding.member().member_identity().bytes());
-    let fingerprint = hex(binding.fingerprint().bytes());
-    format!("group-{group}-member-{member}-{fingerprint}")
-}
-
-fn hex(bytes: [u8; 32]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    declared_identity::render(
+        binding.group_binding().group_identity().bytes(),
+        binding.member().member_identity().bytes(),
+        binding.fingerprint().bytes(),
+    )
 }
 
 fn write_field(target: &mut Vec<u8>, field: &[u8]) {
