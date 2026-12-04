@@ -1,5 +1,6 @@
 //! Performed occurrence meaning survives disposal of caller-owned receipts.
 use crate::domain_computation::primary_graph::tests::authorization::capability_governed_input::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn original_governed_input_is_owned_by_the_committed_occurrence() {
@@ -19,9 +20,9 @@ fn original_governed_input_is_owned_by_the_committed_occurrence() {
         })
         .expect("the original capability and decision are admitted");
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(97, 97),
+            CommitPlan::ordinary(idempotency(97, 97)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

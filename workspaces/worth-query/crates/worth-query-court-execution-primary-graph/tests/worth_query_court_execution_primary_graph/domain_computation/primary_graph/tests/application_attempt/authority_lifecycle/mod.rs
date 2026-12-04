@@ -1,5 +1,6 @@
 use std::time::Duration;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -199,10 +200,10 @@ fn cancellation_after_program_preparation_prevents_provider_commit() {
 
     cancellation.cancel();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(17, 17),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(17, 17)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Cancelled
     ));

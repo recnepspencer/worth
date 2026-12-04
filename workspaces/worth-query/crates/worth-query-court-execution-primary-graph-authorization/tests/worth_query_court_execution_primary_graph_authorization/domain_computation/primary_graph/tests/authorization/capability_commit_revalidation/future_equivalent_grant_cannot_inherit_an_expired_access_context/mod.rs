@@ -1,4 +1,5 @@
 //! future equivalent grant cannot inherit an expired access context.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::authorization::capability_commit_revalidation::*;
 
 #[test]
@@ -32,9 +33,9 @@ fn future_equivalent_grant_cannot_inherit_an_expired_access_context() {
     commit_first(&world, first, 56);
     world.authorization_time.script([time(120)]);
 
-    assert_readmission_denial(world.application.compare_and_commit_application(
+    assert_readmission_denial(world.application.compare_and_commit(
         retry,
-        idempotency(56, 56),
+        CommitPlan::ordinary(idempotency(56, 56)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
 }

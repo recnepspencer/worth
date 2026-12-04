@@ -101,14 +101,13 @@ impl<'a, Schema: ApplicationSchema, Program: CommitCarrier<Schema>>
         })
     }
 }
-pub mod application_commit;
-pub mod conditional_operation;
-pub mod output_source;
-
-pub mod forwarding;
+mod commit_plan;
+pub use commit_plan::CommitPlan;
 pub mod managed_start;
 pub mod preparation;
-pub mod progression;
+mod progression;
+mod publication_guards;
+mod publication_lane;
 pub use preparation::prepare_application_commit;
 
 mod court_doors_for_test {

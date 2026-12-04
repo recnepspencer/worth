@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::{
         retained_status_program, RetentionMutationBreadth,
     };
@@ -42,27 +43,55 @@ fn commit_at(ceiling: u64) -> (bool, Option<Evidence>, Vec<u64>) {
             )
         })
         .unwrap();
-    world.application.with_application_advancement(&scope, |phase| {
+    world
+        .application
+        .with_application_advancement(&scope, |phase| {
             let receiver = world.application.product_runtime().clone();
             let _regions = receiver.observe_named_read_consults_for_test();
-            let selected = std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeSet::new()));
+            let selected =
+                std::rc::Rc::new(std::cell::RefCell::new(std::collections::BTreeSet::new()));
             let indices = selected.clone();
-            let observer = worth_query_execution::test_read_stops::observe_consults_for_test(move |at| {
-                if receiver.authority_revalidation_is_active_for_test() {
-                    indices.borrow_mut().insert(at);
-                }
-            });
+            let observer =
+                worth_query_execution::test_read_stops::observe_consults_for_test(move |at| {
+                    if receiver.authority_revalidation_is_active_for_test() {
+                        indices.borrow_mut().insert(at);
+                    }
+                });
             let execution = phase.borrowed_request_for_test();
-            let (outcome, _) = execution.run(worth_execution::ExecutionWorkCeiling::new(Some(ceiling)), |_| {
-                world.application.compare_and_commit_application_in_advancement(&phase, program, idempotency(202, 203), worth_execution::ExecutionAllocationPolicy::SystemAllocation)
-            }).unwrap();
-            let charges = worth_query_execution::test_read_stops::charged_prefixes_for_test(&observer).into_iter().filter_map(|(at, required)| selected.borrow().contains(&at).then_some(required)).collect();
+            let (outcome, _) = execution
+                .run(
+                    worth_execution::ExecutionWorkCeiling::new(Some(ceiling)),
+                    |_| {
+                        world.application.compare_and_commit(
+                            program,
+                            CommitPlan::ordinary(idempotency(202, 203)).in_advancement(&phase),
+                            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                        )
+                    },
+                )
+                .unwrap();
+            let charges =
+                worth_query_execution::test_read_stops::charged_prefixes_for_test(&observer)
+                    .into_iter()
+                    .filter_map(|(at, required)| {
+                        selected.borrow().contains(&at).then_some(required)
+                    })
+                    .collect();
             match outcome {
                 Outcome::Committed(_) => (true, None, charges),
-                Outcome::Denied(denial) => (false, Some((denial.stage(), denial.execution_denial_cause(), denial.authorization_denial_kind())), charges),
+                Outcome::Denied(denial) => (
+                    false,
+                    Some((
+                        denial.stage(),
+                        denial.execution_denial_cause(),
+                        denial.authorization_denial_kind(),
+                    )),
+                    charges,
+                ),
                 other => panic!("the real commit door preserves the exact stopped fate: {other:?}"),
             }
-        }).unwrap()
+        })
+        .unwrap()
 }
 #[test]
 fn authority_evidence_exposes_request_resources_by_value_through_the_commit_door() {

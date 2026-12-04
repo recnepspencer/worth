@@ -1,4 +1,5 @@
 //! A real non-correctable handler retains inspection parameters, not its business input.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use crate::domain_computation::primary_graph::tests::application_attempt::optional_output_role::*;
 
 pub use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
@@ -123,8 +124,11 @@ fn non_correctable_source_keeps_disclosure_and_releases_its_native_input() {
         let program = program.retain_original_mutation_input::<OptionalOutputMutationBinding>(
             &access, &phase, &world.application, input.clone(),
         ).unwrap();
-        let receipt = match world.application.compare_and_commit_application_in_advancement(&phase, program, idempotency,
-            execution.allocation_policy()) {
+        let receipt = match world.application.compare_and_commit(
+program,
+CommitPlan::ordinary(idempotency).in_advancement(&phase),
+execution.allocation_policy(),
+) {
             WorthQueryApplicationCommitOutcome::Committed(receipt) => receipt,
             outcome => panic!("real source commit refused: {outcome:?}"),
         };
@@ -233,7 +237,11 @@ fn serial_placement_source_capture_preserves_success_and_original_cancellation()
                 let Err(denial) = captured else { panic!("original cancellation must refuse capture") };
                 assert_eq!(denial.kind(), WorthQueryApplicationAttemptDenialKind::Cancelled);
             } else {
-                let WorthQueryApplicationCommitOutcome::Committed(receipt) = world.application.compare_and_commit_application_in_advancement(&phase, captured.unwrap(), idempotency, execution.allocation_policy()) else { panic!("unaccounted original source remains lawful") };
+                let WorthQueryApplicationCommitOutcome::Committed(receipt) = world.application.compare_and_commit(
+captured.unwrap(),
+CommitPlan::ordinary(idempotency).in_advancement(&phase),
+execution.allocation_policy(),
+) else { panic!("unaccounted original source remains lawful") };
                 assert!(receipt.authority_binding().original_inspection_disclosure_for_test().is_some());
                 assert!(receipt.authority_binding().retained_governed_input_carrier_for_test().is_none());
             }

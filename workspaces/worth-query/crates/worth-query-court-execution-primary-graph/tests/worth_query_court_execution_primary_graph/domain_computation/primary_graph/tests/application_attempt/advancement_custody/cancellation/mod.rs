@@ -2,6 +2,7 @@
 use crate::domain_computation::primary_graph::tests::application_attempt::advancement_custody::*;
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn cancelled_commit_is_refused_before_any_advancement_is_funded() {
@@ -30,9 +31,9 @@ fn cancelled_commit_is_refused_before_any_advancement_is_funded() {
         }
         reports();
         let before = reads();
-        let outcome = world.application.compare_and_commit_application(
+        let outcome = world.application.compare_and_commit(
             program,
-            idempotency(182, 183),
+            CommitPlan::ordinary(idempotency(182, 183)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         );
         let funded = reports();

@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::retained_decision_facts::control::StorageControl;
 use worth_query_declaration::facade::application_operation::ApplicationMutationIdentities;
 use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
@@ -89,9 +90,9 @@ pub fn committed_indexed_facts(
     let (candidate, _) = completed.into_parts();
     let key = WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities);
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             candidate,
-            key,
+            CommitPlan::ordinary(key),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

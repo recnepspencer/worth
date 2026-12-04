@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::time::Duration;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationLiveControls;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationLiveOutcome;
@@ -194,9 +195,11 @@ fn publication_without_a_joining_subscriber_releases_marker_and_observation() {
         .expect("the fixture read owns its installed host call");
 
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            WorthQueryApplicationIdempotencyBinding::new_for_test([228; 32], [92; 32]),
+            CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
+                [228; 32], [92; 32],
+            )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

@@ -1,4 +1,5 @@
 //! Actual unprepared-work refusal and same-key fresh effect, not Directory I/O.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::{installed_authorization_world, live_scope};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::{authenticated_principal, resolved_account, idempotency};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
@@ -37,9 +38,9 @@ fn genuine_unprepared_refusal_preserves_winner_and_allows_fresh_same_key() {
     world
         .faults
         .schedule(WorthQueryPrimaryGraphFault::DuplicateQueryPreparationSlot);
-    let refused = world.application.compare_and_commit_application(
+    let refused = world.application.compare_and_commit(
         program(),
-        idempotency(171, 172),
+        CommitPlan::ordinary(idempotency(171, 172)),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     let Outcome::ProductPreparationRefused(refused) = refused else {
@@ -53,9 +54,9 @@ fn genuine_unprepared_refusal_preserves_winner_and_allows_fresh_same_key() {
     // the second resolves the recorded key after that basis moves.
     let fresh_program = program();
     let replay_program = program();
-    let fresh = world.application.compare_and_commit_application(
+    let fresh = world.application.compare_and_commit(
         fresh_program,
-        idempotency(171, 172),
+        CommitPlan::ordinary(idempotency(171, 172)),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     let Outcome::Committed(committed) = fresh else {
@@ -63,9 +64,9 @@ fn genuine_unprepared_refusal_preserves_winner_and_allows_fresh_same_key() {
             "fresh key after genuine winning-slot disposal, while Refused remains owned: {fresh:?}"
         );
     };
-    let replay = world.application.compare_and_commit_application(
+    let replay = world.application.compare_and_commit(
         replay_program,
-        idempotency(171, 172),
+        CommitPlan::ordinary(idempotency(171, 172)),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     let Outcome::RecoveredCommitted(replayed) = replay else {

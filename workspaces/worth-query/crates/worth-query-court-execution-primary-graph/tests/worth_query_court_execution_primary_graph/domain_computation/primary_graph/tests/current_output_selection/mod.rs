@@ -1,5 +1,6 @@
 pub use std::time::Duration;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
@@ -229,9 +230,11 @@ pub fn retire_open_account(
             effects.finish().unwrap()
         })
         .expect("the retirement preparation owns its host call");
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        WorthQueryApplicationIdempotencyBinding::new_for_test([201; 32], [202; 32]),
+        CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
+            [201; 32], [202; 32],
+        )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     if !matches!(outcome, WorthQueryApplicationCommitOutcome::Committed(_)) {

@@ -1,5 +1,6 @@
 //! Real World commit fixture for recovery and dispatch boundary tests.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::resolved_account;
@@ -116,9 +117,9 @@ pub fn commit_with_observation(
     } else {
         program
     };
-    match world.application.compare_and_commit_application(
+    match world.application.compare_and_commit(
         program,
-        idempotency(seed, seed.wrapping_add(1)),
+        CommitPlan::ordinary(idempotency(seed, seed.wrapping_add(1))),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ) {
         WorthQueryApplicationCommitOutcome::Committed(receipt) => receipt,

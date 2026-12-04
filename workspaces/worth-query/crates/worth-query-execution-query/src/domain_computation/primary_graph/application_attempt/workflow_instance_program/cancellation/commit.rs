@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
@@ -57,12 +58,11 @@ where
             }
         };
         let receipt = match self
-            .compare_and_commit_application_for_program_action(execution,
-                phase,
-                &presented,
+            .compare_and_commit(
                 program,
-                idempotency.bind_workflow_instance(&intent_identity),
-                crate::domain_computation::application_aftermath::ApplicationCommitCausality::Ordinary,
+                CommitPlan::ordinary(idempotency.bind_workflow_instance(&intent_identity))
+                    .within_request(phase, execution)
+                    .for_program_action(&presented),
                 crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
             .landed()

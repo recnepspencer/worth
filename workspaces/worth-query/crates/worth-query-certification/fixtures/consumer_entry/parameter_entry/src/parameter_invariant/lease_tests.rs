@@ -1,5 +1,6 @@
 //! The shipped parameter invariant runs at its authorized application commit door.
 use std::{num::NonZeroUsize, time::Duration};
+use worth_query_host::facade::primary_graph::CommitPlan;
 use worth_query_host::facade::{
     admission::authenticated_principal::{WorthQueryCancellationSource, WorthQueryRequestScope},
     application_contribution::{
@@ -63,11 +64,9 @@ fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
                 source.cancel();
             }
             outcome = Some(
-                world
-                    .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
+                world.application.compare_and_commit(
+                    program,
+                    CommitPlan::ordinary(
                         WorthQueryApplicationIdempotencyBinding::for_host_commit::<
                             schema::LeaseSchema,
                             schema::SetCount,
@@ -75,8 +74,10 @@ fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
                             _,
                         >(&198_u64, &8_u64)
                         .unwrap(),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    ),
+                    )
+                    .in_advancement(&phase),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                ),
             );
         });
     let requests = reports();

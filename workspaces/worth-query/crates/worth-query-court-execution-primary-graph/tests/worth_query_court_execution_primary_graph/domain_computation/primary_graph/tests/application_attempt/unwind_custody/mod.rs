@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::unwind_custody::assert_idempotency_refuses_unpublished;
 
 use std::num::NonZeroUsize;
@@ -83,9 +84,9 @@ fn world_unwind_retains_and_releases_the_exact_query_idempotency_slot() {
         .panic_before_product_compare_once_for_test();
 
     let unwind = catch_unwind(AssertUnwindSafe(|| {
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(0xD1, 0xD1),
+            CommitPlan::ordinary(idempotency(0xD1, 0xD1)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     }));
@@ -121,9 +122,9 @@ fn world_unwind_retains_and_releases_the_exact_query_idempotency_slot() {
         .unwrap();
     let before_retry_inspections =
         worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::unpublished_idempotency::reservation::unwind_recovery_inspection_count();
-    assert_idempotency_refuses_unpublished(world.application.compare_and_commit_application(
+    assert_idempotency_refuses_unpublished(world.application.compare_and_commit(
         retry_while_retained,
-        idempotency(0xD1, 0xD1),
+        CommitPlan::ordinary(idempotency(0xD1, 0xD1)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ));
     assert_eq!(
@@ -152,9 +153,9 @@ fn world_unwind_retains_and_releases_the_exact_query_idempotency_slot() {
         !(*(*world.application.runtime_for_test()).primary_provider_for_test())
             .retains_unpublished_recovery_for_test(&handle)
     );
-    let after = world.application.compare_and_commit_application(
+    let after = world.application.compare_and_commit(
         retry_after_cleanup,
-        idempotency(0xD1, 0xD1),
+        CommitPlan::ordinary(idempotency(0xD1, 0xD1)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Denied(denial) = after else {

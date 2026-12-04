@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability_world_installation::installed_capability_authorization_world;
@@ -66,9 +67,9 @@ fn every_capability_admission_reports_its_one_governed_input_derivation() {
     );
 
     let WorthQueryApplicationCommitOutcome::Committed(committed) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(81, 81),
+            CommitPlan::ordinary(idempotency(81, 81)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -76,9 +77,9 @@ fn every_capability_admission_reports_its_one_governed_input_derivation() {
     };
     assert_admission_only_work(committed.canonical_work(), first_admission.canonical_work);
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(81, 81),
+            CommitPlan::ordinary(idempotency(81, 81)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -127,9 +128,9 @@ fn governed_input_identity_drift_under_a_reused_key_is_denied() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let first_outcome = world.application.compare_and_commit_application(
+    let first_outcome = world.application.compare_and_commit(
         first,
-        idempotency(83, 83),
+        CommitPlan::ordinary(idempotency(83, 83)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -139,13 +140,11 @@ fn governed_input_identity_drift_under_a_reused_key_is_denied() {
         ),
         "the first governed-input attempt must commit: {first_outcome:?}"
     );
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            drifted,
-            idempotency(83, 83),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        drifted,
+        CommitPlan::ordinary(idempotency(83, 83)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("a changed serialized field under the same key must be denied");
     };
     assert_eq!(

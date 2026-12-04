@@ -1,5 +1,6 @@
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
@@ -95,12 +96,12 @@ pub fn commit_live_activity_on_product(
             )
         })
         .expect("the live fixture opens its preparation call");
-    match world.application.compare_and_commit_application(
+    match world.application.compare_and_commit(
         program,
-        WorthQueryApplicationIdempotencyBinding::new_for_test(
+        CommitPlan::ordinary(WorthQueryApplicationIdempotencyBinding::new_for_test(
             [idempotency_key; 32],
             [request_digest; 32],
-        ),
+        )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     ) {
         WorthQueryApplicationCommitOutcome::Committed(receipt) => receipt,

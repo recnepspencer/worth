@@ -1,9 +1,8 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use std::time::{Duration, UNIX_EPOCH};
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-
 pub use worth_foundational::facade::AspectValue;
-
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::resolved_account;
@@ -55,11 +54,15 @@ fn current_capability_progresses_through_the_real_application_commit() {
     let request = live_scope();
     let principal = world
         .application
-        .with_host_advancement(|phase| authenticated_principal(&(phase).test_host_request_for_test(), &world, &request))
+        .with_host_advancement(|phase| {
+            authenticated_principal(&(phase).test_host_request_for_test(), &world, &request)
+        })
         .expect("the fixture read owns its installed host call");
     let (program, evidence) = world
         .application
-        .with_host_advancement(|phase| admitted_capability_program(&phase, &world, &principal, &request, "updated"))
+        .with_host_advancement(|phase| {
+            admitted_capability_program(&phase, &world, &principal, &request, "updated")
+        })
         .expect("the fixture read owns its installed host call");
 
     assert_eq!(evidence.time_sample, AspectValue::UInt64(100));
@@ -71,9 +74,9 @@ fn current_capability_progresses_through_the_real_application_commit() {
     assert!(evidence.requires_capability);
     assert_eq!(evidence.ability_count, 0);
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(41, 41),
+        CommitPlan::ordinary(idempotency(41, 41)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -117,7 +120,9 @@ fn admitted_access_is_runtime_affine_at_operation_progression() {
             };
             assert_eq!(
                 denial.kind(),
-                WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignRuntime)
+                WorthQueryOperationAuthorizationDenialKind::Refused(
+                    AuthorizationRefusal::ForeignRuntime
+                )
             );
         })
         .expect("the fixture block owns its installed host call")
@@ -133,13 +138,21 @@ fn missing_grant_membership_mints_no_access_authority() {
     let request = live_scope();
     let principal = world
         .application
-        .with_host_advancement(|phase| authenticated_principal(&(phase).test_host_request_for_test(), &world, &request))
+        .with_host_advancement(|phase| {
+            authenticated_principal(&(phase).test_host_request_for_test(), &world, &request)
+        })
         .expect("the fixture read owns its installed host call");
 
     let Err(denial) = world
         .application
         .with_host_advancement(|phase| {
-            admitted_capability_access(&(phase).test_host_request_for_test(), &world, &principal, &request, 100)
+            admitted_capability_access(
+                &(phase).test_host_request_for_test(),
+                &world,
+                &principal,
+                &request,
+                100,
+            )
         })
         .expect("the fixture read owns its installed host call")
     else {
@@ -147,12 +160,16 @@ fn missing_grant_membership_mints_no_access_authority() {
     };
     assert_eq!(
         denial.kind(),
-        WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityGrantMissing)
+        WorthQueryOperationAuthorizationDenialKind::Refused(
+            AuthorizationRefusal::CapabilityGrantMissing
+        )
     );
     assert!(denial.identity().is_some());
     assert_eq!(
         denial.causes(),
-        [WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::CapabilityGrantMissing)]
+        [WorthQueryOperationAuthorizationDenialKind::Refused(
+            AuthorizationRefusal::CapabilityGrantMissing
+        )]
     );
 }
 
@@ -174,7 +191,14 @@ pub fn admitted_capability_program(
     request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     replacement: &str,
 ) -> (Program, AdmissionEvidence) {
-    admitted_capability_program_for_input(phase_custody, world, principal, request, replacement, capability_input(100))
+    admitted_capability_program_for_input(
+        phase_custody,
+        world,
+        principal,
+        request,
+        replacement,
+        capability_input(100),
+    )
 }
 
 pub fn admitted_capability_program_for_input(
@@ -185,8 +209,11 @@ pub fn admitted_capability_program_for_input(
     replacement: &str,
     input: CapabilityTouchInput,
 ) -> (Program, AdmissionEvidence) {
-    let operation =
-        world.application.installed_schema().installed_operation(CapabilityTouchOperation::reference()).unwrap();
+    let operation = world
+        .application
+        .installed_schema()
+        .installed_operation(CapabilityTouchOperation::reference())
+        .unwrap();
     let access = admitted_capability_access_for_input(
         &(phase_custody).test_host_request_for_test(),
         world,
@@ -204,7 +231,10 @@ pub fn admitted_capability_program_for_input(
         .application
         .authorize_capability_operation(phase_custody, access, &operation, Default::default())
         .unwrap();
-    (build_touch_program(phase_custody, world, request, admission, replacement), evidence)
+    (
+        build_touch_program(phase_custody, world, request, admission, replacement),
+        evidence,
+    )
 }
 
 pub fn capture_admission_evidence(
@@ -232,7 +262,12 @@ pub fn build_touch_program(
     admission: Admission,
     replacement: &str,
 ) -> Program {
-    let account = resolved_account(&(phase_custody).test_host_request_for_test(), world, "open", request);
+    let account = resolved_account(
+        &(phase_custody).test_host_request_for_test(),
+        world,
+        "open",
+        request,
+    );
     let (_, projection, _) = world
         .invariant
         .project_admitted_operation(
@@ -257,7 +292,10 @@ pub fn build_touch_program(
         )
         .unwrap();
     let mut effects = reads
-        .complete_projected_dependencies(phase_custody, worth_execution::ExecutionAllocationPolicy::SystemAllocation)
+        .complete_projected_dependencies(
+            phase_custody,
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+        )
         .unwrap()
         .begin_effect_program();
     let account = effects.existing_entity(&account).unwrap();
@@ -278,7 +316,13 @@ pub fn admitted_capability_access(
     request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     caller_time: u64,
 ) -> Result<CapabilityAccess, WorthQueryOperationAuthorizationDenial> {
-    admitted_capability_access_for_input(phase_custody, world, principal, request, capability_input(caller_time))
+    admitted_capability_access_for_input(
+        phase_custody,
+        world,
+        principal,
+        request,
+        capability_input(caller_time),
+    )
 }
 
 pub fn admitted_capability_access_for_input(
@@ -291,15 +335,20 @@ pub fn admitted_capability_access_for_input(
     let capability = world
         .application
         .installed_schema()
-        .capability(TouchAccountCapability::reference(), CapabilityTouchOperation::reference())
+        .capability(
+            TouchAccountCapability::reference(),
+            CapabilityTouchOperation::reference(),
+        )
         .unwrap();
-    world.selected_product(&(phase_custody).test_host_request_for_test()).admit_capability_access(
-        &phase_custody.phase_for_application_for_test(&world.application),
-        principal,
-        &capability,
-        input,
-        request,
-    )
+    world
+        .selected_product(&(phase_custody).test_host_request_for_test())
+        .admit_capability_access(
+            &phase_custody.phase_for_application_for_test(&world.application),
+            principal,
+            &capability,
+            input,
+            request,
+        )
 }
 
 pub fn capability_input(caller_time: u64) -> CapabilityTouchInput {
@@ -323,8 +372,11 @@ pub fn admitted_capability_operation(
     request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
 ) -> Admission {
     let access = admitted_capability_access(phase_custody, world, principal, request, 100).unwrap();
-    let operation =
-        world.application.installed_schema().installed_operation(CapabilityTouchOperation::reference()).unwrap();
+    let operation = world
+        .application
+        .installed_schema()
+        .installed_operation(CapabilityTouchOperation::reference())
+        .unwrap();
     world
         .application
         .authorize_capability_operation(

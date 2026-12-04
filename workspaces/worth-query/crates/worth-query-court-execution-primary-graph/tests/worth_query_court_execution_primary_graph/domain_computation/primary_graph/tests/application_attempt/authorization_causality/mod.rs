@@ -1,4 +1,5 @@
 use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_relational::facade::transactions::DeleteRelationIntent;
 use worth_relational::facade::transactions::MutationIntent;
 use worth_relational::facade::transactions::RelationMutationIntent;
@@ -69,13 +70,17 @@ fn ownership_revocation_after_admission_stales_before_effect_commit() {
         .expect("the fixture read owns its installed host call");
 
     assert!(matches!(
-        world
-            .application
-            .compare_and_commit_application(program, idempotency(31, 31), worth_execution::ExecutionAllocationPolicy::SystemAllocation),
-        WorthQueryApplicationCommitOutcome::Denied(denial)
-            if denial.kind() == WorthQueryApplicationCommitDenialKind::ProviderRejected
-                && denial.stage() == WorthQueryApplicationCommitDenialStage::DecisionReadSet
-    ));
+            world
+                .application
+                .compare_and_commit(
+    program,
+    CommitPlan::ordinary(idempotency(31, 31)),
+    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ),
+            WorthQueryApplicationCommitOutcome::Denied(denial)
+                if denial.kind() == WorthQueryApplicationCommitDenialKind::ProviderRejected
+                    && denial.stage() == WorthQueryApplicationCommitDenialStage::DecisionReadSet
+        ));
     let _still_open = world
         .application
         .with_host_advancement(|phase| {
@@ -189,9 +194,9 @@ fn distinct_abilities_sharing_one_policy_retain_exact_provider_cardinality() {
         )
         .unwrap();
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         effects.finish().unwrap(),
-        idempotency(32, 32),
+        CommitPlan::ordinary(idempotency(32, 32)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(

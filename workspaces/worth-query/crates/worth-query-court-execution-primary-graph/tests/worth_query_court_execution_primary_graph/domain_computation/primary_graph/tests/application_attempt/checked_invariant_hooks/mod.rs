@@ -1,4 +1,5 @@
 //! Leased application hooks keep accounting and refusal at the public door.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::reconstruction_execution::isolated_request_owner;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 pub use worth_query_execution::facade::domain_computation::advancement_requests_on_this_thread_for_test as reports;
@@ -96,16 +97,11 @@ pub fn run_case(
     let opening = world
         .application
         .with_application_advancement(&scope, |phase| {
-            outcome = Some(
-                world
-                    .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        idempotency(198, 198),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    ),
-            );
+            outcome = Some(world.application.compare_and_commit(
+                program,
+                CommitPlan::ordinary(idempotency(198, 198)).in_advancement(&phase),
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+            ));
         });
     let requests = reports();
     assert_eq!(

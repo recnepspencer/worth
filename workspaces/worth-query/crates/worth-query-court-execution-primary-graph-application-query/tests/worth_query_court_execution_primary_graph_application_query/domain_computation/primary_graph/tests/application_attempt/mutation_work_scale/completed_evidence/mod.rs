@@ -1,5 +1,6 @@
 //! Performed receipts remain available independently of a synthetic byte window.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -67,9 +68,9 @@ fn held_completed_evidence_preserves_exact_old_replay_without_eviction() {
                 )
             })
             .expect("the fixture read owns its installed host call");
-        let first_outcome = world.application.compare_and_commit_application(
+        let first_outcome = world.application.compare_and_commit(
             original,
-            idempotency(91, 91),
+            CommitPlan::ordinary(idempotency(91, 91)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         );
         let WorthQueryApplicationCommitOutcome::Committed(first) = first_outcome else {
@@ -108,9 +109,9 @@ fn held_completed_evidence_preserves_exact_old_replay_without_eviction() {
                 })
                 .expect("the fixture read owns its installed host call");
             let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-                world.application.compare_and_commit_application(
+                world.application.compare_and_commit(
                     program,
-                    idempotency(key, key),
+                    CommitPlan::ordinary(idempotency(key, key)),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 )
             else {
@@ -136,9 +137,9 @@ fn held_completed_evidence_preserves_exact_old_replay_without_eviction() {
                     .clone()
             })
             .expect("the fixture read owns its installed host call");
-        let outcome = world.application.compare_and_commit_application(
+        let outcome = world.application.compare_and_commit(
             replay,
-            idempotency(91, 91),
+            CommitPlan::ordinary(idempotency(91, 91)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         );
         let WorthQueryApplicationCommitOutcome::RecoveredCommitted(replayed) = outcome else {

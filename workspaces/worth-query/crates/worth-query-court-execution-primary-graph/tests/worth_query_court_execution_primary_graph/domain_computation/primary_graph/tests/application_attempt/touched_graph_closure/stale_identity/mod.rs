@@ -1,4 +1,5 @@
 //! A later-resolved identity cannot enter an earlier read basis or contact its value provider.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::application_attempt::touched_graph_closure::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::observation::take_native_field_contacts;
@@ -87,11 +88,11 @@ fn stale_identity_is_refused_before_counted_native_field_provider_work() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
-            mutation,
-            worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(21, 21),
-            AllocationPolicy::SystemAllocation,
-        ),
+        world.application.compare_and_commit(
+mutation,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(21, 21)),
+AllocationPolicy::SystemAllocation,
+),
         worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome::Committed(_)
     ));
     let newer = world

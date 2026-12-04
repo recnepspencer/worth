@@ -54,9 +54,32 @@ fn warm_local_mutation_stays_under_its_allocation_ceiling() {
     commit(0x7761_726d, 8);
     commit(0x7761_726e, 9);
     let ((), warm) = measure_allocations(|| commit(0x7761_726f, 10));
-    assert!(warm.alloc_count > 0, "the allocation window observed the commit");
+    assert!(
+        warm.alloc_count > 0,
+        "the allocation window observed the commit"
+    );
     assert!(
         warm.alloc_count <= WARM_COMMIT_ALLOCATIONS,
         "warm local mutation allocated {warm:?}, ceiling {WARM_COMMIT_ALLOCATIONS}"
     );
+}
+
+#[test]
+fn building_an_ordinary_commit_plan_uses_no_heap_memory() {
+    use worth_query_host::facade::primary_graph::{
+        CommitPlan, WorthQueryApplicationIdempotencyBinding,
+    };
+    use worth_query_testkit_host::facade::host::commit_cost::allocation_probe_is_installed;
+
+    assert!(allocation_probe_is_installed());
+    let idempotency = WorthQueryApplicationIdempotencyBinding::new([1; 32], [2; 32]);
+    let (_, allocations) = measure_allocations(|| {
+        std::hint::black_box(
+            CommitPlan::<fixture::schema::HomeIdentitySchema>::ordinary(idempotency)
+                .for_output_producer(None)
+                .retain_output_observation()
+                .retain_client_observation(),
+        )
+    });
+    assert_eq!(allocations.alloc_count, 0);
 }

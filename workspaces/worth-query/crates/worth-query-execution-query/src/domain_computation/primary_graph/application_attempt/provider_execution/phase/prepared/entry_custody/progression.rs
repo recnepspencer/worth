@@ -1,7 +1,8 @@
 use super::super::super::finish_application_commit;
 use super::super::running::progression::progress_application_commit_with_outer;
 use super::*;
-impl<Schema: ApplicationSchema, Operation, Input, Scope>
+
+impl<Schema: ApplicationSchema, Operation: 'static, Input, Scope>
     CurrentCommitProgram<
         '_,
         '_,
@@ -9,55 +10,28 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         Schema,
         WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
     >
+where
+    Input: Clone + Send + Sync + 'static,
 {
-    pub(crate) fn compare_and_commit_application_inner_with_currentness_and_aftermath(
+    pub(in crate::domain_computation::primary_graph::application_attempt) fn execute_plan(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-        elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
-        aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
+        plan: CommitPlan<'_, Schema>,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        self.compare_and_commit_application_inner_under_coordination(
+    ) -> WorthQueryApplicationCommitOutcome {
+        let (entry, lowered) = match self.lower_plan(execution, plan) {
+            Ok(lowered) => lowered,
+            Err(outcome) => return outcome,
+        };
+        let application = entry.application;
+        let phase = entry.phase;
+        let running = match entry.prepare_managed_application_commit(
             execution,
-            idempotency,
-            elevation_currentness,
-            aftermath_causality,
-            allocation_policy,
-            None,
-            None,
-            ApplicationCommitMode::Publish,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn compare_and_commit_application_inner_under_coordination(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-
-        idempotency: WorthQueryApplicationIdempotencyBinding,
-        elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
-        aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
-        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-        coordination: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
-        outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
-        mode: ApplicationCommitMode,
-    ) -> WorthQueryApplicationCommitOutcome
-    where
-        Input: Clone + Send + Sync + 'static,
-    {
-        let application = self.application;
-        let phase = self.phase;
-        let running = match self.prepare_managed_application_commit(
-            execution,
-            idempotency,
-            elevation_currentness,
-            aftermath_causality,
-            coordination,
-            mode,
+            lowered.idempotency,
+            lowered.currentness,
+            lowered.pending,
+            lowered.coordination,
+            lowered.mode,
         ) {
             Ok(running) => running,
             Err(outcome) => return outcome,
@@ -70,10 +44,10 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
                 execution,
                 phase,
                 application,
-                outer_application,
+                lowered.outer,
                 running.consume(),
                 allocation_policy,
-                coordination,
+                lowered.coordination,
             ),
         )
     }

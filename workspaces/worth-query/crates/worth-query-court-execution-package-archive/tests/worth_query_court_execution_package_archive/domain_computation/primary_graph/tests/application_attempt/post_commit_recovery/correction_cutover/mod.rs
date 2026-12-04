@@ -1,5 +1,6 @@
 //! Real pending custody races cross-branch lookup through the admitted resolver.
 //! The owner-private command marker isolates store/coordination evidence from domain derivation.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::application_attempt::post_commit_recovery::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::provider::correction_idempotency::CorrectionIdempotencyObservation as Observed;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationIdempotencyResolution;
@@ -79,9 +80,9 @@ fn pending_correction_cutover_never_looks_unseen_on_another_branch() {
         .application
         .hold_post_commit_snapshot_failure_for_test()
         .unwrap();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        binding,
+        CommitPlan::ordinary(binding),
         ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(

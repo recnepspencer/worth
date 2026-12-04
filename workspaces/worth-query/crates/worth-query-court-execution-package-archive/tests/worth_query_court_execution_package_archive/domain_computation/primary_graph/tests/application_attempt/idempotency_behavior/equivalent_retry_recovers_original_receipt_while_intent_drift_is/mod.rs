@@ -1,5 +1,6 @@
 //! equivalent retry recovers original receipt while intent drift is denied.
 use crate::domain_computation::primary_graph::tests::application_attempt::idempotency_behavior::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn equivalent_retry_recovers_original_receipt_while_intent_drift_is_denied() {
@@ -33,9 +34,9 @@ fn equivalent_retry_recovers_original_receipt_while_intent_drift_is_denied() {
         .expect("the fixture read owns its installed host call");
 
     let WorthQueryApplicationCommitOutcome::Committed(mut original) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(9, 7),
+            CommitPlan::ordinary(idempotency(9, 7)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -76,9 +77,9 @@ fn equivalent_retry_recovers_original_receipt_while_intent_drift_is_denied() {
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(9, 7),
+            CommitPlan::ordinary(idempotency(9, 7)),
             ExecutionAllocationPolicy::SystemAllocation,
         )
     else {
@@ -162,13 +163,11 @@ fn equivalent_retry_recovers_original_receipt_while_intent_drift_is_denied() {
             admitted_program(&phase, &world, &principal, &account, &request, "different")
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            drift,
-            idempotency(9, 8),
-            ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        drift,
+        CommitPlan::ordinary(idempotency(9, 8)),
+        ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("reusing a key for another intent must be denied");
     };
     assert_eq!(

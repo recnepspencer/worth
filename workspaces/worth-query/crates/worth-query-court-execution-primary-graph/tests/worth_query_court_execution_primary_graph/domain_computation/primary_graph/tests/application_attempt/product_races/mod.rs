@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -90,9 +91,9 @@ fn unrelated_product_drift_preserves_the_prepared_attempt_and_changed_facts_stal
         })
         .expect("the fixture read owns its installed host call");
 
-    let unrelated_outcome = world.application.compare_and_commit_application(
+    let unrelated_outcome = world.application.compare_and_commit(
         unrelated_program,
-        idempotency(1, 1),
+        CommitPlan::ordinary(idempotency(1, 1)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -113,9 +114,9 @@ fn unrelated_product_drift_preserves_the_prepared_attempt_and_changed_facts_stal
         current.product().selected_commit()
     );
     assert_eq!(commit_count(), baseline + 1);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         first,
-        idempotency(2, 2),
+        CommitPlan::ordinary(idempotency(2, 2)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(matches!(
@@ -136,17 +137,17 @@ fn unrelated_product_drift_preserves_the_prepared_attempt_and_changed_facts_stal
         .expect("the fixture read owns its installed host call");
     assert_eq!(commit_count(), baseline + 2);
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             fresh,
-            idempotency(2, 2),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(2, 2)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
     ));
     assert_eq!(commit_count(), baseline + 2);
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         losing,
-        idempotency(3, 3),
+        CommitPlan::ordinary(idempotency(3, 3)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::application_attempt::decision_currentness::assert_changed_decision(outcome, "the sealed status changed");

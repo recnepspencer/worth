@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::resolved_account;
@@ -62,16 +63,16 @@ fn concurrent_equivalent_attempts_publish_one_transaction() {
 
     let (left, right) = std::thread::scope(|scope| {
         let left = scope.spawn(|| {
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 first,
-                idempotency(12, 12),
+                CommitPlan::ordinary(idempotency(12, 12)),
                 worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
         });
         let right = scope.spawn(|| {
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 second,
-                idempotency(12, 12),
+                CommitPlan::ordinary(idempotency(12, 12)),
                 worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
         });
@@ -151,10 +152,10 @@ fn preparation_commit_recovery_and_retry_perform_no_execution_digest_derivation(
 
     world.faults.lose_next_commit_response();
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             first,
-            idempotency(31, 31),
-            worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(31, 31)),
+            worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -168,10 +169,10 @@ fn preparation_commit_recovery_and_retry_perform_no_execution_digest_derivation(
     );
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(31, 31),
-            worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(31, 31)),
+            worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
     ));

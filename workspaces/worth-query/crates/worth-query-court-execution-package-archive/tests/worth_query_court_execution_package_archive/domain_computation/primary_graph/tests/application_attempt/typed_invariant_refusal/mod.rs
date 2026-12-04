@@ -1,5 +1,6 @@
 //! Domain evidence reaches the caller that attempted the installed commit.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_relational::facade::durability::CheckpointAllocatorInspection;
 use worth_relational::facade::durability::CheckpointRecordIdentity;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenial;
@@ -152,12 +153,11 @@ pub fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
             original = Some(
                 world
                     .application
-                    .compare_and_commit_application_in_advancement(
-                        &phase,
-                        program,
-                        worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(199, 199),
-                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                    ),
+                    .compare_and_commit(
+program,
+CommitPlan::ordinary(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency(199, 199)).in_advancement(&phase),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
             );
         });
     let WorthQueryApplicationCommitOutcome::Denied(denial) =

@@ -141,7 +141,7 @@ impl<'run> RegisteredProviderAttemptRuntimeExt<'run> for WorthQueryRegisteredPro
             phase,
             authority.coordination(),
             authority.application(),
-            authority.outer_application(),
+            authority.outer_application().and_then(|outer| outer.outer_application_any()),
             authority.admission().graph_work().authenticating_principal(),
             authority.product,
             authority.admission().publication_request(),

@@ -8,6 +8,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationRequiredOutputConnection,
     WorthQueryApplicationRequiredOutputSource,
 };
+use crate::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
@@ -189,18 +190,13 @@ where
         B::Input: Clone + Send + Sync,
     {
         let application = self.runtime();
-        application
-            .inner
-            .compare_and_commit_application_in_edit_envelope(
-                execution,
-                phase,
-                presented,
-                program,
-                idempotency,
-                unseen,
-                causality,
-                allocation,
-                application,
-            )
+        application.inner.compare_and_commit(
+            program,
+            CommitPlan::ordinary(idempotency)
+                .within_request(phase, execution)
+                .in_edit_envelope(presented, unseen, application)
+                .causality(causality),
+            allocation,
+        )
     }
 }

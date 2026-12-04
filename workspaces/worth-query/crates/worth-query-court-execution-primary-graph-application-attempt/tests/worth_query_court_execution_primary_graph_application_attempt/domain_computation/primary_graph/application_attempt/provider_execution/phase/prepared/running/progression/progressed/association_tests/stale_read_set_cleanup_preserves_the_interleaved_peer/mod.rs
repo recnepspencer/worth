@@ -1,5 +1,6 @@
 //! Stale read set cleanup preserves the interleaved peer.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::progressed::association_tests::*;
 
 #[test]
@@ -19,11 +20,11 @@ let host_custody = active_phase.test_host_request_for_test();
         assert!(matches!(
             world
                 .application
-                .compare_and_commit_application_in_advancement(
-                    phase,
-                    winner,
-                    idempotency(151, 152)
-                , worth_execution::ExecutionAllocationPolicy::SystemAllocation),
+                .compare_and_commit(
+winner,
+CommitPlan::ordinary(idempotency(151, 152)).in_advancement(phase),
+worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+),
             WorthQueryApplicationCommitOutcome::Committed(_)
         ));
         let victim = finish_application_commit(&phase.borrowed_request_for_test(),

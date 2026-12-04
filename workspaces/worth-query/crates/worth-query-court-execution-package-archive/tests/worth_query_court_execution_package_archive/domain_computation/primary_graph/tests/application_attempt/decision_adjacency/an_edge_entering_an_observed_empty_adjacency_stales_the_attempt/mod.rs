@@ -1,5 +1,6 @@
 //! an edge entering an observed empty adjacency stales the attempt.
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn an_edge_entering_an_observed_empty_adjacency_stales_the_attempt() {
@@ -62,16 +63,16 @@ fn an_edge_entering_an_observed_empty_adjacency_stales_the_attempt() {
         .expect("the fixture read owns its installed host call");
 
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             winner,
-            idempotency(31, 31),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(31, 31)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         losing,
-        idempotency(32, 32),
+        CommitPlan::ordinary(idempotency(32, 32)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert_changed_decision(outcome, "the edge entering the sealed empty adjacency");

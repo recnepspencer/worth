@@ -4,6 +4,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::authen
 use crate::domain_computation::primary_graph::tests::application_attempt::idempotency;
 use crate::domain_computation::primary_graph::tests::application_attempt::resolved_account;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use crate::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld;
 use crate::domain_computation::primary_graph::tests::fixture::schema_types::ExactStatusRetentionInput;
@@ -91,9 +92,9 @@ pub fn committed_status_handle(
             (program, admission)
         })
         .unwrap();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(key, key.wrapping_add(1)),
+        CommitPlan::ordinary(idempotency(key, key.wrapping_add(1))),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {

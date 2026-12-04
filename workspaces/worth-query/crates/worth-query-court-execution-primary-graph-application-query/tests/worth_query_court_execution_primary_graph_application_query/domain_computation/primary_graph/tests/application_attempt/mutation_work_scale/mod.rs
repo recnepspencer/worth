@@ -1,4 +1,5 @@
 pub use std::collections::BTreeMap;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 pub use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 pub use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
@@ -331,9 +332,9 @@ pub fn commit_work(
     idempotency_key: u8,
 ) -> worth_query_execution::facade::domain_computation::WorthQueryPrimaryMutationWorkEvidence {
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(idempotency_key, idempotency_key),
+            CommitPlan::ordinary(idempotency(idempotency_key, idempotency_key)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

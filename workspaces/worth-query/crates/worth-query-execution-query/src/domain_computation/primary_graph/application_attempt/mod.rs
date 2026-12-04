@@ -79,3 +79,5 @@ pub use provider_execution::{
     progression_denied, WorthQueryProviderAttemptRegistrationContext,
     WorthQueryRegisteredProviderAttempt,
 };
+
+pub use provider_execution::phase::prepared::entry_custody::CommitPlan;

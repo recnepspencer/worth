@@ -1,4 +1,5 @@
 //! An original effect keeps its first-send and recovery custody after failed cleanup.
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::{AuthorizationWorld, installed_authorization_world, live_scope};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::{authenticated_principal, resolved_account, idempotency};
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::{retained_narrow_status_program_with_binding};
@@ -65,9 +66,9 @@ fn committed_with_failed_cleanup(
         .application
         .schedule_next_managed_cleanup_on_worker_for_test()
         .unwrap();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        binding,
+        CommitPlan::ordinary(binding),
         worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
     );
     drop(worker);

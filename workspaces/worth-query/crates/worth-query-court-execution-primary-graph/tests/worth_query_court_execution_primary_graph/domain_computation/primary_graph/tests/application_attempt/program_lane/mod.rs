@@ -1,5 +1,6 @@
 //! Native direct and producer entry refusals preserve the selected commit.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program_required_program;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::*;
@@ -108,13 +109,11 @@ fn declaration_derived_program_requirement_denies_the_raw_commit_entry() {
         })
         .expect("the fixture read owns its installed host call");
 
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            program,
-            idempotency(37, 37),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        program,
+        CommitPlan::ordinary(idempotency(37, 37)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("a declaration-required program must deny the raw commit entry");
     };
     assert_eq!(
@@ -196,13 +195,11 @@ fn installed_program_denies_raw_commit_for_an_unlisted_operation() {
             )
         })
         .expect("the fixture read owns its installed host call");
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            program,
-            idempotency(38, 38),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        program,
+        CommitPlan::ordinary(idempotency(38, 38)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("an installed program must deny every raw commit entry");
     };
     assert_eq!(
@@ -301,15 +298,14 @@ fn program_output_producer_names_an_operation_not_installed_as_conditional() {
             .application
             .with_application_advancement(&request, |phase| {
                 let execution = &phase.borrowed_request_for_test();
-                world
-                    .application
-                    .compare_and_commit_application_for_program_output_producer(
-                        execution,
-                        &phase,
-                        program,
-                        idempotency(39, 39),
-                        None,
-                    )
+                world.application.compare_and_commit(
+                    program,
+                    CommitPlan::ordinary(idempotency(39, 39))
+                        .within_request(&phase, execution)
+                        .for_output_producer(None)
+                        .retain_output_observation(),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                )
             })
             .unwrap();
         let WorthQueryApplicationCommitOutcome::Denied(denial) = outcome else {

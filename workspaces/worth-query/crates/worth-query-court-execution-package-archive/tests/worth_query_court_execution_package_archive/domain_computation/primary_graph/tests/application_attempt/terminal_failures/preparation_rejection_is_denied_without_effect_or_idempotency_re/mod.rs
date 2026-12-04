@@ -1,5 +1,6 @@
 //! preparation rejection is denied without effect or idempotency residue.
 use crate::domain_computation::primary_graph::tests::application_attempt::terminal_failures::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn preparation_rejection_is_denied_without_effect_or_idempotency_residue() {
@@ -40,13 +41,11 @@ fn preparation_rejection_is_denied_without_effect_or_idempotency_residue() {
         .expect("the fixture read owns its installed host call");
 
     world.faults.reject_next_session_prepare();
-    let WorthQueryApplicationCommitOutcome::Denied(denial) =
-        world.application.compare_and_commit_application(
-            rejected,
-            idempotency(19, 19),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    else {
+    let WorthQueryApplicationCommitOutcome::Denied(denial) = world.application.compare_and_commit(
+        rejected,
+        CommitPlan::ordinary(idempotency(19, 19)),
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    ) else {
         panic!("provider preparation rejection must be a typed denial");
     };
     assert_eq!(
@@ -79,10 +78,10 @@ fn preparation_rejection_is_denied_without_effect_or_idempotency_residue() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             retry,
-            idempotency(19, 19),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(19, 19)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));

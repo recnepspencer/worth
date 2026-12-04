@@ -1,5 +1,6 @@
 //! Direct commit resolution is selected by owner-minted terminal evidence.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::program_fixture::admitted_program;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -46,9 +47,9 @@ fn owner_terminal_evidence_resolves_the_direct_provider_commit() {
         })
         .expect("the fixture read owns its installed host call");
     let WorthQueryApplicationCommitOutcome::Committed(receipt) =
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             program,
-            idempotency(93, 94),
+            CommitPlan::ordinary(idempotency(93, 94)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         )
     else {

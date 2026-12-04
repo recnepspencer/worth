@@ -2,6 +2,7 @@
 //! whether or not a demand manages it. The lineage never names a displaced
 //! generation again, so the owner keeps a release it could not complete.
 
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::*;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::authenticated_principal;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -64,9 +65,9 @@ pub fn with_unmanaged_publications(
                 )
             })
             .expect("the publication fixture opens its preparation call");
-        let outcome = world.application.compare_and_commit_application(
+        let outcome = world.application.compare_and_commit(
             program,
-            idempotency(key, key + 1).bind_source_partition(&partition),
+            CommitPlan::ordinary(idempotency(key, key + 1).bind_source_partition(&partition)),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         );
         let WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {

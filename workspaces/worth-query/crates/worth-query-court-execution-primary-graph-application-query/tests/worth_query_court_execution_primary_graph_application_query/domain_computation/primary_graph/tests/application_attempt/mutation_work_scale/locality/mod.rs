@@ -1,6 +1,7 @@
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use std::time::Instant;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 
@@ -137,9 +138,9 @@ pub fn run_locality(count: usize) -> LocalityRun {
         })
         .expect("the fixture preparation owns its host call");
     let local_edit_start = Instant::now();
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         program,
-        idempotency(101, 101),
+        CommitPlan::ordinary(idempotency(101, 101)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     let local_edit = local_edit_start.elapsed();

@@ -1,5 +1,6 @@
 //! external receipt clones do not pin an evicted historical basis.
 use crate::domain_computation::primary_graph::tests::application_attempt::emitted_effects::*;
+use worth_query_execution::facade::primary_graph::CommitPlan;
 
 #[test]
 fn external_receipt_clones_do_not_pin_an_evicted_historical_basis() {
@@ -75,9 +76,9 @@ fn external_receipt_clones_do_not_pin_an_evicted_historical_basis() {
             })
             .expect("the fixture read owns its installed host call");
         let WorthQueryApplicationCommitOutcome::Committed(original) =
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 first,
-                idempotency(40, 40),
+                CommitPlan::ordinary(idempotency(40, 40)),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             )
         else {
@@ -117,10 +118,10 @@ fn external_receipt_clones_do_not_pin_an_evicted_historical_basis() {
                 })
                 .expect("the fixture read owns its installed host call");
             assert!(matches!(
-                world.application.compare_and_commit_application(
+                world.application.compare_and_commit(
                     program,
-                    idempotency(ordinal + 64, ordinal + 64),
-                    worth_execution::ExecutionAllocationPolicy::SystemAllocation
+                    CommitPlan::ordinary(idempotency(ordinal + 64, ordinal + 64)),
+                    worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 ),
                 WorthQueryApplicationCommitOutcome::Committed(_)
             ));
@@ -134,9 +135,9 @@ fn external_receipt_clones_do_not_pin_an_evicted_historical_basis() {
         );
 
         let WorthQueryApplicationCommitOutcome::RecoveredCommitted(recovered) =
-            world.application.compare_and_commit_application(
+            world.application.compare_and_commit(
                 retry,
-                idempotency(40, 40),
+                CommitPlan::ordinary(idempotency(40, 40)),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,
             )
         else {

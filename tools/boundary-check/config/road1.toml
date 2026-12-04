@@ -1341,7 +1341,8 @@ root = "workspaces/worth-query/crates"
 exclude_paths = [
   "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/governance_materialization.rs",
   "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/carrier.rs",
-  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/governance.rs",
+  "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/commit_plan.rs",
+ "workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/governance.rs",
 ]
 forbidden_identifiers = ["into_governance_commit_parts"]
 guidance = "Only the sealed governance program and its commit custody owner may separate a program from its binding"
@@ -1355,3 +1356,9 @@ exclude_paths = [
 ]
 forbidden_identifiers = ["GovernanceCommitEntrance", "commit_installed_governance_in_advancement"]
 guidance = "Only installed program operation custody can enter the installed governance commit lane"
+
+[[source_identifier_denials]]
+root = "workspaces/worth-query/crates"
+forbidden_identifiers = ["compare_and_commit_application"]
+forbidden_identifier_fragments = ["compare_and_commit_application_"]
+guidance = "Build a CommitPlan and submit it to compare_and_commit; plan kind selects the publication guards."

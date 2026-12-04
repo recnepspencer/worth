@@ -18,7 +18,7 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_attemp
 ///
 /// Built by [`WorthQueryApplicationEffectProgramBuilder`]'s `finish`, which
 /// re-checked current authority and the output correspondence. Hand it to the
-/// application runtime's `compare_and_commit_application` with an idempotency
+/// application runtime's `compare_and_commit` with an idempotency
 /// binding. Building it changed nothing.
 pub struct WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
     pub(crate) inbound_completion: Option<Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>>,

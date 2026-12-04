@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::authenticated;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::link_program;
@@ -136,10 +137,10 @@ fn unrelated_adjacency_growth_preserves_prepared_decision_facts() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             bob_program,
-            idempotency(33, 33),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(33, 33)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::Committed(_)
     ));
@@ -156,9 +157,9 @@ fn unrelated_adjacency_growth_preserves_prepared_decision_facts() {
     assert_ne!(current.selected_commit(), selected.selected_commit());
     assert_eq!(commit_count(), baseline + 1);
 
-    let outcome = world.application.compare_and_commit_application(
+    let outcome = world.application.compare_and_commit(
         alice_program,
-        idempotency(34, 34),
+        CommitPlan::ordinary(idempotency(34, 34)),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
     );
     assert!(
@@ -194,10 +195,10 @@ fn unrelated_adjacency_growth_preserves_prepared_decision_facts() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(matches!(
-        world.application.compare_and_commit_application(
+        world.application.compare_and_commit(
             readmitted,
-            idempotency(34, 34),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation
+            CommitPlan::ordinary(idempotency(34, 34)),
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
         ),
         WorthQueryApplicationCommitOutcome::RecoveredCommitted(_)
     ));
