@@ -1,11 +1,10 @@
 //! A session's derived readings and the refreshes that compare them.
-#[cfg(feature = "gestures-undo")]
-use super::WorthQueryRefusalCategory as Category;
-#[cfg(feature = "gestures-undo")]
-use crate::session::feature_refresh::WorthQueryFeatureRefreshDenial;
-use crate::session::WorthQueryReadDenial;
+use crate::session::{feature_refresh::WorthQueryFeatureRefreshDenial, WorthQueryReadDenial};
 
-use super::summary::{WorthQueryRefusalSummary as Summary, WorthQueryUserFacingRefusal};
+use super::summary::{
+    WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
+    WorthQueryUserFacingRefusal,
+};
 
 impl<Stopped: std::fmt::Debug + Send + Sync + 'static> WorthQueryUserFacingRefusal
     for WorthQueryReadDenial<Stopped>
@@ -15,7 +14,6 @@ impl<Stopped: std::fmt::Debug + Send + Sync + 'static> WorthQueryUserFacingRefus
     }
 }
 
-#[cfg(feature = "gestures-undo")]
 impl<Key, Edit, Refresh, Stopped> WorthQueryUserFacingRefusal
     for WorthQueryFeatureRefreshDenial<Key, Edit, Refresh, Stopped>
 where

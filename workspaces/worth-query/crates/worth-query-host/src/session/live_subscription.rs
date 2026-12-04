@@ -23,7 +23,6 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationWholeResultLiveSubscription as Native,
 };
 
-#[cfg(feature = "schedules")]
 use super::live::LiveSessionAffinity;
 use super::live_slot::LiveSlot;
 use super::{QueryMarker, QueryRow, WorthQueryHostSession};
@@ -86,7 +85,6 @@ where
     QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
     inner: LiveSlot<'home, Schema, Intent>,
-    #[cfg(feature = "schedules")]
     affinity: LiveSessionAffinity,
     current: Option<Snapshot<Schema, Intent>>,
     /// The snapshot an expired-session poll withheld, pending confirmation.
@@ -105,27 +103,21 @@ where
 {
     pub(super) fn from_opened(
         mut inner: Native<'home, Schema, Intent>,
-        #[cfg(feature = "schedules")] affinity: LiveSessionAffinity,
+        affinity: LiveSessionAffinity,
     ) -> Self {
         let current = inner
             .take_initial()
             .expect("opened whole-result live subscription always captures initial snapshot");
-        Self::from_slot(
-            LiveSlot::Direct(inner),
-            current,
-            #[cfg(feature = "schedules")]
-            affinity,
-        )
+        Self::from_slot(LiveSlot::Direct(inner), current, affinity)
     }
 
     pub(super) fn from_slot(
         inner: LiveSlot<'home, Schema, Intent>,
         current: Snapshot<Schema, Intent>,
-        #[cfg(feature = "schedules")] affinity: LiveSessionAffinity,
+        affinity: LiveSessionAffinity,
     ) -> Self {
         Self {
             inner,
-            #[cfg(feature = "schedules")]
             affinity,
             current: Some(current),
             withheld: None,
@@ -134,7 +126,6 @@ where
         }
     }
 
-    #[cfg(feature = "schedules")]
     pub(super) const fn affinity(&self) -> &LiveSessionAffinity {
         &self.affinity
     }

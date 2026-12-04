@@ -14,7 +14,6 @@ use worth_query_execution::facade::primary_graph::{
 };
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
-#[cfg(feature = "schedules")]
 use super::live::LiveSessionAffinity;
 use super::live_subscription::WorthQueryTypedLiveSubscription;
 use super::{QueryBinding, QueryMarker, QueryRow, QueryScope, SessionLive, WorthQueryHostSession};
@@ -115,7 +114,6 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
             .map(|opened| {
                 WorthQueryTypedLiveSubscription::from_opened(
                     opened,
-                    #[cfg(feature = "schedules")]
                     LiveSessionAffinity::of(self.session),
                 )
             })
@@ -155,7 +153,6 @@ impl<'home, Schema: ApplicationSchema, Program> SessionLive<'_, 'home, Schema, P
             .map(|opened| {
                 WorthQueryTypedLiveSubscription::from_opened(
                     opened,
-                    #[cfg(feature = "schedules")]
                     LiveSessionAffinity::of(self.session),
                 )
             })

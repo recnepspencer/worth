@@ -1,5 +1,4 @@
 mod allocation_quote_rules;
-mod cargo_features;
 mod clock_rules;
 mod config;
 mod document_rules;
