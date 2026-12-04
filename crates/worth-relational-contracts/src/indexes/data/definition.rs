@@ -38,9 +38,10 @@ pub enum DerivedIndexKind {
     },
     /// The maintained closure of one recursive relation: every pair of live
     /// `entity_kind` entities joined by a path of live `relation_kind`
-    /// relations, with its shortest distance. A commit that would make a
-    /// shortest path longer than `max_depth`, or the closure larger than
-    /// `max_pairs`, is refused.
+    /// relations, with its shortest distance. A graph with a shortest path
+    /// longer than `max_depth`, or a closure larger than `max_pairs`, keeps
+    /// the closure over budget (edges only; readers walk the relation live)
+    /// rather than refusing the commit.
     RelationReachability {
         relation_kind: crate::identity::data::KindId,
         entity_kind: crate::identity::data::KindId,
