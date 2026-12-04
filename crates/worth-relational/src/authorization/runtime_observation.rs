@@ -78,13 +78,21 @@ impl RelationalRuntime {
             .ok_or(Stop::Native(
                 RelationalAuthorizationObservationDenial::SnapshotUnavailable,
             ))?;
-        super::reachability::evaluate_subject_reach(
+        let closures = self.closures_for(
+            plan.snapshot(),
+            super::reachability_selection::reach_plan_indexes(&plan),
+            execution,
+        )?;
+        let reach = super::reachability::evaluate_subject_reach(
             execution,
             self.aspect_plan_catalog(),
+            &closures,
             &view,
             &plan,
             admission,
-        )
+        )?;
+        record_reachability_work(execution, reach.counters());
+        Ok(reach)
     }
 
     pub fn observe_subject_reach(
@@ -120,15 +128,41 @@ impl RelationalRuntime {
             .ok_or(Stop::Native(
                 RelationalAuthorizationObservationDenial::SnapshotUnavailable,
             ))?;
+        let closures = self.closures_for(
+            plan.snapshot(),
+            super::reachability_selection::plan_indexes(plan),
+            execution,
+        )?;
         let evaluation = super::evaluation::evaluate(
             execution,
             self.aspect_plan_catalog(),
+            &closures,
             &view,
             plan,
             admission,
         )?;
         record_authorization_work(execution, &evaluation);
         Ok(evaluation)
+    }
+
+    /// The closures a read names, selected at its snapshot. A selection the
+    /// request cannot pay for stops the read like any other request stop.
+    fn closures_for<S>(
+        &self,
+        snapshot: &crate::snapshots::data::SnapshotHandle,
+        indexes: impl IntoIterator<Item = crate::indexes::data::DerivedIndexId>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<super::RelationalAuthorizationReachabilityIndexes, Stop<S>> {
+        use crate::facade::runtime::RelationalPinnedReadAdmissionDenial as Pin;
+        self.select_reachability_closures(snapshot, indexes, execution)
+            .map_err(|denial| match denial {
+                Pin::SnapshotUnavailable | Pin::IndexNotInstalled(_) => Stop::Native(
+                    RelationalAuthorizationObservationDenial::SnapshotUnavailable,
+                ),
+                Pin::Request(cause) => {
+                    Stop::Native(RelationalAuthorizationObservationDenial::Execution(cause))
+                }
+            })
     }
 }
 
@@ -150,5 +184,18 @@ fn record_authorization_work(
         Event::AuthorizationEdgeInspected,
         AUTHORIZATION_WORK_IDENTITY,
         evaluation.counters.adjacency_edges_inspected as u64,
+    );
+    record_reachability_work(execution, evaluation.counters);
+}
+
+/// File the maintained-closure entries one read looked up.
+fn record_reachability_work(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    counters: super::RelationalAuthorizationObservationCounters,
+) {
+    execution.record_work_many(
+        worth_execution::WorkLedgerEvent::AuthorizationIndexEntryRead,
+        AUTHORIZATION_WORK_IDENTITY,
+        (counters.reachability_entries_read + counters.reachability_pairs_probed) as u64,
     );
 }

@@ -71,7 +71,7 @@ pub use required_output_origin::{
     OutputOriginHistory, OwnedValidatedOutputOrigins, ValidatedOutputOrigins,
 };
 
-pub mod aggregate_touches;
+pub mod index_row_touches;
 pub mod draft;
 pub mod readmission_memory;
 pub use readmission_memory::{
@@ -88,7 +88,7 @@ pub struct CanonicalCommitEnvelope {
     original_inputs: std::sync::OnceLock<Option<recorded_inputs::RecordedCanonicalInputs>>,
     /// Live exact-envelope acceleration; deep Clone and all codecs omit it.
     pub(crate) live_managed_source_history: LiveManagedSourceHistory,
-    pub(crate) aggregate_touches: aggregate_touches::CommitAggregateTouches,
+    pub(crate) index_row_touches: index_row_touches::CommitIndexRowTouches,
     body: CanonicalCommitEnvelopeBody,
     semantic_result: std::sync::Arc<
         crate::transactions::data::outcomes::commit_semantic_result::RelationalCommitSemanticResult,

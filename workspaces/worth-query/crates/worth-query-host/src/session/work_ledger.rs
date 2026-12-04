@@ -109,6 +109,12 @@ impl<Schema: ApplicationSchema> OperationWorkLedger<Schema> {
         self.authorization(Event::AuthorizationVerdictReused)
     }
 
+    /// Maintained reachability-closure entries authorization reads looked
+    /// up: each entry of a range read and each probed pair.
+    pub fn authorization_index_entries_read(&self) -> u64 {
+        self.authorization(Event::AuthorizationIndexEntryRead)
+    }
+
     fn authorization(&self, event: Event) -> u64 {
         self.sink
             .snapshot()

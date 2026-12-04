@@ -13,6 +13,7 @@ use super::{
 
 pub mod capture;
 pub mod currentness;
+pub mod reachability;
 pub mod storage;
 pub mod wire;
 use std::sync::Arc;
@@ -153,6 +154,10 @@ struct PathDependencies {
     relations: Vec<RelationDependency>,
     adjacencies: Vec<AdjacencyDependency>,
     fields: Vec<FieldDependency>,
+    /// Maintained-closure reads. A path that read no closure writes no
+    /// field, so its wire is unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    reachability: Vec<reachability::ReachabilityReadDependency>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

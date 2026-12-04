@@ -17,18 +17,32 @@ use super::{
     DURABLE_DEPENDENCY_VERSION, MAXIMUM_AUTHORIZATION_DEPENDENCIES,
 };
 
-/// The native directory and projection share the same installed snapshot owner.
+/// The native directory and projection share the same installed snapshot
+/// owner, which also selects the maintained closures a stamp read.
 pub struct RelationalAuthorizationDependencySnapshots<'a> {
     pub projection: ProjectionInputs<'a>,
     pub directory: SnapshotReadDirectory<'a>,
+    pub closures: &'a dyn crate::authorization::reachability_index::RelationalAuthorizationReachabilitySelection,
 }
 
-impl RelationalAuthorizationDependencySnapshots<'_> {
-    pub fn project(self, snapshot: &SnapshotHandle) -> Result<VisibilityProjectionView, Denial> {
+impl<'a> RelationalAuthorizationDependencySnapshots<'a> {
+    /// Project `snapshot` and keep the closure selector for the same owner.
+    pub fn project(
+        self,
+        snapshot: &SnapshotHandle,
+    ) -> Result<
+        (
+            VisibilityProjectionView,
+            &'a dyn crate::authorization::reachability_index::RelationalAuthorizationReachabilitySelection,
+        ),
+        Denial,
+    > {
         if (*snapshot.owner_runtime_instance_id()) != self.projection.runtime_identity {
             return Err(Denial::ForeignRuntime);
         }
+        let closures = self.closures;
         VisibilityProjectionView::from_snapshot(self.projection, self.directory, snapshot)
+            .map(|view| (view, closures))
             .ok_or(Denial::SnapshotUnavailable)
     }
 }
@@ -51,14 +65,29 @@ impl RelationalAuthorizationDurableDependencies {
             return Err(Denial::UnsupportedVersion);
         }
         self.check_wire_limits(execution)?;
-        let view = snapshots.into().project(snapshot)?;
-        self.revisions_match_in_projection(execution, &view)
+        let (view, selection) = snapshots.into().project(snapshot)?;
+        let mut indexes: Vec<_> = self
+            .owned
+            .data
+            .paths
+            .iter()
+            .flat_map(|path| path.reachability.iter().map(|read| read.index()))
+            .collect();
+        indexes.sort_unstable();
+        indexes.dedup();
+        let closures = if indexes.is_empty() {
+            crate::authorization::RelationalAuthorizationReachabilityIndexes::default()
+        } else {
+            selection.select_reachability_indexes(snapshot, &indexes, execution)?
+        };
+        self.revisions_match_in_projection(execution, &view, &closures)
     }
 
     fn revisions_match_in_projection(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         view: &VisibilityProjectionView,
+        closures: &crate::authorization::RelationalAuthorizationReachabilityIndexes,
     ) -> Result<bool, Denial> {
         if !view.is_exact_basis() {
             return Err(Denial::InexactSnapshot);
@@ -140,6 +169,15 @@ impl RelationalAuthorizationDurableDependencies {
             for field in &path.fields {
                 capture::consume(&mut remaining)?;
                 if !field_revision_matches(execution, view, field)? {
+                    return Ok(false);
+                }
+            }
+            for read in &path.reachability {
+                capture::consume(&mut remaining)?;
+                execution
+                    .consult()
+                    .map_err(|stop| Denial::Execution(stop.into()))?;
+                if super::reachability::restamp(closures, read)? != *read {
                     return Ok(false);
                 }
             }

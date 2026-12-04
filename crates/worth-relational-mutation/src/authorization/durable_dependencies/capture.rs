@@ -17,6 +17,7 @@ use super::{
 
 pub fn capture(
     view: &VisibilityProjectionView,
+    closures: &crate::authorization::RelationalAuthorizationReachabilityIndexes,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     evidence: &RelationalAuthorizationObservationEvidence,
 ) -> Result<RelationalAuthorizationDurableDependencies, Denial> {
@@ -129,6 +130,13 @@ pub fn capture(
                 })
             }),
         )?;
+        let reachability = super::storage::capture_list(
+            path.reachability_reads().len(),
+            path.reachability_reads().iter().map(|read| {
+                consume(&mut remaining)?;
+                super::reachability::stamp(closures, *read)
+            }),
+        )?;
         paths.push(PathDependencies {
             matched: path.matched(),
             witness,
@@ -136,6 +144,7 @@ pub fn capture(
             relations,
             adjacencies,
             fields,
+            reachability,
         });
     }
     let data = super::DependencyData {

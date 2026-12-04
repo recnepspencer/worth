@@ -62,11 +62,15 @@ fn actual_snapshot_observation_mints_exact_neutral_evidence() {
             paths_evaluated: 1,
             adjacency_lists_read: 2,
             adjacency_edges_inspected: 2,
+            adjacency_lengths_read: 2,
             relation_records_inspected: 2,
             entity_records_inspected: 5,
             predicate_fields_inspected: 1,
             relation_join_index_lookups: 0,
             relation_join_candidates_inspected: 0,
+            reachability_ranges_read: 0,
+            reachability_entries_read: 0,
+            reachability_pairs_probed: 0,
             maximum_frontier_width: 1,
         }
     );

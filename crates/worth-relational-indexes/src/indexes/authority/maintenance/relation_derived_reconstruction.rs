@@ -1,6 +1,10 @@
-//! Fund the same cold projection through the selected serial or packet owner.
-use super::super::{changes::ChangedRecords, request_payment, work::MaintenanceAdmissionRefusal};
-use super::*;
+//! Cold reconstruction of the kinds derived from relation membership (incoming
+//! aggregates and reachability closures): the same cold projection, funded
+//! through the selected serial or packet owner.
+use super::{
+    changes::ChangedRecords, request_payment, root_view::IndexRootView,
+    work::{MaintenanceAdmissionRefusal, MaintenanceWork},
+};
 use crate::branch::indexes::data::{
     DerivedIndexDefinition, DerivedIndexEntries, DerivedIndexMaintenanceBudget,
 };
@@ -8,9 +12,10 @@ use crate::contracts::execution::{
     denial_cause::RelationalExecutionDenialCause as Cause, packet_memory::PacketKernelContext,
     read_only_packets::PacketBudgetDenial,
 };
+use crate::contracts::indexes::data::maintenance::DerivedIndexMaintenanceDenialKind as Denial;
 use crate::contracts::storage::substrate::maintenance::reconstruction::ReconstructionLane;
 use crate::indexes::projected_field_values::IndexProjectionSource;
-use worth_execution::MapKernelFailure;
+use worth_execution::{ExecutionRequest, MapKernelFailure};
 use worth_relational_branch::internal_port::indexes::data::allocation_accounting::DerivedIndexEntriesOwnerPort as _;
 
 const BUDGET: DerivedIndexMaintenanceBudget = DerivedIndexMaintenanceBudget {
@@ -19,7 +24,7 @@ const BUDGET: DerivedIndexMaintenanceBudget = DerivedIndexMaintenanceBudget {
     maximum_derived_rows: None,
 };
 
-pub(in super::super::super) fn serial(
+pub(in super::super) fn serial(
     lane: &ReconstructionLane<'_>,
     execution: &ExecutionRequest<'_, '_>,
     projection: &IndexProjectionSource<'_>,
@@ -32,7 +37,7 @@ pub(in super::super::super) fn serial(
     .map_err(|denial| cause(denial.kind))
 }
 
-pub(in super::super::super) fn packet(
+pub(in super::super) fn packet(
     lane: &ReconstructionLane<'_>,
     execution: &ExecutionRequest<'_, '_>,
     projection: &IndexProjectionSource<'_>,
@@ -74,7 +79,7 @@ fn project(
 ) -> Result<DerivedIndexEntries, Denial> {
     let view = IndexRootView::from_projection(projection.view())?;
     let records = ChangedRecords::cold(lane, &view, execution, work)?;
-    super::super::cold_projection::project(lane, execution, definition, &view, &records, work)
+    super::cold_projection::project(lane, execution, definition, &view, &records, work)
 }
 
 fn cause(denial: Denial) -> Cause {

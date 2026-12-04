@@ -49,3 +49,34 @@ pub(super) fn visit<Stop>(
     ledger.settle_instrumentation(instrumentation);
     result
 }
+
+/// The length of one current adjacency bucket, without visiting its ids.
+/// The adjacency set keeps each kind's membership count, so this is O(1)
+/// after the bucket's navigation.
+pub(super) fn length<Stop>(
+    head: Option<RelationalRegionHeadView<'_>>,
+    entity: EntityId,
+    kind: KindId,
+    direction: RelationalAdjacencyDirection,
+    instrumentation: &crate::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation,
+    mut prepare: impl FnMut(u64) -> Result<(), Stop>,
+) -> Result<usize, Stop> {
+    prepare(1)?;
+    let Some(head) = head else {
+        return Ok(0);
+    };
+    let direction = match direction {
+        RelationalAdjacencyDirection::Outgoing => AdjacencyDirection::Outgoing,
+        RelationalAdjacencyDirection::Incoming => AdjacencyDirection::Incoming,
+    };
+    let table = head.adjacency(direction);
+    prepare(table.navigation_work_bound() as u64)?;
+    let Some(adjacency) = table.get(entity.slot_index()) else {
+        return Ok(0);
+    };
+    prepare(adjacency.navigation_work_bound() as u64)?;
+    let mut ledger = AdjacencyLeaseLedger::default();
+    let length = ledger.lease_current(Some(adjacency), kind).len();
+    ledger.settle_instrumentation(instrumentation);
+    Ok(length)
+}

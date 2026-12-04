@@ -310,7 +310,8 @@ impl Touched {
                 | Touch::AdjacencyRevision { .. }
                 | Touch::IndexMembership { .. }
                 | Touch::IndexDefinition { .. }
-                | Touch::AggregateTarget { .. } => continue,
+                | Touch::AggregateTarget { .. }
+                | Touch::ReachabilityRow { .. } => continue,
             };
             touched.kinds.insert(record, kind);
         }

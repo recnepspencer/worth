@@ -74,6 +74,7 @@ pub fn stopped(
             | Kind::CandidateIdentityExhausted
             | Kind::IndexMaintenanceBudgetExceeded
             | Kind::IndexGenerationIdentityExhausted
+            | Kind::ReachabilityCapacityExceeded
             | Kind::OriginalEffectReleased
             | Kind::IdempotencyIntentUnverifiable
             | Kind::OperationBodyExecutionRequired

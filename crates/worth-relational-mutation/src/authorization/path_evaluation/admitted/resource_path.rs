@@ -67,6 +67,9 @@ fn predecessors<A: RelationalAuthorizationObservationAdmission>(
             Mode::Single | Mode::All => (false, 1),
         };
         let anchor = super::super::unique_anchor_at(path, index + 1);
+        let indexed = matches!(traversal.mode(), Mode::Transitive { .. })
+            .then(|| super::indexed::IndexedStep::select(context, traversal))
+            .flatten();
         let mut memo = transitive::ClosureMemo::default();
         for target in targets {
             admission::prepare(state.admission, 1, 0)?;
@@ -77,19 +80,18 @@ fn predecessors<A: RelationalAuthorizationObservationAdmission>(
             if !field::live(execution, context, target, target_kind, state)? {
                 continue;
             }
-            let inputs = memo.reach(
-                execution,
-                context,
-                &inverse,
-                target,
-                transitive::Bounds {
-                    include_self,
-                    max_depth: depth,
-                    require_complete: matches!(traversal.mode(), Mode::Transitive { .. })
-                        && path.complete_transitive_required(),
-                },
-                state,
-            )?;
+            let bounds = transitive::Bounds {
+                include_self,
+                max_depth: depth,
+                require_complete: matches!(traversal.mode(), Mode::Transitive { .. })
+                    && path.complete_transitive_required(),
+            };
+            let inputs = match indexed {
+                Some(step) => step
+                    .range(execution, target, step.backward(), bounds, &mut { usize::MAX }, state)?
+                    .expect(/* Proof: no range holds usize::MAX entries. */ "an unbounded range read completes"),
+                None => memo.reach(execution, context, &inverse, target, bounds, state)?,
+            };
             if index != start {
                 for &entity in &inputs {
                     admission::ordered_insert::<A, EntityId>(

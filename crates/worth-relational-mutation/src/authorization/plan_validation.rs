@@ -60,6 +60,19 @@ fn path_kinds_for(
                 actual,
             });
         }
+        let indexed_outside_transitive = traversal.reachability_index().is_some()
+            && !matches!(
+                traversal.mode(),
+                RelationalAuthorizationTraversalMode::Transitive { .. }
+            );
+        if indexed_outside_transitive {
+            return Err(
+                RelationalAuthorizationPlanDenial::InvalidTransitiveTraversal {
+                    path: path_index,
+                    traversal: traversal_index,
+                },
+            );
+        }
         if let RelationalAuthorizationTraversalMode::Transitive { max_depth, .. } = traversal.mode()
         {
             if traversal.from_kind() != traversal.to_kind()

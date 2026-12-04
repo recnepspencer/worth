@@ -27,14 +27,14 @@ const MAXIMUM_ADDRESSES: usize = 1 << 16;
 /// footprint untracked, and nothing is ever concluded from it.
 pub struct ReadFootprintRecorder {
     addresses: RefCell<Option<BTreeSet<Key>>>,
-    requires_aggregate_touches: Cell<bool>,
+    requires_index_row_touches: Cell<bool>,
 }
 
 impl Default for ReadFootprintRecorder {
     fn default() -> Self {
         Self {
             addresses: RefCell::new(Some(BTreeSet::new())),
-            requires_aggregate_touches: Cell::new(false),
+            requires_index_row_touches: Cell::new(false),
         }
     }
 }
@@ -66,7 +66,20 @@ impl ReadFootprintRecorder {
         self.adjacency(target, kind, Direction::Incoming);
         self.record(Key::IndexDefinition(index));
         self.record(Key::AggregateTarget(index, target));
-        self.requires_aggregate_touches.set(true);
+        self.requires_index_row_touches.set(true);
+    }
+
+    /// One root's range of a maintained reachability closure, whatever it
+    /// held. Closure maintenance posts the ranges each commit changed.
+    pub fn reachability_row(
+        &self,
+        index: DerivedIndexId,
+        root: EntityId,
+        direction: worth_relational::facade::indexes::ReachabilityDirection,
+    ) {
+        self.record(Key::IndexDefinition(index));
+        self.record(Key::ReachabilityRow(index, root, direction));
+        self.requires_index_row_touches.set(true);
     }
 
     pub fn relation(&self, relation: RelationId) {
@@ -186,7 +199,7 @@ impl ReadFootprintRecorder {
             .into_inner()
             .map(|addresses| CapturedReadFootprint {
                 addresses: addresses.into_iter().collect(),
-                requires_aggregate_touches: self.requires_aggregate_touches.into_inner(),
+                requires_index_row_touches: self.requires_index_row_touches.into_inner(),
             })
     }
 }
@@ -201,7 +214,7 @@ pub fn direction(relation: RelationDirection) -> Direction {
 /// The addresses one committed read depended on.
 pub struct CapturedReadFootprint {
     addresses: Box<[Key]>,
-    requires_aggregate_touches: bool,
+    requires_index_row_touches: bool,
 }
 
 impl CapturedReadFootprint {
@@ -217,8 +230,8 @@ impl CapturedReadFootprint {
         &self.addresses
     }
 
-    pub(crate) fn requires_aggregate_touches(&self) -> bool {
-        self.requires_aggregate_touches
+    pub(crate) fn requires_index_row_touches(&self) -> bool {
+        self.requires_index_row_touches
     }
 
     /// Whether one committed change can move what the read observed.

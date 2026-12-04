@@ -98,6 +98,11 @@ pub fn visit<E>(
             }
         }
         Touch::AggregateTarget { index, target } => emit(Key::AggregateTarget(*index, *target))?,
+        Touch::ReachabilityRow {
+            index,
+            root,
+            direction,
+        } => emit(Key::ReachabilityRow(*index, *root, *direction))?,
         Touch::IndexDefinition { index } => {
             emit(Key::IndexDefinition(*index))?;
         }

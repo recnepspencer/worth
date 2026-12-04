@@ -13,15 +13,18 @@ pub use worth_relational_mutation::internal_port::authorization::{
     RelationalAuthorizationObservationPlan, RelationalAuthorizationPathCloneStop,
     RelationalAuthorizationPathObservation, RelationalAuthorizationPathPlan,
     RelationalAuthorizationPathWitness, RelationalAuthorizationPlanAdmissionStop,
+    RelationalAuthorizationReachabilityDependency, RelationalAuthorizationReachabilityIndexes,
     RelationalAuthorizationPlanDenial, RelationalAuthorizationPredicate,
     RelationalAuthorizationRelatedEntityConstraint, RelationalAuthorizationSubjectReach,
     RelationalAuthorizationSubjectReachPlan, RelationalAuthorizationTraversal,
-    RelationalAuthorizationTraversalDirection, RelationalAuthorizationTraversalMode,
+    RelationalAuthorizationStepPlan, RelationalAuthorizationTraversalDirection,
+    RelationalAuthorizationTraversalMode, RelationalAuthorizationTraversalSide,
     MAXIMUM_AUTHORIZATION_DEPENDENCIES, MAXIMUM_AUTHORIZATION_DEPENDENCY_BYTES,
 };
 mod recorded_actor;
 pub use recorded_actor::RelationalAuthorizationRecordedActorObservation;
 
+mod reachability_selection;
 mod request_admission;
 mod runtime_dependencies;
 mod runtime_freshness;

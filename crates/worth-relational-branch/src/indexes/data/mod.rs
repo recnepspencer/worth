@@ -10,6 +10,7 @@ pub use worth_relational_contracts::internal_port::indexes::data::definition;
 pub use worth_relational_contracts::internal_port::indexes::data::execution_denial;
 pub use worth_relational_contracts::internal_port::indexes::data::publication_posture;
 pub mod incoming_relation_aggregate;
+pub mod relation_reachability;
 pub mod join_leg_state;
 pub use join_leg_state::{ColdJoinLeg, JoinLegState, JoinLegsState};
 pub mod relation_join_index;
@@ -37,8 +38,9 @@ pub use entry_map::{DerivedIndexEntryMap, DerivedIndexRows};
 pub use maintenance::{
     DerivedIndexMaintenanceAdmissionStop, DerivedIndexMaintenanceBudget,
     DerivedIndexMaintenanceDenial, DerivedIndexMaintenanceDenialKind, DerivedIndexMaintenanceWork,
-    SelectedIndexGenerationAdmissionStop,
+    ReachabilityCapacityLimit, SelectedIndexGenerationAdmissionStop,
 };
+pub use relation_reachability::{ReachabilityDirection, RelationReachabilityIndex};
 pub use worth_relational_contracts::internal_port::indexes::data::discard;
 pub use worth_relational_contracts::internal_port::indexes::data::entry_map;
 pub use worth_relational_contracts::internal_port::indexes::data::maintenance;
@@ -93,6 +95,7 @@ pub enum DerivedIndexEntries {
     RelatedEntityOrdering(DerivedIndexEntryMap<EntityId, RelatedEntityOrderingEntry>),
     RelationJoin(RelationJoinIndex),
     IncomingRelationFieldAggregate(IncomingRelationAggregateIndex),
+    RelationReachability(RelationReachabilityIndex),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

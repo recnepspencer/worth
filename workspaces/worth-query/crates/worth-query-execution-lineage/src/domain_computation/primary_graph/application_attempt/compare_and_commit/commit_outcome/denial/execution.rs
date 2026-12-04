@@ -100,7 +100,8 @@ impl Denial {
                     | Session::ExecutionNestedPatternStopped { .. }
                     | Session::ExecutionWorkerPanicked { .. }
                     | Session::ExecutionUncheckedCustomKernel { .. }
-                    | Session::ExecutionIdentitiesNotCanonical { .. }) => Some(Ok(kind)),
+                    | Session::ExecutionIdentitiesNotCanonical { .. }
+                    | Session::ReachabilityCapacityExceeded) => Some(Ok(kind)),
                     Session::ForeignOperationAttempt
                     | Session::ForeignExecutionBasis
                     | Session::ForeignGraphAuthority
@@ -216,6 +217,7 @@ pub fn execution_kind(
         Ok(Session::ExecutionIdentitiesNotCanonical { partition_identity }) => {
             Kind::ExecutionIdentitiesNotCanonical { partition_identity }
         }
+        Ok(Session::ReachabilityCapacityExceeded) => Kind::ReachabilityCapacityExceeded,
         Ok(Session::OutputCorrespondenceMismatch { .. })
         | Ok(Session::ProjectionContract { .. })
         | Ok(Session::HistoricalVisibility { .. })

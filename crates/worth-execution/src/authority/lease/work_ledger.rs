@@ -24,6 +24,9 @@ pub enum WorkLedgerEvent {
     AuthorizationEdgeInspected,
     /// An authorization currentness verdict reused for the same snapshot.
     AuthorizationVerdictReused,
+    /// Maintained reachability-closure entries an authorization read looked
+    /// up: each entry of a range read and each probed pair.
+    AuthorizationIndexEntryRead,
 }
 
 /// The identity a ledger files one staged node under. Declared identities

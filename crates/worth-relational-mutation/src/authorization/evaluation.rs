@@ -12,6 +12,7 @@ use super::{
 pub fn evaluate<A: RelationalAuthorizationObservationAdmission>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     aspect_plans: &AspectContractPlanCatalog,
+    closures: &super::RelationalAuthorizationReachabilityIndexes,
     view: &VisibilityProjectionView,
     plan: &RelationalAuthorizationObservationPlan,
     admission: &mut A,
@@ -52,7 +53,7 @@ pub fn evaluate<A: RelationalAuthorizationObservationAdmission>(
     for path in plan.paths() {
         paths.push(super::path_evaluation::admitted::evaluate_path(
             execution,
-            aspect_plans,
+            (aspect_plans, closures),
             view,
             plan,
             path,

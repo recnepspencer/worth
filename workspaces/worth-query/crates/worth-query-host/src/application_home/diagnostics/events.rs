@@ -116,6 +116,8 @@ pub struct WorkLedgerSummary {
     pub authorization_edges_inspected: BTreeMap<String, u64>,
     /// Authorization currentness verdicts reused for an unchanged snapshot.
     pub authorization_verdicts_reused: BTreeMap<String, u64>,
+    /// Maintained reachability-closure entries authorization reads looked up.
+    pub authorization_index_entries_read: BTreeMap<String, u64>,
 }
 
 impl WorkLedgerSummary {
@@ -132,6 +134,9 @@ impl WorkLedgerSummary {
                 Work::AuthorizationPathEvaluated => &mut summary.authorization_paths_evaluated,
                 Work::AuthorizationEdgeInspected => &mut summary.authorization_edges_inspected,
                 Work::AuthorizationVerdictReused => &mut summary.authorization_verdicts_reused,
+                Work::AuthorizationIndexEntryRead => {
+                    &mut summary.authorization_index_entries_read
+                }
                 Work::SignalNodeEvaluated => {
                     let node = match identity.split_once('\u{1f}') {
                         Some((stage, node)) => (Some(stage.to_owned()), node.to_owned()),

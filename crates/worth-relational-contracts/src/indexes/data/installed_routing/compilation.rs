@@ -221,6 +221,47 @@ pub(super) fn compile<'a>(
                     )?;
                 }
             }
+            DerivedIndexKind::RelationReachability {
+                relation_kind,
+                entity_kind,
+                ..
+            } => {
+                // Relation lifecycle and endpoint moves change closure edges;
+                // an endpoint's lifecycle removes every edge it carries.
+                allocate::set(
+                    &mut routing.maintenance,
+                    Route::RelationKind(*relation_kind),
+                    1,
+                    pay,
+                )?;
+                allocate::set(
+                    &mut routing.maintenance,
+                    Route::EntityKind(*entity_kind),
+                    1,
+                    pay,
+                )?;
+                allocate::push(
+                    &mut routing.relation_topology,
+                    *relation_kind,
+                    definition.index_id,
+                    1,
+                    pay,
+                )?;
+                allocate::push(
+                    &mut routing.relations,
+                    *relation_kind,
+                    definition.index_id,
+                    1,
+                    pay,
+                )?;
+                allocate::push(
+                    &mut routing.entities,
+                    *entity_kind,
+                    definition.index_id,
+                    1,
+                    pay,
+                )?;
+            }
         }
     }
     for indexes in routing

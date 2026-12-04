@@ -50,7 +50,8 @@ pub(in super::super) fn reconstruct_predecessor(
             | DerivedIndexMaintenanceDenialKind::ForeignCandidate
             | DerivedIndexMaintenanceDenialKind::CandidateUnavailable
             | DerivedIndexMaintenanceDenialKind::CandidateIndexesAlreadyPrepared
-            | DerivedIndexMaintenanceDenialKind::GenerationIdentityExhausted => {
+            | DerivedIndexMaintenanceDenialKind::GenerationIdentityExhausted
+            | DerivedIndexMaintenanceDenialKind::ReachabilityCapacityExceeded { .. } => {
                 DurabilityError::new(
                     RecoveryFailureClass::ReplayFailure,
                     format!("recovered catalog predecessor reconstruction denied: {denial:?}"),

@@ -116,6 +116,7 @@ fn execution_stop(cause: Result<Execution, Control>) -> Option<Denial> {
         | Ok(Execution::CandidateIdentityExhausted)
         | Ok(Execution::IndexMaintenanceBudgetExceeded)
         | Ok(Execution::IndexGenerationIdentityExhausted)
+        | Ok(Execution::ReachabilityCapacityExceeded)
         | Ok(Execution::ProviderIdentityMismatch)
         | Ok(Execution::SessionProtocolUnsupported)
         | Ok(Execution::AllocationDenied)

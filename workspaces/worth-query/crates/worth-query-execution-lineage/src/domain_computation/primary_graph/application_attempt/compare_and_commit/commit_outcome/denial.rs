@@ -93,6 +93,9 @@ pub enum WorthQueryApplicationCommitDenialKind {
     IndexMaintenanceBudgetExceeded,
     /// The owner ran out of index generation identities.
     IndexGenerationIdentityExhausted,
+    /// The write would grow a declared reachability closure past its
+    /// `max_depth` or `max_pairs`.
+    ReachabilityCapacityExceeded,
     /// The idempotency key is already bound to a different intent. New intent needs
     /// a new key.
     IdempotencyIntentDrift,

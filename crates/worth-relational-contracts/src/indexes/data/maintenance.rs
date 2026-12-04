@@ -50,7 +50,22 @@ pub enum DerivedIndexMaintenanceDenialKind {
     CandidateUnavailable,
     CandidateIndexesAlreadyPrepared,
     GenerationIdentityExhausted,
+    /// The commit would grow a declared reachability closure past its
+    /// declaration. The commit is refused and its closure discarded.
+    ReachabilityCapacityExceeded {
+        index: DerivedIndexId,
+        limit: ReachabilityCapacityLimit,
+    },
     Execution(crate::execution::denial_cause::RelationalExecutionDenialCause),
+}
+
+/// The declared ceiling a refused reachability closure would exceed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReachabilityCapacityLimit {
+    /// A shortest path would be longer than the declared `max_depth`.
+    Depth { maximum: u32 },
+    /// The closure would hold more than the declared `max_pairs`.
+    Pairs { maximum: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

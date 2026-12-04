@@ -14,10 +14,32 @@ impl RelationalRuntime {
         evidence: &RelationalAuthorizationObservationEvidence,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RelationalAuthorizationDurableDependencies, Denial> {
-        let view =
+        let (view, _) =
             <RelationalAuthorizationDependencySnapshots as From<&RelationalRuntime>>::from(self)
                 .project(evidence.snapshot())?;
-        capture(&view, execution, evidence)
+        let mut indexes: Vec<_> = evidence
+            .paths()
+            .iter()
+            .flat_map(|path| path.reachability_reads().iter().map(reachability_index))
+            .collect();
+        indexes.sort_unstable();
+        indexes.dedup();
+        let closures = if indexes.is_empty() {
+            super::RelationalAuthorizationReachabilityIndexes::default()
+        } else {
+            use worth_relational_mutation::internal_port::authorization::reachability_index::RelationalAuthorizationReachabilitySelection as _;
+            self.select_reachability_indexes(evidence.snapshot(), &indexes, execution)?
+        };
+        capture(&view, &closures, execution, evidence)
+    }
+}
+
+fn reachability_index(
+    read: &super::RelationalAuthorizationReachabilityDependency,
+) -> crate::indexes::data::DerivedIndexId {
+    use super::RelationalAuthorizationReachabilityDependency as Read;
+    match read {
+        Read::Range { index, .. } | Read::Pair { index, .. } => *index,
     }
 }
 
@@ -26,6 +48,7 @@ impl<'a> From<&'a RelationalRuntime> for RelationalAuthorizationDependencySnapsh
         Self {
             projection: runtime.into(),
             directory: runtime.into(),
+            closures: runtime,
         }
     }
 }

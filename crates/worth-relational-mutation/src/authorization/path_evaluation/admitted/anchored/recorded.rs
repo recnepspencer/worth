@@ -42,6 +42,9 @@ pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
             frontier,
             state,
         ),
+        RelationalAuthorizationTraversalMode::Transitive { .. } if step.indexed => {
+            indexed(step, targets, frontier, state)
+        }
         RelationalAuthorizationTraversalMode::Transitive {
             include_self,
             max_depth,
@@ -81,6 +84,28 @@ pub(super) fn traverse<A: RelationalAuthorizationObservationAdmission>(
             state,
         ),
     }
+}
+
+/// A closure-answered step: each witness extends to every target its
+/// recorded closure reaches. The closure holds live entities only, and its
+/// reads are already the decision's dependencies.
+fn indexed<A: RelationalAuthorizationObservationAdmission>(
+    step: &RecordedStep,
+    targets: &BTreeSet<EntityId>,
+    frontier: &BTreeSet<Witness>,
+    state: &mut State<'_, A>,
+) -> ObservationResult<BTreeSet<Witness>, A> {
+    let mut next = BTreeSet::new();
+    for witness in frontier {
+        admission::prepare(state.admission, 1, 0)?;
+        let Some(reached) = step.reached.get(&witness.current()) else {
+            continue;
+        };
+        for &entity in reached.intersection(targets) {
+            witness.extend_into(entity, &mut next, state)?;
+        }
+    }
+    Ok(next)
 }
 
 /// Record one recorded edge's relation and target, then report whether the

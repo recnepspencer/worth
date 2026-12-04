@@ -129,7 +129,10 @@ pub fn admit_supported_consequences<'a>(
                     || change.kind_id == join.left().external_entity_kind()
                     || change.kind_id == join.right().external_entity_kind()
             }),
-            DerivedIndexKind::EntityField { .. } | DerivedIndexKind::RelationField { .. } => false,
+            // A closure reads relation membership and entity lifecycle only.
+            DerivedIndexKind::EntityField { .. }
+            | DerivedIndexKind::RelationField { .. }
+            | DerivedIndexKind::RelationReachability { .. } => false,
         };
         if unsupported {
             return Err(

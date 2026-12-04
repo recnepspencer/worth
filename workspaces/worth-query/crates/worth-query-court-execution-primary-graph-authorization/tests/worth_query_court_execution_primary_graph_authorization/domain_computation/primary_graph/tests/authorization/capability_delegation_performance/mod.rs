@@ -33,11 +33,15 @@ fn warm_work_per_delegation_link_is_exact_and_independent_of_depth_in_judged_rec
             paths_evaluated: 6,
             adjacency_lists_read: 18,
             adjacency_edges_inspected: 16,
+            adjacency_lengths_read: 0,
             relation_records_inspected: 11,
             entity_records_inspected: 36,
             predicate_fields_inspected: 19,
             relation_join_index_lookups: 1,
             relation_join_candidates_inspected: 1,
+            reachability_ranges_read: 0,
+            reachability_entries_read: 0,
+            reachability_pairs_probed: 0,
             maximum_frontier_width: 1,
         }
     );

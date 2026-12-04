@@ -103,6 +103,9 @@ pub(super) fn capture_quote(
         quote.add_vector::<RelationDependency>(path.relations().len())?;
         quote.add_vector::<AdjacencyDependency>(path.adjacency_lists().len())?;
         quote.add_vector::<FieldDependency>(path.fields().len())?;
+        quote.add_vector::<super::reachability::ReachabilityReadDependency>(
+            path.reachability_reads().len(),
+        )?;
         for (_, locator) in path.fields() {
             let [field] = locator.field_path().fields() else {
                 return Err(Denial::UnsupportedFieldLocator);

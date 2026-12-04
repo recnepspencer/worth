@@ -118,6 +118,7 @@ pub fn classify_denial(denial: &Denial) -> Outcome {
                     | Session::CandidateIdentityExhausted
                     | Session::IndexMaintenanceBudgetExceeded
                     | Session::IndexGenerationIdentityExhausted
+                    | Session::ReachabilityCapacityExceeded
                     | Session::ProviderIdentityMismatch
                     | Session::SessionProtocolUnsupported
                     | Session::ProviderRejected
@@ -204,6 +205,7 @@ pub fn classify_kind(kind: Kind) -> Outcome {
         | Kind::CandidateIdentityExhausted
         | Kind::IndexMaintenanceBudgetExceeded
         | Kind::IndexGenerationIdentityExhausted
+        | Kind::ReachabilityCapacityExceeded
         | Kind::IdempotencyForeignAffinity
         | Kind::IdempotencyIntentDrift
         | Kind::OriginalEffectReleased

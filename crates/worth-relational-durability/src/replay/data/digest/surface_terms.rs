@@ -270,6 +270,20 @@ impl ReplaySurfaceDigestBuilderExt for ReplayDigestBuilder {
                 }
                 self
             }
+            DerivedIndexEntries::RelationReachability(closure) => {
+                self = self.tag(6).usize(closure.edges().relation_count());
+                for (relation, (source, target)) in closure.edges().iter() {
+                    self = self
+                        .relation_id(relation)
+                        .entity_id(source)
+                        .entity_id(target);
+                }
+                self = self.u64(closure.pair_count());
+                for (from, to, depth) in closure.iter_pairs() {
+                    self = self.entity_id(from).entity_id(to).u64(u64::from(depth));
+                }
+                self
+            }
             DerivedIndexEntries::RelationJoin(rows) => {
                 self = self.tag(4).usize(rows.len());
                 for (key, entries) in rows.iter() {

@@ -89,6 +89,38 @@ impl VisibilityProjectionView {
         Ok(Ok(adjacency.structural_revision(kind)))
     }
 
+    /// The number of ids one exact current adjacency list holds: the degree
+    /// the adjacency table already maintains, read without visiting the list.
+    /// `None` on a basis that is not exact (its list must be visited).
+    pub fn exact_adjacency_len<Stop>(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        entity: EntityId,
+        kind: KindId,
+        direction: RelationalAdjacencyDirection,
+        prepare: impl FnMut(u64) -> Result<(), Stop>,
+    ) -> Result<Result<Option<usize>, Stop>, crate::execution::denial_cause::RelationalExecutionDenialCause>
+    {
+        if !self.is_exact_basis() {
+            return Ok(Ok(None));
+        }
+        let lease = self.demand_exact_record_lazy(
+            execution,
+            entity.partition_id,
+            crate::storage::residency::RegionRecordLocus::entity(entity),
+        )?;
+        let head = lease.as_ref().and_then(|l| l.head_view());
+        Ok(super::current_adjacency::length(
+            head,
+            entity,
+            kind,
+            direction,
+            &self.instrumentation,
+            prepare,
+        )
+        .map(Some))
+    }
+
     /// `List` precedes the selected list lookup; each id is borrowed from its
     /// exact pinned substrate. A refusing visitor stops before the next id.
     pub fn try_visit_adjacency_ids<Stop>(

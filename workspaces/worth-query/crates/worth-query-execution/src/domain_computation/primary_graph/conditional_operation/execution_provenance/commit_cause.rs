@@ -30,6 +30,7 @@ pub(super) fn application_commit_cause(
         | Kind::CandidateIdentityExhausted
         | Kind::IndexMaintenanceBudgetExceeded
         | Kind::IndexGenerationIdentityExhausted
+        | Kind::ReachabilityCapacityExceeded
         | Kind::IdempotencyForeignAffinity
         | Kind::IdempotencyIntentDrift
         | Kind::OriginalEffectReleased
