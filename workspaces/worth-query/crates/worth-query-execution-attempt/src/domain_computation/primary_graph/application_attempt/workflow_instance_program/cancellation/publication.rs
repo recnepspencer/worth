@@ -1,5 +1,6 @@
 use worth_foundational::facade::AspectFieldLocator;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 use super::super::super::{
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
@@ -8,7 +9,8 @@ use super::super::super::{
 use super::super::PublishedWorkflowInstanceRef;
 #[must_use = "prepared workflow instance cancellation owns a live application attempt"]
 pub struct PreparedWorkflowInstanceCancellation<Schema, Operation, Input, Scope> {
-    pub program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    pub program:
+        PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
     pub program_revision: ApplicationProgramRevision,
     pub instance: PublishedWorkflowInstanceRef,
     pub cancellation_identity: String,
@@ -61,6 +63,6 @@ impl<Schema, Operation, Input, Scope>
     pub fn request_scope(
         &self,
     ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope {
-        self.program.request_scope()
+        self.program.read_set.admission.publication_request()
     }
 }

@@ -10,6 +10,7 @@ impl<Schema, Operation, Input> ApplicationOperationRef<Schema, Operation, Input>
     ) -> ApplicationOperationBodyBuilder<Schema, Operation, Input> {
         ApplicationOperationBodyBuilder {
             scope: None,
+            deletes_scope: false,
             steps: Vec::new(),
             values: Vec::new(),
             retirements: Vec::new(),

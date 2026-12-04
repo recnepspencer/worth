@@ -44,6 +44,7 @@ pub fn read_continuation_page<
         &read_plan::ReadPlan::of(plan),
         &[index_id],
         WorthQueryApplicationReadExecutionDenialKind::ContinuationIndexUnavailable,
+        None,
     )?;
     let runtime = &pinned;
     let (selection, _) = select_bounded_roots(

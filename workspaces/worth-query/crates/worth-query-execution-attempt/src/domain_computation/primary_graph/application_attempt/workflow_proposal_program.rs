@@ -1,13 +1,14 @@
 use super::workflow_transition_program::{advance::timeout, publication::PreparedWorkflowDeadline};
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
-use crate::domain_computation::primary_graph::application_attempt::effect_program::model::EffectProgramCore;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
     deadline_elapsed, WorkflowDeadlineAdmission, WorkflowPreparationTime,
 };
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
 use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationStructuredValueBinding},
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
@@ -245,43 +246,32 @@ where
             None,
         )?.retaining_captured_inputs(proposal.take_captured_support()?))
     };
-    Ok(WorkflowProposalPreparation::Proposal(PreparedWorkflowProposal {
-        program: WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-        authored_stages: Vec::new(),
-        producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: admitted.into_read_set(),
-            inbound_completion: None,
-
-            core: EffectProgramCore {
-                effects,
-                conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Platform,
-                persistent_names: Default::default(),
-                output_correspondence: Default::default(),
-                retain_output_demand_observation: false,
-                retain_client_observation: false,
-                producer_required_invariants: &[],
-                output_currentness_facts: None,
-            content_attachments: Default::default(),
-            },
+    Ok(WorkflowProposalPreparation::Proposal(
+        PreparedWorkflowProposal {
+            program: PreparedSpecialization::seal_specialized(
+                WorthQueryApplicationEffectProgram::from_specialized_effects(
+                    admitted.into_read_set(),
+                    WorthQueryApplicationEffectPosture::Platform,
+                    effects,
+                    None,
+                ),
+            ),
+            program_revision: *compiled.program_revision(),
+            transition_identity_locator: layout.transition.identity.clone(),
+            proposal_identity_locator: layout.proposal.identity.clone(),
+            proposal_node_path_locator: layout.proposal.node_path.clone(),
+            proposal_context_identity: derive_workflow_proposal_context_identity(
+                instance.entity_id(),
+            ),
+            instance,
+            operation: Operation::IDENTIFIER.to_owned(),
+            input_type: input_type.as_str().to_owned(),
+            input_identity,
+            source_identity,
+            captured_identity: captured.identity,
+            progress_update,
         },
-        program_revision: *compiled.program_revision(),
-        transition_identity_locator: layout.transition.identity.clone(),
-        proposal_identity_locator: layout.proposal.identity.clone(),
-        proposal_node_path_locator: layout.proposal.node_path.clone(),
-        proposal_context_identity: derive_workflow_proposal_context_identity(
-            instance.entity_id(),
-        ),
-        instance,
-        operation: Operation::IDENTIFIER.to_owned(),
-        input_type: input_type.as_str().to_owned(),
-        input_identity,
-        source_identity,
-        captured_identity: captured.identity,
-        progress_update,
-    }))
+    ))
 }
 
 impl<Schema, Operation, Input, Scope>

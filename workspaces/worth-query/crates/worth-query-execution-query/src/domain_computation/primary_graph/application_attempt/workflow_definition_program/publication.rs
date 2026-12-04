@@ -1,5 +1,5 @@
-use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
-pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_definition_program::publication::*;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::specialized::InstalledAdmission;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_definition_program::publication::*;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -31,33 +31,14 @@ where
             content_identity_locator,
             workflow_intent_identity,
         ) = prepared.into_parts();
-        let outcome = match self.validate_commit_program_in_advancement(phase, program) {
-            Err(refusal) => refusal,
-            Ok(entry) => {
-                let presented = match self
-                    .installed_program_support()
-                    .ok_or_else(
-                        super::super::WorthQueryApplicationCommitDenial::application_program_required,
-                    )
-                    .and_then(|support| support.present_for_commit(&program_revision))
-                {
-                    Ok(presented) => presented,
-                    Err(denial) => {
-                        return WorkflowDefinitionPublicationOutcome::Application(
-                            WorthQueryApplicationUncommitted::Denied(denial),
-                        );
-                    }
-                };
-                entry.execute_plan(
-                    execution,
-                    CommitPlan::ordinary(
-                        idempotency.bind_workflow_definition(&workflow_intent_identity),
-                    )
-                    .for_program_action(&presented),
-                    crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-                )
-            }
-        };
+        self.settle_installed_lifecycle(
+            execution,
+            phase,
+            program,
+            idempotency.bind_workflow_definition(&workflow_intent_identity),
+            &program_revision,
+            InstalledAdmission::ReadmitFirst,
+            |outcome| {
         match outcome.landed() {
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Live { receipt }) => project_published(
                 receipt,
@@ -67,5 +48,7 @@ where
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Recovered(receipt)) => WorkflowDefinitionPublicationOutcome::RecoveredCommitted(receipt),
             Err(uncommitted) => WorkflowDefinitionPublicationOutcome::Application(uncommitted),
         }
+            },
+        )
     }
 }

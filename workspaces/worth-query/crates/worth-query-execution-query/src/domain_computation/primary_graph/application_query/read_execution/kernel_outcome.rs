@@ -166,9 +166,13 @@ where
     Schema: ApplicationSchema,
     QueryResult: WorthQueryApplicationProjection<Schema, Query>,
 {
+    let record_row_bytes = !tree_row_bytes.is_empty() || max_projected_bytes.is_some();
     let projected = decode.run(execution, |session| {
         let mut rows = Vec::with_capacity(tree.raw_rows().len());
-        let mut effective_bytes = Vec::with_capacity(tree.raw_rows().len());
+        let mut effective_bytes = Vec::new();
+        if record_row_bytes {
+            effective_bytes.reserve_exact(tree.raw_rows().len());
+        }
         let mut acc_bytes = 0usize;
         let mut truncated = false;
         for (idx, node) in tree.iter().enumerate() {
@@ -202,7 +206,9 @@ where
                 }
                 acc_bytes = next_total;
             }
-            effective_bytes.push(row_bytes);
+            if record_row_bytes {
+                effective_bytes.push(row_bytes);
+            }
             rows.push(value);
         }
         Ok((rows, effective_bytes, truncated))

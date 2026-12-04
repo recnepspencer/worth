@@ -1,6 +1,7 @@
 //! proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/elevation_lifecycle_effects.rs:1-86 sha256:6dcf99678484086b2f9ccb575bc36a0ee7e1abc6a182740a85896be61bb3a517
 //! proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/elevation_lifecycle_facts.rs:1-314 sha256:00711cf32967fff4ecce068d710ec98544f51938bd2ee319d6d441bbd9bff351
 //! proof-mirror: workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/primary_graph/application_attempt/elevation_lifecycle_emission.rs:1-45 sha256:843da42e0448f0c669732c94528d2d9a2a383696c0379166ced16cba1d6e6353
+//! proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_attempt/provider_execution/phase/prepared/entry_custody/specialized.rs:89-131 sha256:bb60412f7013bcd06eecc0a4315461ceaf963dc22cbdf5ddef3d50f6bf90b18c
 //! The checked keys represent the full payload of one selected effect or fact.
 //! Effect keys retain entity selectors, fields, partition and ordered endpoints.
 //! Fact keys retain the observed selectors and values used by the matcher.
@@ -177,4 +178,68 @@ fn lifecycle_facts_are_exact(
     true
 }
 
+
+enum WorkflowPublicationKind {
+    DefinitionPublication,
+    DefinitionRetirement,
+    InstanceStart,
+    Proposal,
+    Advance,
+    Cancellation,
+    Deadline,
+}
+
+enum WorkflowAdmission {
+    Readmitted,
+    EntryDenied,
+    ProgramRequired,
+}
+
+spec fn definition_readmission_first(kind: WorkflowPublicationKind) -> bool {
+    matches!(kind, WorkflowPublicationKind::DefinitionPublication
+        | WorkflowPublicationKind::DefinitionRetirement)
+}
+
+/// The two workflow entrances admit the same authority conjunction. They
+/// preserve distinct first refusals when both authorities fail. Incarnation
+/// is separately checked only by the membership-first entrance.
+fn admit_workflow_publication(
+    kind: WorkflowPublicationKind,
+    installed: bool,
+    incarnation: bool,
+    presented: bool,
+) -> (admission: WorkflowAdmission)
+    ensures
+        matches!(admission, WorkflowAdmission::Readmitted)
+            <==> installed && presented && (definition_readmission_first(kind) || incarnation),
+        matches!(admission, WorkflowAdmission::ProgramRequired)
+            <==> !presented && (!definition_readmission_first(kind) || installed),
+        matches!(admission, WorkflowAdmission::EntryDenied)
+            <==> if definition_readmission_first(kind) {
+                !installed
+            } else {
+                presented && (!installed || !incarnation)
+            },
+{
+    match kind {
+        WorkflowPublicationKind::DefinitionPublication | WorkflowPublicationKind::DefinitionRetirement => {
+            if !installed {
+                WorkflowAdmission::EntryDenied
+            } else if !presented {
+                WorkflowAdmission::ProgramRequired
+            } else {
+                WorkflowAdmission::Readmitted
+            }
+        }
+        _ => {
+            if !presented {
+                WorkflowAdmission::ProgramRequired
+            } else if !incarnation || !installed {
+                WorkflowAdmission::EntryDenied
+            } else {
+                WorkflowAdmission::Readmitted
+            }
+        }
+    }
+}
 }

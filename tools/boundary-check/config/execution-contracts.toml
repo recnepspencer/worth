@@ -1,3 +1,13 @@
 # Register a contract only with its owning trait path, the implementing
 # crate, and the owner ruling explaining the direction.
-contracts = []
+[[contracts]]
+trait_path = "worth_query_execution_kernel::candidate_validation::CandidateExecutor"
+owner = "worth-query-execution-kernel"
+implementation = "worth-query-execution-invariants"
+reason = "#773 K3: evaluate the candidate's installed rules before the kernel admits publication."
+
+[[contracts]]
+trait_path = "worth_query_execution_kernel::specialized_publication::SpecializedProgram"
+owner = "worth-query-execution-kernel"
+implementation = "worth-query-execution-query"
+reason = "#773 K1: specialize admission and outcome mapping around the one candidate publication pipeline."

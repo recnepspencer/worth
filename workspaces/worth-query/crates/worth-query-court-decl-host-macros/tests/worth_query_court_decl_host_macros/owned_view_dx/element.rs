@@ -93,8 +93,7 @@ pub struct SolveElement {
 #[worth_query(
     schema = SketchSchema, context = Desktop, namespace = OWNED_VIEW, member,
     input = RetireSketchInput, operation = RetireSketchOp, binding = RetireSketchBinding,
-    delivery = SketchRetired, result = UnitApplicationValueBinding,
-    decision = ObservedTarget<Sketch>, program, principal_only,
+    delivery = SketchRetired, body, program, principal_only,
     access(
         read_entities: [Sketch];
         read_fields: [SketchRow::COL.id];
@@ -230,29 +229,5 @@ impl OperationHandler<SketchSchema, SolveElementBinding> for ElementHandler {
         let solve = Solve::Constrained { certificate };
         view.write_one_of(&element, &solve, &mut |_, _| Ok(()))
             .map_err(execution)
-    }
-}
-
-impl OperationHandler<SketchSchema, RetireSketchBinding> for ElementHandler {
-    fn decide(
-        &self,
-        input: &RetireSketch,
-        reader: &mut DecisionReader<'_, '_, '_, SketchSchema, RetireSketchBinding>,
-    ) -> Result<ObservedTarget<Sketch>, Failure> {
-        let mut view = reader.fragment(Records).map_err(execution)?;
-        let sketch = sketch(&mut view, input.sketch)?;
-        view.observe(&sketch).map_err(execution)?;
-        view.target(&sketch).map_err(execution)
-    }
-
-    fn build_candidate(
-        &self,
-        _: &RetireSketch,
-        decision: ObservedTarget<Sketch>,
-        writer: &mut CandidateWriter<'_, SketchSchema, RetireSketchBinding>,
-    ) -> Result<(), Failure> {
-        let mut view = writer.fragment(Records).map_err(execution)?;
-        let sketch = view.target(&decision).map_err(execution)?;
-        view.delete(&sketch).map_err(execution)
     }
 }

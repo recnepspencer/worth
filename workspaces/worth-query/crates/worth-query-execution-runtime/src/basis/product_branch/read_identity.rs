@@ -42,6 +42,18 @@ impl WorthQueryProductBranchReadIdentity {
         position.matches_observation(observation) && basis == observation.basis().identity()
     }
 
+    /// Compare every retained axis without constructing an owned identity.
+    pub(crate) fn matches_exact_observation(&self, observation: &ProductBranchObservation) -> bool {
+        let Self {
+            position,
+            basis,
+            output_history_cutoff,
+        } = self;
+        position.matches_observation(observation)
+            && basis == observation.basis().identity()
+            && *output_history_cutoff == observation.output_history_cutoff()
+    }
+
     pub fn same_branch_occurrence_observation(
         &self,
         observation: &ProductBranchObservation,

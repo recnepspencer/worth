@@ -35,7 +35,9 @@
 /// operation as pure (no external effect, no aftermath). A `body_action(Binding, Delivery)` declares its operation and
 /// binding, derives its delivery root and installs the schema-owned
 /// operation body through the contribution's existing body owner; it takes
-/// no handler value.
+/// no handler value. Its `operation:` expression can return the definition or
+/// `Result<Definition, ApplicationOperationBodyAuthoringDenial>`. A refusal
+/// stops schema construction and retains the operation and cause.
 /// Use `body_action_ref` if an earlier member of the same contribution owns
 /// the body and its mutation binding, for example a typed correction member.
 /// Any action member may append `as ActionAlias` (or `as ActionAlias<S, T>`

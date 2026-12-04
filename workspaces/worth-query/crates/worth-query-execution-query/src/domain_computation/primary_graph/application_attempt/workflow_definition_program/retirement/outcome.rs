@@ -1,10 +1,9 @@
-use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::specialized::InstalledAdmission;
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationUncommitted,
+    WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationUncommitted,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
@@ -28,34 +27,16 @@ where
     where
         Input: Clone + Send + Sync + 'static,
     {
-        use worth_query_execution_attempt::facade::ports::WorkflowDefinitionRetirementPort as _;
         let (program, program_revision, definition, workflow_intent_identity) =
-            prepared.into_retirement_commit_parts();
-        let outcome = match self.validate_commit_program_in_advancement(phase, program) {
-            Err(refusal) => refusal,
-            Ok(entry) => {
-                let presented = match self
-                    .installed_program_support()
-                    .ok_or_else(WorthQueryApplicationCommitDenial::application_program_required)
-                    .and_then(|support| support.present_for_commit(&program_revision))
-                {
-                    Ok(presented) => presented,
-                    Err(denial) => {
-                        return WorkflowDefinitionRetirementOutcome::Application(
-                            WorthQueryApplicationUncommitted::Denied(denial),
-                        );
-                    }
-                };
-                entry.execute_plan(
-                    execution,
-                    CommitPlan::ordinary(
-                        idempotency.bind_workflow_definition(&workflow_intent_identity),
-                    )
-                    .for_program_action(&presented),
-                    crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-                )
-            }
-        };
+            prepared.into_commit_parts();
+        self.settle_installed_lifecycle(
+            execution,
+            phase,
+            program,
+            idempotency.bind_workflow_definition(&workflow_intent_identity),
+            &program_revision,
+            InstalledAdmission::ReadmitFirst,
+            |outcome| {
         let receipt = match outcome.landed() {
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Live { receipt }) => receipt,
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Recovered(receipt)) => return WorkflowDefinitionRetirementOutcome::RecoveredCommitted(receipt),
@@ -63,13 +44,10 @@ where
                 return WorkflowDefinitionRetirementOutcome::Application(uncommitted)
             }
         };
-        WorkflowDefinitionRetirementOutcome::Retired(PreparedWorkflowDefinitionRetirement::<
-            Schema,
-            Operation,
-            Input,
-            Scope,
-        >::complete_retirement(
+        WorkflowDefinitionRetirementOutcome::Retired(PerformedWorkflowDefinitionRetirement::from_commit(
             definition, receipt
         ))
+            },
+        )
     }
 }

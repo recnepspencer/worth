@@ -268,20 +268,14 @@ impl<Schema: ApplicationSchema, K: GovernanceLifecycleKind, Operation, Input, Sc
             phase,
         } = self;
         let (plan, program, binding) = CommitPlan::lifecycle(program, idempotency);
-        if let Some(denial) = direct_denial {
-            return K::outcome(WorthQueryApplicationCommitOutcome::Denied(denial), binding);
-        }
-        let outcome = CurrentCommitProgram {
+        CurrentCommitProgram {
             application,
             program,
             phase,
         }
-        .execute_plan(
-            execution,
-            plan,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        );
-        K::outcome(outcome, binding)
+        .settle_exact_lifecycle(execution, plan, direct_denial, |outcome| {
+            K::outcome(outcome, binding)
+        })
     }
 }
 

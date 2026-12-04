@@ -1,4 +1,6 @@
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 pub mod publication;
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
@@ -115,7 +117,14 @@ where
     let definition = compiled.definition();
     let definition_content_identity = compiled.content_identity().clone();
     let program_revision = *compiled.program_revision();
-    let program = WorthQueryApplicationEffectProgram::workflow_effects(reads, effects, None);
+    let program = PreparedSpecialization::seal_specialized(
+        WorthQueryApplicationEffectProgram::from_specialized_effects(
+            reads,
+            WorthQueryApplicationEffectPosture::Platform,
+            effects,
+            None,
+        ),
+    );
     Ok(PreparedWorkflowInstanceStart {
         program,
         program_revision,

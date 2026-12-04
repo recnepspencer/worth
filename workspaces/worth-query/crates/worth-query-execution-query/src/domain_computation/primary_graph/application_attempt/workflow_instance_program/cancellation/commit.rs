@@ -1,4 +1,4 @@
-use crate::domain_computation::primary_graph::application_attempt::CommitPlan;
+use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::entry_custody::specialized::InstalledAdmission;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use worth_foundational::facade::{AspectValue, InternedString};
 use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
@@ -6,10 +6,7 @@ use worth_query_execution_runtime::facade::request_execution::phase_custody::exe
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
-use super::super::super::{
-    WorthQueryApplicationCommitDenial, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryApplicationUncommitted,
-};
+use super::super::super::WorthQueryApplicationIdempotencyBinding;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 
 use worth_query_execution_attempt::facade::primary_graph::application_attempt::workflow_instance_program::cancellation::publication::{PerformedWorkflowInstanceCancellation, PreparedWorkflowInstanceCancellation, WorkflowInstanceCancellationOutcome};
@@ -46,28 +43,15 @@ where
             cancellation_identity_locator,
             performed,
         } = prepared;
-        let presented = match self
-            .installed_program_support()
-            .ok_or_else(WorthQueryApplicationCommitDenial::application_program_required)
-            .and_then(|support| support.present_for_commit(&program_revision))
-        {
-            Ok(presented) => presented,
-            Err(denial) => {
-                return WorkflowInstanceCancellationOutcome::Application(
-                    WorthQueryApplicationUncommitted::Denied(denial),
-                );
-            }
-        };
-        let receipt = match self
-            .compare_and_commit(
-                program,
-                CommitPlan::ordinary(idempotency.bind_workflow_instance(&intent_identity))
-                    .within_request(phase, execution)
-                    .for_program_action(&presented),
-                crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-            )
-            .landed()
-        {
+        self.settle_installed_lifecycle(
+            execution,
+            phase,
+            program,
+            idempotency.bind_workflow_instance(&intent_identity),
+            &program_revision,
+            InstalledAdmission::PresentFirst,
+            |outcome| {
+        let receipt = match outcome.landed() {
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Live { receipt }) => receipt,
             Ok(crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationLandedCommit::Recovered(receipt)) => return WorkflowInstanceCancellationOutcome::RecoveredCommitted(receipt),
             Err(uncommitted) => {
@@ -88,5 +72,7 @@ where
             receipt,
             performed,
         })
+            },
+        )
     }
 }

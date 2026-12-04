@@ -314,7 +314,7 @@ pub mod admitted_operation_port;
 mod authoring_savepoint;
 pub use authoring_savepoint::*;
 pub mod authenticated_and_recovery_port;
-pub mod commit_and_retirement;
+pub mod commit_authorization;
 mod complete_read_set_methods_port;
 pub mod complete_read_set_port;
 mod effect_program_builder_port;
@@ -330,7 +330,7 @@ pub mod workflow_read_set;
 pub use {
     admitted_operation_port::{AdmittedOperationExecutionPort, OperationAdmission},
     authenticated_and_recovery_port::*,
-    commit_and_retirement::{CommitAuthorizationRuntimePort, WorkflowDefinitionRetirementPort},
+    commit_authorization::CommitAuthorizationRuntimePort,
     complete_read_set_methods_port::*,
     complete_read_set_port::{CompleteReadSetInternalPort, CompleteReadSetParts},
     effect_program_builder_port::*,

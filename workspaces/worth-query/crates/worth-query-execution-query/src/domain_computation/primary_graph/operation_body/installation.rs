@@ -277,6 +277,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             values: super::value::install(schema, body, Binding::IDENTITY)?,
             selection_reads: super::selection::installed_reads(body),
             outputs: super::output::install_outputs::<Schema, Binding>(schema, body)?,
+            scope_deletion: body.deletes_scope().then(|| {
+                worth_query_declaration::facade::application_schema::ApplicationOperationProgramTarget::Delete {
+                    entity: Binding::scope_field().entity().to_owned(),
+                }
+            }),
             body: body.clone(),
             marker: PhantomData,
             input_bindings,

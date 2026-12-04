@@ -161,7 +161,7 @@ pub(super) fn decode(
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ApplicationOperationBodyProgram, Denial> {
     let version = input.u16()?;
-    if !matches!(version, 1..=creation_fields::ADMISSION_TIME_PROFILE) {
+    if !matches!(version, 1..=version::SCOPE_DELETION_PROFILE) {
         return Err(Denial::new(Kind::UnsupportedRecordVariant));
     }
     let scope = if version >= 8 {
@@ -318,6 +318,7 @@ pub(super) fn decode(
             creation,
             requirements,
         )
+        .with_untrusted_scope_deletion(ARCHIVE_DECODE, version == version::SCOPE_DELETION_PROFILE)
         .with_untrusted_outputs(outputs)
         .with_untrusted_succession(succession)
         .with_untrusted_external_emission(external_emission)

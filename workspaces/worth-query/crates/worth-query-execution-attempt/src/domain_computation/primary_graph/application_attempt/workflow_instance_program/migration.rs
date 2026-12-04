@@ -7,6 +7,8 @@
 //! the instance on its own branch is untouched.
 use crate::domain_computation::primary_graph::application_attempt::check_request_live;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 pub mod lineage;
@@ -295,7 +297,14 @@ where
         instance_identity_locator: layout.instance.identity.clone(),
         start_path: resumed.start_path().to_owned(),
         supersession: None,
-        program: WorthQueryApplicationEffectProgram::workflow_effects(reads, effects, None),
+        program: PreparedSpecialization::seal_specialized(
+            WorthQueryApplicationEffectProgram::from_specialized_effects(
+                reads,
+                WorthQueryApplicationEffectPosture::Platform,
+                effects,
+                None,
+            ),
+        ),
     })
 }
 

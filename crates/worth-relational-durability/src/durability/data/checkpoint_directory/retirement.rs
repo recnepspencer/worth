@@ -73,7 +73,8 @@ impl RelationalCheckpointDirectory {
             retired_member: None,
             _memory: retirement.memory,
         };
-        Box::write(retirement.storage, payload)
+        let initialized: Box<DirectoryRetirementPayload> = Box::write(retirement.storage, payload);
+        initialized
     }
 }
 

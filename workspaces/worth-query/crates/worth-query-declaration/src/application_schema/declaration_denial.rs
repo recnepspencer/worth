@@ -20,6 +20,10 @@ pub enum ApplicationSchemaDeclarationDenial {
         cause: crate::application_aftermath::DeclaredCorrectionMechanismDenial,
     },
 
+    InvalidOperationBody {
+        operation: String,
+        cause: super::ApplicationOperationBodyAuthoringDenial,
+    },
     InvalidQueryDefinition {
         owner: String,
         query: String,
@@ -287,6 +291,7 @@ impl std::error::Error for ApplicationSchemaDeclarationDenial {
         match self {
             Self::InvalidApplicationDerivedRelation { cause, .. } => Some(cause),
             Self::InvalidAuthorizationRule(cause) => Some(cause),
+            Self::InvalidOperationBody { cause, .. } => Some(cause),
             _ => None,
         }
     }

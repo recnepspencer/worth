@@ -15,6 +15,7 @@ use super::{
 
 pub struct ApplicationOperationBodyBuilder<Schema, Operation, Input> {
     pub(super) scope: Option<String>,
+    pub(super) deletes_scope: bool,
     pub(super) steps: Vec<ApplicationOperationBodyScopeField>,
     pub(super) values: Vec<super::ApplicationOperationBodyValueProgram>,
     pub(super) retirements: Vec<super::ApplicationOperationBodyOwnedSelectionRetirement>,
@@ -32,6 +33,7 @@ pub struct ApplicationOperationBodyBuilder<Schema, Operation, Input> {
     marker: PhantomData<fn(Input) -> (Schema, Operation)>,
 }
 
+mod deletion;
 mod entrance;
 
 impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation, Input> {
@@ -155,6 +157,7 @@ impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation
             && self.reference_inputs.is_empty()
             && self.path_value_assignments.is_empty()
             && creation.is_none()
+            && !self.deletes_scope
             && self.outputs.is_empty()
             && self.external_emission.is_none()
             && self.effect_emission.is_none()
@@ -168,6 +171,7 @@ impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation
             creation,
             self.requirements,
         )
+        .with_untrusted_scope_deletion(ARCHIVE_DECODE, self.deletes_scope)
         .with_untrusted_outputs(self.outputs)
         .with_untrusted_succession(self.succession)
         .with_untrusted_external_emission(self.external_emission)
@@ -182,6 +186,9 @@ impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation
             .with_untrusted_path_input_expectations(self.path_input_expectations)
             .with_untrusted_path_value_assignments(self.path_value_assignments);
         let program = program.with_untrusted_reference_inputs(self.reference_inputs);
+        if !program.has_valid_scope_deletion() {
+            return Err(ApplicationOperationBodyAuthoringDenial::InvalidScopeDeletion);
+        }
         super::reference_input::validate_shape(&program)?;
         program.validate_path_bindings()?;
         if !program.has_supported_retiring_replacement()

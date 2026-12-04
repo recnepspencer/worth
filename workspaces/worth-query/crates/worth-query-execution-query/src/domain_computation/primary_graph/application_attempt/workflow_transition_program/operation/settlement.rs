@@ -4,6 +4,7 @@ use worth_query_execution_attempt::facade::ports::WorkflowOperationInternalPort 
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
 };
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 
 pub trait PreparedWorkflowOperationSettlementExt<Schema, Operation, Input, Scope>: Sized
 where
@@ -169,7 +170,7 @@ where
             content_attachments: Default::default(),
         });
         Ok(PreparedWorkflowAdvance::Transition {
-            program,
+            program: PreparedSpecialization::seal_specialized(program),
             program_revision: self.program_revision,
             transition_identity,
             transition_identity_bytes,

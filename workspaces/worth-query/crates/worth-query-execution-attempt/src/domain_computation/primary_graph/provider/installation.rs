@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::{WorthQueryPrimaryGraphProvider, WorthQueryPrimaryLogicalGraph};
 
 impl WorthQueryPrimaryGraphProvider {
-    pub fn install(graph: super::WorthQueryPrimaryGraphIntegrationHandle, fault_port: Arc<dyn super::fault_port::WorthQueryPrimaryGraphFaultPort>, maximum_concurrent_graph_work: std::num::NonZeroUsize, resource_support: super::WorthQueryPrimaryGraphResourceSupport, installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>) -> (
+    pub fn install(graph: super::WorthQueryPrimaryGraphIntegrationHandle, fault_port: Arc<dyn super::fault_port::WorthQueryPrimaryGraphFaultPort>, maximum_concurrent_graph_work: std::num::NonZeroUsize, resource_support: super::WorthQueryPrimaryGraphResourceSupport, installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>, candidate_executor: &'static dyn worth_query_execution_kernel::facade::CandidateExecutor) -> (
         Arc<crate::domain_computation::provider_session::graph_provider::bounded_step::provider_anchor::WorthQueryGraphProviderAnchor>,
         Arc<Self>,
     ){
@@ -12,6 +12,7 @@ impl WorthQueryPrimaryGraphProvider {
             managed_cleanup_control: Default::default(),
             graph,
             installed_operations,
+            candidate_executor,
             resource_support,
             branch_commit_coordination:
                 super::branch_commit_coordination::WorthQueryApplicationBranchCommitCoordinator::new(),

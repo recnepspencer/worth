@@ -1,5 +1,6 @@
 pub use super::advance::timeout::PreparedWorkflowDeadline;
 use worth_query_execution_contracts::facade::WorkflowApprovalDecision;
+use worth_query_execution_kernel::facade::PreparedSpecialization;
 pub(crate) mod internal_port;
 pub mod operation;
 pub use operation::{
@@ -36,7 +37,7 @@ pub use required_proposal::RequiredWorkflowProposal;
 #[must_use = "prepared workflow advance owns a live application attempt"]
 pub enum PreparedWorkflowAdvance<Schema, Operation, Input, Scope> {
     Transition {
-        program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+        program: PreparedSpecialization<WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>>,
         program_revision: ApplicationProgramRevision,
         transition_identity: String,
         transition_identity_bytes: [u8; 32],
