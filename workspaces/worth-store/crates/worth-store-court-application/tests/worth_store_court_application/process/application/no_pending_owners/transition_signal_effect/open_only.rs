@@ -22,7 +22,7 @@ pub(super) fn refuse_changed_plan(
 }
 
 pub(super) fn resume(
-    fixture: &WorldHomeFixture,
+    fixture: &mut WorldHomeFixture,
     request: &ExecutionRequest<'_, '_>,
     original: OriginalIdentity,
 ) {
@@ -33,6 +33,10 @@ pub(super) fn resume(
                 publication.new_product_head().selected_commit().ordinal(),
                 original.commit
             );
+            fixture
+                .home
+                .accept_home_program_transition_step(publication, request)
+                .unwrap();
         }
         other => panic!("the recorded plan must execute on its original open: {other:?}"),
     }
@@ -46,27 +50,14 @@ fn execute(
 ) -> WorldDurablePublicationOutcome {
     let contracts = target_contracts(fixture, request);
     let world = fixture.home.world();
-    let page = world
-        .inspection_port()
-        .recovery_page(None, NonZeroUsize::MIN)
+    let source = world
+        .observation_port()
+        .observe_root_product_branch()
         .unwrap();
-    assert_eq!(page.rows().len(), 1);
-    let claim = world
-        .recovery_port()
-        .inspect_recovered_effects(page.rows()[0].handle())
-        .unwrap();
-    assert_eq!(claim.attempt_identity().ordinal(), original.attempt);
-    assert_eq!(claim.reserved_commit_identity().ordinal(), original.commit);
-    assert!(
-        claim.native_receipt().is_none(),
-        "Native must have no effect"
-    );
-    let source = claim.expected_head().clone();
-    let grant = fixture
+    let resumption = fixture
         .home
-        .admit_readmitted_home_program_transition_step(
-            0,
-            &claim,
+        .resume_home_program_transition(
+            &source,
             HomeProgramTransitionPlanDigest::from_recorded([7; 32]),
             1,
             contracts.target_meaning(request, 0).unwrap(),
@@ -74,6 +65,20 @@ fn execute(
             request,
         )
         .unwrap();
+    let worth_store_application::ApplicationHomeProgramTransitionResumption::Recovered {
+        step: 0,
+        grant,
+        claim,
+    } = resumption
+    else {
+        panic!("the original target must have readmitted open custody");
+    };
+    assert_eq!(claim.attempt_identity().ordinal(), original.attempt);
+    assert_eq!(claim.reserved_commit_identity().ordinal(), original.commit);
+    assert!(
+        claim.native_receipt().is_none(),
+        "Native must have no effect"
+    );
     let cancellation = RuntimeWorldCancellationSource::new();
     let port = world.publication_port();
     let opened = port

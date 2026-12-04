@@ -37,3 +37,11 @@ module MissingBranchBasis {
 module MissingPageSchemaVersion {
   import signal_branch_overlay(MUTANT = 10).* from "./signal_branch_overlay"
 }
+
+module RepeatedSignalTransitionEffect {
+  import mixed_signal_transition(MUTANT = 1).* from "./signal_branch_overlay"
+}
+
+module WorldSelectsBeforeSignal {
+  import mixed_signal_transition(MUTANT = 2).* from "./signal_branch_overlay"
+}

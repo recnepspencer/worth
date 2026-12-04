@@ -1,3 +1,6 @@
+// proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
+// proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:99-135 sha256:5170f17e9c5221d8eae25bab255efd18fb6855954519b42be7e9af43ca19f9c4
+// proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
 // proof-mirror: workspaces/worth-store/crates/worth-store-application/src/world_section/readmission/signal_overlay.rs:129-142 sha256:f0efedcebc2d4d1f87b73a5af7ac4d1534072acc23e22ae0a04900fbb22aedae
 // proof-mirror: crates/worth-signal/src/branch/owner_services/durable_source_port/volatile_input.rs:34-63 sha256:0bd5b733b046f5f2699b65e477b6eddab2d58bcca06d66200a9849685c9a413e
 // proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
@@ -219,7 +222,7 @@ module signal_branch_overlay {
       and not(admissible(page, branch, commit, schema + 1, 0))
   })
 
-  val NoVolatilePersistence = state.pages.keys().forall(branch => {
+  val NoVolatilePersistence = state.pages.keys().intersect(state.branches.keys()).forall(branch => {
     val page = state.pages.get(branch)
     admissible(page, branch, state.branches.get(branch), state.schemas.get(branch), 0)
       implies page.stored == derived(state.authored.get(branch)) + page.schema
@@ -250,4 +253,62 @@ module SignalOverlayPageAdmissionTrace {
     step.branch, step.commit, step.schema, step.scope
   )
   def matches(step: State): bool = admitted == step.hit
+}
+
+// One acknowledged mixed original. Native and Signal settle in that order,
+// and World selects the two durable effects together.
+module mixed_signal_transition {
+  const MUTANT: int
+  type Owners = { native: bool, signal: int, world: int }
+  var owners: Owners
+  var planned: bool
+
+  action init = all {
+    planned' = false,
+    owners' = { native: false, signal: 0, world: 0 },
+  }
+
+  action recordPlan = all {
+    not(planned),
+    planned' = true,
+    owners' = owners,
+  }
+
+  action publishNative = all {
+    planned,
+    not(owners.native),
+    planned' = planned,
+    owners' = { ...owners, native: true },
+  }
+
+  action publishSignal = all {
+    owners.native,
+    owners.world == 0,
+    owners.signal == 0 or MUTANT == 1,
+    planned' = planned,
+    owners' = { ...owners, signal: owners.signal + 1 },
+  }
+
+  action selectWorld = all {
+    owners.native,
+    owners.signal == 1 or MUTANT == 2,
+    owners.world == 0,
+    planned' = planned,
+    owners' = { ...owners, world: 1 },
+  }
+
+  action reopen = all { planned' = planned, owners' = owners }
+  action step = any { recordPlan, publishNative, publishSignal, selectWorld, reopen }
+
+  val orderedOwnerEffects =
+    (owners.native implies planned)
+      and (owners.signal == 1 implies owners.native)
+      and (owners.world == 1 implies owners.signal == 1)
+      and owners.signal <= 1
+
+  def matches(observed: Owners): bool = owners == observed
+}
+
+module MixedSignalTransition {
+  import mixed_signal_transition(MUTANT = 0).*
 }

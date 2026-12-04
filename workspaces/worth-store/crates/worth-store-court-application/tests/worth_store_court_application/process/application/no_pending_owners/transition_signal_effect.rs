@@ -20,6 +20,7 @@ use worth_store_testkit_application_oracle::world_home::{
 
 mod open_only;
 mod target;
+mod trace;
 use target::{interrupt_target, OriginalIdentity};
 
 #[derive(Clone, Copy)]
@@ -58,6 +59,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
     .unwrap();
     let root = fixture.bootstrap_root(&request);
     let before = root.product_branch();
+    let predecessor = trace::Predecessor::observe(&fixture, before);
     let expected = fixture.evaluate_authored_conditional(&request, before);
     assert_eq!(expected, 2);
     let (overlay, predecessor_key) = fixture.authored_conditional_overlay(before);
@@ -70,7 +72,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
         )
         .unwrap();
     drop(root);
-    let generation = fixture.authored_signal_generation();
+    let generation = predecessor.signal_generation;
     close(fixture.home, &request);
 
     let open = || {
@@ -94,19 +96,24 @@ fn recover_from_cut(cut: InterruptedAfter) {
 
     let fixture = open();
     assert_ne!(fixture.home.incarnation(), interrupted_incarnation);
+    let claim = recovered_original(&fixture);
+    assert_eq!(claim.attempt_identity().ordinal(), identity.attempt);
+    assert_eq!(claim.reserved_commit_identity().ordinal(), identity.commit);
+    let cold = predecessor.cold_cut(&fixture, &claim);
     assert_eq!(
         fixture.authored_signal_generation(),
         generation + u64::from(matches!(cut, InterruptedAfter::Signal)),
     );
     let fixture = if matches!(cut, InterruptedAfter::SignalPlan) {
+        drop(claim);
         open_only::refuse_changed_plan(fixture, &request, identity);
-        let fixture = open();
+        let mut fixture = open();
         assert_eq!(fixture.authored_signal_generation(), generation);
-        open_only::resume(&fixture, &request, identity);
+        open_only::resume(&mut fixture, &request, identity);
         fixture
     } else {
         assert_eq!(
-            continue_original(&fixture, &request, identity.attempt),
+            continue_original(&fixture, &request, claim),
             identity.commit
         );
         fixture
@@ -128,6 +135,7 @@ fn recover_from_cut(cut: InterruptedAfter) {
         identity.attempt
     );
     assert_eq!(selected.reference_generation().get(), 1);
+    predecessor.record(cut, cold, &fixture, &selected);
     let fresh = fixture.evaluate_authored_conditional(&request, &selected);
     assert_eq!(fresh, 7);
     let (overlay, successor_key) = fixture.authored_conditional_overlay(&selected);
@@ -196,23 +204,27 @@ fn recover_from_cut(cut: InterruptedAfter) {
     close(fixture.home, &request);
 }
 
-fn continue_original(
-    fixture: &WorldHomeFixture,
-    request: &ExecutionRequest<'_, '_>,
-    attempt: u64,
-) -> u64 {
-    let contracts = target_contracts(fixture, request);
+fn recovered_original(fixture: &WorldHomeFixture) -> WorldRecoveredUnpublishedEffects {
     let world = fixture.home.world();
     let page = world
         .inspection_port()
         .recovery_page(None, NonZeroUsize::MIN)
         .unwrap();
     assert_eq!(page.rows().len(), 1);
-    let recovery = world.recovery_port();
-    let mut claim = recovery
+    world
+        .recovery_port()
         .inspect_recovered_effects(page.rows()[0].handle())
-        .unwrap();
-    assert_eq!(claim.attempt_identity().ordinal(), attempt);
+        .unwrap()
+}
+
+fn continue_original(
+    fixture: &WorldHomeFixture,
+    request: &ExecutionRequest<'_, '_>,
+    mut claim: WorldRecoveredUnpublishedEffects,
+) -> u64 {
+    let contracts = target_contracts(fixture, request);
+    let port = fixture.home.world().publication_port();
+    let attempt = claim.attempt_identity().ordinal();
     let native = claim
         .native_receipt()
         .expect("the first owner already committed");
@@ -230,7 +242,6 @@ fn continue_original(
         )
         .unwrap();
     let cancellation = RuntimeWorldCancellationSource::new();
-    let port = world.publication_port();
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
     let publication = loop {
         assert!(

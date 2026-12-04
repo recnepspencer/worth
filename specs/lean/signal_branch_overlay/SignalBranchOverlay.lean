@@ -1,3 +1,6 @@
+-- proof-mirror: crates/worth-runtime-world/src/durability/planned_signal_leg.rs:27-60 sha256:289e7780535c33df2fd7931c8de857ed5924b50d2af4589505e4deb2ab99aaf3
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/service_ports/publication/durable_definition.rs:99-135 sha256:5170f17e9c5221d8eae25bab255efd18fb6855954519b42be7e9af43ca19f9c4
+-- proof-mirror: crates/worth-runtime-world/src/lifecycle/builder/home_readmission/reconcile/unpublished.rs:153-168 sha256:fa7e1bad517609345589e6e5df740bbbc2d1cd895f1f1402560d446799dc040c
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/dirty_cone.rs:11-51 sha256:c910ffc61c32a47f36de92aebece5c34b1ea87d86ccb5f5708aa7250e0fd2acc
 -- proof-mirror: crates/worth-signal/src/data/graph/topology/pending_revalidation/resolution_preparation.rs:155-174 sha256:0d4e6c3b8bccf5ca45f62712de876ba1c645b7d9ae35e6d959bf452554ca72a1
 -- proof-mirror: crates/worth-signal/src/data/persistent_vector/persistent_fork.rs:17-62 sha256:c5be903362da976f04d56152666f0b06d07aa3df706bffe35cd87b2ae8ba2bbf
@@ -338,5 +341,41 @@ theorem stable_cone_permits_page_write (graph : OverlayGraph size) (slot : Nat)
     persist graph slot pages candidate =
       (some slot, fun index => if index = slot then some candidate else pages index) := by
   simp [persist, (overlay_nodes_are_persistable_iff _ _).mpr clear]
+
+
+inductive RecoveredMixedSignalLeg
+  | noOwnerEffect
+  | continueSignal
+  | selectExistingEffects
+  deriving DecidableEq
+
+-- A continued disposition must already name both owners' durable effects.
+def readmitMixedSignalLeg (planned native signal continued : Bool) :
+    Option RecoveredMixedSignalLeg :=
+  match planned, native, signal, continued with
+  | _, false, false, false => some .noOwnerEffect
+  | true, true, false, false => some .continueSignal
+  | true, true, true, _ => some .selectExistingEffects
+  | _, _, _, _ => none
+
+theorem native_effect_requires_recorded_signal_plan (signal continued : Bool) :
+    readmitMixedSignalLeg false true signal continued = none := by
+  cases signal <;> cases continued <;> rfl
+
+theorem signal_effect_requires_native_effect (planned continued : Bool) :
+    readmitMixedSignalLeg planned false true continued = none := by
+  cases planned <;> cases continued <;> rfl
+
+theorem cold_mixed_transition_recovers_each_durable_cut :
+    readmitMixedSignalLeg true false false false = some .noOwnerEffect ∧
+    readmitMixedSignalLeg true true false false = some .continueSignal ∧
+    readmitMixedSignalLeg true true true false = some .selectExistingEffects := by decide
+
+theorem selecting_existing_mixed_effects_requires_both_owners
+    (planned native signal continued : Bool)
+    (selected : readmitMixedSignalLeg planned native signal continued = some .selectExistingEffects) :
+    planned = true ∧ native = true ∧ signal = true := by
+  cases planned <;> cases native <;> cases signal <;> cases continued <;>
+    simp_all [readmitMixedSignalLeg]
 
 end SignalBranchOverlay

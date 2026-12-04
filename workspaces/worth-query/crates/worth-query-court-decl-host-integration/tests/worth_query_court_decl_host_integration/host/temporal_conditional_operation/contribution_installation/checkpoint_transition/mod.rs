@@ -7,7 +7,7 @@ use worth_query_testkit_document_retention::facade::directory_home::{
 fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reopen() {
     let dir = unique_directory("temporal-program-transition");
     let predecessor = DirectoryHomeGuard::wrap(open_predecessor_directory(dir.clone()), dir);
-    let (definition_commit, authored_signal_generation) = {
+    let (definition_commit, definition, authored_signal_generation) = {
         let conditional = predecessor.conditional::<TemporalConditional>().unwrap();
         let installed = conditional.as_ref().as_ref().unwrap();
         let selected = predecessor
@@ -46,7 +46,11 @@ fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reo
             selected.product().selected_commit(),
             publication.product_commit()
         );
-        (*publication.product_commit(), authored_signal_generation)
+        (
+            *publication.product_commit(),
+            selected_definition(&selected, installed),
+            authored_signal_generation,
+        )
     };
     let dir = predecessor.checkpoint_and_close_for_reopen();
 
@@ -109,4 +113,28 @@ fn refused_program_upgrade_preserves_the_runtime_authored_signal_head_across_reo
         reopened_commit.owner_identity().durable(),
         definition_commit.owner_identity().durable()
     );
+
+    let conditional = reopened.conditional::<TemporalConditional>().unwrap();
+    let installed = conditional.as_ref().as_ref().unwrap();
+    assert_eq!(selected_definition(&selected, installed), definition);
+}
+
+fn selected_definition(
+    selected: &primary_graph::WorthQuerySelectedProductOperation<'_, TemporalHostSchema>,
+    installed: &InstalledTemporalConditional,
+) -> (
+    worth_runtime_bridge::facade::BridgeConditionalContract,
+    worth_runtime_bridge::facade::BridgeConditionalLocation,
+) {
+    let lowering = selected
+        .admit_application_conditional_definition(
+            &installed.clock,
+            std::sync::Arc::clone(&installed.definition_predicate),
+        )
+        .unwrap()
+        .check()
+        .unwrap()
+        .into_parts()
+        .predecessor;
+    (lowering.contract().clone(), lowering.location().clone())
 }
