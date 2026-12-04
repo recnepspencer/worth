@@ -7,8 +7,11 @@ use worth_query_execution::facade::product::WorthQueryProductBranch;
 use super::WorthQueryOwnedSession;
 use crate::session::workspace::SessionWorkspaceDenial;
 
-/// [`SessionWorkspace`](crate::session::workspace::SessionWorkspace) for an owned session. Start a new gesture with
-/// [`WorthQueryOwnedSession::begin_gesture`].
+/// [`SessionWorkspace`](crate::session::workspace::SessionWorkspace) for an owned session.
+#[cfg_attr(
+    feature = "gestures-undo",
+    doc = "Start a new gesture with [`WorthQueryOwnedSession::begin_gesture`]."
+)]
 pub struct OwnedSessionWorkspace<'session, Schema: ApplicationSchema, Program> {
     session: &'session WorthQueryOwnedSession<Schema, Program>,
 }
