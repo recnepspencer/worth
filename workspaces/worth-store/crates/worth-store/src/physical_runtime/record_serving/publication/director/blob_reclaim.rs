@@ -7,20 +7,20 @@ use worth_store_physical_format::{
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::{
-    BlobPhysicalAllocation, PhysicalMutationIdempotencyKey, PhysicalMutationRequest,
-    PhysicalRecordReader,
     durability::{
         AdmittedFailedIngestDrop, DisplacedArtifact, PhysicalBlobReclaimAdmissionDenial,
         PhysicalMutationDurabilityRequest, PhysicalMutationOperationFamily, RetiredArtifact,
     },
     record_serving::access::manifest_routing::{ManifestDiscoveryCounterSnapshot, ManifestReader},
     record_serving::{
-        AdmittedRecordPlacementPolicy, RecordAppendBatch, RecordAppendDenial,
         publication::{
-            PhysicalManifestCapacityTransition, PhysicalMutationPreparationOutcome,
-            PhysicalMutationPreparationSuccess, prepare_canonical_payload,
+            prepare_canonical_payload, PhysicalManifestCapacityTransition,
+            PhysicalMutationPreparationOutcome, PhysicalMutationPreparationSuccess,
         },
+        AdmittedRecordPlacementPolicy, RecordAppendBatch, RecordAppendDenial,
     },
+    BlobPhysicalAllocation, PhysicalMutationIdempotencyKey, PhysicalMutationRequest,
+    PhysicalRecordReader,
 };
 
 use super::durable_preparation::map_record_denial;
@@ -283,7 +283,7 @@ impl RecordPublicationDirector {
             self.residency.clone(),
             self.format,
             self.access,
-            reader.current_root.clone(),
+            reader.current_root.manifest().clone(),
         );
         let mut discoveries = ManifestDiscoveryCounterSnapshot::default();
         let mut displaced = Vec::new();

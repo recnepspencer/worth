@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 use worth_store_physical_format::store_namespace::StableStoreIdentity;
-use worth_store_physical_format::{CurrentPhysicalRecordPlacement, DurablePhysicalRootManifest};
+use worth_store_physical_format::CurrentPhysicalRecordPlacement;
 
 use super::super::{
     access::{extent_read_session::ExtentReadState, record_chunk_view::RecordReadIdentity},
@@ -76,7 +76,8 @@ pub struct PhysicalRecordReader {
     pub(in crate::physical_runtime::record_serving) store: StableStoreIdentity,
     pub(in crate::physical_runtime::record_serving) format: AdmittedPhysicalRecordFormat,
     pub(in crate::physical_runtime::record_serving) access: AdmittedRecordAccessPolicy,
-    pub(in crate::physical_runtime::record_serving) current_root: DurablePhysicalRootManifest,
+    pub(in crate::physical_runtime::record_serving) current_root:
+        std::sync::Arc<crate::physical_runtime::durability::CommittedOverlaySnapshot>,
     pub(in crate::physical_runtime::record_serving) generation:
         crate::physical_runtime::LifecycleGeneration,
     pub(in crate::physical_runtime::record_serving) runtime:
@@ -115,26 +116,26 @@ impl PhysicalRecordReader {
 
     /// Returns only the directory selected by this reader's protected C.5
     /// root; it cannot observe a later, unprotected root replacement.
-    pub(in crate::physical_runtime) const fn selected_derived_family_directory(
+    pub(in crate::physical_runtime) fn selected_derived_family_directory(
         &self,
     ) -> Option<worth_store_physical_format::DerivedFamilyRootDirectoryBinding> {
         self.current_root.derived_family_directory()
     }
 
-    pub(in crate::physical_runtime) const fn selected_latest_blob_publication(
+    pub(in crate::physical_runtime) fn selected_latest_blob_publication(
         &self,
     ) -> Option<worth_store_physical_format::IndexedThroughBlobPublication> {
         self.current_root.latest_blob_publication()
     }
 
     /// The record anchors selected by this reader's protected root.
-    pub(in crate::physical_runtime) const fn selected_record_anchors(
+    pub(in crate::physical_runtime) fn selected_record_anchors(
         &self,
-    ) -> worth_store_physical_format::RecordAnchorTable {
-        self.current_root.record_anchors()
+    ) -> &worth_store_physical_format::RecordAnchorTable {
+        self.current_root.record_anchor_table()
     }
 
-    pub(in crate::physical_runtime) const fn selected_latest_blob_quarantine(
+    pub(in crate::physical_runtime) fn selected_latest_blob_quarantine(
         &self,
     ) -> Option<worth_store_physical_format::PersistedRecordIdentity> {
         self.current_root.latest_blob_quarantine()

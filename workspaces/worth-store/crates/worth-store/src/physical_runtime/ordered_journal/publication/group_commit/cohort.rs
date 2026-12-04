@@ -26,6 +26,7 @@ struct CohortBatch<'runtime> {
     planner: BatchPlanner<'runtime>,
     entries: Vec<(OrderedJournalName, OrderedJournalPublication)>,
     admitted: Vec<AdmittedMember>,
+    durability: WalCommitRequirement,
 }
 
 impl ServingPhysicalRuntime {
@@ -59,18 +60,9 @@ impl ServingPhysicalRuntime {
     /// Settles, before any effect, each member whose deadline elapsed or
     /// whose original request stopped while it was queued.
     fn refuse_ended_members(&self, tenure: &mut Tenure<'_>, cohort: Vec<Member>) -> Vec<Member> {
-        let now = self.monotonic_clock().now();
         let mut live = Vec::with_capacity(cohort.len());
         for member in cohort {
-            let stopped = member
-                .item
-                .interruption
-                .as_ref()
-                .and_then(|view| view.check_live().err());
-            let refusal = match stopped {
-                Some(stop) => Some(Failure::OriginalRequestStopped(stop)),
-                None => (now >= member.expiry).then_some(Failure::WriterBusy),
-            };
+            let refusal = self.member_refusal(&member);
             match refusal {
                 Some(failure) => tenure.settle(
                     member.ticket,
@@ -80,6 +72,18 @@ impl ServingPhysicalRuntime {
             }
         }
         live
+    }
+
+    fn member_refusal(&self, member: &Member) -> Option<Failure> {
+        let stopped = member
+            .item
+            .interruption
+            .as_ref()
+            .and_then(|view| view.check_live().err());
+        match stopped {
+            Some(stop) => Some(Failure::OriginalRequestStopped(stop)),
+            None => (self.monotonic_clock().now() >= member.expiry).then_some(Failure::WriterBusy),
+        }
     }
 
     /// Admits each member in FIFO order against the batch the members before
@@ -94,13 +98,24 @@ impl ServingPhysicalRuntime {
             planner: BatchPlanner::new(self),
             entries: Vec::new(),
             admitted: Vec::new(),
+            durability: WalCommitRequirement::StoreDefault,
         };
         let mut deferred = Vec::new();
         let mut deferred_journals = BTreeSet::new();
         for mut member in cohort {
+            // Staged predecessor I/O and earlier members' planning can consume
+            // time after the queue hands the cohort to its leader.
+            if let Some(failure) = self.member_refusal(&member) {
+                tenure.settle(
+                    member.ticket,
+                    GroupCommitMemberOutcome::classify(Err(failure)),
+                );
+                continue;
+            }
             let bundle = OrderedJournalBundle {
                 runtime: self,
                 entries: std::mem::take(&mut member.item.entries),
+                durability: member.item.durability,
             };
             // Preserve per-journal FIFO across capacity/placement deferrals:
             // once any journal is deferred to the next cohort, every later
@@ -133,6 +148,7 @@ impl ServingPhysicalRuntime {
             };
             match admission {
                 Ok(BundleAddition::Appended) => {
+                    batch.durability = batch.durability.max(bundle.durability);
                     let start = batch.entries.len();
                     batch.entries.extend(bundle.into_entries());
                     batch.admitted.push(AdmittedMember {
@@ -180,10 +196,12 @@ impl ServingPhysicalRuntime {
             planner,
             entries,
             admitted,
+            durability,
         } = batch;
         let combined = OrderedJournalBundle {
             runtime: self,
             entries,
+            durability,
         };
         // A member's deadline bounds its wait for admission; once admitted it
         // rides the shared append under the most patient member's deadline,

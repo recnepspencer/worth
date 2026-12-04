@@ -64,3 +64,55 @@ fn every_cohort_member_reports_the_durability_of_its_one_shared_barrier() {
     });
     crate::durable_run::world::close(home, &execution);
 }
+
+#[test]
+fn a_strict_follower_promotes_every_admitted_member_to_full_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let home = open(
+        &dir.path().join("mixed-durability"),
+        StoreCommitDurability::CheckpointSync {
+            interval: NonZeroU64::MAX,
+        },
+        true,
+        &execution,
+    );
+    home.home.checkpoint(&execution).unwrap();
+    with_world_serving(&home, |serving| {
+        let writers = [
+            Writer {
+                journal: 0,
+                position: 1,
+                variant: 0,
+            },
+            Writer {
+                journal: 1,
+                position: 1,
+                variant: 0,
+            },
+        ];
+        let before = full_syncs(serving);
+        let promoted = super::one_mixed_cohort(serving, &writers, |index| index == 1);
+        assert_eq!(full_syncs(serving) - before, 1);
+        for result in promoted {
+            assert_eq!(
+                result.unwrap().achieved_durability(),
+                Some(AchievedDurability::PowerLossDurable)
+            );
+        }
+        let again = writers.map(|writer| Writer {
+            position: 2,
+            ..writer
+        });
+        let before = full_syncs(serving);
+        for result in one_cohort(serving, &again) {
+            assert_eq!(
+                result.unwrap().achieved_durability(),
+                Some(AchievedDurability::ProcessCrashDurable)
+            );
+        }
+        assert_eq!(full_syncs(serving) - before, 0);
+    });
+    crate::durable_run::world::close(home, &execution);
+}

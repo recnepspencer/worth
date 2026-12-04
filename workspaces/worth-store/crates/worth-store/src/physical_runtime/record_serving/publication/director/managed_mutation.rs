@@ -4,7 +4,7 @@ use worth_proof::NonEmpty;
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
-    PhysicalMutationCheckpoint, PhysicalPublicationAdmissionDenial,
+    PhysicalMutationCheckpoint, PhysicalPublicationAdmissionDenial, WalCommitRequirement,
 };
 use crate::physical_runtime::{
     CompletedPhysicalMutationFact, DataSettledPhysicalMutationMembers,
@@ -45,6 +45,7 @@ impl RecordPublicationDirector {
     ) -> Result<Arc<CompletedPhysicalMutationFact>, PhysicalMutationTerminalFact> {
         let copy = self.copy_failure_obligation(&prepared);
         let ordered = prepared.orders_behind_pending_publication();
+        let durability = prepared.wal_commit_requirement();
         let pending = match self.admit_publication_original(attempt, ordered) {
             Ok(pending) => pending,
             Err((cause, detail)) => {
@@ -68,7 +69,7 @@ impl RecordPublicationDirector {
             Ok(appended) => appended,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };
-        let (basis, durable) = match self.synchronize_managed_wal(appended, attempt) {
+        let (basis, durable) = match self.synchronize_managed_wal(appended, durability, attempt) {
             Ok(durable) => durable,
             Err(terminal) => return Err(keep_unresolved(growth, pending, terminal, copy.as_ref())),
         };
@@ -124,13 +125,17 @@ impl RecordPublicationDirector {
     fn synchronize_managed_wal(
         &self,
         appended: SealedPhysicalDurabilityGroupMembers,
+        durability: WalCommitRequirement,
         attempt: &PhysicalMutationAttempt,
     ) -> Result<
         (PhysicalDurabilityGroupBasis, WalDurablePhysicalMutation),
         PhysicalMutationTerminalFact,
     > {
         attempt.enter(PhysicalMutationProgressPhase::WalDurabilityBarrier);
-        let durable = match self.wal_barrier.synchronize_appended_group(appended) {
+        let durable = match self
+            .wal_barrier
+            .synchronize_appended_group(appended, durability)
+        {
             PhysicalWalGroupBarrierOutcome::Durable(durable) => durable,
             PhysicalWalGroupBarrierOutcome::BarrierNotStarted { .. }
             | PhysicalWalGroupBarrierOutcome::Indeterminate(_) => {

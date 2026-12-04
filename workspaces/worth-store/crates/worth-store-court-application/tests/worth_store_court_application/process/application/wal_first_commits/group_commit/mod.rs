@@ -13,7 +13,9 @@
 mod coalescing;
 mod conflict;
 mod durability;
+mod pinned_read;
 mod queued_deadline;
+mod seeded_schedules;
 
 use super::placement;
 use worth_store::physical_runtime::{
@@ -44,7 +46,21 @@ fn publish(
     bytes: Vec<u8>,
     millis: u64,
 ) -> Published {
+    publish_bundle(serving, journal_index, position, bytes, millis, false)
+}
+
+fn publish_bundle(
+    serving: &ServingPhysicalRuntime,
+    journal_index: usize,
+    position: u64,
+    bytes: Vec<u8>,
+    millis: u64,
+    require_full: bool,
+) -> Published {
     let mut bundle = serving.ordered_journal_bundle();
+    if require_full {
+        bundle = bundle.requiring_full_sync();
+    }
     bundle
         .stage(
             journal(journal_index),
@@ -78,6 +94,14 @@ impl Writer {
 /// leader blocked on the writer; releasing the writer lets the leader take
 /// them all. Answers in writer order.
 fn one_cohort(serving: &ServingPhysicalRuntime, writers: &[Writer]) -> Vec<Published> {
+    one_mixed_cohort(serving, writers, |_| false)
+}
+
+fn one_mixed_cohort(
+    serving: &ServingPhysicalRuntime,
+    writers: &[Writer],
+    requires_full: impl Fn(usize) -> bool,
+) -> Vec<Published> {
     let deadline = PhysicalMutationDeadline::after_milliseconds(30_000).unwrap();
     std::thread::scope(|threads| {
         let handles = serving
@@ -87,16 +111,23 @@ fn one_cohort(serving: &ServingPhysicalRuntime, writers: &[Writer]) -> Vec<Publi
                     .enumerate()
                     .map(|(queued, writer)| {
                         let writer = *writer;
+                        let full = requires_full(queued);
                         let handle = threads.spawn(move || {
-                            publish(
+                            publish_bundle(
                                 serving,
                                 writer.journal,
                                 writer.position,
                                 writer.bytes(),
                                 30_000,
+                                full,
                             )
                         });
+                        let expires = std::time::Instant::now() + std::time::Duration::from_secs(5);
                         while serving.queued_group_commit_bundles() != queued + 1 {
+                            assert!(
+                                std::time::Instant::now() < expires,
+                                "writer did not enqueue"
+                            );
                             std::thread::yield_now();
                         }
                         handle

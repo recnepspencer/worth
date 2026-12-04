@@ -9,12 +9,14 @@ mod capture_pause;
 mod certificate_capacity;
 mod clean_reopen;
 mod committed_overlay;
+mod committed_snapshot;
 pub(in crate::physical_runtime) use clean_reopen::{
     CheckpointCustodyCandidate, CleanReopenCheckpointCustody,
 };
 pub(in crate::physical_runtime) use committed_overlay::{
     CommittedDrainDelegation, CommittedInstallFence, CommittedRootDelta, CommittedRootInstallation,
 };
+pub(in crate::physical_runtime) use committed_snapshot::CommittedOverlaySnapshot;
 mod construction;
 mod displaced;
 pub(in crate::physical_runtime) use displaced::RetirementClaim;
@@ -92,7 +94,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
     reclaim: std::sync::Arc<Mutex<Option<reclaim::ReclaimFenceState>>>,
     committed_gates: std::sync::Arc<committed_overlay::CommittedPublicationGates>,
     state: std::sync::Arc<Mutex<PhysicalCurrentRootState>>,
-    record_anchor_snapshot: Arc<arc_swap::ArcSwap<worth_store_physical_format::RecordAnchorTable>>,
+    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedOverlaySnapshot>>,
     transition: PhysicalRootPublicationTransitionOwner,
     publication: std::sync::Arc<
         crate::physical_runtime::durability::retention::PhysicalPublicationAdmission,
@@ -114,7 +116,7 @@ pub(in crate::physical_runtime) struct PhysicalCurrentRootOwner {
 pub(super) struct PhysicalCurrentRootState {
     /// The committed root: durable root plus every unpublished delta.
     current_root: DurablePhysicalRootManifest,
-    record_anchor_snapshot: Arc<arc_swap::ArcSwap<worth_store_physical_format::RecordAnchorTable>>,
+    committed_snapshot: Arc<arc_swap::ArcSwap<CommittedOverlaySnapshot>>,
     durable_root: DurablePhysicalRootManifest,
     committed: committed_overlay::CommittedOverlay,
     superseded: Vec<SupersededCommittedFrames>,

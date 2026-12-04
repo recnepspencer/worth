@@ -56,9 +56,19 @@ impl PreparedPhysicalMutation {
     /// publication (such as a checkpoint record) rather than refusing beside it.
     pub(in crate::physical_runtime) fn execute_ordered_behind_pending_publication(
         mut self,
+        durability: crate::physical_runtime::durability::WalCommitRequirement,
     ) -> crate::physical_runtime::PhysicalMutationOutcome {
-        self.start = self.start.clone().ordered_behind_pending_publication();
+        self.start = self
+            .start
+            .clone()
+            .ordered_behind_pending_publication(durability);
         self.execute()
+    }
+
+    pub(in crate::physical_runtime) fn wal_commit_requirement(
+        &self,
+    ) -> crate::physical_runtime::durability::WalCommitRequirement {
+        self.start.wal_commit_requirement()
     }
 
     pub(in crate::physical_runtime) fn orders_behind_pending_publication(&self) -> bool {

@@ -38,6 +38,7 @@ pub struct WorthQueryApplicationHomeRequest<
     pub(super) limits: WorthQueryApplicationLimits,
     pub(super) checkpoint_limits: worth_store_application::ApplicationHomeCheckpointLimits,
     pub(super) commit_durability: worth_store_application::StoreCommitDurability,
+    pub(super) wal_group_commit_policy: worth_store_application::WalGroupCommitPolicy,
     pub(super) opening_control:
         Option<worth_store_application::ApplicationHomeOpeningControlForTest>,
     pub(super) authorization_time_source:
@@ -90,6 +91,7 @@ where
             limits,
             checkpoint_limits: Default::default(),
             commit_durability: Default::default(),
+            wal_group_commit_policy: Default::default(),
             opening_control: None,
             authorization_time_source: None,
             branch_authorization: None,
@@ -123,6 +125,15 @@ where
         durability: worth_store_application::StoreCommitDurability,
     ) -> Self {
         self.commit_durability = durability;
+        self
+    }
+
+    /// Configures WAL cohorts for concurrent Directory Store journal bundles.
+    pub fn with_wal_group_commit_policy(
+        mut self,
+        policy: worth_store_application::WalGroupCommitPolicy,
+    ) -> Self {
+        self.wal_group_commit_policy = policy;
         self
     }
     /// Carries sealed Store certification placement into this actual opening.

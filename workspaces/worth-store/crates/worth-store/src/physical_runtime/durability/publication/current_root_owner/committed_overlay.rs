@@ -205,6 +205,7 @@ impl PhysicalCurrentRootOwner {
         } = installation;
         state.select_committed(delta.root.clone(), free_space);
         state.committed.push(delta);
+        state.publish_committed_snapshot();
         drop(state);
         transition.release();
         Ok(())

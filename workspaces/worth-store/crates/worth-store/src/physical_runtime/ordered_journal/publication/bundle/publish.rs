@@ -144,7 +144,7 @@ impl OrderedJournalBundle<'_> {
             // The bundle holds the Home journal writer: it orders behind a
             // pending checkpoint or reclaim publication instead of refusing.
             PreparedDurableRecordAppend::Prepared(prepared) => {
-                Ok(prepared.execute_ordered_behind_pending_publication())
+                Ok(prepared.execute_ordered_behind_pending_publication(self.durability))
             }
         }
     }
