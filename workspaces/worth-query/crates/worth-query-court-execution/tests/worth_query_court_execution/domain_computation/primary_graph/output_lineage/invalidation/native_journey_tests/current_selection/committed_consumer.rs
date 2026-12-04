@@ -5,6 +5,7 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
     application_attempt::effect_program::output_correspondence::role_use::OutputRoleUse,
     output_lineage::invalidation::fact_key::FactPostingKey,
 };
+use worth_query_execution::facade::primary_graph::CommitPlan;
 use worth_query_execution::facade::domain_computation::{
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationCommitReceipt, WorthQueryApplicationIdempotencyBinding,
 };
@@ -148,7 +149,7 @@ fn commit_consumer(
         effects.prepare_output_contract_for_test::<RetentionOutputs>();
         effects.bind_output_for_test(OutputRoleUse::fixed_for_test::<RetainedAccount>(), &target).unwrap();
         effects.write_field(&target, label, answer.to_string()).unwrap();
-        let mut program = effects.finish().unwrap().with_output_demand_observation();
+        let mut program = effects.finish().unwrap();
         let (key, dependency) = program.producer_idempotency_identities::<RetentionOutputs>(
             &world.application, execution, [11; 32],
             worth_relational::facade::mvcc::RequiredOutputProducingImplementation::from_checkpoint([0x11;16], [0x22;32]).unwrap(),
@@ -163,9 +164,12 @@ fn commit_consumer(
     .bind_source(Some(&[11; 32]))
     .bind_source_partition(&[7; 32])
     .bind_producer_dependency(&dependency);
-    let WorthQueryApplicationCommitOutcome::Committed(receipt) = world
-        .application
-        .compare_and_commit_application(program, idempotency, SystemAllocation)
+    let WorthQueryApplicationCommitOutcome::Committed(receipt) =
+        world.application.compare_and_commit(
+            program,
+            CommitPlan::ordinary(idempotency).retain_output_observation(),
+            SystemAllocation,
+        )
     else {
         panic!("the producer must commit")
     };
