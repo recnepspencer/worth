@@ -119,6 +119,24 @@ impl Stockroom {
         }
     }
 
+    pub(crate) fn checkpoint(&self, request: &worth_execution::ExecutionRequest<'_, '_>) -> u64 {
+        use worth_query_host::facade::{
+            ApplicationHomeCheckpointDenial, WorthQueryApplicationHomeCheckpointDenial,
+        };
+        match self.home.checkpoint(request) {
+            Ok(captured) => captured.generation(),
+            Err(WorthQueryApplicationHomeCheckpointDenial::Directory(cause)) => match *cause {
+                // The new checkpoint is durably selected. This court counts
+                // captures while the serving Home still retains older artifacts.
+                ApplicationHomeCheckpointDenial::Reclamation { completed, .. } => {
+                    completed.generation()
+                }
+                cause => panic!("the checkpoint must publish: {cause:?}"),
+            },
+            Err(cause) => panic!("the checkpoint must publish: {cause:?}"),
+        }
+    }
+
     pub(crate) fn session(&self) -> Session<'_> {
         self.session_of("owner")
     }

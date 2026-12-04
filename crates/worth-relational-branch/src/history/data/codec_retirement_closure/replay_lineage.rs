@@ -29,17 +29,28 @@ pub fn authenticate(
             for origin in durable.output_origins() {
                 use CanonicalOutputPublication::*;
                 charge(context, 1)?;
+                let mut selected_route = || {
+                    super::route_selection::select_at(
+                        &runtime,
+                        root.commit_id(),
+                        &origin.meaning,
+                        context,
+                        lease,
+                        schema,
+                    )
+                };
                 let declared = match origin.publication {
-                    Birth => continue,
+                    Birth => {
+                        if !matches!(
+                            selected_route()?,
+                            None | Some(RequiredOutputRoutePosition::HistoricalAbsence(_))
+                        ) {
+                            return Err("recorded output birth replaces an existing route".into());
+                        }
+                        continue;
+                    }
                     BirthAfterCodecRetirement { retirement } => {
-                        let selected = super::route_selection::select_at(
-                            &runtime,
-                            root.commit_id(),
-                            &origin.meaning,
-                            context,
-                            lease,
-                            schema,
-                        )?;
+                        let selected = selected_route()?;
                         if selected != Some(RequiredOutputRoutePosition::CodecRetired(retirement)) {
                             return Err(
                                 "output birth has a different codec retirement predecessor".into(),
@@ -51,16 +62,20 @@ pub fn authenticate(
                     | AuthoredRetirement { predecessor }
                     | ProducerRetirement { predecessor } => predecessor,
                     AuthoredRestoration { .. } => continue, // The group authenticates its remapped routes.
-                    HistoricalSelection { .. } => continue, // Owned by the historical-selection replay lane.
+                    HistoricalSelection { .. } => {
+                        durable.validate_historical_selection_header(context)?;
+                        super::historical_selection::antecedent(
+                            runtime.input.canonical_history,
+                            execution,
+                            durable,
+                            origin,
+                            &mut history,
+                            context,
+                        )?;
+                        continue;
+                    }
                 };
-                let selected = super::route_selection::select_at(
-                    &runtime,
-                    root.commit_id(),
-                    &origin.meaning,
-                    context,
-                    lease,
-                    schema,
-                )?;
+                let selected = selected_route()?;
                 if selected != Some(RequiredOutputRoutePosition::Published(declared)) {
                     return Err(
                         "recorded output does not continue the current route on its predecessor"

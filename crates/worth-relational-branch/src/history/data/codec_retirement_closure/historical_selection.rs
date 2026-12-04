@@ -1,7 +1,7 @@
 //! Follow the selected producer antecedent, never the displaced current publication.
 use super::{charge, CodecRetirementClosureStop as Stop};
 use crate::history::data::canonical_commit_envelope::{
-    OutputOriginHistory, OwnedValidatedOutputOrigins,
+    CanonicalCommitEnvelopeBody, OutputOriginHistory, OwnedValidatedOutputOrigins,
 };
 use crate::history::data::CanonicalOutputPublication;
 use crate::history::envelope_demand::CanonicalHistoryRead;
@@ -11,7 +11,7 @@ use worth_execution::MapKernelContext;
 pub fn antecedent(
     history: CanonicalHistoryRead<'_>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    envelope: &OwnedValidatedOutputOrigins,
+    envelope: &CanonicalCommitEnvelopeBody,
     origin: &crate::history::data::CanonicalRequiredOutputOrigin,
     validated_history: &mut OutputOriginHistory,
     context: &mut MapKernelContext<'_, '_>,

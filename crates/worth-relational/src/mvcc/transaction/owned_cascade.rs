@@ -37,6 +37,3 @@ impl BranchBoundRelationalTransaction {
             .map_err(super::restage::staging)
     }
 }
-
-#[cfg(test)]
-mod tests;

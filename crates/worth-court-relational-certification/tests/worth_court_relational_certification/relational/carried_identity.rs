@@ -27,6 +27,8 @@ use super::durable_publication::branch_history_publications::{
     changed_relations, create_entity_outcome_on_branch, fork,
 };
 
+mod cascade_funding;
+
 fn begin(
     runtime: &RelationalRuntime,
     branch: &str,
