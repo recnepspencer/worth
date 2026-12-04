@@ -75,7 +75,11 @@ impl UndoWatch<'_> {
 pub(super) fn borrowed<'call, P: InstallableProgram>(
     session: &'call WorthQueryHostSession<'_, P::Schema, P>,
 ) -> Result<UndoWatch<'call>, UndoDenial> {
-    let pulse = session.home.graph_runtime().commit_pulse();
+    let pulse = session
+        .home
+        .graph_runtime()
+        .product_runtime()
+        .commit_pulse();
     let seen = WorthQueryCommittedBasisVersion::of(&pulse);
     let previous = session.undo().cursor()?;
     Ok(UndoWatch {

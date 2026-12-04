@@ -6,43 +6,51 @@ from module_graph import LibraryModel, owner
 TYPE_KINDS = frozenset(('struct', 'enum', 'trait', 'type', 'union'))
 
 
-def report(libraries, repository, policy):
-    model = LibraryModel(libraries, repository)
-    order = policy['order']
-    if len(order) != len(set(order)) or 'kernel' not in order:
-        raise ValueError('domain order must contain unique domains, including kernel')
-    module_domains = {}
-    for domain, prefixes in policy['modules'].items():
-        for name in prefixes:
-            path = tuple(name.split('::'))
-            if path in module_domains or domain not in order:
-                raise ValueError(f'invalid execution domain assignment {name} to {domain}')
-            module_domains[path] = domain
-    positions = {name: index for index, name in enumerate(order)}
-    crate_domains = {crate.replace('-', '_'): domain for crate, domain in policy['crates'].items()}
-    if set(crate_domains.values()) - set(order):
-        raise ValueError('crate has a destination outside the domain order')
-    prefixes = tuple(module_domains)
+class DomainPlacement:
+    def __init__(self, policy):
+        self.order = policy['order']
+        if len(self.order) != len(set(self.order)) or 'kernel' not in self.order:
+            raise ValueError('domain order must contain unique domains, including kernel')
+        self.prefixes = {}
+        self.positions = {name: index for index, name in enumerate(self.order)}
+        for domain, prefixes in policy['modules'].items():
+            for name in prefixes:
+                path = tuple(name.split('::'))
+                if path in self.prefixes or domain not in self.positions:
+                    raise ValueError(f'invalid execution domain assignment {name} to {domain}')
+                self.prefixes[path] = domain
+        self.crates = {crate.replace('-', '_'): domain for crate, domain in policy['crates'].items()}
+        if set(self.crates.values()) - set(self.order):
+            raise ValueError('crate has a destination outside the domain order')
 
-    def domain(module):
+    def domain(self, module):
         crate, *logical = module
-        if crate in crate_domains:
-            return crate_domains[crate]
-        return module_domains.get(owner(tuple(logical), prefixes), 'kernel')
+        if crate in self.crates:
+            return self.crates[crate]
+        return self.prefixes.get(owner(tuple(logical), self.prefixes), 'kernel')
 
+    def upward(self, source, target):
+        return self.positions[source] > self.positions[target]
+
+
+def report(libraries, repository, policy, *, directional_counts=None):
+    model = LibraryModel(libraries, repository)
+    placement = DomainPlacement(policy)
     lines, edges = Counter(), defaultdict(set)
     for source in model.views:
-        lower = domain(source)
+        lower = placement.domain(source)
         lines[lower] += model.production_lines(source)
         for file, target, item, kind in model.resolved_references(source):
-            higher = domain(target)
+            higher = placement.domain(target)
             if lower != higher:
                 edges[lower, higher].add((file, '::'.join((*target, item or '')), kind))
-    upward = {edge: refs for edge, refs in edges.items() if positions[edge[0]] > positions[edge[1]]}
+    upward = {edge: refs for edge, refs in edges.items() if placement.upward(*edge)}
     counts = {f'{a} -> {b}': len(refs) for (a, b), refs in sorted(upward.items())}
+    if directional_counts is not None:
+        directional_counts.update({f'{a} -> {b}': len(refs) for (a, b), refs in edges.items()})
     return {
-        'order': order,
-        'production_lines': {name: lines[name] for name in order},
+        'order': placement.order,
+        'production_lines': {name: lines[name] for name in placement.order},
         'cross_domain_references': sum(map(len, edges.values())),
         'cross_domain_type_references': sum(kind in TYPE_KINDS for refs in edges.values() for _, _, kind in refs),
         'upward_edges': len(upward),

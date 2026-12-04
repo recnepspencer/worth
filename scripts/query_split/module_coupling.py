@@ -139,10 +139,15 @@ def main(argv=None):
     domains.add_argument('policy', type=Path)
     domains.add_argument('--root', type=Path, default=Path.cwd())
     domains.add_argument('--out', type=Path, required=True)
+    domains.add_argument('--edges-out', type=Path, help='write counts for all directed edges')
     args = parser.parse_args(argv)
     if args.command == 'domains':
         policy = json.loads(args.policy.read_text(encoding='utf-8'))
-        result = execution_domains.report(args.libraries, args.root, policy)
+        counts = {} if args.edges_out else None
+        result = execution_domains.report(args.libraries, args.root, policy, directional_counts=counts)
+        if args.edges_out:
+            args.edges_out.write_text(json.dumps(counts, indent=2, sort_keys=True) + '\n',
+                                      encoding='utf-8')
         args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         return 0
     if args.command == 'check':

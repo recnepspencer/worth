@@ -5805,7 +5805,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_runt
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_occurrence::reconstruct::pair_world_history
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_occurrence::source_control
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_occurrence::transport_binding
-worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_publication::atomic::InboundApplication
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_publication::completion_publication::CompletionPreparationDenial
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_publication::completion_publication::PreparedCompletionPublication
 worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_publication::completion_publication::opening_request_stop

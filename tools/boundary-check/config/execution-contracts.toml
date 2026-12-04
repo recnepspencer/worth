@@ -23,3 +23,9 @@ trait_path = "worth_query_execution_kernel::commit_effects::records::CommitRecor
 owner = "worth-query-execution-kernel"
 implementation = "worth-query-execution-attempt"
 reason = "#773 K2: contribute owned records to the worker batch that carries the original mutation."
+
+[[contracts]]
+trait_path = "worth_query_execution_query::domain_computation::primary_graph::application_runtime::inbound_publication::atomic::InboundCompletionPublisher"
+owner = "worth-query-execution-query"
+implementation = "worth-query-execution"
+reason = "#773 Step 4 owner ruling: run the installed typed mutation for an accepted inbound source inside its original atomic publication."

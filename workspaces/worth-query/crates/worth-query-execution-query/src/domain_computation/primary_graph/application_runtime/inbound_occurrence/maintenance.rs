@@ -1,5 +1,6 @@
 //! Bounded custodian continuation independent of source signature lifetime.
 
+use super::super::inbound_publication::atomic::InboundCompletionPublisher;
 use std::num::NonZeroUsize;
 use std::sync::atomic::Ordering;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
@@ -102,7 +103,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         handle: &WorthQueryInboundVerifierHandle,
         maximum_work: NonZeroUsize,
         request: &WorthQueryRequestScope,
-        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
+        publisher: Option<&dyn InboundCompletionPublisher>,
     ) -> Result<WorthQueryInboundMaintenanceReport, Denial> {
         self.with_application_advancement(request, |phase| {
             let phase = &phase;
@@ -178,7 +179,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     phase,
                     *correlation.bytes(),
                     request,
-                    outer,
+                    publisher,
                 ) {
                     Ok(Posture::Performed | Posture::AlreadyCompleted) => report.performed += 1,
                     Ok(Posture::AcceptedPending) => {

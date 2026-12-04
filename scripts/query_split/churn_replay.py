@@ -24,6 +24,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import execution_churn  # noqa: E402
+import execution_projection  # noqa: E402
 from crate_partition import Partition, file_modules  # noqa: E402
 from module_graph import LibraryModel, flattened_nodes, node_graph  # noqa: E402
 
@@ -133,7 +134,9 @@ def main(argv=None):
     scoring = sub.add_parser('score')
     scoring.add_argument('commits', type=Path)
     scoring.add_argument('candidates', type=Path, nargs='*')
-    scoring.add_argument('--execution-family', action='store_true')
+    family = scoring.add_mutually_exclusive_group()
+    family.add_argument('--execution-family', action='store_true')
+    family.add_argument('--domain-order', type=Path, help='project the merged execution family')
     scoring.add_argument('--out', type=Path, required=True)
     scoring.add_argument('--root', type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
@@ -149,17 +152,24 @@ def main(argv=None):
         print(json.dumps({'commits': len(rows), 'skipped_mass_edits': len(skipped)}))
         return 0
     commits = read_commits(args.commits)
-    if args.execution_family:
+    if args.execution_family or args.domain_order:
         if args.candidates:
-            scoring.error('the current execution family needs no candidate files')
-        result = execution_churn.score((args.root / CRATE).parent, commits)
+            scoring.error('execution-family scoring takes no candidate files')
+        crates = (args.root / CRATE).parent
+        if args.domain_order:
+            policy = json.loads(args.domain_order.read_text(encoding='utf-8'))
+            result = execution_projection.score(crates, args.root, policy, commits)
+            name = 'churn-projection.json'
+        else:
+            result = execution_churn.score(crates, commits)
+            name = 'churn-baseline.json'
         args.out.mkdir(parents=True, exist_ok=True)
         text = json.dumps(result, indent=2, sort_keys=True)
-        (args.out / 'churn-baseline.json').write_text(text + '\n', encoding='utf-8')
+        (args.out / name).write_text(text + '\n', encoding='utf-8')
         print(text)
         return 0
     if not args.candidates:
-        scoring.error('supply a candidate or --execution-family')
+        scoring.error('supply a candidate, --execution-family or --domain-order')
     threshold = next((part.split('=')[1] for part in args.commits.read_text(encoding='utf-8').split()
                       if part.startswith('threshold=')), '?')
     model = LibraryModel(args.root / LIB, args.root)

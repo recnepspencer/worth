@@ -24,4 +24,3 @@ mod one_shot_execution;
 mod permission_and_identity_refresh;
 mod session_reading;
 mod source_expectations;
-mod unplaced_computation;

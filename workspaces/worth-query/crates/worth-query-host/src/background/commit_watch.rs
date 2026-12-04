@@ -202,7 +202,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
     /// lock. Compare it with an earlier value to learn whether anything
     /// committed since your last read.
     pub fn committed_basis_version(&self) -> WorthQueryCommittedBasisVersion {
-        WorthQueryCommittedBasisVersion::of(&self.graph_runtime().commit_pulse())
+        WorthQueryCommittedBasisVersion::of(&self.graph_runtime().product_runtime().commit_pulse())
     }
 
     /// Calls `on_commit` after every commit to this Home (any branch, any
@@ -219,7 +219,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
     ) -> Result<WorthQueryCommitWatchGuard, WorthQueryCommitWatchDenial> {
         self.commit_watch.watch(
             &self.owned,
-            self.graph_runtime().commit_pulse(),
+            self.graph_runtime().product_runtime().commit_pulse(),
             Arc::new(on_commit),
         )
     }

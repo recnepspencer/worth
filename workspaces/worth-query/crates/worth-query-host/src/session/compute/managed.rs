@@ -128,12 +128,11 @@ impl<Job: ManagedComputeJob> ManagedComputeHandle<Job> {
         let session = budget.session;
         session
             .with_funded_advancement(&session.fresh_scope(), |phase| {
-                session
-                    .home
-                    .graph_runtime()
-                    .run_unplaced_computation(&phase, |checkpoint| {
-                        self.run_steps(&mut budget.remaining, checkpoint)
-                    })
+                worth_query_execution::facade::application_home_integration::run_unplaced_computation(
+                    &phase,
+                    session.home.graph_runtime().product_runtime(),
+                    |checkpoint| self.run_steps(&mut budget.remaining, checkpoint),
+                )
             })
             .map_err(ManagedComputeDenial::Admission)?
             .map_err(ManagedComputeDenial::Computation)

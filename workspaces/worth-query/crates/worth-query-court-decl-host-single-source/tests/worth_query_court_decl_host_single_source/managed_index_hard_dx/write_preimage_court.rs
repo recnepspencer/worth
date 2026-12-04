@@ -78,7 +78,13 @@ fn race_with(host: &Host, spec: AssetSpec, idem: u64) -> Rc<Cell<Option<u64>>> {
                 .join()
                 .expect("the competitor commits");
         });
-        recorded.set(Some(competitor_host.runtime().commit_pulse().version()));
+        recorded.set(Some(
+            competitor_host
+                .runtime()
+                .product_runtime()
+                .commit_pulse()
+                .version(),
+        ));
     });
     after_competitor
 }
@@ -89,7 +95,7 @@ fn an_update_without_discarded_reads_commits_and_a_racing_write_to_its_row_goes_
 
     // Every written field's pre-image came from `write_target`; the commit
     // advances the in-memory Home's commit pulse.
-    let pulse = host.runtime().commit_pulse();
+    let pulse = host.runtime().product_runtime().commit_pulse();
     let before = pulse.version();
     update_asset(&host, asset(1, "alpha-2"), 10);
     assert_eq!(title_of(&host, 1), "alpha-2");

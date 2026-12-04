@@ -116,7 +116,8 @@
       "domain_computation::primary_graph::root_path_selection",
       "domain_computation::primary_graph::fragment_view",
       "domain_computation::primary_graph::source_facts",
-      "domain_computation::primary_graph::structural_walk"
+      "domain_computation::primary_graph::structural_walk",
+      "ordered_index"
     ],
     "authorization": [
       "domain_computation::authorization",
@@ -130,6 +131,7 @@
       "domain_computation::primary_graph::application_contribution::computation::wave_dispatch",
       "domain_computation::primary_graph::application_contribution::computation::member_execution",
       "domain_computation::primary_graph::application_contribution::computation::worker_custody",
+      "domain_computation::primary_graph::application_contribution::computation::unplaced",
       "domain_computation::primary_graph::application_contribution::request_execution",
       "domain_computation::primary_graph::application_contribution::execution_denial"
     ],
@@ -138,8 +140,7 @@
       "domain_computation::execution_runtime",
       "domain_computation::provider_session",
       "domain_computation::execution_observation",
-      "basis",
-      "ordered_index"
+      "basis"
     ]
   },
   "crates": {

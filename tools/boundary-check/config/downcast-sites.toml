@@ -1028,12 +1028,6 @@ owner = "worth-query-installation"
 reason = "The installation authority retains the original provider allocation across different graph-provider types."
 
 [[sites]]
-path = "workspaces/worth-query/crates/worth-query-publication/src/application_entry/inbound_occurrence/completion.rs"
-site = "install_with_completion::application.downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>()#1"
-owner = "worth-query-publication"
-reason = "An inbound completion preserves its runtime owner independently of the receiver schema."
-
-[[sites]]
 path = "workspaces/worth-query/crates/worth-query-publication/src/application_entry/mutation/program_output_settlement.rs"
 site = "typed_for::demand.downcast_ref::<Demand<Schema,Connection>>()#1"
 owner = "worth-query-publication"
