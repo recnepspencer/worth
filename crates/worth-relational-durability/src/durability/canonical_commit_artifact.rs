@@ -20,9 +20,10 @@
 //! the composite commitment also binds the header position and commit. See
 //! `payload_digest` for its exact domain-separated grammar.
 //!
-//! Version 14 stores the payload as a normalized scalar table. First uses
-//! declare values and later uses name their index. The stored tokens are
-//! sealed to the header and expanded under the original request.
+//! Version 14 projects schema authority snapshots positionally and stores
+//! the logical payload through one normalized table of scalars and byte
+//! suffixes. First uses declare values and later uses name their index. The
+//! stored tokens are sealed to the header and expanded under the request.
 
 use worth_relational_contracts::internal_port as contracts;
 pub mod body_read;

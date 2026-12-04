@@ -210,3 +210,42 @@ pub fn malformed() -> Refusal {
         detail: "invalid canonical allocation-quote input".to_owned(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Live;
+    impl PayloadCheckpoint for Live {
+        fn check_payload(
+            &self,
+        ) -> Result<(), crate::execution::denial_cause::RelationalExecutionDenialCause> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn large_fixint_arrays_preserve_octet_length_and_visit_each_element() {
+        let expected: Vec<u8> = (0..4096).map(|index| (index % 128) as u8).collect();
+        for header in [&[0xdc, 0x10, 0][..], &[0xdd, 0, 0, 0x10, 0]] {
+            let mut wire = header.to_vec();
+            wire.extend_from_slice(&expected);
+            let payload = BorrowedPayload(&wire);
+            let mut octets = payload.octets(&Live).unwrap();
+            let mut visited = Vec::new();
+            let count = payload
+                .elements(&Live, |value| {
+                    visited.push(value.0[0]);
+                    Ok(())
+                })
+                .unwrap();
+
+            assert_eq!((octets.len(), count), (expected.len(), expected.len()));
+            for &byte in &expected {
+                assert_eq!(octets.byte().unwrap(), byte);
+            }
+            octets.finish().unwrap();
+            assert_eq!(visited, expected);
+        }
+    }
+}

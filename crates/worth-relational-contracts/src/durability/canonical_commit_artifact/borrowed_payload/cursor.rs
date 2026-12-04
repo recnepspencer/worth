@@ -76,8 +76,8 @@ impl<'a, 'request> Cursor<'a, 'request> {
     pub fn array_length(&mut self) -> Result<usize, Refusal> {
         let count = match self.marker()? {
             marker @ 0x90..=0x9f => usize::from(marker & 15),
-            0xdc => self.array_children(2)?,
-            0xdd => self.array_children(4)?,
+            0xdc => self.length(2)?,
+            0xdd => self.length(4)?,
             _ => return Err(malformed()),
         };
         self.count(count)

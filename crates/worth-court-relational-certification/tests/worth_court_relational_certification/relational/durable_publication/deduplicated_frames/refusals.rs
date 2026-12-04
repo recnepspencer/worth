@@ -40,12 +40,19 @@ fn a_damaged_normalized_payload_fails_its_seal_before_decoding() {
 fn a_retired_version_is_rejected_before_table_decoding() {
     let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
     let request = &ExecutionRequest::serial(&host);
-    let mut frame = normalized(request);
-    frame[8..10].copy_from_slice(&13_u16.to_le_bytes());
-    assert!(matches!(
-        Artifact::from_untrusted_bytes(frame),
-        Err(FrameRefusal::UnsupportedVersion(_))
-    ));
+    let current = normalized(request);
+    for version in [12_u16, 13] {
+        let mut frame = current.clone();
+        frame[8..10].copy_from_slice(&version.to_le_bytes());
+        assert!(matches!(
+            Artifact::from_untrusted_bytes(frame.clone()),
+            Err(FrameRefusal::UnsupportedVersion(_))
+        ));
+        assert!(matches!(
+            Artifact::readmit(&frame, request),
+            Err(ReadRefusal::Frame(FrameRefusal::UnsupportedVersion(_)))
+        ));
+    }
 }
 
 #[test]

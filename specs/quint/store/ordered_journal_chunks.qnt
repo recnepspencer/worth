@@ -4,52 +4,54 @@
 module ordered_journal_chunks {
   type State = {
     durableChunks: int,
-    selectedChunks: int,
-    manifestSelected: bool
+    head: int,
+    reopened: bool
   }
 
-  pure val priorCommit = 1
-  pure val chunkBytes = 8 * 1024 * 1024
-  pure val requiredChunks = 6
-  pure val prior = { durableChunks: 0, selectedChunks: priorCommit, manifestSelected: false }
+  pure val priorHead = 1
+  pure val newHead = priorHead + 1
+  pure val chunkBytes = 2 * 1024 * 1024
+  pure val payloadBytes = 42 * 1024 * 1024
+  pure val requiredChunks = payloadBytes / chunkBytes
+  pure val prior = { durableChunks: 0, head: priorHead, reopened: false }
 
   var state: State
   var earlyManifest: bool
 
   action init = all { state' = prior, earlyManifest' = false }
   action initEarlyManifest = all { state' = prior, earlyManifest' = true }
-
   action advance(successor: State): bool = all { state' = successor, earlyManifest' = earlyManifest }
 
   action appendChunk = all {
-    not(state.manifestSelected),
+    not(state.reopened),
+    state.head == priorHead,
     state.durableChunks < requiredChunks,
     advance(state.with("durableChunks", state.durableChunks + 1))
   }
 
   action selectManifest = all {
-    not(state.manifestSelected),
+    not(state.reopened),
+    state.head == priorHead,
     if (earlyManifest) state.durableChunks > 0 else state.durableChunks == requiredChunks,
-    advance(state.with("manifestSelected", true).with("selectedChunks", state.durableChunks))
+    advance(state.with("head", newHead))
   }
 
-  action crashAndReopen = advance(
-    if (state.manifestSelected) state else prior
-  )
+  // The physical records survive. Recovery keeps the selected journal head.
+  action crashAndReopen = advance(state.with("reopened", true))
 
   action step = any { appendChunk, selectManifest, crashAndReopen }
 
-  val atomic = if (state.manifestSelected)
-    state.selectedChunks == requiredChunks
-      and state.selectedChunks * chunkBytes > 40 * 1024 * 1024
-    else state.selectedChunks == priorCommit
+  val atomic = state.head == priorHead or (
+    state.head == newHead and state.durableChunks * chunkBytes == payloadBytes
+  )
 
   type Observation = { state: State, earlyManifest: bool }
   action start = init
   action replay(wanted: Observation): bool =
-    if (wanted.state.manifestSelected and not(state.manifestSelected)) selectManifest
-    else if (wanted.state.durableChunks == state.durableChunks + 1) appendChunk
-    else crashAndReopen
+    if (wanted.state.reopened and not(state.reopened)) crashAndReopen
+    else if (wanted.state.head != state.head) selectManifest
+    else appendChunk
+
   def matches(wanted: Observation): bool =
     state == wanted.state and earlyManifest == wanted.earlyManifest
 }

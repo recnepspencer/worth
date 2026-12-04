@@ -85,7 +85,9 @@ pub(super) fn exported(
 /// Repeated exports, independent normalized emission and readmission agree.
 fn assert_canonical_parity(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime) {
     let first = exported(request, runtime);
-    for (artifact, again) in first.iter().zip(exported(request, runtime)) {
+    let second = exported(request, runtime);
+    assert_eq!(first.len(), second.len());
+    for (artifact, again) in first.iter().zip(second) {
         assert_eq!(artifact.as_bytes(), again.as_bytes());
         let original = Artifact::readmit(artifact.as_bytes(), request).unwrap();
         let mut independent = logical_frame(artifact.as_bytes());
