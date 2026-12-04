@@ -575,7 +575,6 @@
     "facade::indexes::DerivedIndexSelectionCounters",
     "facade::indexes::IncomingRelationAggregate",
     "facade::indexes::IncomingRelationAggregateDenial",
-    "facade::indexes::IncomingRelationAggregateObservation",
     "facade::indexes::IncomingRelationAggregateOp",
     "facade::indexes::IncomingRelationAggregateState",
     "facade::indexes::IncomingRelationSumField",
