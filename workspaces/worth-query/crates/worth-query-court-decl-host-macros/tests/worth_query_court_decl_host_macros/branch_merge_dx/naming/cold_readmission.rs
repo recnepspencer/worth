@@ -2,9 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
-use worth_query_host::facade::branches::{
-    BranchName, BranchRequestKey, ProductRevision, ProposeOutcome,
-};
+use worth_query_host::facade::branches::{BranchName, BranchRequestKey, ProposeOutcome, RefSpec};
 use worth_query_host::facade::forks::{AuthContext, ForkSpec};
 use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
@@ -24,7 +22,7 @@ pub(crate) fn prepared(
     label: &str,
     churn: usize,
     clock: &WorthQueryAdmissionClock,
-) -> (PathBuf, ProductRevision) {
+) -> (PathBuf, u64) {
     let path = super::super::home_path(label);
     let home = open(Some(&path), clock);
     let owner = authenticated(&home, clock);
@@ -54,7 +52,14 @@ pub(crate) fn prepared(
         Change::GroupWith("member".to_owned()),
     );
     edit(&agent, main, "member", Change::Amend(1));
-    let historical = at(&agent, main);
+    let history = cut(&agent, main, "retained-history");
+    let expected_base = agent
+        .branches()
+        .merge_bases(&RefSpec::Head(main), &RefSpec::Head(history))
+        .unwrap();
+    let [base] = expected_base.as_slice() else {
+        panic!("the new branch has exactly its fork basis");
+    };
     for value in 2..=64 {
         edit(&agent, main, "member", Change::Amend(value));
     }
@@ -92,15 +97,30 @@ pub(crate) fn prepared(
     );
     home.checkpoint(&ExecutionRequest::serial(&serial)).unwrap();
     close(home);
-    (path, historical)
+    (path, base.ordinal())
 }
 
 /// A scalar change exported from a fork of the prepared naming Home.
-pub(crate) fn archive_round_trip(path: &Path, clock: &WorthQueryAdmissionClock) {
+pub(crate) fn archive_round_trip(
+    path: &Path,
+    clock: &WorthQueryAdmissionClock,
+    expected_base: u64,
+) {
     let origin = super::super::archive_transport::SavedDirectory::save(path);
     let source = open(Some(path), clock);
     let agent = source.session(authenticated(&source, clock));
     let main = agent.branch();
+    let branches = agent.branches();
+    let history = RefSpec::Branch(BranchName::new("retained-history").unwrap());
+    let bases = branches
+        .merge_bases(&RefSpec::Head(main), &history)
+        .unwrap();
+    let [base] = bases.as_slice() else {
+        panic!("the reopened branch has exactly its fork basis");
+    };
+    assert_eq!(base.ordinal(), expected_base);
+    let history_branch = branches.resolve_ref(&history).unwrap().branch();
+    assert_eq!(part(&agent, history_branch, "member").unwrap()[0].value, 1);
     let side = cut(&agent, main, "offline");
     agent
         .clone()
@@ -110,7 +130,6 @@ pub(crate) fn archive_round_trip(path: &Path, clock: &WorthQueryAdmissionClock) 
             initialize: false,
         })
         .unwrap();
-    let branches = agent.branches();
     let ProposeOutcome::Proposed(review) = branches
         .propose_merge(
             main,
@@ -157,28 +176,6 @@ pub(crate) fn observe_reopened(home: Home, clock: &WorthQueryAdmissionClock) {
     assert_eq!(member.value, 64);
     assert_eq!(agent.query(ReadMeter { meter_id: 1 }).unwrap()[0].level, 97);
     assert!(member.assembly.is_some());
-    drop(agent);
-    close(home);
-}
-
-/// Select an older revision from the persisted World navigation index.
-pub(crate) fn observe_historical(
-    path: &Path,
-    clock: &WorthQueryAdmissionClock,
-    revision: ProductRevision,
-) {
-    let home = open(Some(path), clock);
-    let agent = home.session(authenticated(&home, clock));
-    let branch = agent
-        .branches()
-        .create_branch(
-            agent.branch(),
-            &BranchName::new("restored-history").unwrap(),
-            revision,
-        )
-        .unwrap()
-        .branch();
-    assert_eq!(part(&agent, branch, "member").unwrap()[0].value, 1);
     drop(agent);
     close(home);
 }

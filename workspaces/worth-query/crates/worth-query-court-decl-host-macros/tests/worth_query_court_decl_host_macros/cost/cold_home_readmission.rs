@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
 
 use crate::branch_merge_dx::naming::{
-    cold_readmission::{archive_round_trip, observe_historical, observe_reopened, prepared},
+    cold_readmission::{archive_round_trip, observe_reopened, prepared},
     open,
 };
 
@@ -21,10 +21,10 @@ fn reopen(path: &Path, clock: &WorthQueryAdmissionClock) -> (usize, usize, Durat
 #[test]
 fn cold_readmission_allocations_and_time_follow_live_state_after_retired_churn() {
     let clock = WorthQueryAdmissionClock::system();
-    let (small, small_revision) = prepared("cold-custody", 2, &clock);
-    let (large, large_revision) = prepared("cold-custody-churned", 20, &clock);
-    archive_round_trip(&small, &clock);
-    archive_round_trip(&large, &clock);
+    let (small, small_base) = prepared("cold-custody", 2, &clock);
+    let (large, large_base) = prepared("cold-custody-churned", 20, &clock);
+    archive_round_trip(&small, &clock, small_base);
+    archive_round_trip(&large, &clock, large_base);
 
     let mut low = Vec::new();
     let mut high = Vec::new();
@@ -43,8 +43,6 @@ fn cold_readmission_allocations_and_time_follow_live_state_after_retired_churn()
     let low_time = median(low.iter().map(|row| row.2.as_secs_f64()).collect());
     let high_time = median(high.iter().map(|row| row.2.as_secs_f64()).collect());
     eprintln!("2 to 20 retired forks/reviews: {low_calls} to {high_calls} allocations, {low_bytes} to {high_bytes} bytes, {low_time:.4} to {high_time:.4} seconds");
-    observe_historical(&small, &clock, small_revision);
-    observe_historical(&large, &clock, large_revision);
     assert!(high_calls <= 1.15 * low_calls);
     assert!(high_bytes <= 1.15 * low_bytes);
     assert!(high_time <= 1.15 * low_time);
