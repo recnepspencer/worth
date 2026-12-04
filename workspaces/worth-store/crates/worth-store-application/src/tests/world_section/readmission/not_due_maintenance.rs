@@ -154,3 +154,64 @@ fn not_due_commits_skip_the_worker_until_the_exact_payload_bytes_crossing() {
     drop(operation);
     drop(home);
 }
+
+/// Pool frame accesses: every journal entry an inspection walks reads its
+/// header through the residency pool.
+fn frame_accesses(home: &WorldReadmittedApplicationHome<(), (), (), (), ()>) -> u64 {
+    let counters = home.home.context.serving.residency_observation().counters();
+    counters.hits() + counters.faults() + counters.coalesced_waiters()
+}
+
+/// A backlog wake reaches advancement past the commit-side memo check; the
+/// retained inspection answers there too, reading no journal entry, and
+/// never hides a due checkpoint (`CadenceMemoUpkeep.lean`, `vector_*`).
+#[test]
+fn a_retained_not_due_inspection_answers_advancement_without_journal_reads() {
+    let directory = tempfile::tempdir().unwrap();
+    let policy = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(Some(16 << 20)),
+        worth_execution::CancellationToken::new(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&policy);
+    let home = open_attached_home(&directory, &execution);
+    let commit = |label: &str| {
+        crate::tests::native_schema::commit(home.relational().runtime(), &execution, label)
+    };
+    home.checkpoint(&execution).unwrap();
+    for label in ["walk-1", "walk-2", "walk-3", "walk-4"] {
+        commit(label);
+    }
+    // Control: an explicit inspection walks every uncovered entry.
+    let before = frame_accesses(&home);
+    let walked = home
+        .inspect_checkpoint(limits(u64::MAX, u64::MAX), &execution)
+        .unwrap();
+    let uncovered = walked.journals[0].head - walked.journals[0].covered;
+    assert!(uncovered >= 4 && !walked.due);
+    assert!(frame_accesses(&home) - before >= uncovered);
+    let operation = home
+        .checkpoint_operation(limits(u64::MAX, u64::MAX))
+        .unwrap();
+    commit("walk-5");
+    let before = frame_accesses(&home);
+    assert!(matches!(operation.after_advancement(&execution), Ok(None)));
+    assert_eq!(
+        frame_accesses(&home),
+        before,
+        "the retained inspection answers without reading a journal entry"
+    );
+    // The same retained memo under a one-entry trigger proves nothing: the
+    // due checkpoint runs.
+    let due = home
+        .checkpoint_operation(limits(1, u64::MAX))
+        .unwrap()
+        .after_advancement(&execution)
+        .unwrap();
+    assert!(
+        due.is_some(),
+        "a retained memo never hides a due checkpoint"
+    );
+    drop(operation);
+    drop(home);
+}

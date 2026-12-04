@@ -254,17 +254,28 @@ impl ApplicationHomeCheckpointOperation {
         if self.owner.is_derived_discarded() {
             return Err(Denial::DerivedStateDiscarded);
         }
+        let commit_reads = self
+            .native
+            .cold_storage_reads()
+            .ok_or(Denial::Native(
+                worth_store_relational::RelationalSectionCheckpointDenial::OwnerUnavailable,
+            ))?
+            .commit_reads;
+        // A wake to drain the committed backlog lands here without the
+        // commit-side memo check: the retained exact inspection still proves
+        // nothing due without walking every uncovered journal entry again.
+        if self
+            .owner
+            .advancement_is_not_due(&self.serving, &self.world, self.limits)
+        {
+            return Ok(None);
+        }
         let observed = super::inspection::inspect(
             &self.serving,
             &self.owner,
             &self.world,
             self.limits,
-            self.native
-                .cold_storage_reads()
-                .ok_or(Denial::Native(
-                    worth_store_relational::RelationalSectionCheckpointDenial::OwnerUnavailable,
-                ))?
-                .commit_reads,
+            commit_reads,
             request,
         )?;
         if !observed.due {
