@@ -386,9 +386,10 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 if self.active_branch() == branch {
                     return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
                 }
-                self.graph_runtime()
-                    .on_branch(branch)
-                    .close(&phase)
+                let outcome = self.graph_runtime().on_branch(branch).close(&phase);
+                drop(_root_change);
+                self.owned
+                    .finish_branch_close(branch, outcome)
                     .map_err(WorthQueryPreviewDiscardDenial::Close)
             })
             .map_err(WorthQueryPreviewDiscardDenial::Advancement)?

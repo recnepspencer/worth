@@ -196,3 +196,91 @@ fn drain_timer(
     }
     deliveries
 }
+
+#[test]
+fn closing_a_home_releases_its_live_signal_clock() {
+    let clock = WorthQueryAdmissionClock::system();
+    let directory = TestDirectory::new("live-clock-release");
+    for home in [
+        Home::open_memory(config(&clock)).unwrap(),
+        Home::open_directory(directory.path(), config(&clock)).unwrap(),
+    ] {
+        let watch = home
+            .local_session(owner(), &clock)
+            .unwrap()
+            .live()
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_clock::<Recurrence>()
+            .unwrap();
+        assert!(watch.check_open().is_ok());
+
+        home.retire(DEFAULT_HOST_EXECUTION_POLICY).unwrap();
+
+        assert!(matches!(
+            watch.check_open(),
+            Err(SessionLiveClockDenial::BranchClosed)
+        ));
+    }
+}
+
+#[test]
+fn retiring_a_named_branch_closes_its_watch_while_history_is_retained() {
+    use worth_query_host::facade::{
+        branches::{BranchDenial, BranchName},
+        product::{
+            WorthQueryApplicationProductBranchCleanupDenial,
+            WorthQueryApplicationProductBranchCloseDenial,
+            WorthQueryProductBranchOwnerCleanupDenial,
+        },
+    };
+
+    let clock = WorthQueryAdmissionClock::system();
+    let directory = TestDirectory::new("branch-clock-release");
+    for home in [
+        Home::open_memory(config(&clock)).unwrap(),
+        Home::open_directory(directory.path(), config(&clock)).unwrap(),
+    ] {
+        let session = home.local_session(owner(), &clock).unwrap();
+        let branches = session.branches();
+        let name = BranchName::new("retiring").unwrap();
+        let main = session.branch();
+        let revision = branches.observe(main).unwrap().revision();
+        let side = branches
+            .create_branch(main, &name, revision)
+            .unwrap()
+            .branch();
+        let main_watch = session
+            .live()
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_clock::<Recurrence>()
+            .unwrap();
+        let side_session = session.clone().on_branch(side);
+        let pinned = side_session.pin_snapshot().unwrap();
+        let side_watch = side_session
+            .live()
+            .observe(ObservationPolicy::meaningful_change())
+            .subscribe_clock::<Recurrence>()
+            .unwrap();
+
+        let Err(BranchDenial::Close(cause)) = branches.delete_branch(&name) else {
+            panic!("the pinned read must defer physical cleanup");
+        };
+        let WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending(pending) = *cause
+        else {
+            panic!("World did not retire the branch");
+        };
+        assert!(matches!(
+            pending.denial(),
+            WorthQueryApplicationProductBranchCleanupDenial::Product(
+                WorthQueryProductBranchOwnerCleanupDenial::WorldHistoryStillRetained
+            )
+        ));
+        assert!(branches.branch(&name).unwrap().is_none());
+        assert!(matches!(
+            side_watch.check_open(),
+            Err(SessionLiveClockDenial::BranchClosed)
+        ));
+        assert!(main_watch.check_open().is_ok());
+        drop(pinned);
+    }
+}

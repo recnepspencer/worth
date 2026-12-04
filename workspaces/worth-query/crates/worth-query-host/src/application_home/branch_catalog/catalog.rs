@@ -227,10 +227,14 @@ impl<P: InstallableProgram> SessionBranches<'_, '_, P> {
                     )?;
                     // A held observation would keep the history the close releases.
                     drop(head);
-                    operation
+                    let outcome = operation
                         .graph
                         .on_branch(branch)
-                        .close_admitted(operation.phase, &decided)
+                        .close_admitted(operation.phase, &decided);
+                    self.session
+                        .home
+                        .holds()
+                        .finish_branch_close(branch, outcome)
                         .map(drop)
                         .map_err(BranchDenial::from)
                 },
