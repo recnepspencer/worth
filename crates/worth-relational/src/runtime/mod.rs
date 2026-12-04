@@ -166,6 +166,7 @@ mod retirement_history_inputs;
 
 mod cold_ownership_probe;
 mod metadata_guard_probe;
+mod origin_entry_probe;
 
 pub use crate::visibility::materialization::read_records::reader::context::VisibilityReadContext;
 

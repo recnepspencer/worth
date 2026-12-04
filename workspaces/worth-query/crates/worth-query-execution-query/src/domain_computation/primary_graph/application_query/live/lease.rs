@@ -1,6 +1,7 @@
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 mod basis_interruption;
 use std::marker::PhantomData;
@@ -157,7 +158,7 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         request: &WorthQueryRequestScope,
     ) -> WorthQueryApplicationLiveOutcome<Query, QueryResult> {
-        let phase_request = match phase.execution_request_for(&self.runtime.runtime.product_runtime) {
+        let phase_request = match execution_request_for(phase, &self.runtime.runtime.product_runtime) {
             Ok(request) => request,
             Err(_) => return WorthQueryApplicationLiveOutcome::AuthorizationDenied(Box::new(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase), "phase-custody"))),
         };

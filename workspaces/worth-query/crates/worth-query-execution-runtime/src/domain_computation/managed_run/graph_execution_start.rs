@@ -18,7 +18,7 @@ use super::step_contract_admission::{
     admit_managed_step_contract, WorthQueryAdmittedManagedStepContract,
 };
 use super::{WorthQueryManagedGraphCallRequest, WorthQueryManagedStepContractDenialKind};
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::{
     provider_anchor::WorthQueryGraphProviderAnchor, WorthQueryGraphProviderStepArtifactContext,
 };

@@ -12,7 +12,8 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_contracts::facade::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
 use worth_query_execution_lineage::facade::ports::PreparedRequiredOutputSourceInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program>
 where
@@ -38,7 +39,7 @@ where
             + worth_query_declaration::facade::application_program::ApplicationRequiredOutputRoot,
         RootConnection<Schema, Root>: WorthQueryApplicationRequiredOutputConnection<Schema>,
     {
-        let phase_request = match phase.execution_request_for(self.backing.runtime().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, self.backing.runtime().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "program-source-phase")),
         };
@@ -132,7 +133,7 @@ where
     where
         Root: ApplicationOutputGraphShape<Schema>,
     {
-        let phase_request = match phase.execution_request_for(self.backing.runtime().inner.runtime.product_runtime_ref()) {
+        let phase_request = match execution_request_for(phase, self.backing.runtime().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(cause) => return Err(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenial::new(crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()), "program-source-phase")),
         };

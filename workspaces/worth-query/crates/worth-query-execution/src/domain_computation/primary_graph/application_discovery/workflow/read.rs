@@ -8,7 +8,7 @@ use crate::domain_computation::primary_graph::application_installation::WorthQue
 use worth_query_execution_attempt::facade::read_denial::WorthQueryWorkflowReadDenial as Denial;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
@@ -82,9 +82,11 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 basis: WorthQueryWorkflowReadBasis::retained(data),
             });
         };
-        let execution = phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-            .map_err(Denial::Phase)?;
+        let execution = execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        )
+        .map_err(Denial::Phase)?;
         let graph = self
             .application()
             .inner
@@ -144,7 +146,10 @@ where
     governed_record::observe(
         execution,
         runtime,
-        data.application_basis().snapshot_handle(),
+        data.inner()
+            .request_basis()
+            .application_basis()
+            .snapshot_handle(),
         layout,
         data.product().product_branch(),
         instance,

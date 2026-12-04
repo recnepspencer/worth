@@ -14,8 +14,9 @@ reachability over the commit's own edges.
 `answer_represents` holds by definition of `answer`: its content is that the
 production reader takes exactly these two branches. The pins below bind the
 kernel's settle (`apply_relations`, `canonical`, `rederive_all`) and the
-evaluator's choice (`for_traversal` and `closure` answer from an exact
-closure only, `fallbacks` counts the steps that walk live), so changing either
+evaluator's choice (`covering_closure` and `reachability` answer from an
+exact closure or materialization only, `fallbacks` counts the steps and
+paths that walk live), so changing either
 side of that choice fails the mirror check. The live walk answers `Reach`
 within its own execution budget (layer 1).
 -/
@@ -25,9 +26,9 @@ import ReachabilityClosure.Reach
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:38-94 sha256:6ce94b9a3c282dc9d794258e6cbdbaa5bc5caa29f055e6912ffa57d355e49d53
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/commit.rs:96-129 sha256:3d158030e7aa0c47724aace3e1c224ddafa4a0a37adf3dc7de9094e59f3d819d
 -- proof-mirror: crates/worth-relational-branch/src/indexes/data/relation_reachability/rebuild.rs:18-70 sha256:4dc764b4f4335defe78a21b67c2c24d1298c8df24d293ef721cde96129e07110
--- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:94-112 sha256:119a5e6e2cd2d8dcde796eb857a5d91cb1808fe93e9b4423f2e668a907ce3346
--- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:154-166 sha256:4e97da99606b1d8bfc09dc10501c4884afc176dd0d17ced12c396d4a172018af
--- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:134-152 sha256:3a5d9c125b593b627b538c7df32a6447525a95663f34c2cf7ec5f1a4e9a9385f
+-- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:120-144 sha256:7b037babb8bfee50b1eee302c6b35059a5a5641ba3e42ee1a9e7a9b956d2fda0
+-- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:211-228 sha256:4af78eca78cb9ccbf985f9a6bb6c2f193021b988a04b9aee984cff895b2e7a45
+-- proof-mirror: crates/worth-relational-mutation/src/authorization/reachability_index.rs:247-278 sha256:0374a686bd983e081982d6ada325b3c7993a736c696e4571fde656deb538dd09
 
 namespace ReachabilityClosure
 

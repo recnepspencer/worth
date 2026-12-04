@@ -3,7 +3,7 @@
 use std::num::NonZeroUsize;
 use std::sync::atomic::Ordering;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_installation::facade::ApplicationSchema;
@@ -106,8 +106,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<WorthQueryInboundMaintenanceReport, Denial> {
         self.with_application_advancement(request, |phase| {
             let phase = &phase;
-            let phase_request = phase
-                .execution_request_for(&self.runtime.product_runtime)
+            let phase_request = execution_request_for(phase, &self.runtime.product_runtime)
                 .map_err(|cause| Denial::advancement(cause.into()))?;
             let execution = &phase_request;
             {

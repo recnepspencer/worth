@@ -8,14 +8,9 @@ license.workspace = true
 description = "Query declaration audience facade."
 publish = false
 
-[features]
-default = ["full"]
-full = ["persistent-naming"]
-persistent-naming = ["worth-query-macros/persistent-naming"]
-
 [dependencies]
 worth-query-declaration = { path = "../worth-query-declaration" }
-worth-query-macros = { path = "../worth-query-macros", default-features = false }
+worth-query-macros = { path = "../worth-query-macros" }
 
 [lints]
 workspace = true

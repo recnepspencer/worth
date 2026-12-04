@@ -126,7 +126,11 @@ where
             .primary_graph()
             .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, self.name()))?;
         let resolution = graph.retain_entity_resolution_context();
-        let snapshot = selected.application_basis().snapshot_handle().clone();
+        let snapshot = selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle()
+            .clone();
         native
             .with_runtime(
                 graph,
@@ -247,7 +251,11 @@ impl<Schema: ApplicationSchema> CapabilityVerdictSite<'_, Schema> {
             .runtime
             .primary_graph()
             .ok_or_else(|| authorization(AuthorizationRefusal::ForeignRuntime, name))?;
-        let snapshot = selected.application_basis().snapshot_handle().clone();
+        let snapshot = selected
+            .request_basis()
+            .application_basis()
+            .snapshot_handle()
+            .clone();
         let observed = native.with_runtime(
             graph,
             self.execution,

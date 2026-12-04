@@ -434,6 +434,7 @@ crates/worth-relational-branch/ crates/worth-relational/src/visibility/materiali
 crates/worth-relational-branch/ crates/worth-relational/src/visibility/materialization/read_records/reader/request_paid_truth.rs
 crates/worth-relational-durability/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/cost/relational/source_initial_inputs.rs
 crates/worth-relational-publication/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/process/commit_phase_backing.rs
+crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/authored_retirement/persisted_origin_entries.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/bulk_work_account.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/coupled_producers/cold_candidate_pin.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/coupled_producers/stages.rs

@@ -39,9 +39,9 @@ impl RelationalObservationRetentionObligation {
     }
     pub fn owner_relationship(
         &self,
-        binding: &super::RelationalBranchRetentionBinding,
+        owner: &super::RelationalBranchRetentionOwner,
     ) -> super::RelationalRetentionOwnerRelationship {
-        self._guard.owner_relationship(binding)
+        self._guard.owner_relationship(owner)
     }
     pub fn acquire(
         binding: &super::RelationalBranchRetentionBinding,
@@ -237,13 +237,13 @@ impl RelationalExternalBasisRetentionObligation {
             .map(|guard| Self { guard: Some(guard) })
     }
 
-    pub fn owner_relationship(
+    pub(crate) fn owner_relationship(
         &self,
-        binding: &super::RelationalBranchRetentionBinding,
+        owner: &super::RelationalBranchRetentionOwner,
     ) -> super::RelationalRetentionOwnerRelationship {
         self.guard
             .as_ref()
-            .map(|guard| guard.owner_relationship(binding))
+            .map(|guard| guard.owner_relationship(owner))
             .unwrap_or(super::RelationalRetentionOwnerRelationship::OwnerUnavailable)
     }
 

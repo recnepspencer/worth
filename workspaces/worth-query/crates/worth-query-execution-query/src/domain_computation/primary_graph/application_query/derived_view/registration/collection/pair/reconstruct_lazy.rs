@@ -10,7 +10,8 @@ use crate::basis::WorthQueryProductBranchLease;
 use std::collections::BTreeMap;
 use worth_execution::{ExecutionMemoryReservation, ExecutionWorkCeiling};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_relational::facade::identity::EntityId;
 use {
     crate::domain_computation::primary_graph::application_query::derived_view::retention::{
@@ -55,8 +56,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         Value: WorthQueryManagedDerivedValue,
         Link: Eq,
     {
-        let request = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let request = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|_| Denial::ForeignApplication)?;
         request
             .run(ExecutionWorkCeiling::new(request.work_ceiling()), |lease| {

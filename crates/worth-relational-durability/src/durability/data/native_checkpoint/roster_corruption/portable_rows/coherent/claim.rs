@@ -13,7 +13,7 @@ pub(super) fn repoint(
         if p != publication.0 {
             return None;
         }
-        let row: record::Publication = serde_json::from_str(text).ok()?;
+        let row: record::PublicationReference = serde_json::from_str(text).ok()?;
         Some(row.origin.meaning.source_scope)
     });
     let Some(owner) = owner else {

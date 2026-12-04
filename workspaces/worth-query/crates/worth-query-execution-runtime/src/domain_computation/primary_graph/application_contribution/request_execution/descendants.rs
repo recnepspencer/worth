@@ -10,7 +10,7 @@ pub struct MemberRequestExecution<'authority> {
     execution: QueryRequestExecution<'authority>,
 }
 impl<'authority> QueryRequestExecution<'authority> {
-    pub(super) fn descendant(&self, scope: Option<&WorthQueryRequestScope>) -> Self {
+    pub(crate) fn descendant(&self, scope: Option<&WorthQueryRequestScope>) -> Self {
         let cancellation = scope.map_or_else(CancellationToken::new, |scope| {
             scope.cancellation().execution_token()
         });
@@ -28,9 +28,7 @@ impl<'authority> QueryRequestExecution<'authority> {
             } => Form::Leased {
                 lease: lease
                     .as_ref()
-                    .map(|lease| {
-                        lease.controlled_child(cancellation.clone(), deadline.clone())
-                    })
+                    .map(|lease| lease.controlled_child(cancellation.clone(), deadline.clone()))
                     .map_err(|denial| *denial),
                 policy: *policy,
                 caller_serial: *caller_serial,

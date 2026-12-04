@@ -76,13 +76,17 @@ pub fn inspect_metadata_writes(
             .map(|r| (r.kind, RecordRef::Relation(r.id))),
     );
     for publication in &current.publications {
+        for (node, link) in publication.entry_locations.values() {
+            rows.push((storage.origin_entry_kind, RecordRef::Entity(node)));
+            rows.push((storage.origin_entry_link, RecordRef::Relation(link)));
+        }
         let claims = execution
             .run_native_with_checkpoint(|context| {
                 worth_relational_branch::internal_port::publication::ownership::read::reach::claims(
                     execution,
                     basis,
                     publication.entity,
-                    publication.value.origin.commit.commit_id,
+                    publication.value.custody(),
                     context,
                 )
             })

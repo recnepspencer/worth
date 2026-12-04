@@ -1,5 +1,5 @@
 //! Metadata dependency policy and court target topology.
-use crate::{cargo_features::manifest_features, config::*, inputs::Inputs};
+use crate::{config::*, inputs::Inputs, text_rules::manifest_features};
 use std::collections::{BTreeMap, BTreeSet};
 mod dev_only;
 mod frontier;

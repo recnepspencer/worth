@@ -53,6 +53,11 @@ impl IndexingSubsystem {
         DerivedIndexDefinition,
         crate::contracts::indexes::data::registration_denial::DerivedIndexRegistrationDenial,
     > {
+        if let crate::contracts::indexes::data::definition::DerivedIndexKind::AuthorizationPathMaterialization(path) = &definition.kind
+            && !path.is_valid()
+        {
+            return Err(crate::contracts::indexes::data::registration_denial::DerivedIndexRegistrationDenial::InvalidPathMaterialization);
+        }
         let _definitions = self
             .definition_publication
             .try_write()

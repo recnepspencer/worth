@@ -14,7 +14,8 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 
 pub(in crate::domain_computation::primary_graph) fn derive_correction_inverse<Schema, C>(
     target: &WorthQuerySelectedProductOperation<'_, Schema>,
@@ -90,9 +91,11 @@ where
         .ok_or(Denial::UnsupportedSourceMeaning)?;
     let input =
         super::material::recorded_input::recover_bytes(bytes, identity, C::recover_source_input)?;
-    let execution = phase
-        .execution_request_for(target.application().inner.runtime.product_runtime_ref())
-        .map_err(|_| Denial::ForeignPhase)?;
+    let execution = execution_request_for(
+        phase,
+        target.application().inner.runtime.product_runtime_ref(),
+    )
+    .map_err(|_| Denial::ForeignPhase)?;
     let inverse = super::material::derive::<Schema, C>(source, execution, input.input())?;
     let input = target.application().capture_operation_input_in_advancement::<<ApplicationInverseBinding<Schema, C> as ApplicationMutationBinding<Schema>>::InputBinding>(
         phase, access, request, inverse.input(),

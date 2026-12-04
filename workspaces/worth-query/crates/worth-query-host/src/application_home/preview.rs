@@ -11,6 +11,7 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::{
     WorthQueryExpectedProductBranch, WorthQueryProductBranch, WorthQueryProductBranchCloseReceipt,
     WorthQueryProductBranchCreationRecovery, WorthQueryProductBranchReadIdentity,
+    WorthQueryWorkspaceGestureFork,
 };
 
 use super::WorthQueryApplicationHome;
@@ -19,13 +20,9 @@ use worth_query_execution::facade::application_contribution::WorthQueryAdvanceme
 
 mod creation;
 mod denials;
-#[cfg(feature = "gestures-undo")]
 mod detached;
 use creation::{continue_expected_recovery, fork_expected_from_active_with_scope};
-#[cfg(feature = "gestures-undo")]
 pub(crate) use detached::DetachedPreviewFork;
-#[cfg(feature = "gestures-undo")]
-mod gesture;
 mod mode;
 pub use denials::{
     WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
@@ -105,7 +102,6 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         self.expected.expected_source()
     }
 
-    #[cfg(feature = "gestures-undo")]
     pub(crate) fn source_product_reference(
         &self,
     ) -> Result<
@@ -219,6 +215,29 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         }
         let label = label.into();
         let expected = fork_expected_from_active_with_scope(self, scope, None, mode)?;
+        Ok(WorthQueryPreviewFork::new(label, mode, expected))
+    }
+
+    /// Fork a gesture from `branch`'s exact current head.
+    pub(crate) fn fork_workspace_gesture(
+        &self,
+        label: String,
+        branch: WorthQueryProductBranch,
+        scope: &WorthQueryRequestScope,
+        lease: &worth_execution::ExecutionResourceLease,
+        admit: impl FnOnce(&WorthQueryAdvancementPhase<'_>) -> Result<(), SessionWorkspaceDenial>,
+    ) -> Result<WorthQueryPreviewFork<'_, Schema>, SessionWorkspaceDenial> {
+        let mode = PreviewMode::RelationalOnly;
+        let expected = creation::fork_expected_from_branch(
+            self,
+            branch,
+            scope,
+            lease,
+            None,
+            mode,
+            Some(WorthQueryWorkspaceGestureFork),
+            admit,
+        )?;
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
 

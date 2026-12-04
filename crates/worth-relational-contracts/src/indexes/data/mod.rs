@@ -10,6 +10,7 @@ pub mod incoming_relation_aggregate;
 pub mod installed_routing;
 pub mod maintenance;
 pub mod owned_key;
+pub mod path_materialization;
 pub mod publication_posture;
 pub mod registration_denial;
 pub mod related_entity_ordering;

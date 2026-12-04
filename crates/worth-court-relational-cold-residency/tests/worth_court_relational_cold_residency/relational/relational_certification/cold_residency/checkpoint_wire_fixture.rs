@@ -7,7 +7,7 @@ use worth_relational::facade::{
     history::CommitId,
 };
 
-pub(super) const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK30\n";
+pub(super) const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK31\n";
 const PAGE_MAGIC: &[u8] = b"WORTH-REL-CHUNK1\n";
 
 pub(super) fn field<'a>(bytes: &'a [u8], name: &str) -> &'a [u8] {

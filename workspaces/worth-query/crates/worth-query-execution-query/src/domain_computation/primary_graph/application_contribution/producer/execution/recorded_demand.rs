@@ -6,9 +6,9 @@ use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationQueryAccessContext, WorthQueryApplicationReadObservation,
     WorthQueryObservedScopeSelector, WorthQueryProducerOutputFamily,
-    WorthQueryProductQueryControls,
 };
 use worth_query_declaration::facade::application_query::ApplicationQueryBinding;
+use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;

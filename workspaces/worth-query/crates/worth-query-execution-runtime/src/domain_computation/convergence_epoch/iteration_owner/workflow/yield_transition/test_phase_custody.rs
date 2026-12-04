@@ -5,7 +5,7 @@ impl WorthQueryYieldedWorkflowConvergenceIteration {
     pub fn fixture_phase<'scope>(
         &self,
         host: &crate::domain_computation::primary_graph::TestHostRequest<'scope>,
-    ) -> crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase<'scope>{
+    ) -> crate::advancement_phase::WorthQueryAdvancementPhase<'scope> {
         self.association.fixture_phase(host)
     }
 }

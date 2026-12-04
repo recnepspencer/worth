@@ -1,11 +1,11 @@
 //! Borrow and advance the original erased slot and original handler allocation.
 use super::*;
-use crate::domain_computation::primary_graph::application_entry::mutation::{
+use crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial as Failure;
+use worth_execution::ExecutionRequest;
+use worth_query_execution_contracts::facade::{
     WorthQueryOperationHomeRetirementDenial as Denial,
     WorthQueryOperationHomeRetirementProgress as Progress,
 };
-use crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial as Failure;
-use worth_execution::ExecutionRequest;
 #[cfg(test)]
 mod tests;
 
@@ -39,7 +39,8 @@ where
     let slot = erased
         .downcast_mut::<TypedHandlerSlot<Schema, Binding>>()
         .ok_or(Denial::Unsupported)?;
-    Arc::get_mut(&mut slot.handler).ok_or(Denial::Busy)
+    let handler = Arc::get_mut(&mut slot.handler).ok_or(Denial::Busy)?;
+    Ok(handler)
 }
 
 pub fn preflight_original_handler<Schema, Binding>(

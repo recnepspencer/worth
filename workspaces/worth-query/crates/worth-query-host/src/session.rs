@@ -5,13 +5,15 @@
 //! principal and grants on the targeted branch, and executes under explicit
 //! finite policy defaults. Nothing caches authority across calls.
 use std::borrow::Borrow;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Instant;
 
 use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease};
-use worth_foundational::facade::ExecutionRequestPolicy;
+use worth_foundational::facade::{ExecutionBudget, ExecutionRequestPolicy};
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAdmissionClock, WorthQueryAuthenticatedExternalPrincipal,
-    WorthQueryCancellationSource, WorthQueryRequestScope,
+    WorthQueryCancellationSource, WorthQueryCancellationToken, WorthQueryRequestScope,
 };
 use worth_query_declaration::facade::{
     application_query::{
@@ -54,7 +56,6 @@ mod domain_refusal;
 mod eligibility;
 mod environment;
 mod execution;
-#[cfg(feature = "gestures-undo")]
 pub(crate) mod feature_refresh;
 mod historical_snapshot;
 mod home_access;
@@ -63,17 +64,15 @@ mod keyed_refusal;
 pub use index_fold::{SessionIndex, SessionSnapshotIndex};
 pub(crate) mod lease;
 mod live;
-pub use live::{SessionLive, SessionLiveObservation};
-#[cfg(feature = "schedules")]
-pub use live::{SessionLiveCause, SessionLiveClock, SessionLiveClockDenial};
+pub use live::{
+    SessionLive, SessionLiveCause, SessionLiveClock, SessionLiveClockDenial, SessionLiveObservation,
+};
 mod live_governed;
 mod live_open;
 mod live_slot;
 mod live_subscription;
 mod managed_index;
-#[cfg(feature = "persistent-naming")]
 mod naming;
-#[cfg(feature = "persistent-naming")]
 pub use naming::{SessionNaming, SessionNamingReadDenial};
 mod owned_live_subscription;
 mod owned_session;
@@ -89,11 +88,8 @@ mod relation_law;
 mod renewal;
 mod resources;
 pub use resources::{SessionResourceCloseDenial, SessionResources};
-#[cfg(feature = "schedules")]
 pub(crate) mod schedule;
-#[cfg(feature = "schedules")]
 pub use schedule::{SessionSchedule, SessionScheduleDenial};
-mod request_settings;
 mod scope_eligibility;
 mod settings;
 use settings::SessionSettings;
@@ -103,25 +99,22 @@ pub use truth_writeback::QueryTruthWritebackAuthority;
 mod transaction_tap;
 mod work_ledger;
 pub use work_ledger::{OperationWorkLedger, SessionWorkLedger};
-#[cfg(feature = "gestures-undo")]
 mod gesture;
-#[cfg(feature = "workflows")]
 mod workflow;
-#[cfg(feature = "gestures-undo")]
 pub use gesture::{
     OwnedPreviewSubscription, OwnedWorkspaceGesture, WorkspaceGestureAdoptDenial,
     WorkspaceHeadReceipt,
 };
-#[cfg(feature = "workflows")]
 pub use workflow::{
     SessionWorkflows, WorthQuerySessionWorkflowBirth, WorthQuerySessionWorkflowBirthDenial,
     WorthQuerySessionWorkflowOperationDenial,
 };
 pub(crate) mod undo;
 // Application Home names workspace undo through these, never a flat method.
-pub(crate) use undo::{denial as step_denial, UndoDenial, UndoHeadToken};
-#[cfg(feature = "gestures-undo")]
-pub(crate) use undo::{UndoCursor, UndoMoveOutcome, UndoRewindBarrier, WorkspaceUndoMode};
+pub(crate) use undo::{
+    denial as step_denial, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome,
+    UndoRewindBarrier, WorkspaceUndoMode,
+};
 pub(crate) mod workspace;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{
@@ -261,6 +254,71 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     /// operations act under its latest renewed proof instead.
     pub const fn principal(&self) -> &WorthQueryAuthenticatedExternalPrincipal<Schema> {
         &self.settings.principal
+    }
+
+    /// Replaces this session's bounded execution policy.
+    pub const fn with_policy(mut self, policy: ExecutionRequestPolicy) -> Self {
+        self.settings.policy = policy;
+        self
+    }
+
+    /// Selects placement for future requests under the installed Home's limits.
+    pub const fn with_placement(
+        mut self,
+        placement: worth_execution::workers::ExecutionPlacement,
+    ) -> Self {
+        self.settings.policy = placement.apply_to(self.settings.policy);
+        self
+    }
+
+    /// Replaces only the execution budget inside this session's policy.
+    pub const fn with_budget(mut self, budget: ExecutionBudget) -> Self {
+        let policy = self.settings.policy;
+        self.settings.policy =
+            ExecutionRequestPolicy::new(policy.posture(), policy.determinism(), budget);
+        self
+    }
+
+    /// Replaces the admission clock used when opening fresh request scopes.
+    pub fn with_clock(mut self, clock: WorthQueryAdmissionClock) -> Self {
+        self.settings.clock = clock;
+        self
+    }
+
+    /// Attaches a wall-clock deadline to fresh request scopes built by this session.
+    pub const fn with_deadline(mut self, deadline: Option<Instant>) -> Self {
+        self.settings.deadline = deadline;
+        self
+    }
+
+    /// Attaches a cancellation token to fresh request scopes built by this session.
+    pub fn with_cancellation(mut self, cancellation: WorthQueryCancellationToken) -> Self {
+        self.settings.cancellation = Some(cancellation);
+        self
+    }
+
+    /// Configures bounded ring buffer and result limits for live subscriptions.
+    pub const fn with_live_limits(
+        mut self,
+        buffer_capacity: usize,
+        maximum_results: usize,
+    ) -> Self {
+        self.settings.live_buffer_capacity = buffer_capacity;
+        self.settings.live_maximum_results = Some(maximum_results);
+        self
+    }
+
+    /// Narrows the per-query result limit ceiling for one-shot, live, and watch reads.
+    pub const fn with_result_limit(mut self, maximum_results: NonZeroUsize) -> Self {
+        self.settings.query_result_limit = Some(maximum_results);
+        self
+    }
+
+    /// Targets a specific product branch (such as a [`WorthQueryPreviewFork::branch`](crate::application_home::WorthQueryPreviewFork::branch)).
+    pub const fn on_branch(mut self, branch: WorthQueryProductBranch) -> Self {
+        self.settings.branch = branch;
+        self.settings.follows_workspace = false;
+        self
     }
 
     pub(crate) fn for_branch(&self, branch: WorthQueryProductBranch) -> Self {

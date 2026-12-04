@@ -11,9 +11,9 @@ use worth_query_execution_lineage::facade::ports::{
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
-    ProductRuntimeInternalPort as _,
+    ProductBranchLeaseInternalPort as _, ProductRuntimeInternalPort as _,
 };
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 /// Correction-command lookup under fresh disclosure for the chosen action binding.
 ///
@@ -61,9 +61,11 @@ pub(super) fn select_input<Schema: ApplicationSchema, C: ApplicationCorrectionBi
         maximum_history,
         maximum_results,
     )?;
-    let execution = phase
-        .execution_request_for(target.application().inner.runtime.product_runtime_ref())
-        .map_err(|_| WorthQueryCorrectionDerivationDenial::ForeignPhase)?;
+    let execution = execution_request_for(
+        phase,
+        target.application().inner.runtime.product_runtime_ref(),
+    )
+    .map_err(|_| WorthQueryCorrectionDerivationDenial::ForeignPhase)?;
     let observed = target
         .application()
         .inner

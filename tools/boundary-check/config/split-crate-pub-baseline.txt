@@ -2787,7 +2787,6 @@ worth_query_execution_lineage::domain_computation::primary_graph::application_co
 worth_query_execution_lineage::domain_computation::primary_graph::application_contribution::producer::observation_reads::ProducerPredecessorReadState::take_historical
 worth_query_execution_lineage::domain_computation::primary_graph::application_contribution::producer::observation_reads::installation
 worth_query_execution_lineage::domain_computation::primary_graph::application_contribution::producer::observation_reads::installation::operation
-worth_query_execution_lineage::domain_computation::primary_graph::application_entry::mutation::decision_plan::DecisionCompletion
 worth_query_execution_lineage::domain_computation::primary_graph::application_entry::mutation::execution::decision_query::native_decision_cause
 worth_query_execution_lineage::domain_computation::primary_graph::application_entry::mutation::execution_report::inline_type_budget
 worth_query_execution_lineage::domain_computation::primary_graph::application_entry::mutation::home_retirement::inline_type_budget
@@ -4917,9 +4916,6 @@ worth_query_execution_query::domain_computation::primary_graph::application_entr
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::completion::MutationCompletion
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::completion::PreparedMutationHandler
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::completion::PreparedMutationHandler::into_candidate_parts
-worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::input_capture::CapturedInputRetention
-worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::input_capture::PreparedMutationInputs
-worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::input_capture::PreparedMutationInputs::context_use
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::projection::PreparedMutationProjection
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::projection::PreparedMutationProjection::begin_read_attempt
 worth_query_execution_query::domain_computation::primary_graph::application_entry::mutation::execution::projection::PreparedMutationProjection::prepared_current_inputs
@@ -6402,7 +6398,6 @@ worth_query_execution_runtime::domain_computation::managed_run::yielded_observat
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::execution_denial::advancement_checkpoint_stop
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::QueryRequestExecution::run_advancement_with_maintenance
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::Resource
-worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::ActiveAdvancement
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest::phase_for_direct
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest::phase_for_managed
 worth_query_execution_runtime::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest::phase_for_product

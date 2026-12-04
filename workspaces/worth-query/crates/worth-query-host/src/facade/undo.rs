@@ -9,11 +9,8 @@
 /// Certification door; callers are recorded in
 /// `tools/boundary-check/config/control-callers.txt`.
 #[doc(hidden)]
-#[cfg(feature = "gestures-undo")]
 pub use crate::session::undo::WorkspaceStepCutForTest;
-#[cfg(feature = "gestures-undo")]
 pub use crate::session::undo::{
-    OwnedSessionUndo, SessionUndo, UndoCursor, UndoMoveOutcome, UndoWatch, UndoWatchEvent,
-    WorkspaceUndoMode,
+    OwnedSessionUndo, SessionUndo, UndoCursor, UndoDenial, UndoHeadToken, UndoMoveOutcome,
+    UndoRewindBarrier, UndoWatch, UndoWatchEvent, WorkspaceUndoMode,
 };
-pub use crate::session::undo::{UndoDenial, UndoHeadToken, UndoRewindBarrier};

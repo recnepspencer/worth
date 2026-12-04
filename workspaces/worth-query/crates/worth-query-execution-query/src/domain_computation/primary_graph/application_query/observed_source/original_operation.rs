@@ -5,13 +5,14 @@ use crate::domain_computation::primary_graph::ReadObservationRuntimeExt;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationQueryAccessContext, WorthQueryApplicationReadObservation,
     WorthQueryOriginalOperationDenial as D, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryPrincipalResolutionMode, WorthQueryProductQueryControls,
+    WorthQueryPrincipalResolutionMode,
 };
 use worth_query_declaration::facade::{
     application_query::ApplicationQueryBinding,
     application_schema::{ApplicationSchema, ApplicationStructuredValueBinding},
 };
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
+use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_relational::facade::identity::EntityId;

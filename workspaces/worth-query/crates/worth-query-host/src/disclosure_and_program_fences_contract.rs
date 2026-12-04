@@ -220,7 +220,7 @@
 //! }
 //! ```
 //!
-//! ```compile_fail,E0624
+//! ```compile_fail,E0599
 //! use worth_query_host::facade::primary_graph::WorthQueryAdvancementPhase;
 //! fn extract_execution_request() {
 //!     let _ = WorthQueryAdvancementPhase::execution_request_for;

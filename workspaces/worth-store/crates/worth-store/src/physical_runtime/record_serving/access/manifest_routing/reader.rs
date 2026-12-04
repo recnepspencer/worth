@@ -227,6 +227,12 @@ impl<'media> ManifestReader<'media> {
     ) -> worth_store_physical_format::PhysicalRecordFormatDeclaration {
         self.format.declaration()
     }
+
+    /// Generation of the root this reader routes through: the committed root
+    /// a commit plans against.
+    pub(in crate::physical_runtime::record_serving) const fn root_generation(&self) -> u64 {
+        self.root.generation()
+    }
 }
 
 /// Each level loaded through the reader, held only while the descent reads it.

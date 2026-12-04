@@ -2,7 +2,8 @@ use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInt
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
@@ -175,8 +176,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         })?;
         let bridge = self.runtime.bridge.conditional();
         let execution = super::super::evaluate_output_readiness(
-            phase
-                .request_for_owner(truth.owner_identity())
+            request_for_owner(phase, truth.owner_identity())
                 .expect("readiness uses its admitted runtime"),
             &bridge,
             &route.lowering,
@@ -219,8 +219,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             None => None,
             Some(comparison) => {
                 let visit = comparison.evaluate(
-                    phase
-                        .request_for_owner(truth.owner_identity())
+                    request_for_owner(phase, truth.owner_identity())
                         .expect("output evaluation uses its admitted runtime"),
                     &bridge,
                     &truth,
@@ -243,8 +242,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         // A newly completed comparison is already memoized. Any late request
         // interruption must return its Delivered checkpoint, including ordinary demand.
         super::super::output_evaluation::consult(
-            &phase
-                .request_for_owner(truth.owner_identity())
+            &request_for_owner(phase, truth.owner_identity())
                 .expect("readiness completion uses its admitted runtime"),
         )?;
         if let Some(request) = admitted.as_ref() {

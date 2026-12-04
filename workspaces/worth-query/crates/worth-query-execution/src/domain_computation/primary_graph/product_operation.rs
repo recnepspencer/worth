@@ -1,8 +1,4 @@
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::{
-    security_basis,
-    shared_query_basis,
-};
-pub(in crate::domain_computation) use shared_query_basis::SharedSelectedProductOperation;
+pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::security_basis;
 pub(crate) mod branch_merge;
 mod branches;
 mod cleanup;

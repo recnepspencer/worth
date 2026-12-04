@@ -10,7 +10,8 @@ use crate::domain_computation::primary_graph::application_output_demand::WorthQu
 use crate::domain_computation::primary_graph::conditional_operation::installation::route_binding::InstalledConditionalRoute;
 use crate::domain_computation::primary_graph::conditional_operation::WorthQuerySelectedSignalProjections;
 use crate::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryObservedSource;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
@@ -107,7 +108,7 @@ where
         performed_source: Option<
             &crate::domain_computation::primary_graph::application_output_demand::WorthQueryRetainedOutputDemandSource,
         >,
-        shared: &SharedSelectedProductOperation<'_, Schema>,
+        shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     ) -> Result<WorthQueryOutputSchedulingResult, WorthQueryOutputDemandDenial> {
         // Inspecting the selected Product, route cardinality and borrowed
         // field widths is itself request work; claim it before those reads.

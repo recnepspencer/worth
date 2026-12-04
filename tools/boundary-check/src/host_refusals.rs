@@ -1,9 +1,8 @@
 //! Require an operator summary for every refusal exposed by the Host facade.
 use std::collections::{BTreeMap, BTreeSet};
 
-use syn::{Attribute, Expr, Item, Lit, Meta, Type, UseTree, Visibility};
+use syn::{Item, Type, UseTree, Visibility};
 
-use crate::cargo_features::predicate_allowed;
 use crate::config::{diagnostic, string, Code, Diagnostic, Files};
 use crate::inputs::Inputs;
 
@@ -251,9 +250,7 @@ fn implementations(files: &Files) -> Result<BTreeSet<String>, String> {
         }
         let syntax = syn::parse_file(source).map_err(|error| format!("{path}: {error}"))?;
         for item in syntax.items {
-            if let Item::Macro(ref declaration) = item
-                && included_in_full_host(path, &declaration.attrs)
-            {
+            if let Item::Macro(ref declaration) = item {
                 let name = declaration.mac.path.get_ident().map(ToString::to_string);
                 let types = match name.as_deref() {
                     Some("report_summaries") => declaration.mac.tokens.clone(),
@@ -274,7 +271,10 @@ fn implementations(files: &Files) -> Result<BTreeSet<String>, String> {
                     .segments
                     .last()
                     .is_some_and(|segment| segment.ident == TRAIT)
-                && included_in_full_host(path, &implementation.attrs)
+                && !implementation
+                    .attrs
+                    .iter()
+                    .any(|attr| attr.path().is_ident("cfg"))
                 && let Some(target) = last_type_name(&implementation.self_ty)
             {
                 implemented.insert(target);
@@ -282,24 +282,6 @@ fn implementations(files: &Files) -> Result<BTreeSet<String>, String> {
         }
     }
     Ok(implemented)
-}
-
-// The default build includes each approved optional Host subsystem. Conditionals
-// that need a non-product predicate cannot certify a shipped refusal summary.
-fn included_in_full_host(path: &str, attrs: &[Attribute]) -> bool {
-    attrs
-        .iter()
-        .filter(|attr| attr.path().is_ident("cfg"))
-        .all(|attr| {
-            let Ok(Meta::NameValue(predicate)) = attr.parse_args::<Meta>() else {
-                return false;
-            };
-            let Expr::Lit(literal) = predicate.value else {
-                return false;
-            };
-            predicate.path.is_ident("feature")
-                && matches!(literal.lit, Lit::Str(name) if predicate_allowed(path, &name.value()))
-        })
 }
 
 #[cfg(test)]
@@ -328,26 +310,5 @@ mod tests {
             "impl WorthQueryUserFacingRefusal for MergeDenial {}".into(),
         );
         assert!(check_files(&files, &roots).is_empty());
-    }
-
-    #[test]
-    fn default_host_refusals_accept_approved_features_but_require_production_coverage() {
-        let mut files = Files::from([(
-            format!("{HOST}/facade.rs"),
-            r#"#[cfg(feature = "schedules")] pub enum ScheduleDenial {}"#.into(),
-        )]);
-        let summary = format!("{HOST}/summary.rs");
-        for predicate in ["test", r#"feature = "schedules""#] {
-            files.insert(
-                summary.clone(),
-                format!(
-                    "#[cfg({predicate})] impl WorthQueryUserFacingRefusal for ScheduleDenial {{}}"
-                ),
-            );
-            assert_eq!(
-                check_files(&files, &BTreeMap::new()).is_empty(),
-                predicate != "test"
-            );
-        }
     }
 }

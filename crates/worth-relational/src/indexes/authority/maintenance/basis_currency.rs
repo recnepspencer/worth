@@ -30,7 +30,7 @@ impl IndexAuthority<'_> {
             &self.runtime.indexes,
             execution,
             basis,
-            |observation| self.runtime.read_truth().project_observation(observation),
+            self.runtime.runtime_instance_id(),
         )
     }
 

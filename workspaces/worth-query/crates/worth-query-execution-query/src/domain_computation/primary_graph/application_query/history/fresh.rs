@@ -6,7 +6,9 @@ use worth_query_declaration::facade::{
     application_query::ApplicationHistoryQueryBinding, application_schema::ApplicationSchema,
 };
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_installation::facade::WorthQueryInstalledApplicationHistoryQuery;
 
 use super::super::{
@@ -19,8 +21,7 @@ use super::{
     WorthQueryCapturedApplicationHistorySubjects as Subjects,
 };
 use crate::domain_computation::primary_graph::{
-    WorthQueryPrimaryGraphApplicationRuntime, WorthQueryProductQueryControls,
-    WorthQuerySelectedProductOperation,
+    WorthQueryPrimaryGraphApplicationRuntime, WorthQuerySelectedProductOperation,
 };
 
 mod opening;
@@ -112,7 +113,7 @@ fn request_for<'scope, Schema: ApplicationSchema>(
         'scope,
     >,
 ) -> Result<worth_execution::ExecutionRequest<'scope, 'scope>, Denial> {
-    phase.execution_request_for(&application.runtime.product_runtime).map_err(|_| {
+    execution_request_for(phase, &application.runtime.product_runtime).map_err(|_| {
         Denial::Authorization(worth_query_execution_runtime::facade::WorthQueryOperationAuthorizationDenial::new(
             worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(
                 worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind::ForeignPhase,

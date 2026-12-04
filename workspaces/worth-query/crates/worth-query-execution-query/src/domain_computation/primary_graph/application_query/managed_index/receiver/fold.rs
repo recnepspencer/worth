@@ -11,6 +11,7 @@ use crate::domain_computation::primary_graph::application_query::{
     output_source_observation::SourceQueryReaderAccess, ApplicationQueryNativeAccess,
 };
 use std::ops::RangeBounds;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
 
 impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
     /// Folds every row of the maintained Source of `I` in the Parent's scope.
@@ -64,9 +65,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         I: WorthQueryManagedIndexFold<S>,
     {
         use super::super::denial::managed_index_denial;
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| {
+        let execution =
+            execution_request_for(phase, &self.runtime.product_runtime).map_err(|_| {
                 managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None)
             })?;
         let allocation = SourceFactsAllocation::open(&execution)

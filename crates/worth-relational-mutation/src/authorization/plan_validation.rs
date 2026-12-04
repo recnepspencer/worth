@@ -38,7 +38,39 @@ pub(super) fn validate_path_for_kinds(
     validate_field_constraints(path_index, path, &kinds)?;
     validate_entity_anchors(path_index, path, &kinds)?;
     validate_related_entities(path_index, path, &kinds)?;
-    validate_exact_adjacencies(path_index, path, &kinds)
+    validate_exact_adjacencies(path_index, path, &kinds)?;
+    validate_materialization(path_index, path)
+}
+
+/// A materialized path is a plain chain: every step single, or transitive
+/// and answered by a closure (whose declared depth bounds every path the
+/// materialization holds).
+fn validate_materialization(
+    path_index: usize,
+    path: &RelationalAuthorizationPathPlan,
+) -> Result<(), RelationalAuthorizationPlanDenial> {
+    if path.materialization().is_none() {
+        return Ok(());
+    }
+    let plain = path.predicates().is_empty()
+        && path.field_constraints().is_empty()
+        && path.entity_anchors().is_empty()
+        && path.resource_path().is_none()
+        && path.related_entities().is_empty()
+        && path.exact_adjacencies().is_empty()
+        && !path.traversals().is_empty()
+        && path.traversals().iter().all(|traversal| match traversal.mode() {
+            RelationalAuthorizationTraversalMode::Single => true,
+            RelationalAuthorizationTraversalMode::Transitive { .. } => {
+                traversal.reachability_index().is_some()
+            }
+            RelationalAuthorizationTraversalMode::All => false,
+        });
+    if plain {
+        Ok(())
+    } else {
+        Err(RelationalAuthorizationPlanDenial::UnsupportedPathMaterialization { path: path_index })
+    }
 }
 
 fn path_kinds_for(

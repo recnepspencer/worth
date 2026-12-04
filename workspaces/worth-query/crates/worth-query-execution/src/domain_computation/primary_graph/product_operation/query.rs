@@ -2,8 +2,8 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 use worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_query::facade::ports::ProductQueryControlsInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationQuery};
 
@@ -16,7 +16,7 @@ use crate::domain_computation::primary_graph::{
 mod batch;
 pub use batch::WorthQueryRetainedBatchQueryAdmissionDenial;
 
-pub use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::WorthQueryProductQueryControls;
+pub use worth_query_execution_lineage::facade::primary_graph::request_context::WorthQueryProductQueryControls;
 
 impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime, Schema> {
     pub fn admit_application_query<
@@ -58,14 +58,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
         WorthQueryApplicationQueryAdmissionDenial,
     > {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };
         let execution = &request;
 
-        let selection_origin = self.selection_origin();
-        let producer = self.original_settled_producer().cloned();
+        let selection_origin = self.inner.request_basis().origin();
+        let producer = self.inner.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
         application.admit_application_query(
             execution,
@@ -126,7 +126,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
         WorthQueryApplicationQueryAdmissionDenial,
     > {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };
@@ -176,13 +176,13 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         >,
         WorthQueryApplicationQueryAdmissionDenial,
     > {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };
         let execution = &request;
 
-        let producer = self.original_settled_producer().cloned();
+        let producer = self.inner.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
         application.admit_application_query(
             execution,
@@ -251,14 +251,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope>,
     {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };
         let execution = &request;
 
-        let selection_origin = self.selection_origin();
-        let producer = self.original_settled_producer().cloned();
+        let selection_origin = self.inner.request_basis().origin();
+        let producer = self.inner.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
         application.admit_governed_application_query(
             execution,
@@ -329,13 +329,13 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope>,
     {
-        let request = match phase.execution_request_for(self.application().inner.runtime.product_runtime_ref()) {
+        let request = match execution_request_for(phase, self.application().inner.runtime.product_runtime_ref()) {
             Ok(request) => request,
             Err(_) => return Err(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenial::new(crate::domain_computation::primary_graph::WorthQueryApplicationQueryAdmissionDenialKind::Authorization(worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::ForeignPhase)), query.name())),
         };
         let execution = &request;
 
-        let producer = self.original_settled_producer().cloned();
+        let producer = self.inner.original_settled_producer().cloned();
         let (application, product, application_basis) = self.into_parts();
         application.admit_governed_application_query(
             execution,

@@ -137,7 +137,10 @@ pub fn rebuild_claimed<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S
             .with_runtime(execution, |runtime| {
                 runtime.read_truth().retain_public_managed_index_cache(
                     execution,
-                    selected.application_basis().snapshot_handle(),
+                    selected
+                        .request_basis()
+                        .application_basis()
+                        .snapshot_handle(),
                     &payload,
                 )
             })

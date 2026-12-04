@@ -10,6 +10,7 @@ pub use worth_relational_contracts::internal_port::indexes::data::definition;
 pub use worth_relational_contracts::internal_port::indexes::data::execution_denial;
 pub use worth_relational_contracts::internal_port::indexes::data::publication_posture;
 pub mod incoming_relation_aggregate;
+pub mod path_materialization;
 pub mod relation_reachability;
 pub mod join_leg_state;
 pub use join_leg_state::{ColdJoinLeg, JoinLegState, JoinLegsState};
@@ -42,6 +43,11 @@ pub use maintenance::{
 };
 pub use relation_reachability::{
     ReachabilityDirection, ReachabilityOverBudget, RelationReachabilityIndex,
+};
+pub use path_materialization::{PathEdgeKey, PathMaterializationIndex, PathVertex};
+pub use worth_relational_contracts::internal_port::indexes::data::path_materialization::{
+    AuthorizationPathMaterializationDefinition, MaterializedPathStep, MaterializedStepDirection,
+    MaterializedStepMode,
 };
 pub use worth_relational_contracts::internal_port::indexes::data::discard;
 pub use worth_relational_contracts::internal_port::indexes::data::entry_map;
@@ -98,6 +104,7 @@ pub enum DerivedIndexEntries {
     RelationJoin(RelationJoinIndex),
     IncomingRelationFieldAggregate(IncomingRelationAggregateIndex),
     RelationReachability(RelationReachabilityIndex),
+    AuthorizationPathMaterialization(PathMaterializationIndex),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

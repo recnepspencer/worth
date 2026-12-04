@@ -12,7 +12,8 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationQueryBinding, ApplicationQueryScopeBinding},
     application_schema::{ApplicationSchema, ApplicationStructuredValueBinding},
 };
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
 use {
     crate::domain_computation::primary_graph::{
@@ -74,8 +75,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         B: ApplicationQueryBinding<S>,
         ResultValue<S, B>: WorthQueryApplicationProjection<S, B::Query>,
     {
-        let execution = phase
-            .execution_request_for(&self.runtime.product_runtime)
+        let execution = execution_request_for(phase, &self.runtime.product_runtime)
             .map_err(|_| crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(ReceiverCause::Refused(Refusal::ForeignPhase), None))?;
         if !std::ptr::eq(binding.query(), plan.query) {
             return Err(crate::domain_computation::primary_graph::application_query::managed_index::denial::managed_index_denial(

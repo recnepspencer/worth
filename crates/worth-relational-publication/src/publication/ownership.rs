@@ -12,7 +12,9 @@ pub mod locality_court;
 pub use locality_court::CurrentOwnershipLocalityObservation;
 pub mod completion;
 pub mod metadata_guard_court;
+pub mod origin_entry_court;
 pub(crate) use completion::complete;
+pub use origin_entry_court::OriginEntryIntegrityObservation;
 pub use worth_relational_branch::internal_port::publication::ownership::evidence::PublicationEvidence;
 pub(crate) use worth_relational_branch::internal_port::publication::ownership::read::linked::selectors as linked_selectors;
 pub use worth_relational_branch::internal_port::publication::ownership::read::roster::CurrentPublicationRoster;
@@ -43,7 +45,7 @@ pub(crate) fn reserve_symbols(
 ) -> Result<(), worth_relational_mutation::internal_port::authority::mutation::round_denial::MutationApplyDenial>{
     if (*registry.owner_current_publication_storage()).is_some() {
         use contracts::schema::current_publication_ownership::{
-            CATALOG, EDGE, LINK, POSITION, PUBLICATION,
+            CATALOG, EDGE, LINK, ORIGIN_ENTRY, POSITION, PUBLICATION,
         };
         for text in [
             CATALOG,
@@ -53,6 +55,7 @@ pub(crate) fn reserve_symbols(
             LINK,
             "publication",
             "payload",
+            ORIGIN_ENTRY,
         ] {
             symbols.reserve(text)?;
         }

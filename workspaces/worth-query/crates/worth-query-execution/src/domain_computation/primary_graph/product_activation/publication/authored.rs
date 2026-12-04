@@ -1,7 +1,8 @@
 //! Selected authored definitions open the same durable Signal-only World intent.
 use super::*;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
@@ -22,8 +23,7 @@ pub(super) fn publish<
     WorthQueryProductConditionalPublicationDenial,
 > {
     use WorthQueryProductConditionalPublicationDenial as D;
-    let execution = phase
-        .execution_request_for(application.inner.runtime.product_runtime_ref())
+    let execution = execution_request_for(phase, application.inner.runtime.product_runtime_ref())
         .map_err(|cause| D::ExecutionRequest(cause.into()))?;
     let branch = worth_foundational::facade::DurableSignalBranchIdentity::from_recorded(
         bridge.signal_owner().binding().owner(),

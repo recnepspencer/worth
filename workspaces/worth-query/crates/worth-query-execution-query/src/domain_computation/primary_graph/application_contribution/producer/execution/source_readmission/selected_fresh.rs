@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::domain_computation::primary_graph::application_query::PreparedApplicationQueryPermission;
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
@@ -33,7 +33,7 @@ pub fn disclose_prepared_on_selected<'prepared, Schema, Binding>(
     request: &WorthQueryRequestScope,
     branch: WorthQueryProductBranch,
     retained: &WorthQueryObservedSource<SourceQuery<Schema, Binding>>,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     edition: super::super::super::InstalledProducerEdition,
 ) -> Result<
     super::super::super::demand::disclosure::FreshOutputDisclosure<

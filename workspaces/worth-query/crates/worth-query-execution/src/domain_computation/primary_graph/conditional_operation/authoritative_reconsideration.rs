@@ -1,5 +1,6 @@
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_relational::facade::publication::PatchStreamPosition;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
@@ -236,8 +237,7 @@ pub(super) fn reconsider_retained_wakes_for_deliveries(
             })
         }) {
             reconsider_retained_wake(
-                phase
-                    .request_for_owner(truth.owner_identity())
+                request_for_owner(phase, truth.owner_identity())
                     .expect("private conditional progression uses its admitted runtime"),
                 bridge,
                 wake,

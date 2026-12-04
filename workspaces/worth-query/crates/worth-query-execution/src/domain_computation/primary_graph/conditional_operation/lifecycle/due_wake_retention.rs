@@ -1,5 +1,6 @@
 use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::request_for_owner;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
@@ -34,8 +35,7 @@ pub(super) fn retain_due(
     let due = accepted.into_due();
     let due_wake_count = due.wakes().len();
     let due_work_remaining = due.due_work_remaining();
-    let execution = phase
-        .request_for_owner(truth.owner_identity())
+    let execution = request_for_owner(phase, truth.owner_identity())
         .expect("private conditional progression uses its admitted runtime");
 
     let triggering_receipts =

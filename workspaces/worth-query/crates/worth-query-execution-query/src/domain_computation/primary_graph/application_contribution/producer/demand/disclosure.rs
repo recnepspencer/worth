@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_lineage::facade::ports::ObservedSourceInternalPort as _;
@@ -14,7 +15,7 @@ use super::WorthQueryOutputDemandDenial;
 use super::WorthQueryOutputDemandDenialKind;
 use super::WorthQueryProducerOutputFamily;
 
-use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryApplicationBasisSelectionIdentity;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
 use crate::domain_computation::primary_graph::WorthQueryObservedSource;
@@ -113,7 +114,7 @@ pub fn validate_readmitted_on_selected<Schema, Query, Value>(
     principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request: &WorthQueryRequestScope,
     branch: crate::basis::WorthQueryProductBranch,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     source: WorthQueryApplicationOutputDemandSource<Query, Value>,
     edition: InstalledProducerEdition,
 

@@ -5,7 +5,8 @@ use worth_query_admission::facade::basis::{
     normalize_raw_basis_intent, BasisOperationLane, MutationPreparationLaneWitness, RawBasisIntent,
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
     start_reserved_direct_resource_attempt, ProductRuntimeInternalPort as _,
@@ -173,12 +174,10 @@ fn prepare_commit_start<'scope>(
             "dry-run requires an intent without coupled or authored publication stages",
         ));
     }
-    let execution = phase
-        .execution_request_for(&runtime.product_runtime)
-        .map_err(|foreign| {
-            worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(foreign)
-                .into_commit_outcome()
-        })?;
+    let execution = execution_request_for(phase, &runtime.product_runtime).map_err(|foreign| {
+        worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(foreign)
+            .into_commit_outcome()
+    })?;
     let storage = completion_storage::ApplicationCommitCompletionStorage::prepare(&execution)?;
     Ok((execution, storage))
 }

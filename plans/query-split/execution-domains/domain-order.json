@@ -125,6 +125,12 @@
       "domain_computation::primary_graph::principal_currentness_capture"
     ],
     "kernel": [
+      "domain_computation::primary_graph::application_contribution::computation::checkpoint",
+      "domain_computation::primary_graph::application_contribution::computation::nested_failure",
+      "domain_computation::primary_graph::application_contribution::computation::prepared_request",
+      "domain_computation::primary_graph::application_contribution::computation::wave_dispatch",
+      "domain_computation::primary_graph::application_contribution::computation::member_execution",
+      "domain_computation::primary_graph::application_contribution::computation::worker_custody",
       "domain_computation::primary_graph::application_contribution::request_execution",
       "domain_computation::primary_graph::application_contribution::execution_denial"
     ],

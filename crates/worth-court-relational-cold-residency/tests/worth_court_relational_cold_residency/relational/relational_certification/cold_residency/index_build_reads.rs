@@ -74,7 +74,8 @@ impl IndexBuildDoor {
                         | DerivedIndexEntries::RelatedEntityOrdering(_)
                         | DerivedIndexEntries::RelationJoin(_)
                         | DerivedIndexEntries::IncomingRelationFieldAggregate(_)
-                        | DerivedIndexEntries::RelationReachability(_) => false,
+                        | DerivedIndexEntries::RelationReachability(_)
+                        | DerivedIndexEntries::AuthorizationPathMaterialization(_) => false,
                     }),
             "the producer's declared field must yield actual rows"
         );

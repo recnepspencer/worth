@@ -6,7 +6,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_query::facade::ports::AdmittedOutputDemandInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 impl<Schema, Program, Demand> WorthQueryAdmittedProgramOutput<Schema, Program, Demand>
 where
     Schema: ApplicationSchema + 'static,
@@ -29,11 +30,10 @@ where
             WorthQueryApplicationRequiredOutputConnection<Schema, Demand = Demand>,
     {
         let runtime = program.backing.runtime();
-        let execution = phase
-            .execution_request_for(runtime.inner.runtime.product_runtime_ref())
+        let execution = execution_request_for(phase, runtime.inner.runtime.product_runtime_ref())
             .map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(Kind::ExecutionRequest(cause.into()), "")
-            })?;
+            WorthQueryOutputDemandDenial::new(Kind::ExecutionRequest(cause.into()), "")
+        })?;
         if !program.contains_output_root::<Root>() || self.target_feature != TypeId::of::<
             <RootConnectionRef<Schema, Root> as ApplicationConnectionShape<Schema>>::TargetFeature>() {
             return Err(WorthQueryOutputDemandDenial::new(Kind::ForeignDemand, ""));

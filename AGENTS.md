@@ -73,12 +73,12 @@ parallel authority lane.
 
 Every workspace and package root has one build except the named other-team
 roots `workspaces/worth-store` and `crates/worth-proof`.
-Approved Cargo features are Signal's retained product profiles (including WASM
-forwarding), Signal-only `test-peak-allocation`, and the Query consumer bundles
-and forwarding edges enumerated in `tools/boundary-check/src/cargo_features.rs`.
-Unlisted feature predicates, optional edges, feature tables, and feature arrays
-on governed dependencies are refused. Unit-test-only hooks use `cfg(test)`;
-other controls and observers compile and use owned handles.
+No Cargo features are declared beyond Signal's retained product profiles/default
+(including WASM forwarding) and Signal-only `test-peak-allocation`. Empty feature
+tables and feature arrays on governed dependencies are refused. Unit-test-only
+hooks use `cfg(test)`; other controls and observers compile and use owned handles.
+The rule is enforced by `tools/boundary-check/src/graph_rules.rs` and
+`tools/boundary-check/src/text_rules.rs`.
 
 Law 1, reach: `tools/boundary-check/src/seal_rules.rs` checks test-door names
 matching `*_for_test` and `*ForTest`, without visibility or cfg exemptions.

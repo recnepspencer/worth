@@ -1,7 +1,8 @@
 //! Native Relational writer that is not Query, for subscription certification.
 use crate::domain_computation::execution_runtime::product_world::publication_denial::WorthQueryProductPublicationOutcome as PublicationOutcome;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationBindingInternalPort as _;
 
@@ -45,7 +46,7 @@ where
         >,
     {
         self.with_application_advancement(request, |phase| {
-            let execution = phase.execution_request_for(&self.runtime.product_runtime)?;
+            let execution = execution_request_for(&phase, &self.runtime.product_runtime)?;
             let value = Field::Binding::encode(&value).expect("the native field value encodes");
             let entity_id = EntityId::new(
                 PartitionId(record.partition_id()),

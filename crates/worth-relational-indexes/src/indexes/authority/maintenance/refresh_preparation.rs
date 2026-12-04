@@ -98,6 +98,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                     definition.kind,
                     DerivedIndexKind::IncomingRelationFieldAggregate { .. }
                         | DerivedIndexKind::RelationReachability { .. }
+                        | DerivedIndexKind::AuthorizationPathMaterialization(_)
                 ) {
                     index_row_touches = None;
                 }
@@ -135,6 +136,7 @@ impl super::owner::IndexMaintenanceOwner<'_> {
                     definition.kind,
                     DerivedIndexKind::IncomingRelationFieldAggregate { .. }
                         | DerivedIndexKind::RelationReachability { .. }
+                        | DerivedIndexKind::AuthorizationPathMaterialization(_)
                 ) {
                     index_row_touches = None;
                 }

@@ -1,6 +1,7 @@
 //! Shared post-authorization producer progression for ordinary and selected Fresh.
 
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_for;
 mod completion;
 mod preparation;
 use super::*;
@@ -17,7 +18,7 @@ type MutationScope<Schema, Binding> = <<Operation<Schema, Binding> as Applicatio
 pub fn execute_authorized<Schema, Binding>(
     phase: &WorthQueryAdvancementPhase<'_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &crate::domain_computation::primary_graph::SharedSelectedProductOperation<'_, Schema>,
+    shared: &crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     external_principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
     request_scope: &WorthQueryRequestScope,
     principal: &crate::domain_computation::primary_graph::WorthQueryAuthenticatedPrincipal<
@@ -59,9 +60,8 @@ where
             SourceQuery<Schema, Binding>,
         >,
 {
-    let member_execution = phase
-        .execution_for(&runtime.runtime.product_runtime)
-        .map_err(|_| {
+    let member_execution =
+        execution_for(phase, &runtime.runtime.product_runtime).map_err(|_| {
             denial(
                 WorthQueryOutputDemandDenialKind::ForeignSettlement,
                 Binding::IDENTITY,

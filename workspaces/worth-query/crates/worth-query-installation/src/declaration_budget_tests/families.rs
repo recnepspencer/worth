@@ -60,6 +60,7 @@ declaration_families! {
     OperationAbility => "operation-ability",
     OperationPrincipalOnly => "operation-principal-only",
     AbilityPolicy => "ability-policy",
+    AbilityMaterialization => "ability-materialization",
     Unit => "unit",
     Effect => "effect",
     ProjectedMemberDomain => "projected-member-domain",

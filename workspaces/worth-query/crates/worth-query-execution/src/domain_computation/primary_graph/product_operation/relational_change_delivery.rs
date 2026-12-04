@@ -1,5 +1,6 @@
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::request_execution::WorthQueryAdvancementPhase;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -28,9 +29,10 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     > {
         use WorthQueryPerformedRelationalProductChangeDeliveryDenialKind as Kind;
 
-        let request_execution = match phase
-            .execution_request_for(self.application().inner.runtime.product_runtime_ref())
-        {
+        let request_execution = match execution_request_for(
+            phase,
+            self.application().inner.runtime.product_runtime_ref(),
+        ) {
             Ok(request) => request,
             Err(cause) => {
                 return Err(

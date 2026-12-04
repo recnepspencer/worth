@@ -22,20 +22,7 @@ impl VisibilityProjectionView {
         inputs: ProjectionInputs<'_>,
         observation: &crate::mvcc::observation::RelationalBranchObservation,
     ) -> Result<Self, crate::branch::basis_denial::RelationalBranchBasisDenial> {
-        if observation.identity().runtime_instance_id() != inputs.runtime_identity {
-            return Err(
-                crate::branch::basis_denial::RelationalBranchBasisDenial::ForeignRuntime {
-                    expected_runtime_instance_id: inputs.runtime_identity,
-                    actual_runtime_instance_id: observation.identity().runtime_instance_id(),
-                },
-            );
-        }
-        if observation
-            .selected_root()
-            .has_materialization_unavailable()
-        {
-            return Err(crate::branch::basis_denial::RelationalBranchBasisDenial::MaterializationUnavailable);
-        }
+        observation.readable_root(inputs.runtime_identity)?;
         let basis =
             crate::history::retention::VisibilitySnapshotBasis::from_observation(observation);
         Ok(VisibilityProjectionView::new(

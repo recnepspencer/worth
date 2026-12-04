@@ -2,7 +2,8 @@ use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitE
 use crate::facade::primary_graph::CommitPlan;
 use worth_query_execution_attempt::facade::ports::EffectProgramMethodsInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -131,7 +132,7 @@ where
         if let Err(stop) = execution.consult() {
             return Ok(program_request_stop(stop));
         }
-        let execution = match phase.execution_request_for(application.product_runtime()) {
+        let execution = match execution_request_for(&phase, application.product_runtime()) {
             Ok(execution) => execution,
             Err(cause) => return Ok(worth_query_execution_contracts::facade::WorthQueryAdvancementDenial::from(cause).into_commit_outcome()),
         };

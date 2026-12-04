@@ -3,7 +3,8 @@
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
-use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_query_execution_runtime::facade::request_execution::phase_custody::execution_request_for;
+
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 mod computation_prior;
 mod refusal;
@@ -102,9 +103,8 @@ where
 {
     let _observation = observation::Scope::begin(Binding::IDENTITY, Gate::ExecutionRequest);
     let scope = operation.operation_scope_binding();
-    let execution = phase
-        .execution_request_for(&runtime.runtime.product_runtime)
-        .map_err(|cause| {
+    let execution =
+        execution_request_for(phase, &runtime.runtime.product_runtime).map_err(|cause| {
             WorthQueryOutputDemandDenial::new(
                 WorthQueryOutputDemandDenialKind::ExecutionRequest(cause.into()),
                 "advancement phase",
@@ -206,7 +206,10 @@ where
         .with_runtime(&execution, |relational| {
             PreparedInputCutoffBasis::prepare(
                 relational,
-                selected.application_basis().snapshot_handle(),
+                selected
+                    .request_basis()
+                    .application_basis()
+                    .snapshot_handle(),
             )
         })
         .map_err(cutoff_basis_denial)?;
@@ -262,7 +265,10 @@ where
                 .with_runtime(&execution, |relational| {
                     PreparedInputCutoffBasis::prepare(
                         relational,
-                        current.application_basis().snapshot_handle(),
+                        current
+                            .request_basis()
+                            .application_basis()
+                            .snapshot_handle(),
                     )
                 })
                 .map_err(cutoff_basis_denial)?;

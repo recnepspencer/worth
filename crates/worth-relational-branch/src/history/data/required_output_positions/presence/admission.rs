@@ -102,7 +102,7 @@ pub fn validate(
                         return Err(bad(source));
                     }
                 } else {
-                    let value: record::Publication =
+                    let reference: record::PublicationReference =
                         crate::publication::ownership::record_payload::decode(
                             bytes,
                             publication,
@@ -110,14 +110,27 @@ pub fn validate(
                             &mut funding,
                             context,
                         )?;
-                    let source = value.origin.meaning.source_scope;
+                    let source = reference.origin.meaning.source_scope;
                     let key = (
-                        value.origin.meaning.family.clone(),
+                        reference.origin.meaning.family.clone(),
                         source,
-                        value.origin.meaning.source_partition,
+                        reference.origin.meaning.source_partition,
                     );
                     use sha2::Digest;
                     let digest: [u8; 32] = sha2::Sha256::digest(bytes).into();
+                    let (value, _) = record::origin_readback::load(
+                        execution,
+                        context,
+                        &mut funding,
+                        crate::storage::residency::RelationalRegionHeadView::from_owned_partition(
+                            partition,
+                        ),
+                        id,
+                        storage,
+                        reference,
+                        digest,
+                        None,
+                    )?;
                     if value.custody() != publication
                         || publications.insert(key, (id, value, digest)).is_some()
                     {
@@ -152,17 +165,7 @@ pub fn validate(
                     route.meaning.source_scope,
                     route.meaning.source_partition,
                 ));
-                if !record::route_matches(&row, &digest, route) {
-                    return Err(bad());
-                }
-                if p.meaning != o.meaning
-                    || p.publication != o.commit.commit_id
-                    || p.generation != o.commit.version_id
-                    || p.custody() != row.custody()
-                    || p.row_digest != digest
-                {
-                    return Err(bad());
-                }
+                validate_pair(id, &row, &digest, route, &p)?;
             }
             if let Some(route) = routes
                 .into_values()
@@ -195,6 +198,33 @@ pub fn validate(
     };
     result.map_err(|e| failure(e, partition.partition_id))
 }
+fn validate_pair(
+    id: EntityId,
+    row: &record::Publication,
+    digest: &[u8; 32],
+    route: &record::Route,
+    presence: &RoutePresence,
+) -> Result<(), TransactionCommitError> {
+    let origin = &row.origin;
+    if !record::route_matches(row, digest, route)
+        || presence.meaning != origin.meaning
+        || presence.publication != origin.commit.commit_id
+        || presence.generation != origin.commit.version_id
+        || presence.custody() != row.custody()
+        || presence.row_digest != *digest
+    {
+        return Err(corrupt(
+            origin.commit.commit_id,
+            origin.meaning.source_scope,
+            id,
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
+
 fn corrupt(publication: CommitId, source: EntityId, record: EntityId) -> TransactionCommitError {
     let mut error = crate::publication::data::PublicationError::authored_retirement(
         crate::publication::data::AuthoredRetirementRefusal::CorruptCurrentOwnership {

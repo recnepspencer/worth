@@ -63,7 +63,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     ) -> Result<WorthQueryRetainedQueryDependencies, WorthQueryRequiredSetCurrentnessDenial> {
         let mut array = ExecutionArrayBuilder::allocate(count, execution.allocation_policy())
             .map_err(storage)?;
-        let snapshot = self.application_basis().snapshot_handle();
+        let snapshot = self.request_basis().application_basis().snapshot_handle();
         let mut verification = RetainedFactVerification::new(execution, relational, snapshot, None);
         let owner = &self
             .application()

@@ -166,7 +166,10 @@ where
             return Ok(None);
         };
         let (current, verified_at) = graph.with_runtime(execution, |relational| {
-            let snapshot = selected.application_basis().snapshot_handle();
+            let snapshot = selected
+                .request_basis()
+                .application_basis()
+                .snapshot_handle();
             let current = witness
                 .get()
                 .expect("checkpoint constructor sealed its witness")

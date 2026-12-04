@@ -3,12 +3,12 @@
 use super::completion::{admit_completion, admit_terminal, CompletionLane};
 use super::iteration_association::{IterationAssociation, IterationContext};
 use super::outcomes::{WorthQueryConvergenceIterationOutcome, WorthQueryConvergenceStepOutcome};
+use crate::advancement_phase::WorthQueryAdvancementPhase;
 use crate::domain_computation::managed_run::{
     graph_chunk::PendingGraphChunk,
     graph_execution::{ActiveGraphExecution, GraphStep},
     paused_graph_execution::PausedGraphExecution,
 };
-use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::phase_custody::WorthQueryAdvancementPhase;
 use crate::domain_computation::WorthQueryGraphReadMaterial;
 use worth_runtime_bridge::facade::{
     BridgeManagedExecutionCancellation, BridgeManagedExecutionCancellationReason,

@@ -12,9 +12,8 @@ pub(crate) mod output_lineage {
     pub use worth_query_execution_contracts::facade::HeadCellRegistrationStop;
 }
 
-pub use application_contribution::request_execution::{
-    TestHostRequest, WorthQueryForeignAdvancementPhase,
-};
+pub use crate::advancement_phase::WorthQueryForeignAdvancementPhase;
+pub use application_contribution::request_execution::TestHostRequest;
 pub use basis_identities::{
     WorthQueryApplicationBasisIdentity, WorthQueryApplicationBasisReleaseReceipt,
     WorthQueryApplicationBasisSelectionIdentity, WorthQueryApplicationSnapshotRelease,

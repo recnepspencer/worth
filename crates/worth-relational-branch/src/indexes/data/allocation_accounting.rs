@@ -41,6 +41,7 @@ impl DerivedIndexEntries {
                 fixed_entries_bytes(entries).saturating_add(entries.leg_bytes())
             }
             Self::RelationReachability(index) => index.owned_bytes(),
+            Self::AuthorizationPathMaterialization(index) => index.owned_bytes(),
         }
     }
 }

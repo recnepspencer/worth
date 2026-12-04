@@ -1,3 +1,5 @@
+mod contract;
+pub use contract::OperationHandler;
 mod candidate;
 pub mod conditional_definition;
 mod fragment;
@@ -15,3 +17,5 @@ pub use registry::{
 pub use worth_query_execution_lineage::facade::primary_graph::handler::{
     decision_context_use, DecisionContextUse, HandlerInterruption,
 };
+
+pub(crate) mod input_capture;

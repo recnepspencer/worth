@@ -1,5 +1,6 @@
 //! Exact selected mutation graph work on one carried request admission.
 
+use crate::domain_computation::primary_graph::product_operation::WorthQuerySelectedProductOperation;
 use crate::domain_computation::primary_graph::SnapshotLeaseRuntimeExt;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
@@ -11,7 +12,7 @@ use worth_query_installation::facade::WorthQueryCurrentRetainedMutationBinding;
 use worth_relational::facade::identity::EntityId;
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 
-use crate::domain_computation::primary_graph::SharedSelectedProductOperation;
+use crate::domain_computation::primary_graph::shared_request_basis::SharedSelectedProductOperation;
 use crate::domain_computation::primary_graph::WorthQueryApplicationSnapshotLease;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
 use crate::domain_computation::provider_session::WorthQueryGraphWorkAccessContextAffinity;
@@ -23,13 +24,15 @@ pub enum SelectedOperationGraphWorkStop {
     Interrupted(WorthQueryRequestInterruption),
     Source(CompanionPreflightStop),
     Capacity(worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkAdmissionDenial),
-    Session(crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessionStartDenial),
+    Session(
+        crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessionStartDenial,
+    ),
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn start_selected_operation_graph_work_admitted<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    shared: &SharedSelectedProductOperation<'_, Schema>,
+    shared: &SharedSelectedProductOperation<WorthQuerySelectedProductOperation<'_, Schema>>,
     control: Option<crate::basis::WorthQueryProductObservationLease>,
     current: &WorthQueryCurrentRetainedMutationBinding<'_, Schema, Binding>,
     prepared: &WorthQueryPreparedApplicationOperationGraphWork,
