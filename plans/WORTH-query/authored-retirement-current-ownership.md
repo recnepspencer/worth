@@ -395,3 +395,28 @@ Assert literal values, stable surviving output identities, one commit, recorded
 reverse/reapply and checkpoint-restored selection. Keep missing/extra/unrelated
 owner, omitted participant and current-parent negatives. These focused cases do
 not imply full Native/workspace or private CAD qualification.
+
+## Immutable origin membership (#104)
+
+The current publication row records the origin header and the roots of two
+authenticated Patricia indexes, one for entity members and one for relations.
+Each entry has its own Native-private record in the publication's region.
+The full record identity keys its immutable value. A successor replaces only
+changed entry versions and copies only their paths. Claim incidence remains
+the selector for business records and retains its existing lifecycle.
+
+The ownership writer encodes its own publication reference. The position
+writer independently derives its expected reference from the canonical
+candidate and the previous position's authenticated custody. The current
+reader checks the actual reference against the catalog and position.
+For a warm origin the reader compares current entry bytes with the retained
+canonical bytes. Cold region admission validates the actual entry identities
+and contents and reconstructs both roots before accepting the reference.
+No historical envelope is needed to recover current custody.
+
+The current-only grammar is Native ownership storage V4, commit artifact
+format 15 and checkpoint frame CHK31. Earlier formats refuse at their
+existing version boundaries. The canonical envelope still records complete
+producer membership for replay. Origin selection and semantic comparison
+still visit the selected membership. Encoding and hashing the ownership
+and position references use the changed leaves and copied paths.

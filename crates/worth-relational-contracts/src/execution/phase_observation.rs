@@ -42,11 +42,15 @@ pub struct MaintenanceWorkObservation {
     pub visibility_payload_hash_bytes: u64,
     pub ownership_origin_hash_bytes: u64,
     pub presence_origin_hash_bytes: u64,
+    pub reopened_origin_hash_bytes: u64,
+    pub ownership_origin_path_hash_bytes: u64,
+    pub presence_origin_path_hash_bytes: u64,
 }
 
 struct Recorder {
     maximum: usize,
     observation: MaintenanceWorkObservation,
+    index_hash_purpose: HashPurpose,
 }
 thread_local! {
     static RECORDER: RefCell<Option<Rc<RefCell<Recorder>>>> = const { RefCell::new(None) };
@@ -68,6 +72,7 @@ pub fn observe_maintenance_work<T>(
     let recorder = Rc::new(RefCell::new(Recorder {
         maximum,
         observation: MaintenanceWorkObservation::default(),
+        index_hash_purpose: HashPurpose::ContentIndex,
     }));
     let restore = Restore(RECORDER.with(|slot| slot.replace(Some(Rc::clone(&recorder)))));
     let value = operation();
@@ -108,6 +113,7 @@ pub fn symbol_preparation_event(event: SymbolPreparationEvent) {
     });
 }
 
+#[derive(Clone, Copy)]
 pub enum HashPurpose {
     ContentIndex,
     PartitionValue,
@@ -115,13 +121,34 @@ pub enum HashPurpose {
     BranchVisibility,
     OwnershipOrigin,
     PresenceOrigin,
+    ReopenedOrigin,
 }
 
 pub fn hash_bytes(purpose: HashPurpose, bytes: usize) {
     RECORDER.with(|slot| {
         if let Some(recorder) = slot.borrow().as_ref() {
             let mut recorder = recorder.borrow_mut();
+            let is_index = matches!(purpose, HashPurpose::ContentIndex);
+            let purpose = if is_index {
+                recorder.index_hash_purpose
+            } else {
+                purpose
+            };
             let observation = &mut recorder.observation;
+            if is_index {
+                let path = match purpose {
+                    HashPurpose::OwnershipOrigin => {
+                        Some(&mut observation.ownership_origin_path_hash_bytes)
+                    }
+                    HashPurpose::PresenceOrigin => {
+                        Some(&mut observation.presence_origin_path_hash_bytes)
+                    }
+                    _ => None,
+                };
+                if let Some(path) = path {
+                    *path = path.saturating_add(bytes as u64);
+                }
+            }
             let total = match purpose {
                 HashPurpose::ContentIndex => &mut observation.content_index_hash_bytes,
                 HashPurpose::PartitionValue => &mut observation.partition_value_hash_bytes,
@@ -129,10 +156,30 @@ pub fn hash_bytes(purpose: HashPurpose, bytes: usize) {
                 HashPurpose::BranchVisibility => &mut observation.visibility_payload_hash_bytes,
                 HashPurpose::OwnershipOrigin => &mut observation.ownership_origin_hash_bytes,
                 HashPurpose::PresenceOrigin => &mut observation.presence_origin_hash_bytes,
+                HashPurpose::ReopenedOrigin => &mut observation.reopened_origin_hash_bytes,
             };
             *total = total.saturating_add(bytes as u64);
         }
     });
+}
+
+/// Attribute a shared Patricia operation to its caller while a recorder is active.
+pub fn with_content_index_hash_purpose<T>(
+    purpose: HashPurpose,
+    operation: impl FnOnce() -> T,
+) -> T {
+    struct RestorePurpose(Rc<RefCell<Recorder>>, HashPurpose);
+    impl Drop for RestorePurpose {
+        fn drop(&mut self) {
+            self.0.borrow_mut().index_hash_purpose = self.1;
+        }
+    }
+    let _restore = RECORDER.with(|slot| {
+        let recorder = slot.borrow().clone()?;
+        let previous = std::mem::replace(&mut recorder.borrow_mut().index_hash_purpose, purpose);
+        Some(RestorePurpose(recorder, previous))
+    });
+    operation()
 }
 
 pub fn ownership_rows(rows: usize) {

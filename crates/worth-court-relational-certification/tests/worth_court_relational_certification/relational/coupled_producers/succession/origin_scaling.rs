@@ -4,11 +4,44 @@ use worth_relational::facade::inspection::observe_maintenance_work;
 
 #[test]
 fn ownership_and_presence_origin_cost() {
-    measure(10);
-    measure(100);
+    let small = measure(10);
+    let large = measure(100);
+    for (owner, (small, large)) in ["ownership", "presence"]
+        .into_iter()
+        .zip(small.into_iter().zip(large))
+    {
+        // For one edit, leaf data and the publication reference are fixed-width
+        // except for their small textual coordinates. An extra internal path
+        // node hashes the domain, tag, prefix bit and its two child digests.
+        let branch_preimage = (b"worth.relational.content-index.v1\0".len() + 1 + 4 + 64) as u64;
+        assert!(
+            small.path > branch_preimage && large.path > branch_preimage,
+            "{owner} must hash dirty paths"
+        );
+        let small_reference_and_leaf = small.total - small.path;
+        let large_reference_and_leaf = large.total - large.path;
+        assert!(
+            small_reference_and_leaf > 0
+                && large_reference_and_leaf > 0
+                && large_reference_and_leaf * 10 <= small_reference_and_leaf * 11,
+            "{owner} re-encoded unchanged data: {small_reference_and_leaf} -> {large_reference_and_leaf}",
+        );
+        assert!(
+            large.path <= small.path + 4 * branch_preimage,
+            "{owner} exceeded the logarithmic path growth: {} -> {}",
+            small.path,
+            large.path,
+        );
+    }
 }
 
-fn measure(unchanged: usize) {
+#[derive(Debug)]
+struct OriginHashWork {
+    total: u64,
+    path: u64,
+}
+
+fn measure(unchanged: usize) -> [OriginHashWork; 2] {
     let host = request();
     let execution = &ExecutionRequest::serial(&host);
     let world = World::new(execution, true, true);
@@ -28,11 +61,23 @@ fn measure(unchanged: usize) {
         .find(|phase| phase.phase == "root_admission" && phase.accounted)
         .expect("publish charges real root-admission work")
         .charged_work;
+    let work = [
+        OriginHashWork {
+            total: observation.ownership_origin_hash_bytes,
+            path: observation.ownership_origin_path_hash_bytes,
+        },
+        OriginHashWork {
+            total: observation.presence_origin_hash_bytes,
+            path: observation.presence_origin_path_hash_bytes,
+        },
+    ];
+    assert_eq!(
+        observation.reopened_origin_hash_bytes, 0,
+        "a warm commit must carry its authenticated predecessor"
+    );
     eprintln!(
-        "{unchanged} unchanged: ownership={} presence={} envelope={} root_work={root_work} allocations={allocations:?}",
-        observation.ownership_origin_hash_bytes,
-        observation.presence_origin_hash_bytes,
-        observation.commit_payload_hash_bytes,
+        "{unchanged} unchanged: ownership={:?} presence={:?} envelope={} root_work={root_work} allocations={allocations:?}",
+        work[0], work[1], observation.commit_payload_hash_bytes,
     );
     let next = published(&world, execution, &result);
     assert_eq!(
@@ -53,6 +98,7 @@ fn measure(unchanged: usize) {
     assert_membership(&replayed, &installed, execution, &next);
     let (reopened, installed) = super::super::cold::reopen(&world, execution, true);
     assert_membership(&reopened, &installed, execution, &next);
+    work
 }
 
 fn assert_membership(

@@ -43,7 +43,7 @@ pub(crate) fn reserve_symbols(
 ) -> Result<(), worth_relational_mutation::internal_port::authority::mutation::round_denial::MutationApplyDenial>{
     if (*registry.owner_current_publication_storage()).is_some() {
         use contracts::schema::current_publication_ownership::{
-            CATALOG, EDGE, LINK, POSITION, PUBLICATION,
+            CATALOG, EDGE, LINK, ORIGIN_ENTRY, POSITION, PUBLICATION,
         };
         for text in [
             CATALOG,
@@ -53,6 +53,7 @@ pub(crate) fn reserve_symbols(
             LINK,
             "publication",
             "payload",
+            ORIGIN_ENTRY,
         ] {
             symbols.reserve(text)?;
         }

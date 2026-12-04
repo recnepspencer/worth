@@ -102,7 +102,7 @@ pub fn validate(
                         return Err(bad(source));
                     }
                 } else {
-                    let value: record::Publication =
+                    let reference: record::PublicationReference =
                         crate::publication::ownership::record_payload::decode(
                             bytes,
                             publication,
@@ -110,14 +110,27 @@ pub fn validate(
                             &mut funding,
                             context,
                         )?;
-                    let source = value.origin.meaning.source_scope;
+                    let source = reference.origin.meaning.source_scope;
                     let key = (
-                        value.origin.meaning.family.clone(),
+                        reference.origin.meaning.family.clone(),
                         source,
-                        value.origin.meaning.source_partition,
+                        reference.origin.meaning.source_partition,
                     );
                     use sha2::Digest;
                     let digest: [u8; 32] = sha2::Sha256::digest(bytes).into();
+                    let (value, _) = record::origin_readback::load(
+                        execution,
+                        context,
+                        &mut funding,
+                        crate::storage::residency::RelationalRegionHeadView::from_owned_partition(
+                            partition,
+                        ),
+                        id,
+                        storage,
+                        reference,
+                        digest,
+                        None,
+                    )?;
                     if value.custody() != publication
                         || publications.insert(key, (id, value, digest)).is_some()
                     {

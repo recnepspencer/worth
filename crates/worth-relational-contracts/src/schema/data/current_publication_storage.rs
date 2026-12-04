@@ -15,22 +15,25 @@ pub struct CurrentPublicationStorage {
     pub edge_link: KindId,
     pub scope_link: KindId,
     pub input_link: KindId,
+    pub origin_entry_kind: KindId,
+    pub origin_entry_link: KindId,
     pub catalog_aspect: AspectIdentity,
     pub publication_aspect: AspectIdentity,
     pub edge_aspect: AspectIdentity,
     pub position_aspect: AspectIdentity,
     pub link_aspect: AspectIdentity,
+    pub origin_entry_aspect: AspectIdentity,
     pub entity_kinds: Vec<KindId>,
 }
 
 /// Operations used by the Relational owners.
 pub trait CurrentPublicationStorageOwnerPort: Sized {
-    fn metadata_kinds(&self) -> [KindId; 10];
+    fn metadata_kinds(&self) -> [KindId; 12];
     fn canonical_bytes(&self) -> Vec<u8>;
 }
 
 impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
-    fn metadata_kinds(&self) -> [KindId; 10] {
+    fn metadata_kinds(&self) -> [KindId; 12] {
         [
             self.catalog_kind,
             self.publication_kind,
@@ -42,11 +45,13 @@ impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
             self.edge_link,
             self.scope_link,
             self.input_link,
+            self.origin_entry_kind,
+            self.origin_entry_link,
         ]
     }
 
     fn canonical_bytes(&self) -> Vec<u8> {
-        let mut bytes = b"WORTH_CURRENT_PUBLICATION_STORAGE_V3\0".to_vec();
+        let mut bytes = b"WORTH_CURRENT_PUBLICATION_STORAGE_V4\0".to_vec();
         for kind in self.metadata_kinds() {
             bytes.extend(kind.0.to_be_bytes());
         }
@@ -56,6 +61,7 @@ impl CurrentPublicationStorageOwnerPort for CurrentPublicationStorage {
             self.edge_aspect,
             self.position_aspect,
             self.link_aspect,
+            self.origin_entry_aspect,
         ] {
             bytes.extend(aspect.0.to_be_bytes());
         }

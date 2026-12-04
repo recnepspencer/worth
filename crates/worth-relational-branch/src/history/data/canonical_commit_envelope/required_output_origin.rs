@@ -38,7 +38,7 @@ pub mod retention;
 pub use relations::CanonicalRequiredOutputRelation;
 use retention::origin_request;
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CanonicalOutputPublication {
     Birth,
     BirthAfterCodecRetirement {

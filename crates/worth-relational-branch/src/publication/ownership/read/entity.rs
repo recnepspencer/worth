@@ -1,6 +1,8 @@
 //! Decode one explicitly reached Native current-fact row.
 use super::*;
 pub(super) fn load(
+    execution: &ExecutionRequest<'_, '_>,
+    basis: &AdmittedRelationalBranchBasis,
     roster: &mut CurrentPublicationRoster,
     view: &StructuralStateView<'_>,
     id: EntityId,
@@ -28,17 +30,42 @@ pub(super) fn load(
         let value = payload::decode(bytes, publication, &subject, &mut roster._funding, context)?;
         roster.catalogs.push((id, value));
     } else if kind == storage.publication_kind {
-        let value: record::Publication =
+        let reference: record::PublicationReference =
             payload::decode(bytes, publication, &subject, &mut roster._funding, context)?;
-        if value.custody() != publication {
+        if reference.custody != publication {
             return Err(corrupt(publication, subject));
         }
         use sha2::Digest;
+        let digest = sha2::Sha256::digest(bytes).into();
+        let head = view
+            .state()
+            .get_current_partition(id.partition_id)
+            .ok_or_else(|| damaged(&subject))?;
+        let expected = basis
+            .inner
+            .root
+            .output_publication_positions
+            .current_owned
+            .at(reference.origin.meaning.source_scope)
+            .iter()
+            .find(|p| p.row_digest == digest);
+        let (value, entry_locations) = record::origin_readback::load(
+            execution,
+            context,
+            &mut roster._funding,
+            head,
+            id,
+            storage,
+            reference,
+            digest,
+            expected,
+        )?;
         retain::<PublicationRow>(&mut roster._funding)?;
         roster.publications.push(PublicationRow {
             entity: id,
             value,
-            digest: sha2::Sha256::digest(bytes).into(),
+            entry_locations,
+            digest,
         });
     } else if kind == storage.edge_kind {
         let value: record::Edge =

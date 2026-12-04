@@ -50,10 +50,11 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
     let mut row = record::Publication {
         origin: Arc::new(origin),
         ordinal: 0,
-        custody: None,
+        custody: CommitId(1),
+        membership: Default::default(),
     };
-    let digest = row_digest(&row);
-    let presence = RoutePresence::published(&row.origin, None, digest);
+    let digest = seal_membership(&mut row);
+    let presence = RoutePresence::published(&row.origin, row.custody(), digest);
     let mut route = record::Route {
         meaning: row.origin.meaning.clone(),
         publication: CommitId(1),
@@ -65,7 +66,7 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
     let substitute = EntityId::new(PartitionId::main(), 13, 1);
     origin.members[0].id = substitute;
     origin.outputs[0] = substitute;
-    let digest = row_digest(&row);
+    let digest = seal_membership(&mut row);
     route.digest = digest;
     assert!(record::route_matches(&row, &digest, &route));
     assert!(presence.valid_digest());
@@ -87,6 +88,20 @@ fn changed_membership_with_a_matching_catalog_refuses_at_independent_presence() 
     );
 }
 
-fn row_digest(row: &record::Publication) -> [u8; 32] {
-    Sha256::digest(serde_json::to_vec(row).unwrap()).into()
+fn seal_membership(row: &mut record::Publication) -> [u8; 32] {
+    let request = worth_harness::facade::execution_fixture::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&request);
+    row.membership = execution.run_native_with_checkpoint(|context| {
+        record::origin_commitment::OriginCommitment::default().advance(
+            &execution, context, None, &row.origin,
+            worth_relational_contracts::internal_port::execution::phase_observation::HashPurpose::ReopenedOrigin,
+        )
+    }).unwrap().0.unwrap();
+    let reference = record::PublicationReference::new(
+        &row.origin,
+        row.ordinal,
+        row.custody,
+        row.membership.roots(),
+    );
+    Sha256::digest(serde_json::to_vec(&reference).unwrap()).into()
 }

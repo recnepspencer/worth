@@ -83,3 +83,19 @@ fn escaped_patricia_leaf_keeps_only_its_original_allocation_grant() {
         assert_eq!(budget.charged_memory_bytes(), 0);
     })
 }
+
+#[test]
+fn refused_path_copy_retains_the_original_commitment_and_refunds_the_new_leaf() {
+    let mut index = DigestIndex::default();
+    index.set(0, Some([1; 32])).unwrap();
+    index.set(1, Some([2; 32])).unwrap();
+    let expected = index.digest();
+
+    let bill = Arc::<Node>::layout_bytes();
+    let budget = SerialMemoryBudget::new(Some(bill));
+    let host = SerialRequest::from_memory(budget.clone(), CancellationSource::new().token(), None);
+    let result = index.set_for_request(0, Some([3; 32]), &ExecutionRequest::serial(&host));
+    assert!(matches!(result, Err(DigestIndexError::Request(_))));
+    assert_eq!(index.digest(), expected);
+    assert_eq!(budget.charged_memory_bytes(), 0);
+}
