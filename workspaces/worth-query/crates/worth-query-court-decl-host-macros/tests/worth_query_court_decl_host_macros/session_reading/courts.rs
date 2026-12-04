@@ -210,3 +210,20 @@ fn an_unknown_root_is_refused_before_anything_is_computed() {
     ));
     assert_eq!(studio.probe.computes(), 0);
 }
+
+#[test]
+fn a_memoized_answer_survives_more_than_an_epoch_of_unrelated_commits() {
+    let studio = Studio::open();
+    let before = studio
+        .session()
+        .read::<Display>(&FIRST, &TOLERANCE)
+        .unwrap();
+    for offset in 0..260 {
+        studio.edit(SECOND, Verb::Resize(11 + offset));
+    }
+    let after = studio
+        .session()
+        .read::<Display>(&FIRST, &TOLERANCE)
+        .unwrap();
+    assert!(std::sync::Arc::ptr_eq(&before, &after));
+}

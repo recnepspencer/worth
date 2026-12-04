@@ -5204,7 +5204,7 @@ answer from what it observed:
 #[worth_query(
     schema = BodySchema, identity = "session-reading.display.v1", scope = Body,
     root = BodyRow::COL.id, context = Desk, parameters = u64, stopped = String,
-    reads(entities(Body, Face), relations(BodyFace)), memoize(capacity = 2)
+    reads(entities(Body, Face), relations(BodyFace)), memoize(capacity = 2, bytes = 65_536)
 )]
 pub struct Display;
 
@@ -5226,15 +5226,19 @@ answer is looked up. `observe` runs under a read loan, which ends before
 `compute` starts, so a long computation blocks no commit. `compute` runs under
 a `WorthQueryManagedComputationCheckpoint`, which carries cancellation.
 
-`memoize(capacity = N)` keeps the N most recently used answers in memory for
-the life of the Home. An answer is found by the reading's identity and version,
-the installation, branch and exact root and parameter bytes. It is given again
-when no commit on that branch since it was kept touched anything it read. That
-includes what it read and did not find, and the ranges it scanned. An answer is
-computed again when the commits in between are no longer retained, or when there
-are more than 256 of them. A reading that exceeds the 65,536-address footprint
-cap or uses an untracked accessor safely falls back to uncached recomputation
-(`reading_cache_hits == 0`). A refusal is never kept.
+A reading with `memoize(capacity = N, bytes = B)` retains up to N answers
+within B bytes for the life of the Home. Its value implements
+`MemoFootprint` to report owned heap backing. Query adds the retained value
+allocation, request key, and read footprint to that charge. It keeps the
+most recently used eligible answers and skips answers that exceed the cap.
+
+A memo key includes the reading identity and version, installation, branch,
+and exact root and parameter encodings. A memo can reuse an answer when the
+retained commit touches prove that what the reading observed has stayed the
+same. This includes absent records and empty ranges. If the proof is
+unavailable or exceeds the request's work budget, Query recomputes the
+answer. A reading that exceeds the 65,536-address footprint cap or uses an
+untracked accessor also recomputes. A refusal is never kept.
 
 To compose readings at one commit, use `session.snapshot(|snapshot| ...)` or
 `owned_session.snapshot(|snapshot| ...)` and call `snapshot.read::<R>(&root, &parameters)`

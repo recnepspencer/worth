@@ -43,6 +43,31 @@ impl Alignments {
 }
 
 impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
+    /// Retain the authored decisions at the prefix of this assembly round.
+    pub(super) fn align_authored_prefix(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        candidate: &RelationalAuthoredCoupledCandidate<'_>,
+    ) -> Result<(), CoupledSourceReadStop> {
+        if let Some(prefix) = self.all_stage_captures().first() {
+            let pin = candidate.pin_source(execution)?;
+            self.application
+                .runtime
+                .primary_provider
+                .retain_authored_prefix_after_own(
+                    execution,
+                    &self.root,
+                    prefix.identity,
+                    prefix.binding,
+                    candidate,
+                    pin,
+                    |alignment, pin| self.alignments.borrow_mut().retain(alignment, pin),
+                )
+                .map_err(CoupledSourceReadStop::capture)?;
+        }
+        Ok(())
+    }
+
     /// Mark each retained aligned read the member that just appended changed.
     /// A read Native cannot judge is marked: equality is never manufactured.
     pub(super) fn mark_alignments(

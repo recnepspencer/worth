@@ -266,6 +266,7 @@ fn retain_authored_prefix_after_own_refuses_a_settlement_root_with_foreign_phase
                     &self.root,
                     self.stage,
                     "authored-prefix",
+                    candidate,
                     pin,
                     |_, _| {},
                 )

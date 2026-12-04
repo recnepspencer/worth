@@ -1,4 +1,5 @@
 //! Execute an issued workflow operation with the Session's authority and funding.
+use worth_execution::ExecutionAllocationPolicy;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_operation::{
@@ -13,7 +14,6 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_publication::facade::application_entry::{
     advanced::WorthQueryApplicationMutationRequestWithIdempotency, RequiredWorkflowOperation,
     WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestMutationDenial,
@@ -67,8 +67,8 @@ where
                 <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity,
             >,
     {
-        self.execute_bound_operation::<Spec, I>(required, intent, key, |phase, bound| {
-            bound.execute_in_program_in_advancement(phase, self.session.home.runtime())
+        self.execute_bound_operation::<Spec, I>(required, intent, key, |allocation, bound| {
+            bound.execute_in_program(self.session.home.runtime(), allocation)
         })
     }
 
@@ -96,8 +96,8 @@ where
         <Binding<S, I> as ApplicationMutationBinding<S>>::ScopeBinding:
             ApplicationMutationScopeResolution<S, <Binding<S, I> as ApplicationMutationBinding<S>>::PrincipalIdentity>,
 {
-        self.execute_bound_operation::<Spec, I>(required, intent, key, |phase, bound| {
-            bound.execute_capability_in_program_in_advancement(phase, self.session.home.runtime())
+        self.execute_bound_operation::<Spec, I>(required, intent, key, |allocation, bound| {
+            bound.execute_capability_in_program(self.session.home.runtime(), allocation)
         })
     }
 
@@ -107,7 +107,7 @@ where
         intent: I,
         key: &<Binding<S, I> as ApplicationMutationBinding<S>>::IdempotencyKey,
         execute: impl FnOnce(
-            &WorthQueryAdvancementPhase<'_>,
+            ExecutionAllocationPolicy<'_, '_>,
             WorthQueryApplicationMutationRequestWithIdempotency<
                 '_,
                 '_,
@@ -136,23 +136,24 @@ where
         let vocabulary = self
             .vocabulary::<Spec>()
             .ok_or(Denial::WorkflowNotRetained)?;
-        let outcome = self
-            .with_request(|request, phase| {
-                let bound = request
-                    .advanced()
-                    .mutate(intent)
-                    .without_source()
-                    .idempotency(key)
-                    .for_workflow_operation_in_advancement(phase, vocabulary, required)
-                    .map_err(Denial::Binding)?;
-                execute(phase, bound)
-                    .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))
-            })
-            .map_err(|cause| {
-                Denial::Binding(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
-                    cause,
-                ))
-            })??;
+        let session = self.session;
+        let scope = session.fresh_scope();
+        let principal = session.call_principal();
+        let bound = session
+            .request_as(&principal, &scope)
+            .advanced()
+            .mutate(intent)
+            .without_source()
+            .idempotency(key)
+            .for_workflow_operation(vocabulary, required)
+            .map_err(Denial::Binding)?;
+        let lease = session.open_lease(&scope).map_err(|cause| {
+            Denial::Binding(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest(
+                cause,
+            ))
+        })?;
+        let outcome = execute(ExecutionAllocationPolicy::Execution(&lease), bound)
+            .map_err(|cause| Denial::Run(WorthQuerySessionRunDenial::Request(cause)))?;
         map_mutation_outcome(outcome).map_err(Denial::Run)
     }
 

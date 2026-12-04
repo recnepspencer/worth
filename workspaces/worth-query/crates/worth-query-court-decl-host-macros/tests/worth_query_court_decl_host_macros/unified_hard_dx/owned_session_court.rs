@@ -186,15 +186,15 @@ fn close_refusal_resumes_the_original_session_and_live_subscription() {
 }
 
 #[test]
-fn a_cross_thread_close_refusal_preserves_the_session_and_native_subscription() {
+fn a_home_closes_and_releases_a_subscription_owned_on_another_thread() {
     use std::sync::mpsc::channel;
+
     let path = temp_home_path("owned-cross-thread");
     let clock = WorthQueryAdmissionClock::system();
     let home = open_daymark(&path, &clock);
     let session = home.session(owner(&home, &clock)).into_owned();
     let (opened_tx, opened_rx) = channel();
-    let (poll_tx, poll_rx) = channel::<()>();
-    let (closed_tx, closed_rx) = channel();
+    let (retired_tx, retired_rx) = channel();
     let worker = std::thread::spawn({
         let session = session.clone();
         move || {
@@ -207,28 +207,24 @@ fn a_cross_thread_close_refusal_preserves_the_session_and_native_subscription() 
                     })
                 })
                 .unwrap();
+            assert!(ready.is_current());
             opened_tx.send(()).unwrap();
-            poll_rx.recv().unwrap();
-            assert!(ready.refresh_owned(&session).unwrap().is_none());
-            ready.close().unwrap();
-            closed_tx.send(()).unwrap();
+            if retired_rx.recv().unwrap() {
+                assert!(!ready.is_current());
+                assert!(matches!(
+                    ready.refresh_owned(&session),
+                    Err(WorthQueryTypedLiveRefreshDenial::Closed)
+                ));
+            }
         }
     });
     opened_rx.recv().unwrap();
-
-    // The worker's subscription remains open and the other owners resume.
-    let retiring =
-        match WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
-            Ok(()) => panic!("a lease pinned to another thread still holds the runtime"),
-            Err((retiring, _)) => retiring,
-        };
-    assert!(session.is_attached());
-    poll_tx.send(()).unwrap();
-    closed_rx.recv().unwrap();
-    if let Err((_, stop)) = retiring.try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
-        panic!("the closed lease no longer holds the runtime: {stop:?}");
-    }
+    let retired = WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY);
+    retired_tx.send(retired.is_ok()).unwrap();
     worker.join().unwrap();
-    drop(session);
+    if let Err((_, stop)) = retired {
+        panic!("retirement must release an idle lease from any thread: {stop:?}");
+    }
+    assert!(!session.is_attached());
     std::fs::remove_dir_all(path).unwrap();
 }

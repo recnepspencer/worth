@@ -91,7 +91,7 @@ where
                 Schema,
                 <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
             >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>> + Send,
 {
         self.session.open_owned(intent, self.policy, None)
     }

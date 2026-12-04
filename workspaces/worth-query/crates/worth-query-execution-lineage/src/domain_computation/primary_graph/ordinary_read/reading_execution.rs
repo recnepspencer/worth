@@ -175,7 +175,13 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
             })
             .map_err(Denial::Computation)?,
         );
-        if let (Some((memo, key)), Some(footprint)) = (key, footprint) {
+        if let (Some((memo, key)), Some(footprint)) = (key, footprint)
+            && let Some(bytes) = R::memo_footprint(&value)
+        {
+            let value_bytes = bytes.saturating_add(
+                worth_foundational::allocation_layout::arc_bytes::<R::Value>()
+                    .expect("live reading answer layout"),
+            );
             memo.insert(
                 key,
                 KeptReading {
@@ -183,6 +189,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema>
                     footprint: Some(Arc::new(footprint)),
                     value: Arc::clone(&value) as Arc<dyn Any + Send + Sync>,
                 },
+                value_bytes,
             );
         }
         Ok(value)

@@ -16,7 +16,7 @@ use super::*;
 #[worth_query(
     schema = StockSchema, identity = "branch-merge.item-movement-census.v1", scope = Item,
     root = ItemRow::COL.sku, context = Desktop, stopped = String,
-    reads(entities(Item, Movement), relations(Moves)), memoize(capacity = 8)
+    reads(entities(Item, Movement), relations(Moves)), memoize(capacity = 8, bytes = 65_536)
 )]
 pub struct ItemMovementCensus;
 

@@ -192,14 +192,11 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
                 },
             ));
         }
-        // Owned sessions and local subscriptions park only their aliases. On
-        // refusal both resume with the original serving custody. A call still
-        // lent by an owned session, or a live gesture, keeps the Home shared.
-        let aliases = self.owned.park_query_aliases();
+        let publications = self.owned.suspend_publications();
         let inner = match Arc::try_unwrap(self.inner) {
             Ok(inner) => inner,
             Err(inner) => {
-                aliases.restore(&inner);
+                publications.resume();
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                     CloseCustody::QueryAdmission {
                         home: Self::lend(inner),
@@ -220,7 +217,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
             Ok(query) => query,
             Err((query, cause)) => {
                 let home = state.resume(query, directory, authorization);
-                aliases.restore(&home.inner);
+                publications.resume();
                 return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                     CloseCustody::QueryAdmission {
                         home,
@@ -239,7 +236,7 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         if let Err(cause) = sealed {
             let directory = directory.map(ErasedDirectoryHome::new);
             let home = state.resume(query.resume(), directory, authorization);
-            aliases.restore(&home.inner);
+            publications.resume();
             return Err(WorthQueryApplicationHomeCloseRefused::from_custody(
                 CloseCustody::WorldAdmission {
                     home,

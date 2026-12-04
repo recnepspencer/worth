@@ -1,6 +1,6 @@
 //! One non-cloneable Home wrapper owns the concrete lifecycle and Query service.
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime, product::WorthQueryProductBranch,
@@ -69,7 +69,7 @@ pub struct WorthQueryApplicationHome<Schema, Program> {
 }
 
 /// The Home's custody, shared with the owned handles it issued. Closing
-/// requires the only reference; owned sessions park theirs while it runs.
+/// requires the only strong reference.
 pub struct HomeInner<Schema, Program> {
     pub(super) query: WorthQueryProgramApplicationRuntime<Schema, Program>,
     pub(super) directory: Option<ErasedDirectoryHome>,
@@ -82,6 +82,7 @@ pub struct HomeInner<Schema, Program> {
     pub(super) root_change: Mutex<()>,
     /// Owned sessions and live subscriptions this Home must release on close.
     pub(crate) owned: std::sync::Arc<super::owned_holds::OwnedRuntimeHolds>,
+    pub(crate) attachment: HomeAttachment<Schema, Program>,
     /// Commit callbacks of this Home and their notifier.
     pub(crate) commit_watch: std::sync::Arc<crate::background::commit_watch::CommitWatchRegistry>,
     /// Operator transaction taps of this Home and their notifier.
@@ -104,6 +105,42 @@ pub struct HomeInner<Schema, Program> {
     /// The abilities its configuration governs this Home's forks by, in place
     /// of its program's. Fixed as the Home opens.
     pub(crate) fork_authorization: InstalledForkAuthorization<Schema>,
+}
+
+/// Shared weak location of a serving Home, updated if close admission
+/// temporarily takes and then reconstructs its interior.
+pub(crate) struct HomeAttachment<Schema, Program>(Arc<Mutex<Weak<HomeInner<Schema, Program>>>>);
+
+impl<S, P> Default for HomeAttachment<S, P> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+
+impl<S, P> Clone for HomeAttachment<S, P> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<S, P> HomeAttachment<S, P> {
+    pub(crate) fn attached(&self) -> Option<WorthQueryApplicationHome<S, P>> {
+        self.loan().map(WorthQueryApplicationHome::lend)
+    }
+
+    pub(crate) fn loan(&self) -> Option<Arc<HomeInner<S, P>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .upgrade()
+    }
+
+    fn bind(&self, inner: &Arc<HomeInner<S, P>>) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::downgrade(inner);
+    }
 }
 
 /// The branch abilities a Home's configuration installed, if it installed any.
@@ -164,9 +201,29 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
                     .is_ok()
             },
         );
-        Self {
-            inner: Arc::new(inner),
+        let inner = Arc::new(inner);
+        if Arc::strong_count(&inner.attachment.0) > 1 {
+            inner.attachment.bind(&inner);
         }
+        Self { inner }
+    }
+
+    pub(crate) fn attach_owned(&self) -> HomeAttachment<Schema, Program> {
+        self.attachment.bind(&self.inner);
+        self.attachment.clone()
+    }
+
+    /// Before the Home lends calls, workflow installation owns its interior.
+    pub(super) fn exclusive_inner(&mut self) -> Option<&mut HomeInner<Schema, Program>> {
+        if Arc::strong_count(&self.attachment.0) != 1 {
+            return None;
+        }
+        *self
+            .attachment
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Weak::new();
+        Arc::get_mut(&mut self.inner)
     }
 
     /// A reference an owned handle keeps until its Home closes.

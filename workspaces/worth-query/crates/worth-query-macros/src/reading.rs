@@ -93,7 +93,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .optional()
         .unwrap_or_else(|| syn::parse_quote!(::core::convert::Infallible));
     let host = host();
-    let memo = memoize.optional().map(|memoize| memoize.contract());
+    let memo = memoize.optional().map(|memoize| memoize.contract(&schema));
     let session = session.map(|((selection, value), context)| {
         quote! {
             impl #parameters #host::primary_graph::WorthQuerySessionReading<#schema>

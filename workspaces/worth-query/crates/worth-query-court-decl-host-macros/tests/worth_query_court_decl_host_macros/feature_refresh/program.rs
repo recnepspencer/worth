@@ -70,7 +70,14 @@ pub struct PartContribution;
 impl ApplicationSchemaContribution<PartSchema> for PartContribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("feature-refresh.contribution.v1");
-    type Members = (Records, OwnerBinding, Contracts, PartsLinks, PartShapeRead);
+    type Members = (
+        Records,
+        OwnerBinding,
+        Contracts,
+        PartsLinks,
+        PartShapeRead,
+        PartProfileRead,
+    );
 }
 impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
     type Configuration = PartEditor;
@@ -86,6 +93,7 @@ impl WorthQueryApplicationContribution<PartSchema> for PartContribution {
         setup.handler::<EditBinding, _>(editor)?;
         setup.reading(PartShapeRead::reference(), PartShape)?;
         setup.feature_refresh::<Parts>()?;
+        setup.reading(PartProfileRead::reference(), PartProfile)?;
         invariant::install(setup)
     }
 }

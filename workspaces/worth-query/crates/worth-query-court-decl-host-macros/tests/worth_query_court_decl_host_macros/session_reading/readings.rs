@@ -97,7 +97,7 @@ use super::derived_graph::LiveIntroductions;
 #[worth_query(
     schema = BodySchema, identity = "session-reading.live-event-targets.v1", scope = Body,
     root = BodyRow::COL.id, context = Desk, stopped = String,
-    reads(entities(Body), derived_relations(LiveIntroductions)), memoize(capacity = 4)
+    reads(entities(Body), derived_relations(LiveIntroductions)), memoize(capacity = 4, bytes = 65_536)
 )]
 pub struct LiveEventTargets;
 
@@ -138,7 +138,7 @@ impl Reading<BodySchema> for LiveEventTargets {
 #[worth_query(
     schema = BodySchema, identity = "session-reading.display.v1", scope = Body,
     root = BodyRow::COL.id, context = Desk, parameters = u64, stopped = String,
-    reads(entities(Body, Face), relations(BodyFace)), memoize(capacity = 2)
+    reads(entities(Body, Face), relations(BodyFace)), memoize(capacity = 2, bytes = 65_536)
 )]
 pub struct Display(pub Probe);
 
@@ -183,7 +183,7 @@ pub const REFUSED_SIZE: u64 = 999;
 #[worth_query(
     schema = BodySchema, identity = "session-reading.face-area.v1", scope = Body,
     root = BodyRow::COL.id, context = Desk, parameters = u64, stopped = String,
-    reads(entities(Body, Face)), memoize(capacity = 8)
+    reads(entities(Body, Face)), memoize(capacity = 8, bytes = 65_536)
 )]
 pub struct FaceArea(pub Probe);
 
@@ -218,7 +218,7 @@ impl Reading<BodySchema> for FaceArea {
         entities(Body), relations(Touches), derived_relations(Neighbours),
         component_sets(Clusters = touching())
     ),
-    memoize(capacity = 8)
+    memoize(capacity = 8, bytes = 65_536)
 )]
 pub struct Surroundings(pub Probe);
 
@@ -262,7 +262,7 @@ impl Reading<BodySchema> for Surroundings {
         entities(Body, Face), relations(Touches, BodyFace, GroupedWith),
         component_sets(Groups = reachable_faces())
     ),
-    memoize(capacity = 8)
+    memoize(capacity = 8, bytes = 65_536)
 )]
 pub struct ReachableFaceGroups(pub Probe);
 
@@ -351,7 +351,7 @@ governed_reading! {
     #[worth_query(
         schema = BodySchema, identity = "session-reading.governed.v1", scope = Body,
         operation = GovernedRead, root = BodyRow::COL.id, context = Desk, stopped = String,
-        memoize(capacity = 8, disclosure_scope_key = principal)
+        memoize(capacity = 8, bytes = 65_536, disclosure_scope_key = principal)
     )]
     Governed
 }
@@ -362,7 +362,7 @@ governed_reading! {
     #[worth_query(
         schema = BodySchema, identity = "session-reading.undisclosed.v1", scope = Body,
         operation = GovernedRead, root = BodyRow::COL.id, context = Desk, stopped = String,
-        memoize(capacity = 8)
+        memoize(capacity = 8, bytes = 65_536)
     )]
     Undisclosed
 }

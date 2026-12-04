@@ -22,20 +22,26 @@ pub enum WorthQueryReadingDisclosure {
 pub struct WorthQueryReadingMemo {
     capacity: NonZeroUsize,
     disclosure: WorthQueryReadingDisclosure,
+    estimated_bytes: NonZeroUsize,
 }
 
 impl WorthQueryReadingMemo {
-    /// Keeps at most `capacity` answers, least recently used out first.
+    /// Keeps at most `capacity` answers and `estimated_bytes` retained bytes.
+    /// Least recently used answers are evicted before admitting a new answer.
     ///
     /// # Panics
-    /// When `capacity` is zero; the derive rejects that while it expands.
-    pub const fn capacity(capacity: usize) -> Self {
-        match NonZeroUsize::new(capacity) {
-            Some(capacity) => Self {
+    /// When either limit is zero.
+    pub const fn bounded(capacity: usize, estimated_bytes: usize) -> Self {
+        match (
+            NonZeroUsize::new(capacity),
+            NonZeroUsize::new(estimated_bytes),
+        ) {
+            (Some(capacity), Some(estimated_bytes)) => Self {
                 capacity,
+                estimated_bytes,
                 disclosure: WorthQueryReadingDisclosure::Admitted,
             },
-            None => panic!("a reading memo keeps at least one answer"),
+            _ => panic!("a reading memo requires positive count and byte limits"),
         }
     }
 
@@ -65,7 +71,7 @@ impl InstalledReadingMemo {
     pub fn new(declaration: WorthQueryReadingMemo) -> Self {
         Self {
             declaration,
-            answers: KeptAnswers::new(declaration.capacity),
+            answers: KeptAnswers::bounded(declaration.capacity, declaration.estimated_bytes),
         }
     }
 
@@ -89,7 +95,12 @@ impl InstalledReadingMemo {
     }
 
     /// Keep one answer, replacing any under the same key.
-    pub(super) fn insert(&self, key: ReadingMemoAddress, kept: KeptReading) {
-        self.answers.insert(Arc::new(key), kept);
+    pub(super) fn insert(&self, key: ReadingMemoAddress, kept: KeptReading, value_bytes: usize) {
+        let bytes = key
+            .retained_bytes()
+            .saturating_add(kept.retained_bytes())
+            .saturating_add(value_bytes);
+        let bytes = NonZeroUsize::new(bytes).expect("the kept value has backing");
+        self.answers.insert_charged(Arc::new(key), kept, bytes);
     }
 }

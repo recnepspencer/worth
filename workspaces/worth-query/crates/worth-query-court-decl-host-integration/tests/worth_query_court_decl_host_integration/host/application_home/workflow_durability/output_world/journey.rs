@@ -137,6 +137,49 @@ pub(super) fn read(
 fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close() {
     let path = super::super::super::fixture::location();
     let home = open(&path);
+    let (identity, original) = perform_workflow_operation(&home, true);
+    close(home);
+    let home = open(&path);
+    let instance = match read(&home, &original) {
+        WorthQueryWorkflowInstanceRead::Live { instance, .. } => instance,
+        _ => panic!("original workflow remains live"),
+    };
+    assert_eq!(instance.entity_id(), identity);
+    assert!(
+        matches!(advance(&home, instance, 406), WorkflowProgressOutcome::Completed(done) if done.node_path() == "done")
+    );
+    close(home);
+    let home = open(&path);
+    match read(&home, &original) {
+        WorthQueryWorkflowInstanceRead::Historical { observation, .. } => {
+            assert_eq!(
+                observation.state(),
+                WorthQueryWorkflowObservedState::Completed
+            );
+            assert_eq!(
+                observation.recorded_paths(),
+                &["propose", "preserve", "done"]
+            );
+        }
+        _ => panic!("nonempty output survived final reopen"),
+    }
+    close(home);
+}
+
+#[test]
+fn memory_replays_a_recorded_workflow_operation_with_zero_caller_work() {
+    let home = open_at(WorthQueryApplicationHomeLocation::MemoryOnly);
+    perform_workflow_operation(&home, false);
+    close(home);
+}
+
+fn perform_workflow_operation(
+    home: &Home,
+    verify_undo_labels: bool,
+) -> (
+    worth_relational::facade::identity::EntityId,
+    WorthQueryWorkflowInstanceDiscoveryIntent<Schema>,
+) {
     let mut graph = ApplicationWorkflowDefinitionBuilder::<Spec>::new(
         "output-records",
         document::workflow::definition_limits(),
@@ -158,7 +201,7 @@ fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close
         .operation_input(&propose, &effect);
     let (instance, original) = {
         let scope = document::operator_identity::request_scope();
-        let principal = authenticate(&home, &scope);
+        let principal = authenticate(home, &scope);
         let request = home.runtime().request(&principal, &scope);
         let contract = home
             .retained_workflow_spec::<Spec>()
@@ -206,66 +249,70 @@ fn directory_workflow_retains_a_nonempty_operation_output_inventory_across_close
         (instance, original)
     };
     let identity = instance.entity_id();
-    let required = match advance(&home, instance.clone(), 404) {
+    let required = match advance(home, instance.clone(), 404) {
         WorkflowProgressOutcome::AwaitingOperation(required) => required,
         other => panic!("output need: {other:?}"),
     };
     {
         let scope = document::operator_identity::request_scope();
-        let principal = authenticate(&home, &scope);
+        let principal = authenticate(home, &scope);
         let session = home.session(&principal).on_branch(required.branch());
-        let before = session.undo().cursor().unwrap();
+        let before = verify_undo_labels.then(|| session.undo().cursor().unwrap());
         let commit = session
             .with_step_label("Advance Stage")
             .unwrap()
             .workflows()
             .execute_operation::<Spec, _>(&required, Intent(input()), &405)
             .unwrap();
+        let retry = session
+            .clone()
+            .with_budget(worth_foundational::facade::ExecutionBudget::new(
+                std::num::NonZeroUsize::MIN,
+                None,
+                Some(0),
+            ))
+            .workflows()
+            .execute_operation::<Spec, _>(&required, Intent(input()), &405);
+        use worth_query_host::facade::{
+            WorthQuerySessionRunDenial, WorthQuerySessionWorkflowOperationDenial,
+        };
+        match retry {
+            Err(WorthQuerySessionWorkflowOperationDenial::Run(
+                WorthQuerySessionRunDenial::AlreadyCommitted(receipt),
+            )) => assert_eq!(
+                receipt.commit_reference(),
+                commit.receipt().commit_reference()
+            ),
+            Err(WorthQuerySessionWorkflowOperationDenial::Run(
+                WorthQuerySessionRunDenial::RecoveredCommitted(receipt),
+            )) => assert_eq!(
+                receipt.commit_reference(),
+                commit.receipt().commit_reference()
+            ),
+            other => panic!("the zero-work retry must resolve the recorded operation: {other:?}"),
+        }
         assert!(commit
             .receipt()
             .outputs_of::<Outputs>()
             .unwrap()
             .entity::<DocumentOutput>()
             .is_ok());
-        let cursor = session.undo().cursor().unwrap();
-        assert_eq!(cursor.current_label.as_deref(), Some("Advance Stage"));
-        assert_eq!(cursor.next_undo_label.as_deref(), Some("Advance Stage"));
-        let undone = session.undo().undo(cursor.head).unwrap();
-        assert_eq!(undone.cursor.current_label, before.current_label);
-        assert_eq!(
-            undone.cursor.next_redo_label.as_deref(),
-            Some("Advance Stage")
-        );
-        let redone = session.undo().redo(undone.current_head).unwrap();
-        assert_eq!(
-            redone.cursor.current_label.as_deref(),
-            Some("Advance Stage")
-        );
-    }
-    close(home);
-    let home = open(&path);
-    let instance = match read(&home, &original) {
-        WorthQueryWorkflowInstanceRead::Live { instance, .. } => instance,
-        _ => panic!("original workflow remains live"),
-    };
-    assert_eq!(instance.entity_id(), identity);
-    assert!(
-        matches!(advance(&home, instance, 406), WorkflowProgressOutcome::Completed(done) if done.node_path() == "done")
-    );
-    close(home);
-    let home = open(&path);
-    match read(&home, &original) {
-        WorthQueryWorkflowInstanceRead::Historical { observation, .. } => {
+        if let Some(before) = before {
+            let cursor = session.undo().cursor().unwrap();
+            assert_eq!(cursor.current_label.as_deref(), Some("Advance Stage"));
+            assert_eq!(cursor.next_undo_label.as_deref(), Some("Advance Stage"));
+            let undone = session.undo().undo(cursor.head).unwrap();
+            assert_eq!(undone.cursor.current_label, before.current_label);
             assert_eq!(
-                observation.state(),
-                WorthQueryWorkflowObservedState::Completed
+                undone.cursor.next_redo_label.as_deref(),
+                Some("Advance Stage")
             );
+            let redone = session.undo().redo(undone.current_head).unwrap();
             assert_eq!(
-                observation.recorded_paths(),
-                &["propose", "preserve", "done"]
+                redone.cursor.current_label.as_deref(),
+                Some("Advance Stage")
             );
         }
-        _ => panic!("nonempty output survived final reopen"),
     }
-    close(home);
+    (identity, original)
 }

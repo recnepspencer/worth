@@ -1,7 +1,7 @@
 //! An edit that refreshes the parts downstream of it, and what each call cost.
-mod family;
+pub(super) mod family;
 mod graph_law_catalog_court;
-mod invariant;
+pub(super) mod invariant;
 mod ledger_courts;
 mod program;
 mod refresh_courts;
@@ -11,7 +11,8 @@ mod schema;
 use std::collections::BTreeMap;
 
 use program::{PartHome, PartProgram, SeededPart};
-use schema::{Edit, PartEditor, PartSchema, Verb};
+pub(super) use schema::Verb;
+use schema::{Edit, PartEditor, PartSchema};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryHostSession,
 };
@@ -21,8 +22,8 @@ const UNCAPPED: u64 = 1_000_000;
 
 type Session<'home> = WorthQueryHostSession<'home, PartSchema, PartProgram>;
 
-struct Shop {
-    home: PartHome,
+pub(super) struct Shop {
+    pub(super) home: PartHome,
     clock: WorthQueryAdmissionClock,
     editor: PartEditor,
 }
@@ -30,7 +31,7 @@ struct Shop {
 impl Shop {
     /// Parts `1..=parts` of base 1, already rebuilt. Each link names a
     /// consumer and an earlier part as its source; `caps` limits some parts.
-    fn open(parts: u64, links: &[(u64, u64)], caps: &[(u64, u64)]) -> Self {
+    pub(super) fn open(parts: u64, links: &[(u64, u64)], caps: &[(u64, u64)]) -> Self {
         let caps: BTreeMap<_, _> = caps.iter().copied().collect();
         let mut shapes = BTreeMap::new();
         let mut seeded = Vec::new();
@@ -52,7 +53,7 @@ impl Shop {
         }
     }
 
-    fn session(&self) -> Session<'_> {
+    pub(super) fn session(&self) -> Session<'_> {
         self.home
             .local_session(program::local_owner(), &self.clock)
             .expect("the owner opens a local session")
@@ -64,7 +65,7 @@ impl Shop {
     }
 
     /// The shapes of parts `1..=parts` on the active branch.
-    fn shapes(&self, parts: u64) -> Vec<u64> {
+    pub(super) fn shapes(&self, parts: u64) -> Vec<u64> {
         let session = self.session();
         (1..=parts)
             .map(|part| {
@@ -76,6 +77,6 @@ impl Shop {
     }
 }
 
-fn edit(part: u64, verb: Verb) -> Edit {
+pub(super) fn edit(part: u64, verb: Verb) -> Edit {
     Edit { part, verb }
 }

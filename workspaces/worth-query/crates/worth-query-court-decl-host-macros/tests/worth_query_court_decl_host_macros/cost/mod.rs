@@ -4,3 +4,5 @@ mod environment_fork;
 mod provenance;
 
 pub(crate) use environment_fork::measure;
+
+mod retirement;

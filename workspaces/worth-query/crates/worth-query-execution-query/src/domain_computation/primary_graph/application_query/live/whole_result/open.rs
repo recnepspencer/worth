@@ -391,7 +391,6 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             footprint: Some(footprint),
             initial: Some(snapshot),
             _principal: PhantomData,
-            _thread_affinity: PhantomData,
         })
     }
 }

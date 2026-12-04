@@ -251,6 +251,17 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         }
     }
 
+    /// Whether the pin was issued at this live assembly round's authored prefix.
+    /// Appending any member ends the prefix phase.
+    pub fn is_authored_prefix(&self, image: &RelationalAppliedCandidateReadIdentity) -> bool {
+        self.applied_parts() == 0
+            && self
+                .read
+                .borrow()
+                .as_ref()
+                .is_some_and(|pin| pin.candidate_identity() == image)
+    }
+
     pub fn pin_source(
         &self,
         execution: &ExecutionRequest<'_, '_>,

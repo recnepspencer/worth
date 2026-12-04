@@ -11,11 +11,7 @@
 //! let refreshed = gesture.run_refreshing::<PartFeatures, _>(&[sketch], Resize { .. })?;
 //! home.branches().adopt_preview(refreshed.into_permit().complete())?;
 //! ```
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    marker::PhantomData,
-    sync::Arc,
-};
+use std::{collections::BTreeSet, marker::PhantomData};
 
 use worth_query_declaration::facade::{
     application_operation::{
@@ -26,18 +22,23 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationSchema,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryEntityResolutionDenialKind, WorthQueryEntityResolutionRefusalKind,
     WorthQueryFeatureLinks, WorthQueryFeatureLinksDenial, WorthQueryFeatureLinksReading,
     WorthQueryFeatureOutputChange, WorthQueryFeatureRefresh, WorthQueryFeatureRefreshSchedule,
-    WorthQueryReading, WorthQueryReadingMeta, WorthQuerySessionReadingDenial,
+    WorthQueryReading, WorthQueryReadingMeta,
 };
 
 use super::workspace::PersonalWorkspacePermit;
 use super::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryReadDenial,
-    WorthQuerySessionCommit, WorthQuerySessionRunDenial,
+    WorthQuerySessionCommit, WorthQuerySessionRunDenial, WorthQuerySessionSnapshot,
+    WorthQuerySessionSnapshotDenial,
 };
 use crate::application_home::WorthQueryPreviewDiscardFailure;
+
+mod links;
+use links::{consumers_of, present, relinked};
+mod touch_coverage;
+use touch_coverage::CoveredEdit;
 
 type Binding<S, I> = <I as ApplicationMutationIntent<S>>::Binding;
 type Committed<S, I> =
@@ -102,6 +103,10 @@ pub enum WorthQueryFeatureRefreshDenial<Key, Edit, Refresh, Stopped> {
     },
     /// An edited feature exists neither before nor after the edit.
     UnknownFeature(Key),
+    /// The fork's exact pre-edit or post-edit read basis could not be pinned.
+    Snapshot(WorthQuerySessionSnapshotDenial),
+    /// The edit's touches could not be covered by the supplied feature cone.
+    IncompleteTouchCoverage,
     /// A refresh changed links, so the order it ran in was not theirs.
     LinksMoved,
 }
@@ -169,18 +174,18 @@ where
 {
     /// Runs `edit`, then refreshes every feature of `F` it reached.
     ///
-    /// `edited` names every feature the edit creates, removes or changes,
-    /// including a consumer whose links it changes.
+    /// `hints` locates the feature cone. Refuses if exact commit touches
+    /// identify a feature outside that cone.
     ///
-    /// Complexity: one output reading per feature downstream of `edited`, and
-    /// for each refreshed feature one commit and one further reading.
+    /// Output reads are limited to touched features and the consumers
+    /// actually selected for refresh.
     #[expect(
         clippy::type_complexity,
         reason = "both outcomes name the caller's own types"
     )]
     pub fn run_refreshing<F, Intent>(
         self,
-        edited: &[FeatureKeyValue<S, F>],
+        hints: &[FeatureKeyValue<S, F>],
         edit: Intent,
     ) -> Result<
         WorthQueryFeaturesRefreshed<
@@ -203,8 +208,8 @@ where
             fork: &self.select_workspace_target(),
             family: PhantomData,
         };
-        let edited = edited.iter().cloned().collect();
-        match refresh.run(&edited, edit) {
+        let hints = hints.iter().cloned().collect();
+        match refresh.run(&hints, edit) {
             Ok((commit, refreshed)) => Ok(WorthQueryFeaturesRefreshed {
                 permit: self,
                 commit,
@@ -234,57 +239,63 @@ where
 {
     fn run<Intent: WorthQuerySessionIntent<S>>(
         &self,
-        edited: &BTreeSet<FeatureKeyValue<S, F>>,
+        hints: &BTreeSet<FeatureKeyValue<S, F>>,
         edit: Intent,
     ) -> Result<(Committed<S, Intent>, Vec<FeatureKeyValue<S, F>>), Denial<S, F, Intent>> {
         use WorthQueryFeatureRefreshDenial as Refused;
-        let output = |feature: &FeatureKeyValue<S, F>| {
-            self.output(feature).map_err(|cause| Refused::Output {
+        let before = self.fork.pin_snapshot().map_err(Refused::Snapshot)?;
+        // A retired root can no longer authorize a read at the head.
+        let hinted_before = Self::links(&before, hints).map_err(Refused::Links)?;
+        let commit = edit.run_in(self.fork).map_err(Refused::Edit)?;
+        let after = self.fork.pin_snapshot().map_err(Refused::Snapshot)?;
+        let CoveredEdit {
+            edited,
+            births,
+            retired,
+            links_before,
+        } = self.cover_edit::<Intent>(&after, &before, hints, hinted_before, &commit)?;
+        let mut roots = consumers_of(&links_before, &edited);
+        roots.extend(edited.iter().cloned());
+        let links = Self::links(&after, &roots).map_err(Refused::Links)?;
+        let output = |snapshot: &WorthQuerySessionSnapshot<'_, '_, S, P>,
+                      feature: &FeatureKeyValue<S, F>| {
+            present(snapshot.read::<F::Output>(feature, &())).map_err(|cause| Refused::Output {
                 feature: feature.clone(),
                 cause,
             })
         };
-        // Every output is taken before the edit: an output reading may observe
-        // its sources, so a later one could already show the edit.
-        let links_before = self.links(edited).map_err(Refused::Links)?;
-        let mut before = BTreeMap::new();
-        for feature in links_before.features() {
-            if let Some(value) = output(feature)? {
-                before.insert(feature.clone(), value);
+        let mut changed = BTreeSet::new();
+        for feature in &edited {
+            if births.contains(feature)
+                || retired.contains(feature)
+                || output(&before, feature)? != output(&after, feature)?
+            {
+                changed.insert(feature.clone());
             }
         }
-        let commit = edit.run_in(self.fork).map_err(Refused::Edit)?;
-        let mut changed = BTreeSet::new();
-        for feature in edited {
-            match (before.get(feature), output(feature)?) {
-                (None, None) => return Err(Refused::UnknownFeature(feature.clone())),
-                (was, now) if was != now.as_ref() => changed.insert(feature.clone()),
-                _ => false,
-            };
-        }
-        // A consumer the edit unlinked is reached only as a root of its own.
-        let mut roots = consumers_of(&links_before, edited);
-        roots.extend(edited.iter().cloned());
-        let links = self.links(&roots).map_err(Refused::Links)?;
-        let mut dirty = relinked(&links_before, &links, edited);
+        let mut dirty = relinked(&links_before, &links, &edited);
         dirty.retain(|feature| links.contains(feature));
         let mut schedule = WorthQueryFeatureRefreshSchedule::new(&links, changed, dirty);
         let mut refreshed = Vec::new();
         while let Some(feature) = schedule.next_refresh() {
+            let prior = output(&before, &feature)?;
             let run = F::refresh(feature.clone()).run_in(self.fork);
             run.map_err(|cause| Refused::Refresh {
                 feature: feature.clone(),
                 cause,
             })?;
-            let now = output(&feature)?;
-            let change = match now.is_some() && now.as_ref() == before.get(&feature) {
+            let current = self.fork.pin_snapshot().map_err(Refused::Snapshot)?;
+            let now = output(&current, &feature)?;
+            let change = match now.is_some() && now == prior {
                 true => WorthQueryFeatureOutputChange::Unchanged,
                 false => WorthQueryFeatureOutputChange::Changed,
             };
             schedule.settle(&feature, change);
             refreshed.push(feature);
         }
-        if !schedule.is_settled() || self.links(&roots).map_err(Refused::Links)? != links {
+        let settled = self.fork.pin_snapshot().map_err(Refused::Snapshot)?;
+        if !schedule.is_settled() || Self::links(&settled, &roots).map_err(Refused::Links)? != links
+        {
             return Err(Refused::LinksMoved);
         }
         Ok((commit, refreshed))
@@ -292,7 +303,7 @@ where
 
     /// The links downstream of `roots`, skipping roots that do not exist.
     fn links(
-        &self,
+        snapshot: &WorthQuerySessionSnapshot<'_, '_, S, P>,
         roots: &BTreeSet<FeatureKeyValue<S, F>>,
     ) -> Result<
         WorthQueryFeatureLinks<FeatureKeyValue<S, F>>,
@@ -300,70 +311,11 @@ where
     > {
         let mut links = WorthQueryFeatureLinks::default();
         for root in roots {
-            let read = self
-                .fork
-                .read::<WorthQueryFeatureLinksReading<F>>(root, &());
+            let read = snapshot.read::<WorthQueryFeatureLinksReading<F>>(root, &());
             if let Some(found) = present(read)? {
                 links.absorb(&found);
             }
         }
         Ok(links)
     }
-
-    /// What `feature` produces, if it exists.
-    fn output(
-        &self,
-        feature: &FeatureKeyValue<S, F>,
-    ) -> Result<Option<Arc<OutputValue<S, F>>>, WorthQueryReadDenial<OutputStopped<S, F>>> {
-        present(self.fork.read::<F::Output>(feature, &()))
-    }
-}
-
-/// An answer, or `None` where its root does not exist.
-fn present<V, Stopped>(
-    read: Result<V, WorthQueryReadDenial<Stopped>>,
-) -> Result<Option<V>, WorthQueryReadDenial<Stopped>> {
-    use WorthQueryEntityResolutionDenialKind::Refused;
-    use WorthQueryEntityResolutionRefusalKind::UnknownEntity;
-    match read {
-        Err(WorthQueryReadDenial::Reading(WorthQuerySessionReadingDenial::Root(denial)))
-            if matches!(denial.kind(), Refused(UnknownEntity)) =>
-        {
-            Ok(None)
-        }
-        read => read.map(Some),
-    }
-}
-
-/// The features depending directly on one of `sources`.
-fn consumers_of<Key: Ord + Clone>(
-    links: &WorthQueryFeatureLinks<Key>,
-    sources: &BTreeSet<Key>,
-) -> BTreeSet<Key> {
-    links
-        .links()
-        .filter(|(_, source)| sources.contains(source))
-        .map(|(consumer, _)| consumer.clone())
-        .collect()
-}
-
-/// The consumers that gained or lost a link at one of `edited`, the only
-/// features whose links were observed completely both times.
-fn relinked<Key: Ord + Clone>(
-    before: &WorthQueryFeatureLinks<Key>,
-    after: &WorthQueryFeatureLinks<Key>,
-    edited: &BTreeSet<Key>,
-) -> BTreeSet<Key> {
-    let at_edited = |links: &WorthQueryFeatureLinks<Key>| -> BTreeSet<(Key, Key)> {
-        links
-            .links()
-            .filter(|(consumer, source)| edited.contains(consumer) || edited.contains(source))
-            .map(|(consumer, source)| (consumer.clone(), source.clone()))
-            .collect()
-    };
-    let (before, after) = (at_edited(before), at_edited(after));
-    before
-        .symmetric_difference(&after)
-        .map(|(consumer, _)| consumer.clone())
-        .collect()
 }

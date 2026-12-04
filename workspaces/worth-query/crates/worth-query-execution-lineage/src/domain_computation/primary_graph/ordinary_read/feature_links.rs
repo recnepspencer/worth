@@ -1,5 +1,10 @@
 //! The links downstream of one feature, observed as a reading.
-use std::{collections::BTreeSet, marker::PhantomData};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    marker::PhantomData,
+};
+
+use worth_relational::facade::identity::EntityId;
 
 use super::projection::InspectProjectionReader;
 use super::reading::{WorthQueryReading, WorthQueryReadingMeta, WorthQuerySessionReading};
@@ -30,6 +35,7 @@ pub trait WorthQueryFeatureRefresh<S: ApplicationSchema>: FeatureDependsOn<S> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryFeatureLinks<Key> {
     features: BTreeSet<Key>,
+    identities: BTreeMap<EntityId, Key>,
     links: BTreeSet<(Key, Key)>,
 }
 
@@ -37,6 +43,7 @@ impl<Key> Default for WorthQueryFeatureLinks<Key> {
     fn default() -> Self {
         Self {
             features: BTreeSet::new(),
+            identities: BTreeMap::new(),
             links: BTreeSet::new(),
         }
     }
@@ -63,7 +70,14 @@ impl<Key: Ord> WorthQueryFeatureLinks<Key> {
         Key: Clone,
     {
         self.features.extend(other.features.iter().cloned());
+        self.identities
+            .extend(other.identities.iter().map(|(id, key)| (*id, key.clone())));
         self.links.extend(other.links.iter().cloned());
+    }
+
+    /// The installed feature key for a disclosed native identity in this cone.
+    pub fn observed_key(&self, id: EntityId) -> Option<&Key> {
+        self.identities.get(&id)
     }
 
     pub fn features(&self) -> impl Iterator<Item = &Key> {
@@ -143,12 +157,14 @@ where
         }
         let mut found = WorthQueryFeatureLinks::default();
         let key = reader.field(root, F::key()).ok_or(Denial::Unnamed)?;
+        found.identities.insert(root.entity_id, key.clone());
         found.insert(FeatureKeyValue::<S, F>::clone(&key));
         let sources = reader
             .relations_from(F::depends_on(), root)
             .map_err(Denial::Traversal)?;
         for link in sources {
             let source = reader.field(link.to(), F::key()).ok_or(Denial::Unnamed)?;
+            found.identities.insert(link.to().entity_id, source.clone());
             found.link(FeatureKeyValue::<S, F>::clone(&key), source);
         }
         let mut frontier = vec![(root.clone(), key)];
@@ -158,6 +174,7 @@ where
                 .map_err(Denial::Traversal)?;
             for link in links {
                 let key = reader.field(link.from(), F::key()).ok_or(Denial::Unnamed)?;
+                found.identities.insert(link.from().entity_id, key.clone());
                 found.link(FeatureKeyValue::<S, F>::clone(&key), source_key.clone());
                 if found.insert(FeatureKeyValue::<S, F>::clone(&key)) {
                     frontier.push((link.into_from(), key));

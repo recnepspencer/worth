@@ -50,21 +50,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 candidate,
             );
         }
-        if let Some(prefix) = self.all_stage_captures().first() {
-            let pin = candidate.pin_source(execution)?;
-            self.application
-                .runtime
-                .primary_provider
-                .retain_authored_prefix_after_own(
-                    execution,
-                    &self.root,
-                    prefix.identity,
-                    prefix.binding,
-                    pin,
-                    |alignment, pin| self.alignments.borrow_mut().retain(alignment, pin),
-                )
-                .map_err(CoupledSourceReadStop::capture)?;
-        }
+        self.align_authored_prefix(execution, candidate)?;
         let positioned = self
             .all_stage_captures()
             .first()

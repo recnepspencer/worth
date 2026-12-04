@@ -1,4 +1,7 @@
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/feature_refresh.rs:33-98 sha256:310131458dbda8e8351b9bc1387565080e0864e1cc877a349a08caa59aa0f853
+-- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/application_attempt/compare_and_commit/commit_receipt/committed_changes/feature_touches.rs:10-64 sha256:2757fbded21a8c1fa1c832eec8d32f2d6431f9d4ad5dfb362b7d74635906c0bc
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh.rs:240-302 sha256:8b3f77f7e47ce85149d0bd27948ffa43ba22424c8c588cdd0a59b527ce16d975
+-- proof-mirror: workspaces/worth-query/crates/worth-query-host/src/session/feature_refresh/touch_coverage.rs:22-101 sha256:5401edf82f4c6d0bcc59a10855411906b01182d60371ece19a0ca02cd22d1bbb
 /-
 The order an edit's downstream features settle in.
 
@@ -287,5 +290,88 @@ theorem acyclic_visits_all (e : Edit) {features : List Nat} (h : features.Nodup)
     simp at hw
   · obtain ⟨v, hm, rfl⟩ := List.mem_map.mp hv
     exact ⟨v.2, hm⟩
+
+/-- Exact feature touches supply the only candidates for edited-output change.
+    The relinked consumers come from the old and new dependency edges. -/
+def touchEdit (links : List Link) (touched relinked : List Nat)
+    (editMoves refreshMoves : Nat → Bool) : Edit :=
+  ⟨links, touched.filter editMoves, relinked, refreshMoves⟩
+
+/-- An exact touched source cannot be lost to omitted caller hints: every node
+    of the admitted DAG settles, refreshes exactly on a relink or changed
+    source, and carries every touched-and-changed output into that judgment. -/
+theorem touch_derived_completeness (links : List Link) (touched relinked features : List Nat)
+    (editMoves refreshMoves : Nat → Bool) (distinct : features.Nodup)
+    (rank : Nat → Nat) (acyclic : ∀ l ∈ links, rank l.2 < rank l.1)
+    {k : Nat} (present : k ∈ features) :
+    let e := touchEdit links touched relinked editMoves refreshMoves
+    let final := schedule e features
+    (∃ d, (k, d) ∈ final.visits) ∧
+    ((k, true) ∈ final.visits ↔ k ∈ relinked ∨
+      ∃ x, (k, x) ∈ links ∧ x ∈ final.changed) ∧
+    (k ∈ final.changed ↔
+      (k ∈ touched ∧ editMoves k = true) ∨ ((k, true) ∈ final.visits ∧ refreshMoves k = true)) := by
+  let e := touchEdit links touched relinked editMoves refreshMoves
+  let final := schedule e features
+  obtain ⟨d, visit⟩ := acyclic_visits_all e distinct rank acyclic present
+  change (∃ d, (k, d) ∈ final.visits) ∧
+    ((k, true) ∈ final.visits ↔ _) ∧ (k ∈ final.changed ↔ _)
+  refine ⟨⟨d, visit⟩, ?_, ?_⟩
+  · constructor
+    · intro refreshed
+      exact (refreshed_iff_source_changed e distinct refreshed).mp rfl
+    · intro dirty
+      have : d = true := (refreshed_iff_source_changed e distinct visit).mpr dirty
+      subst d
+      exact visit
+  · constructor
+    · intro changed
+      rcases (changed_iff_moved e distinct visit).mp changed with input | ⟨rd, moved⟩
+      · exact Or.inl (List.mem_filter.mp input)
+      · change d = true at rd
+        subst d
+        exact Or.inr ⟨visit, moved⟩
+    · rintro (input | ⟨refreshed, moved⟩)
+      · exact (changed_iff_moved e distinct visit).mpr (Or.inl (List.mem_filter.mpr input))
+      · exact (changed_iff_moved e distinct refreshed).mpr (Or.inr ⟨rfl, moved⟩)
+
+/-- One pre-edit output read per actually refreshed node. An edit that refused
+    never enters the schedule. The initial edited-output comparisons are
+    outside this count. -/
+def downstreamReads (edit : Option Edit) (features : List Nat) : Nat :=
+  match edit with
+  | none => 0
+  | some e => (refreshed (schedule e features)).length
+
+theorem run_keeps_outputs_unchanged {e : Edit} (noEdits : e.edited = [])
+    (noLinks : e.relinked = []) :
+    ∀ fuel s, s.changed = [] → (run e fuel s).changed = []
+  | 0, _, current => current
+  | n + 1, s, current => by
+    simp only [run]
+    split
+    · exact current
+    · apply run_keeps_outputs_unchanged noEdits noLinks n
+      simp [settle, dirty, noEdits, noLinks, current]
+
+/-- A refusal or an edit with equal outputs and unchanged dependency edges
+    performs exactly zero downstream before-image output reads. -/
+theorem lazy_cone_work_bound (edit : Option Edit) {features : List Nat}
+    (distinct : features.Nodup)
+    (unchanged : ∀ e, edit = some e → e.edited = [] ∧ e.relinked = []) :
+    downstreamReads edit features = 0 := by
+  cases edit with
+  | none => rfl
+  | some e =>
+    obtain ⟨noEdits, noLinks⟩ := unchanged e rfl
+    have noChanges : (schedule e features).changed = [] :=
+      run_keeps_outputs_unchanged noEdits noLinks _ _ rfl
+    have noRefresh : ∀ v ∈ (schedule e features).visits.reverse, ¬ v.2 = true := by
+      intro v member dirty
+      have reason := (refreshed_iff_source_changed e distinct (List.mem_reverse.mp member)).mp dirty
+      simp [noLinks, noChanges] at reason
+    have filtered : (schedule e features).visits.reverse.filter (·.2) = [] :=
+      List.filter_eq_nil_iff.mpr noRefresh
+    simp [downstreamReads, refreshed, filtered]
 
 end DerivedReading.Schedule

@@ -2,7 +2,7 @@ use super::BridgeHomeRetirementDenial;
 use worth_execution::report::{
     DenialClass::{self, *},
     Disposition::{self, *},
-    ReportCode, Reportable,
+    ReportCode, Reportable, RetryHint,
 };
 
 impl std::fmt::Display for BridgeHomeRetirementDenial {
@@ -33,7 +33,11 @@ impl Reportable for BridgeHomeRetirementDenial {
 
 fn report(denial: &BridgeHomeRetirementDenial) -> (DenialClass, Disposition, &'static str) {
     match denial {
-        BridgeHomeRetirementDenial::Busy => (Conflict, Final, "bridge.home_retirement.busy"),
+        BridgeHomeRetirementDenial::Busy => (
+            Conflict,
+            Retry(RetryHint::AfterBackoff),
+            "bridge.home_retirement.busy",
+        ),
         BridgeHomeRetirementDenial::Unsupported => (
             InvalidInput,
             CorrectInput,

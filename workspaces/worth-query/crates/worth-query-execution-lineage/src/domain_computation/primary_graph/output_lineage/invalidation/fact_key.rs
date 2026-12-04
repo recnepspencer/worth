@@ -57,3 +57,24 @@ pub enum FactPostingKey {
     /// A committed lineage event birthed the name with this digest.
     PersistentNameBirth([u8; 32]),
 }
+
+impl FactPostingKey {
+    pub(in crate::domain_computation::primary_graph) fn owned_retained_bytes(&self) -> usize {
+        match self {
+            Self::AspectRevision { aspect, .. } => aspect.owned_retained_bytes(),
+            Self::FieldRevision { aspect, path, .. }
+            | Self::RelationFieldRevision { aspect, path, .. } => aspect
+                .owned_retained_bytes()
+                .saturating_add(path.owned_retained_bytes()),
+            Self::IndexMembership {
+                aspect, path, key, ..
+            } => aspect
+                .owned_retained_bytes()
+                .saturating_add(path.owned_retained_bytes())
+                .saturating_add(usize::try_from(key.owned_retained_bytes()).unwrap_or(usize::MAX)),
+            // The committed reading recorder never captures source publication keys.
+            Self::SourcePublication(_) => usize::MAX,
+            _ => 0,
+        }
+    }
+}
