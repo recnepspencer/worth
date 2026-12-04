@@ -1,6 +1,8 @@
 //! The same physical lifecycle harness, with this composition's actual principal.
 use super::super::authentication;
-pub(super) use super::super::managed_index::lifecycle::{isolated_allocation_case, run, ALLOCATOR};
+pub(super) use super::super::managed_index::lifecycle::{
+    isolated_allocation_case, run, size_lease_ledger, ALLOCATOR,
+};
 use super::{host, schema::Catalog};
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,

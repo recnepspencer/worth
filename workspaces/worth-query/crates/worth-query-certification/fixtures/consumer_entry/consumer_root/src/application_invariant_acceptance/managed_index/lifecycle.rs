@@ -92,6 +92,14 @@ fn cancelled_build() {
         .execute()
         .unwrap();
     assert_eq!(source.rows().len(), 7);
+    size_lease_ledger(|| {
+        request
+            .query(query::ReadSource {
+                directory: "catalog".into(),
+            })
+            .execute()
+            .unwrap()
+    });
     let reached = Arc::new(Mutex::new(None));
     let observation = Arc::clone(&reached);
     // The retained handle, cancellation wait list and fixture observers outlive
@@ -331,6 +339,19 @@ fn warm_allocation_observation() {
     request.query(find("al")).rebuild_index(&index).unwrap();
     drop(request.query(find("al")).execute().unwrap());
     index.close();
+}
+
+/// Sizes the execution authority's lease ledger to the measured build's peak.
+///
+/// The ledger keeps its node table at the most lease nodes ever live at once.
+/// That table is authority bookkeeping, not backing the build owns. A cancelled
+/// build briefly holds one lease node beyond the request's retained handle and
+/// primed Source read. Before #821, the primer's planned principal read already
+/// held that many. #821's exact-root principal read does not, so the build would
+/// grow the shared table inside the measured region. Repeating the ordinary read
+/// while the primed result is still held reaches the same peak beforehand.
+pub(in crate::application_invariant_acceptance) fn size_lease_ledger<R>(read: impl FnOnce() -> R) {
+    drop(read());
 }
 
 pub(in crate::application_invariant_acceptance) fn isolated_allocation_case(
