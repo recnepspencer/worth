@@ -29,13 +29,13 @@ impl WorthQueryPrincipalBindingReadPlan {
         principal_identity_locator: AspectFieldLocator,
     ) -> Self {
         Self {
-            mapping_scope: ProjectionAspectScope::from_requirements([
+            mapping_scope: prepared(ProjectionAspectScope::from_requirements([
                 projected_field(&identity_locator),
                 projected_field(&status_locator),
-            ]),
-            principal_identity_scope: ProjectionAspectScope::from_requirements([projected_field(
-                &principal_identity_locator,
-            )]),
+            ])),
+            principal_identity_scope: prepared(ProjectionAspectScope::from_requirements([
+                projected_field(&principal_identity_locator),
+            ])),
             identity_revision: authoritative(&identity_locator),
             status_revision: authoritative(&status_locator),
             principal_identity_revision: authoritative(&principal_identity_locator),
@@ -100,4 +100,14 @@ fn projected_field(locator: &AspectFieldLocator) -> ProjectionAspectRequirement 
         locator.aspect().aspect_key().clone(),
         locator.field_path().fields().iter().cloned(),
     )
+}
+
+/// Canonicalize each requirement's mask once, while the binding is lowered,
+/// rather than on whichever warm read first admits the scope. A mask that has
+/// no canonical basis still refuses at admission.
+fn prepared(scope: ProjectionAspectScope) -> ProjectionAspectScope {
+    for requirement in scope.requirements() {
+        let _ = requirement.mask_basis();
+    }
+    scope
 }
