@@ -144,7 +144,27 @@ mod cost {
         let Err(denial) = opened else {
             panic!("the undeclared seed must exhaust the original opening work ceiling");
         };
-        assert!(format!("{denial:?}").contains("WorkExhausted"));
+        use worth_query_execution::facade::{
+            application_contribution::WorthQueryManagedComputationResourceDenial,
+            application_installation::WorthQueryApplicationPreparationDenial,
+            domain_computation::WorthQueryProviderSessionDenialKind,
+            primary_graph::WorthQueryPrimaryGraphInstallationDenialKind,
+        };
+        let Some(WorthQueryApplicationPreparationDenial::Publication(cause)) = denial
+            .home_refusal()
+            .and_then(|failure| failure.phase().preparation_denial())
+        else {
+            panic!("expected a seed publication refusal: {denial:?}");
+        };
+        assert!(matches!(
+            cause.kind(),
+            WorthQueryPrimaryGraphInstallationDenialKind::ExecutionDenied {
+                kind: WorthQueryProviderSessionDenialKind::ExecutionResource {
+                    denial: WorthQueryManagedComputationResourceDenial::WorkExhausted,
+                    ..
+                },
+            },
+        ));
         let summary = denial.user_summary();
         assert_eq!(summary.category(), WorthQueryRefusalCategory::Capacity);
         assert!(!summary.user_message().contains("disk"));

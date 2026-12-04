@@ -143,6 +143,10 @@ pub(super) mod cost {
             vec![total]
         );
         let graph = home.runtime().runtime();
+        graph
+            .installed_schema()
+            .installed_managed_index::<ByReference>()
+            .expect("declared reference index is installed on the serving Home");
         let publication = graph.publication();
         assert_eq!(publication.policy_entity_count(), rows + customers);
         assert_eq!(publication.policy_relation_count(), rows);
