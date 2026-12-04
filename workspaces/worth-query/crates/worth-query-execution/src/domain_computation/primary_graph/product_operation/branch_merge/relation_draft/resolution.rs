@@ -1,4 +1,6 @@
 //! Apply a chosen relation state through the same draft intents as reconciliation.
+use worth_merge_algebra::lifecycle_resolution::validate_restorations;
+
 use super::super::resolution::WorthQueryResolvedSide;
 use super::*;
 
@@ -53,28 +55,39 @@ impl RelationDraft<'_, '_> {
 
     pub(super) fn restore_owned(
         &mut self,
-        relation: &mut RelationSides,
-        side: WorthQueryResolvedSide,
+        restoring: Vec<(RelationSides, WorthQueryResolvedSide)>,
     ) -> Result<(), Denial> {
-        let selected = match side {
-            WorthQueryResolvedSide::Target => relation.target.as_ref(),
-            WorthQueryResolvedSide::Source => relation.source.as_ref(),
-        };
-        let state = selected.ok_or(Denial::OwnedParentMissing)?;
-        let choice = self.basis.resolutions.relation(state.id);
-        if choice.is_some_and(|explicit| explicit != side) {
+        if restoring.is_empty() {
+            return Ok(());
+        }
+        let mut choices = Vec::new();
+        let mut endpoints = Vec::with_capacity(restoring.len());
+        let mut survives = Vec::new();
+        for (relation, side) in &restoring {
+            let selected = match side {
+                WorthQueryResolvedSide::Target => relation.target.as_ref(),
+                WorthQueryResolvedSide::Source => relation.source.as_ref(),
+            };
+            let state = selected.ok_or(Denial::OwnedParentMissing)?;
+            if let Some(explicit) = self.basis.resolutions.relation(state.id) {
+                choices.push(explicit == *side);
+            }
+            let child = survives.len();
+            survives.push(self.sides.survives(self.fates, state.from)?);
+            let parent = survives.len();
+            survives.push(self.sides.survives(self.fates, state.to)?);
+            endpoints.push((child, parent));
+        }
+        if !validate_restorations(&choices, &endpoints, &survives) {
             return Err(Denial::OwnedParentMissing);
         }
-        if !preserve_parent_child_ownership(
-            self.sides.survives(self.fates, state.from)?,
-            self.sides.survives(self.fates, state.to)?,
-        ) {
-            return Err(Denial::OwnedParentMissing);
+        for (mut relation, side) in restoring {
+            if relation.target.is_none() {
+                relation.birth = Birth::Fresh;
+            }
+            self.apply_side(&relation, side)?;
         }
-        if relation.target.is_none() {
-            relation.birth = Birth::Fresh;
-        }
-        self.apply_side(relation, side)
+        Ok(())
     }
 
     pub(super) fn apply_side(

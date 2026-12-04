@@ -47,6 +47,7 @@ pub(super) fn draft_relations<'a, 'basis>(
         fields,
     };
     let (mut single, mut sets) = (Vec::new(), Vec::new());
+    let mut restoring = Vec::new();
     for id in &touched.relations {
         let choice = naming.choice(LineageRecordTarget::Relation(*id));
         if choice == Some(RecordChoice::Target) {
@@ -64,7 +65,7 @@ pub(super) fn draft_relations<'a, 'basis>(
             continue;
         }
         if let Some(&side) = owned.edges.get(id) {
-            drafting.restore_owned(&mut relation, side)?;
+            restoring.push((relation, side));
             continue;
         }
         if basis.layout.relation_kind_owner(kind) == Some(PrimaryGraphKindOwner::Naming) {
@@ -76,6 +77,7 @@ pub(super) fn draft_relations<'a, 'basis>(
             None => single.push(relation),
         }
     }
+    drafting.restore_owned(restoring)?;
     let twins = EdgeTwins::find(&single);
     for (place, relation) in single.iter().enumerate() {
         drafting.single(relation, twins.of(place))?;
