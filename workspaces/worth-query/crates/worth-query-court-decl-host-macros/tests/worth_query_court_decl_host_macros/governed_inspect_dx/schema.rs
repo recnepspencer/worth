@@ -214,7 +214,7 @@ worth_query_principal_binding! {
     access(
         read_entities: [Sprint];
         read_fields: [SprintRow::COL.sprint_id];
-        writes: [TaskRow::COL.task_id, TaskRow::COL.label, TaskRow::COL.hours, TaskRow::COL.label];
+        writes: [TaskRow::COL.task_id, TaskRow::COL.label, TaskRow::COL.hours, notes::TaskNotesRow::COL.label];
         creates: [Task];
         links: [Plans];
     )

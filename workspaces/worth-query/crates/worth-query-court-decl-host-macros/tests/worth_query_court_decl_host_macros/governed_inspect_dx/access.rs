@@ -113,7 +113,7 @@ pub fn board() -> DisclosureScope<BoardSchema> {
         .entity(Task::reference())
         .column(TaskRow::COL.task_id)
         .column(TaskRow::COL.label)
-        .column(TaskRow::COL.label)
+        .column(notes::TaskNotesRow::COL.label)
         .entity(Sprint::reference())
         .column(SprintRow::COL.sprint_id)
         .entity(Memo::reference())

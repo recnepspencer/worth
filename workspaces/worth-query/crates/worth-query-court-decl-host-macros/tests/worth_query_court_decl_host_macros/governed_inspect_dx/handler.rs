@@ -41,7 +41,7 @@ impl OperationHandler<BoardSchema, OpenTaskBinding> for OpenTaskHandler {
             writer.initialize_field(&task, TaskRow::COL.task_id, input.task.clone())?;
             writer.initialize_field(&task, TaskRow::COL.label, input.label.clone())?;
             writer.initialize_field(&task, TaskRow::COL.hours, 0)?;
-            writer.initialize_field(&task, TaskRow::COL.label, input.label.clone())?;
+            writer.initialize_field(&task, notes::TaskNotesRow::COL.label, input.label.clone())?;
             let name = format!("plans-{}", input.task);
             let plan = writer.link_for_initialization(Plans::reference(), name, &sprint, &task)?;
             let points = ApplicationEncodedScalarValue::try_new(input.points)

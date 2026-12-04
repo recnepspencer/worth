@@ -185,7 +185,7 @@ fn seed_task(graph: &mut Bootstrap, sprint: &str, task: &str) -> Seeded {
             .field(TaskRow::COL.task_id, task.to_owned())
             .field(TaskRow::COL.label, format!("facts-{task}"))
             .field(TaskRow::COL.hours, 3)
-            .field(TaskRow::COL.label, format!("notes-{task}")),
+            .field(notes::TaskNotesRow::COL.label, format!("notes-{task}")),
     )?;
     link(graph, Plans::reference(), sprint, task)
 }
