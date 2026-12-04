@@ -1,4 +1,4 @@
-//! Sparse edits of cold `REG10` regions (Store M4.8b): sparse custody reads
+//! Sparse edits of cold `REG11` regions (Store M4.8b): sparse custody reads
 //! the summary and only the head pages an edit touches, each page verified
 //! against its roster content summary; a layered publication reseals those
 //! pages, the summary, the history member and the touched chunk in memory
@@ -6,11 +6,13 @@
 //! same content digest a whole recapture would compute.
 use super::*;
 
+mod chunk_recipe;
 mod chunk_reseal;
 #[cfg(test)]
 mod chunk_reseal_courts;
 mod history_member;
 mod page_edit;
+mod page_kinds;
 mod publication;
 pub mod source;
 mod sparse_read;

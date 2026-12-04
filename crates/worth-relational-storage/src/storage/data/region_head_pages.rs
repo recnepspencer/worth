@@ -59,6 +59,7 @@ pub struct RegionHeadPageRef {
     /// Wire-named apart from a checkpoint root's `content` frames.
     #[serde(rename = "page_content")]
     pub content: RegionPageContent,
+    pub kinds: super::super::residency::kind_commitment::KindPageCommitment,
 }
 
 /// Every head page of one region leaf, ascending by `(domain, first_slot)`.
@@ -83,7 +84,8 @@ impl RegionHeadPageRoster {
             let fits = |subtree: &Option<AlignedSubtree>| {
                 subtree.is_none_or(|subtree| subtree.fits(page.first_slot, HEAD_PAGE_SPAN_BITS))
             };
-            fits(&content.records)
+            page.kinds.fits(page.domain, page.first_slot)
+                && fits(&content.records)
                 && fits(&content.adjacency)
                 && fits(&content.reverse_adjacency)
                 && (page.domain == SlotDomain::Entity

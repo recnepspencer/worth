@@ -1,5 +1,6 @@
 //! Sparse custody reads of a root region within this read's residency.
 use super::*;
+use crate::storage::residency::region_image::MAXIMUM_REGION_MEMBER_BYTES;
 
 impl RelationalRootRead<'_> {
     /// The current outgoing and incoming relations of `id`: through the
@@ -25,11 +26,14 @@ impl RelationalRootRead<'_> {
             crate::storage::residency::SparseNeed::Slot(SlotDomain::Entity, id.slot_index() as u64);
         region
             .partition
-            .demand_sparse(scope, execution, &[], 1 << 30)?;
+            .demand_sparse(scope, execution, &[], MAXIMUM_REGION_MEMBER_BYTES)?;
         if region.partition.admitted_sparse_lease(scope).is_some() {
-            region
-                .partition
-                .demand_sparse(scope, execution, &[need], 1 << 30)?;
+            region.partition.demand_sparse(
+                scope,
+                execution,
+                &[need],
+                MAXIMUM_REGION_MEMBER_BYTES,
+            )?;
         }
         let collect = |view: RelationalRegionHeadView<'_>| {
             (
@@ -44,7 +48,9 @@ impl RelationalRootRead<'_> {
                 return Ok(adjacency);
             }
         }
-        let lease = region.partition.demand_head(scope, execution, 1 << 30)?;
+        let lease = region
+            .partition
+            .demand_head(scope, execution, MAXIMUM_REGION_MEMBER_BYTES)?;
         Ok(collect(lease.head_view()))
     }
 
@@ -56,11 +62,12 @@ impl RelationalRootRead<'_> {
         need: crate::storage::residency::SparseNeed,
     ) -> Result<(), Failure> {
         match self.root.regions.get(id) {
-            Some(region) => {
-                region
-                    .partition
-                    .demand_sparse(self.residency(), execution, &[need], 1 << 30)
-            }
+            Some(region) => region.partition.demand_sparse(
+                self.residency(),
+                execution,
+                &[need],
+                MAXIMUM_REGION_MEMBER_BYTES,
+            ),
             None => Ok(()),
         }
     }

@@ -139,7 +139,14 @@ pub(in crate::internal_port::storage::residency) fn capture(
     {
         return Err(Stop::Request(cause));
     }
-    let head = paged(partition.partition_id, schema_digest, encoded?, commitment, request)?;
+    let head = paged(
+        lane,
+        partition.partition_id,
+        schema_digest,
+        encoded?,
+        commitment,
+        request,
+    )?;
     let directory = lane
         .recover(request, |lane, work| {
             super::super::RegionRecordDirectory::capture(lane, partition, &mut |units, bytes| {
@@ -189,6 +196,7 @@ pub(in crate::internal_port::storage::residency) fn capture(
 /// The streamed logical head, re-read and moved into `REG10` pages. Complete
 /// emission is a reconstruction lane; the whole partition is already resident.
 fn paged(
+    lane: &crate::storage::substrate::maintenance::ReconstructionLane<'_>,
     partition_id: crate::identity::data::PartitionId,
     schema_digest: [u8; 32],
     logical: (RelationalDurableMemberLocator, ExecutionImmutableBytes),
@@ -202,6 +210,7 @@ fn paged(
     let head: super::super::region_image::RegionHeadImage = rmp_serde::from_slice(payload)
         .map_err(|_| invalid("streamed head frame does not decode"))?;
     super::super::head_page_members::encode_paged_head_for_request(
+        lane,
         partition_id,
         schema_digest,
         head,

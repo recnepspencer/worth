@@ -5,6 +5,9 @@ use crate::storage::partition::RegionRelationProjection;
 use crate::storage::substrate::maintenance::ReconstructionLane;
 use serde::{Deserialize, Serialize};
 
+mod page;
+pub use page::{roster_kind_commitment, KindPageCommitment};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RelationalRegionKindCommitment {
     pub head: worth_foundational::CanonicalDigestId,

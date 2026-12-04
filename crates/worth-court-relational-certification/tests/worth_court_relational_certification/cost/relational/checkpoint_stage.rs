@@ -35,16 +35,16 @@ use worth_testkit_relational::aspect_storage::{
 use worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request;
 
 /// The native checkpoint prefix; it is emitted but not sized.
-const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK29\n";
+const CHECKPOINT_MAGIC: &[u8] = b"WORTH-REL-CHK30\n";
 /// Journal artifact header: magic 8, version 2, position 8, commit 8,
 /// digest 32, payload length 8.
 const ARTIFACT_HEADER_BYTES: usize = 66;
 /// The payload digest's root hashes its domain `worth.relational.canonical.v8\0`,
 /// the position, the commit and the three field digests.
 const DIGEST_ROOT_BYTES: usize = 30 + 8 + 8 + 3 * 32;
-/// A region image member: `WORTH-REL-REG10\n`, then version 2, partition 4,
+/// A region image member: `WORTH-REL-REG11\n`, then version 2, partition 4,
 /// schema digest 32 and kind 1 before its payload.
-const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG10\n";
+const REGION_IMAGE_MAGIC: &[u8] = b"WORTH-REL-REG11\n";
 const REGION_IMAGE_FRAME_BYTES: usize = 16 + 2 + 4 + 32 + 1;
 /// CHK28's closed empty manifest, including the empty shared region table.
 const EMPTY_BYTES: usize = 2_612;

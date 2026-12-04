@@ -1,8 +1,10 @@
-use worth_relational_contracts::internal_port::execution::monotonic_time::{elapsed_since, monotonic_now};
 use contracts::mvcc::transaction::staging::RelationalTransactionStagingDenialOwnerPort as _;
 use mutation::mvcc::transaction::footprint::validation_dependencies::RelationalTransactionFootprintOwnerPort as _;
 use mutation::mvcc::transaction::footprint::RelationalTransactionFootprintOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_contracts::internal_port::execution::monotonic_time::{
+    elapsed_since, monotonic_now,
+};
 use worth_relational_mutation::internal_port as mutation;
 // Diagnostic counters keep their valid numeric prefix on unwind; they grant no authority.
 use crate::authority::commit::semantic_plan::PreparedRelationalCommitPlan;
@@ -103,7 +105,7 @@ fn sparse_entity_slots_for_plan(
                     .or_insert_with(BTreeSet::new)
                     .insert(spec.entity_id.slot_index());
             }
-            MutationIntent::Create(_)
+            MutationIntent::Create(_) | MutationIntent::Relation(_)
                 if matches!(clone_mode, PartitionCloneMode::GraphSparseEntities) => {}
             _ => return None,
         }

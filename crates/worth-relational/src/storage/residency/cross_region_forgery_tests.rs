@@ -16,6 +16,9 @@ use worth_relational_durability::internal_port::durability::data::checkpoint_roo
 };
 use worth_relational_durability::internal_port::durability::published_medium::recovery_source::RelationalDurableRecoverySourceOwnerPort as _;
 use worth_relational_storage::internal_port::storage::data::checkpoint_region::RelationalCheckpointRegion;
+use worth_relational_storage::internal_port::storage::residency::kind_commitment::{
+    roster_kind_commitment, KindPageCommitment,
+};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct ExternalWire {
@@ -194,7 +197,10 @@ impl RelationalDurableColdSource for ForgedSource {
 
 /// Adds one resealed member to the forged archive and returns its locator.
 fn keep(
-    members: &mut BTreeMap<RelationalDurableMemberLocator, worth_execution::ExecutionImmutableBytes>,
+    members: &mut BTreeMap<
+        RelationalDurableMemberLocator,
+        worth_execution::ExecutionImmutableBytes,
+    >,
     (locator, bytes): (RelationalDurableMemberLocator, Vec<u8>),
 ) -> RelationalDurableMemberLocator {
     members.insert(
@@ -288,6 +294,8 @@ fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
         )
         .unwrap();
         roster.pages[0].locator = keep(&mut members, page_member);
+        roster.pages[0].kinds =
+            KindPageCommitment::capture_for_request(fixture_lane, &page, &execution).unwrap();
         head.head_pages = roster.clone();
         let summary_member = RelationalRegionImage::encode(
             fixture_lane,
@@ -300,18 +308,13 @@ fn rehashed_cross_region_kind_forgery_is_refused_by_the_canonical_root() {
         .unwrap();
         let locator = keep(&mut members, summary_member);
         let roster = Arc::new(roster);
-        let commitment = super::super::kind_commitment::digest_controlled(
-            fixture_lane,
-            &page.facts.kind_projection,
-            &mut |_, _| Ok(()),
-        )
-        .unwrap();
+        let commitment = roster_kind_commitment(&roster);
         let mut draft = wire.manifest.ordinary_owned_draft();
         let forge = |forged: &mut RelationalCheckpointRegion| {
             if forged.head == leaf.head {
                 forged.head = locator;
                 forged.head_pages = roster.clone();
-                forged.kind_authority.head = commitment;
+                forged.kind_authority = commitment;
             }
         };
         let roots = draft

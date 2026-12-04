@@ -1,74 +1,42 @@
-//! Destroyable canonical relation-kind-incidence commitment acceleration.
+//! Canonical incidence commitment indexed by endpoint slot in each direction.
+//! An aligned head page owns complete slot buckets and can replace its subtrees.
 use super::kind_projection::ProjectionCheckpoint;
 use crate::identity::data::{KindId, RelationId};
 use crate::internal_port::storage::substrate::digest_index::DigestIndexOwnerPort as _;
 use crate::storage::data::RelationalStorageUnavailableCause as Cause;
 use crate::storage::partition::RegionRelationProjection;
+use crate::storage::substrate::digest_index::aligned::AlignedSubtree;
 use crate::storage::substrate::maintenance::ReconstructionLane;
 use crate::storage::substrate::{DigestIndex, SharedMap, StorageAllocationVisitor};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct KindIndex {
-    relations: SharedMap<RelationId, crate::storage::substrate::StorageAllocation<KindIncidence>>,
-    digest: DigestIndex,
+pub(super) struct KindIndex([DirectionIndex; 2]);
+
+#[derive(Debug, Clone, Default)]
+struct DirectionIndex {
+    buckets: SharedMap<usize, DigestIndex>,
+    slots: DigestIndex,
     incidence_bytes: u64,
 }
 
-#[derive(Debug, Clone)]
-struct KindIncidence {
-    kind: KindId,
-    outgoing: DigestIndex,
-    incoming: DigestIndex,
-}
-
 impl KindIndex {
-    /// Cold reconstruction uses sorted bulk construction, independently of the
-    /// ordinary membership update. Ordering and tree shape depend only on keys.
     pub(super) fn rebuild(
         lane: &ReconstructionLane<'_>,
         projection: &[RegionRelationProjection],
         checkpoint: &mut ProjectionCheckpoint<'_>,
     ) -> Result<Self, Cause> {
-        let mut relations = Vec::new();
-        let mut digests = Vec::new();
-        let mut previous = None;
-        let mut incidence_bytes = 0_u64;
-        for entry in projection {
-            checkpoint(1, 4096)?;
-            if previous.is_some_and(|id| id >= entry.relation)
-                || entry.outgoing.is_empty() && entry.incoming.is_empty()
-            {
-                return Err(Cause::IntegrityMismatch);
-            }
-            previous = Some(entry.relation);
-            let mut slots = |values: &std::collections::BTreeSet<usize>| {
-                let mut leaves = Vec::new();
-                for &slot in values {
-                    checkpoint(1, 512)?;
-                    leaves.push((slot as u128, membership_digest(slot)));
-                }
-                DigestIndex::cold(lane, &leaves).map_err(|_| Cause::IntegrityMismatch)
-            };
-            let value = KindIncidence {
-                kind: entry.kind,
-                outgoing: slots(&entry.outgoing)?,
-                incoming: slots(&entry.incoming)?,
-            };
-            incidence_bytes += value.allocation_bytes();
-            digests.push((relation_key(entry.relation), value.digest()));
-            relations.push((entry.relation, value));
-        }
-        // RelationId's ordering and its packed native key have the same order.
-        Ok(Self {
-            relations: SharedMap::from_sorted_unique(relations),
-            digest: DigestIndex::cold(lane, &digests).map_err(|_| Cause::IntegrityMismatch)?,
-            incidence_bytes,
-        })
+        let rows = incidence_by_slot(projection, checkpoint)?;
+        let [outgoing, incoming] = rows;
+        Ok(Self([
+            DirectionIndex::rebuild(lane, outgoing, checkpoint)?,
+            DirectionIndex::rebuild(lane, incoming, checkpoint)?,
+        ]))
     }
 
-    /// O(log relations + log incidence) persistent paths for one changed
-    /// membership. No unrelated relation, slot or historical version is read.
+    /// O(log slots + log degree) persistent paths. The relation kind is
+    /// issued by the mutation and cannot change for a relation identity.
     pub(super) fn update(
         &mut self,
         relation: RelationId,
@@ -78,113 +46,170 @@ impl KindIndex {
         present: bool,
         checkpoint: &mut ProjectionCheckpoint<'_>,
     ) -> Result<(), Cause> {
-        checkpoint(self.relations.navigation_work_bound() as u64, 0)?;
-        let mut incidence = self
-            .relations
-            .get(&relation)
-            .cloned()
-            .unwrap_or(KindIncidence {
-                kind,
-                outgoing: DigestIndex::default(),
-                incoming: DigestIndex::default(),
-            });
-        if incidence.kind != kind {
+        self.0[usize::from(incoming)].update(slot, relation, kind, present, checkpoint)
+    }
+
+    pub(super) fn digest(&self) -> [u8; 32] {
+        commitment(self.0.each_ref().map(|index| index.slots.digest()))
+    }
+
+    pub(super) fn page(
+        &self,
+        first: u64,
+        span_bits: u32,
+    ) -> Result<[Option<AlignedSubtree>; 2], Cause> {
+        let root = |index: &DirectionIndex| {
+            index
+                .slots
+                .aligned_subtree(first, span_bits)
+                .map_err(|_| Cause::IntegrityMismatch)
+        };
+        Ok([root(&self.0[0])?, root(&self.0[1])?])
+    }
+
+    pub(super) fn allocation_bytes(&self) -> u64 {
+        self.0
+            .iter()
+            .map(|index| {
+                index.buckets.allocation_bytes()
+                    + index.slots.allocation_bytes()
+                    + index.incidence_bytes
+            })
+            .sum()
+    }
+
+    pub(super) fn visit_allocations(&self, visitor: &mut dyn StorageAllocationVisitor) {
+        for index in &self.0 {
+            index.slots.visit_allocations(visitor);
+            index
+                .buckets
+                .visit_allocations(false, visitor, &mut |bucket, allocation, visitor| {
+                    if allocation.visit(visitor) {
+                        bucket.visit_allocations(visitor);
+                    }
+                });
+        }
+    }
+}
+
+type IncidenceBySlot = BTreeMap<usize, Vec<(u128, [u8; 32])>>;
+
+fn incidence_by_slot(
+    projection: &[RegionRelationProjection],
+    checkpoint: &mut ProjectionCheckpoint<'_>,
+) -> Result<[IncidenceBySlot; 2], Cause> {
+    let mut rows = [BTreeMap::new(), BTreeMap::new()];
+    let mut previous = None;
+    for entry in projection {
+        checkpoint(1, 0)?;
+        if previous.is_some_and(|id| id >= entry.relation)
+            || entry.outgoing.is_empty() && entry.incoming.is_empty()
+        {
             return Err(Cause::IntegrityMismatch);
         }
-        let old_bytes = incidence.allocation_bytes();
-        let selected = if incoming {
-            &mut incidence.incoming
-        } else {
-            &mut incidence.outgoing
-        };
-        if selected
-            .contains_key(slot as u128)
+        previous = Some(entry.relation);
+        let key = relation_key(entry.relation);
+        let digest = kind_digest(entry.kind);
+        for (slots, rows) in [&entry.outgoing, &entry.incoming]
+            .into_iter()
+            .zip(&mut rows)
+        {
+            for &slot in slots {
+                checkpoint(1, 512)?;
+                rows.entry(slot)
+                    .or_insert_with(Vec::new)
+                    .push((key, digest));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+impl DirectionIndex {
+    fn rebuild(
+        lane: &ReconstructionLane<'_>,
+        rows: IncidenceBySlot,
+        checkpoint: &mut ProjectionCheckpoint<'_>,
+    ) -> Result<Self, Cause> {
+        let mut buckets = Vec::new();
+        let mut slots = Vec::new();
+        let mut incidence_bytes = 0;
+        for (slot, entries) in rows {
+            checkpoint(1, 1024)?;
+            let bucket = DigestIndex::cold(lane, &entries).map_err(|_| Cause::IntegrityMismatch)?;
+            slots.push((slot as u128, bucket.digest()));
+            incidence_bytes += bucket.allocation_bytes();
+            buckets.push((slot, bucket));
+        }
+        Ok(Self {
+            buckets: SharedMap::from_sorted_unique(buckets),
+            slots: DigestIndex::cold(lane, &slots).map_err(|_| Cause::IntegrityMismatch)?,
+            incidence_bytes,
+        })
+    }
+
+    fn update(
+        &mut self,
+        slot: usize,
+        relation: RelationId,
+        kind: KindId,
+        present: bool,
+        checkpoint: &mut ProjectionCheckpoint<'_>,
+    ) -> Result<(), Cause> {
+        checkpoint(self.buckets.navigation_work_bound() as u64, 0)?;
+        let mut bucket = self.buckets.get(&slot).cloned().unwrap_or_default();
+        let key = relation_key(relation);
+        if bucket
+            .contains_key(key)
             .map_err(|_| Cause::IntegrityMismatch)?
             == present
         {
             return Ok(());
         }
-        let membership_quote = selected.edit_quote(slot as u128);
-        let relation_quote = self.digest.edit_quote(relation_key(relation));
-        let map_bytes = self
-            .relations
+        let old_bytes = bucket.allocation_bytes();
+        let (membership_work, membership_bytes) = bucket.edit_quote(key);
+        let (slot_work, slot_bytes) = self.slots.edit_quote(slot as u128);
+        let bytes = self
+            .buckets
             .adoption_allocation_bound()
+            .and_then(|bytes| bytes.checked_add(membership_bytes))
+            .and_then(|bytes| bytes.checked_add(slot_bytes))
             .ok_or(Cause::MemoryExhausted)?;
-        checkpoint(
-            membership_quote.0 + relation_quote.0,
-            membership_quote
-                .1
-                .checked_add(relation_quote.1)
-                .and_then(|bytes| bytes.checked_add(map_bytes))
-                .ok_or(Cause::MemoryExhausted)?,
-        )?;
-        selected
-            .set(slot as u128, present.then(|| membership_digest(slot)))
+        checkpoint(membership_work + slot_work, bytes)?;
+        bucket
+            .set(key, present.then(|| kind_digest(kind)))
             .map_err(|_| Cause::IntegrityMismatch)?;
-        let empty = incidence.outgoing.is_empty() && incidence.incoming.is_empty();
+        let empty = bucket.is_empty();
         self.incidence_bytes = self
             .incidence_bytes
             .checked_sub(old_bytes)
-            .and_then(|bytes| {
-                bytes.checked_add(if empty {
-                    0
-                } else {
-                    incidence.allocation_bytes()
-                })
-            })
+            .and_then(|bytes| bytes.checked_add(if empty { 0 } else { bucket.allocation_bytes() }))
             .ok_or(Cause::MemoryExhausted)?;
-        self.digest
-            .set(relation_key(relation), (!empty).then(|| incidence.digest()))
+        self.slots
+            .set(slot as u128, (!empty).then(|| bucket.digest()))
             .map_err(|_| Cause::IntegrityMismatch)?;
         if empty {
-            self.relations.remove(&relation);
+            self.buckets.remove(&slot);
         } else {
-            self.relations.insert(relation, incidence);
+            self.buckets.insert(slot, bucket);
         }
         Ok(())
     }
-
-    pub(super) fn digest(&self) -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.relational.region-kind-authority.v3\0");
-        hash.update(self.digest.digest());
-        hash.finalize().into()
-    }
-
-    pub(super) fn allocation_bytes(&self) -> u64 {
-        self.relations.allocation_bytes() + self.digest.allocation_bytes() + self.incidence_bytes
-    }
-
-    pub(super) fn visit_allocations(&self, visitor: &mut dyn StorageAllocationVisitor) {
-        self.digest.visit_allocations(visitor);
-        self.relations
-            .visit_allocations(false, visitor, &mut |incidence, allocation, visitor| {
-                if allocation.visit(visitor) {
-                    incidence.outgoing.visit_allocations(visitor);
-                    incidence.incoming.visit_allocations(visitor);
-                }
-            });
-    }
 }
 
-impl KindIncidence {
-    fn allocation_bytes(&self) -> u64 {
-        self.outgoing.allocation_bytes() + self.incoming.allocation_bytes()
-    }
-    fn digest(&self) -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(b"worth.relational.region-kind-incidence.v1\0");
-        hash.update(self.kind.0.to_be_bytes());
-        hash.update(self.outgoing.digest());
-        hash.update(self.incoming.digest());
-        hash.finalize().into()
-    }
-}
-
-fn membership_digest(slot: usize) -> [u8; 32] {
+pub(super) fn commitment(directions: [[u8; 32]; 2]) -> [u8; 32] {
     let mut hash = Sha256::new();
-    hash.update(b"worth.relational.region-kind-slot.v1\0");
-    hash.update((slot as u64).to_be_bytes());
+    hash.update(b"worth.relational.region-kind-authority.v4\0");
+    for digest in directions {
+        hash.update(digest);
+    }
+    hash.finalize().into()
+}
+
+fn kind_digest(kind: KindId) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(b"worth.relational.region-kind-membership.v1\0");
+    hash.update(kind.0.to_be_bytes());
     hash.finalize().into()
 }
 

@@ -15,6 +15,8 @@ use worth_relational::facade::transactions::WorkerIntentBatch;
 mod local_edit_commitment_parity;
 mod local_edit_lifecycle;
 mod single_group_point_reads;
+mod sparse_incidence_dst;
+mod sparse_incidence_edits;
 
 const VERTEX_PARTITION: u32 = 3;
 const FACE_PARTITION: u32 = 4;

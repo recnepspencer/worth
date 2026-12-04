@@ -91,9 +91,11 @@ pub(super) fn validate(
         .chain(manifest.mirror.iter())
     {
         let composed = worth_relational_storage::internal_port::storage::overlay::partition_content::page_content::roster_digest(leaf.partition_id, &leaf.head_pages);
-        if composed.ok() != Some(leaf.content_digest) {
+        if composed.ok() != Some(leaf.content_digest)
+            || worth_relational_storage::internal_port::storage::residency::kind_commitment::roster_kind_commitment(&leaf.head_pages) != leaf.kind_authority
+        {
             return Err(corrupt(
-                "checkpoint region head page summaries do not compose to its content digest",
+                "checkpoint region head page summaries do not compose to its commitments",
             ));
         }
     }

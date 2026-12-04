@@ -1,5 +1,5 @@
 //! Declared record and adjacency demand before preparation reads substrate.
-use crate::storage::residency::RelationalResidencyDemandFailure;
+use crate::storage::residency::{probe_head, RelationalResidencyDemandFailure};
 use crate::transactions::data::{EntityMutationIntent, ExistingRecordTarget, MutationIntent};
 use std::collections::BTreeSet;
 use worth_relational_contracts::internal_port::mvcc::transaction::staging::RelationalTransactionStagingDenialOwnerPort as _;
@@ -61,7 +61,7 @@ impl super::BranchBoundRelationalTransaction {
             &self.basis,
             symbols,
             self.batches().iter().flat_map(|batch| &batch.intents),
-            self.footprint.validation_partitions(),
+            &self.footprint,
         )
     }
 
@@ -110,14 +110,18 @@ impl super::BranchBoundRelationalTransaction {
                 _ => {}
             }
         }
+        let selected = self.basis.symbol_admitted_projection(symbols);
         for id in relations {
             partitions.insert(id.partition_id);
-            if let Some(lease) = root.demand_region_head(execution, id.partition_id)?
-                && let Some(endpoints) = lease
-                    .head_view()
-                    .relation(id)
-                    .and_then(|slot| slot.extra().endpoints.clone())
-            {
+            let endpoints = probe_head(execution, &selected, |round| {
+                round
+                    .get_current_partition(id.partition_id)?
+                    .relation(id)?
+                    .extra()
+                    .endpoints
+                    .clone()
+            })?;
+            if let Some(endpoints) = endpoints {
                 partitions.insert(endpoints.source.partition_id);
                 partitions.insert(endpoints.target.partition_id);
             }

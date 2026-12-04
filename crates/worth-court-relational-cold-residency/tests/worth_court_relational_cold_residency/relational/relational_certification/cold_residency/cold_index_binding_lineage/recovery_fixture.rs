@@ -206,7 +206,7 @@ pub(super) fn region_reads(source: &ImmutableCheckpointMemberSource) -> usize {
         .filter(|locator| {
             source.members[locator]
                 .bytes()
-                .starts_with(b"WORTH-REL-REG10\n")
+                .starts_with(b"WORTH-REL-REG11\n")
         })
         .count()
 }

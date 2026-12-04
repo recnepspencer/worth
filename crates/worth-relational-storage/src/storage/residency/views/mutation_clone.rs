@@ -13,21 +13,26 @@ impl RelationalRegionHeadView<'_> {
         // A sparse lease clones only selected entities: its selected slots
         // must be decoded, and without a selection (a create needs no existing
         // payload) its decoded rows are every row an earlier read admitted. A
-        // graph clone with a selection carries only the loaded rows' adjacency;
-        // layered publication refuses any relation change it could hide.
-        // Every other clone needs the whole region.
+        // graph clone carries the loaded graph. The probe still records any
+        // undeclared slot demand, and the journal limits layered publication.
+        // A full clone still needs the entire region.
         if let Some(probe) = self.sparse {
             match (mode, entity_slots) {
                 (PartitionCloneMode::EntityOnly, slots)
-                | (PartitionCloneMode::GraphSparseEntities, slots @ Some(_)) => {
+                | (PartitionCloneMode::GraphSparseEntities, slots) => {
                     for &slot in slots.into_iter().flatten() {
                         probe.admits(
                             crate::storage::residency::chunked::slot_range::SlotDomain::Entity,
                             slot,
                         );
                     }
+                    if mode == PartitionCloneMode::GraphSparseEntities {
+                        let mut overlay = self.partition.clone();
+                        overlay.relation_overlay_is_sparse = true;
+                        return overlay;
+                    }
                 }
-                _ => probe.whole(),
+                (PartitionCloneMode::Full, _) => probe.whole(),
             }
         }
         match (mode, entity_slots, sparse_relations) {
